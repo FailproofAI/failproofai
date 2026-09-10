@@ -282,10 +282,10 @@ export const COPILOT_TOOL_MAP: Record<string, string> = {
   rg: "Grep",
   ls: "LS",
   web_fetch: "WebFetch",
-  // Copilot CLI documents `task` and `web_search`. Unmapped names pass
-  // through raw, so a policy matching toolName === "Task" silently never
-  // fires. `ask_user` is left unmapped: it has no filesystem or shell
-  // reach, so treating it as a no-op canonicalization is the safer call.
+  // Documented Copilot tools that launch subagents / web search. Without these
+  // entries a policy matching `toolName === "Task"` (or `"WebSearch"`)
+  // silently never fires on Copilot — the worst failure mode for a guardrail.
+  // `ask_user` is intentionally unmapped: it has no filesystem or shell reach.
   task: "Task",
   web_search: "WebSearch",
 };

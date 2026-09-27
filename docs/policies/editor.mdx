@@ -62,6 +62,13 @@ fp policies publish checkout-guard ./checkout.policy.mjs --description "Block fo
 
 `publish` parse-checks the source before sending it, so a syntax error surfaces here instead of on a machine at enforcement time.
 
+### What changes when a policy is cloud-managed
+
+A published policy runs on every machine that pulls it, and two rules there differ from a local policy file (`.failproofai/policies/`):
+
+- **A cloud-managed policy is always hard.** `authority: "reviewable"`, `reviewedBy`, `userCanOverride` and `semanticPolicies.add()` are ignored. Publishing refuses a source that mentions these Jev-only names at all, and the check is a whole-word scan of the whole file - comments and strings included - so even a comment documenting this rule stops the publish. Keep the words out of a source you mean to publish.
+- **Only the policy context is available.** The helpers a local setup may provide are not there; a cloud policy sees the [policy context](/reference/policy-sdk) (`eventType`, `toolName`, `toolInput`, `payload`, `session`, `cli`, `params`) and nothing else.
+
 ## Describe it in plain words
 
 Go to **fix → policies → new policy**. Under **what should failproof enforce?**, describe the rule, pick the agent whose past calls the test replays and the machines it will run on, and select **draft the policy →**. Or start from **one we flagged** in your agents' tool calls this week, or **pick a common one**. Then review, test, and turn it on as in steps 3 and 4 above.

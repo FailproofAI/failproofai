@@ -49,6 +49,10 @@ function readCache(): Record<string, string> {
 }
 
 function writeCacheEntry(sessionId: string, path: string): void {
+  // Atomic write: dump to a per-process temp file in the same directory, then
+  // rename over the cache. rename(2) is atomic on POSIX/NTFS, so a reader can
+  // never see a torn JSON payload, and two concurrent writers leave the
+  // last-complete file behind instead of an interleaved one.
   const tmp = `${CACHE_PATH}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(CACHE_PATH), { recursive: true });
@@ -57,11 +61,11 @@ function writeCacheEntry(sessionId: string, path: string): void {
     writeFileSync(tmp, JSON.stringify(cache), "utf-8");
     renameSync(tmp, CACHE_PATH);
   } catch {
-    // Cache is best-effort
+    // Cache is best-effort; don't leave a partial temp file behind.
     try {
       unlinkSync(tmp);
     } catch {
-      // ignore leftover cleanup failure
+      // temp file already gone
     }
   }
 }

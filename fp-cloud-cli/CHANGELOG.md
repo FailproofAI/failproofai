@@ -5,6 +5,7 @@
 ### Fixed
 
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
+- Plain `http://` is refused for a dashboard URL on any host but `localhost` and loopback addresses, whether it comes from `--base-url`, `FP_DASHBOARD_URL` or the saved config: every request carries your session, an API key or a sign-in code, and over plain http anyone on the network path could read them. `fp logout` still clears a session saved against such a URL, without sending it to the server. (#1057)
 
 ## 0.0.3 — 2026-11-16
 

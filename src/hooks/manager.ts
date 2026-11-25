@@ -33,6 +33,7 @@ import { CliError } from "../cli-error";
 import { hookLogWarn } from "./hook-logger";
 import { customPoliciesDir } from "./fp-home";
 import { listActiveCloudManagedPolicies, readCloudJevAssignments, readCloudJevState, type CloudJevMode } from "./cloud-managed-policies";
+import { readCloudCredentials } from "./cloud-enrollment";
 import { readCloudPolicyErrors } from "./cloud-policy-errors";
 import { readRosterLabels } from "./agent-roster";
 import { CORE_SOURCE, addPack, setPackPolicyEnabled } from "./pack-store";
@@ -40,6 +41,7 @@ import type { ResolvedPack } from "./pack-manifest";
 import { hasInstalledRegexPacks, readInstalledPacks } from "./pack-manifest";
 import { packPolicyParamKey } from "./policy-evaluator";
 import { probeDaemonPolicyEvaluation } from "./daemon-service";
+import { NO_PRINTED_COMMAND_REASON, sudoPath } from "./system-command";
 import { keepAgentSelectionTrue } from "./agent-selection";
 import { INDENT, colorsEnabled, optsFor, printBlock, screenKit, type ScreenKitOpts } from "./tui";
 
@@ -334,16 +336,23 @@ export function integrationsInstalledAt(scope: HookScope, cwd?: string): Integra
  */
 export type NotEnforcingReason = "no-hooks" | "no-policies" | "observe-only";
 
-/** Machine-wide assignments, like the listing: a `both` policy counts once. */
-function cloudPolicyStatus(): { count: number; observing: boolean } {
+/**
+ * Machine-wide assignments, like the listing: a `both` policy counts once.
+ * `observingCount` is what `config --status` shows beside `count`; both read
+ * this one function so its policies row and this line cannot disagree.
+ */
+export function cloudPolicyStatus(): { count: number; observing: boolean; observingCount: number } {
   let count = 0;
   let observing = false;
+  let observingCount = 0;
   const jsIds = new Set<string>();
   try {
     for (const artifact of listActiveCloudManagedPolicies()) {
       jsIds.add(artifact.id);
-      if (artifact.effect === "observe") observing = true;
-      else count++;
+      if (artifact.effect === "observe") {
+        observing = true;
+        observingCount++;
+      } else count++;
     }
   } catch {
     // The listing reports an unreadable JS deployment; Jev is read independently.
@@ -353,14 +362,16 @@ function cloudPolicyStatus(): { count: number; observing: boolean } {
     if (jevMode === "enforce" || jevMode === "observe") {
       for (const assignment of readCloudJevAssignments() ?? []) {
         if (jsIds.has(assignment.id)) continue;
-        if (jevMode === "observe" || assignment.effect === "observe") observing = true;
-        else count++;
+        if (jevMode === "observe" || assignment.effect === "observe") {
+          observing = true;
+          observingCount++;
+        } else count++;
       }
     }
   } catch {
     // No readable Jev state: neither enforcement nor observation is known.
   }
-  return { count, observing };
+  return { count, observing, observingCount };
 }
 
 export function notEnforcingReason(cwd?: string): NotEnforcingReason | null {
@@ -846,18 +857,23 @@ async function installHooksImpl(
   const writtenSettingsPaths: { cli: IntegrationType; path: string }[] = [];
   // Why Codex's user-scope hooks went to hooks.json rather than its system config.
   let codexFallback: CodexSystemInstall | null = null;
+  // Other accounts the system config's hook runner stopped running failproofai for.
+  let codexDropped: string[] = [];
   for (const cliId of selectedClis) {
     const integration = getIntegration(cliId);
     // Codex runs a hooks.json hook only once a person has trusted it, so a
     // headless `codex exec` skips every one of ours. Its system config is
     // trusted as managed: put user-scope hooks there whenever root allows, and
     // take them out of hooks.json so a trusted copy does not run them twice.
+    // The system config applies to every account, so its hooks run the hook
+    // runner, which runs this binary for this account only.
     if (cliId === "codex" && scope === "user") {
-      const placed = installCodexSystemHooks(codexSystemHookEntries(binaryPath));
+      const placed = installCodexSystemHooks(binaryPath, codexSystemHookEntries);
       if (placed.ok) {
         const userPath = integration.getSettingsPath("user", cwd);
         if (existsSync(userPath)) integration.removeHooksFromFile(userPath);
         writtenSettingsPaths.push({ cli: cliId, path: placed.path });
+        codexDropped = placed.dropped.map((d) => `uid ${d.uid}: ${d.reason}`);
         continue;
       }
       codexFallback = placed;
@@ -952,9 +968,18 @@ async function installHooksImpl(
   }
   if (scope === "project") console.log(`${INDENT}This file can be committed to git: it has no machine-specific paths.`);
 
+  for (const dropped of codexDropped) {
+    console.log(kit.caution(`Took an account out of failproofai's Codex hooks in Codex's system config (${dropped}).`));
+  }
+
   // Codex on hooks.json: say so when Codex will not run them yet.
   if (codexFallback && !codexFallback.ok) {
-    if (codexFallback.reason === "conflict" || codexFallback.reason === "unreadable" || codexFallback.reason === "write-failed") {
+    if (
+      codexFallback.reason === "conflict" ||
+      codexFallback.reason === "unreadable" ||
+      codexFallback.reason === "unsafe" ||
+      codexFallback.reason === "write-failed"
+    ) {
       console.log(
         kit.caution(`Couldn't add the Codex hooks to ${codexFallback.path}: ${codexFallback.detail ?? codexFallback.reason}.`),
       );
@@ -1125,16 +1150,26 @@ export async function removeHooks(policyNames?: string[], scope: HookScope | "al
         if (system.status === "removed") {
           removedFromSystem = system.hooks;
           if (scope !== "all") {
-            say(screenKit(optsFor(process.stdout)).ok(`Removed ${system.hooks} failproofai ${system.hooks === 1 ? "hook" : "hooks"} from Codex's system config.`));
+            say(
+              screenKit(optsFor(process.stdout)).ok(
+                system.remaining > 0
+                  ? `Took this account out of failproofai's Codex hooks in Codex's system config; ${system.remaining} other ${system.remaining === 1 ? "account keeps" : "accounts keep"} them.`
+                  : `Removed ${system.hooks} failproofai ${system.hooks === 1 ? "hook" : "hooks"} from Codex's system config.`,
+              ),
+            );
             for (const line of screenKit(optsFor(process.stdout)).kv([["settings", system.path]])) say(line);
           }
         } else if (system.status === "failed") {
           // Non-interactive by design (this also runs from the dashboard), so
-          // the fix is to prime sudo and come back.
+          // the fix is to prime sudo and come back. Only a sudo from root's own
+          // directories is named: a bare one is whatever PATH finds first.
+          const sudo = sudoPath();
           for (const line of screenKit(optsFor(process.stdout)).notice(
             "caution",
             `failproofai's Codex hooks are still in ${system.path}: ${system.reason}.\n` +
-              "Run  `sudo -v`,  then this command again.",
+              (sudo
+                ? `Run  \`${sudo} -v\`,  then this command again.`
+                : `Remove failproofai's block from ${system.path} as root (${NO_PRINTED_COMMAND_REASON}).`),
           )) {
             say(line);
           }
@@ -1284,7 +1319,29 @@ export interface PoliciesScreen {
    * nothing for a machine enforcing all of them.
    */
   legacy?: Array<{ name: string; description: string }>;
+  /**
+   * The Cloud dashboard this machine pulls its policies from, when it does.
+   * Its policies are deployed there, so the empty state points there instead
+   * of at installing packs.
+   */
+  cloudDashboard?: string;
 }
+
+/** The dashboard a cloud-connected machine pulls policies from, or undefined. */
+export function cloudDashboardUrl(): string | undefined {
+  // FAILPROOFAI_CLOUD_URL wins over the credential file in the daemon, so a
+  // machine connected that way pulls from Cloud too.
+  const fromEnv = process.env.FAILPROOFAI_CLOUD_URL?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    return readCloudCredentials()?.url || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** @internal */
+export const cloudDashboardUrlForTest = cloudDashboardUrl;
 
 /**
  * The policies screen (decision D14: "the policies list exactly as designed").
@@ -1341,7 +1398,9 @@ export function renderPoliciesScreen(
     const { failed, text, fix } = screen.attention;
     out.push(failed ? kit.fail(text, fix) : kit.caution(text, fix));
   }
-  if (empty) {
+  if (empty && screen.cloudDashboard) {
+    out.push(`${INDENT}Deploy from Cloud:  ${kit.cmd(screen.cloudDashboard)}`);
+  } else if (empty) {
     // Ours first is a convenience, not a channel: a screen that named only ours
     // would read as the place policies come from.
     out.push(
@@ -1800,7 +1859,7 @@ export async function listHooks(cwd?: string, { all = false }: { all?: boolean }
   printBlock(
     process.stdout,
     renderPoliciesScreen(
-      { packs, refused, attention, custom, convention, cloud, legacy },
+      { packs, refused, attention, custom, convention, cloud, legacy, cloudDashboard: cloudDashboardUrl() },
       // Descriptions are shortened only for a terminal; a pipe keeps every word.
       { ...optsFor(process.stdout), fit: Boolean(process.stdout.isTTY), all },
     ),

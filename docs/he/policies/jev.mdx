@@ -1,45 +1,45 @@
 ---
-title: "Jev policies"
-description: "הוסף סקירה חיה של Jev לקריאות כלים מוגנות, ואז בדוק אותן לפני אכיפת ההחלטות שלו."
+title: "מדיניות Jev"
+description: "הוסף סקירה חיה של Jev לקריאות כלי מוגבלות, ואז בדוק אותן לפני שאתה אוכף את ההחלטות שלו."
 icon: "shield-check"
 ---
 
-Jev קורא קריאת כלי מול מה שהאדם ביקש מהסוכן לעשות. השתמש בו כאשר מדיניות התאמת מחרוזות חוסמת עבודה תקפה או מחמיצה פעולה מסוכנת הדורשת הקשר. זה עונה לצד המדיניויות שלך בשער `PreToolUse` או `PermissionRequest`. לניקוד **לאחר** שסשן מסתיים, השתמש ב-[Jev evaluations](/he/evaluations/jev).
+Jev קורא קריאת כלי מול מה שהאדם ביקש מהסוכן לעשות. השתמש בו כאשר מדיניות של התאמת מחרוזות חוסמת עבודה תקפה או מחמיצה פעולה מסוכנת שדורשת הקשר. זה מענה לצד המדיניויות שלך בשער `PreToolUse` או `PermissionRequest`. לציון **לאחר** שסשן מסתיים, השתמש ב-[הערכות Jev](/he/evaluations/jev).
 
 ## התחל במצב צפייה
 
-התקן את Failproof AI והצמד hook לסדר [נתמך](/he/reference/harnesses). השתמש ב-failproofai 1.0.8-beta.0 או גרסה מאוחרת יותר.
+התקן את Failproof AI והצמד ווים ל-[harness נתמך](/he/reference/harnesses). השתמש בגרסה 1.0.8-beta.0 של failproofai או בגרסה חדשה יותר.
 
-Failproof AI לא מגיע עם בדיקות Jev. התקן אותם כחבילה, או שלJev אין מה לשאול ולא יהיה קריא אליו:
+Failproof AI לא מגיע עם בדיקות Jev. התקן אותן כחבילה, או ל-Jev אין שום דבר לשאול והוא לעולם לא יקרא:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-לאחר מכן בחר כיצד בקשות מגיעות אל Jev:
+ואז בחר כיצד בקשות מגיעות ל-Jev:
 
 | נתיב | שלב ראשון |
 | --- | --- |
-| FailproofAI Cloud | התחבר בעזרת מפתח **machine** הנושא `jev:evaluate`. על מכונה ללא תצורת Jev, `failproofai config` מפעיל את Jev במצב צפייה. |
-| ספק משלך | בלוח הבקרה המקומי, פתח **Settings → Jev**, בחר את הספק, הדבק את הטוקן שלו, ובחר **observe**. או הרץ `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
+| FailproofAI Cloud | התחבר עם מפתח **machine** הנושא `jev:evaluate`. על מכונה ללא תצורת Jev, `failproofai config` הופך את Jev למצב צפייה. |
+| הספק שלך | בלוח הבקרה המקומי, פתח **Settings → Jev**, בחר את הספק, הדבק את הטוקן שלו, ובחר **observe**. או הרץ `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
 
-![הגדרות Jev של לוח הבקרה המקומי: ספק, endpoint, טוקן, ומצב צפייה לפני הפעלת Jev.](/images/dashboard/jev-settings.png)
+![הגדרות Jev בלוח הבקרה המקומי: ספק, endpoint, טוקן, ומצב צפייה לפני הפעלת Jev.](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` בודק את ה-endpoint. כדי לבדוק את נתיב ה-hook, בקש מסוכן מחובר להשתמש בכלי קריאת הקובץ שלו ב-`README.md`. אשר שקריאת הכלי הזאת מופיעה בסשן, ואז בדוק **Policies → Activity** בלוח [הבקרה המקומי](/he/reference/local-dashboard#review-policy-activity). ספירת Jev ב-`status` צריכה לעלות. מצב צפייה רושם מה היה עלוJev להחליט בעוד שתוצאת המדיניות הקיימת שלך עדיין חלה.
+`test` בודק את ה-endpoint. כדי לבדוק את נתיב הווי, בקש מסוכן מחובר להשתמש בכלי קריאת הקובץ שלו ב-`README.md`. אשר שקריאת הכלי הזאת מופיעה בסשן, ואז בדוק את **Policies → Activity** בלוח [הבקרה המקומי](/he/reference/local-dashboard#review-policy-activity). ספירת ה-Jev ב-`status` צריכה להגדיל. מצב צפייה מתעד מה היה Jev מחליט בעוד שתוצאת המדיניות הקיימת שלך עדיין חלה.
 
-## החלט מתי לאכוף
+## החליט מתי לאכוף
 
-מדיניות **hard** תמיד יש לה את המילה האחרונה. Jev עשוי לנקות deny רק ממדיניות המסומנת במפורש כ-**reviewable** וזה רק כאשר הוא בדק את הדאגה הנקובה של המדיניות הזו. ראה [policy authority](/he/policies/authority) לפני שאתה מסתמך על ניקוי. Jev יכול גם להזהיר או להכחיש בעצמו. אם הוא לא יכול לענות, תוצאת המדיניות מחליטה על הקריאה הזו.
+מדיניות **hard** תמיד יש את המילה האחרונה. Jev עשוי לנקות deny רק ממדיניות המסומנת במפורש כ-**reviewable** וברק כאשר היא בדקה את הדאגה הנקובה של המדיניות. ראה [סמכות מדיניות](/he/policies/authority) לפני שאתה מסתמך על קנס. Jev יכול גם להזהיר או לשלול בעצמו. אם זה לא יכול לענות, תוצאת המדיניות מחליטה על אותה קריאה.
 
-ברגע שתוצאות הצפייה נראות נכונות, עבור למצב אכיפה ב-**Settings → Jev** או הרץ:
+לאחר שתוצאות הצפייה נראות נכונות, עבור למצב אכיפה ב-**Settings → Jev** או הרץ:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-עבור כתובות ספק, מפתחות Cloud, הגדרות, fallbacks, ונתונים שנשלחים עם כל בקשה, ראה את [Jev integration reference](/he/reference/jev).
+ל-provider URLs, Cloud keys, configuration, fallbacks, וגם לנתונים שנשלחים עם כל בקשה, ראה את [התייחסות שילוב Jev](/he/reference/jev).

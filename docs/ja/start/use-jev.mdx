@@ -4,17 +4,17 @@ description: "完了したセッションの Jev 評価、またはライブの�
 icon: "sparkles"
 ---
 
-Jev はエージェント実行の2つの場面で役立ちます。完了したセッションを既知の答えと照合してスコアリングする場合と、エージェントへの指示の文脈においてツール呼び出しをレビューする場合です。
+Jev はエージェント実行の 2 つのタイミングで役立ちます。完了したセッションを既知の回答と照合してスコアリングするか、エージェントに依頼した内容のコンテキストでツール呼び出しをレビューします。
 
 <Tabs>
   <Tab title="Jev evals">
-    完了したセッションを「顧客は返金を求めましたか？はいかいいえで答えてください。」のような、いくつかの既知の答えを持つ質問に対してスコアリングできる場合に Jev eval を使用します。セッション全体のパターンを発見するのに役立ちます。
+    「顧客は返金を求めましたか？はいまたはいいえで答えてください」のように、完了したセッションをいくつかの既知の回答がある質問に対してスコアリングできる場合に Jev eval を使用します。セッション全体のパターンを見つけるのに役立ちます。
 
-    ## 評価を作成する
+    ## eval を作成する
 
-    Cloud ダッシュボードで **analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を1つ記述し、ドラフトされたルールを確認して、**how it checks** が **decision model**（これが Jev です）になっていることを確認してください。実際のセッションで[テスト](/ja/evaluations/test)してから有効にします。
+    Cloud ダッシュボードで **analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を記述し、下書きされたルールを確認して、**how it checks** が **decision model**（これが Jev です）になっていることを確かめてください。実際のセッションで[テスト](/ja/evaluations/test)したら、有効にします。
 
-    ![質問を記述し、ドラフトを確認してデプロイする共有の eval 作成フォーム。このスクリーンショットはコードのドラフトを示しています。Jev には固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
+    ![質問を記述し、下書きを確認してデプロイする共通の eval 作成フォーム。このスクリーンショットはコードの下書きを示しています。Jev には固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
 
     ## スコアを確認する
 
@@ -25,12 +25,12 @@ Jev はエージェント実行の2つの場面で役立ちます。完了した
     fp evals --aggregate --since 7d
     ```
 
-    CLI はスコアを読み取ります。Jev eval の作成は現在ダッシュボードから行います。質問の種類と例については [Jev 評価](/ja/evaluations/jev) を参照してください。
+    CLI はスコアを読み取ります。Jev eval の作成は現在ダッシュボードで行います。質問の種類と例については [Jev evaluations](/ja/evaluations/jev) を参照してください。
   </Tab>
   <Tab title="Jev policies">
-    文字列マッチングポリシーがツール呼び出しの安全性を判断するためにリクエストの文脈を必要とする場合に、Jev ポリシーレビューを使用します。まず **observe** モードで開始することで、インストール済みのポリシーが各呼び出しを判断しながら Jev の回答を確認できます。
+    文字列マッチングのポリシーがツール呼び出しの安全性を判断するためにリクエストのコンテキストを必要とする場合に、Jev ポリシーレビューを使用します。まず **observe** モードで開始して、インストール済みのポリシーが各呼び出しを決定しながら Jev の回答を確認できるようにします。
 
-    Jev のチェックはパックから提供されます。Failproof AI はパックを同梱していません。インストールするまで、Jev は設定されていても何も確認しません。
+    Jev のチェックはパックから提供されますが、Failproof AI はデフォルトでは同梱していません。インストールするまで、Jev は設定されていても何も確認しません。
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
@@ -38,7 +38,7 @@ Jev はエージェント実行の2つの場面で役立ちます。完了した
 
     ## Cloud Jev を設定する
 
-    Cloud ダッシュボードで **settings → api keys** を開き、**new key** の下で **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)で示されているように `failproofai config` と組み合わせて使用します。既存の Jev 設定がないマシンでは、observe モードで Cloud Jev が有効になります。次のコマンドで接続を確認してください。
+    Cloud ダッシュボードで **settings → api keys** を開き、**new key** の下にある **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)に示されているとおり、`failproofai config` とともに使用します。既存の Jev 設定がないマシンでは、observe モードで Cloud Jev が有効になります。接続を確認するには以下を実行します。
 
     ```bash
     failproofai jev status
@@ -47,17 +47,17 @@ Jev はエージェント実行の2つの場面で役立ちます。完了した
 
     ## 独自のエンドポイントを使用する
 
-    ローカルダッシュボードで **Settings → Jev** を開きます。プロバイダーを選択し、トークンを貼り付けて **observe** を選択し、Jev をオンにします。
+    ローカルダッシュボードで **Settings → Jev** を開きます。プロバイダーを選択してトークンを貼り付け、**observe** を選択して Jev をオンにします。
 
-    ![プロバイダー、トークンフィールド、observe モードが選択されたローカルの Jev 設定パネル。](/images/dashboard/jev-settings.png)
+    ![プロバイダー、トークン入力欄、observe モードが選択されたローカルの Jev 設定パネル。](/images/dashboard/jev-settings.png)
 
-    またはターミナルからエンドポイントを設定してテストします。
+    または、ターミナルからエンドポイントを設定してテストします。
 
     ```bash
     failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
     failproofai jev test
     ```
 
-    フックされたエージェントに `README.md` のファイル読み取りツールを使用させてください。そのツール呼び出しがセッションに表示されることを確認してから、ローカルダッシュボードの **Policies → Activity** で内容を確認します。observe の結果が正しく見えたら、[Jev ポリシー](/ja/policies/jev) でいつ強制適用するかを説明しています。プロバイダーの詳細と設定については、[インテグレーションリファレンス](/ja/reference/jev)を参照してください。
+    フックされたエージェントに `README.md` のファイル読み取りツールを使うよう指示します。そのツール呼び出しがセッションに表示されていることを確認してから、ローカルダッシュボードの **Policies → Activity** で内容を確認します。observe の結果が問題なければ、[Jev policies](/ja/policies/jev) でいつ強制するかを説明しています。プロバイダーの詳細と設定については、[インテグレーションリファレンス](/ja/reference/jev)を参照してください。
   </Tab>
 </Tabs>

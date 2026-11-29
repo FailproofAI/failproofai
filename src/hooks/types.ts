@@ -75,6 +75,16 @@ export const CODEX_EVENT_MAP: Record<CodexHookEventType, HookEventType> = {
 export const CODEX_TOOL_MAP: Record<string, string> = {
   apply_patch: "Edit",
   write_stdin: "Bash",
+  // Transcripts (audit) name the shell tool `exec_command {cmd, workdir}`,
+  // both as a function_call and inside a code-mode `exec` snippet. Live hooks
+  // already receive `Bash`, so this entry only reaches the audit.
+  exec_command: "Bash",
+};
+
+// Codex tool-INPUT keys, keyed by canonical name. Only `exec_command`'s
+// transcript arguments need it; the live Bash payload is already `command`.
+export const CODEX_TOOL_INPUT_MAP: Record<string, Record<string, string>> = {
+  Bash: { cmd: "command", workdir: "cwd" },
 };
 
 // ── Hermes (hermes-agent) ───────────────────────────────────────────────────

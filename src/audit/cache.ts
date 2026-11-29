@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { BUILTIN_POLICIES } from "../hooks/builtin-policies";
 import { AUDIT_DETECTORS } from "./detectors";
 import type { TranscriptAuditResult, DetectorSessionState } from "./types";
+import type { IntegrationType } from "../hooks/types";
 import { auditCacheDir } from "../hooks/fp-home";
 
 let cachedEngineVersion: string | null = null;
@@ -121,6 +122,22 @@ function getCachePathFor(transcriptPath: string): string {
 export const CACHE_SCHEMA_VERSION = 4;
 
 /**
+ * Per-CLI transcript-parser versions. `engineVersion` hashes the builtins and
+ * `detectorVersion` the detectors, but neither sees a parser change: a parser
+ * that starts reading records it used to skip leaves the transcript's mtime and
+ * size alone, so its old result would keep being served until the TTL ran out.
+ * Bump a CLI's number here when its parser starts producing different events
+ * from the same file; only that CLI's entries are re-scanned. A CLI with no
+ * number is unaffected, and entries written before this existed carry none.
+ *
+ * codex 2: Codex code mode (`custom_tool_call` exec / apply_patch) is parsed.
+ * Before it every Codex 0.146+ session cached as zero tool calls.
+ */
+export const TRANSCRIPT_PARSER_VERSIONS: Partial<Record<IntegrationType, number>> = {
+  codex: 2,
+};
+
+/**
  * How much of the head and of the resume boundary is hashed to decide the
  * bytes already scanned are still the same bytes.
  *
@@ -174,6 +191,9 @@ interface CacheEntry {
   anchorHash?: string;
   /** Stateful detectors' session state at `bytesScanned`, Map-aware encoded. */
   detectorState?: string;
+  /** `TRANSCRIPT_PARSER_VERSIONS[result.cli]` when written; absent for a CLI
+   *  with no number. */
+  parserVersion?: number;
 }
 
 /** What a cache lookup can say. */
@@ -274,6 +294,8 @@ export function readCachedTranscript(
     // and pin a stale entry as valid forever.
     if (!Number.isFinite(entry.cachedAt) || Date.now() - (entry.cachedAt as number) > CACHE_TTL_MS) return null;
     if (!entry.result) return null;
+    const parserVersion = TRANSCRIPT_PARSER_VERSIONS[entry.result.cli];
+    if (parserVersion !== undefined && entry.parserVersion !== parserVersion) return null;
 
     if (entry.mtimeMs === mtimeMs && entry.sizeBytes === sizeBytes) {
       return { kind: "hit", result: entry.result };
@@ -334,6 +356,8 @@ export function writeCachedTranscriptResult(
       detectorVersion: getDetectorVersion(),
       result,
     };
+    const parserVersion = TRANSCRIPT_PARSER_VERSIONS[result.cli];
+    if (parserVersion !== undefined) entry.parserVersion = parserVersion;
     if (resume && resume.bytesScanned > 0) {
       const anchor = anchorHashFor(transcriptPath, resume.bytesScanned);
       // No anchor means no way to prove the prefix later, so the entry is

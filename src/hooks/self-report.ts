@@ -21,7 +21,7 @@
  */
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { configFile, credentialsFile, failproofaiHome } from "./fp-home";
 
 export {
@@ -272,6 +272,13 @@ export interface SelfReportEffective {
   guidance: string | null;
   mcp: { port: number; url: string };
   updatedAt: string;
+  /**
+   * A `cloud` file's enrolment: `selfReportEnrolmentId` of the credential
+   * whose poll the daemon wrote it from. It decides only while this machine is
+   * enrolled as that credential (a file left by a previous org must not keep
+   * recording for the next one).
+   */
+  enrolment?: string;
 }
 
 /** `$FAILPROOFAI_HOME/self-report.json`. */
@@ -327,7 +334,27 @@ export function readEffectiveSelfReport(path: string = selfReportSettingsFile())
     guidance: guidance.ok ? guidance.value : null,
     mcp: { port, url: typeof mcp.url === "string" && mcp.url ? mcp.url : selfReportMcpUrl(port) },
     updatedAt: typeof rec.updatedAt === "string" ? rec.updatedAt : "",
+    ...(typeof rec.enrolment === "string" && rec.enrolment ? { enrolment: rec.enrolment } : {}),
   };
+}
+
+/**
+ * Whether a settings file that parsed may decide anything (the daemon's
+ * `authoritative`): off Cloud, any file; on a Cloud-enrolled machine, only a
+ * `cloud` file written for the enrolment the machine is under right now.
+ * This machine's own file, a previous org's, one from a daemon that predates
+ * the binding, and any file while the credential cannot be read are set
+ * aside: off until this enrolment's setting is written.
+ */
+export function selfReportFileDecides(
+  file: SelfReportEffective,
+  enrolled: () => boolean = selfReportCloudEnrolled,
+  enrolmentId: () => string | null = selfReportEnrolmentId,
+): boolean {
+  if (!enrolled()) return true;
+  if (file.source !== "cloud") return false;
+  const current = enrolmentId();
+  return current !== null && file.enrolment === current;
 }
 
 /**
@@ -335,9 +362,11 @@ export function readEffectiveSelfReport(path: string = selfReportSettingsFile())
  * default. Identical to the daemon's `effective_settings`
  * (crates/fpai-collect/src/self_report.rs):
  *
- * - the file, when it is there and parses, except a local-source file on a
- *   Cloud-enrolled machine: `null`, off until the daemon writes the org's
- *   setting (enrolling must not leave this machine's own switch in charge);
+ * - the file, when it is there and parses, except, on a Cloud-enrolled
+ *   machine, any file but a `cloud` one written for this enrolment
+ *   (`selfReportFileDecides`): `null`, off until the daemon writes the org's
+ *   setting (enrolling must not leave this machine's own switch, or a
+ *   previous org's, in charge);
  * - an unparsable file, or one in another version: `null`, off (fail safe: a half-written or hand-broken
  *   file must not turn recording on);
  * - a missing file on a Cloud-enrolled machine: `null`, off until the daemon
@@ -348,6 +377,7 @@ export function readEffectiveSelfReport(path: string = selfReportSettingsFile())
 export function resolveSelfReport(
   path: string = selfReportSettingsFile(),
   enrolled: () => boolean = selfReportCloudEnrolled,
+  enrolmentId: () => string | null = selfReportEnrolmentId,
 ): SelfReportEffective | null {
   const presence = selfReportFilePresence(path);
   // Present: the file decides, except that this machine's own (local) file
@@ -356,7 +386,7 @@ export function resolveSelfReport(
   // a broken file: off.
   if (presence === "present") {
     const file = readEffectiveSelfReport(path);
-    if (file && file.source !== "cloud" && enrolled()) return null;
+    if (file && !selfReportFileDecides(file, enrolled, enrolmentId)) return null;
     return file;
   }
   if (presence === "unreadable") return null;
@@ -419,6 +449,63 @@ export function selfReportCloudEnrolled(): boolean {
   }
 }
 
+/**
+ * The id `self-report.json` is bound to on a Cloud-enrolled machine: the
+ * daemon's `enrolment_id` (crates/fpai-collect/src/self_report.rs) of the
+ * credential `Enrolment::resolve` finds, or null when there is none or it
+ * cannot be read. A SHA-256 over a fixed tag and the length-prefixed URL,
+ * machine id and token exactly as stored, first 16 bytes in hex.
+ */
+export function selfReportEnrolmentId(): string | null {
+  const env = (name: string) => process.env[name]?.trim() || undefined;
+  const envUrl = env("FAILPROOFAI_CLOUD_URL");
+  if (envUrl) {
+    const token = env("FAILPROOFAI_CLOUD_TOKEN");
+    const machineId = env("FAILPROOFAI_MACHINE_ID");
+    return token && machineId ? selfReportEnrolmentIdOf(envUrl, machineId, token) : null;
+  }
+  if (selfReportOssMode()) return null;
+  const stored = (path: string): string | null => {
+    try {
+      const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+      if (raw?.schemaVersion !== 1) return null;
+      const { url, machineId, token } = raw;
+      if (typeof url !== "string" || typeof machineId !== "string" || typeof token !== "string" || !token) return null;
+      return selfReportEnrolmentIdOf(url, machineId, token);
+    } catch {
+      return null;
+    }
+  };
+  const override = process.env.FAILPROOFAI_CLOUD_CREDENTIALS;
+  if (override) return stored(override);
+  const creds = credentialsFile();
+  if (selfReportFilePresence(creds) === "missing") return stored(join(failproofaiHome(), "cloud.json"));
+  try {
+    const raw = JSON.parse(readFileSync(creds, "utf8")) as Record<string, unknown>;
+    const cloud = raw?.cloud as Record<string, unknown> | undefined;
+    if (!cloud || typeof cloud !== "object") return null;
+    const { url, machine_id: machineId, token } = cloud;
+    if (typeof url !== "string" || typeof machineId !== "string" || typeof token !== "string" || !token) return null;
+    return selfReportEnrolmentIdOf(url, machineId, token);
+  } catch {
+    return null;
+  }
+}
+
+/** `enrolment_id` in crates/fpai-collect/src/self_report.rs. */
+export function selfReportEnrolmentIdOf(url: string, machineId: string, token: string): string {
+  const h = createHash("sha256");
+  h.update("failproofai self-report enrolment v1");
+  for (const part of [url, machineId, token]) {
+    const bytes = Buffer.from(part, "utf8");
+    const len = Buffer.alloc(8);
+    len.writeBigUInt64BE(BigInt(bytes.length));
+    h.update(len);
+    h.update(bytes);
+  }
+  return h.digest().subarray(0, 16).toString("hex");
+}
+
 function selfReportFilePresence(path: string): "present" | "missing" | "unreadable" {
   try {
     readFileSync(path);
@@ -448,13 +535,14 @@ export type SelfReportState = "on" | "off" | "waiting" | "unreadable";
 export function selfReportSettingsState(
   path: string = selfReportSettingsFile(),
   enrolled: () => boolean = selfReportCloudEnrolled,
+  enrolmentId: () => string | null = selfReportEnrolmentId,
 ): SelfReportState {
   const presence = selfReportFilePresence(path);
   if (presence === "unreadable") return "unreadable";
   if (presence === "present") {
     const file = readEffectiveSelfReport(path);
     if (!file) return "unreadable";
-    if (file.source !== "cloud" && enrolled()) return "waiting";
+    if (!selfReportFileDecides(file, enrolled, enrolmentId)) return "waiting";
     return file.enabled ? "on" : "off";
   }
   if (enrolled()) return "waiting";

@@ -64,6 +64,7 @@ import {
   SELF_REPORT_MCP_TOOL_NAME,
   SELF_REPORT_SERVER_RECORDS,
 } from "./self-report";
+import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -1534,10 +1535,19 @@ export async function evaluateHookEvent(
       }
     }
 
+    // Self Reports' one failure hint per session (self-report-hint.ts): only
+    // where every policy allowed with nothing to say, so it never replaces a
+    // policy's answer.
+    const hint =
+      result.decision === "allow" && result.exitCode === 0 && !result.stdout
+        ? (selfReportFailureHint({ cli, eventType: canonicalEventType, payload: parsed, sessionId: session.sessionId, toolCallId }) ??
+          selfReportSessionStartContext(cli, canonicalEventType))
+        : null;
+
     return {
-      exitCode: result.exitCode,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      exitCode: hint?.exitCode ?? result.exitCode,
+      stdout: hint?.stdout ?? result.stdout,
+      stderr: hint ? [result.stderr, hint.stderr].filter(Boolean).join("\n") : result.stderr,
       evaluation: {
         decision: result.decision,
         policyName: result.policyName,

@@ -37,6 +37,7 @@ fn write_settings(home: &Path, enabled: bool, categories: Vec<Category>) {
             guidance: Some("Prefer one report.".into()),
             mcp: McpEndpoint::on_port(4319),
             updated_at: "2026-11-25T10:00:00Z".into(),
+            enrolment: None,
         },
     )
     .unwrap();
@@ -61,9 +62,20 @@ impl Running {
         let sd = Shutdown::for_test(stop.clone());
         let home = home.to_path_buf();
         let task = tokio::spawn(async move {
-            self_report::serve_with_enrolment(listener, home, sd, Arc::new(move || enrolled))
-                .await
-                .unwrap();
+            self_report::serve_with_enrolment(
+                listener,
+                home,
+                sd,
+                Arc::new(move || {
+                    if enrolled {
+                        self_report::Enrolment::Enrolled(None)
+                    } else {
+                        self_report::Enrolment::NotEnrolled
+                    }
+                }),
+            )
+            .await
+            .unwrap();
         });
         Running {
             port,

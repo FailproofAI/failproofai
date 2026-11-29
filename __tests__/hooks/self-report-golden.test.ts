@@ -89,9 +89,13 @@ describe("Self Reports golden files (CLI)", () => {
   });
 
   it("recognises every per-agent spelling of the tool, and nothing near it", () => {
+    // The golden list is the SDKs' and includes their own `failproofai_report`,
+    // which the hook path must never match: it is also OpenCode's name for
+    // tool `report` on a server called `failproofai`.
     for (const name of lines("tool-names.golden.txt")) {
-      expect(isSelfReportToolName(name), name).toBe(true);
-      expect(isSelfReportToolName(name.toUpperCase()), name).toBe(true);
+      const want = name !== "failproofai_report";
+      expect(isSelfReportToolName(name), name).toBe(want);
+      expect(isSelfReportToolName(name.toUpperCase()), name).toBe(want);
     }
     // The Cloud gateway's server is `failproofai`; its tools are never ours.
     const gateway = ["mcp__failproofai__report", "failproofai__report", "failproofai___report", "mcp_failproofai_report", "failproofai-report", "failproofai/report"];

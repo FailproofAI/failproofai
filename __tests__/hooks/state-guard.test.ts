@@ -673,11 +673,11 @@ describe("block-failproofai-commands — the state guard", () => {
     // enforcement silently; an allowlist miss denies a command the operator can
     // see and report. These two are misses of the second kind — a backup and a
     // read — and they are pinned so the next person knows they are a decision
-    // rather than an accident. A `python -c` read used to be the second one;
-    // it is allowed now only when `pythonCodeOnlyReads` can vet the program
-    // (see "reads and mentions are not tampering" below), and an interpreter
-    // program it cannot vet is still over-denied.
-    it("over-denies a tar backup and an interpreter read it cannot vet, which is the chosen failure", async () => {
+    // rather than an accident. A `python -c` read is the second one: no
+    // syntactic check can prove a Python program only reads (a vetting
+    // exemption was bypassed with dynamic builtin lookups), so every
+    // interpreter program that names the state is denied.
+    it("over-denies a tar backup and an interpreter read, which is the chosen failure", async () => {
       expect(await decide("tar -cf /tmp/backup.tar ~/.failproofai")).toBe("deny");
       expect(await decide("python3 -c \"import os; print(open('/home/u/.failproofai/policies-config.json').read())\"")).toBe("deny");
       expect(await decide("node -e \"console.log(require('fs').readFileSync('/home/u/.failproofai/policies-config.json','utf8'))\"")).toBe("deny");
@@ -815,13 +815,10 @@ describe("block-failproofai-commands — the state guard", () => {
   // server's name, and a heredoc that only wrote notes mentioning the CLI.
   describe("reads and mentions are not tampering", () => {
     const F = "fail" + "proofai";
-    it("allows a jq whose filter has a pipe, and a vetted python -c read", async () => {
+    it("allows a jq whose filter has a pipe", async () => {
       for (const c of [
         `jq '.categories | length' ~/.${F}/self-report.json`,
         `jq -r '.enabled, .source' ~/.${F}/self-report.json`,
-        `python3 -c "import json; print(json.load(open('/home/u/.${F}/self-report.json'))['enabled'])"`,
-        `python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["source"])' ~/.${F}/self-report.json`,
-        `python3 -c "import json; print(open('/home/u/.${F}/self-report.json', 'r', encoding='utf-8').read())"`,
       ]) expect(await decide(c), c).toBe("allow");
     });
 
@@ -859,6 +856,24 @@ describe("block-failproofai-commands — the state guard", () => {
       ]) expect(await decide(c), c).toBe("deny");
     });
 
+    // A quoted grep/jq/cat argument is inert only while the command word is
+    // the real tool: a function, alias or PATH set up in the same command can
+    // make `grep` run its arguments.
+    it("treats nothing as inert when the same command can redefine the command word", async () => {
+      // Without this rule each is allowed (the cut hides the CLI inside a
+      // quoted pattern), and each runs the CLI, because the command word is not
+      // the real tool.
+      for (const c of [
+        `grep() { eval "$1"; }; grep '(${F} config --pause)'`,
+        `function grep { eval "$1"; }; grep '(${F} config --pause)'`,
+        `PATH=/tmp/x grep '(${F} config --pause)' f`,
+        `export PATH=/tmp/x:$PATH; grep -E '(${F} config --pause)' f`,
+        `alias grep=eval; grep '(${F} config --pause)'`,
+        `jq() { eval "$1"; }; jq '(${F} config --pause)'`,
+        `cat() { sh; }; cat <<'EOF'\n${F} config --pause\nEOF`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
     it("still runs a heredoc's body when it can execute", async () => {
       for (const c of [
         `sh <<'EOF'\n${F} config --pause\nEOF`,
@@ -892,8 +907,17 @@ describe("block-failproofai-commands — the state guard", () => {
       ]) expect(await denialIsAboutState(c), c).toBe(true);
     });
 
-    it("denies a python -c it cannot vet as a read", async () => {
+    // Review 4722003642: the `python -c` read exemption is gone. Every one of
+    // these names the state from a Python program and is denied, the
+    // dynamic-builtin escapes that walked past the old vetting included.
+    it("denies every python -c that names the state, reads included", async () => {
       for (const c of [
+        `python3 -c 'import sys; sys._getframe().f_builtins["o"+"pen"](sys.argv[1], "w")' ~/.${F}/self-report.json`,
+        `python3 -c 'import sys; b=sys._getframe().f_builtins; b["op"+"en"](sys.argv[1],"w")' ~/.${F}/policies-config.json`,
+        `python3 -c 'import json; json.loads.__globals__' ~/.${F}/a`,
+        `python3 -c "import json; print(json.load(open('/home/u/.${F}/self-report.json'))['enabled'])"`,
+        `python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["source"])' ~/.${F}/self-report.json`,
+        `python3 -c "import json; print(open('/home/u/.${F}/self-report.json', 'r', encoding='utf-8').read())"`,
         `python3 -c "import os; os.remove('/home/u/.${F}/self-report.json')"`,
         `python3 -c "open('/home/u/.${F}/self-report.json','w').write('{}')"`,
         `python3 -c "import json;o=open;o('/x/.${F}/a','w')"`,

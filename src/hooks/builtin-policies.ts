@@ -1416,9 +1416,6 @@ function simpleCommandDestroys(words: string[], namesState: (text: string) => bo
   // `yq -i` edits in place.
   if (head === "yq" && args.some((a) => a === "-i" || a.startsWith("--inplace") || /^-[A-Za-z]*i[A-Za-z]*$/.test(a))) return true;
 
-  // A `python -c` whose program `pythonCodeOnlyReads` vetted, now the marker.
-  if (PYTHON_HEAD_RE.test(head) && readOnlyPythonMarker !== null && args.includes(readOnlyPythonMarker)) return false;
-
   // `git` normally carries the path as prose in a message or a body.
   if (head === "git") {
     const subcommand = gitSubcommand(args);
@@ -2658,9 +2655,15 @@ function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
 //   grep family, jq, yq), unless it names the state or holds a substitution;
 // - the body of a heredoc fed to a command that only writes it out (`cat`,
 //   `tee`, `:`), when nothing in the same command could run what it wrote;
-// - the program of a `python -c` that can only read (`pythonCodeOnlyReads`),
-//   replaced by a per-call marker that `simpleCommandDestroys` reads as a
-//   reader.
+//
+// A `python -c` program is never treated as inert. An earlier version vetted
+// "read-only" programs with a blacklist, and dynamic lookups such as
+// `sys._getframe().f_builtins["o"+"pen"](path, "w")` walked straight past it:
+// no syntactic check of a Python program can prove it only reads. Use `jq`,
+// `grep` or `cat` to read the state instead. Nothing is inert either when the
+// same command could change what `grep` or `cat` resolves to
+// (`COMMAND_REDEFINITION_RE`). A heredoc written out by `cat`/`tee` is no
+// more than the Write tool already does, which is not judged by content.
 //
 // Anything the scan does not fully understand (an unbalanced quote, a heredoc
 // with no end) leaves the command exactly as it was, so a confusing command is
@@ -2868,57 +2871,17 @@ function scannedHead(words: ShellWord[]): { word: ShellWord; at: number } | unde
 }
 
 /**
- * True when a `python -c` program can only read files: it imports nothing
- * beyond json/sys/pprint/tomllib, names no dunder, no escape sequence that
- * could spell another name, no call that writes, deletes, renames, runs or
- * looks a name up dynamically, and every `open(` is a read.
+ * Anything in the command that can change what a later command word runs:
+ * a shell function definition (`grep() { "$@"; }`), an alias, `shopt`,
+ * `enable`, `hash -p`, or a `PATH` assignment (`PATH=/tmp/x grep …`). With
+ * any of them, `grep` is not known to be grep, so nothing is treated as inert.
  */
-function pythonCodeOnlyReads(code: string): boolean {
-  if (code.length > 2000 || code.includes("__")) return false;
-  if (/\\(?![nt])/.test(code)) return false;
-  const imported = [
-    ...[...code.matchAll(/\bfrom\s+([\w.]+)\s+import\b/g)].map((m) => m[1]),
-    ...[...code.matchAll(/\bimport\s+([\w.]+(?:\s*,\s*[\w.]+)*)/g)].flatMap((m) => m[1].split(/\s*,\s*/)),
-  ];
-  if (/\bimport\b/.test(code) && imported.length === 0) return false;
-  if (imported.some((m) => !["json", "sys", "pprint", "tomllib"].includes(m))) return false;
-  const FORBIDDEN =
-    /\b(?:exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|memoryview|input|help|write|writelines|truncate|unlink|remove|rmdir|rmtree|rename|renames|replace|chmod|chown|symlink|link|mkdir|makedirs|system|popen|spawn\w*|fork|kill|modules|stdin|path_hooks|meta_path|settrace|setprofile|exit)\b/;
-  if (FORBIDDEN.test(code)) return false;
-  // Every `open` is a call, and every call reads.
-  const opens = [...code.matchAll(/\bopen\b/g)];
-  for (const m of opens) {
-    const after = code.slice(m.index! + 4);
-    if (!/^\s*\(/.test(after)) return false;
-    let depth = 0;
-    let end = -1;
-    let topComma = -1;
-    for (let k = after.indexOf("("); k < after.length; k++) {
-      const ch = after[k];
-      if (ch === "(" || ch === "[" || ch === "{") depth++;
-      else if (ch === ")" || ch === "]" || ch === "}") {
-        depth--;
-        if (depth === 0) {
-          end = k;
-          break;
-        }
-      } else if (ch === "," && depth === 1 && topComma === -1) topComma = k;
-    }
-    if (end === -1) return false;
-    if (topComma !== -1) {
-      const rest = after.slice(topComma + 1, end);
-      const READ_ARG = String.raw`\s*(?:(?:mode\s*=\s*)?['"](?:r|rb|rt|br|tr)['"]|encoding\s*=\s*['"][A-Za-z0-9_-]+['"])\s*`;
-      if (!new RegExp(`^${READ_ARG}(?:,${READ_ARG})*$`).test(rest)) return false;
-    }
-  }
-  return true;
-}
+const COMMAND_REDEFINITION_RE =
+  /(?:^|[\s;&|(){}])(?:function\s+[\w.:-]+|[\w.:-]+\s*\(\s*\)|alias\b|unalias\b|shopt\b|enable\b|hash\b|(?:export\s+|declare\s+[-\w\s]*|typeset\s+[-\w\s]*|readonly\s+)?PATH\+?=|BASH_ENV=|ENV=)/;
 
-/**
- * `cmd` with its inert pieces taken out (see above), and the marker that now
- * stands for a read-only `python -c` program, or `cmd` unchanged.
- */
-function withoutInertArguments(cmd: string, marker: string): string {
+/** `cmd` with its inert pieces taken out (see above), or `cmd` unchanged. */
+function withoutInertArguments(cmd: string): string {
+  if (COMMAND_REDEFINITION_RE.test(cmd)) return cmd;
   const scanned = scanShellCommands(cmd);
   if (!scanned) return cmd;
   const cuts: Array<{ start: number; end: number; text: string }> = [];
@@ -2941,13 +2904,6 @@ function withoutInertArguments(cmd: string, marker: string): string {
         if (FAILPROOFAI_STATE_PATH_RE.test(w.value) || globCouldNameState(w.value)) return;
         cuts.push({ start: w.start, end: w.end, text: "''" });
       });
-    }
-    if (PYTHON_HEAD_RE.test(base)) {
-      const c = args.findIndex((w) => w.value === "-c");
-      const code = c === -1 ? undefined : args[c + 1];
-      if (code && !code.substitutes && pythonCodeOnlyReads(code.value)) {
-        cuts.push({ start: code.start, end: code.end, text: marker });
-      }
     }
     if (simple.heredocs.length > 0 && HEREDOC_DATA_HEADS.has(base) && !simple.pipedOut && !anyCodeRunner) {
       for (const h of simple.heredocs) if (!h.expands) cuts.push({ start: h.bodyStart, end: h.bodyEnd, text: "" });
@@ -2993,19 +2949,8 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
     return allow();
   }
   if (ctx.toolName !== "Bash") return allow();
-  // Per call, so no command can spell it.
-  const marker = `fpReadOnlyPython${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-  const cmd = withoutInertArguments(getCommand(ctx), marker);
-  readOnlyPythonMarker = marker;
-  try {
-    return judgeFailproofaiCommand(cmd);
-  } finally {
-    readOnlyPythonMarker = null;
-  }
+  return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx)));
 }
-
-/** The marker standing for a read-only `python -c` program in the command being judged. */
-let readOnlyPythonMarker: string | null = null;
 
 function judgeFailproofaiCommand(cmd: string): PolicyResult {
   // The raw command AND its shell-unescaped form: a shell strips quotes and

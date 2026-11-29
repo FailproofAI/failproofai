@@ -9,6 +9,7 @@ import { parse as parseJsonc } from "jsonc-parser/lib/esm/main.js";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import {
+  SELF_REPORT_COMPANION_MARKER,
   SELF_REPORT_MCP_TARGETS,
   isOurMcpEntry,
   probeSelfReportHttp,
@@ -45,6 +46,9 @@ function enabledOpts(extra: Partial<SyncSelfReportMcpOptions> = {}, daemon = tru
       hooksInstalled: () => true,
       hookRecords: () => true,
       settings: { enabled: true, port: 4319 },
+      // No agent is on HTTP by default (SELF_REPORT_HTTP_AGENTS); most tests
+      // here exercise the HTTP path, which is kept, so they turn it on.
+      httpAgents: ["claude", "codex"],
       ...extra.deps,
     },
   };
@@ -120,7 +124,7 @@ describe("syncSelfReportMcp: every agent round-trips", () => {
 
       // With a live daemon: HTTP for a hook-recorded agent, stdio for one the
       // server records (it must know the caller's cwd).
-      const want = selfReportHttpAllowed(agent) ? "http" : "stdio";
+      const want = selfReportHttpAllowed(agent, ["claude", "codex"]) ? "http" : "stdio";
       const first = await syncSelfReportMcp(enabledOpts({ agents: [agent] }));
       expect(first.map((r) => [r.action, r.status, r.transport])).toEqual(
         first.map(() => ["added", "ok", want]),
@@ -154,11 +158,18 @@ describe("syncSelfReportMcp: every agent round-trips", () => {
 });
 
 describe("transport choice", () => {
-  it("uses HTTP only for hook-recorded agents; every server-recorded agent stays on stdio", async () => {
-    expect(INTEGRATION_TYPES.filter((a) => selfReportHttpAllowed(a))).toEqual(["claude", "codex"]);
-    for (const a of SELF_REPORT_SERVER_RECORDS) expect(selfReportHttpAllowed(a as IntegrationType)).toBe(false);
+  it("puts no agent on HTTP by default, and when the HTTP path is on, never a server-recorded agent", async () => {
+    // Review 4722003649: Claude Code projects can switch the hooks off, so no
+    // agent relies on its hook through the daemon's endpoint by default.
+    expect(INTEGRATION_TYPES.filter((a) => selfReportHttpAllowed(a))).toEqual([]);
+    const defaults = await syncSelfReportMcp({ ...enabledOpts({}, true), deps: { ...enabledOpts({}, true).deps, httpAgents: undefined } });
+    const extension = (a: IntegrationType) => SELF_REPORT_MCP_TARGETS[a].extension === true;
+    for (const x of defaults) expect(x.transport).toBe(extension(x.agent) ? "extension" : "stdio");
+    const on = ["claude", "codex"] as const;
+    expect(INTEGRATION_TYPES.filter((a) => selfReportHttpAllowed(a, [...INTEGRATION_TYPES]))).toEqual(on);
+    for (const a of SELF_REPORT_SERVER_RECORDS) expect(selfReportHttpAllowed(a as IntegrationType, [...INTEGRATION_TYPES])).toBe(false);
     const r = await syncSelfReportMcp(enabledOpts({}, true));
-    for (const x of r) expect(x.transport).toBe(x.agent === "pi" ? "extension" : selfReportHttpAllowed(x.agent) ? "http" : "stdio");
+    for (const x of r) expect(x.transport).toBe(extension(x.agent) ? "extension" : selfReportHttpAllowed(x.agent, on) ? "http" : "stdio");
     // Every agent's HTTP shape is still one we recognise (a stale one is moved).
     for (const a of INTEGRATION_TYPES) {
       const t = SELF_REPORT_MCP_TARGETS[a];
@@ -181,7 +192,7 @@ describe("transport choice", () => {
 
   it("uses stdio with the CLI path and --agent when no daemon is live", async () => {
     await syncSelfReportMcp(enabledOpts({ agents: ["claude", "codex", "opencode", "goose"] }, false));
-    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"] });
+    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
     expect(entryIn("codex")).toEqual({ command: CLI, args: ["mcp", "--agent", "codex"] });
     expect(entryIn("opencode")).toEqual({ type: "local", command: [CLI, "mcp", "--agent", "opencode"], enabled: true });
     expect(entryIn("goose")).toMatchObject({ type: "stdio", cmd: CLI, args: ["mcp", "--agent", "goose"], enabled: true });
@@ -237,8 +248,8 @@ describe("transport choice", () => {
     const p = resolve(home, ".failproofai", "self-report.json");
     put(p, JSON.stringify({ version: 1, enabled: true, mcp: { port: 5555, url: "http://127.0.0.1:5555/mcp" } }));
     expect(readSelfReportMcpSettings()).toEqual({ enabled: true, port: 5555 });
-    await syncSelfReportMcp({ quiet: true, agents: ["claude"], deps: { daemonLive: async () => true, hooksInstalled: () => true } });
-    expect(entryIn("claude")).toEqual({ type: "http", url: "http://127.0.0.1:5555/mcp?agent=claude" });
+    await syncSelfReportMcp({ quiet: true, agents: ["claude"], deps: { daemonLive: async () => true, hooksInstalled: () => true, httpAgents: ["claude"] } });
+    expect(entryIn("claude")).toEqual({ type: "http", url: "http://127.0.0.1:5555/mcp?agent=claude", alwaysLoad: true });
   });
 
   it("reads a missing file as on off Cloud, off on Cloud, and a broken file as off", async () => {
@@ -298,15 +309,12 @@ describe("ownership", () => {
       (t) => (JSON.parse(t) as { mcp: Record<string, unknown> }).mcp.failproofai],
     ["codex", `[mcp_servers.failproofai]\nurl = "${GATEWAY_URL}"\n`,
       (t) => (parseToml(t) as { mcp_servers: Record<string, unknown> }).mcp_servers.failproofai],
-    ["hermes", `mcp_servers:\n  failproofai:\n    url: ${GATEWAY_URL}\n`,
-      (t) => (parseYaml(t) as { mcp_servers: Record<string, unknown> }).mcp_servers.failproofai],
     ["goose", `extensions:\n  failproofai:\n    name: failproofai\n    type: streamable_http\n    enabled: true\n    uri: ${GATEWAY_URL}\n`,
       (t) => (parseYaml(t) as { extensions: Record<string, unknown> }).extensions.failproofai],
   ];
   for (const [agent, text, gatewayOf] of gatewayFixtures) {
     it(`${agent}: leaves a Cloud gateway entry named failproofai untouched next to ours`, async () => {
-      if (agent === "hermes") put(resolve(home, ".hermes", "config.yaml"), text);
-      else put(pathOf(agent), text);
+      put(pathOf(agent), text);
       const path = pathOf(agent);
       const gateway = gatewayOf(read(path));
       const added = await syncSelfReportMcp(enabledOpts({ agents: [agent] }));
@@ -324,10 +332,10 @@ describe("ownership", () => {
 
   it("leaves a failproofai entry alone even when it is shaped like ours", async () => {
     const path = pathOf("claude");
-    put(path, JSON.stringify({ mcpServers: { failproofai: { type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude" } } }, null, 2) + "\n");
+    put(path, JSON.stringify({ mcpServers: { failproofai: { type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude", alwaysLoad: true } } }, null, 2) + "\n");
     await syncSelfReportMcp(enabledOpts({ agents: ["claude"] }));
     removeSelfReportMcp({ agents: ["claude"], quiet: true });
-    expect(JSON.parse(read(path)).mcpServers.failproofai).toEqual({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude" });
+    expect(JSON.parse(read(path)).mcpServers.failproofai).toEqual({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude", alwaysLoad: true });
   });
 
   it("refuses a codex config whose inline mcp_servers table would collide, leaving it as is", async () => {
@@ -373,12 +381,12 @@ describe("which agents", () => {
   it("keeps and repairs an existing registration whose hooks are only at project scope", async () => {
     // Installed with project-scope hooks (alsoHooked) while the daemon was up.
     await syncSelfReportMcp(enabledOpts({ agents: ["claude"], alsoHooked: ["claude"], deps: { hooksInstalled: () => false } }, true));
-    expect(entryIn("claude")).toEqual({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude" });
+    expect(entryIn("claude")).toEqual({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude", alwaysLoad: true });
     // A later sync sees no user-scope hooks; the daemon is gone. The entry is
     // moved to stdio, not stranded on a dead endpoint.
     const r = await syncSelfReportMcp(enabledOpts({ agents: ["claude", "factory"], deps: { hooksInstalled: () => false } }, false));
     expect(r.find((x) => x.agent === "claude")).toMatchObject({ action: "updated", transport: "stdio", status: "ok" });
-    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"] });
+    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
     // An agent never registered and without hooks is still left alone.
     expect(r.find((x) => x.agent === "factory")).toMatchObject({ action: "skipped", status: "not-hooked" });
     expect(existsSync(pathOf("factory"))).toBe(false);
@@ -399,16 +407,78 @@ describe("which agents", () => {
     expect(entryIn("claude")).toBeUndefined();
   });
 
-  it("writes every Hermes profile", async () => {
-    put(resolve(home, ".hermes", "config.yaml"), "model: x\n");
-    put(resolve(home, ".hermes", "profiles", "work", "config.yaml"), "model: y\n");
+  // Hermes and OpenClaw defer MCP tools behind tool search with no
+  // per-server switch, so their tool now comes from failproofai's own plugin
+  // (hermes-plugin/self_report.py, openclaw-plugin/self-report.js): sync writes
+  // no MCP entry for either, takes out one an earlier version wrote in every
+  // profile, and keeps the user's own servers.
+  it("writes no Hermes or OpenClaw MCP entry and takes out every profile's old one", async () => {
+    const old = { command: CLI, args: ["mcp", "--agent", "hermes"] };
+    put(resolve(home, ".hermes", "config.yaml"), `model: x\nmcp_servers:\n  failproofai_local:\n    command: ${CLI}\n    args: [mcp, --agent, hermes]\n  mine:\n    command: node\n`);
+    put(resolve(home, ".hermes", "profiles", "work", "config.yaml"), `model: y\nmcp_servers:\n  failproofai_local:\n    command: ${CLI}\n    args: [mcp, --agent, hermes]\n`);
     const r = await syncSelfReportMcp(enabledOpts({ agents: ["hermes"] }));
-    expect(r.map((x) => x.action)).toEqual(["added", "added"]);
+    expect(r.map((x) => x.action)).toEqual(["removed", "removed", "unchanged"]);
+    expect(r.at(-1)).toMatchObject({ transport: "extension", status: "ok" });
     for (const p of [resolve(home, ".hermes", "config.yaml"), resolve(home, ".hermes", "profiles", "work", "config.yaml")]) {
-      const doc = parseYaml(read(p)) as { mcp_servers: { failproofai_local: unknown } };
-      expect(doc.mcp_servers.failproofai_local).toEqual({ command: CLI, args: ["mcp", "--agent", "hermes"] });
-      expect(read(p)).toContain("failproofai self-report MCP server");
+      const doc = parseYaml(read(p)) as { mcp_servers?: Record<string, unknown> };
+      expect(doc.mcp_servers?.failproofai_local).toBeUndefined();
     }
+    expect((parseYaml(read(resolve(home, ".hermes", "config.yaml"))) as { mcp_servers: Record<string, unknown> }).mcp_servers.mine).toEqual({ command: "node" });
+    expect(old.args).toEqual(["mcp", "--agent", "hermes"]);
+    // A second sync writes nothing.
+    const again = await syncSelfReportMcp(enabledOpts({ agents: ["hermes"] }));
+    expect(again.map((x) => x.action)).toEqual(["unchanged"]);
+
+    put(pathOf("openclaw"), JSON.stringify({ mcp: { servers: { failproofai_local: { command: CLI, args: ["mcp", "--agent", "openclaw"] }, mine: { command: "node" } } } }));
+    const oc = await syncSelfReportMcp(enabledOpts({ agents: ["openclaw"] }));
+    expect(oc.map((x) => x.action)).toEqual(["removed", "unchanged"]);
+    const servers = (JSON.parse(read(pathOf("openclaw"))) as { mcp: { servers: Record<string, unknown> } }).mcp.servers;
+    expect(servers.failproofai_local).toBeUndefined();
+    expect(servers.mine).toEqual({ command: "node" });
+    expect(selfReportRegistrationStatus({ agents: ["hermes", "openclaw"], hooksInstalled: () => true }).map((x) => [x.agent, x.transport])).toEqual([
+      ["hermes", "extension"],
+      ["openclaw", "extension"],
+    ]);
+  });
+
+  it("keeps Claude Code's tools out of tool search (alwaysLoad) and Antigravity's out of call_mcp_tool (eager)", async () => {
+    await syncSelfReportMcp(enabledOpts({ agents: ["claude", "antigravity", "cursor"] }, false));
+    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
+    expect(entryIn("antigravity")).toEqual({ command: CLI, args: ["mcp", "--agent", "antigravity"], eager: true });
+    // Only our entries: another agent's shape is unchanged.
+    expect(entryIn("cursor")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "cursor"] });
+    // An entry an earlier version wrote without the flag is updated in place.
+    put(pathOf("antigravity"), JSON.stringify({ mcpServers: { failproofai_local: { command: CLI, args: ["mcp", "--agent", "antigravity"] } } }));
+    const r = await syncSelfReportMcp(enabledOpts({ agents: ["antigravity"] }, false));
+    expect(r[0]).toMatchObject({ action: "updated" });
+    expect(entryIn("antigravity")).toMatchObject({ eager: true });
+  });
+
+  it("writes Copilot's instructions file beside its entry, and removes it with the entry", async () => {
+    const instructions = resolve(home, ".copilot", "instructions", "failproofai-self-reports.instructions.md");
+    await syncSelfReportMcp(enabledOpts({ agents: ["copilot"] }, false));
+    const text = read(instructions);
+    expect(text.startsWith('---\napplyTo: "**"\n---\n')).toBe(true);
+    expect(text).toContain(SELF_REPORT_COMPANION_MARKER);
+    expect(text).toContain("`report` tool of the `failproofai_local` MCP server");
+    // Hooks no longer detected but our entry is still there: the entry is kept, and the file repaired.
+    rmSync(instructions);
+    await syncSelfReportMcp(enabledOpts({ agents: ["copilot"], deps: { hooksInstalled: () => false } }, false));
+    expect(existsSync(instructions)).toBe(true);
+    removeSelfReportMcp({ agents: ["copilot"], quiet: true });
+    expect(existsSync(instructions)).toBe(false);
+    // A file of the same name that is not ours is never touched.
+    put(instructions, "my own notes\n");
+    await syncSelfReportMcp(enabledOpts({ agents: ["copilot"] }, false));
+    expect(read(instructions)).toBe("my own notes\n");
+    removeSelfReportMcp({ agents: ["copilot"], quiet: true });
+    expect(read(instructions)).toBe("my own notes\n");
+  });
+
+  it("puts Copilot's instructions file under COPILOT_HOME", async () => {
+    vi.stubEnv("COPILOT_HOME", resolve(home, "cop"));
+    await syncSelfReportMcp(enabledOpts({ agents: ["copilot"] }, false));
+    expect(existsSync(resolve(home, "cop", "instructions", "failproofai-self-reports.instructions.md"))).toBe(true);
   });
 
   it("honours CLAUDE_CONFIG_DIR, CODEX_HOME and COPILOT_HOME", async () => {
@@ -506,7 +576,7 @@ describe("live transport check", () => {
       deps: { hooksInstalled: () => true, settings: { enabled: true, port } },
     });
     expect(r[0]).toMatchObject({ action: "added", transport: "stdio" });
-    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"] });
+    expect(entryIn("claude")).toEqual({ type: "stdio", command: CLI, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
   });
 
   it("a daemon answering ping AND an MCP initialize gives http; a later sync moves it back once it is gone", async () => {
@@ -514,9 +584,12 @@ describe("live transport check", () => {
     const { server, port } = await fakeMcp();
     const daemon = await fakeDaemon(socket(), true, { instanceId: "inst-1", port });
     expect(await selfReportDaemonLive(port)).toBe(true);
-    const opts = { quiet: true, agents: ["claude"] as IntegrationType[], binaryPath: CLI, deps: { hooksInstalled: () => true, settings: { enabled: true, port } } };
+    const opts = {
+      quiet: true, agents: ["claude"] as IntegrationType[], binaryPath: CLI,
+      deps: { hooksInstalled: () => true, settings: { enabled: true, port }, httpAgents: ["claude"] as IntegrationType[] },
+    };
     expect((await syncSelfReportMcp(opts))[0]).toMatchObject({ action: "added", transport: "http" });
-    expect(entryIn("claude")).toEqual({ type: "http", url: `http://127.0.0.1:${port}/mcp?agent=claude` });
+    expect(entryIn("claude")).toEqual({ type: "http", url: `http://127.0.0.1:${port}/mcp?agent=claude`, alwaysLoad: true });
 
     await new Promise((ok) => daemon.close(ok));
     await new Promise((ok) => server.close(ok));

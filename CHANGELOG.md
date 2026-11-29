@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.18-beta.4 — 2026-11-29
+
+### Features
+
+- Self Reports: the `report` tool is a direct tool on Hermes and OpenClaw, which defer MCP tools behind their tool search with no per-server switch (so the model saw only a name and never reported). failproofai's Hermes plugin registers it natively and puts it on Hermes' never-deferred list, and the OpenClaw plugin registers a `catalogMode: "direct-only"` tool; both put the server's instructions in the prompt (`pre_llm_call`, `before_prompt_build`) and hand each call to failproofaid's own Self Reports server, so the text, attribution, dedup and logs are the MCP path's. Sync writes no Hermes or OpenClaw MCP entry and removes the old ones (#1062)
+- Self Reports: Claude Code's entry sets `alwaysLoad: true` (its tools are never deferred behind tool search), Antigravity's sets `eager: true` (direct tools rather than `call_mcp_tool`), Copilot gets the instructions in a marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (Copilot shows server instructions only for its built-in allowlist), and Factory droid, which defers every other MCP server, gets them as SessionStart context (#1062)
+- Self Reports: after a tool call that clearly failed (a non-zero exit, a 401 or 403, `not found`, `permission denied`, an MCP `isError`, a tool error), one line of context once per session suggests calling `report` if the agent cannot fix it, on Claude Code, Codex, Cursor, Copilot (its failure event) and Factory. Never on success, on the report call, after a failproofai deny, or while Self Reports is off; it is not a policy and never replaces one's answer (#1062)
+
+### Fixes
+
+- Self Reports: a Cloud settings file is bound to the enrolment whose poll wrote it. After switching to another org, the previous org's "on" no longer records until the new org's setting arrives: every reader (CLI, hook, stdio server, the daemon's HTTP server) treats a file from another enrolment, or from before this change, as missing, which is off while enrolled (#1062)
+- Self Reports: the SDK tool name `failproofai_report` is no longer let past the policies in the hook path. It is also OpenCode's name for a `report` tool on any MCP server called `failproofai`, so a foreign server's tool skipped every policy (#1062)
+- `block-failproofai-commands` no longer treats any `python -c` program as a read: its read-only vetting could be bypassed with dynamic builtin lookups. Nothing in a command is treated as inert when the same command defines a function or alias, or sets `PATH` (#1062)
+- Self Reports: the stdio server suppresses a Claude Code or Codex report only when that agent's hook recorded the same call: same working directory, and each hook row vouches for one call. A report the hook recorded in one project no longer swallows an identical one from another (#1062)
+- Self Reports: Claude Code and Codex are registered over stdio, never on the daemon's endpoint, which records nothing for them. Their entry is user-wide while a project can turn the hooks off (`disableAllHooks` in `.claude/settings.local.json`), and every report from such a project was lost; the stdio server now records what the hook did not (#1062)
+
 ## 1.0.18-beta.3 — 2026-11-27
 
 ### Fixes

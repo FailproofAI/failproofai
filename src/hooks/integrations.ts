@@ -1506,7 +1506,7 @@ interface HermesPluginsConfig {
 
 const HERMES_PLUGIN_ID = "failproofai";
 const HERMES_PLUGIN_MARKER = ".failproofai-managed";
-const HERMES_PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py"] as const;
+const HERMES_PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"] as const;
 /** Basename of the plugin directory inside the npm package. */
 const HERMES_PLUGIN_SOURCE_DIR = "hermes-plugin";
 

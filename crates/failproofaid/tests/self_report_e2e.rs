@@ -129,6 +129,7 @@ fn an_oss_daemon_serves_the_report_tool() {
             guidance: None,
             mcp: fpai_collect::self_report::McpEndpoint::on_port(port),
             updated_at: "2026-11-25T10:00:00Z".into(),
+            enrolment: None,
         },
     )
     .unwrap();
@@ -252,6 +253,7 @@ fn self_report_mcp_events_reach_the_daemon_log() {
             guidance: None,
             mcp: fpai_collect::self_report::McpEndpoint::on_port(port),
             updated_at: "2026-11-25T10:00:00Z".into(),
+            enrolment: None,
         },
     )
     .unwrap();

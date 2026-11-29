@@ -418,6 +418,9 @@ pub struct CloudClient {
     token: String,
     machine_id: String,
     client: Client,
+    /// [`fpai_collect::self_report::enrolment_id`] of the credential as
+    /// stored (before the URL is normalised), the value the CLI computes too.
+    self_report_enrolment: String,
 }
 
 /// On-disk enrolment, written by `failproofai config --connect`.
@@ -600,12 +603,19 @@ fn enrolment_withdrawn() -> bool {
     matches!(Enrolment::resolve(), Ok(None))
 }
 
-/// Is this machine Cloud enrolled, for Self Reports' missing-file rule
-/// (`fpai_collect::self_report::effective_settings`)? The same resolution as
-/// the policy poll; an unreadable credential counts as enrolled, so a missing
-/// `self-report.json` stays off rather than guessing on.
-pub fn self_report_enrolled() -> bool {
-    !enrolment_withdrawn()
+/// Which enrolment this machine is under, for Self Reports' settings readers
+/// (`fpai_collect::self_report::effective_settings`). The same resolution as
+/// the policy poll; an unreadable credential counts as enrolled with no known
+/// identity, so neither a missing file nor any written one turns it on.
+pub fn self_report_enrolled() -> fpai_collect::self_report::Enrolment {
+    use fpai_collect::self_report::{Enrolment as SrEnrolment, enrolment_id};
+    match Enrolment::resolve() {
+        Ok(None) => SrEnrolment::NotEnrolled,
+        Ok(Some(e)) => {
+            SrEnrolment::Enrolled(Some(enrolment_id(&e.base_url, &e.machine_id, &e.token)))
+        }
+        Err(_) => SrEnrolment::Enrolled(None),
+    }
 }
 
 impl Enrolment {
@@ -741,6 +751,8 @@ impl Enrolment {
 
 impl CloudClient {
     fn new(base_url: &str, token: String, machine_id: String) -> Result<Self, String> {
+        let self_report_enrolment =
+            fpai_collect::self_report::enrolment_id(base_url, &machine_id, &token);
         let mut base_url =
             Url::parse(base_url).map_err(|err| format!("invalid FAILPROOFAI_CLOUD_URL: {err}"))?;
         if !matches!(base_url.scheme(), "http" | "https") {
@@ -793,6 +805,7 @@ impl CloudClient {
             token,
             machine_id,
             client,
+            self_report_enrolment,
         })
     }
 
@@ -1209,9 +1222,11 @@ pub fn spawn_maintenance(
                 // Self Reports follow enrolment: written from the response just
                 // accepted, or released when the machine left Cloud. Unknown
                 // (unreadable credential) changes nothing.
+                // Enrolled answers are bound to the credential this pass polled
+                // with, so a later org never inherits an earlier one's file.
                 let self_report_enrolment = match &cloud {
-                    Ok(Some(_)) => Some(true),
-                    Ok(None) => Some(false),
+                    Ok(Some(client)) => Some(Some(client.self_report_enrolment.clone())),
+                    Ok(None) => Some(None),
                     Err(_) => None,
                 };
                 if maintenance_tick(
@@ -1223,7 +1238,11 @@ pub fn spawn_maintenance(
                 ) {
                     floor_reset_pending = false;
                 }
-                crate::self_report::tick(self_report_enrolment, &enrolment_withdrawn);
+                crate::self_report::tick(
+                    self_report_enrolment,
+                    &self_report_enrolled,
+                    &enrolment_withdrawn,
+                );
                 wait_until_shutdown(
                     &shutdown,
                     if enrolled {

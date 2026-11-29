@@ -23,8 +23,9 @@
  *   prediction is wrong (a Codex whose hash scheme changed, say) or the state
  *   changes while the agent runs (a person trusts the hooks mid-session).
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
 import {
   CODEX_UNTRUSTED_NOTICE,
   codexGatesHookTrust,
@@ -38,6 +39,7 @@ import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { selfReportArgs } from "./self-report";
 import { selfReportClip } from "./self-report-names";
+import { failproofaiHome } from "./fp-home";
 
 /** The agents whose hook, when it runs, is the recorder. */
 export const SELF_REPORT_HOOK_RECORDED_AGENTS: readonly string[] = ["claude", "codex"];
@@ -189,30 +191,105 @@ export function selfReportHookState(agent: string, deps: SelfReportHookTrustDeps
 export const SELF_REPORT_HOOK_DEDUPE_MS = 2 * 60 * 1000;
 
 /**
- * Whether `agent`'s hook already recorded this report: a PreToolUse row from
- * that integration, written in the last two minutes, carrying a `selfReport`
- * with the same category and detail (as the hook would have clipped them).
- * An unreadable activity store reads as "no", so a report is recorded rather
- * than lost.
+ * Whether `agent`'s hook already recorded THIS call, and if so claim that
+ * record so it vouches for one call only (review 4722003644).
+ *
+ * A hook row matches when it is a PreToolUse row from that integration,
+ * written in the last two minutes, in the same working directory as this
+ * server (`cwd`; a row or a server without one never matches), carrying a
+ * `selfReport` with the same category and detail as the hook would have
+ * clipped them. Matching on the report's text alone suppressed distinct calls:
+ * a report the hook recorded in project A made an identical report in project
+ * B answer `Recorded.` with no event.
+ *
+ * Each row is consumed by the first call it matches: a receipt named after the
+ * row (its integration, session, tool call id and timestamp) is created with
+ * O_EXCL under `$FAILPROOFAI_HOME/cache/self-report-receipts/`, and a row whose
+ * receipt exists already vouched for another call. So two sessions in one
+ * directory sending the same text each need their own hook row, and a second
+ * identical call in one session is recorded unless its own hook row is there.
+ *
+ * An unreadable activity store reads as "no", and so does a receipt that
+ * cannot be written for any reason but "already there": a report is recorded
+ * rather than lost.
  */
 export function selfReportHookRecordedRecently(
   agent: string,
   args: unknown,
   now: number = Date.now(),
+  cwd?: string,
 ): boolean {
+  if (!cwd) return false;
   const { category, detail } = selfReportArgs(args ?? {});
   const want = { category: selfReportClip(category), detail: selfReportClip(detail) };
+  const here = sameDir(cwd);
   let rows: Array<Record<string, unknown>>;
   try {
     rows = getHookActivityEntriesSince(now - SELF_REPORT_HOOK_DEDUPE_MS) as unknown as Array<Record<string, unknown>>;
   } catch {
     return false;
   }
-  return rows.some((row) => {
+  const candidates = rows.filter((row) => {
     if (row.integration !== agent || row.eventType !== "PreToolUse") return false;
     const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
     if (!Number.isFinite(ts) || now - ts > SELF_REPORT_HOOK_DEDUPE_MS || ts - now > 60_000) return false;
+    if (typeof row.cwd !== "string" || !row.cwd || sameDir(row.cwd) !== here) return false;
     const sr = row.selfReport as { category?: unknown; detail?: unknown } | undefined;
     return !!sr && sr.category === want.category && sr.detail === want.detail;
   });
+  // Oldest first, so concurrent calls claim rows in the order the hooks ran.
+  candidates.sort((x, y) => (x.timestamp as number) - (y.timestamp as number));
+  for (const row of candidates) {
+    const claimed = claimHookRow(row, now);
+    if (claimed === "claimed") return true;
+    if (claimed === "error") return false;
+  }
+  return false;
+}
+
+/** A directory as the filesystem names it (symlinks resolved when it exists). */
+function sameDir(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+/** `$FAILPROOFAI_HOME/cache/self-report-receipts`. */
+export function selfReportReceiptDir(): string {
+  return join(failproofaiHome(), "cache", "self-report-receipts");
+}
+
+/** Claim one hook row for one call: `taken` when another call already did. */
+function claimHookRow(row: Record<string, unknown>, now: number): "claimed" | "taken" | "error" {
+  const dir = selfReportReceiptDir();
+  const id = createHash("sha256")
+    .update(JSON.stringify([row.integration, row.sessionId ?? null, row.toolCallId ?? null, row.timestamp, row.cwd]))
+    .digest("hex")
+    .slice(0, 32);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    pruneReceipts(dir, now);
+    closeSync(openSync(join(dir, id), "wx", 0o600));
+    return "claimed";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "EEXIST" ? "taken" : "error";
+  }
+}
+
+/** Receipts older than the window can match no row any more. */
+function pruneReceipts(dir: string, now: number): void {
+  try {
+    for (const name of readdirSync(dir)) {
+      try {
+        const path = join(dir, name);
+        if (now - statSync(path).mtimeMs > 2 * SELF_REPORT_HOOK_DEDUPE_MS) rmSync(path, { force: true });
+      } catch {
+        // raced with another server's prune
+      }
+    }
+  } catch {
+    // nothing to prune
+  }
 }

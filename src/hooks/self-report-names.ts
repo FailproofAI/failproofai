@@ -60,7 +60,11 @@ export function selfReportClip(text: string, max: number = SELF_REPORT_DETAIL_MA
  * - `failproofai_local___report`: Factory's matcher-regex form of the same name.
  * - `mcp_failproofai_local_report`: Hermes, and Antigravity's eager tools.
  * - `failproofai_local_report`: OpenCode (`<server>_<tool>`).
- * - `failproofai_report`: the SDK tool.
+ * - NOT `failproofai_report`, the SDK tool's name: it is OpenCode's spelling
+ *   of tool `report` on a server named `failproofai` (the Cloud gateway's
+ *   usual name, or anything else), so matching it would let a foreign
+ *   server's tool skip every policy. The SDKs recognise it themselves
+ *   (`isSelfReportTool`); the hook path never early-allows it.
  * - `failproofai_local__report`: OpenClaw and Goose (`<server>__<tool>`).
  * - Cursor: see `isSelfReportCursorCall`; its preToolUse name `MCP:report`
  *   carries no server, so it is never matched by name alone.
@@ -78,7 +82,6 @@ const SELF_REPORT_TOOL_SPELLINGS: ReadonlySet<string> = new Set([
   SELF_REPORT_MCP_TOOL_NAME,
   "failproofai_local___report",
   "failproofai_local__report",
-  SELF_REPORT_SDK_TOOL_NAME,
   "failproofai_local_report",
   "failproofai_local.report",
   "failproofai_local/report",

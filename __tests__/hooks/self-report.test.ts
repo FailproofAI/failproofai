@@ -19,6 +19,9 @@ import {
   resolveSelfReport,
   selfReportArgs,
   selfReportCloudEnrolled,
+  selfReportEnrolmentId,
+  selfReportEnrolmentIdOf,
+  selfReportSettingsState,
   selfReportCloudManaged,
   validateSelfReportCategories,
   validateSelfReportGuidance,
@@ -52,7 +55,7 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "fpai-sr-"));
-  for (const k of ["FAILPROOFAI_HOME", "FAILPROOFAI_CLOUD_URL", "FAILPROOFAI_CLOUD_CREDENTIALS", "FAILPROOFAI_SELF_REPORT_PORT"]) {
+  for (const k of ["FAILPROOFAI_HOME", "FAILPROOFAI_CLOUD_URL", "FAILPROOFAI_CLOUD_TOKEN", "FAILPROOFAI_MACHINE_ID", "FAILPROOFAI_CLOUD_CREDENTIALS", "FAILPROOFAI_SELF_REPORT_PORT"]) {
     savedEnv[k] = process.env[k];
     delete process.env[k];
   }
@@ -100,11 +103,11 @@ describe("tool text and schema (contract §3)", () => {
 });
 
 describe("tool-name matching (contract §1)", () => {
-  it.each(["mcp__failproofai_local__report", "failproofai_local__report", "failproofai_report", "failproofai_local.report", "failproofai_local/report", "MCP__FAILPROOFAI_LOCAL__REPORT"])(
+  it.each(["mcp__failproofai_local__report", "failproofai_local__report", "failproofai_local.report", "failproofai_local/report", "MCP__FAILPROOFAI_LOCAL__REPORT"])(
     "matches %s",
     (name) => expect(isSelfReportToolName(name)).toBe(true),
   );
-  it.each(["report", "mcp__other__report", "mcp__failproofai__report", "failproofai__report", "mcp__failproofai_local__report2", "xfailproofai_report", "Bash", "", undefined, 7])(
+  it.each(["report", "mcp__other__report", "mcp__failproofai__report", "failproofai__report", "mcp__failproofai_local__report2", "xfailproofai_report", "failproofai_report", "FAILPROOFAI_REPORT", "Bash", "", undefined, 7])(
     "does not match %s",
     (name) => expect(isSelfReportToolName(name)).toBe(false),
   );
@@ -198,15 +201,81 @@ describe("resolveSelfReport: on by default (contract §4)", () => {
 describe("settings-cases.golden.json: the same on/off as the daemon's readers", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "..", "..", "test-fixtures", "self-report", "settings-cases.golden.json"), "utf8"),
-  ) as { cases: { name: string; file?: unknown; text?: string; enrolled: boolean; on: boolean }[] };
+  ) as {
+    cases: { name: string; file?: unknown; text?: string; enrolled: boolean; currentEnrolment?: string; on: boolean }[];
+    enrolmentIds: { url: string; machineId: string; token: string; id: string }[];
+  };
   for (const c of fixture.cases) {
     it(c.name, () => {
       const path = join(home, "self-report.json");
       if (c.text !== undefined) writeFileSync(path, c.text);
       else if (c.file !== null && c.file !== undefined) writeFileSync(path, JSON.stringify(c.file, null, 2));
-      expect(resolveSelfReport(path, () => c.enrolled)?.enabled === true).toBe(c.on);
+      expect(resolveSelfReport(path, () => c.enrolled, () => c.currentEnrolment ?? null)?.enabled === true).toBe(c.on);
     });
   }
+  it("computes the same enrolment ids as the daemon", () => {
+    for (const v of fixture.enrolmentIds) expect(selfReportEnrolmentIdOf(v.url, v.machineId, v.token)).toBe(v.id);
+  });
+});
+
+describe("a Cloud file is bound to the enrolment that wrote it (review 4719314971)", () => {
+  const cloudFile = (id: string | undefined, enabled = true) => ({
+    version: 1, enabled, source: "cloud", categories: DEFAULT_CATEGORIES, guidance: null,
+    mcp: { port: 4319, url: "http://127.0.0.1:4319/mcp" }, updatedAt: "2026-11-29T00:00:00Z",
+    ...(id ? { enrolment: id } : {}),
+  });
+  const enrol = (token: string) =>
+    writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { url: "https://app.example.test", machine_id: "machine-1", token } }));
+  it("org A's 'on' stops deciding the moment the credential switches to org B", async () => {
+    enrol("tok-org-a");
+    const idA = selfReportEnrolmentId();
+    expect(idA).toBe(selfReportEnrolmentIdOf("https://app.example.test", "machine-1", "tok-org-a"));
+    writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(idA!)));
+    expect(resolveSelfReport()?.enabled).toBe(true);
+    expect(selfReportSettingsState()).toBe("on");
+    // Switch to org B; B's first answer has not been written yet.
+    enrol("tok-org-b");
+    expect(selfReportEnrolmentId()).not.toBe(idA);
+    expect(resolveSelfReport()).toBeNull();
+    expect(selfReportSettingsState()).toBe("waiting");
+    // Every reader agrees: the stdio server lists no tool and records nothing.
+    const listed = await handleSelfReportRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect((listed as { result: { tools: unknown[] } }).result.tools).toEqual([]);
+    // B's answer, bound to B, decides.
+    writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(selfReportEnrolmentId()!, false)));
+    expect(resolveSelfReport()?.enabled).toBe(false);
+  });
+  it("a cloud file with no enrolment (an older daemon) or an unreadable credential is off while enrolled", () => {
+    enrol("tok-org-a");
+    writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(undefined)));
+    expect(resolveSelfReport()).toBeNull();
+    writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(selfReportEnrolmentId()!)));
+    expect(resolveSelfReport()?.enabled).toBe(true);
+    writeFileSync(join(home, "credentials.json"), "{broken");
+    expect(selfReportCloudEnrolled()).toBe(true);
+    expect(selfReportEnrolmentId()).toBeNull();
+    expect(resolveSelfReport()).toBeNull();
+  });
+  it("reads the id from the env, the named credential file and the legacy cloud.json like the daemon", () => {
+    process.env.FAILPROOFAI_CLOUD_URL = " https://app.example.test ";
+    expect(selfReportEnrolmentId()).toBeNull(); // no token or machine id: the daemon's resolve errors
+    process.env.FAILPROOFAI_CLOUD_TOKEN = "tok-org-a";
+    process.env.FAILPROOFAI_MACHINE_ID = "machine-1";
+    expect(selfReportEnrolmentId()).toBe(selfReportEnrolmentIdOf("https://app.example.test", "machine-1", "tok-org-a"));
+    delete process.env.FAILPROOFAI_CLOUD_URL;
+    delete process.env.FAILPROOFAI_CLOUD_TOKEN;
+    delete process.env.FAILPROOFAI_MACHINE_ID;
+    writeFileSync(join(home, "cloud.json"), JSON.stringify({ schemaVersion: 1, url: "u", machineId: "m", token: "t" }));
+    expect(selfReportEnrolmentId()).toBe(selfReportEnrolmentIdOf("u", "m", "t"));
+    const named = join(home, "named.json");
+    writeFileSync(named, JSON.stringify({ schemaVersion: 1, url: "u2", machineId: "m", token: "t" }));
+    process.env.FAILPROOFAI_CLOUD_CREDENTIALS = named;
+    try {
+      expect(selfReportEnrolmentId()).toBe(selfReportEnrolmentIdOf("u2", "m", "t"));
+    } finally {
+      delete process.env.FAILPROOFAI_CLOUD_CREDENTIALS;
+    }
+  });
 });
 
 describe("enrolling with a local settings file in place", () => {
@@ -215,6 +284,8 @@ describe("enrolling with a local settings file in place", () => {
     expect(resolveSelfReport()?.enabled).toBe(true);
     // Enrolled now; the daemon's first poll has not been applied yet.
     process.env.FAILPROOFAI_CLOUD_URL = "https://cloud.example.invalid";
+    process.env.FAILPROOFAI_CLOUD_TOKEN = "tok";
+    process.env.FAILPROOFAI_MACHINE_ID = "machine";
     expect(resolveSelfReport()).toBeNull();
     // Every reader agrees: the stdio server hides the tool, the hook records nothing.
     const listed = await handleSelfReportRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
@@ -222,7 +293,12 @@ describe("enrolling with a local settings file in place", () => {
     const status = await runSelfReportCommand(["status", "--verbose"], { registrations: () => [], probeEndpoint: async () => false, daemonExpected: () => false });
     expect(status.lines[0]).toContain("off (waiting for FailproofAI Cloud");
     // The org's setting arrives (the daemon writes a cloud file): it decides.
-    const cloud = { ...JSON.parse(readFileSync(join(home, "self-report.json"), "utf8")), source: "cloud", enabled: true };
+    const cloud = {
+      ...JSON.parse(readFileSync(join(home, "self-report.json"), "utf8")),
+      source: "cloud",
+      enabled: true,
+      enrolment: selfReportEnrolmentIdOf("https://cloud.example.invalid", "machine", "tok"),
+    };
     writeFileSync(join(home, "self-report.json"), JSON.stringify(cloud));
     expect(resolveSelfReport()?.enabled).toBe(true);
     writeFileSync(join(home, "self-report.json"), JSON.stringify({ ...cloud, enabled: false }));
@@ -493,7 +569,7 @@ describe("failproofai mcp (stdio, spawned)", () => {
       join(home, "hook-activity", "current.jsonl"),
       JSON.stringify({
         timestamp: Date.now() - 500, eventType: "PreToolUse", integration: "claude", sessionId: "c1", decision: "allow",
-        toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
+        cwd: home, toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
       }) + "\n",
     );
     await runMcp(["--agent", "claude"], [INIT, CALL], home);
@@ -725,12 +801,16 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(text).toContain("updated in Claude Code (stdio)");
     expect(text).toMatch(/claude +stdio/);
 
-    // Healthy, or skipSync: no write.
+    // An answering HTTP endpoint is still repaired: no agent belongs on HTTP
+    // any more (a Claude Code project can switch its hooks off).
     synced = 0;
     rows = [row({ transport: "http", endpoint: "http://127.0.0.1:4319/mcp?agent=claude" })];
     await runSelfReportCommand(["status", "--verbose"], {
       probeEndpoint: async () => true, daemonLive: async () => true, registrations: () => rows, sync: async () => (synced++, []),
     });
+    expect(synced).toBe(1);
+    // skipSync: no write.
+    synced = 0;
     await runSelfReportCommand(["status", "--verbose"], { skipSync: true, probeEndpoint: async () => false, registrations: () => rows, sync: async () => (synced++, []) });
     expect(synced).toBe(0);
   });

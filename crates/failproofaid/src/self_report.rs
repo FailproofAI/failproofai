@@ -64,7 +64,8 @@ pub fn decode(raw: &Value) -> Option<Desired> {
 }
 
 /// The last accepted response's block, waiting for the maintenance lane to
-/// apply it. Outer `None`: no fresh response since the last apply.
+/// apply it. Outer `None`: no fresh response since the last apply. The lane
+/// writes it bound to the enrolment that polled ([`tick`]).
 static PENDING: Mutex<Option<Option<Desired>>> = Mutex::new(None);
 
 /// Called with every ACCEPTED desired-state response.
@@ -87,6 +88,7 @@ pub fn effective(desired: Option<&Desired>, port: u16, updated_at: String) -> Se
         guidance: sr::sanitize_guidance(desired.and_then(|d| d.guidance.as_deref())),
         mcp: McpEndpoint::on_port(port),
         updated_at,
+        enrolment: None,
     }
 }
 
@@ -110,21 +112,34 @@ pub struct Applied {
 /// - `source`: a local file is set aside while the org's setting is awaited,
 ///   which reads as off, so an org "on" that matches the old local "on" still
 ///   has agents to register;
+/// - `enrolment`: a file another enrolment wrote (a previous org) read as off
+///   for this one, so the same holds;
 /// - `enabled`, and the endpoint while on (its port is in the HTTP entries).
 fn entries_may_change(previous: Option<&Settings>, next: &Settings) -> bool {
     let Some(previous) = previous else {
         return true;
     };
     previous.source != next.source
+        || previous.enrolment != next.enrolment
         || previous.enabled != next.enabled
         || (next.enabled && previous.mcp != next.mcp)
 }
 
 /// Write `path` for this response, only when its content (not `updatedAt`)
 /// changed.
-pub fn apply(path: &Path, desired: Option<&Desired>, port: u16) -> io::Result<Applied> {
+///
+/// `enrolment` is [`sr::enrolment_id`] of the credential whose poll produced
+/// `desired`; readers honour the file only while the machine is enrolled as
+/// that same credential.
+pub fn apply(
+    path: &Path,
+    desired: Option<&Desired>,
+    port: u16,
+    enrolment: &str,
+) -> io::Result<Applied> {
     let previous = sr::read_settings(path);
-    let next = effective(desired, port, now_rfc3339());
+    let mut next = effective(desired, port, now_rfc3339());
+    next.enrolment = Some(enrolment.to_string());
     if previous.as_ref().is_some_and(|p| p.same_content(&next)) {
         return Ok(Applied {
             written: false,
@@ -153,7 +168,7 @@ pub fn release(path: &Path) -> io::Result<bool> {
         Ok(()) => {
             let now_on = path
                 .parent()
-                .and_then(|home| sr::effective_settings(home, &|| false))
+                .and_then(|home| sr::effective_settings(home, &|| sr::Enrolment::NotEnrolled))
                 .is_some_and(|s| s.enabled);
             Ok(previous.enabled || now_on)
         }
@@ -162,15 +177,21 @@ pub fn release(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// One maintenance-lane pass. `enrolled`: `Some(true)` enrolled, `Some(false)`
-/// definitely not, `None` unknown (credential unreadable: change nothing).
-pub fn tick(enrolled: Option<bool>, withdrawn: &dyn Fn() -> bool) {
+/// One maintenance-lane pass. `polled_as`: `Some(Some(id))` enrolled, with
+/// [`sr::enrolment_id`] of the credential this pass polled with,
+/// `Some(None)` definitely not enrolled, `None` unknown (credential
+/// unreadable: change nothing). `current` is the enrolment right now.
+pub fn tick(
+    polled_as: Option<Option<String>>,
+    current: &dyn Fn() -> sr::Enrolment,
+    withdrawn: &dyn Fn() -> bool,
+) {
     let Ok(home) = crate::paths::failproofai_home() else {
         return;
     };
     let path = sr::settings_path(&home);
-    match enrolled {
-        Some(true) => {
+    match polled_as {
+        Some(Some(enrolment)) => {
             let Some(desired) = take_pending() else {
                 return;
             };
@@ -179,7 +200,18 @@ pub fn tick(enrolled: Option<bool>, withdrawn: &dyn Fn() -> bool) {
             if withdrawn() {
                 return;
             }
-            match apply(&path, desired.as_ref(), port()) {
+            // The credential changed while the poll was in flight (another
+            // org): this answer is the previous enrolment's. Drop it; the next
+            // poll answers for the new one, and until then readers find no
+            // file of this enrolment's and treat the feature as off.
+            if !pending_still_applies(&enrolment, &current()) {
+                tracing::info!(
+                    "Self Reports: the Cloud credential changed during the poll; \
+                     waiting for the new enrolment's setting"
+                );
+                return;
+            }
+            match apply(&path, desired.as_ref(), port(), &enrolment) {
                 Ok(Applied {
                     written: true,
                     needs_sync,
@@ -203,7 +235,7 @@ pub fn tick(enrolled: Option<bool>, withdrawn: &dyn Fn() -> bool) {
                 ),
             }
         }
-        Some(false) => {
+        Some(None) => {
             // Drop any response still pending from before the disconnect.
             let _ = take_pending();
             match release(&path) {
@@ -220,6 +252,12 @@ pub fn tick(enrolled: Option<bool>, withdrawn: &dyn Fn() -> bool) {
         }
         None => {}
     }
+}
+
+/// Whether an answer polled as `polled_as` may still be written: the machine
+/// is enrolled right now as that same credential.
+fn pending_still_applies(polled_as: &str, current: &sr::Enrolment) -> bool {
+    matches!(current, sr::Enrolment::Enrolled(Some(id)) if id == polled_as)
 }
 
 /// Log one Self Reports event that arrived over the socket (`selfReportLog`):
@@ -268,7 +306,7 @@ const STARTUP_LISTEN_WAIT: Duration = Duration::from_secs(10);
 
 /// Whether the startup sync should run: Self Reports is on (a missing file is
 /// on off Cloud; `sr::effective_settings`).
-fn enabled_on_disk(home: &Path, enrolled: &dyn Fn() -> bool) -> bool {
+fn enabled_on_disk(home: &Path, enrolled: &dyn Fn() -> sr::Enrolment) -> bool {
     sr::effective_settings(home, enrolled).is_some_and(|s| s.enabled)
 }
 
@@ -642,7 +680,7 @@ mod tests {
         // First write, even while off: before it the machine was on by default
         // (or off while it waited), so the agents' entries are unknown.
         assert_eq!(
-            apply(&path, None, 4319).unwrap(),
+            apply(&path, None, 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
@@ -650,7 +688,7 @@ mod tests {
         );
         let first = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
-            apply(&path, None, 4319).unwrap(),
+            apply(&path, None, 4319, "enrolment-a").unwrap(),
             Applied {
                 written: false,
                 needs_sync: false
@@ -659,7 +697,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), first, "untouched");
 
         assert_eq!(
-            apply(&path, Some(&on), 4319).unwrap(),
+            apply(&path, Some(&on), 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
@@ -677,7 +715,7 @@ mod tests {
             guidance: None,
         };
         assert_eq!(
-            apply(&path, Some(&custom), 4319).unwrap(),
+            apply(&path, Some(&custom), 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: false
@@ -685,14 +723,14 @@ mod tests {
         );
         // A new port does, while enabled.
         assert_eq!(
-            apply(&path, Some(&custom), 4400).unwrap(),
+            apply(&path, Some(&custom), 4400, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
             }
         );
         assert_eq!(
-            apply(&path, None, 4400).unwrap(),
+            apply(&path, None, 4400, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
@@ -718,7 +756,7 @@ mod tests {
         };
         let path = temp_path("first-cloud");
         assert_eq!(
-            apply(&path, Some(&on), 4319).unwrap(),
+            apply(&path, Some(&on), 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
@@ -731,7 +769,7 @@ mod tests {
         local.source = "local".into();
         sr::write_settings(&path, &local).unwrap();
         assert_eq!(
-            apply(&path, Some(&on), 4319).unwrap(),
+            apply(&path, Some(&on), 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
                 needs_sync: true
@@ -747,7 +785,8 @@ mod tests {
                     guidance: Some("Be brief.".into()),
                     ..Default::default()
                 }),
-                4319
+                4319,
+                "enrolment-a"
             )
             .unwrap(),
             Applied {
@@ -756,6 +795,52 @@ mod tests {
             }
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Review 4719314971: a file written for org A must not decide for org B.
+    /// The file is bound to the enrolment that polled; a switch rewrites it
+    /// and syncs, and until then a reader enrolled as B finds it off.
+    #[test]
+    fn a_cloud_file_is_bound_to_the_enrolment_that_wrote_it() {
+        let path = temp_path("bound");
+        let home = path.parent().unwrap().to_path_buf();
+        let on = Desired {
+            enabled: true,
+            ..Default::default()
+        };
+        apply(&path, Some(&on), 4319, "enrolment-a").unwrap();
+        assert_eq!(
+            sr::read_settings(&path).unwrap().enrolment.as_deref(),
+            Some("enrolment-a")
+        );
+        let as_a = || sr::Enrolment::Enrolled(Some("enrolment-a".into()));
+        let as_b = || sr::Enrolment::Enrolled(Some("enrolment-b".into()));
+        let unknown = || sr::Enrolment::Enrolled(None);
+        assert!(enabled_on_disk(&home, &as_a), "A's own file");
+        assert!(
+            !enabled_on_disk(&home, &as_b),
+            "A's file while enrolled as B"
+        );
+        assert!(!enabled_on_disk(&home, &unknown), "credential unreadable");
+        // B's first answer rewrites the file (same content otherwise) and syncs.
+        assert_eq!(
+            apply(&path, Some(&on), 4319, "enrolment-b").unwrap(),
+            Applied {
+                written: true,
+                needs_sync: true
+            }
+        );
+        assert!(enabled_on_disk(&home, &as_b));
+        assert!(!enabled_on_disk(&home, &as_a));
+        // An answer polled as A is not written once the machine is B.
+        assert!(pending_still_applies("enrolment-b", &as_b()));
+        assert!(!pending_still_applies("enrolment-a", &as_b()));
+        assert!(!pending_still_applies("enrolment-a", &unknown()));
+        assert!(!pending_still_applies(
+            "enrolment-a",
+            &sr::Enrolment::NotEnrolled
+        ));
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]
@@ -777,6 +862,7 @@ mod tests {
                 ..Default::default()
             }),
             4319,
+            "enrolment-a",
         )
         .unwrap();
         assert!(
@@ -787,7 +873,7 @@ mod tests {
 
         // A disabled cloud file: the machine is open source now, where Self
         // Reports is on by default, so agents need the sync too...
-        apply(&path, None, 4319).unwrap();
+        apply(&path, None, 4319, "enrolment-a").unwrap();
         assert!(
             release(&path).unwrap(),
             "off -> the open-source default (on)"
@@ -801,7 +887,7 @@ mod tests {
             r#"{"selfReport":{"enabled":false}}"#,
         )
         .unwrap();
-        apply(&path, None, 4319).unwrap();
+        apply(&path, None, 4319, "enrolment-a").unwrap();
         assert!(
             !release(&path).unwrap(),
             "a disabled one with a local off does not"
@@ -836,8 +922,8 @@ mod tests {
     #[test]
     fn the_startup_sync_runs_only_when_self_reports_is_on() {
         let home = temp_path("startup").parent().unwrap().to_path_buf();
-        let oss = || false;
-        let cloud = || true;
+        let oss = || sr::Enrolment::NotEnrolled;
+        let cloud = || sr::Enrolment::Enrolled(Some("enrolment-a".into()));
         assert!(
             enabled_on_disk(&home, &oss),
             "no file, open source: on by default"
@@ -847,6 +933,7 @@ mod tests {
             "no file, enrolled: off until written"
         );
         let mut s = effective(None, 4319, "2026-11-26T00:00:00Z".into());
+        s.enrolment = Some("enrolment-a".into());
         sr::write_settings(&sr::settings_path(&home), &s).unwrap();
         assert!(!enabled_on_disk(&home, &oss), "disabled");
         s.enabled = true;
@@ -1056,7 +1143,14 @@ mod tests {
     #[test]
     fn the_first_cloud_write_after_an_enrolled_config_registers_every_hooked_agent() {
         let m = ServiceMachine::new("cloud-first-sync");
-        std::fs::write(m.fp_home().join("credentials.json"), r#"{"cloud":{}}"#).unwrap();
+        // A real enrolment: the org's file is bound to it, and the CLI's
+        // readers compute the same id from this credential.
+        std::fs::write(
+            m.fp_home().join("credentials.json"),
+            r#"{"cloud":{"url":"https://app.example.test","machine_id":"machine-1","token":"tok-org-a"}}"#,
+        )
+        .unwrap();
+        let enrolment = sr::enrolment_id("https://app.example.test", "machine-1", "tok-org-a");
         let settings = sr::settings_path(&m.fp_home());
         assert!(!settings.exists());
 
@@ -1084,7 +1178,7 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        let applied = apply(&settings, Some(&on), 4319).unwrap();
+        let applied = apply(&settings, Some(&on), 4319, &enrolment).unwrap();
         assert_eq!(
             applied,
             Applied {
@@ -1109,7 +1203,7 @@ mod tests {
         assert!(m.config(".codex/config.toml").contains(&link));
         // And the same answer again changes nothing.
         assert_eq!(
-            apply(&settings, Some(&on), 4319).unwrap(),
+            apply(&settings, Some(&on), 4319, &enrolment).unwrap(),
             Applied {
                 written: false,
                 needs_sync: false

@@ -19,6 +19,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .client import PolicyVerdict, evaluate_policy
 from .ledger import InstructionLedger, LedgerError
+from .self_report import SelfReportTool, register_self_report_tool
 
 logger = logging.getLogger(__name__)
 
@@ -665,6 +666,9 @@ class FailproofAIPlugin:
         )
         self._handoff = _ReminderHandoff()
         self._delivered = _TurnDeliveries()
+        # Set by register() once the Self Reports tool is registered: its
+        # instructions then ride pre_llm_call with the protocol hint.
+        self.self_report: SelfReportTool | None = None
 
     def _fallback(self, error: Exception) -> dict[str, str] | None:
         logger.error("FailproofAI evaluator unavailable: %s", error)
@@ -980,7 +984,13 @@ class FailproofAIPlugin:
 
     @_guarded(_protocol_context)
     def pre_llm_call(self, **kwargs: Any) -> dict[str, str]:
-        return {"context": _PROTOCOL_CONTEXT}
+        instructions = ""
+        if self.self_report is not None:
+            try:
+                instructions = self.self_report.instructions()
+            except Exception as exc:
+                logger.warning("FailproofAI Self Reports instructions unavailable: %s", exc)
+        return {"context": f"{_PROTOCOL_CONTEXT}\n\n{instructions}" if instructions else _PROTOCOL_CONTEXT}
 
     @_guarded(_nothing)
     def on_session_reset(self, session_id: str = "", **kwargs: Any) -> None:
@@ -1034,16 +1044,25 @@ def register(ctx: Any) -> None:
             except Exception as exc:
                 logger.error("FailproofAI could not register Hermes tool_execution middleware: %s", exc)
         middleware = plugin.wraps_execution
+        # Self Reports: the report tool as a direct native tool (never behind
+        # Hermes' tool search), recorded by failproofaid like the MCP call was.
+        try:
+            plugin.self_report = register_self_report_tool(ctx)
+        except Exception as exc:
+            logger.error("FailproofAI could not register the Self Reports tool: %s", exc)
+        self_report_tool = plugin.self_report is not None
     except Exception as exc:
         logger.exception("FailproofAI plugin failed to register")
         error = f"{type(exc).__name__}: {exc}"
         middleware = False
+        self_report_tool = False
 
     beat.update(
         stage="end",
         register_ok=not error and hooks == list(_HOOKS),
         hooks_registered=hooks,
         middleware_registered=middleware,
+        self_report_tool=self_report_tool,
     )
     if error:
         beat["error"] = error

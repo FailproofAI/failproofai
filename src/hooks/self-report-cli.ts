@@ -23,6 +23,7 @@ import {
   readLocalSelfReportConfig,
   resolveSelfReport,
   selfReportCloudEnrolled,
+  selfReportFileDecides,
   selfReportCloudManaged,
   selfReportSettingsFile,
   validateSelfReportCategories,
@@ -181,7 +182,7 @@ function selfReportRegistrationLines(
         const mine = ok && owned.get(port!) === true;
         state = `http   ${r.endpoint ?? "?"} ${mine ? "(answering)" : ok ? "(answering, but NOT this home's daemon)" : "(NOT answering)"}`;
       } else if (r.registered && r.transport === "extension") {
-        state = "tool offered by failproofai's Pi extension (loaded with its hooks)";
+        state = `tool offered by failproofai's ${r.agent === "pi" ? "Pi extension" : r.agent === "hermes" ? "Hermes plugin" : "OpenClaw plugin"} (loaded with its hooks)`;
       } else if (r.registered) {
         const ok = !!r.endpoint && selfReportCommandRunnable(r.endpoint);
         state = `stdio  ${r.endpoint ?? "?"} ${ok ? "(runnable)" : "(NOT runnable)"}`;
@@ -295,7 +296,9 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   if (!settings) {
     const missing = !file && !selfReportFileExists();
     // This machine's own file, set aside while the org's setting is awaited.
-    const awaitingCloud = !!file && file.source !== "cloud" && selfReportCloudEnrolled();
+    // This machine's own file, or one another enrolment (a previous org)
+    // left, set aside while this enrolment's setting is awaited.
+    const awaitingCloud = !!file && selfReportCloudEnrolled() && !selfReportFileDecides(file);
     const why = awaitingCloud || (missing && selfReportCloudEnrolled()) ? "waiting" : missing ? "config" : "unreadable";
     if (asJson) {
       return {

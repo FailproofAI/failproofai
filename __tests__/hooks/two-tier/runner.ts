@@ -52,6 +52,15 @@ export function enterSandbox(): CorpusSandbox {
   const packs = join(root, "packs");
   mkdirSync(fpHome, { recursive: true });
   mkdirSync(packs, { recursive: true });
+  // Self Reports off. The golden was recorded before Self Reports existed, and
+  // on by default it now answers Factory's SessionStart with its instructions
+  // and adds a one-time hint after a failed tool call: intended, and pinned
+  // in __tests__/hooks/self-report-hint.test.ts, not here, where the claim is
+  // only that Jev unconfigured changes nothing.
+  writeFileSync(
+    join(fpHome, "self-report.json"),
+    JSON.stringify({ version: 1, enabled: false, source: "local", categories: [], guidance: null, mcp: { port: 4319, url: "http://127.0.0.1:4319/mcp" }, updatedAt: "" }),
+  );
   process.env.HOME = home;
   process.env.FAILPROOFAI_HOME = fpHome;
   process.env.FAILPROOFAI_PACK_DIR = packs;

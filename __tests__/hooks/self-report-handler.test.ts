@@ -37,6 +37,7 @@ import { readMergedHooksConfig } from "../../src/hooks/hooks-config";
 import { jevChecksInstalled } from "../../src/hooks/effective-reviewers";
 import { writePause } from "../../src/hooks/session-pause";
 import { _resetForTest } from "../../src/hooks/hook-activity-store";
+import { INTEGRATION_TYPES } from "../../src/hooks/types";
 import { HEALTH_PROBE_SOURCE } from "../../src/hooks/health-probe";
 import { writeEffectiveSelfReport } from "../../src/hooks/self-report";
 
@@ -306,6 +307,32 @@ describe("Self Reports short-circuit", () => {
     expect(loadAllCustomHooks).toHaveBeenCalled();
     expect(rows().some((r) => r.selfReport !== undefined)).toBe(false);
   });
+
+  // Review 4719314976: a foreign MCP server named `failproofai` (the Cloud
+  // gateway's usual name) must never have a tool early-allowed as ours, in any
+  // harness's spelling. `failproofai_report` is OpenCode's name for its
+  // `report` tool and also the SDK tool's name: neither skips the policies.
+  const FOREIGN_FAILPROOFAI_TOOLS = [
+    "failproofai_report",
+    "mcp__failproofai__report",
+    "failproofai__report",
+    "failproofai___report",
+    "mcp_failproofai_report",
+    "failproofai-report",
+    "failproofai/report",
+    "failproofai.report",
+    "failproofai:report",
+    "mcp:failproofai:report",
+  ];
+  it.each(INTEGRATION_TYPES.flatMap((cli) => FOREIGN_FAILPROOFAI_TOOLS.map((name) => [cli, name] as const)))(
+    "sends a foreign failproofai server's tool through the policies: %s %s",
+    async (cli, name) => {
+      const out = await evaluateHookEvent("PreToolUse", cli, payload(name, { category: "looping", detail: "x" }));
+      expect(out.evaluation?.decision).toBe("deny");
+      expect(loadAllCustomHooks).toHaveBeenCalled();
+      expect(rows().some((r) => r.selfReport !== undefined)).toBe(false);
+    },
+  );
 
   it("does not early-allow Cursor or Antigravity calls naming the Cloud gateway's server failproofai", async () => {
     for (const event of ["preToolUse", "beforeMCPExecution"]) {

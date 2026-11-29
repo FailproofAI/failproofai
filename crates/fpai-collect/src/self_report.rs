@@ -216,6 +216,13 @@ pub struct Settings {
     pub mcp: McpEndpoint,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+    /// A `cloud` file's enrolment: [`enrolment_id`] of the credential whose
+    /// poll wrote it. A cloud file decides only while the machine is enrolled
+    /// as that same credential; one left by a previous org (or one without
+    /// this field, from an older daemon) reads as missing until this
+    /// credential's own answer is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrolment: Option<String>,
 }
 
 impl Settings {
@@ -252,18 +259,64 @@ pub fn parse_settings(text: &str) -> Option<Settings> {
         .filter(|s| s.version == SETTINGS_VERSION)
 }
 
-/// Whether a file that parsed may decide anything. A file this machine wrote
-/// itself (`source` anything but `cloud`) does not while it is Cloud enrolled:
-/// there the organization decides, so until the daemon writes the org's
-/// setting the feature is off, exactly as with no file at all.
-fn authoritative(settings: Settings, enrolled: &dyn Fn() -> bool) -> Option<Settings> {
-    (settings.source == "cloud" || !enrolled()).then_some(settings)
+/// Whether a file that parsed may decide anything (identical to the CLI's
+/// `resolveSelfReport`):
+///
+/// - not enrolled: the file decides (a `cloud` one is released by the daemon's
+///   next tick);
+/// - enrolled: only a `cloud` file written for THIS enrolment
+///   (`enrolment == Some(current id)`). This machine's own file, a file the
+///   previous org's poll wrote, and any file while the credential cannot be
+///   read (no current id) are set aside: off until this enrolment's answer is
+///   written, exactly as with no file at all.
+fn authoritative(settings: Settings, enrolment: &dyn Fn() -> Enrolment) -> Option<Settings> {
+    match enrolment() {
+        Enrolment::NotEnrolled => Some(settings),
+        Enrolment::Enrolled(current) => {
+            (settings.source == "cloud" && current.is_some() && settings.enrolment == current)
+                .then_some(settings)
+        }
+    }
 }
 
-/// Is this machine Cloud enrolled? Asked only when `self-report.json` is
-/// missing. The daemon installs its own check (the same `Enrolment::resolve`
-/// its policy poll uses) with [`set_enrolment_check`].
-pub type EnrolmentCheck = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Which Cloud enrolment this machine is under, for the settings readers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Enrolment {
+    NotEnrolled,
+    /// Enrolled, as [`enrolment_id`] of the credential; `None` when the
+    /// credential cannot be read (enrolled, identity unknown).
+    Enrolled(Option<String>),
+}
+
+impl Enrolment {
+    pub fn is_enrolled(&self) -> bool {
+        matches!(self, Enrolment::Enrolled(_))
+    }
+}
+
+/// The id a `cloud` settings file is bound to: a hash of the Cloud URL, the
+/// machine id and the token, so a switch to another org (whose token differs
+/// even when the machine id is kept) or a re-enrolment changes it. One-way
+/// and truncated: the file is world-readable. Same value as the CLI's
+/// `selfReportEnrolmentId`.
+pub fn enrolment_id(url: &str, machine_id: &str, token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"failproofai self-report enrolment v1");
+    for part in [url, machine_id, token] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    hasher.finalize()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Which enrolment is this machine under? Asked on every read. The daemon
+/// installs its own check (the same `Enrolment::resolve` its policy poll
+/// uses) with [`set_enrolment_check`].
+pub type EnrolmentCheck = Arc<dyn Fn() -> Enrolment + Send + Sync>;
 
 static ENROLMENT_CHECK: OnceLock<EnrolmentCheck> = OnceLock::new();
 
@@ -277,22 +330,23 @@ pub fn enrolment_check() -> EnrolmentCheck {
     ENROLMENT_CHECK
         .get()
         .cloned()
-        .unwrap_or_else(|| Arc::new(|| false))
+        .unwrap_or_else(|| Arc::new(|| Enrolment::NotEnrolled))
 }
 
 /// The settings a reader acts on (CONTRACT §4), identical to the TypeScript
 /// `resolveSelfReport` in src/hooks/self-report.ts:
 ///
 /// - the file, when it is there and parses as version [`SETTINGS_VERSION`],
-///   except a local-source file on a Cloud-enrolled machine: `None`, off until
-///   the daemon writes the organization's setting;
+///   except, on a Cloud-enrolled machine, any file but a `cloud` one written
+///   for this enrolment: `None`, off until the daemon writes the
+///   organization's setting ([`authoritative`]);
 /// - an unparsable, unreadable or other-version file: `None`, off (fail safe:
 ///   a half-written or hand-broken file must not turn recording on);
 /// - a missing file on a Cloud-enrolled machine: `None`, off until the daemon
 ///   writes it from the org's setting;
 /// - a missing file otherwise: on with the default categories, unless
 ///   `config.json`'s `selfReport.enabled` is `false` (an explicit off wins).
-pub fn effective_settings(home: &Path, enrolled: &dyn Fn() -> bool) -> Option<Settings> {
+pub fn effective_settings(home: &Path, enrolled: &dyn Fn() -> Enrolment) -> Option<Settings> {
     match fs::read_to_string(settings_path(home)) {
         Ok(text) => authoritative(parse_settings(&text)?, enrolled),
         Err(err) if err.kind() == io::ErrorKind::NotFound => missing_file_settings(home, enrolled),
@@ -301,8 +355,8 @@ pub fn effective_settings(home: &Path, enrolled: &dyn Fn() -> bool) -> Option<Se
 }
 
 /// What a missing `self-report.json` means (see [`effective_settings`]).
-fn missing_file_settings(home: &Path, enrolled: &dyn Fn() -> bool) -> Option<Settings> {
-    if enrolled() || local_config_disabled(home) {
+fn missing_file_settings(home: &Path, enrolled: &dyn Fn() -> Enrolment) -> Option<Settings> {
+    if enrolled().is_enrolled() || local_config_disabled(home) {
         return None;
     }
     Some(default_settings(port_from_env()))
@@ -319,6 +373,7 @@ pub fn default_settings(port: u16) -> Settings {
         guidance: None,
         mcp: McpEndpoint::on_port(port),
         updated_at: String::new(),
+        enrolment: None,
     }
 }
 
@@ -1427,6 +1482,22 @@ mod tests {
             guidance: guidance.map(str::to_string),
             mcp: McpEndpoint::on_port(DEFAULT_PORT),
             updated_at: "2026-11-25T10:00:00Z".into(),
+            enrolment: None,
+        }
+    }
+
+    /// The enrolment id the tests' enrolled machine runs under.
+    const TEST_ENROLMENT: &str = "test-enrolment";
+
+    fn enrolled_as_test() -> Enrolment {
+        Enrolment::Enrolled(Some(TEST_ENROLMENT.into()))
+    }
+
+    fn test_enrolment(enrolled: bool) -> Enrolment {
+        if enrolled {
+            enrolled_as_test()
+        } else {
+            Enrolment::NotEnrolled
         }
     }
 
@@ -1571,10 +1642,11 @@ mod tests {
         let home = temp_home("cache");
         let path = settings_path(&home);
         // Enrolled: a missing file is off until the daemon writes it.
-        let cache = SettingsCache::new(&home, Arc::new(|| true));
+        let cache = SettingsCache::new(&home, Arc::new(enrolled_as_test));
         assert!(cache.current().is_none());
         let mut on = enabled(default_categories(), None);
         on.source = "cloud".into();
+        on.enrolment = Some(TEST_ENROLMENT.into());
         write_settings(&path, &on).unwrap();
         assert!(cache.current().unwrap().enabled);
         let mut off = on.clone();
@@ -1593,45 +1665,53 @@ mod tests {
         let home = temp_home("effective");
         let path = settings_path(&home);
         // Fresh machine, not enrolled: on, defaults.
-        let s = effective_settings(&home, &|| false).expect("on by default");
+        let s = effective_settings(&home, &|| Enrolment::NotEnrolled).expect("on by default");
         assert!(s.enabled);
         assert_eq!(s.source, "local");
         assert_eq!(s.categories, default_categories());
         // Enrolled, file not written yet: off.
-        assert_eq!(effective_settings(&home, &|| true), None);
+        assert_eq!(effective_settings(&home, &enrolled_as_test), None);
         // An explicit local off in config.json wins over the default.
         fs::write(
             home.join("config.json"),
             r#"{"selfReport":{"enabled":false}}"#,
         )
         .unwrap();
-        assert_eq!(effective_settings(&home, &|| false), None);
+        assert_eq!(effective_settings(&home, &|| Enrolment::NotEnrolled), None);
         fs::write(
             home.join("config.json"),
             r#"{"selfReport":{"enabled":true}}"#,
         )
         .unwrap();
-        assert!(effective_settings(&home, &|| false).unwrap().enabled);
+        assert!(
+            effective_settings(&home, &|| Enrolment::NotEnrolled)
+                .unwrap()
+                .enabled
+        );
         // A malformed file is off, enrolled or not (fail safe).
         fs::write(&path, "{not json").unwrap();
-        assert_eq!(effective_settings(&home, &|| false), None);
-        assert_eq!(effective_settings(&home, &|| true), None);
+        assert_eq!(effective_settings(&home, &|| Enrolment::NotEnrolled), None);
+        assert_eq!(effective_settings(&home, &enrolled_as_test), None);
         // An explicit enabled:false file is off.
         let mut off = enabled(default_categories(), None);
         off.enabled = false;
         write_settings(&path, &off).unwrap();
-        assert!(!effective_settings(&home, &|| false).unwrap().enabled);
+        assert!(
+            !effective_settings(&home, &|| Enrolment::NotEnrolled)
+                .unwrap()
+                .enabled
+        );
         // The cache agrees with the reader.
         fs::remove_file(&path).unwrap();
         fs::remove_file(home.join("config.json")).unwrap();
         assert!(
-            SettingsCache::new(&home, Arc::new(|| false))
+            SettingsCache::new(&home, Arc::new(|| Enrolment::NotEnrolled))
                 .current()
                 .unwrap()
                 .enabled
         );
         assert!(
-            SettingsCache::new(&home, Arc::new(|| true))
+            SettingsCache::new(&home, Arc::new(enrolled_as_test))
                 .current()
                 .is_none()
         );
@@ -1828,7 +1908,7 @@ mod tests {
         Server {
             home: home.to_path_buf(),
             port: DEFAULT_PORT,
-            settings: SettingsCache::new(home, Arc::new(move || enrolled)),
+            settings: SettingsCache::new(home, Arc::new(move || test_enrolment(enrolled))),
         }
     }
 
@@ -1865,6 +1945,7 @@ mod tests {
         // daemon writes from the org's setting.
         let org = |mut s: Settings| {
             s.source = "cloud".into();
+            s.enrolment = Some(TEST_ENROLMENT.into());
             s
         };
         // Missing settings: answered, not recorded.
@@ -2130,11 +2211,17 @@ mod tests {
             } else if !case["file"].is_null() {
                 fs::write(&path, serde_json::to_string_pretty(&case["file"]).unwrap()).unwrap();
             }
-            let enrolled = case["enrolled"].as_bool().unwrap();
+            // `currentEnrolment`: the id the machine is enrolled as (absent:
+            // enrolled with an unreadable credential).
+            let enrolment = if case["enrolled"].as_bool().unwrap() {
+                Enrolment::Enrolled(case["currentEnrolment"].as_str().map(str::to_string))
+            } else {
+                Enrolment::NotEnrolled
+            };
             let want = case["on"].as_bool().unwrap();
-            let read = effective_settings(&home, &|| enrolled).is_some_and(|s| s.enabled);
+            let read = effective_settings(&home, &|| enrolment.clone()).is_some_and(|s| s.enabled);
             assert_eq!(read, want, "effective_settings: {name}");
-            let cache = SettingsCache::new(&home, Arc::new(move || enrolled));
+            let cache = SettingsCache::new(&home, Arc::new(move || enrolment.clone()));
             assert_eq!(
                 cache.current().is_some_and(|s| s.enabled),
                 want,
@@ -2149,6 +2236,72 @@ mod tests {
         }
     }
 
+    /// The id a cloud file is bound to: the same bytes as the CLI's
+    /// `selfReportEnrolmentIdOf` for every vector in the shared fixture.
+    #[test]
+    fn enrolment_ids_agree_with_the_cli() {
+        let fixture: Value = serde_json::from_str(&golden("settings-cases.golden.json")).unwrap();
+        let vectors = fixture["enrolmentIds"].as_array().unwrap();
+        assert!(!vectors.is_empty());
+        for v in vectors {
+            assert_eq!(
+                enrolment_id(
+                    v["url"].as_str().unwrap(),
+                    v["machineId"].as_str().unwrap(),
+                    v["token"].as_str().unwrap()
+                ),
+                v["id"].as_str().unwrap()
+            );
+        }
+    }
+
+    /// Review 4719314971: org A's "on" must stop deciding as soon as the
+    /// machine is enrolled as org B, before B's first answer is written.
+    #[test]
+    fn a_cloud_file_decides_only_for_the_enrolment_that_wrote_it() {
+        let home = temp_home("bound-enrolment");
+        let path = settings_path(&home);
+        let mut org_a = enabled(default_categories(), None);
+        org_a.source = "cloud".into();
+        org_a.enrolment = Some("enrolment-a".into());
+        write_settings(&path, &org_a).unwrap();
+        let as_a = || Enrolment::Enrolled(Some("enrolment-a".into()));
+        let as_b = || Enrolment::Enrolled(Some("enrolment-b".into()));
+        assert!(effective_settings(&home, &as_a).unwrap().enabled);
+        assert_eq!(
+            effective_settings(&home, &as_b),
+            None,
+            "A's file, enrolled as B"
+        );
+        assert_eq!(
+            effective_settings(&home, &|| Enrolment::Enrolled(None)),
+            None,
+            "identity unknown"
+        );
+        let switch = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cache = {
+            let switch = switch.clone();
+            SettingsCache::new(
+                &home,
+                Arc::new(move || {
+                    if switch.load(std::sync::atomic::Ordering::SeqCst) {
+                        as_b()
+                    } else {
+                        as_a()
+                    }
+                }),
+            )
+        };
+        assert!(cache.current().unwrap().enabled);
+        switch.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(cache.current().is_none(), "the cache re-asks on every call");
+        // No enrolment at all (an older daemon's file): off while enrolled.
+        org_a.enrolment = None;
+        write_settings(&path, &org_a).unwrap();
+        assert_eq!(effective_settings(&home, &as_a), None);
+        let _ = fs::remove_dir_all(home);
+    }
+
     /// Enrolling with a local file in place: the cache stops serving it on
     /// the next call, with the file unchanged, and serves the org's file once
     /// the daemon writes it.
@@ -2160,7 +2313,7 @@ mod tests {
         let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let check = {
             let flag = flag.clone();
-            Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst))
+            Arc::new(move || test_enrolment(flag.load(std::sync::atomic::Ordering::SeqCst)))
         };
         let cache = SettingsCache::new(&home, check);
         assert!(cache.current().unwrap().enabled);
@@ -2169,9 +2322,10 @@ mod tests {
             cache.current().is_none(),
             "enrolled: the local file no longer decides"
         );
-        assert!(effective_settings(&home, &|| true).is_none());
+        assert!(effective_settings(&home, &enrolled_as_test).is_none());
         let mut org = enabled(default_categories(), None);
         org.source = "cloud".into();
+        org.enrolment = Some(TEST_ENROLMENT.into());
         org.enabled = false;
         org.guidance = Some("the org's own file, so the size changes".into());
         write_settings(&path, &org).unwrap();

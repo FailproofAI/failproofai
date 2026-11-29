@@ -135,10 +135,32 @@ describe("selfReportHookState (status, sync)", () => {
       deps: {
         daemonLive: async () => true, hooksInstalled: () => true, settings: { enabled: true, port: 4319 },
         hookRecords: (a) => a === "claude",
+        // The HTTP path is off by default (next test); this exercises it.
+        httpAgents: ["claude", "codex"],
       },
     });
     expect(r.map((x) => [x.agent, x.transport])).toEqual([["claude", "http"], ["codex", "stdio"]]);
     expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain('args = ["mcp", "--agent", "codex"]');
+  });
+
+  // Review 4722003649: the entry is user-wide, but a Claude Code project can
+  // switch the hooks off (`.claude/settings.local.json`, `disableAllHooks`),
+  // and the daemon's endpoint records nothing for Claude Code. So by default
+  // no agent is put on HTTP, however healthy the daemon and the user hooks.
+  it("by default registers Claude Code and Codex over stdio even with a live daemon and hooks that record", async () => {
+    const project = join(home, "proj");
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(join(project, ".claude", "settings.local.json"), JSON.stringify({ disableAllHooks: true }));
+    const daemonLive = vi.fn(async () => true);
+    const r = await syncSelfReportMcp({
+      quiet: true, binaryPath: BIN, agents: ["claude", "codex"],
+      deps: { daemonLive, hooksInstalled: () => true, settings: { enabled: true, port: 4319 }, hookRecords: () => true },
+    });
+    expect(r.map((x) => [x.agent, x.transport])).toEqual([["claude", "stdio"], ["codex", "stdio"]]);
+    expect(daemonLive).not.toHaveBeenCalled();
+    expect(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers.failproofai_local).toEqual({
+      type: "stdio", command: BIN, args: ["mcp", "--agent", "claude"], alwaysLoad: true,
+    });
   });
 
   it("status shows who records, repairs an untrusted Codex left on HTTP, and says how to trust the hooks", async () => {
@@ -166,14 +188,23 @@ describe("selfReportHookState (status, sync)", () => {
     expect(text).toContain("reports recorded by the MCP server: Codex has not trusted failproofai's hooks");
     expect(text).toContain("Trust them.");
 
+    // An HTTP entry is repaired even while the hook records: no agent belongs
+    // on HTTP any more (a project can switch the hooks off).
     const ok = await runSelfReportCommand(["status", "--verbose"], {
       probeEndpoint: async () => true, daemonLive: async () => true,
       registrations: () => [row("http", "http://127.0.0.1:4319/mcp?agent=codex")],
       hookState: () => ({ recorder: "hook" }),
       sync: async () => (synced++, []),
     });
-    expect(synced).toBe(1);
-    expect(ok.lines.join("\n")).toContain("reports recorded by its hook");
+    expect(synced).toBe(2);
+    const stdioOk = await runSelfReportCommand(["status", "--verbose"], {
+      probeEndpoint: async () => true, daemonLive: async () => true,
+      registrations: () => [row("stdio", BIN)],
+      hookState: () => ({ recorder: "hook" }),
+      sync: async () => (synced++, []),
+    });
+    expect(synced).toBe(2);
+    expect(ok.lines.join("\n") + stdioOk.lines.join("\n")).toContain("reports recorded by its hook");
   });
 });
 
@@ -196,19 +227,57 @@ describe("the server records what the hook did not, once", () => {
     );
   };
 
-  it("a hook row with the same report suppresses it; a different one, an old one or another agent's does not", () => {
+  const projA = "/work/project-a";
+  const projB = "/work/project-b";
+  const hookRows = (...rows: Record<string, unknown>[]) => {
+    mkdirSync(join(home, ".failproofai", "hook-activity"), { recursive: true });
+    writeFileSync(
+      join(home, ".failproofai", "hook-activity", "current.jsonl"),
+      rows.map((over) => JSON.stringify({ timestamp: Date.now() - 1000, eventType: "PreToolUse", integration: "codex", sessionId: "s", decision: "allow", ...over })).join("\n") + "\n",
+    );
+  };
+
+  it("a hook row with the same report in the same directory suppresses it; a different one, an old one or another agent's does not", () => {
     const args = { category: "invalid_tool_or_credential", detail: "token expired" };
-    hookRow({ selfReport: { ...args, source: "mcp" } });
-    expect(selfReportHookRecordedRecently("codex", args)).toBe(true);
-    expect(selfReportHookRecordedRecently("codex", { ...args, detail: "other" })).toBe(false);
-    expect(selfReportHookRecordedRecently("claude", args)).toBe(false);
-    hookRow({ selfReport: { ...args, source: "mcp" }, timestamp: Date.now() - 10 * 60 * 1000 });
-    expect(selfReportHookRecordedRecently("codex", args)).toBe(false);
-    hookRow({ eventType: "PostToolUse", selfReport: { ...args, source: "mcp" } });
-    expect(selfReportHookRecordedRecently("codex", args)).toBe(false);
+    const fresh = () => rmSync(join(home, ".failproofai", "cache"), { recursive: true, force: true });
+    hookRow({ cwd: projA, selfReport: { ...args, source: "mcp" } });
+    expect(selfReportHookRecordedRecently("codex", { ...args, detail: "other" }, Date.now(), projA)).toBe(false);
+    expect(selfReportHookRecordedRecently("claude", args, Date.now(), projA)).toBe(false);
+    expect(selfReportHookRecordedRecently("codex", args, Date.now())).toBe(false); // no cwd: never a match
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
+    fresh();
+    hookRow({ cwd: projA, selfReport: { ...args, source: "mcp" }, timestamp: Date.now() - 10 * 60 * 1000 });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
+    hookRow({ cwd: projA, eventType: "PostToolUse", selfReport: { ...args, source: "mcp" } });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
+    hookRow({ selfReport: { ...args, source: "mcp" } }); // a row with no cwd
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
     // Aliased arguments are compared as the hook recorded them.
-    hookRow({ selfReport: { ...args, source: "mcp" } });
-    expect(selfReportHookRecordedRecently("codex", { type: args.category, summary: args.detail })).toBe(true);
+    fresh();
+    hookRow({ cwd: projA, selfReport: { ...args, source: "mcp" } });
+    expect(selfReportHookRecordedRecently("codex", { type: args.category, summary: args.detail }, Date.now(), projA)).toBe(true);
+  });
+
+  // Review 4722003644: the same text in another project, or a second call,
+  // is a distinct report.
+  it("never lets one project's hook row suppress another project's report", () => {
+    const args = { category: "invalid_tool_or_credential", detail: "token expired" };
+    hookRow({ cwd: projA, selfReport: { ...args, source: "mcp" } });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projB)).toBe(false);
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
+  });
+
+  it("lets each hook row vouch for one call only (repeated text, concurrent sessions)", () => {
+    const args = { category: "looping", detail: "same words" };
+    // Two sessions in one directory, each with its own hook row.
+    hookRows(
+      { cwd: projA, sessionId: "s1", toolCallId: "t1", selfReport: { ...args, source: "mcp" } },
+      { cwd: projA, sessionId: "s2", toolCallId: "t2", selfReport: { ...args, source: "mcp" } },
+    );
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
+    // A third identical call has no hook row of its own: recorded by the server.
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
   });
 
   it("an untrusted Codex's report lands once, on the session Codex's own rollout names", async () => {
@@ -235,7 +304,7 @@ describe("the server records what the hook did not, once", () => {
     expect(events()).toEqual([expect.objectContaining({ integration: "codex", session_id: "codex-session-1", agent_id: "codex-proj", ...args })]);
 
     // The same call after the hook recorded it: nothing more.
-    hookRow({ selfReport: { ...args, source: "mcp" } });
+    hookRow({ cwd: project, selfReport: { ...args, source: "mcp" } });
     await handleSelfReportRpc(call(args), { agent: "codex", cwd: project });
     expect(events()).toHaveLength(1);
   });

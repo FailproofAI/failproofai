@@ -22,7 +22,8 @@ import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
 const sharedRetryGate = createInstructRetryGate();
-const sharedWorkspace = createWorkspaceContext();
+/** Shared with the Self Reports tool, so its reports land in the workspace the hooks saw. */
+export const sharedWorkspace = createWorkspaceContext();
 
 const OBSERVATION_EVENTS = [
   "after_tool_call",

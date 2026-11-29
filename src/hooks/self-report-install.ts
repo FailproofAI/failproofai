@@ -7,20 +7,20 @@
  * register as `failproofai`; the two coexist. Which transport
  * an agent gets depends on who records its reports (CONTRACT §7, §8):
  *
- * - Hook-recorded agents (claude, codex: not in `SELF_REPORT_SERVER_RECORDS`)
- *   are served by the daemon over Streamable HTTP at
- *   `http://127.0.0.1:<port>/mcp?agent=<id>` when the daemon behind this home's
- *   socket is serving that port (`selfReportDaemonLive`), else stdio. Their
- *   hook records the report against the exact session, so the server records
- *   nothing and needs no caller identity.
- * - Server-recorded agents (everything in `SELF_REPORT_SERVER_RECORDS`) always
- *   get `failproofai mcp --agent <id>` over stdio. The server records their
- *   report itself and must pick the session; one user-scope HTTP entry serves
- *   every project and carries only `?agent=`, so over HTTP it could not tell
- *   which project called, while a stdio server knows its real cwd.
- *
- * The daemon runs `self-report sync` once it is listening, so hook-recorded
- * agents move to HTTP when it comes up.
+ * - Every agent gets `failproofai mcp --agent <id>` over stdio. Hook-recorded
+ *   agents (claude, codex: not in `SELF_REPORT_SERVER_RECORDS`) used to be
+ *   served by the daemon over Streamable HTTP while their user-scope hook would
+ *   record, but a project can turn the hooks off (Claude Code
+ *   `disableAllHooks`) under a user-wide entry, and that endpoint records
+ *   nothing for them. Over stdio the server records what the hook did not
+ *   (`selfReportHookRecordedRecently`). The HTTP path is kept behind
+ *   `SELF_REPORT_HTTP_AGENTS` (empty) and an HTTP entry is moved to stdio.
+ * - Server-recorded agents always got stdio: the server records their report
+ *   itself and must pick the session; one user-scope HTTP entry serves every
+ *   project and carries only `?agent=`, so over HTTP it could not tell which
+ *   project called, while a stdio server knows its real cwd.
+ * - Pi, Hermes and OpenClaw get no MCP entry: failproofai's own extension or
+ *   plugin registers the tool (see "Visibility" below).
  *
  * ## Where each agent keeps user-scope MCP servers (checked 2026-11-25)
  *
@@ -31,17 +31,17 @@
  *
  * | Agent       | File (profile/env)                                   | Key                        | HTTP entry                                   | stdio entry                         | Hook sees MCP / name |
  * |-------------|------------------------------------------------------|----------------------------|----------------------------------------------|-------------------------------------|----------------------|
- * | claude      | `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json` | `mcpServers`           | `{type:"http", url}`                         | `{type:"stdio", command, args}`     | yes, PreToolUse `mcp__failproofai_local__report` |
+ * | claude      | `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json` | `mcpServers`           | `{type:"http", url, alwaysLoad}`             | `{type:"stdio", command, args, alwaysLoad:true}` | yes, PreToolUse `mcp__failproofai_local__report` |
  * | codex       | `$CODEX_HOME/config.toml` (TOML)                     | `[mcp_servers.failproofai_local]`| `url = "…"`                                  | `command`, `args`                   | yes, PreToolUse `mcp__failproofai_local__report` |
  * | copilot     | `$COPILOT_HOME/mcp-config.json`, else `~/.copilot/`  | `mcpServers`               | `{type:"http", url, tools:["*"]}`            | `{type:"local", command, args, tools:["*"]}` | not documented; likely `failproofai_local-report` (exempt, with `failproofai_local/report`) |
  * | cursor      | `~/.cursor/mcp.json` (editor and cursor-agent)       | `mcpServers`               | `{url}`                                      | `{type:"stdio", command, args}`     | `beforeMCPExecution` (tool_name `report` + mcp_server_name; not installed) and preToolUse `MCP:report` with no server, so the server records |
  * | opencode    | `~/.config/opencode/opencode.json` (as the hooks)    | v1 `mcp.<n>`; v2 `mcp.servers.<n>` | `{type:"remote", url, enabled:true}` (v2: no `enabled`) | `{type:"local", command:[…]}` | yes, plugin `tool.execute.before` `failproofai_local_report` |
  * | pi          | `$PI_CODING_AGENT_DIR/mcp.json`, else `~/.pi/agent/` | `mcpServers`               | `{url, exposure:"direct"}`                   | `{command, args, exposure:"direct"}` | yes per docs, `tool_call` `mcp__failproofai_local__report` |
- * | hermes      | every profile's `config.yaml` (YAML, HERMES_HOME)    | `mcp_servers`              | `{url}`                                      | `{command, args}`                   | yes per source, `pre_tool_call` `mcp_failproofai_local_report` |
- * | openclaw    | every profile's `openclaw.json`                      | `mcp.servers`              | `{url, transport:"streamable-http"}`         | `{command, args}`                   | likely (source only), `before_tool_call` `failproofai_local__report` |
+ * | hermes      | every profile's `config.yaml` (YAML, HERMES_HOME)    | `mcp_servers`              | (none written: plugin tool)                  | (removed if an earlier version wrote it) | yes per source, `pre_tool_call` `mcp_failproofai_local_report` |
+ * | openclaw    | every profile's `openclaw.json`                      | `mcp.servers`              | (none written: plugin tool)                  | (removed if an earlier version wrote it) | yes, `before_tool_call` `failproofai_local__report` |
  * | factory     | `~/.factory/mcp.json`                                | `mcpServers`               | `{type:"http", url}`                         | `{type:"stdio", command, args}`     | yes, `mcp__failproofai_local__report` (regex sees `failproofai_local___report`) |
  * | devin       | `~/.config/devin/mcp_config.json`                    | `mcpServers`               | `{url, transport:"http"}`                    | `{command, args}`                   | yes, `mcp__failproofai_local__report` |
- * | antigravity | `~/.gemini/config/mcp_config.json`                   | `mcpServers`               | `{serverUrl}`                                | `{command, args}`                   | not documented; eager tools `mcp_failproofai_local_report`, lazy (default) via `call_mcp_tool` |
+ * | antigravity | `~/.gemini/config/mcp_config.json`                   | `mcpServers`               | `{serverUrl, eager}`                         | `{command, args, eager:true}`       | not documented; eager tools `mcp_failproofai_local_report`, lazy (default) via `call_mcp_tool` |
  * | goose       | `$GOOSE_PATH_ROOT/config/config.yaml`, else `~/.config/goose/config.yaml` (YAML) | `extensions` | `{type:"streamable_http", name, enabled, uri, …}` | `{type:"stdio", name, enabled, cmd, args, …}` | not documented; would be `failproofai_local__report` |
  *
  * Cursor approval (cursor-agent 2026.11): servers from a *project*
@@ -53,10 +53,22 @@
  * failproofai writes no approval; sync and status point at
  * `cursor-agent mcp enable failproofai_local` instead.
  *
- * Deferred tools: Pi's entry sets `exposure: "direct"` (its default `codemode`
- * shows the model only the server's name). Hermes (`tools.tool_search`) and
- * OpenClaw (`tools.toolSearch`) defer MCP tools with a global switch only;
- * neither has a per-server "always load" option, so their entries set none.
+ * ## Visibility: how `report` reaches the model (checked 2026-11-29)
+ *
+ * | Agent       | Deferred by default?                         | What failproofai does (evidence) |
+ * |-------------|----------------------------------------------|----------------------------------|
+ * | claude      | yes, behind tool search                       | entry `alwaysLoad: true`: "never deferred behind tool search … Equivalent to setting defer_loading: false" (claude 2.1.332 MCP config schema) |
+ * | codex       | no for user MCP servers (tool_search is for apps) | nothing; reported unprompted on a strong model |
+ * | copilot     | tools direct; server instructions only for the built-in `mcpRegistryServerInstructionAllowlist` (github-mcp-server, bluebird, computer-use in 1.0.83), no setting extends it | marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (any `*.instructions.md` under `$HOME/.copilot/instructions` is a documented source) |
+ * | cursor      | no                                            | nothing; reported unprompted |
+ * | opencode    | no (`defer_loading` only inside the AI SDK, never set by OpenCode) | nothing; reported unprompted |
+ * | pi          | no MCP before 0.99                            | Pi extension registers the tool |
+ * | hermes      | yes: MCP and plugin tools, unless named in `toolsets._HERMES_CORE_TOOLS` (0.20.0 and 0.21.3 `is_deferrable_tool_name`); no per-server option | Hermes plugin registers it natively and adds it to that list; verified against both sources: deferrable before, direct after |
+ * | openclaw    | yes, Tool Search on by default (2026.10.5); no per-server option | plugin tool with `catalogMode: "direct-only"` (tool-search catalog skips it) |
+ * | factory     | yes: every MCP server whose name lacks `github`/`agentbrowser` (droid `McpToolSearch`, default on); no setting | the instructions as SessionStart `additionalContext` |
+ * | devin       | can defer behind `tool_search` (namespaces); server config has no eager key (3000.15.14) | nothing possible beyond the name in its listing |
+ * | antigravity | yes, lazy via `call_mcp_tool`                 | entry `eager: true` (mcp_config.json server field, protobuf `force_all_tools_eager`, agy 1.5.18) |
+ * | goose       | no (no tool search)                           | nothing; reported unprompted |
  *
  * Every agent supports Streamable HTTP; HTTP is still used only for the
  * hook-recorded ones (see above). Every path is the user-scope one: MCP servers are a per
@@ -77,7 +89,7 @@
  * as a conflict. An entry named `failproofai` (the Cloud MCP gateway, or
  * anything else) is not ours by name and is never read, changed or reported.
  */
-import { accessSync, constants as fsConstants, existsSync, readFileSync, realpathSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
@@ -154,11 +166,32 @@ export function readSelfReportMcpSettings(path = selfReportSettingsPath()): Self
 // ── Transports ──────────────────────────────────────────────────────────────
 
 /**
- * Whether an agent may be registered over HTTP at all: only when its hook,
- * not the server, records the report (see the header).
+ * The agents sync may register on the daemon's HTTP endpoint: none.
+ *
+ * The endpoint records nothing for Claude Code and Codex, because their hook
+ * records the report. But the MCP entry is user-wide while whether those hooks
+ * run is not: a Claude Code project can turn them off
+ * (`.claude/settings.local.json` with `disableAllHooks: true`, review
+ * 4722003649), a Codex project config can change its hook setup, and a hook
+ * can be switched off after the entry was written. Over HTTP every report from
+ * such a project answered `Recorded.` and was lost. Over stdio the server
+ * records whatever the hook did not, matched per call
+ * (`selfReportHookRecordedRecently`), so a report is recorded exactly once
+ * whichever way any project is set up. An HTTP entry an earlier version wrote
+ * is moved to stdio by the next sync, and `status` flags it.
  */
-export function selfReportHttpAllowed(agent: IntegrationType): boolean {
-  return SELF_REPORT_MCP_TARGETS[agent]?.http === true && !SELF_REPORT_SERVER_RECORDS.includes(agent);
+export const SELF_REPORT_HTTP_AGENTS: readonly IntegrationType[] = [];
+
+/** Whether an agent may be registered over HTTP at all (see `SELF_REPORT_HTTP_AGENTS`). */
+export function selfReportHttpAllowed(
+  agent: IntegrationType,
+  httpAgents: readonly IntegrationType[] = SELF_REPORT_HTTP_AGENTS,
+): boolean {
+  return (
+    httpAgents.includes(agent) &&
+    SELF_REPORT_MCP_TARGETS[agent]?.http === true &&
+    !SELF_REPORT_SERVER_RECORDS.includes(agent)
+  );
 }
 
 export type SelfReportTransport =
@@ -298,6 +331,60 @@ interface McpTarget {
    * wrote.
    */
   extension?: true;
+  /**
+   * A file of ours beside the MCP entry that puts the server's instructions
+   * in front of the model (Copilot): written while the entry is, removed with it.
+   */
+  companion?: { path(): string; content(): string };
+}
+
+function copilotHome(): string {
+  return process.env.COPILOT_HOME?.trim() || resolve(homedir(), ".copilot");
+}
+
+/** The marker that makes a companion instructions file ours. */
+export const SELF_REPORT_COMPANION_MARKER = "<!-- failproofai self-reports: managed by failproofai; removed by `failproofai self-report disable` -->";
+
+/**
+ * Settings-independent instructions for a companion file: the categories and
+ * guidance stay in the tool's description, which the agent reads from the
+ * server on every start, so the file never goes stale.
+ */
+export function selfReportCompanionInstructions(): string {
+  return [
+    "---",
+    'applyTo: "**"',
+    "---",
+    SELF_REPORT_COMPANION_MARKER,
+    "",
+    "# FailproofAI Self Reports",
+    "",
+    "If you get stuck (you keep looping, a tool, credential, API key or token is broken or rejected, you",
+    "are missing context or access you cannot get, a command keeps failing, or you cannot do what was",
+    `asked), call the \`report\` tool of the \`${SELF_REPORT_SERVER_NAME}\` MCP server once, with a \`category\``,
+    "from its description and a one-sentence `detail`. It does not unblock you: continue, or tell the",
+    "user what is blocking you. There is no need to mention the report to the user.",
+    "",
+  ].join("\n");
+}
+
+/** Write (want) or remove (!want) a companion file; only ever touches one carrying our marker. */
+function syncCompanion(companion: NonNullable<McpTarget["companion"]>, want: boolean): "added" | "updated" | "removed" | "unchanged" | "foreign" {
+  const path = companion.path();
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
+  if (existing !== null && !existing.includes(SELF_REPORT_COMPANION_MARKER)) return "foreign";
+  if (!want) {
+    if (existing === null) return "unchanged";
+    assertNotRealHomeUnderTest(path);
+    rmSync(path, { force: true });
+    return "removed";
+  }
+  const content = companion.content();
+  if (existing === content) return "unchanged";
+  assertNotRealHomeUnderTest(path);
+  mkdirSync(dirname(path), { recursive: true });
+  writeConfigFileAtomic(path, content);
+  return existing === null ? "added" : "updated";
 }
 
 const plainEntry = (t: SelfReportTransport, urlKey = "url"): Record<string, unknown> =>
@@ -345,7 +432,14 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     agent: "claude", format: "json", http: true,
     paths: () => [claudeUserConfigPath()],
     container: () => ["mcpServers"],
-    entry: (t) => (t.kind === "http" ? { type: "http", url: t.url } : { type: "stdio", command: t.command, args: t.args }),
+    // `alwaysLoad: true`: Claude Code keeps this server's tools in the prompt
+    // instead of deferring them behind tool search (its own MCP schema:
+    // "never deferred behind tool search … Equivalent to setting
+    // defer_loading: false on the API"). For our entry only.
+    entry: (t) =>
+      t.kind === "http"
+        ? { type: "http", url: t.url, alwaysLoad: true }
+        : { type: "stdio", command: t.command, args: t.args, alwaysLoad: true },
   },
   codex: {
     agent: "codex", format: "toml", http: true,
@@ -355,12 +449,22 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
   },
   copilot: {
     agent: "copilot", format: "json", http: true,
-    paths: () => [resolve(process.env.COPILOT_HOME?.trim() || resolve(homedir(), ".copilot"), "mcp-config.json")],
+    paths: () => [resolve(copilotHome(), "mcp-config.json")],
     container: () => ["mcpServers"],
     entry: (t) =>
       t.kind === "http"
         ? { type: "http", url: t.url, tools: ["*"] }
         : { type: "local", command: t.command, args: t.args, tools: ["*"] },
+    // Copilot passes a server's instructions to the model only for its
+    // built-in allowlist (`mcpRegistryServerInstructionAllowlist`:
+    // github-mcp-server, bluebird, computer-use in 1.0.83; no setting extends
+    // it, only the per-run `--allow-all-mcp-server-instructions` flag). It
+    // does load user instructions from `~/.copilot/instructions/*.instructions.md`,
+    // so the same text goes there, in a file of ours.
+    companion: {
+      path: () => resolve(copilotHome(), "instructions", "failproofai-self-reports.instructions.md"),
+      content: () => selfReportCompanionInstructions(),
+    },
   },
   cursor: {
     agent: "cursor", format: "json", http: true,
@@ -394,13 +498,23 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     agent: "hermes", format: "yaml", http: true,
     paths: () => listHermesProfiles().map((p) => resolve(p.home, "config.yaml")),
     container: () => ["mcp_servers"],
+    // Hermes defers MCP (and plugin) tools behind its tool search with no
+    // per-server switch, so an MCP entry reached the model as a bare name.
+    // failproofai's Hermes plugin registers the tool natively and keeps it
+    // direct (hermes-plugin/self_report.py); this file only loses an entry an
+    // earlier version wrote. The shape is kept so that one is recognised.
     entry: (t) => plainEntry(t),
+    extension: true,
   },
   openclaw: {
     agent: "openclaw", format: "json", http: true,
     paths: () => listOpenClawProfiles().map((p) => resolve(p.home, "openclaw.json")),
     container: () => ["mcp", "servers"],
+    // Same as Hermes: Tool Search defers MCP tools and has no per-server
+    // setting; failproofai's OpenClaw plugin registers a `catalogMode:
+    // "direct-only"` tool instead (openclaw-plugin/self-report.js).
     entry: (t) => (t.kind === "http" ? { url: t.url, transport: "streamable-http" } : { command: t.command, args: t.args }),
+    extension: true,
   },
   factory: {
     agent: "factory", format: "json", http: true,
@@ -422,7 +536,9 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     agent: "antigravity", format: "json", http: true,
     paths: () => [resolve(homedir(), ".gemini", "config", "mcp_config.json")],
     container: () => ["mcpServers"],
-    entry: (t) => plainEntry(t, "serverUrl"),
+    // `eager: true` (agy's per-server `force_all_tools_eager`): the tools are
+    // direct, not behind the lazy `call_mcp_tool` wrapper (agy 1.5.18).
+    entry: (t) => ({ ...plainEntry(t, "serverUrl"), eager: true }),
   },
   goose: {
     agent: "goose", format: "yaml", http: true,
@@ -673,6 +789,8 @@ export interface SyncSelfReportMcpOptions {
     hookRecords?: (agent: IntegrationType) => boolean;
     settings?: SelfReportMcpSettings;
     resolveCliPath?: () => string | null;
+    /** Agents allowed on HTTP (default `SELF_REPORT_HTTP_AGENTS`, none); tests of the HTTP path set it. */
+    httpAgents?: readonly IntegrationType[];
   };
 }
 
@@ -750,7 +868,8 @@ export async function syncSelfReportMcp(opts: SyncSelfReportMcpOptions = {}): Pr
   // it runs only when some agent will get an HTTP-capable entry.
   const also = opts.alsoHooked ?? [];
   const wanted =
-    enabled && agents.some((a) => selfReportHttpAllowed(a) && (also.includes(a) || hooked(a) || ownedRegistrationIn(a)));
+    enabled &&
+    agents.some((a) => selfReportHttpAllowed(a, opts.deps?.httpAgents) && (also.includes(a) || hooked(a) || ownedRegistrationIn(a)));
   const daemonHere = wanted ? await (opts.deps?.daemonLive ?? selfReportDaemonLive)(settings.port) : false;
   const results = applySelfReportMcp({ ...opts, deps: { ...opts.deps, settings, hooksInstalled: hooked } }, enabled, daemonHere);
   logSelfReportSync(results);
@@ -850,7 +969,7 @@ function applySelfReportMcp(opts: SyncSelfReportMcpOptions, enabled: boolean, da
       // HTTP only while the hook will record: an untrusted Codex, or a Claude
       // Code with hooks off, gets stdio, whose server records what the hook
       // did not.
-      if (daemonHere && selfReportHttpAllowed(agent) && hookRecords(agent)) {
+      if (daemonHere && selfReportHttpAllowed(agent, opts.deps?.httpAgents) && hookRecords(agent)) {
         chosen = { kind: "http", url: selfReportHttpUrl(settings.port, agent) };
       } else {
         if (cliPath === undefined) cliPath = (opts.deps?.resolveCliPath ?? resolveSelfReportCliPath)();
@@ -916,6 +1035,18 @@ function applySelfReportMcp(opts: SyncSelfReportMcpOptions, enabled: boolean, da
         results.push({ agent, path, action: cur.state === "ours" ? "updated" : "added", transport: transport!.kind, status: "ok" });
       } catch (err) {
         results.push({ agent, path, action: "skipped", transport: null, status: "error", detail: errText(err) });
+      }
+    }
+
+    if (target.companion) {
+      // Kept while our entry is registered somewhere for this agent.
+      const registered = results.some(
+        (r) => r.agent === agent && r.status === "ok" && r.transport !== null && r.action !== "removed",
+      );
+      try {
+        syncCompanion(target.companion, enabled && registered);
+      } catch (err) {
+        results.push({ agent, path: target.companion.path(), action: "skipped", transport: null, status: "error", detail: errText(err) });
       }
     }
   }

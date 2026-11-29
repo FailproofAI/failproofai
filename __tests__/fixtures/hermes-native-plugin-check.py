@@ -1796,5 +1796,119 @@ class ProtocolCompatibilityTests(unittest.TestCase):
         self.assertIn("protocol version mismatch", str(result))
         self.assertEqual(len(received), 1)
 
+self_report_mod = sys.modules[f"{plugin.__name__}.self_report"]
+
+SR_SERVER = {"instanceId": "inst-1", "port": 4319}
+SR_SCHEMA = {"type": "object", "properties": {"category": {"type": "string"}, "detail": {"type": "string"}}}
+
+
+def sr_rpc(calls: list, instance: str = "inst-1", tools: list | None = None):
+    def rpc(url, body, timeout):
+        calls.append((url, body))
+        if body["method"] == "initialize":
+            return {"result": {"serverInfo": {"name": "failproofai_local", "instanceId": instance}, "instructions": "Report when stuck."}}
+        if body["method"] == "tools/list":
+            return {"result": {"tools": tools if tools is not None else [{"name": "report", "description": "Report it.", "inputSchema": SR_SCHEMA}]}}
+        return {"result": {"content": [{"type": "text", "text": "Recorded."}]}}
+    return rpc
+
+
+class ToolContext(FakeContext):
+    def __init__(self, data_dir: Path) -> None:
+        super().__init__(data_dir)
+        self.tools: list[dict] = []
+
+    def register_tool(self, **kwargs) -> None:
+        self.tools.append(kwargs)
+
+
+class SelfReportToolTests(unittest.TestCase):
+    """The report tool as a native Hermes tool (never behind tool search)."""
+
+    def setUp(self) -> None:
+        self.fake_toolsets = ModuleType("toolsets")
+        self.fake_toolsets._HERMES_CORE_TOOLS = ["terminal"]
+        self._saved = sys.modules.get("toolsets")
+        sys.modules["toolsets"] = self.fake_toolsets
+
+    def tearDown(self) -> None:
+        if self._saved is None:
+            sys.modules.pop("toolsets", None)
+        else:
+            sys.modules["toolsets"] = self._saved
+
+    def test_discover_trusts_only_this_users_daemon(self) -> None:
+        calls: list = []
+        tool = self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc(calls))
+        self.assertEqual(tool["description"], "Report it.")
+        self.assertEqual(tool["inputSchema"], SR_SCHEMA)
+        self.assertEqual(tool["instructions"], "Report when stuck.")
+        self.assertTrue(calls[0][0].startswith("http://127.0.0.1:4319/mcp?agent=hermes"))
+        # Another daemon answering the port, Self Reports off, or no daemon: no tool.
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc([], instance="other")))
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc([], tools=[])))
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: None, sr_rpc([])))
+
+    def test_registers_a_direct_tool_with_the_servers_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            state = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "Report it.", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."})
+            self.assertIs(self_report_mod.register_self_report_tool(ctx, state), state)
+        [reg] = ctx.tools
+        self.assertEqual(reg["name"], "mcp_failproofai_local_report")
+        self.assertEqual(reg["toolset"], "failproofai")
+        self.assertEqual(reg["schema"], {"name": "mcp_failproofai_local_report", "description": "Report it.", "parameters": SR_SCHEMA})
+        self.assertTrue(reg["check_fn"]())
+        # On Hermes' never-deferred list, so tool search keeps it direct.
+        self.assertIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+
+    def test_registers_nothing_while_self_reports_is_off_or_the_daemon_is_gone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            self.assertIsNone(self_report_mod.register_self_report_tool(ctx, self_report_mod.SelfReportTool(discover=lambda: None)))
+        self.assertEqual(ctx.tools, [])
+        self.assertNotIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+
+    def test_a_register_tool_that_raises_never_breaks_register(self) -> None:
+        class Raising(ToolContext):
+            def register_tool(self, **kwargs) -> None:
+                raise RuntimeError("name taken")
+        with tempfile.TemporaryDirectory() as tmp:
+            state = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA, "instructions": ""})
+            self.assertIsNone(self_report_mod.register_self_report_tool(Raising(Path(tmp)), state))
+
+    def test_a_call_goes_to_the_daemon_with_the_agent_cwd_and_normalised_arguments(self) -> None:
+        calls: list = []
+        tool = {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA}
+        text = self_report_mod.call_self_report_tool(tool, {"type": "looping", "summary": "again"}, "/work/p", lambda: SR_SERVER, sr_rpc(calls))
+        self.assertEqual(text, "Recorded.")
+        url, body = calls[-1]
+        self.assertEqual(url, "http://127.0.0.1:4319/mcp?agent=hermes&cwd=%2Fwork%2Fp")
+        self.assertEqual(body["params"], {"name": "report", "arguments": {"category": "looping", "detail": "again"}})
+        # The daemon restarted on another instance: nothing is sent there.
+        calls.clear()
+        self_report_mod.call_self_report_tool(tool, {}, "/w", lambda: {"instanceId": "new", "port": 4319}, sr_rpc(calls))
+        self.assertEqual(calls, [])
+
+    def test_pre_llm_call_carries_the_instructions_only_with_the_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = plugin.FailproofAIPlugin(FakeContext(Path(tmp)))
+            self.assertEqual(instance.pre_llm_call(), {"context": plugin._PROTOCOL_CONTEXT})
+            instance.self_report = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."})
+            context = instance.pre_llm_call()["context"]
+        self.assertTrue(context.startswith(plugin._PROTOCOL_CONTEXT))
+        self.assertTrue(context.endswith("Report when stuck."))
+
+    def test_register_without_a_daemon_registers_hooks_and_no_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"FAILPROOFAI_DAEMON_SOCKET": str(Path(tmp) / "none.sock")}):
+            data_dir = Path(tmp) / "data"
+            ctx = ToolContext(data_dir)
+            plugin.register(ctx)
+            beat = json.loads((data_dir / "heartbeat.json").read_text())
+        self.assertEqual(ctx.tools, [])
+        self.assertIs(beat["self_report_tool"], False)
+        self.assertIs(beat["register_ok"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -277,16 +277,17 @@ export async function writeSelfReportEvent(input: SelfReportEventInput): Promise
 /**
  * Whether this server records a report from `agent`: always for an agent in
  * `SELF_REPORT_SERVER_RECORDS`; for Claude Code and Codex, whose hook is the
- * recorder, only when that hook did not already record this call — it was
+ * recorder, only when that hook did not already record this call (same
+ * working directory, and each hook row vouches for one call) — it was
  * not trusted (Codex), hooks are off (Claude Code), or none is installed where
  * the agent runs. The hook runs before the agent sends the MCP call, so its
  * row is already on disk (self-report-hook-trust.ts).
  */
-export async function selfReportServerShouldRecord(agent: string, args: unknown, now?: number): Promise<boolean> {
+export async function selfReportServerShouldRecord(agent: string, args: unknown, now?: number, cwd?: string): Promise<boolean> {
   if (SELF_REPORT_SERVER_RECORDS.includes(agent)) return true;
   const { SELF_REPORT_HOOK_RECORDED_AGENTS, selfReportHookRecordedRecently } = await import("./self-report-hook-trust");
   if (!SELF_REPORT_HOOK_RECORDED_AGENTS.includes(agent)) return false;
-  return !selfReportHookRecordedRecently(agent, args ?? {}, now ?? Date.now());
+  return !selfReportHookRecordedRecently(agent, args ?? {}, now ?? Date.now(), cwd ?? process.cwd());
 }
 
 /**
@@ -443,7 +444,7 @@ export async function handleSelfReportRpc(
         log({ ...call, outcome: "skipped", reason: "no --agent" });
       } else if (!settings) {
         log({ ...call, outcome: "skipped", reason: selfReportSettingsState() === "unreadable" ? "settings unreadable" : "Self Reports is off" });
-      } else if (!(await selfReportServerShouldRecord(agent, params.arguments, opts.now?.()))) {
+      } else if (!(await selfReportServerShouldRecord(agent, params.arguments, opts.now?.(), opts.cwd ?? process.cwd()))) {
         log({ ...call, outcome: "skipped", reason: "its hook recorded it" });
       } else {
         const knownCategory = settings.categories.some((c) => c.name === category);

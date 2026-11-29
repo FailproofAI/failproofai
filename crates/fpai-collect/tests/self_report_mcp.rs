@@ -306,7 +306,9 @@ async fn the_tool_list_follows_the_settings_file() {
     );
     let text = instructions(server.rpc("", init.clone()).await.1).unwrap();
     assert!(
-        text.as_str().unwrap().contains("(one of: org_custom)"),
+        text.as_str()
+            .unwrap()
+            .contains("`category` is one of: org_custom."),
         "{text}"
     );
     assert!(

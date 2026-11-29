@@ -193,7 +193,7 @@ describe("SessionStart instructions where MCP tools are deferred with no switch"
     const out = await evaluateHookEvent("SessionStart", "factory", JSON.stringify({ session_id: sid(), cwd: "/tmp/project" }));
     const ctx = JSON.parse(out.stdout).hookSpecificOutput;
     expect(ctx.hookEventName).toBe("SessionStart");
-    expect(ctx.additionalContext).toContain("call the `failproofai_local` MCP server's `report` tool once");
+    expect(ctx.additionalContext).toContain("When you are stuck, call failproofai_local's `report` tool once");
     expect(ctx.additionalContext).not.toContain("this server's");
     writeEffectiveSelfReport({ enabled: false });
     expect((await evaluateHookEvent("SessionStart", "factory", JSON.stringify({ session_id: sid(), cwd: "/tmp/project" }))).stdout).toBe("");

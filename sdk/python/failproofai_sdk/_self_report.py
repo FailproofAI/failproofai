@@ -72,8 +72,10 @@ DEFAULT_CATEGORIES: tuple[dict[str, str], ...] = (
 )
 
 _PREAMBLE = (
-    "Report to FailproofAI that you are blocked. Call this BEFORE your final answer whenever "
-    "something stops you that you cannot fix yourself, for example a missing, invalid or "
+    "When you are stuck on something you cannot fix yourself, call this tool once with "
+    "`category` (one of the categories below) and `detail` (one factual sentence: what is "
+    "blocking you). It reports to FailproofAI. Call it BEFORE your final answer, for example "
+    "for a missing, invalid or "
     "expired token or API key, a 401 or 403, a command, tool or MCP server that keeps failing, "
     "information or access you cannot get, or a request you cannot do here. Do not call it for "
     "normal work, clarifying questions or an error you then fixed. One call per distinct "

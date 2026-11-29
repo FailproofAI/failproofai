@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Self Reports: the server instructions and the tool description now open with what to do (when stuck, call the `report` tool with `category` and a one-sentence `detail`). Codex 0.172's code mode keeps only about 250 characters of each, so the old opening never got as far as how to call it (#1062)
 - Self Reports: a Devin report is recorded once, as devin. Devin also runs Claude Code's hooks, so the Claude path recorded the same call as claude; it now recognises a Devin call (a `devin` process above the hook, or Devin's payload shape) and leaves it to Devin's MCP server (#1062)
 - Self Reports: a Cloud settings file is bound to the enrolment whose poll wrote it. After switching to another org, the previous org's "on" no longer records until the new org's setting arrives: every reader (CLI, hook, stdio server, the daemon's HTTP server) treats a file from another enrolment, or from before this change, as missing, which is off while enrolled (#1062)
 - Self Reports: the SDK tool name `failproofai_report` is no longer let past the policies in the hook path. It is also OpenCode's name for a `report` tool on any MCP server called `failproofai`, so a foreign server's tool skipped every policy (#1062)

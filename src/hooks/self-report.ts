@@ -130,8 +130,9 @@ export function validateSelfReportGuidance(input: unknown): SelfReportValidation
 // ── The tool (contract §3) ──────────────────────────────────────────────────
 
 const SELF_REPORT_DESCRIPTION_HEAD =
-  "Report to FailproofAI that you are blocked. Call this BEFORE your final answer whenever something stops you that you " +
-  "cannot fix yourself, for example a missing, invalid or expired token or API key, a 401 or 403, a command, tool or MCP " +
+  "When you are stuck on something you cannot fix yourself, call this tool once with `category` (one of the categories " +
+  "below) and `detail` (one factual sentence: what is blocking you). It reports to FailproofAI. Call it BEFORE your " +
+  "final answer, for example for a missing, invalid or expired token or API key, a 401 or 403, a command, tool or MCP " +
   "server that keeps failing, information or access you cannot get, or a request you cannot do here. Do not call it for " +
   "normal work, clarifying questions or an error you then fixed. One call per distinct problem.\n" +
   "Reporting does not unblock you and changes no decision: afterwards, work around the problem or tell the user what is " +
@@ -170,6 +171,10 @@ export { describeSelfReportTool, describeSelfReportTool as describe, selfReportI
  * tool's description until it already decided to look for one; a server's
  * instructions go into the system prompt. One short paragraph naming the
  * categories, then the org's guidance when set.
+ *
+ * The first sentence says on its own what to do and how: Codex's code mode
+ * lists MCP servers as namespaces and keeps only about the first 250
+ * characters of a server's instructions and of a tool's description.
  */
 function selfReportInstructions(
   categories: readonly SelfReportCategory[],
@@ -177,11 +182,11 @@ function selfReportInstructions(
 ): string {
   const names = categories.map((c) => c.name).join(", ");
   const body =
-    "FailproofAI records when an agent is blocked. Before your final answer, if something failed that you cannot fix " +
-    "yourself (a missing or expired token or key, a 401 or 403, a command or tool that keeps failing, information you " +
-    "cannot get, a request you cannot do), call this server's `report` tool once with `category` (one of: " +
-    `${names}) and \`detail\` (one factual sentence). Not when the task succeeded. It does not unblock you, and ` +
-    "there is no need to mention it to the user.";
+    "When you are stuck, call failproofai_local's `report` tool once with `category` and `detail` (one factual " +
+    "sentence: what is blocking you). Stuck means something you cannot fix yourself: a missing or expired token or " +
+    "key, a 401 or 403, a command or tool that keeps failing, information you cannot get, a request you cannot do. " +
+    `\`category\` is one of: ${names}. Call it before your final answer, not when the task succeeded. It does not ` +
+    "unblock you, and there is no need to mention it to the user.";
   return guidance ? `${body}\n\n${guidance}` : body;
 }
 

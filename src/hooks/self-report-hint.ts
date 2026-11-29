@@ -212,12 +212,8 @@ export function selfReportSessionStartContext(
     stdout: JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "SessionStart",
-        // The handshake text says "this server's"; here it arrives outside the
-        // server, so name it.
-        additionalContext: selfReportInstructions(s.categories, s.guidance).replace(
-          "this server's `report` tool",
-          `the \`${SELF_REPORT_SERVER_NAME}\` MCP server's \`report\` tool`,
-        ),
+        // The instructions name the server themselves, so they read the same here.
+        additionalContext: selfReportInstructions(s.categories, s.guidance),
       },
     }),
     stderr: "",

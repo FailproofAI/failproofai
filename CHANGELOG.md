@@ -21,6 +21,10 @@
 - Self Reports: the stdio server suppresses a Claude Code or Codex report only when that agent's hook recorded the same call: same working directory, and each hook row vouches for one call. A report the hook recorded in one project no longer swallows an identical one from another (#1062)
 - Self Reports: Claude Code and Codex are registered over stdio, never on the daemon's endpoint, which records nothing for them. Their entry is user-wide while a project can turn the hooks off (`disableAllHooks` in `.claude/settings.local.json`), and every report from such a project was lost; the stdio server now records what the hook did not (#1062)
 
+### Docs
+
+- Self Reports docs: Cloud has no Self Reports page; a report shows on the agent's session timeline and on the event itself, and the Cloud audit agent always sees it in transcripts. Settings and alerts stay. Also covers the tighter failure hint, the quieter output and Devin running Claude Code's hooks (#1062)
+
 ## 1.0.18-beta.3 — 2026-11-27
 
 ### Fixes

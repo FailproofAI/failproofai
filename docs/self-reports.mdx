@@ -8,6 +8,10 @@ Self Reports gives every agent one extra tool, `report`. An agent that is blocke
 
 A report never unblocks the agent and never changes a decision. Afterwards the agent works around the problem or tells the user what is blocking it. No policy can block or rewrite a report: failproofai's hook allows the call before any policy, session pause, or Jev review runs.
 
+## Where reports show up
+
+Reports are internal to your organization. In Failproof AI Cloud a report appears on the agent's session timeline, at the point the agent made it, and on the `self_report` event itself. The Cloud audit agent always sees reports when it reads a session's transcript. There is no separate Self Reports page: what Cloud keeps for Self Reports is its settings (on or off, categories, guidance) and alerts.
+
 ## On by default
 
 Self Reports is on as soon as failproofai is installed. `failproofai policies --install` and `failproofai config` register the `failproofai_local` MCP server in every agent they install hooks for, and write `~/.failproofai/self-report.json` with the default categories so every reader sees the same settings.
@@ -73,7 +77,7 @@ The server sends short instructions in the MCP handshake: when to report, the ca
 | Agent | How the tool and its instructions reach the model |
 | --- | --- |
 | Claude Code | The entry sets `alwaysLoad: true`, so its tools are never deferred behind tool search. Server instructions go in the system prompt. |
-| Codex | MCP tools are listed directly. |
+| Codex | MCP tools are listed directly. In code mode (Codex 0.172) MCP servers appear as namespaces and only about the first 250 characters of the server's instructions and of the tool's description are shown, so both open with what to do: when stuck, call `failproofai_local`'s `report` tool with a `category` and a one-sentence `detail`. |
 | Cursor | MCP tools are listed directly. |
 | Copilot CLI | Tools are listed directly. Copilot passes server instructions only for its built-in allowlist (or with `--allow-all-mcp-server-instructions`), so the same instructions go in a marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (under `COPILOT_HOME` when set), written and removed with the entry. |
 | OpenCode | MCP tools are listed directly. |
@@ -85,7 +89,7 @@ The server sends short instructions in the MCP handshake: when to report, the ca
 | Antigravity | The entry sets `eager: true`, so the tools are direct rather than behind the `call_mcp_tool` wrapper. |
 | Goose | Extensions' tools are listed directly. |
 
-Pi has no MCP support before 0.99, so an MCP entry for it reaches no model. failproofai's Pi extension, which every Pi with failproofai hooks already loads, registers the tool itself as `mcp__failproofai_local__report` on every Pi version, with the server's instructions in Pi's system prompt. It asks `failproofai mcp --agent pi` for the tool when Pi starts (no tool while Self Reports is off) and hands each call to it, so the text, the categories and the recording are the same as every other agent's. The Hermes and OpenClaw plugins do the same against the daemon's Self Reports server: they ask it for the tool when the gateway starts (and every minute after, for the instructions and the on/off switch) and send each call to it as `?agent=hermes` or `?agent=openclaw` with the gateway's working directory, so it is attributed, deduped and logged like an MCP call. Without a daemon, or while Self Reports is off, they offer no tool. On Hermes the tool's schema is fixed when it registers, so new categories reach it at the gateway's next start. `self-report sync` writes no Pi, Hermes or OpenClaw MCP entry and takes out one an earlier version wrote, in every profile.
+Pi has no MCP support before 0.99, so an MCP entry for it reaches no model. failproofai's Pi extension, which every Pi with failproofai hooks already loads, registers the tool itself as `mcp__failproofai_local__report` on every Pi version, with the server's instructions in Pi's system prompt. It asks `failproofai mcp --agent pi` for the tool when Pi starts (no tool while Self Reports is off) and hands each call to it, so the text, the categories and the recording are the same as every other agent's. The Hermes and OpenClaw plugins do the same against the daemon's Self Reports server: they ask it for the tool when the gateway starts (and every minute after, for the instructions and the on/off switch) and send each call to it as `?agent=hermes` or `?agent=openclaw` with the gateway's working directory, so it is attributed, deduped and logged like an MCP call. Without a daemon, or while Self Reports is off, they offer no tool. On Hermes the tool's schema is fixed when it registers, so new categories reach it at the gateway's next start. `self-report sync` writes no Pi, Hermes or OpenClaw MCP entry and takes out one an earlier version wrote, in every profile. `failproofai update` (and the first `failproofai config` on a new version) takes out a Hermes or OpenClaw one before it restarts their gateways, so a restarted gateway does not load it again; OpenClaw would otherwise also start the stdio server for it.
 
 Where an agent's hooks see MCP tool calls and the server they belong to, the hook records the report. Where they do not, failproofai's MCP server records it. It attributes the report to that agent's newest session seen by the hooks in the last 6 hours: in the server's working directory if there is one, else in a directory above or below it. With neither, it takes the agent's newest session only when all of the agent's sessions in those 6 hours are in one directory, and files the report as `unattributed` otherwise, rather than guess between projects. The lookup reads every page of hook activity written in the 6 hours, however busy other agents or projects kept the hooks, so a session that is still in the window is found. The agent the report is filed under comes from that session's own hook events.
 
@@ -115,6 +119,10 @@ Claude Code and Codex can load the MCP server while skipping failproofai's hooks
 
 So the stdio server records a Claude Code or Codex report itself unless that agent's hook already recorded that same call: the agent runs its hook before it sends the MCP call, so the server looks for the hook's record of the same report, from the last two minutes and in the same working directory, and each hook record vouches for one call only. The same words in another project, or a second identical call, are recorded. A report is recorded once either way, and a person who trusts the hooks while the agent runs changes nothing. A report the server records goes on the session the agent's own files name (Codex's rollout, Claude Code's transcript for that directory). `self-report sync` registers these agents over stdio, never on the daemon's endpoint, which records nothing for them. `self-report status --verbose` says who records each one's reports and, for an untrusted Codex, how to trust the hooks: re-run `failproofai config` and allow sudo, or open `codex` once and approve them.
 
+### Devin and Claude Code's hooks
+
+Devin runs the hooks in `~/.claude/settings.json` as well as its own, so a Devin call to `report` reaches failproofai's hook twice, once as Devin and once as Claude Code. Devin's report is recorded by its MCP server, so the Claude Code hook leaves a call that came from Devin alone: it recognises one by a `devin` process above the hook, or by Devin's payload (a `call-…` tool call id and no transcript path). The report is recorded once, as Devin's.
+
 ### Other agents' servers
 
 Devin also lists the MCP servers of other agents' configs: `~/.claude.json` (user and per-project servers), a project's `.mcp.json`, and `.cursor/mcp.json` in the directory it runs in. It keeps one server per name, and its own `~/.config/devin/mcp_config.json` wins over the imported ones, except that a `.cursor/mcp.json` in the working directory (so `~/.cursor/mcp.json` when Devin runs in your home directory) wins over Devin's own. Servers under other names are listed beside ours: a `failproofai` or `failproofai-local` that `devin mcp list` shows comes from one of those files (for example a Claude Code project's `mcpServers`), not from failproofai, which only ever writes `failproofai_local`.
@@ -127,13 +135,18 @@ On Antigravity, an MCP call can come through its `call_mcp_tool` wrapper. The ho
 
 `failproofai self-report status` prints one header line (on or off, and where the setting comes from), one line with the agents whose server is registered and working, and a line with the fix for each agent that has a problem: not registered, an endpoint that does not answer, a command that cannot run, a config it cannot read. `--verbose` adds the settings file, the categories, the daemon's endpoint (`not running (agents use stdio)` when no daemon is set up here) and, per agent, the transport, the URL or command, and who records its reports. `--json` prints all of it as JSON.
 
-`policies --install`, `config`, `policies --uninstall`, `enable` and `disable` each print one Self Reports line, such as `Self Reports: on for 12 agents`, which also names any agent they could not update. `self-report sync` lists every change.
+`enable` and `disable` print one line, such as `Self Reports: on for 12 agents`, which also names any agent they could not update. `policies --install`, `policies --uninstall`, `config` and `update` print nothing about Self Reports when it all worked, and one line naming the agents they could not update when it did not. They also leave out routine gateway rows (`hermes/default  already current, gateway restarting`) and print only a gateway you have to restart yourself; `self-report status --verbose` shows the rows from the last update. `self-report sync` lists every change.
 
 If an MCP server named `failproofai_local` that failproofai did not write is already there, it is left alone and reported as a conflict. A server named `failproofai`, such as the [Cloud MCP gateway](/reference/mcp), is never touched or reported: it sits next to `failproofai_local`, and its tools go through your policies like any other server's.
 
 ## When a tool call fails
 
-Once per session, after a tool call that clearly failed, failproofai adds one line the model reads: "If this blocks you and you can't fix it, call failproofai_local's `report` tool once." A call failed when it exited non-zero, returned an error (an MCP `isError`), or its error output or a short result says 401, 403, `not found` or `permission denied`; a long successful result that happens to contain those words does not count. There is no line after a successful call, after the report call itself, after a failure a failproofai deny caused (that is already recorded as a block), or while Self Reports is off. It is part of Self Reports, not a policy, and it never replaces a policy's answer.
+Once per session, after a tool call failure that clearly blocks the agent, failproofai adds one line the model reads: "If this blocks you and you can't fix it, call failproofai_local's `report` tool once." A failure clearly blocks when:
+
+- it is an auth or credential error: its error output or a short result says 401 or 403, unauthorized, forbidden, authentication failed, an invalid or expired key, token or credentials, or names a `*_TOKEN`, `*_KEY` or `*_SECRET` that is not set, or
+- the same tool, or for a shell call the same program, already failed earlier in the session.
+
+One non-zero exit is ordinary work and gets no line. Neither does read-only exploration failing, however often: `ls`, `cat`, `grep`, `find`, `test` and similar commands, `git status` or `git log`, and tools such as Read, Glob and Grep, unless the failure is an auth error. There is no line after a successful call, after the report call itself, after a failure a failproofai deny caused (that is already recorded as a block), or while Self Reports is off. It is part of Self Reports, not a policy, and it never replaces a policy's answer.
 
 | Agent | Where the line goes |
 | --- | --- |
@@ -146,7 +159,7 @@ Once per session, after a tool call that clearly failed, failproofai adds one li
 
 ## The daemon's log
 
-The daemon's log (`~/.failproofai/logs/daemon.log`, which machine logs upload) has a line for every Self Reports MCP event: each `initialize` and `tools/list`, each `tools/call` with the agent, the category, the session it was filed under, and whether it was recorded or skipped and why, and each sync's result. A write failure, a category the settings do not list, and an unreadable settings file are warnings. A line carries at most the first 40 characters of the report's detail, after secrets are scrubbed from it. The stdio server, which runs as a child of each agent, sends its events to the daemon over its socket and never waits for it: with no daemon, or a version that predates this, they are dropped.
+The daemon's log (`~/.failproofai/logs/daemon.log`, which machine logs upload) has a line for every Self Reports MCP event: each `initialize` and `tools/list`, each `tools/call` with the agent, the category, the session it was filed under, and whether it was recorded or skipped and why, and each sync's result. A write failure, a category the settings do not list, and an unreadable settings file are warnings. A line carries at most the first 40 characters of the report's detail, after secrets are scrubbed from it, cut on a character boundary and followed by `...` when there was more. The stdio server, which runs as a child of each agent, sends its events to the daemon over its socket and never waits for it: with no daemon, or a version that predates this, they are dropped.
 
 ## Containers
 

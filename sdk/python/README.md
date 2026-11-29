@@ -78,7 +78,7 @@ examples beside it.
 
 A tool your agent calls when it is stuck — looping, a broken tool or credential,
 missing context, a request it cannot do, a task it failed. Each call becomes a
-`self_report` event on the session, shown on the Self Reports page in
+`self_report` event on the session, shown on the session's timeline in
 FailproofAI Cloud. The tool always answers `Recorded.` and changes nothing.
 
 Ready-made tools, one per framework (each imports its framework only when called):

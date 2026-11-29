@@ -177,14 +177,62 @@ describe("the failure hint through the hook", () => {
 });
 
 describe("selfReportFailureHint", () => {
+  const AUTH = { error: "HTTP 401 Unauthorized: invalid API key" };
   it("needs a session id to keep its once-per-session promise", () => {
-    expect(selfReportFailureHint({ cli: "claude", eventType: "PostToolUseFailure", payload: {}, sessionId: undefined, enabled: () => true })).toBeNull();
-    expect(selfReportFailureHint({ cli: "claude", eventType: "PostToolUseFailure", payload: {}, sessionId: "s-direct", enabled: () => true })).not.toBeNull();
+    expect(selfReportFailureHint({ cli: "claude", eventType: "PostToolUseFailure", payload: AUTH, sessionId: undefined, enabled: () => true })).toBeNull();
+    expect(selfReportFailureHint({ cli: "claude", eventType: "PostToolUseFailure", payload: AUTH, sessionId: "s-direct", enabled: () => true })).not.toBeNull();
   });
   it("answers Copilot only on its failure event, in its flat shape", () => {
     expect(SELF_REPORT_HINT_CHANNELS.copilot).toEqual({ PostToolUseFailure: "flat" });
-    const out = selfReportFailureHint({ cli: "copilot", eventType: "PostToolUseFailure", payload: {}, sessionId: "s-cop", enabled: () => true });
+    const out = selfReportFailureHint({ cli: "copilot", eventType: "PostToolUseFailure", payload: AUTH, sessionId: "s-cop", enabled: () => true });
     expect(JSON.parse(out!.stdout)).toEqual({ additionalContext: SELF_REPORT_FAILURE_HINT });
+  });
+});
+
+describe("only a failure that clearly blocks earns the hint", () => {
+  const call = (command: string, response: unknown, extra: Record<string, unknown> = {}) =>
+    ({ tool_name: "Bash", tool_input: { command }, tool_response: response, ...extra }) as Record<string, unknown>;
+  const hint = (sessionId: string, payload: Record<string, unknown>, eventType = "PostToolUse") =>
+    selfReportFailureHint({ cli: "claude", eventType, payload, sessionId, enabled: () => true });
+  const exit1 = (stderr: string) => ({ stdout: "", stderr, exit_code: 1 });
+
+  it("not for one non-zero exit of read-only exploration, however often", () => {
+    for (const command of ["ls missing.txt", "cat /nope", "grep -r TODO src", "find . -name x", "test -f a.txt", "ls a && cat b", "bash -lc 'ls -la /x'", "git status"]) {
+      expect(hint("s-explore", call(command, exit1("ls: cannot access 'missing.txt': No such file or directory"))), command).toBeNull();
+      expect(hint("s-explore", call(command, exit1("No such file or directory"))), command).toBeNull();
+    }
+    expect(hint("s-explore", { tool_name: "Read", tool_input: { file_path: "/x" }, error: "File does not exist." }, "PostToolUseFailure")).toBeNull();
+    expect(hint("s-explore", { tool_name: "Read", tool_input: { file_path: "/x" }, error: "File does not exist." }, "PostToolUseFailure")).toBeNull();
+  });
+
+  it("not for the first failure of anything else", () => {
+    expect(hint("s-first", call("npm test", exit1("1 test failed")))).toBeNull();
+    expect(hint("s-first", call("./deploy.sh", exit1("deploy failed")))).toBeNull();
+  });
+
+  it("for the same command failing a second time", () => {
+    expect(hint("s-repeat", call("./deploy.sh", exit1("deploy failed")))).toBeNull();
+    expect(hint("s-repeat", call("npm run build", exit1("tsc error")))).toBeNull();
+    expect(hint("s-repeat", call("./deploy.sh --force", exit1("deploy failed again")))!.stdout).toContain(SELF_REPORT_FAILURE_HINT);
+  });
+
+  it("for the same tool failing a second time", () => {
+    const mcp = { tool_name: "mcp__tracker__create_issue", tool_input: { title: "x" }, tool_response: { isError: true, content: [{ type: "text", text: "boom" }] } };
+    expect(hint("s-tool", mcp)).toBeNull();
+    expect(hint("s-tool", { ...mcp, tool_input: { title: "y" } })!.stdout).toContain(SELF_REPORT_FAILURE_HINT);
+  });
+
+  it("at once for an auth or credential failure, even from a read-only command", () => {
+    expect(hint("s-auth-1", call("curl -f https://api.example.test", exit1("curl: (22) The requested URL returned error: 403")))).not.toBeNull();
+    expect(hint("s-auth-2", call("./deploy.sh", exit1("deploy.sh: DEPLOY_TOKEN is not set")))).not.toBeNull();
+    expect(hint("s-auth-3", call("gh pr list", exit1("error: authentication failed")))).not.toBeNull();
+    expect(hint("s-auth-4", call("cat out.json", { stdout: '{"error":"invalid api key"}', stderr: "", exit_code: 1 }))).not.toBeNull();
+    expect(hint("s-auth-5", { tool_name: "mcp__tracker__list", tool_input: {}, tool_response: { isError: true, content: [{ type: "text", text: "Token expired" }] } })).not.toBeNull();
+  });
+
+  it("still once per session", () => {
+    expect(hint("s-once", call("./deploy.sh", exit1("401 Unauthorized")))).not.toBeNull();
+    expect(hint("s-once", call("./deploy.sh", exit1("401 Unauthorized")))).toBeNull();
   });
 });
 

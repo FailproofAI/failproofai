@@ -13,6 +13,13 @@
  * while Self Reports is on, never for the report call itself, and never for a
  * failure a failproofai deny caused: those are already recorded as blocks.
  *
+ * Only a failure that clearly blocks (`selfReportFailureBlocks`) earns it: an
+ * auth or credential error (a 401 or 403, unauthorized, an invalid or expired
+ * key or token, a `*_TOKEN` that is not set), or the same tool or command
+ * failing a second time in the session. One non-zero exit is ordinary work, and
+ * read-only exploration (`ls`, `cat`, `grep`, `find`, `test`, Read, Glob...)
+ * failing, however often, is how an agent finds out what is there.
+ *
  * Where a hint can reach the model (`SELF_REPORT_HINT_CHANNELS`):
  *
  * | Agent    | Event                 | Channel |
@@ -28,7 +35,7 @@
  * PostToolUse answer never reached the transcript in probes, and Antigravity
  * and Goose discard it (src/hooks/enforcement-capability.ts).
  */
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { failproofaiHome } from "./fp-home";
@@ -112,6 +119,146 @@ export function selfReportToolFailed(eventType: string, payload: Record<string, 
   return t.length <= SHORT_RESULT && textLooksFailed(t);
 }
 
+/** The error-ish text of a call: its error fields, stderr, and a short result. */
+function errorTextOf(payload: Record<string, unknown>): string {
+  const parts: string[] = [textOf(payload.error)];
+  const response = payload.tool_response ?? payload.tool_output ?? payload.toolResult ?? payload.tool_result ?? payload.result;
+  if (response && typeof response === "object" && !Array.isArray(response)) {
+    const r = response as Record<string, unknown>;
+    parts.push(textOf(r.error), textOf(r.stderr));
+    for (const k of ["output", "content", "text", "message", "result", "stdout"]) {
+      const t = textOf(r[k]);
+      if (t.length <= SHORT_RESULT) parts.push(t);
+    }
+  } else {
+    const t = textOf(response);
+    if (t.length <= SHORT_RESULT) parts.push(t);
+  }
+  return parts.filter((p) => p !== "").join("\n");
+}
+
+const AUTH_TEXT: RegExp[] = [
+  /\b(?:HTTP\/\d(?:\.\d)?\s+|status(?:\s*code)?[:=\s]+|error[:\s]+)40[13]\b/i,
+  /\b40[13]\s+(?:unauthori[sz]ed|forbidden)\b/i,
+  /\bunauthori[sz]ed\b|\bforbidden\b|\bunauthenticated\b/i,
+  /\bauthentication (?:failed|required|error)\b|\bnot authenticated\b|\bnot logged in\b|\blogin required\b/i,
+  /\b(?:invalid|expired|revoked|missing|bad|incorrect)\s+(?:api[\s_-]?key|access[\s_-]?key|token|credentials?|password|secret)\b/i,
+  /\b(?:api[\s_-]?key|token|credentials?)\s+(?:is\s+)?(?:invalid|expired|revoked|missing|required|not (?:set|found|provided|valid))\b/i,
+  /\b[A-Z][A-Z0-9_]*(?:TOKEN|API_KEY|_KEY|SECRET|PASSWORD|CREDENTIALS?)\b[^\n]{0,40}\b(?:not set|unset|missing|required|is empty|undefined)\b/,
+];
+
+/** An auth or credential failure: the agent cannot fix it by trying again. */
+function authFailure(payload: Record<string, unknown>): boolean {
+  const text = errorTextOf(payload);
+  return text !== "" && AUTH_TEXT.some((re) => re.test(text));
+}
+
+/** Tools that only look: a failure of one is finding out, not being blocked. */
+const SELF_REPORT_READ_ONLY_TOOLS = new Set([
+  "read", "glob", "grep", "ls", "notebookread", "view", "read_file", "list_dir", "list_directory", "search_files",
+  "find_files", "file_search", "codebase_search", "tree",
+]);
+/** Programs that only look, as the first word of a shell command segment. */
+const SELF_REPORT_READ_ONLY_PROGRAMS = new Set([
+  "ls", "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag", "find", "fd", "test", "[", "[[",
+  "stat", "file", "which", "whereis", "type", "command", "wc", "tree", "pwd", "echo", "printf", "readlink", "realpath",
+  "du", "df", "env", "printenv", "id", "whoami", "uname", "date", "true", "false", "jq", "sort", "uniq", "cut", "diff",
+  "basename", "dirname",
+]);
+const SELF_REPORT_READ_ONLY_GIT = new Set(["status", "log", "diff", "show", "branch", "ls-files", "rev-parse", "remote", "blame", "grep"]);
+
+function commandOf(payload: Record<string, unknown>): string {
+  const input = payload.tool_input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return "";
+  const rec = input as Record<string, unknown>;
+  const c = rec.command ?? rec.cmd;
+  if (typeof c === "string") return c.trim();
+  if (Array.isArray(c)) return c.filter((x) => typeof x === "string").join(" ").trim();
+  return "";
+}
+
+/** The program each segment of a shell command runs (env assignments, `sudo`, `bash -lc` skipped). */
+function programsOf(command: string): string[] {
+  let cmd = command;
+  // `bash -lc '...'` / `sh -c "..."`: look at the inner command (Codex wraps this way).
+  const wrapped = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])([\s\S]*)\1\s*$/.exec(cmd);
+  if (wrapped) cmd = wrapped[2];
+  return cmd
+    .split(/&&|\|\||[;|\n]/)
+    .map((seg) => seg.trim().split(/\s+/).filter((w) => w !== ""))
+    .filter((words) => words.length > 0)
+    .map((words) => {
+      let i = 0;
+      while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || words[i] === "sudo" || words[i] === "time" || words[i] === "!")) i++;
+      const prog = (words[i] ?? "").replace(/^.*\//, "");
+      return prog === "git" ? `git ${words[i + 1] ?? ""}` : prog;
+    });
+}
+
+/** A call that only looks: a read-only tool, or a shell command whose every segment only looks. */
+export function selfReportReadOnlyCall(payload: Record<string, unknown>): boolean {
+  const tool = typeof payload.tool_name === "string" ? payload.tool_name.toLowerCase() : "";
+  if (SELF_REPORT_READ_ONLY_TOOLS.has(tool)) return true;
+  const command = commandOf(payload);
+  if (command === "") return false;
+  const programs = programsOf(command);
+  return (
+    programs.length > 0 &&
+    programs.every((p) => (p.startsWith("git ") ? SELF_REPORT_READ_ONLY_GIT.has(p.slice(4)) : SELF_REPORT_READ_ONLY_PROGRAMS.has(p)))
+  );
+}
+
+/** What "the same tool or command" means: the tool, and for a shell call the programs it ran. */
+function failureKey(payload: Record<string, unknown>): string {
+  const tool = typeof payload.tool_name === "string" ? payload.tool_name : "";
+  const command = commandOf(payload);
+  const programs = command === "" ? [] : programsOf(command);
+  return programs.length > 0 ? `${tool}\0${programs.join(" ")}` : tool;
+}
+
+function hintDir(): string {
+  return join(failproofaiHome(), "cache", "self-report-hints");
+}
+
+function sessionDigest(cli: string, sessionId: string): string {
+  return createHash("sha256").update(`${cli}\0${sessionId}`).digest("hex").slice(0, 32);
+}
+
+/**
+ * Note this failure for the session; true when the same tool or command had
+ * already failed in it (the second failure). Best effort: an unreadable file
+ * counts nothing.
+ */
+function failedBefore(cli: string, sessionId: string, key: string): boolean {
+  const file = join(hintDir(), `${sessionDigest(cli, sessionId)}.failures`);
+  const digest = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  let seen: string[] = [];
+  try {
+    seen = readFileSync(file, "utf8").split("\n").filter((l) => l !== "");
+  } catch {
+    seen = [];
+  }
+  if (seen.includes(digest)) return true;
+  try {
+    mkdirSync(hintDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(file, `${[...seen.slice(-49), digest].join("\n")}\n`, { mode: 0o600 });
+  } catch {
+    // no record: the next failure counts as a first one again
+  }
+  return false;
+}
+
+/**
+ * Whether a failed call clearly blocks the agent: an auth or credential error,
+ * or (for anything but read-only exploration) the same tool or command failing
+ * a second time this session. Records the failure for that count.
+ */
+export function selfReportFailureBlocks(cli: string, sessionId: string, payload: Record<string, unknown>): boolean {
+  if (authFailure(payload)) return true;
+  if (selfReportReadOnlyCall(payload)) return false;
+  return failedBefore(cli, sessionId, failureKey(payload));
+}
+
 /** The call's text mentions a failproofai block (a deny's own message). */
 function blockedByFailproofai(payload: Record<string, unknown>): boolean {
   const t = textOf(payload.tool_response ?? payload.error ?? payload.tool_output ?? payload.toolResult ?? "");
@@ -132,11 +279,10 @@ function deniedEarlier(sessionId: string, toolCallId: string | undefined, now: n
 
 /** Claim the per-session marker: true only for the first claim of this session. */
 function claimOnce(cli: string, sessionId: string): boolean {
-  const dir = join(failproofaiHome(), "cache", "self-report-hints");
-  const id = createHash("sha256").update(`${cli}\0${sessionId}`).digest("hex").slice(0, 32);
+  const dir = hintDir();
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    closeSync(openSync(join(dir, id), "wx", 0o600));
+    closeSync(openSync(join(dir, sessionDigest(cli, sessionId)), "wx", 0o600));
     return true;
   } catch {
     return false;
@@ -171,6 +317,7 @@ export function selfReportFailureHint(input: SelfReportHintInput): { exitCode: n
   const now = input.now ?? Date.now();
   if (deniedEarlier(input.sessionId, input.toolCallId, now)) return null;
   if (!(input.enabled ?? (() => readEnabledSelfReport() !== null))()) return null;
+  if (!selfReportFailureBlocks(input.cli, input.sessionId, payload)) return null;
   if (!claimOnce(input.cli, input.sessionId)) return null;
   switch (channel) {
     case "hookSpecificOutput":

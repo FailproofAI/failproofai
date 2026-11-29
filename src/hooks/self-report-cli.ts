@@ -275,22 +275,9 @@ function selfReportAgentViews(
   return out;
 }
 
-/** The lean view: a header, the healthy agents in one line, a line per problem. */
-function selfReportLeanLines(header: string, views: readonly SelfReportAgentView[], repaired: string | null): string[] {
-  const lines = [header];
-  if (repaired) lines.push(repaired);
-  const healthy = views.filter((v) => v.healthy).map((v) => v.agent).filter((a, i, all) => all.indexOf(a) === i);
-  const problems = views.filter((v) => !v.healthy && v.problem);
-  if (healthy.length > 0) lines.push(`Agents: ${healthy.join(", ")}`);
-  else if (problems.length === 0) lines.push("Agents: none with failproofai hooks");
-  for (const v of problems) lines.push(`▲ ${v.agent}: ${v.problem}${v.fix ? `  ·  \`${v.fix}\`` : ""}`);
-  return lines;
-}
-
 async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promise<SelfReportCliResult> {
-  const unknown = args.find((a) => a !== "--verbose" && a !== "-v" && a !== "--json");
+  const unknown = args.find((a) => a !== "--json");
   if (unknown) return { exitCode: 1, lines: [`Unexpected argument: ${unknown}.`] };
-  const verbose = args.includes("--verbose") || args.includes("-v");
   const asJson = args.includes("--json");
   const file = readEffectiveSelfReport();
   const settings = resolveSelfReport();
@@ -314,16 +301,6 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
           managedByCloud: cloud,
         },
       };
-    }
-    if (!verbose) {
-      lines.push(
-        why === "waiting"
-          ? "Self Reports: off · waiting for Cloud"
-          : why === "unreadable"
-            ? "Self Reports: off · settings file unreadable  ·  `failproofai self-report enable`"
-            : "Self Reports: off · turned off in config.json",
-      );
-      return { exitCode: 0, lines };
     }
     lines.push(
       awaitingCloud
@@ -358,7 +335,6 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   // report into that home. Move it (live check: stdio unless this home's
   // daemon serves the endpoint).
   let repairedLines: string[] = [];
-  let repaired: string | null = null;
   let repairedAgents: string[] = [];
   if (settings.enabled && !deps.skipSync && rows.some((r) => selfReportStranded(r, health, owned, recorders))) {
     try {
@@ -368,7 +344,6 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
           .filter((r) => r.action === "added" || r.action === "updated" || r.action === "removed")
           .map((r) => r.agent)
           .filter((a, i, all) => all.indexOf(a) === i);
-        repaired = `✓ Re-synced ${repairedAgents.join(", ")}`;
         repairedLines = [
           "Repaired:   agents on an HTTP endpoint that is not this home's answering daemon, or that belong on stdio, were re-synced:",
           ...selfReportSyncLines(results).map((l) => `  ${l}`),
@@ -378,7 +353,6 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
         owned = await selfReportHttpOwnership(health, deps);
       }
     } catch {
-      repaired = `▲ Could not re-sync agents whose HTTP endpoint is not answering  ·  \`${SELF_REPORT_SYNC_FIX}\``;
       repairedLines = [`▲ Could not re-sync agents whose HTTP endpoint is not answering. Run \`${SELF_REPORT_SYNC_FIX}\`.`];
     }
   }
@@ -420,13 +394,6 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
     };
   }
 
-  if (!verbose) {
-    const from = source === "cloud" ? "from Cloud" : source === "local" ? "this machine" : "default";
-    const header = `Self Reports: ${settings.enabled ? "on" : "off"} · ${from}`;
-    if (!settings.enabled) return { exitCode: 0, lines: [header] };
-    return { exitCode: 0, lines: selfReportLeanLines(header, views, repaired) };
-  }
-
   lines.push(`Self Reports: ${settings.enabled ? "on" : "off"}`);
   lines.push(
     `Source:     ${
@@ -448,6 +415,9 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   lines.push(...repairedLines);
   lines.push(selfReportDaemonLine(settings.mcp.url, daemonAnswering, deps));
   lines.push(...selfReportRegistrationLines(rows, health, owned, recorders));
+  if (settings.enabled) {
+    for (const v of views) if (!v.healthy && v.problem) lines.push(`▲ ${v.agent}: ${v.problem}${v.fix ? `  ·  \`${v.fix}\`` : ""}`);
+  }
   // What the last update did to Hermes and OpenClaw gateways: `update` and
   // `config` print only a gateway the user must restart, so the routine rows
   // are shown here.

@@ -170,7 +170,7 @@ describe("selfReportHookState (status, sync)", () => {
       agent: "codex" as const, path: "/x/config.toml", hooked: true, registered: true, transport, endpoint, conflict: false,
     });
     let rows = [row("http", "http://127.0.0.1:4319/mcp?agent=codex")];
-    const r = await runSelfReportCommand(["status", "--verbose"], {
+    const r = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true,
       daemonLive: async () => true,
       registrations: () => rows,
@@ -190,14 +190,14 @@ describe("selfReportHookState (status, sync)", () => {
 
     // An HTTP entry is repaired even while the hook records: no agent belongs
     // on HTTP any more (a project can switch the hooks off).
-    const ok = await runSelfReportCommand(["status", "--verbose"], {
+    const ok = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true, daemonLive: async () => true,
       registrations: () => [row("http", "http://127.0.0.1:4319/mcp?agent=codex")],
       hookState: () => ({ recorder: "hook" }),
       sync: async () => (synced++, []),
     });
     expect(synced).toBe(2);
-    const stdioOk = await runSelfReportCommand(["status", "--verbose"], {
+    const stdioOk = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true, daemonLive: async () => true,
       registrations: () => [row("stdio", BIN)],
       hookState: () => ({ recorder: "hook" }),

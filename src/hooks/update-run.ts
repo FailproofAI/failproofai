@@ -156,7 +156,7 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
   let hermesOk = true;
   let hermesMigrated = 0;
   const restarts: GatewayRestart[] = [];
-  /** Routine gateway rows, not printed: `self-report status --verbose` shows them. */
+  /** Routine gateway rows, not printed: `self-report status` shows them. */
   const gatewayRows: string[] = [];
   try {
     const { runHermesUpdateMigration } = await import("./hermes-update");
@@ -199,7 +199,7 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
       const openclaw = restart.restartOpenClawGateways();
       restarts.push(...openclaw);
       // Only a gateway the user has to restart is printed; the rest is kept
-      // for `self-report status --verbose`.
+      // for `self-report status`.
       const restartLines = restart.openclawRestartLines(openclaw.filter(needsManualRestart));
       if (restartLines.length > 0) lines.push("", ...restartLines);
       gatewayRows.push(...restart.openclawRestartLines(openclaw).slice(1));
@@ -305,7 +305,7 @@ export function writeGatewayReport(rows: string[], home?: string, now = new Date
     if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, `${JSON.stringify({ at: now.toISOString(), rows })}\n`, { mode: 0o600 });
   } catch {
-    // only `self-report status --verbose` reads it
+    // only `self-report status` reads it
   }
 }
 

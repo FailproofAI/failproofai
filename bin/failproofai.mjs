@@ -1097,7 +1097,7 @@ async function runCli() {
       await printHelp({
         name: "self-report",
         usage: [
-          ["failproofai self-report status [--verbose] [--json]", "Whether it is on, the agents it serves, and any that need a fix"],
+          ["failproofai self-report status [--json]", "Whether it is on, the agents it serves, and any that need a fix"],
           ["failproofai self-report enable [options]", "Turn it back on for this machine, or change its categories"],
           ["failproofai self-report disable", "Turn it off: removes the MCP entries and stops recording"],
           ["failproofai self-report test --agent <agent>", "Send one test report end to end"],

@@ -290,7 +290,7 @@ describe("enrolling with a local settings file in place", () => {
     // Every reader agrees: the stdio server hides the tool, the hook records nothing.
     const listed = await handleSelfReportRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect((listed as { result: { tools: unknown[] } }).result.tools).toEqual([]);
-    const status = await runSelfReportCommand(["status", "--verbose"], { registrations: () => [], probeEndpoint: async () => false, daemonExpected: () => false });
+    const status = await runSelfReportCommand(["status"], { registrations: () => [], probeEndpoint: async () => false, daemonExpected: () => false });
     expect(status.lines[0]).toContain("off (waiting for FailproofAI Cloud");
     // The org's setting arrives (the daemon writes a cloud file): it decides.
     const cloud = {
@@ -661,7 +661,7 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(config.unrelated).toEqual({ keep: true });
     expect(readEffectiveSelfReport()).toMatchObject({ enabled: true, source: "local", guidance: "say what tool", categories: DEFAULT_CATEGORIES });
 
-    const status = await runSelfReportCommand(["status", "--verbose"], deps);
+    const status = await runSelfReportCommand(["status"], deps);
     expect(status.exitCode).toBe(0);
     const text = status.lines.join("\n");
     expect(text).toContain("Self Reports: on");
@@ -719,7 +719,7 @@ describe("failproofai self-report enable | disable | status", () => {
     writeEffectiveSelfReport({ enabled: true });
     const runnable = join(home, "failproofai");
     writeFileSync(runnable, "#!/bin/sh\n", { mode: 0o755 });
-    const r = await runSelfReportCommand(["status", "--verbose"], {
+    const r = await runSelfReportCommand(["status"], {
       skipSync: true,
       probeEndpoint: async (_url, port) => port === 4319,
       daemonLive: async (port) => port === 4319,
@@ -744,7 +744,7 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(lines.filter((l) => l.includes("cursor-agent mcp enable"))).toHaveLength(1);
   });
 
-  it("status --verbose shows what the last update did to the gateways; plain status does not", async () => {
+  it("status shows what the last update did to the gateways, and nothing when there is no report", async () => {
     writeEffectiveSelfReport({ enabled: true });
     const deps = {
       skipSync: true,
@@ -753,18 +753,17 @@ describe("failproofai self-report enable | disable | status", () => {
       registrations: () => [],
       gatewayReport: () => ({ at: "2026-11-29T16:25:41.000Z", rows: ["hermes/default  already current, gateway restarting", "openclaw/default  gateway restarting"] }),
     };
-    const verbose = (await runSelfReportCommand(["status", "--verbose"], deps)).lines.join("\n");
-    expect(verbose).toContain("Gateways:   at the last update (2026-11-29T16:25:41.000Z)");
-    expect(verbose).toContain("  hermes/default  already current, gateway restarting");
-    expect(verbose).toContain("  openclaw/default  gateway restarting");
-    expect((await runSelfReportCommand(["status"], deps)).lines.join("\n")).not.toContain("gateway restarting");
-    expect((await runSelfReportCommand(["status", "--verbose"], { ...deps, gatewayReport: () => null })).lines.join("\n")).not.toContain("Gateways:");
+    const out = (await runSelfReportCommand(["status"], deps)).lines.join("\n");
+    expect(out).toContain("Gateways:   at the last update (2026-11-29T16:25:41.000Z)");
+    expect(out).toContain("  hermes/default  already current, gateway restarting");
+    expect(out).toContain("  openclaw/default  gateway restarting");
+    expect((await runSelfReportCommand(["status"], { ...deps, gatewayReport: () => null })).lines.join("\n")).not.toContain("Gateways:");
   });
 
   it("status says the daemon is not running, not \"not answering\", when there is no daemon", async () => {
     writeEffectiveSelfReport({ enabled: true });
     const status = (expected: boolean) =>
-      runSelfReportCommand(["status", "--verbose"], {
+      runSelfReportCommand(["status"], {
         skipSync: true,
         probeEndpoint: async () => false,
         daemonExpected: () => expected,
@@ -781,7 +780,7 @@ describe("failproofai self-report enable | disable | status", () => {
   it("status expects a daemon when setup configured one or its socket file is there", async () => {
     writeEffectiveSelfReport({ enabled: true });
     const status = async () =>
-      (await runSelfReportCommand(["status", "--verbose"], {
+      (await runSelfReportCommand(["status"], {
         skipSync: true,
         probeEndpoint: async () => false,
         registrations: () => [],
@@ -803,7 +802,7 @@ describe("failproofai self-report enable | disable | status", () => {
     writeEffectiveSelfReport({ enabled: true });
     let synced = 0;
     let rows = [row({ transport: "http", endpoint: "http://127.0.0.1:4319/mcp?agent=claude" })];
-    const r = await runSelfReportCommand(["status", "--verbose"], {
+    const r = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => false,
       registrations: () => rows,
       sync: async () => {
@@ -822,13 +821,13 @@ describe("failproofai self-report enable | disable | status", () => {
     // any more (a Claude Code project can switch its hooks off).
     synced = 0;
     rows = [row({ transport: "http", endpoint: "http://127.0.0.1:4319/mcp?agent=claude" })];
-    await runSelfReportCommand(["status", "--verbose"], {
+    await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true, daemonLive: async () => true, registrations: () => rows, sync: async () => (synced++, []),
     });
     expect(synced).toBe(1);
     // skipSync: no write.
     synced = 0;
-    await runSelfReportCommand(["status", "--verbose"], { skipSync: true, probeEndpoint: async () => false, registrations: () => rows, sync: async () => (synced++, []) });
+    await runSelfReportCommand(["status"], { skipSync: true, probeEndpoint: async () => false, registrations: () => rows, sync: async () => (synced++, []) });
     expect(synced).toBe(0);
   });
 
@@ -836,7 +835,7 @@ describe("failproofai self-report enable | disable | status", () => {
     writeEffectiveSelfReport({ enabled: true });
     let synced = 0;
     const http = [row({ transport: "http", endpoint: "http://127.0.0.1:4319/mcp?agent=claude" })];
-    const seen = await runSelfReportCommand(["status", "--verbose"], {
+    const seen = await runSelfReportCommand(["status"], {
       skipSync: true,
       probeEndpoint: async () => true,
       daemonLive: async () => false,
@@ -844,7 +843,7 @@ describe("failproofai self-report enable | disable | status", () => {
     });
     expect(seen.lines.join("\n")).toMatch(/claude +http +\S+ \(answering, but NOT this home's daemon\)/);
     let rows = http;
-    const r = await runSelfReportCommand(["status", "--verbose"], {
+    const r = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true,
       daemonLive: async () => false,
       registrations: () => rows,
@@ -862,7 +861,7 @@ describe("failproofai self-report enable | disable | status", () => {
     writeEffectiveSelfReport({ enabled: true });
     let synced = 0;
     let rows = [row({ agent: "copilot", transport: "http", endpoint: "http://127.0.0.1:4319/mcp?agent=copilot" })];
-    const r = await runSelfReportCommand(["status", "--verbose"], {
+    const r = await runSelfReportCommand(["status"], {
       probeEndpoint: async () => true,
       registrations: () => rows,
       sync: async () => {
@@ -906,25 +905,30 @@ describe("failproofai self-report enable | disable | status", () => {
         row({ agent: "devin", hooked: false, registered: false, transport: null }),
       ],
     });
-    expect(r.lines).toEqual([
-      "Self Reports: on · this machine",
-      "Agents: claude, cursor, copilot",
-      "▲ factory: command not runnable  ·  `failproofai self-report sync`",
-      "▲ goose: not registered  ·  `failproofai self-report sync`",
-    ]);
-    // No paths, URLs, categories or Cursor hint by default.
-    expect(r.lines.join("\n")).not.toMatch(/http:|cursor-agent|looping|self-report\.json/);
+    const out = r.lines.join("\n");
+    // One command shows everything: there is no --verbose.
+    expect(r.lines[0]).toBe("Self Reports: on");
+    expect(out).toContain("Source:     this machine (config.json)");
+    expect(out).toContain("self-report.json");
+    expect(out).toContain("Categories: looping");
+    expect(out).toContain("http://127.0.0.1:4319/mcp?agent=claude");
+    expect(out).toContain("▲ factory: command not runnable  ·  `failproofai self-report sync`");
+    expect(out).toContain("▲ goose: not registered  ·  `failproofai self-report sync`");
+    expect(out).toContain("cursor-agent mcp enable failproofai_local");
+    expect((await runSelfReportCommand(["status", "--verbose"], { skipSync: true, registrations: () => [] })).exitCode).toBe(1);
   });
 
-  it("status says off in one line, and --json carries what --verbose shows", async () => {
+  it("status says off, on by default, or unreadable, and --json carries the same", async () => {
     writeEffectiveSelfReport({ enabled: false });
-    expect((await runSelfReportCommand(["status"], deps)).lines).toEqual(["Self Reports: off · this machine"]);
+    const off = (await runSelfReportCommand(["status"], deps)).lines;
+    expect(off[0]).toBe("Self Reports: off");
+    expect(off.join("\n")).toContain("self-report enable`");
     rmSync(join(home, "self-report.json"));
-    expect((await runSelfReportCommand(["status"], deps)).lines).toEqual(["Self Reports: on · default", "Agents: none with failproofai hooks"]);
+    const dflt = (await runSelfReportCommand(["status"], deps)).lines;
+    expect(dflt[0]).toBe("Self Reports: on");
+    expect(dflt.join("\n")).toContain("the default (no settings file yet)");
     writeFileSync(join(home, "self-report.json"), "{not json");
-    expect((await runSelfReportCommand(["status"], deps)).lines).toEqual([
-      "Self Reports: off · settings file unreadable  ·  `failproofai self-report enable`",
-    ]);
+    expect((await runSelfReportCommand(["status"], deps)).lines[0]).toBe("Self Reports: off (the settings file cannot be read)");
 
     writeEffectiveSelfReport({ enabled: true });
     const j = await runSelfReportCommand(["status", "--json"], {
@@ -944,7 +948,7 @@ describe("failproofai self-report enable | disable | status", () => {
   });
 
   it("status with no settings file says it is on by default, and how to turn it off", async () => {
-    const r = await runSelfReportCommand(["status", "--verbose"], deps);
+    const r = await runSelfReportCommand(["status"], deps);
     expect(r.exitCode).toBe(0);
     expect(r.lines[0]).toBe("Self Reports: on");
     expect(r.lines.join("\n")).toContain("the default (no settings file yet)");
@@ -953,13 +957,13 @@ describe("failproofai self-report enable | disable | status", () => {
 
   it("status with no settings file on a Cloud-enrolled machine says it is off until Cloud sends it", async () => {
     process.env.FAILPROOFAI_CLOUD_URL = "https://example.invalid";
-    const r = await runSelfReportCommand(["status", "--verbose"], deps);
+    const r = await runSelfReportCommand(["status"], deps);
     expect(r.lines[0]).toContain("off (waiting for FailproofAI Cloud");
   });
 
   it("status with a malformed settings file says it is off", async () => {
     writeFileSync(join(home, "self-report.json"), "{not json");
-    const r = await runSelfReportCommand(["status", "--verbose"], deps);
+    const r = await runSelfReportCommand(["status"], deps);
     expect(r.lines[0]).toBe("Self Reports: off (the settings file cannot be read)");
   });
 

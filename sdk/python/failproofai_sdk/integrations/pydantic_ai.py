@@ -1059,7 +1059,7 @@ def self_report_tool(
         return _self_report.record_framework_call(
             category, detail, session_id=session_id, agent_id=agent_id,
             tool_call_id=getattr(ctx, "tool_call_id", None), fields=extra,
-            extra_args=raw,
+            extra_args=raw, categories=spec["input_schema"]["properties"]["category"]["enum"],
         )
 
     return Tool.from_schema(

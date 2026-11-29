@@ -37,7 +37,7 @@ import {
 } from "./codex-system-hooks";
 import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
-import { selfReportArgs } from "./self-report";
+import { readEnabledSelfReport, resolveSelfReportCategory, selfReportArgs } from "./self-report";
 import { selfReportClip } from "./self-report-names";
 import { failproofaiHome } from "./fp-home";
 
@@ -197,8 +197,8 @@ export const SELF_REPORT_HOOK_DEDUPE_MS = 2 * 60 * 1000;
  * A hook row matches when it is a PreToolUse row from that integration,
  * written in the last two minutes, in the same working directory as this
  * server (`cwd`; a row or a server without one never matches), carrying a
- * `selfReport` with the same category and detail as the hook would have
- * clipped them. Matching on the report's text alone suppressed distinct calls:
+ * `selfReport` with the same category (as sent, or as resolved against the
+ * list) and detail as the hook would have clipped them. Matching on the report's text alone suppressed distinct calls:
  * a report the hook recorded in project A made an identical report in project
  * B answer `Recorded.` with no event.
  *
@@ -222,6 +222,11 @@ export function selfReportHookRecordedRecently(
   if (!cwd) return false;
   const { category, detail } = selfReportArgs(args ?? {});
   const want = { category: selfReportClip(category), detail: selfReportClip(detail) };
+  // The hook row holds the category as it was resolved against the list
+  // (resolveSelfReportCategory), so a call whose category was missing or
+  // misspelt matches it by that name; the name as sent still matches too.
+  const names = (readEnabledSelfReport()?.categories ?? []).map((c) => c.name);
+  const resolved = resolveSelfReportCategory(want.category, want.detail, names).category;
   const here = sameDir(cwd);
   let rows: Array<Record<string, unknown>>;
   try {
@@ -235,7 +240,7 @@ export function selfReportHookRecordedRecently(
     if (!Number.isFinite(ts) || now - ts > SELF_REPORT_HOOK_DEDUPE_MS || ts - now > 60_000) return false;
     if (typeof row.cwd !== "string" || !row.cwd || sameDir(row.cwd) !== here) return false;
     const sr = row.selfReport as { category?: unknown; detail?: unknown } | undefined;
-    return !!sr && sr.category === want.category && sr.detail === want.detail;
+    return !!sr && (sr.category === want.category || sr.category === resolved) && sr.detail === want.detail;
   });
   // Oldest first, so concurrent calls claim rows in the order the hooks ran.
   candidates.sort((x, y) => (x.timestamp as number) - (y.timestamp as number));

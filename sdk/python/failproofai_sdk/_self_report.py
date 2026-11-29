@@ -337,6 +337,77 @@ ARG_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Keyword rules for a category the model did not name (or named wrongly), in
+# order: the first rule whose target is on the active list and whose keyword
+# appears in the lowercased `category + " " + detail` wins. The same rules as
+# the CLI and the daemon: test-fixtures/self-report/category-inference.json.
+CATEGORY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "invalid_tool_or_credential",
+        ("token", "api key", "apikey", "api_key", "credential", "unauthorized", "unauthenticated",
+         "forbidden", "401", "403", "expired", "revoked", "auth", "password", "secret"),
+    ),
+    ("looping", ("loop", "looping", "circular", "in circles", "repeating the same")),
+    (
+        "repeated_tool_failure",
+        ("keeps failing", "keep failing", "repeatedly", "several attempts", "multiple attempts",
+         "retried", "retries", "again and again"),
+    ),
+    (
+        "missing_context",
+        ("missing", "not found", "no information", "not provided", "cannot find", "can't find",
+         "need more information", "unclear"),
+    ),
+    (
+        "cannot_do_request",
+        ("cannot", "can't", "unable", "not possible", "impossible", "not supported", "unsupported",
+         "not allowed"),
+    ),
+)
+
+#: The category a report falls back to when nothing matched, if it is listed.
+FALLBACK_CATEGORY = "task_failure"
+
+def _has_keyword(text: str, keyword: str) -> bool:
+    pattern = r"(?<![a-z0-9])" + re.escape(keyword) + r"(?![a-z0-9])"
+    return re.search(pattern, text) is not None
+
+
+def resolve_category(raw: str, detail: str, names: list[str]) -> tuple[str, bool]:
+    """`(category, inferred)`: the category a model's report is recorded under.
+
+    `raw` when it is on `names`; else the listed name it normalises to
+    (lowercase, trimmed, runs of spaces and hyphens as `_`); else the first
+    `CATEGORY_RULES` rule that matches the category and detail and targets a
+    listed name; else `task_failure` when listed, else the first listed name.
+    `inferred` is True whenever the result is not `raw` itself. An empty list
+    keeps `raw`.
+    """
+    if not names or raw in names:
+        return raw, False
+    normalised = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    if normalised in names:
+        return normalised, True
+    text = f"{raw} {detail}".lower()
+    for target, keywords in CATEGORY_RULES:
+        if target in names and any(_has_keyword(text, k) for k in keywords):
+            return target, True
+    return (FALLBACK_CATEGORY if FALLBACK_CATEGORY in names else names[0]), True
+
+
+def _category_names(categories: Any) -> list[str]:
+    """The names of `categories` (a list of `{"name", ...}` or of names), else
+    the current settings' list."""
+    if categories is None:
+        categories = load_settings()["categories"]
+    out: list[str] = []
+    for c in categories:
+        name = c.get("name") if isinstance(c, dict) else c
+        if isinstance(name, str):
+            out.append(name)
+    return out
+
+
 def _first_text(arguments: dict, key: str) -> str:
     for name in (key, *ARG_ALIASES[key]):
         text = _coerce_text(arguments.get(name))
@@ -372,8 +443,13 @@ def parse_arguments(arguments: Any) -> tuple[str, str]:
 _warned_unbound = False
 
 
-def record_tool_call(arguments: Any, **fields: Any) -> str:
+def record_tool_call(arguments: Any, *, categories: Any = None, **fields: Any) -> str:
     """Record a report from a model's tool call and return `"Recorded."`.
+
+    The category is resolved against `categories` (the list the tool was
+    built with; default: the current settings' list) by `resolve_category`, so
+    a call that left it out, misspelt it or named one not on the list is still
+    filed under a listed one.
 
     Never raises into the agent loop. A report that cannot be recorded (a
     writer fault, an invalid explicit id) is logged (once at WARNING, then at
@@ -383,6 +459,7 @@ def record_tool_call(arguments: Any, **fields: Any) -> str:
     global _warned_unbound
     category, detail = parse_arguments(arguments)
     try:
+        category, _ = resolve_category(category, detail, _category_names(categories))
         self_report(category, detail, **fields)
     except Exception as exc:  # noqa: BLE001 - see docstring
         level = logging.DEBUG if _warned_unbound else logging.WARNING
@@ -402,6 +479,7 @@ def handle_tool_call(
     session_id: str | None = None,
     agent_id: str | None = None,
     tool_call_id: str | None = None,
+    categories: list[dict[str, str]] | None = None,
 ) -> str:
     """Handle a report tool call from a raw model API. Returns `"Recorded."`.
 
@@ -410,7 +488,10 @@ def handle_tool_call(
                 out = fp.handle_tool_call(call.function.name, call.function.arguments,
                                           tool_call_id=call.id)
 
-    `arguments` may be a dict or a JSON string. Raises `ValueError` only when
+    `arguments` may be a dict or a JSON string. Pass `categories` when the tool
+    was built with its own list (`openai_tool(categories=...)`), so the
+    category is resolved against that list rather than the settings'.
+    Raises `ValueError` only when
     `name` is not the report tool, so a dispatcher bug is loud; recording itself
     never raises (see `record_tool_call`).
     """
@@ -425,7 +506,7 @@ def handle_tool_call(
         fields["agent_id"] = agent_id
     if tool_call_id:
         fields["tool_call_id"] = str(tool_call_id)
-    return record_tool_call(arguments, **fields)
+    return record_tool_call(arguments, categories=categories, **fields)
 
 
 # ---------------------------------------------------------------------------
@@ -442,8 +523,12 @@ def record_framework_call(
     tool_call_id: Any = None,
     fields: dict | None = None,
     extra_args: dict | None = None,
+    categories: Any = None,
 ) -> str:
     """Record one framework tool call and return `"Recorded."`. Never raises.
+
+    `categories`: the names (or entries) the tool was built with, which the
+    category is resolved against (`resolve_category`).
 
     Identity, most explicit first: the `session_id` / `agent_id` the developer
     gave the tool factory; then `identity`, which the adapter resolved from the
@@ -467,7 +552,7 @@ def record_framework_call(
     # an aliased detail (`summary`, `sentence`, ...) is not lost.
     arguments = {k: v for k, v in (extra_args or {}).items() if isinstance(k, str)}
     arguments.update(category=category, detail=detail)
-    return record_tool_call(arguments, **out)
+    return record_tool_call(arguments, categories=categories, **out)
 
 
 def framework_signature(names: list[str]):

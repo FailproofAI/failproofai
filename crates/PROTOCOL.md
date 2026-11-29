@@ -81,7 +81,8 @@ Tagged JSON, `"type"` as the discriminant, camelCase field names.
     "outcome": "recorded",          // recorded | skipped | failed (calls); on | off (initialize)
     "reason": "Self Reports is off",
     "category": "looping",
-    "knownCategory": true,
+    "knownCategory": true,           // false: the category sent is not listed, and `category` was resolved from it
+    "rawCategory": "",               // only when knownCategory is false: what was sent (maybe empty), ≤ 64 chars
     "session": "…",
     "preview": "≤ 200 chars of the detail; the daemon scrubs secrets and logs ≤ 40",
     "summary": "added claude (stdio); failed codex (…)" // sync only

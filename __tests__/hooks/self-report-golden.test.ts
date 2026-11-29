@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   SELF_REPORT_ARG_ALIASES,
+  SELF_REPORT_CATEGORY_RULES,
   SELF_REPORT_DEFAULT_CATEGORIES,
+  SELF_REPORT_FALLBACK_CATEGORY,
+  resolveSelfReportCategory,
   SELF_REPORT_SERVER_RECORDS,
   selfReportArgs,
   selfReportClip,
@@ -63,6 +66,25 @@ describe("Self Reports golden files (CLI)", () => {
     expect(selfReportClip("a\ud83d")).toBe("a\ufffd");
     expect(selfReportClip("\ude00b")).toBe("\ufffdb");
     expect(JSON.stringify(selfReportArgs({ detail: "x\ud83d" }))).not.toMatch(/\\ud83d/);
+  });
+
+  it("resolves a report's category by the shared rules and runs every shared case", () => {
+    const fixture = JSON.parse(golden("category-inference.json")) as {
+      rules: { category: string; keywords: string[] }[];
+      fallback: string;
+      cases: { name: string; categories?: string[]; args: Record<string, unknown>; category: string; inferred: boolean }[];
+    };
+    expect(SELF_REPORT_CATEGORY_RULES).toEqual(fixture.rules);
+    expect(SELF_REPORT_FALLBACK_CATEGORY).toBe(fixture.fallback);
+    const defaults = SELF_REPORT_DEFAULT_CATEGORIES.map((c) => c.name);
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      const { category, detail } = selfReportArgs(c.args);
+      expect(resolveSelfReportCategory(category, detail, c.categories ?? defaults), c.name).toEqual({
+        category: c.category,
+        inferred: c.inferred,
+      });
+    }
   });
 
   it("reads argument aliases from the shared list, for raw and hook-wrapped arguments", () => {

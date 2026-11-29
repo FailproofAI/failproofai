@@ -211,8 +211,8 @@ export function isSelfReportTool(name: unknown, server?: unknown): boolean {
 /**
  * The call's arguments as the event records them.
  *
- * Never rejects: a model that names an unknown category is still recorded
- * under that name, a missing or empty argument falls back to its first
+ * Never rejects: the category is returned as sent (`recordToolCall` then
+ * resolves it with `resolveSelfReportCategory`), a missing or empty argument falls back to its first
  * non-empty alias (`SELF_REPORT_ARG_ALIASES`) else `""`, and arguments that
  * arrive as the JSON string a provider sent (OpenAI's `function.arguments`)
  * are parsed first. Anything unreadable becomes the empty strings — the call
@@ -245,6 +245,72 @@ export const SELF_REPORT_ARG_ALIASES = Object.freeze({
   category: Object.freeze(["type", "kind"]),
   detail: Object.freeze(["summary", "sentence", "message", "description", "reason", "text", "details"]),
 });
+
+/**
+ * Keyword rules for a category the model did not name (or named wrongly), in
+ * order: the first rule whose target is on the active list and whose keyword
+ * appears in the lowercased `category + " " + detail` wins. The same rules as
+ * the CLI and the daemon: test-fixtures/self-report/category-inference.json.
+ */
+export const SELF_REPORT_CATEGORY_RULES: ReadonlyArray<{ readonly category: string; readonly keywords: readonly string[] }> =
+  Object.freeze([
+    {
+      category: "invalid_tool_or_credential",
+      keywords: ["token", "api key", "apikey", "api_key", "credential", "unauthorized", "unauthenticated", "forbidden", "401", "403", "expired", "revoked", "auth", "password", "secret"],
+    },
+    { category: "looping", keywords: ["loop", "looping", "circular", "in circles", "repeating the same"] },
+    {
+      category: "repeated_tool_failure",
+      keywords: ["keeps failing", "keep failing", "repeatedly", "several attempts", "multiple attempts", "retried", "retries", "again and again"],
+    },
+    {
+      category: "missing_context",
+      keywords: ["missing", "not found", "no information", "not provided", "cannot find", "can't find", "need more information", "unclear"],
+    },
+    {
+      category: "cannot_do_request",
+      keywords: ["cannot", "can't", "unable", "not possible", "impossible", "not supported", "unsupported", "not allowed"],
+    },
+  ]);
+
+/** The category a report falls back to when nothing matched, if it is listed. */
+export const SELF_REPORT_FALLBACK_CATEGORY = "task_failure";
+
+function isWordChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[a-z0-9]/.test(ch);
+}
+
+function hasKeyword(text: string, keyword: string): boolean {
+  for (let at = text.indexOf(keyword); at !== -1; at = text.indexOf(keyword, at + 1)) {
+    if (!isWordChar(text[at - 1]) && !isWordChar(text[at + keyword.length])) return true;
+  }
+  return false;
+}
+
+/**
+ * The category a model's report is recorded under: `raw` when it is on
+ * `names`, else the listed name it normalises to (lowercase, trimmed, runs of
+ * spaces and hyphens as `_`), else the first `SELF_REPORT_CATEGORY_RULES` rule
+ * that matches the category and detail and targets a listed name, else
+ * `task_failure` when listed, else the first listed name. `inferred` is true
+ * whenever the result is not `raw` itself. An empty list keeps `raw`.
+ */
+export function resolveSelfReportCategory(
+  raw: string,
+  detail: string,
+  names: readonly string[],
+): { category: string; inferred: boolean } {
+  if (names.length === 0 || names.includes(raw)) return { category: raw, inferred: false };
+  const normalised = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (names.includes(normalised)) return { category: normalised, inferred: true };
+  const text = `${raw} ${detail}`.toLowerCase();
+  for (const rule of SELF_REPORT_CATEGORY_RULES) {
+    if (names.includes(rule.category) && rule.keywords.some((k) => hasKeyword(text, k))) {
+      return { category: rule.category, inferred: true };
+    }
+  }
+  return { category: names.includes(SELF_REPORT_FALLBACK_CATEGORY) ? SELF_REPORT_FALLBACK_CATEGORY : (names[0] ?? raw), inferred: true };
+}
 
 function firstText(record: Record<string, unknown>, key: string, aliases: readonly string[]): string {
   for (const name of [key, ...aliases]) {

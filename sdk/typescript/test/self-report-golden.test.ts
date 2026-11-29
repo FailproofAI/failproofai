@@ -7,10 +7,13 @@ import * as schema from "../src/schema.js";
 import {
   DEFAULT_SELF_REPORT_CATEGORIES,
   SELF_REPORT_ARG_ALIASES,
+  SELF_REPORT_CATEGORY_RULES,
+  SELF_REPORT_FALLBACK_CATEGORY,
   SELF_REPORT_TOOL_SPELLINGS,
   describeSelfReport,
   isSelfReportTool,
   normalizeSelfReportArgs,
+  resolveSelfReportCategory,
   selfReportInputSchema,
 } from "../src/self-report-spec.js";
 
@@ -30,6 +33,25 @@ describe("Self Reports golden files (TypeScript SDK)", () => {
     expect(
       describeSelfReport(DEFAULT_SELF_REPORT_CATEGORIES, "Report a missing repository as missing_context."),
     ).toBe(golden("description-guidance.golden.txt"));
+  });
+
+  it("resolves a report's category by the shared rules and runs every shared case", () => {
+    const fixture = JSON.parse(golden("category-inference.json")) as {
+      rules: { category: string; keywords: string[] }[];
+      fallback: string;
+      cases: { name: string; categories?: string[]; args: Record<string, unknown>; category: string; inferred: boolean }[];
+    };
+    expect(SELF_REPORT_CATEGORY_RULES).toEqual(fixture.rules);
+    expect(SELF_REPORT_FALLBACK_CATEGORY).toBe(fixture.fallback);
+    const defaults = DEFAULT_SELF_REPORT_CATEGORIES.map((c) => c.name);
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      const { category, detail } = normalizeSelfReportArgs(c.args);
+      expect(resolveSelfReportCategory(category, detail, c.categories ?? defaults), c.name).toEqual({
+        category: c.category,
+        inferred: c.inferred,
+      });
+    }
   });
 
   it("reads argument aliases from the shared list", () => {

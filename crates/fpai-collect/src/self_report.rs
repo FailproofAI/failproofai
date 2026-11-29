@@ -941,16 +941,18 @@ impl Server {
     /// still send a call. Read from disk, not the cache, so a disable is
     /// honoured on the very next call (as the stdio server does).
     fn record(&self, args: &Value, caller: &Caller) {
-        let report = Report::from_args(args);
+        let mut report = Report::from_args(args);
+        let raw_category = report.category.clone();
         let mut log = McpLog {
             event: "tools/call",
             transport: "http",
             agent: caller.agent.as_deref(),
             outcome: Some("skipped"),
-            category: Some(&report.category),
-            detail: Some(&report.detail),
+            category: Some(&raw_category),
             ..Default::default()
         };
+        let detail = report.detail.clone();
+        log.detail = Some(&detail);
         let Some(agent) = caller
             .agent
             .as_deref()
@@ -976,11 +978,17 @@ impl Server {
                 return;
             }
         };
-        log.known_category = Some(
-            effective_categories(&settings)
-                .iter()
-                .any(|c| c.name == report.category),
-        );
+        // A missing, unlisted or misspelt category is recorded as the listed
+        // one it resolves to; the log keeps what the model sent.
+        let categories = effective_categories(&settings);
+        let names: Vec<&str> = categories.iter().map(|c| c.name.as_str()).collect();
+        let (resolved, inferred) = resolve_category(&raw_category, &report.detail, &names);
+        report.category = resolved;
+        log.known_category = Some(!inferred);
+        log.category = Some(&report.category);
+        if inferred {
+            log.raw_category = Some(&raw_category);
+        }
         let event = fallback_event(&self.home, agent, caller.cwd.as_deref(), &report, now_ms());
         let session = event
             .get("session_id")
@@ -1020,6 +1028,9 @@ pub struct McpLog<'a> {
     pub reason: Option<&'a str>,
     pub category: Option<&'a str>,
     pub known_category: Option<bool>,
+    /// What the model sent as the category (maybe empty), when `category`
+    /// was inferred from it ([`resolve_category`]).
+    pub raw_category: Option<&'a str>,
     pub session: Option<&'a str>,
     /// The report's detail; only [`log_preview`] of it is logged.
     pub detail: Option<&'a str>,
@@ -1074,8 +1085,14 @@ pub fn log_line(ev: &McpLog) -> String {
     if let Some(v) = ev.category {
         field("category", format!("{:?}", word(v, 64)));
     }
-    if ev.known_category == Some(false) {
-        field("unknown_category", "true".to_string());
+    match (ev.known_category, ev.raw_category) {
+        (Some(false), Some(raw)) => {
+            field("inferred_category", "true".to_string());
+            field("raw_category", format!("{:?}", word(raw, 64)));
+        }
+        // A sender older than inference: it recorded the category as sent.
+        (Some(false), None) => field("unknown_category", "true".to_string()),
+        _ => {}
     }
     if let Some(v) = ev.session {
         field("session", word(v, 128));
@@ -1094,8 +1111,8 @@ pub fn log_line(ev: &McpLog) -> String {
     line
 }
 
-/// Log one event: WARN for a failure, an `error` event, a report filed under
-/// a category the settings do not list, or settings that cannot be read;
+/// Log one event: WARN for a failure, an `error` event, a report whose
+/// category was not on the settings' list as sent, or settings that cannot be read;
 /// INFO otherwise.
 pub fn log_event(ev: &McpLog) {
     let line = log_line(ev);
@@ -1137,8 +1154,8 @@ pub const DETAIL_ALIASES: &[&str] = &[
     "details",
 ];
 
-/// A call's arguments, as recorded: an unknown category is kept as-is; a
-/// missing or empty argument falls back to its first non-empty alias, else "";
+/// A call's arguments, as the model sent them ([`Server::record`] then
+/// resolves the category with [`resolve_category`]); a missing or empty argument falls back to its first non-empty alias, else "";
 /// unknown keys are ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -1161,6 +1178,133 @@ impl Report {
             detail: truncate_chars(&text("detail", DETAIL_ALIASES), MAX_DETAIL_CHARS),
         }
     }
+}
+
+/// Keyword rules for a category the model did not name (or named wrongly), in
+/// order: the first rule whose target is on the active list and whose keyword
+/// appears in the lowercased `category + " " + detail` wins. Identical in the
+/// CLI (`SELF_REPORT_CATEGORY_RULES`) and both SDKs;
+/// test-fixtures/self-report/category-inference.json holds the rules and cases.
+pub const CATEGORY_RULES: &[(&str, &[&str])] = &[
+    (
+        "invalid_tool_or_credential",
+        &[
+            "token",
+            "api key",
+            "apikey",
+            "api_key",
+            "credential",
+            "unauthorized",
+            "unauthenticated",
+            "forbidden",
+            "401",
+            "403",
+            "expired",
+            "revoked",
+            "auth",
+            "password",
+            "secret",
+        ],
+    ),
+    (
+        "looping",
+        &[
+            "loop",
+            "looping",
+            "circular",
+            "in circles",
+            "repeating the same",
+        ],
+    ),
+    (
+        "repeated_tool_failure",
+        &[
+            "keeps failing",
+            "keep failing",
+            "repeatedly",
+            "several attempts",
+            "multiple attempts",
+            "retried",
+            "retries",
+            "again and again",
+        ],
+    ),
+    (
+        "missing_context",
+        &[
+            "missing",
+            "not found",
+            "no information",
+            "not provided",
+            "cannot find",
+            "can't find",
+            "need more information",
+            "unclear",
+        ],
+    ),
+    (
+        "cannot_do_request",
+        &[
+            "cannot",
+            "can't",
+            "unable",
+            "not possible",
+            "impossible",
+            "not supported",
+            "unsupported",
+            "not allowed",
+        ],
+    ),
+];
+
+/// The category a report falls back to when nothing matched, if it is listed.
+pub const FALLBACK_CATEGORY: &str = "task_failure";
+
+fn has_keyword(text: &str, keyword: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    text.match_indices(keyword).any(|(at, _)| {
+        !word(text[..at].chars().next_back()) && !word(text[at + keyword.len()..].chars().next())
+    })
+}
+
+/// The category a report is recorded under, and whether it was inferred (is
+/// not `raw` itself): `raw` when it is on `names`; else the listed name it
+/// normalises to (lowercase, trimmed, runs of spaces and hyphens as `_`); else
+/// the first [`CATEGORY_RULES`] rule that matches the category and detail and
+/// targets a listed name; else [`FALLBACK_CATEGORY`] when listed, else the
+/// first listed name. An empty list keeps `raw`.
+pub fn resolve_category(raw: &str, detail: &str, names: &[&str]) -> (String, bool) {
+    if names.is_empty() || names.contains(&raw) {
+        return (raw.to_string(), false);
+    }
+    let mut normalised = String::new();
+    let mut gap = false;
+    for c in raw.trim().to_lowercase().chars() {
+        if c.is_whitespace() || c == '-' {
+            if !gap {
+                normalised.push('_');
+            }
+            gap = true;
+        } else {
+            normalised.push(c);
+            gap = false;
+        }
+    }
+    if names.contains(&normalised.as_str()) {
+        return (normalised, true);
+    }
+    let text = format!("{raw} {detail}").to_lowercase();
+    for (target, keywords) in CATEGORY_RULES {
+        if names.contains(target) && keywords.iter().any(|k| has_keyword(&text, k)) {
+            return (target.to_string(), true);
+        }
+    }
+    let fallback = if names.contains(&FALLBACK_CATEGORY) {
+        FALLBACK_CATEGORY
+    } else {
+        names[0]
+    };
+    (fallback.to_string(), true)
 }
 
 /// How closely a hook row's cwd matches the caller's: 2 the same directory,
@@ -1474,6 +1618,7 @@ mod tests {
             reason: Some("Self Reports is off"),
             category: Some("looping"),
             known_category: Some(false),
+            raw_category: None,
             session: Some("s-1"),
             detail: Some("stuck\nin a loop"),
             summary: None,
@@ -1483,6 +1628,21 @@ mod tests {
             "Self Reports MCP tools/call over stdio agent=hermes outcome=skipped \
              category=\"looping\" unknown_category=true session=s-1 \
              reason=\"Self Reports is off\" preview=\"stuck in a loop\""
+        );
+        // An inferred category names what the model sent (here nothing).
+        let inferred = log_line(&McpLog {
+            event: "tools/call",
+            transport: "http",
+            outcome: Some("recorded"),
+            category: Some("invalid_tool_or_credential"),
+            known_category: Some(false),
+            raw_category: Some(""),
+            ..Default::default()
+        });
+        assert_eq!(
+            inferred,
+            "Self Reports MCP tools/call over http outcome=recorded \
+             category=\"invalid_tool_or_credential\" inferred_category=true raw_category=\"\""
         );
         let bare = log_line(&McpLog {
             event: "initialize",
@@ -2424,6 +2584,36 @@ mod tests {
             golden("instructions-guidance.golden.txt")
         );
         assert!(golden("instructions.golden.txt").chars().count() < 600);
+    }
+
+    #[test]
+    fn golden_category_inference() {
+        let fixture: Value = serde_json::from_str(&golden("category-inference.json")).unwrap();
+        let rules: Vec<Value> = CATEGORY_RULES
+            .iter()
+            .map(|(category, keywords)| json!({"category": category, "keywords": keywords}))
+            .collect();
+        assert_eq!(fixture["rules"], json!(rules));
+        assert_eq!(fixture["fallback"], FALLBACK_CATEGORY);
+        let defaults = default_categories();
+        let cases = fixture["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let names: Vec<&str> = match case["categories"].as_array() {
+                Some(list) => list.iter().map(|v| v.as_str().unwrap()).collect(),
+                None => defaults.iter().map(|c| c.name.as_str()).collect(),
+            };
+            let report = Report::from_args(&case["args"]);
+            assert_eq!(
+                resolve_category(&report.category, &report.detail, &names),
+                (
+                    case["category"].as_str().unwrap().to_string(),
+                    case["inferred"].as_bool().unwrap()
+                ),
+                "{name}"
+            );
+        }
     }
 
     #[test]

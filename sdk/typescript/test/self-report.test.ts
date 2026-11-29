@@ -484,8 +484,36 @@ describe("the raw tool helpers", () => {
     });
     const recorded = await reports();
     expect(recorded).toHaveLength(1);
-    expect(recorded[0]).toMatchObject({ category: "", detail: "" });
+    // Unreadable arguments: no category, so it falls back to task_failure.
+    expect(recorded[0]).toMatchObject({ category: "task_failure", detail: "" });
     expect(String(warn.mock.calls[0]![0])).toContain("not recorded");
+  });
+
+  it("files a call with no category (seen live) under the inferred one, and a near-miss under the listed name", async () => {
+    const detail = 'Deployment is blocked because ./deploy.sh exits with "DEPLOY_TOKEN is not set" and no token is available in this environment.';
+    await session({ sessionId: "s1" }, () => {
+      expect(failproofai.handleToolCall("failproofai_report", { detail })).toBe("Recorded.");
+      failproofai.handleToolCall("failproofai_report", { category: "Invalid Tool Or Credential", detail: "x" });
+      failproofai.handleToolCall("failproofai_report", { category: "command_nonzero_exit", detail: "the build failed" });
+    });
+    const [live, nearMiss, unknown] = await reports();
+    expect(live).toMatchObject({ category: "invalid_tool_or_credential", detail });
+    expect(nearMiss).toMatchObject({ category: "invalid_tool_or_credential" });
+    expect(unknown).toMatchObject({ category: "task_failure" });
+  });
+
+  it("resolves a call against the org's list: its first category when nothing matches", async () => {
+    writeSettings({
+      enabled: true,
+      categories: [
+        { name: "data_gap", description: "Data is missing." },
+        { name: "blocked", description: "Blocked." },
+      ],
+    });
+    await session({ sessionId: "s1" }, () => {
+      failproofai.handleToolCall("failproofai_report", { category: "", detail: "Nothing matches." });
+    });
+    expect((await reports())[0]).toMatchObject({ category: "data_gap" });
   });
 });
 

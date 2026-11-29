@@ -1799,6 +1799,7 @@ def self_report_tool(
         return _self_report.record_framework_call(
             category, detail, identity=identity, session_id=session_id,
             agent_id=agent_id, tool_call_id=tool_call_id, fields=extra,
+            categories=names,
         )
 
     _run.__annotations__ = _self_report.framework_signature(names)

@@ -106,9 +106,14 @@ pub struct SelfReportLogEvent {
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
-    /// Whether `category` is on the settings' list.
+    /// Whether the category the model sent is on the settings' list; when it
+    /// is not, `category` is the one it was resolved to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known_category: Option<bool>,
+    /// What the model sent as the category (maybe empty), when `category`
+    /// was inferred from it. Absent from a sender older than inference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     /// The start of the report's detail. The daemon scrubs secrets from it
@@ -406,7 +411,7 @@ mod tests {
         let msg: ClientMessage = serde_json::from_value(serde_json::json!({
             "type": "selfReportLog",
             "protocolVersion": PROTOCOL_VERSION,
-            "event": {"event": "tools/call", "agent": "copilot", "knownCategory": false, "later": 1}
+            "event": {"event": "tools/call", "agent": "copilot", "knownCategory": false, "rawCategory": "", "later": 1}
         }))
         .unwrap();
         let ClientMessage::SelfReportLog { event, .. } = msg else {
@@ -415,6 +420,7 @@ mod tests {
         assert_eq!(event.event, "tools/call");
         assert_eq!(event.agent.as_deref(), Some("copilot"));
         assert_eq!(event.known_category, Some(false));
+        assert_eq!(event.raw_category.as_deref(), Some(""));
         assert_eq!(event.session, None);
         // Absent fields stay off the wire.
         let json = serde_json::to_value(ClientMessage::SelfReportLog {

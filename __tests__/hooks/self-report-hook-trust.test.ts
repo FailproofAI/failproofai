@@ -258,6 +258,13 @@ describe("the server records what the hook did not, once", () => {
     expect(selfReportHookRecordedRecently("codex", { type: args.category, summary: args.detail }, Date.now(), projA)).toBe(true);
   });
 
+  it("matches a hook row that holds the inferred category to the call that left it out", () => {
+    writeEffectiveSelfReport({ enabled: true });
+    const detail = "The DEPLOY_TOKEN is not set.";
+    hookRow({ cwd: projA, selfReport: { category: "invalid_tool_or_credential", detail, source: "mcp" } });
+    expect(selfReportHookRecordedRecently("codex", { detail }, Date.now(), projA)).toBe(true);
+  });
+
   // Review 4722003644: the same text in another project, or a second call,
   // is a distinct report.
   it("never lets one project's hook row suppress another project's report", () => {

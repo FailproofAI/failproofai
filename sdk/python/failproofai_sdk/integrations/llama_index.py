@@ -1649,7 +1649,7 @@ def self_report_tool(
             logger.debug("failproofai_sdk: could not resolve the report's agent run", exc_info=True)
         return _self_report.record_framework_call(
             category, detail, identity=identity, session_id=session_id,
-            agent_id=agent_id, fields=extra,
+            agent_id=agent_id, fields=extra, categories=names,
         )
 
     failproofai_report.__annotations__ = _self_report.framework_signature(names)

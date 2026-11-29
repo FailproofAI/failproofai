@@ -261,8 +261,42 @@ def test_detail_is_truncated_and_none_becomes_empty(recorded):
 
 
 def test_unknown_category_is_recorded_as_is(recorded):
+    # The developer's own call is recorded as given; only a model's tool call
+    # is resolved against the list.
     fp.self_report("not_a_configured_one", "d", session_id="s")
     assert recorded[0]["category"] == "not_a_configured_one"
+
+
+LIVE_DETAIL = (
+    'Deployment is blocked because ./deploy.sh exits with "DEPLOY_TOKEN is not set" '
+    "and no token is available in this environment."
+)
+
+
+def test_a_tool_call_with_no_category_is_filed_under_the_inferred_one(recorded, home):
+    assert fp.handle_tool_call("failproofai_report", {"detail": LIVE_DETAIL}, session_id="s") == "Recorded."
+    assert recorded[0]["category"] == "invalid_tool_or_credential"
+    assert recorded[0]["detail"] == LIVE_DETAIL
+    fp.handle_tool_call(
+        "failproofai_report", '{"category": "Invalid Tool Or Credential", "detail": "x"}', session_id="s"
+    )
+    assert recorded[1]["category"] == "invalid_tool_or_credential"
+    fp.handle_tool_call(
+        "failproofai_report", {"category": "command_nonzero_exit", "detail": "the build failed"}, session_id="s"
+    )
+    assert recorded[2]["category"] == "task_failure"
+
+
+def test_a_tool_call_resolves_against_the_orgs_list_or_the_tools_own(recorded, home):
+    write_settings(home, {"enabled": True, "categories": [
+        {"name": "data_gap", "description": "Data is missing."},
+        {"name": "blocked", "description": "Blocked."},
+    ]})
+    fp.handle_tool_call("failproofai_report", {"category": "", "detail": "Nothing matches."}, session_id="s")
+    assert recorded[0]["category"] == "data_gap"
+    own = [{"name": "blocked", "description": "B."}, {"name": "missing_context", "description": "M."}]
+    fp.handle_tool_call("failproofai_report", {"detail": "The ticket is missing."}, session_id="s", categories=own)
+    assert recorded[1]["category"] == "missing_context"
 
 
 @pytest.mark.parametrize("name", ["timestamp", "type", "environment", "source"])
@@ -486,7 +520,13 @@ def test_handle_tool_call_with_a_dict_and_explicit_identity(recorded):
 )
 def test_handle_tool_call_tolerates_bad_arguments(recorded, arguments, expected):
     assert fp.handle_tool_call("failproofai_report", arguments, session_id="s") == "Recorded."
-    assert (recorded[0]["category"], recorded[0]["detail"]) == expected
+    # Parsed as before; a category that is missing or not listed is then
+    # recorded as the one it resolves to (nothing here matches a keyword).
+    from failproofai_sdk import _self_report
+
+    assert _self_report.parse_arguments(arguments) == expected
+    category = "looping" if expected[0] == "looping" else "task_failure"
+    assert (recorded[0]["category"], recorded[0]["detail"]) == (category, expected[1])
 
 
 def test_handle_tool_call_keeps_an_aliased_detail(recorded):

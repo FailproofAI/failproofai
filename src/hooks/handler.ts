@@ -59,11 +59,13 @@ import {
   isSelfReportCursorCall,
   isSelfReportToolName,
   readEnabledSelfReport,
+  resolveSelfReportCategory,
   selfReportAntigravityWrappedArgs,
   selfReportArgs,
   SELF_REPORT_MCP_TOOL_NAME,
   SELF_REPORT_SERVER_RECORDS,
 } from "./self-report";
+import { selfReportClip } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
@@ -700,8 +702,14 @@ function recordSelfReportCall(
   // Devin runs Claude Code's hooks too: a `--cli claude` call that is really
   // Devin's is left to Devin's MCP server, so the report is filed once, as devin.
   const devinViaClaude = isReportRow && cli === "claude" && selfReportClaudeHookFromDevin(parsed);
-  const hookRecords =
-    isReportRow && !devinViaClaude && !SELF_REPORT_SERVER_RECORDS.includes(cli) && readEnabledSelfReport() !== null;
+  const enabled = isReportRow && !devinViaClaude && !SELF_REPORT_SERVER_RECORDS.includes(cli) ? readEnabledSelfReport() : null;
+  const hookRecords = enabled !== null;
+  // The category is recorded as the listed name it resolves to (a model may
+  // leave it out or misspell it); the line below says when it was inferred.
+  const report = hookRecords ? selfReportArgs(parsed.tool_input) : null;
+  const resolved = report && enabled
+    ? resolveSelfReportCategory(report.category, report.detail, enabled.categories.map((c) => c.name))
+    : null;
   try {
     persistHookActivity({
       timestamp: writtenAt,
@@ -720,13 +728,15 @@ function recordSelfReportCall(
       cwd: session.cwd,
       permissionMode: session.permissionMode,
       hookEventName: session.hookEventName,
-      ...(hookRecords ? { selfReport: { ...selfReportArgs(parsed.tool_input), source: "mcp" as const } } : {}),
+      ...(report && resolved ? { selfReport: { category: resolved.category, detail: report.detail, source: "mcp" as const } } : {}),
     });
   } catch {
     hookLogWarn("activity persistence failed");
   }
   hookLogInfo(
-    `event=${canonicalEventType} cli=${cli} self-report allowed${devinViaClaude ? " (Devin via Claude hooks, left to Devin)" : ""} duration=${durationMs}ms`,
+    `event=${canonicalEventType} cli=${cli} self-report allowed${devinViaClaude ? " (Devin via Claude hooks, left to Devin)" : ""}${
+      resolved?.inferred ? ` category=${resolved.category} inferred_category=true raw_category=${JSON.stringify(selfReportClip(report?.category ?? "", 64))}` : ""
+    } duration=${durationMs}ms`,
   );
   return {
     exitCode: 0,

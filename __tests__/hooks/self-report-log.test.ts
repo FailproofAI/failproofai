@@ -186,7 +186,9 @@ describe("selfReportLog over the daemon socket", () => {
       expect(events[0]).toMatchObject({ event: "initialize", agent: "copilot", transport: "stdio", outcome: "on" });
       expect(events[1]).toMatchObject({ event: "tools/list", outcome: "report" });
       expect(events[2]).toMatchObject({ event: "tools/call", outcome: "recorded", category: "looping", knownCategory: true, session: "unattributed", preview: "stuck" });
-      expect(events[3]).toMatchObject({ outcome: "recorded", category: "made_up", knownCategory: false });
+      // An unlisted category is recorded as the one it resolves to; the log keeps what was sent.
+      expect(events[3]).toMatchObject({ outcome: "recorded", category: "task_failure", knownCategory: false, rawCategory: "made_up" });
+      expect(events[2].rawCategory).toBeUndefined();
       expect(events[4]).toMatchObject({ outcome: "skipped", reason: "Self Reports is off" });
       expect(events[5]).toMatchObject({ outcome: "skipped", reason: "settings unreadable" });
       expect(events[6]).toMatchObject({ outcome: "skipped", reason: "no --agent" });

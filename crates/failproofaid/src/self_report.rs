@@ -277,6 +277,7 @@ pub fn log_remote(ev: &fpai_ipc::SelfReportLogEvent) {
         reason: ev.reason.as_deref(),
         category: ev.category.as_deref(),
         known_category: ev.known_category,
+        raw_category: ev.raw_category.as_deref(),
         session: ev.session.as_deref(),
         detail: ev.preview.as_deref(),
         summary: ev.summary.as_deref(),

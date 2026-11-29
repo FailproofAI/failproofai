@@ -20,6 +20,7 @@
 - `block-failproofai-commands` no longer treats any `python -c` program as a read: its read-only vetting could be bypassed with dynamic builtin lookups. Nothing in a command is treated as inert when the same command defines a function or alias, or sets `PATH` (#1062)
 - Self Reports: the stdio server suppresses a Claude Code or Codex report only when that agent's hook recorded the same call: same working directory, and each hook row vouches for one call. A report the hook recorded in one project no longer swallows an identical one from another (#1062)
 - Self Reports: Claude Code and Codex are registered over stdio, never on the daemon's endpoint, which records nothing for them. Their entry is user-wide while a project can turn the hooks off (`disableAllHooks` in `.claude/settings.local.json`), and every report from such a project was lost; the stdio server now records what the hook did not (#1062)
+- Self Reports: a report is always filed under a listed category. A call with no `category` (seen from Copilot), a near-miss spelling, or a name that is not on the list is resolved to the listed name it normalises to, else inferred from the category and detail by keyword (a missing token or a 401 is `invalid_tool_or_credential`), else `task_failure` (or an org list's first category); it was recorded with a blank or unknown category. The same rules run in the stdio server, the hook path, the daemon and both SDKs (test-fixtures/self-report/category-inference.json), and the daemon log says `inferred_category=true` with what the model sent (#1062)
 
 ### Docs
 

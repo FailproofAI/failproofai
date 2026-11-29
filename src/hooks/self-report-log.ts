@@ -24,6 +24,8 @@ import { selfReportClip } from "./self-report-names";
 export const SELF_REPORT_LOG_BUDGET_MS = 250;
 /** How much detail is sent; the daemon logs at most its first 40 characters. */
 export const SELF_REPORT_LOG_PREVIEW_CHARS = 200;
+/** How much of an inferred report's raw category is sent; the daemon logs at most 64 characters. */
+export const SELF_REPORT_LOG_RAW_CATEGORY_CHARS = 64;
 const SELF_REPORT_LOG_PROTOCOL_VERSION = 2;
 
 export interface SelfReportLogEvent {
@@ -33,7 +35,10 @@ export interface SelfReportLogEvent {
   outcome?: string;
   reason?: string;
   category?: string;
+  /** False when `category` was resolved from something the model sent that is not on the list. */
   knownCategory?: boolean;
+  /** What the model sent as the category (maybe empty), when `category` was inferred; cut before sending. */
+  rawCategory?: string;
   session?: string;
   /** The report's detail; cut to `SELF_REPORT_LOG_PREVIEW_CHARS` here. */
   preview?: string;
@@ -87,6 +92,7 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
           event: {
             ...event,
             ...(event.preview !== undefined ? { preview: selfReportClip(event.preview, SELF_REPORT_LOG_PREVIEW_CHARS) } : {}),
+            ...(event.rawCategory !== undefined ? { rawCategory: selfReportClip(event.rawCategory, SELF_REPORT_LOG_RAW_CATEGORY_CHARS) } : {}),
           },
         }),
         "utf8",

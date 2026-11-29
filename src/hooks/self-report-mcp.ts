@@ -37,6 +37,7 @@ import {
   SELF_REPORT_TOOL_NAME,
   describeSelfReportTool,
   readEnabledSelfReport,
+  resolveSelfReportCategory,
   selfReportArgs,
   selfReportClip,
   selfReportInputSchema,
@@ -437,8 +438,8 @@ export async function handleSelfReportRpc(
         return ok({ content: [{ type: "text", text: `Unknown tool: ${String(params.name)}` }], isError: true });
       }
       const agent = opts.agent;
-      const { category, detail } = selfReportArgs(params.arguments ?? {});
-      const call = { event: "tools/call" as const, category, preview: detail };
+      const { category: rawCategory, detail } = selfReportArgs(params.arguments ?? {});
+      const call = { event: "tools/call" as const, category: rawCategory, preview: detail };
       const settings = readEnabledSelfReport();
       if (!agent) {
         log({ ...call, outcome: "skipped", reason: "no --agent" });
@@ -447,7 +448,12 @@ export async function handleSelfReportRpc(
       } else if (!(await selfReportServerShouldRecord(agent, params.arguments, opts.now?.(), opts.cwd ?? process.cwd()))) {
         log({ ...call, outcome: "skipped", reason: "its hook recorded it" });
       } else {
-        const knownCategory = settings.categories.some((c) => c.name === category);
+        // A missing, unlisted or misspelt category is recorded as the listed
+        // one it resolves to; the log keeps what the model sent.
+        const resolved = resolveSelfReportCategory(rawCategory, detail, settings.categories.map((c) => c.name));
+        const category = resolved.category;
+        const knownCategory = !resolved.inferred;
+        const logged = { ...call, category, knownCategory, ...(resolved.inferred ? { rawCategory } : {}) };
         try {
           const { path, event } = await writeSelfReportEvent({
             integration: agent,
@@ -456,13 +462,13 @@ export async function handleSelfReportRpc(
             cwd: opts.cwd ?? process.cwd(),
             now: opts.now?.(),
           });
-          log({ ...call, outcome: "recorded", knownCategory, session: String(event.session_id) });
+          log({ ...logged, outcome: "recorded", session: String(event.session_id) });
           if (process.env[SELF_REPORT_RECEIPT_ENV] === "1") process.stderr.write(`${SELF_REPORT_RECEIPT_PREFIX}${path}\n`);
         } catch (err) {
           // The agent still hears "Recorded.": a report changes no decision,
           // and an error here would only make it retry.
           const why = err instanceof Error ? err.message : String(err);
-          log({ ...call, outcome: "failed", knownCategory, reason: `write failed: ${why}` });
+          log({ ...logged, outcome: "failed", reason: `write failed: ${why}` });
           process.stderr.write(`[failproofai mcp] could not record a self report: ${why}\n`);
         }
       }

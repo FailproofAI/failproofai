@@ -444,7 +444,26 @@ async fn a_server_recorded_agent_gets_its_report_written() {
         .find(|e| e["integration"] == "goose")
         .expect("recorded");
     assert_eq!(goose["session_id"], "unattributed");
-    assert_eq!(goose["category"], "made_up");
+    // An unlisted category is recorded as the listed one it resolves to (the 401).
+    assert_eq!(goose["category"], "invalid_tool_or_credential");
+
+    // No category at all (seen live from Copilot): inferred from the detail.
+    let detail = "Deployment is blocked because ./deploy.sh exits with \"DEPLOY_TOKEN is not set\" and no token is available in this environment.";
+    let (_, reply) = server
+        .rpc(
+            "?agent=copilot",
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name":"report","arguments":{"detail": detail}}}),
+        )
+        .await;
+    assert_eq!(reply.unwrap()["result"]["content"][0]["text"], "Recorded.");
+    let events = event_files(&home);
+    let copilot = events
+        .iter()
+        .find(|e| e["integration"] == "copilot")
+        .expect("recorded");
+    assert_eq!(copilot["category"], "invalid_tool_or_credential");
+    assert_eq!(copilot["detail"], detail);
 
     // A model that guessed the argument names: the detail is kept, extras ignored.
     let (_, reply) = server

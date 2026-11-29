@@ -33,6 +33,7 @@ import {
   defaultCategories,
   isSelfReportTool,
   normalizeSelfReportArgs,
+  resolveSelfReportCategory,
   toAnthropicTool,
   toOpenAIResponsesTool,
   toOpenAITool,
@@ -170,10 +171,17 @@ export function handleToolCall(name: string, args: unknown, fields: SelfReportOp
   return SELF_REPORT_RESULT;
 }
 
-/** The shared body of every report tool: record, swallow, answer. */
+/**
+ * The shared body of every report tool: record, swallow, answer. A category
+ * the model left out, misspelt or named off the list is recorded as the
+ * listed one it resolves to (`resolveSelfReportCategory`, against the same
+ * settings the tool's schema came from).
+ */
 export function recordToolCall(args: unknown, fields: SelfReportOptions = {}): string {
   try {
-    const { category, detail } = normalizeSelfReportArgs(args);
+    const { category: raw, detail } = normalizeSelfReportArgs(args);
+    const names = selfReportSettings().categories.map((c) => c.name);
+    const { category } = resolveSelfReportCategory(raw, detail, names);
     runtime.event.selfReport(category, detail, fields);
   } catch (error) {
     logger.warn(`self report was not recorded: ${error instanceof Error ? error.message : String(error)}`);

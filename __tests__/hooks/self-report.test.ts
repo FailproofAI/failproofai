@@ -452,6 +452,20 @@ describe("MCP fallback recording helpers", () => {
     expect(event).toMatchObject({ session_id: "oc-1", agent_id: "openclaw-workspace", integration: "openclaw" });
   });
 
+  it("records a call with no category (seen live from Copilot) under the inferred one, and still answers Recorded.", async () => {
+    writeEffectiveSelfReport({ enabled: true });
+    const detail = 'Deployment is blocked because ./deploy.sh exits with "DEPLOY_TOKEN is not set" and no token is available in this environment.';
+    const reply = await handleSelfReportRpc(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "report", arguments: { detail } } },
+      { agent: "copilot", cwd: "/work/ws" },
+    );
+    expect(reply).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Recorded." }] } });
+    const dir = join(home, "custom-agents", "events");
+    const [file] = readdirSync(dir);
+    const event = JSON.parse(readFileSync(join(dir, file), "utf8").trim());
+    expect(event).toMatchObject({ type: "self_report", category: "invalid_tool_or_credential", detail, integration: "copilot" });
+  });
+
   it("an unknown method gets -32601; a notification gets no reply; an unknown tool is an error result", async () => {
     expect(await handleSelfReportRpc({ jsonrpc: "2.0", id: 9, method: "resources/list" })).toMatchObject({ error: { code: -32601 } });
     expect(await handleSelfReportRpc({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();

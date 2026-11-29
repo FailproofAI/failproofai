@@ -87,6 +87,19 @@ def test_event_field_order():
     assert list(SelfReportEvent(**base, tool_call_id="call_1").to_dict()) == spec["order"] + spec["optional"]
 
 
+def test_category_inference_matches_the_shared_rules_and_cases():
+    fixture = json.loads(golden("category-inference.json"))
+    rules = [{"category": c, "keywords": list(k)} for c, k in _self_report.CATEGORY_RULES]
+    assert rules == fixture["rules"]
+    assert _self_report.FALLBACK_CATEGORY == fixture["fallback"]
+    defaults = [c["name"] for c in _self_report.DEFAULT_CATEGORIES]
+    assert fixture["cases"]
+    for case in fixture["cases"]:
+        category, detail = _self_report.parse_arguments(case["args"])
+        got = _self_report.resolve_category(category, detail, case.get("categories", defaults))
+        assert got == (case["category"], case["inferred"]), case["name"]
+
+
 def test_argument_aliases_match_the_shared_list():
     fixture = json.loads(golden("arg-aliases.json"))
     assert {k: list(v) for k, v in _self_report.ARG_ALIASES.items()} == fixture["aliases"]

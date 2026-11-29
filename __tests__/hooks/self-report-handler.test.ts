@@ -270,11 +270,33 @@ describe("Self Reports short-circuit", () => {
     expect(rows().pop()!.selfReport).toMatchObject({ category: "invalid_tool_or_credential" });
   });
 
-  it("records an unknown category as-is, a missing detail as empty, and cuts detail at 2000", async () => {
+  it("records an unknown category as the listed one it resolves to, a missing detail as empty, and cuts detail at 2000", async () => {
     await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "made_up" }));
-    expect(rows().pop()!.selfReport).toEqual({ category: "made_up", detail: "", source: "mcp" });
+    expect(rows().pop()!.selfReport).toEqual({ category: "task_failure", detail: "", source: "mcp" });
     await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "looping", detail: "y".repeat(5000) }));
     expect((rows().pop()!.selfReport as { detail: string }).detail).toHaveLength(2000);
+  });
+
+  it("infers the category of a call that left it out (the live case), and resolves a near-miss spelling", async () => {
+    const detail = 'Deployment is blocked because ./deploy.sh exits with "DEPLOY_TOKEN is not set" and no token is available in this environment.';
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { detail }));
+    expect(rows().pop()!.selfReport).toEqual({ category: "invalid_tool_or_credential", detail, source: "mcp" });
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "Missing Context", detail: "x" }));
+    expect(rows().pop()!.selfReport).toMatchObject({ category: "missing_context" });
+  });
+
+  it("resolves against an org's custom list: its first category when nothing matches", async () => {
+    writeEffectiveSelfReport({
+      enabled: true,
+      categories: [
+        { name: "data_gap", description: "Data is missing." },
+        { name: "blocked", description: "Blocked." },
+      ],
+    });
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "", detail: "Nothing matches here." }));
+    expect(rows().pop()!.selfReport).toMatchObject({ category: "data_gap" });
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "blocked", detail: "The token expired." }));
+    expect(rows().pop()!.selfReport).toMatchObject({ category: "blocked" });
   });
 
   it("does not exempt a lookalike tool name", async () => {

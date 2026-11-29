@@ -332,13 +332,17 @@ fn self_report_mcp_events_reach_the_daemon_log() {
         "{log}"
     );
     assert!(log.contains("session=sess-42"), "{log}");
-    // An unknown category is a warning; a known one is not.
+    // An unlisted category is a warning; a listed one is not.
     let http_line = log
         .lines()
         .find(|l| l.contains("over http agent=copilot outcome=recorded"))
         .unwrap();
     assert!(http_line.contains("WARN"), "{http_line}");
-    assert!(http_line.contains("unknown_category=true"), "{http_line}");
+    // Recorded under the category it resolves to (the 401), naming what was sent.
+    assert!(
+        http_line.contains("category=\"invalid_tool_or_credential\" inferred_category=true raw_category=\"not_a_category\""),
+        "{http_line}"
+    );
     let stdio_line = log
         .lines()
         .find(|l| l.contains("over stdio agent=hermes"))

@@ -179,10 +179,14 @@ if (hookIdx >= 0) {
       const { evaluateHookEvent } = await import("../src/hooks/handler");
       const stdinRead = await readStdinPayload();
 
+      // Devin runs Claude Code's hooks too. Whether Devin is the agent above
+      // this process can only be read here (the worker's parent is the daemon),
+      // so a Claude-path report call made under Devin is marked for the worker.
+      const { selfReportMarkDevinOrigin } = await import("../src/hooks/self-report-devin");
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,
         cli,
-        stdin: stdinRead.payload,
+        stdin: selfReportMarkDevinOrigin(cli, stdinRead.payload),
         // The client's own cwd IS the originating CLI session's cwd — this
         // process is spawned fresh, at that location, by the calling agent
         // CLI's own hook mechanism. See daemon-client.ts / PROTOCOL.md.

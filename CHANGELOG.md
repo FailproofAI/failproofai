@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Self Reports: a Devin report is recorded once, as devin. Devin also runs Claude Code's hooks, so the Claude path recorded the same call as claude; it now recognises a Devin call (a `devin` process above the hook, or Devin's payload shape) and leaves it to Devin's MCP server (#1062)
 - Self Reports: a Cloud settings file is bound to the enrolment whose poll wrote it. After switching to another org, the previous org's "on" no longer records until the new org's setting arrives: every reader (CLI, hook, stdio server, the daemon's HTTP server) treats a file from another enrolment, or from before this change, as missing, which is off while enrolled (#1062)
 - Self Reports: the SDK tool name `failproofai_report` is no longer let past the policies in the hook path. It is also OpenCode's name for a `report` tool on any MCP server called `failproofai`, so a foreign server's tool skipped every policy (#1062)
 - `block-failproofai-commands` no longer treats any `python -c` program as a read: its read-only vetting could be bypassed with dynamic builtin lookups. Nothing in a command is treated as inert when the same command defines a function or alias, or sets `PATH` (#1062)

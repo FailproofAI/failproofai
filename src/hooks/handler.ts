@@ -65,6 +65,7 @@ import {
   SELF_REPORT_SERVER_RECORDS,
 } from "./self-report";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
+import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -696,7 +697,11 @@ function recordSelfReportCall(
   // `self_report` event per row that has it, and a call that also raises a
   // PermissionRequest (or completes with a PostToolUse) is still one report.
   const isReportRow = canonicalEventType === "PreToolUse";
-  const hookRecords = isReportRow && !SELF_REPORT_SERVER_RECORDS.includes(cli) && readEnabledSelfReport() !== null;
+  // Devin runs Claude Code's hooks too: a `--cli claude` call that is really
+  // Devin's is left to Devin's MCP server, so the report is filed once, as devin.
+  const devinViaClaude = isReportRow && cli === "claude" && selfReportClaudeHookFromDevin(parsed);
+  const hookRecords =
+    isReportRow && !devinViaClaude && !SELF_REPORT_SERVER_RECORDS.includes(cli) && readEnabledSelfReport() !== null;
   try {
     persistHookActivity({
       timestamp: writtenAt,
@@ -720,7 +725,9 @@ function recordSelfReportCall(
   } catch {
     hookLogWarn("activity persistence failed");
   }
-  hookLogInfo(`event=${canonicalEventType} cli=${cli} self-report allowed duration=${durationMs}ms`);
+  hookLogInfo(
+    `event=${canonicalEventType} cli=${cli} self-report allowed${devinViaClaude ? " (Devin via Claude hooks, left to Devin)" : ""} duration=${durationMs}ms`,
+  );
   return {
     exitCode: 0,
     stdout: "",

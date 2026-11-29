@@ -256,6 +256,20 @@ describe("Self Reports short-circuit", () => {
     expect(row.selfReport).toBeUndefined();
   });
 
+  it("Devin running Claude Code's hooks: the claude row carries no report, so it is filed once, as devin", async () => {
+    const devinish = { tool_use_id: "call-46ba525a-305d-4f99-8053-0cf0d1a1da73" };
+    const out = await evaluateHookEvent("PreToolUse", "claude", report(devinish));
+    expect(out.evaluation?.decision).toBe("allow");
+    const row = rows().pop()!;
+    expect(row.integration).toBe("claude");
+    expect(row.selfReport).toBeUndefined();
+    await evaluateHookEvent("PreToolUse", "claude", report({ tool_provenance: "mcp", transcript_path: "/t.jsonl" }));
+    expect(rows().pop()!.selfReport).toBeUndefined();
+    // Claude Code's own call still records.
+    await evaluateHookEvent("PreToolUse", "claude", report({ tool_use_id: "toolu_9", transcript_path: "/t.jsonl" }));
+    expect(rows().pop()!.selfReport).toMatchObject({ category: "invalid_tool_or_credential" });
+  });
+
   it("records an unknown category as-is, a missing detail as empty, and cuts detail at 2000", async () => {
     await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "made_up" }));
     expect(rows().pop()!.selfReport).toEqual({ category: "made_up", detail: "", source: "mcp" });

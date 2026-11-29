@@ -116,7 +116,7 @@ describe("OpenClaw Self Reports tool", () => {
     const result = await (tool.execute as (id: string, p: unknown) => Promise<unknown>)("call-1", { kind: "looping", reason: "r" });
     expect(call).toHaveBeenCalledWith(expect.objectContaining({ description: "Report it." }), { category: "looping", detail: "r" }, "/work/p");
     expect(result).toEqual({ content: [{ type: "text", text: "Recorded." }], details: { recorded: true } });
-    expect(await hooks.before_prompt_build({}, {})).toEqual({ appendSystemContext: "Report when stuck." });
+    expect(await hooks.before_prompt_build({}, {})).toEqual({ appendSystemContext: "Report when stuck.", appendContext: "Report when stuck." });
   });
 
   it("offers no tool and no instructions while Self Reports is off or the daemon is gone", async () => {

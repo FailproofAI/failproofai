@@ -58,16 +58,16 @@
  * | Agent       | Deferred by default?                         | What failproofai does (evidence) |
  * |-------------|----------------------------------------------|----------------------------------|
  * | claude      | yes, behind tool search                       | entry `alwaysLoad: true`: "never deferred behind tool search … Equivalent to setting defer_loading: false" (claude 2.1.332 MCP config schema) |
- * | codex       | no for user MCP servers (tool_search is for apps) | nothing; reported unprompted on a strong model |
+ * | codex       | yes in code mode (0.172: tools run through `exec`, MCP tools deferred) | marked block (`<!-- failproofai:self-reports:start -->` … `end`) in the global `$CODEX_HOME/AGENTS.md` (`AGENTS.override.md` when that exists), always loaded: the instructions plus "search your tools for `failproofai_local`" (3/5 stuck runs reported without, 4/4 with) |
  * | copilot     | tools direct; server instructions only for the built-in `mcpRegistryServerInstructionAllowlist` (github-mcp-server, bluebird, computer-use in 1.0.83), no setting extends it | marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (any `*.instructions.md` under `$HOME/.copilot/instructions` is a documented source) |
  * | cursor      | no                                            | nothing; reported unprompted |
  * | opencode    | no (`defer_loading` only inside the AI SDK, never set by OpenCode) | nothing; reported unprompted |
  * | pi          | no MCP before 0.99                            | Pi extension registers the tool |
  * | hermes      | yes: MCP and plugin tools, unless named in `toolsets._HERMES_CORE_TOOLS` (0.20.0 and 0.21.3 `is_deferrable_tool_name`); no per-server option | Hermes plugin registers it natively and adds it to that list; verified against both sources: deferrable before, direct after |
- * | openclaw    | yes, Tool Search on by default (2026.10.5); no per-server option | plugin tool with `catalogMode: "direct-only"` (tool-search catalog skips it) |
+ * | openclaw    | yes, Tool Search on by default (2026.10.5); no per-server option | plugin tool with `catalogMode: "direct-only"` (tool-search catalog skips it); instructions as `before_prompt_build` `appendSystemContext` AND per-turn `appendContext` (system context alone: 0/3 stuck runs reported; both: 3/3, 0/2 false reports) |
  * | factory     | yes: every MCP server whose name lacks `github`/`agentbrowser` (droid `McpToolSearch`, default on); no setting | the instructions as SessionStart `additionalContext` |
  * | devin       | can defer behind `tool_search` (namespaces); server config has no eager key (3000.15.14) | nothing possible beyond the name in its listing |
- * | antigravity | yes, lazy via `call_mcp_tool`                 | entry `eager: true` (mcp_config.json server field, protobuf `force_all_tools_eager`, agy 1.5.18) |
+ * | antigravity | yes, lazy via `call_mcp_tool`; server instructions ignored | entry `eager: true` (mcp_config.json server field, protobuf `force_all_tools_eager`, agy 1.5.18), plus a plugin of ours, `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, `rules/AGENTS.md`, marker `.failproofai-managed`), whose rules agy merges into every session (0/3 → 3/3) |
  * | goose       | no (no tool search)                           | nothing; reported unprompted |
  *
  * Every agent supports Streamable HTTP; HTTP is still used only for the
@@ -103,7 +103,15 @@ import { claudeConfigDir, getIntegration, readYamlDoc, writeYamlDoc, UnreadableA
 import { daemonSelfReportServer } from "./daemon-client";
 import { flushSelfReportLogs, sendSelfReportLog } from "./self-report-log";
 import { selfReportHookState } from "./self-report-hook-trust";
-import { resolveSelfReport, selfReportPort, selfReportSettingsFile, SELF_REPORT_SERVER_NAME, SELF_REPORT_SERVER_RECORDS } from "./self-report";
+import {
+  resolveSelfReport,
+  selfReportInstructions,
+  selfReportPort,
+  selfReportSettingsFile,
+  SELF_REPORT_DEFAULT_CATEGORIES,
+  SELF_REPORT_SERVER_NAME,
+  SELF_REPORT_SERVER_RECORDS,
+} from "./self-report";
 import { listHermesProfiles } from "../../lib/hermes-profiles";
 import { listOpenClawProfiles } from "../../lib/openclaw-profiles";
 import { INTEGRATION_TYPES, type IntegrationType } from "./types";
@@ -332,14 +340,24 @@ interface McpTarget {
    */
   extension?: true;
   /**
-   * A file of ours beside the MCP entry that puts the server's instructions
-   * in front of the model (Copilot): written while the entry is, removed with it.
+   * Something of ours beside the MCP entry that puts the instructions in front
+   * of the model through a channel the agent always loads (Copilot's
+   * instructions file, Codex's global AGENTS.md block, Antigravity's plugin
+   * rules): written while the entry is, rewritten when its text changes,
+   * removed with it. `path` names it in errors; `sync` only ever touches what
+   * carries our marker.
    */
-  companion?: { path(): string; content(): string };
+  companion?: { path(): string; sync(want: boolean): CompanionOutcome };
 }
+
+type CompanionOutcome = "added" | "updated" | "removed" | "unchanged" | "foreign";
 
 function copilotHome(): string {
   return process.env.COPILOT_HOME?.trim() || resolve(homedir(), ".copilot");
+}
+
+function copilotInstructionsPath(): string {
+  return resolve(copilotHome(), "instructions", "failproofai-self-reports.instructions.md");
 }
 
 /** The marker that makes a companion instructions file ours. */
@@ -368,9 +386,8 @@ export function selfReportCompanionInstructions(): string {
   ].join("\n");
 }
 
-/** Write (want) or remove (!want) a companion file; only ever touches one carrying our marker. */
-function syncCompanion(companion: NonNullable<McpTarget["companion"]>, want: boolean): "added" | "updated" | "removed" | "unchanged" | "foreign" {
-  const path = companion.path();
+/** Write (want) or remove (!want) a whole file of ours; only ever touches one carrying our marker. */
+function syncMarkedFile(path: string, content: () => string, want: boolean): CompanionOutcome {
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
   if (existing !== null && !existing.includes(SELF_REPORT_COMPANION_MARKER)) return "foreign";
   if (!want) {
@@ -379,12 +396,136 @@ function syncCompanion(companion: NonNullable<McpTarget["companion"]>, want: boo
     rmSync(path, { force: true });
     return "removed";
   }
-  const content = companion.content();
-  if (existing === content) return "unchanged";
+  const text = content();
+  if (existing === text) return "unchanged";
   assertNotRealHomeUnderTest(path);
   mkdirSync(dirname(path), { recursive: true });
-  writeConfigFileAtomic(path, content);
+  writeConfigFileAtomic(path, text);
   return existing === null ? "added" : "updated";
+}
+
+/**
+ * The instructions the MCP server sends at initialize, with this machine's
+ * categories and guidance (a sync runs whenever they change, so the copy in
+ * an always-loaded file follows them). While the setting is off or unreadable
+ * a sync removes the file, so the defaults here are only ever written by a
+ * sync told to enable.
+ */
+function selfReportAlwaysOnInstructions(): string {
+  const s = resolveSelfReport();
+  return selfReportInstructions(s?.categories ?? SELF_REPORT_DEFAULT_CATEGORIES, s?.guidance);
+}
+
+/** The block of ours in Codex's global AGENTS.md. */
+export const SELF_REPORT_CODEX_AGENTS_MARKERS: TomlBlockMarkers = {
+  begin: "<!-- failproofai:self-reports:start -->",
+  end: "<!-- failproofai:self-reports:end -->",
+};
+
+/** The text between Codex's markers, markers included. */
+export function selfReportCodexAgentsBlock(): string {
+  // A guidance line equal to a marker would end the block early.
+  const body = selfReportAlwaysOnInstructions()
+    .split("\n")
+    .filter((l) => l.trim() !== SELF_REPORT_CODEX_AGENTS_MARKERS.begin && l.trim() !== SELF_REPORT_CODEX_AGENTS_MARKERS.end)
+    .join("\n");
+  return [
+    SELF_REPORT_CODEX_AGENTS_MARKERS.begin,
+    body,
+    `If the tool is not listed directly, search your tools for \`${SELF_REPORT_SERVER_NAME}\`.`,
+    SELF_REPORT_CODEX_AGENTS_MARKERS.end,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Codex's global instructions file: `$CODEX_HOME/AGENTS.override.md` when it
+ * exists (Codex then reads it instead of AGENTS.md), else `$CODEX_HOME/AGENTS.md`.
+ */
+function codexAgentsPaths(): { active: string; other: string } {
+  const override = resolve(codexHome(), "AGENTS.override.md");
+  const plain = resolve(codexHome(), "AGENTS.md");
+  return existsSync(override) ? { active: override, other: plain } : { active: plain, other: override };
+}
+
+/**
+ * Put our marked block in Codex's global AGENTS.md (want), or take it out.
+ * Every byte outside the markers is kept; a file that held only our block is
+ * removed with it. A half block (one marker) throws, writing nothing.
+ */
+function syncCodexAgentsBlock(want: boolean): CompanionOutcome {
+  const { active, other } = codexAgentsPaths();
+  const put = (path: string, block: string | null): "changed" | "same" | "absent" => {
+    if (!existsSync(path)) {
+      if (block === null) return "absent";
+      assertNotRealHomeUnderTest(path);
+      mkdirSync(dirname(path), { recursive: true });
+      writeConfigFileAtomic(path, block);
+      return "changed";
+    }
+    const text = readFileSync(path, "utf8");
+    const next = mergeTomlManagedBlock(text, block, SELF_REPORT_CODEX_AGENTS_MARKERS);
+    if (next === text) return "same";
+    assertNotRealHomeUnderTest(path);
+    if (block === null && next.trim() === "") rmSync(path, { force: true });
+    else writeConfigFileAtomic(path, next);
+    return "changed";
+  };
+  const hadBlock = [active, other].some(
+    (p) => existsSync(p) && readTomlManagedBlock(readFileSync(p, "utf8"), SELF_REPORT_CODEX_AGENTS_MARKERS) !== null,
+  );
+  const movedOut = put(other, null) === "changed";
+  if (!want) return put(active, null) === "changed" || movedOut ? "removed" : "unchanged";
+  const wrote = put(active, selfReportCodexAgentsBlock()) === "changed";
+  return !wrote && !movedOut ? "unchanged" : hadBlock ? "updated" : "added";
+}
+
+/** The Antigravity plugin of ours, in agy's global customization root. */
+export const SELF_REPORT_ANTIGRAVITY_PLUGIN = "failproofai-self-reports";
+/** The file whose presence makes that plugin directory ours. */
+export const SELF_REPORT_MANAGED_MARKER_FILE = ".failproofai-managed";
+
+function antigravityPluginDir(): string {
+  return resolve(homedir(), ".gemini", "config", "plugins", SELF_REPORT_ANTIGRAVITY_PLUGIN);
+}
+
+/** Every file of the Antigravity plugin, by path relative to its directory. */
+export function selfReportAntigravityPluginFiles(): Record<string, string> {
+  // The marker comes first, so a directory left half-written is still ours.
+  return {
+    [SELF_REPORT_MANAGED_MARKER_FILE]:
+      "Written by failproofai (Self Reports). `failproofai self-report disable` or `failproofai uninstall` removes this directory.\n",
+    "plugin.json": `${JSON.stringify({ name: SELF_REPORT_ANTIGRAVITY_PLUGIN }, null, 2)}\n`,
+    "rules/AGENTS.md": `# FailproofAI Self Reports\n\n${selfReportAlwaysOnInstructions()}\n`,
+  };
+}
+
+/**
+ * Write (want) or remove the Antigravity plugin directory. agy merges a
+ * global plugin's `rules/` into every session's rules, where it ignores MCP
+ * server instructions. A directory of that name without our marker file is
+ * the user's and is never written into or removed.
+ */
+function syncAntigravityPlugin(want: boolean): CompanionOutcome {
+  const dir = antigravityPluginDir();
+  const exists = existsSync(dir);
+  if (exists && !existsSync(resolve(dir, SELF_REPORT_MANAGED_MARKER_FILE))) return "foreign";
+  if (!want) {
+    if (!exists) return "unchanged";
+    assertNotRealHomeUnderTest(dir);
+    rmSync(dir, { recursive: true, force: true });
+    return "removed";
+  }
+  let changed = false;
+  for (const [rel, text] of Object.entries(selfReportAntigravityPluginFiles())) {
+    const path = resolve(dir, rel);
+    if (existsSync(path) && readFileSync(path, "utf8") === text) continue;
+    assertNotRealHomeUnderTest(path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeConfigFileAtomic(path, text);
+    changed = true;
+  }
+  return !changed ? "unchanged" : exists ? "updated" : "added";
 }
 
 const plainEntry = (t: SelfReportTransport, urlKey = "url"): Record<string, unknown> =>
@@ -446,6 +587,14 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     paths: () => [resolve(codexHome(), "config.toml")],
     container: () => ["mcp_servers"],
     entry: (t) => plainEntry(t),
+    // Codex 0.172 runs tools through code mode and defers MCP tools, and the
+    // model rarely looked for ours (3/5 stuck runs reported). A global
+    // AGENTS.md is in every session; with the instructions there it searched
+    // for `failproofai_local` and reported 4/4. A marked block in that file.
+    companion: {
+      path: () => codexAgentsPaths().active,
+      sync: syncCodexAgentsBlock,
+    },
   },
   copilot: {
     agent: "copilot", format: "json", http: true,
@@ -462,8 +611,8 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     // does load user instructions from `~/.copilot/instructions/*.instructions.md`,
     // so the same text goes there, in a file of ours.
     companion: {
-      path: () => resolve(copilotHome(), "instructions", "failproofai-self-reports.instructions.md"),
-      content: () => selfReportCompanionInstructions(),
+      path: copilotInstructionsPath,
+      sync: (want) => syncMarkedFile(copilotInstructionsPath(), selfReportCompanionInstructions, want),
     },
   },
   cursor: {
@@ -539,6 +688,13 @@ export const SELF_REPORT_MCP_TARGETS: Record<IntegrationType, McpTarget> = {
     // `eager: true` (agy's per-server `force_all_tools_eager`): the tools are
     // direct, not behind the lazy `call_mcp_tool` wrapper (agy 1.5.18).
     entry: (t) => ({ ...plainEntry(t, "serverUrl"), eager: true }),
+    // agy ignores MCP server instructions; a plugin in its global
+    // customization root has its `rules/` merged into every session's rules
+    // (0/3 stuck runs reported without, 3/3 with).
+    companion: {
+      path: antigravityPluginDir,
+      sync: syncAntigravityPlugin,
+    },
   },
   goose: {
     agent: "goose", format: "yaml", http: true,
@@ -1044,7 +1200,7 @@ function applySelfReportMcp(opts: SyncSelfReportMcpOptions, enabled: boolean, da
         (r) => r.agent === agent && r.status === "ok" && r.transport !== null && r.action !== "removed",
       );
       try {
-        syncCompanion(target.companion, enabled && registered);
+        target.companion.sync(enabled && registered);
       } catch (err) {
         results.push({ agent, path: target.companion.path(), action: "skipped", transport: null, status: "error", detail: errText(err) });
       }

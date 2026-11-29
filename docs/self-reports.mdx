@@ -77,16 +77,16 @@ The server sends short instructions in the MCP handshake: when to report, the ca
 | Agent | How the tool and its instructions reach the model |
 | --- | --- |
 | Claude Code | The entry sets `alwaysLoad: true`, so its tools are never deferred behind tool search. Server instructions go in the system prompt. |
-| Codex | MCP tools are listed directly. In code mode (Codex 0.172) MCP servers appear as namespaces and only about the first 250 characters of the server's instructions and of the tool's description are shown, so both open with what to do: when stuck, call `failproofai_local`'s `report` tool with a `category` and a one-sentence `detail`. |
+| Codex | In code mode (Codex 0.172) tools run through `exec`, MCP tools are deferred, and only about the first 250 characters of the server's instructions and of the tool's description are shown, so both open with what to do: when stuck, call `failproofai_local`'s `report` tool with a `category` and a one-sentence `detail`. The same instructions, with your categories and guidance, also go in a marked block (`<!-- failproofai:self-reports:start -->` to `<!-- failproofai:self-reports:end -->`) in the global `~/.codex/AGENTS.md` (under `CODEX_HOME` when set; `AGENTS.override.md` when that file exists, since Codex then reads it instead), which Codex loads in every session, with one more line: search your tools for `failproofai_local` if `report` is not listed. Nothing outside the markers is changed; removing the block deletes the file only when nothing else is left in it. |
 | Cursor | MCP tools are listed directly. |
 | Copilot CLI | Tools are listed directly. Copilot passes server instructions only for its built-in allowlist (or with `--allow-all-mcp-server-instructions`), so the same instructions go in a marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (under `COPILOT_HOME` when set), written and removed with the entry. |
 | OpenCode | MCP tools are listed directly. |
 | Pi | failproofai's Pi extension registers the tool, with the instructions in the system prompt. |
 | Hermes | failproofai's Hermes plugin registers the tool natively and adds it to Hermes' never-deferred list, so `tools.tool_search` does not hide it, with the instructions in `pre_llm_call` context. |
-| OpenClaw | failproofai's OpenClaw plugin registers a `catalogMode: "direct-only"` tool, which Tool Search never defers, with the instructions in the system prompt (`before_prompt_build`). |
+| OpenClaw | failproofai's OpenClaw plugin registers a `catalogMode: "direct-only"` tool, which Tool Search never defers. `before_prompt_build` returns the instructions both as system context (`appendSystemContext`) and as context for the current turn (`appendContext`): models saw the system copy alone and still did not report. |
 | Factory | droid defers MCP tools behind its tool search, with no setting per server. The instructions arrive as SessionStart context, so the model knows to load `report` from the deferred list. |
 | Devin | Devin can defer MCP tools behind its `tool_search`, with no setting per server, so the model may see the tool's name first and load it. |
-| Antigravity | The entry sets `eager: true`, so the tools are direct rather than behind the `call_mcp_tool` wrapper. |
+| Antigravity | The entry sets `eager: true`, so the tools are direct rather than behind the `call_mcp_tool` wrapper. Antigravity ignores MCP server instructions, so failproofai adds a plugin in its global customization root, `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, the instructions in `rules/AGENTS.md`, and a `.failproofai-managed` marker), whose rules Antigravity merges into every session. A directory of that name without the marker is never written to or removed. |
 | Goose | Extensions' tools are listed directly. |
 
 Pi has no MCP support before 0.99, so an MCP entry for it reaches no model. failproofai's Pi extension, which every Pi with failproofai hooks already loads, registers the tool itself as `mcp__failproofai_local__report` on every Pi version, with the server's instructions in Pi's system prompt. It asks `failproofai mcp --agent pi` for the tool when Pi starts (no tool while Self Reports is off) and hands each call to it, so the text, the categories and the recording are the same as every other agent's. The Hermes and OpenClaw plugins do the same against the daemon's Self Reports server: they ask it for the tool when the gateway starts (and every minute after, for the instructions and the on/off switch) and send each call to it as `?agent=hermes` or `?agent=openclaw` with the gateway's working directory, so it is attributed, deduped and logged like an MCP call. Without a daemon, or while Self Reports is off, they offer no tool. On Hermes the tool's schema is fixed when it registers, so new categories reach it at the gateway's next start. `self-report sync` writes no Pi, Hermes or OpenClaw MCP entry and takes out one an earlier version wrote, in every profile. `failproofai update` (and the first `failproofai config` on a new version) takes out a Hermes or OpenClaw one before it restarts their gateways, so a restarted gateway does not load it again; OpenClaw would otherwise also start the stdio server for it.
@@ -98,7 +98,7 @@ These agents are registered over stdio for that reason: the MCP entry is per use
 | Agent | Where the server is registered | Recorded by |
 | --- | --- | --- |
 | Claude Code | `~/.claude.json` | Hook, or the MCP server while hooks are off |
-| Codex | `~/.codex/config.toml` | Hook, or the MCP server while Codex has not trusted the hooks |
+| Codex | `~/.codex/config.toml`, plus the block in `~/.codex/AGENTS.md` above | Hook, or the MCP server while Codex has not trusted the hooks |
 | Cursor | `~/.cursor/mcp.json` | MCP server. Cursor's tool hook names the call `MCP:report`, without the server, so it cannot tell our `report` from another server's, and the call goes through the policies like any other. When the daemon cannot be reached, it is denied with every other call |
 | Copilot CLI | `~/.copilot/mcp-config.json`, plus the instructions file above | MCP server |
 | OpenCode | `~/.config/opencode/opencode.json` | MCP server |
@@ -107,7 +107,7 @@ These agents are registered over stdio for that reason: the MCP entry is per use
 | OpenClaw | failproofai's OpenClaw plugin, in each profile | The daemon's Self Reports server |
 | Factory | `~/.factory/mcp.json` | MCP server |
 | Devin | `~/.config/devin/mcp_config.json` | MCP server |
-| Antigravity | `~/.gemini/config/mcp_config.json` | MCP server |
+| Antigravity | `~/.gemini/config/mcp_config.json`, plus the plugin above | MCP server |
 | Goose | `~/.config/goose/config.yaml` | MCP server |
 
 ### When the hooks do not run

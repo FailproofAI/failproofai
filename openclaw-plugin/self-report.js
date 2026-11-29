@@ -8,9 +8,13 @@
  * description and never reported (0/2 on a strong model). A plugin tool marked
  * `catalogMode: "direct-only"` stays model-visible (docs/tools/tool-search.md),
  * so this plugin, which every hooked OpenClaw already loads, registers the tool
- * itself and puts the server's instructions in the system prompt
- * (`before_prompt_build` → `appendSystemContext`). `self-report sync` writes
- * no OpenClaw MCP entry and removes one an earlier version wrote.
+ * itself and puts the server's instructions in the system prompt AND in the
+ * turn's own context (`before_prompt_build` → `appendSystemContext` +
+ * `appendContext`, docs plugins/hooks/prompt-and-session.md). The system
+ * context alone was seen and ignored (0/3 stuck runs reported); with the
+ * per-turn copy too, 3/3 did, and 0/2 normal runs reported falsely.
+ * `self-report sync` writes no OpenClaw MCP entry and removes one an earlier
+ * version wrote.
  *
  * The text and the recording come from failproofaid's own Self Reports MCP
  * server (crates/fpai-collect/src/self_report.rs), so this file holds no copy
@@ -221,7 +225,7 @@ export function registerSelfReportTool(api, {
       async () => {
         if (now() - fetchedAt >= refreshMs) await refresh();
         const instructions = current?.instructions;
-        return instructions ? { appendSystemContext: instructions } : undefined;
+        return instructions ? { appendSystemContext: instructions, appendContext: instructions } : undefined;
       },
       { priority: 100, timeoutMs: 10_000 },
     );

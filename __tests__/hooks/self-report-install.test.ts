@@ -475,6 +475,121 @@ describe("which agents", () => {
     expect(read(instructions)).toBe("my own notes\n");
   });
 
+  describe("Codex: a marked block in the global AGENTS.md", () => {
+    const BEGIN = "<!-- failproofai:self-reports:start -->";
+    const END = "<!-- failproofai:self-reports:end -->";
+    const agentsMd = () => resolve(home, ".codex", "AGENTS.md");
+
+    it("creates the file with only our block, is idempotent, and removes the file it created", async () => {
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      const text = read(agentsMd());
+      expect(text.startsWith(`${BEGIN}\n`)).toBe(true);
+      expect(text.endsWith(`${END}\n`)).toBe(true);
+      expect(text).toContain("When you are stuck, call failproofai_local's `report` tool once");
+      expect(text).toContain("`category` is one of: looping, cannot_do_request");
+      expect(text).toContain("If the tool is not listed directly, search your tools for `failproofai_local`.");
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      expect(read(agentsMd())).toBe(text);
+      removeSelfReportMcp({ agents: ["codex"], quiet: true });
+      expect(existsSync(agentsMd())).toBe(false);
+    });
+
+    it("keeps the user's own content byte for byte, around the block and after it is removed", async () => {
+      const mine = "# My global rules\n\nAlways run tests.\n";
+      put(agentsMd(), mine);
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      const text = read(agentsMd());
+      expect(text.startsWith(`${mine}\n${BEGIN}\n`)).toBe(true);
+      // The user edits around our block; the next sync keeps that too.
+      put(agentsMd(), `${text}\nAdded later.\n`);
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      expect(read(agentsMd())).toBe(`${text}\nAdded later.\n`);
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"], enabled: false }, false));
+      expect(read(agentsMd())).toBe(`${mine}\n\nAdded later.\n`);
+      expect(read(agentsMd())).not.toContain("failproofai");
+    });
+
+    it("rewrites the block when the categories or guidance change", async () => {
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      const { writeEffectiveSelfReport } = await import("../../src/hooks/self-report");
+      writeEffectiveSelfReport({ enabled: true, categories: [{ name: "deploy_blocked", description: "Deploys fail." }], guidance: "Be brief." });
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      const text = read(agentsMd());
+      expect(text).toContain("`category` is one of: deploy_blocked.");
+      expect(text).toContain("Be brief.");
+      expect(text.split(BEGIN)).toHaveLength(2);
+    });
+
+    it("honours CODEX_HOME, and writes AGENTS.override.md when Codex would read that instead", async () => {
+      vi.stubEnv("CODEX_HOME", resolve(home, "cx"));
+      put(resolve(home, "cx", "AGENTS.override.md"), "override rules\n");
+      await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      expect(read(resolve(home, "cx", "AGENTS.override.md"))).toContain(BEGIN);
+      expect(existsSync(resolve(home, "cx", "AGENTS.md"))).toBe(false);
+      expect(existsSync(agentsMd())).toBe(false);
+      removeSelfReportMcp({ agents: ["codex"], quiet: true });
+      expect(read(resolve(home, "cx", "AGENTS.override.md"))).toBe("override rules\n");
+    });
+
+    it("leaves a file with a half block alone and reports the error", async () => {
+      put(agentsMd(), `mine\n${BEGIN}\nhalf\n`);
+      const r = await syncSelfReportMcp(enabledOpts({ agents: ["codex"] }, false));
+      expect(r.some((x) => x.status === "error" && x.path === agentsMd())).toBe(true);
+      expect(read(agentsMd())).toBe(`mine\n${BEGIN}\nhalf\n`);
+    });
+  });
+
+  describe("Antigravity: a plugin of ours in the global customization root", () => {
+    const dir = () => resolve(home, ".gemini", "config", "plugins", "failproofai-self-reports");
+
+    it("creates the marked plugin, is idempotent, and removes it", async () => {
+      await syncSelfReportMcp(enabledOpts({ agents: ["antigravity"] }, false));
+      expect(JSON.parse(read(resolve(dir(), "plugin.json")))).toEqual({ name: "failproofai-self-reports" });
+      expect(existsSync(resolve(dir(), ".failproofai-managed"))).toBe(true);
+      const rules = read(resolve(dir(), "rules", "AGENTS.md"));
+      expect(rules).toContain("When you are stuck, call failproofai_local's `report` tool once");
+      expect(rules).toContain("`category` is one of: looping");
+      await syncSelfReportMcp(enabledOpts({ agents: ["antigravity"] }, false));
+      expect(read(resolve(dir(), "rules", "AGENTS.md"))).toBe(rules);
+      removeSelfReportMcp({ agents: ["antigravity"], quiet: true });
+      expect(existsSync(dir())).toBe(false);
+      // Other plugins beside it are untouched.
+      expect(existsSync(resolve(home, ".gemini", "config", "plugins"))).toBe(true);
+    });
+
+    it("never writes into or removes a directory of that name without our marker", async () => {
+      put(resolve(dir(), "plugin.json"), '{"name":"mine"}\n');
+      await syncSelfReportMcp(enabledOpts({ agents: ["antigravity"] }, false));
+      expect(read(resolve(dir(), "plugin.json"))).toBe('{"name":"mine"}\n');
+      expect(existsSync(resolve(dir(), "rules"))).toBe(false);
+      removeSelfReportMcp({ agents: ["antigravity"], quiet: true });
+      expect(read(resolve(dir(), "plugin.json"))).toBe('{"name":"mine"}\n');
+    });
+  });
+
+  it("writes no always-on instructions while Self Reports is disabled, and uninstall removes them", async () => {
+    const agentsMd = resolve(home, ".codex", "AGENTS.md");
+    const plugin = resolve(home, ".gemini", "config", "plugins", "failproofai-self-reports");
+    await syncSelfReportMcp(enabledOpts({ agents: ["codex", "antigravity"], enabled: false }, false));
+    expect(existsSync(agentsMd)).toBe(false);
+    expect(existsSync(plugin)).toBe(false);
+    // Hooked but disabled in the settings file: nothing either.
+    await syncSelfReportMcp(enabledOpts({ agents: ["codex", "antigravity"], deps: { settings: { enabled: false, port: 4319 } } }, false));
+    expect(existsSync(agentsMd)).toBe(false);
+    expect(existsSync(plugin)).toBe(false);
+    // Not hooked: nothing.
+    await syncSelfReportMcp(enabledOpts({ agents: ["codex", "antigravity"], deps: { hooksInstalled: () => false } }, false));
+    expect(existsSync(agentsMd)).toBe(false);
+    expect(existsSync(plugin)).toBe(false);
+    // The uninstall path (every agent, whatever the settings).
+    await syncSelfReportMcp(enabledOpts({}, false));
+    expect(existsSync(agentsMd)).toBe(true);
+    expect(existsSync(plugin)).toBe(true);
+    removeSelfReportMcp({ quiet: true });
+    expect(existsSync(agentsMd)).toBe(false);
+    expect(existsSync(plugin)).toBe(false);
+  });
+
   it("puts Copilot's instructions file under COPILOT_HOME", async () => {
     vi.stubEnv("COPILOT_HOME", resolve(home, "cop"));
     await syncSelfReportMcp(enabledOpts({ agents: ["copilot"] }, false));

@@ -102,8 +102,10 @@ pub struct Applied {
 }
 
 /// Whether going from `previous` to `next` can change what `self-report sync`
-/// writes into an agent's config. Categories and guidance never do (the server
-/// reads them on every request); everything an entry is built from does:
+/// writes into an agent's config. Everything an entry is built from does, and
+/// while on, so do categories and guidance: the MCP server reads those on
+/// every request, but Codex's global AGENTS.md block and Antigravity's plugin
+/// rules carry a copy of the instructions, which only a sync rewrites:
 ///
 /// - no file before: this is the first Cloud write. Before it the machine was
 ///   either on by default (it just enrolled) or off while it waited for this
@@ -114,7 +116,8 @@ pub struct Applied {
 ///   has agents to register;
 /// - `enrolment`: a file another enrolment wrote (a previous org) read as off
 ///   for this one, so the same holds;
-/// - `enabled`, and the endpoint while on (its port is in the HTTP entries).
+/// - `enabled`, and the endpoint while on (its port is in the HTTP entries);
+/// - categories and guidance while on (the always-on instruction copies).
 fn entries_may_change(previous: Option<&Settings>, next: &Settings) -> bool {
     let Some(previous) = previous else {
         return true;
@@ -122,7 +125,10 @@ fn entries_may_change(previous: Option<&Settings>, next: &Settings) -> bool {
     previous.source != next.source
         || previous.enrolment != next.enrolment
         || previous.enabled != next.enabled
-        || (next.enabled && previous.mcp != next.mcp)
+        || (next.enabled
+            && (previous.mcp != next.mcp
+                || previous.categories != next.categories
+                || previous.guidance != next.guidance))
 }
 
 /// Write `path` for this response, only when its content (not `updatedAt`)
@@ -706,7 +712,8 @@ mod tests {
         );
         assert!(sr::read_settings(&path).unwrap().enabled);
 
-        // Categories changing rewrites but needs no sync: tools/list re-reads.
+        // Categories changing syncs while on: Codex's AGENTS.md block and
+        // Antigravity's plugin rules carry a copy of the instructions.
         let custom = Desired {
             enabled: true,
             categories: Some(vec![Category {
@@ -719,6 +726,14 @@ mod tests {
             apply(&path, Some(&custom), 4319, "enrolment-a").unwrap(),
             Applied {
                 written: true,
+                needs_sync: true
+            }
+        );
+        // The same categories again: nothing to write or sync.
+        assert_eq!(
+            apply(&path, Some(&custom), 4319, "enrolment-a").unwrap(),
+            Applied {
+                written: false,
                 needs_sync: false
             }
         );
@@ -777,7 +792,8 @@ mod tests {
             },
             "a local file replaced by the org's"
         );
-        // From then on, only a change an entry is built from syncs.
+        // From then on, only a change an entry or an instruction copy is
+        // built from syncs: new guidance while on does.
         assert_eq!(
             apply(
                 &path,
@@ -785,6 +801,29 @@ mod tests {
                     enabled: true,
                     guidance: Some("Be brief.".into()),
                     ..Default::default()
+                }),
+                4319,
+                "enrolment-a"
+            )
+            .unwrap(),
+            Applied {
+                written: true,
+                needs_sync: true
+            }
+        );
+        // New guidance while off does not: off removes every copy.
+        let off = Desired {
+            enabled: false,
+            guidance: Some("Be brief.".into()),
+            ..Default::default()
+        };
+        apply(&path, Some(&off), 4319, "enrolment-a").unwrap();
+        assert_eq!(
+            apply(
+                &path,
+                Some(&Desired {
+                    guidance: Some("Be briefer.".into()),
+                    ..off
                 }),
                 4319,
                 "enrolment-a"

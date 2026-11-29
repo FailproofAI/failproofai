@@ -22,6 +22,7 @@ import {
   readEffectiveSelfReport,
   readLocalSelfReportConfig,
   resolveSelfReport,
+  selfReportClip,
   selfReportCloudEnrolled,
   selfReportFileDecides,
   selfReportCloudManaged,
@@ -441,7 +442,7 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   if (settings.updatedAt) lines.push(`Updated:    ${settings.updatedAt}`);
   lines.push(`Categories: ${settings.categories.map((c) => c.name).join(", ")}`);
   lines.push(`MCP server: ${SELF_REPORT_SERVER_NAME} (tool \`${SELF_REPORT_TOOL_NAME}\`)`);
-  if (settings.guidance) lines.push(`Guidance:   ${settings.guidance.length > 60 ? `${settings.guidance.slice(0, 57)}...` : settings.guidance}`);
+  if (settings.guidance) lines.push(`Guidance:   ${[...settings.guidance].length > 60 ? `${selfReportClip(settings.guidance, 57)}...` : settings.guidance}`);
   lines.push(...repairedLines);
   lines.push(selfReportDaemonLine(settings.mcp.url, daemonAnswering, deps));
   lines.push(...selfReportRegistrationLines(rows, health, owned, recorders));

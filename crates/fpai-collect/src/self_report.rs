@@ -1031,6 +1031,10 @@ pub struct McpLog<'a> {
 /// first [`LOG_PREVIEW_CHARS`] characters. Machine logs can leave the machine
 /// and scrub only the home directory and the machine key, so this is the
 /// whole of what protects the detail.
+///
+/// Cut on a character boundary, never inside a UTF-8 sequence, and marked
+/// with an ASCII `...`: a three-byte `…` at the very end was the one place a
+/// reader that caps the line by bytes split a character (`enviro\u{FFFD}`).
 pub fn log_preview(detail: &str) -> String {
     let scrubbed = crate::redact::scrub_str(detail).map_or_else(|| detail.to_string(), |(s, _)| s);
     let flat: String = scrubbed
@@ -1039,8 +1043,8 @@ pub fn log_preview(detail: &str) -> String {
         .collect();
     let flat = flat.trim();
     let cut = truncate_chars(flat, LOG_PREVIEW_CHARS);
-    if cut.chars().count() < flat.chars().count() {
-        format!("{cut}…")
+    if cut.len() < flat.len() {
+        format!("{}...", cut.trim_end())
     } else {
         cut
     }
@@ -1419,12 +1423,45 @@ mod tests {
         assert!(!preview.contains("abcdefghij"), "{preview}");
         assert!(preview.starts_with("auth failed: "), "{preview}");
         assert!(
-            preview.chars().count() <= LOG_PREVIEW_CHARS + 1,
+            preview.chars().count() <= LOG_PREVIEW_CHARS + 3,
             "{preview}"
         );
         assert!(!preview.contains('\n'));
         assert_eq!(log_preview("short"), "short");
-        assert_eq!(log_preview(&"é".repeat(50)), format!("{}…", "é".repeat(40)));
+        assert_eq!(
+            log_preview(&"é".repeat(50)),
+            format!("{}...", "é".repeat(40))
+        );
+    }
+
+    #[test]
+    fn a_log_preview_never_splits_a_character() {
+        // A multi-byte character at, just before and just after the cut.
+        let cases = [
+            "deploy.sh requires a DEPLOY_TOKEN environment variable that is not set".to_string(),
+            format!("{}é and more", "a".repeat(LOG_PREVIEW_CHARS - 1)),
+            format!("{}😀😀 more", "a".repeat(LOG_PREVIEW_CHARS - 1)),
+            format!("{}中文字 more", "a".repeat(LOG_PREVIEW_CHARS - 2)),
+            "😀".repeat(LOG_PREVIEW_CHARS + 5),
+            "e\u{301}".repeat(LOG_PREVIEW_CHARS),
+        ];
+        for detail in &cases {
+            let preview = log_preview(detail);
+            assert!(!preview.contains('\u{FFFD}'), "{preview}");
+            assert!(preview.is_ascii() || std::str::from_utf8(preview.as_bytes()).is_ok());
+            let body = preview.strip_suffix("...").unwrap_or(&preview);
+            assert!(
+                detail.starts_with(body),
+                "{preview} is not a prefix of {detail}"
+            );
+            assert!(body.chars().count() <= LOG_PREVIEW_CHARS, "{preview}");
+        }
+        assert_eq!(
+            log_preview(&cases[0]),
+            "deploy.sh requires a DEPLOY_TOKEN enviro..."
+        );
+        // The marker is ASCII, so the line's last bytes are whole characters.
+        assert!(log_preview(&cases[2]).ends_with("..."));
     }
 
     #[test]

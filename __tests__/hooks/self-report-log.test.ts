@@ -125,6 +125,20 @@ describe("selfReportLog over the daemon socket", () => {
     }
   });
 
+  it("cuts the preview on a character boundary, never through a surrogate pair", async () => {
+    const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
+    try {
+      // 199 ASCII then emoji: the 200th code point is whole, nothing after it.
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(199)}😀😀 environment` });
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      const preview = (frames[0].event as Record<string, string>).preview;
+      expect(preview).toBe(`${"a".repeat(199)}😀`);
+      expect(preview).not.toContain("�");
+    } finally {
+      server.close();
+    }
+  });
+
   it("never waits on a daemon: none, a dead socket, or one that never reads", async () => {
     // None.
     let t = Date.now();

@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Self Reports: the daemon log's report preview is cut on a character boundary and marked with an ASCII `...`, so no multi-byte character is split (seen as `enviro�`); the stdio server and the CLI cut the preview and the guidance line by code point, never through a surrogate pair (#1062)
 - Self Reports: upgrading takes the `failproofai_local` MCP entry an earlier version wrote out of Hermes' `config.yaml` and OpenClaw's `openclaw.json` (their tool now comes from the plugin) before their gateways restart, so a restarted OpenClaw no longer starts the stdio server for it. Setup also syncs Self Reports before it restarts gateways, for the same reason (#1062)
 - Self Reports: the server instructions and the tool description now open with what to do (when stuck, call the `report` tool with `category` and a one-sentence `detail`). Codex 0.172's code mode keeps only about 250 characters of each, so the old opening never got as far as how to call it (#1062)
 - Self Reports: a Devin report is recorded once, as devin. Devin also runs Claude Code's hooks, so the Claude path recorded the same call as claude; it now recognises a Devin call (a `devin` process above the hook, or Devin's payload shape) and leaves it to Devin's MCP server (#1062)

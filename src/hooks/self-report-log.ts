@@ -18,6 +18,7 @@
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { daemonSocket } from "./fp-home";
+import { selfReportClip } from "./self-report-names";
 
 /** The whole budget for one event, connect to close. */
 export const SELF_REPORT_LOG_BUDGET_MS = 250;
@@ -85,7 +86,7 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
           protocolVersion: SELF_REPORT_LOG_PROTOCOL_VERSION,
           event: {
             ...event,
-            ...(event.preview !== undefined ? { preview: [...event.preview].slice(0, SELF_REPORT_LOG_PREVIEW_CHARS).join("") } : {}),
+            ...(event.preview !== undefined ? { preview: selfReportClip(event.preview, SELF_REPORT_LOG_PREVIEW_CHARS) } : {}),
           },
         }),
         "utf8",

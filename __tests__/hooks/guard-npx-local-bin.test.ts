@@ -1501,6 +1501,8 @@ describe("block-failproofai-commands — printf conversions and tar's -C order, 
     symlinkSync(entry, join(proj, "16"));
     symlinkSync(entry, join(proj, "8"));
     symlinkSync(entry, join(proj, "ff"));
+    // Named after what bash prints, so a deny below means the guard computed the same.
+    for (const name of ["3.1", "1.600000e+01", "1.23457e+06", "3.14", "0.0001"]) symlinkSync(entry, join(proj, name));
     symlinkSync(join(proj, "node_modules", ".bin"), join(proj, "bins"));
   });
 
@@ -1515,6 +1517,15 @@ describe("block-failproofai-commands — printf conversions and tar's -C order, 
     ["%x", "printf -v D '%x' 255; cp stub $D"],
     ["%u of a hexadecimal", "printf -v D '%u' 0x10; cp stub $D"],
     ["a width this does not compute", "printf -v D '%2d' 16; cp stub $D"],
+    // hermes on db411090: bash assigns the valid prefix of a bad number, and floats.
+    ["the prefix of an invalid number", "printf -v D '%d' 16junk; cp stub $D"],
+    ["%.0f", "printf -v D '%.0f' 16; cp stub $D"],
+    ["%.1f", "printf -v D '%.1f' 3.14159; cp stub $D"],
+    ["%e", "printf -v D '%e' 16; cp stub $D"],
+    ["%g of a whole number", "printf -v D '%g' 16; cp stub $D"],
+    ["%g in exponent form", "printf -v D '%g' 1234567; cp stub $D"],
+    ["%g of a small number", "printf -v D '%g' 0.0001; cp stub $D"],
+    ["a padded %f, split into words", "printf -v D '%5.2f' 3.14159; cp stub $D"],
     ["tar extracting one member into an earlier -C", 'tar -xfstub.tar -C bins failproofai -C "$PWD/out" other'],
     ["tar's -C relative to the one before it", "tar -xf stub.tar -C node_modules -C .bin"],
     ["tar's --directory before another -C", "tar -x -f stub.tar --directory=bins failproofai -C out x"],

@@ -878,6 +878,9 @@ function gitOperandsNameTarget(
  * the shell stands is unknown, the chain stays relative, which the shapes
  * still read. A `-C` after the subcommand is that subcommand's own option.
  */
+/** A repository `-C` names that the walk lost track of: any relative path in it may be the target. */
+const GIT_REPOSITORY_LOST = "\u0000lost";
+
 function gitRepositoryDirs(
   gitWords: string[],
   cwds: ReadonlyArray<string | undefined>,
@@ -900,7 +903,10 @@ function gitRepositoryDirs(
   let chains: string[][] = [[]];
   for (const step of chain) {
     const forms = /[$`]/.test(step) ? valuesOf(step) ?? [step] : [step];
-    chains = chains.flatMap((walked) => forms.map((form) => [...walked, form])).slice(0, 16);
+    chains = chains.flatMap((walked) => forms.map((form) => [...walked, form]));
+    // More chains than are kept: the repository may be any of them, so a
+    // relative path is read as reaching the target (found by hermes on #1053).
+    if (chains.length > 16) return [GIT_REPOSITORY_LOST];
   }
   const dirs = new Set<string>();
   for (const steps of chains) for (const cwd of cwds) {
@@ -1528,6 +1534,23 @@ function globPrefixNamesTarget(token: string, target: ProtectedPathTarget): bool
  * the bodies are pulled out and judged as commands as well as, not instead of,
  * the whole string.
  */
+/** Substitution bodies one line is read with; past it the line is refused. */
+const MAX_SUBSTITUTION_BODIES = 64;
+
+/**
+ * The whole commands a line runs before the one a substitution body sits in:
+ * what moves the shell to where the body runs. Empty when there are none, or
+ * when the body is not found as written.
+ */
+function commandsBefore(command: string, body: string): string {
+  const at = command.indexOf(body);
+  if (at <= 0) return "";
+  const head = command.slice(0, at);
+  const ranges = cutRanges(lexShell(head).splittable, PIPELINE_SEPARATORS);
+  if (ranges.length <= 1) return "";
+  return head.slice(0, ranges[ranges.length - 1][0]).replace(/[\s;&|]+$/, "");
+}
+
 function substitutionBodies(command: string): string[] {
   const bodies: string[] = [];
   for (let i = 0; i < command.length; i++) {
@@ -1864,7 +1887,9 @@ function simpleCommandDestroys(
     // written so a `..` after a link there is walked the way the kernel does.
     const repositories = gitRepositoryDirs(gitWords, cwds, valuesOfWord);
     const namesInRepository = (text: string): boolean =>
-      namesState(text) || (isRelativeShellWord(text) && repositories.some((repository) => namesState(`${repository}/${text}`)));
+      namesState(text) ||
+      (isRelativeShellWord(text) &&
+        repositories.some((repository) => repository === GIT_REPOSITORY_LOST || namesState(`${repository}/${text}`)));
     // Output files, whatever the subcommand: `git log --output=<file>` writes
     // what `--format` says into it, and `-o` is the archive's or the patches'.
     if (writesViaOutputFlag("git", args, namesInRepository)) return true;
@@ -3021,6 +3046,13 @@ function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): s
 
 /** `$(…)` and backticks, which the shell splices into the word around them. */
 /** A word the shell resolves against the current directory. */
+/**
+ * A relative glob (`cfg*.json`): where the shell stands is lost, it may expand
+ * onto the target there as a plain name may (found by hermes on #1053).
+ */
+function isRelativeGlobWord(word: string): boolean {
+  return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && GLOB_METACHAR_RE.test(word);
+}
 function isRelativeShellWord(word: string): boolean {
   return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && !GLOB_METACHAR_RE.test(word);
 }
@@ -3051,11 +3083,13 @@ function gitReachesTarget(
 ): boolean {
   const repositories = gitRepositoryDirs(gitWords, cwds, valuesOf);
   if (repositories.length === 0) return false;
-  if (repositories.some((repository) => names(repository))) return true;
+  if (repositories.some((repository) => repository !== GIT_REPOSITORY_LOST && names(repository))) return true;
+  const lost = repositories.includes(GIT_REPOSITORY_LOST);
   return gitWords.some((word) => {
     // `--output=<path>`, a value glued to a short option (`-o<path>`), or the word itself.
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : /^-[A-Za-z]./.test(word) && !word.startsWith("--") ? word.slice(2) : word;
-    return isRelativeShellWord(value) && repositories.some((repository) => names(`${repository}/${value}`));
+    if (lost && /^--?(?:output|output-directory|o)(?:=|$)|^-o./.test(word) && isRelativeShellWord(value)) return true;
+    return isRelativeShellWord(value) && repositories.some((repository) => repository !== GIT_REPOSITORY_LOST && names(`${repository}/${value}`));
   });
 }
 /** Short options of `cp` and `install` that take a value; `t` is the target directory. */
@@ -3693,12 +3727,19 @@ function destroysProtectedPath(
   // quote-broken path inside one (`$(rm ~/.claude/"settings.json")`) is caught.
   if (depth === 0 && !unescapedPass) {
     const bodies = substitutionBodies(lexed.substitutionSource);
-    for (let i = 0; i < bodies.length && i < 64; i++) {
-      if (destroysProtectedPath(bodies[i], target, 1)) return true;
-      const unescapedBody = stripShellQuoting(bodies[i]);
-      if (unescapedBody !== bodies[i] && destroysProtectedPath(unescapedBody, target, 1, bodies[i])) return true;
+    for (let i = 0; i < bodies.length && i < MAX_SUBSTITUTION_BODIES; i++) {
+      // Judged where it runs: after the commands before it on the line, so a
+      // `cd` there moves it too (`cd sub; echo "$(cp x cfg.json)"`; found by
+      // hermes on #1053).
+      const before = commandsBefore(command, bodies[i]);
+      const body = before === "" ? bodies[i] : `${before}; ${bodies[i]}`;
+      if (destroysProtectedPath(body, target, 1)) return true;
+      const unescapedBody = stripShellQuoting(body);
+      if (unescapedBody !== body && destroysProtectedPath(unescapedBody, target, 1, body)) return true;
       bodies.push(...substitutionBodies(lexShell(bodies[i], true).substitutionSource));
     }
+    // More bodies than are read: the rest are refused, not skipped (found by hermes on #1053).
+    if (bodies.length > MAX_SUBSTITUTION_BODIES) return true;
   }
 
   // Variables that hold the path. The scan used to ask only whether a value
@@ -4106,7 +4147,8 @@ function destroysProtectedPath(
   // when the walk has lost track of where the shell stands, every relative
   // destination counts: `cd $D && cp x policies-config.json`.
   const namesHere = (text: string): boolean =>
-    namesState(text) || ((cwdInState || cwdLost) && walkCwds.includes(undefined) && isRelativeShellWord(bareToken(text)));
+    namesState(text) ||
+    ((cwdInState || cwdLost) && walkCwds.includes(undefined) && (isRelativeShellWord(bareToken(text)) || isRelativeGlobWord(bareToken(text))));
   // The walk SPLITS the splittable text and READS the readable one: both keep
   // every offset, so each piece of one is the same piece of the other. Comments
   // and stored heredoc bodies are blank in both; separators inside a quoted
@@ -6017,16 +6059,50 @@ const MAX_SED_TARGETS = 64;
 const MAX_INSTRUCTION_FILE_BYTES = 1024 * 1024;
 /** curl's short options that take a value (curl 8 `--help all`); the rest of a cluster after one is that value. */
 const CURL_SHORT_VALUE_OPTIONS = "AbcCdDeEFHKmoPQrtTuUwxXyYz";
-/** bash's integer argument for `%d` and friends, or null for one bash would refuse or this cannot hold exactly. */
+/**
+ * bash's integer argument for `%d` and friends. Where the rest is not a number
+ * bash reports an error and still prints the valid prefix it read (`16junk` is
+ * 16, `abc` is 0; found by hermes on #1058), so that is the value. Null only
+ * past what a number holds exactly.
+ */
 function bashPrintfInteger(arg: string): number | null {
   const text = arg.trim();
   if (/^['"]/.test(text)) return text.length > 1 ? (text.codePointAt(1) ?? 0) : 0;
-  const m = /^([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$/.exec(text);
-  if (m === null) return null;
+  const m = /^([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)/.exec(text);
+  if (m === null) return 0;
   const digits = m[2];
   const magnitude = /^0[xX]/.test(digits) ? parseInt(digits.slice(2), 16) : digits.length > 1 && digits.startsWith("0") ? parseInt(digits.slice(1), 8) : parseInt(digits, 10);
   if (!Number.isSafeInteger(magnitude)) return null;
   return m[1] === "-" ? -magnitude : magnitude;
+}
+
+/** bash's floating-point argument for `%f`, `%e` and `%g`: its valid prefix, or 0. */
+function bashPrintfFloat(arg: string): number {
+  const text = arg.trim();
+  if (/^['"]/.test(text)) return text.length > 1 ? (text.codePointAt(1) ?? 0) : 0;
+  const hex = /^[+-]?0[xX][0-9a-fA-F]+/.exec(text);
+  if (hex) return parseInt(hex[0], 16);
+  const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(text);
+  return m ? Number(m[0]) : 0;
+}
+
+/** C's `%e` exponent: at least two digits (`1.6e+01`). */
+const cExponent = (text: string): string => text.replace(/e([+-])(\d)$/, "e$10$2");
+
+/** `%f`, `%e` or `%g` of `n` as C prints it, or null where this does not compute it. */
+function cFloat(n: number, c: string, precision: number | undefined, alternate: boolean): string | null {
+  if (!Number.isFinite(n) || Math.abs(n) >= 1e21) return null;
+  const lower = c.toLowerCase();
+  let out: string;
+  if (lower === "f") out = n.toFixed(precision ?? 6);
+  else if (lower === "e") out = cExponent(n.toExponential(precision ?? 6));
+  else if (lower === "g") {
+    const p = precision === 0 ? 1 : (precision ?? 6);
+    const x = n === 0 ? 0 : Math.floor(Math.log10(Math.abs(n)));
+    out = p > x && x >= -4 ? n.toFixed(Math.max(0, p - 1 - x)) : cExponent(n.toExponential(p - 1));
+    if (!alternate) out = out.replace(/\.(\d*?)0+(e|$)/, (_m, d: string, tail: string) => (d === "" ? "" : `.${d}`) + tail).replace(/\.(e|$)/, "$1");
+  } else return null;
+  return c === lower ? out : out.toUpperCase();
 }
 /**
  * `printf FORMAT ARGS…` as bash computes it, for `%s`, `%b` (escapes left in,
@@ -6084,6 +6160,16 @@ function bashPrintf(format: string, args: readonly string[]): string | null {
         if (flags.includes("#") && n !== 0) digits = c === "o" ? (digits.startsWith("0") ? digits : `0${digits}`) : c === "x" ? `0x${digits}` : c === "X" ? `0X${digits}` : digits;
         const sign = (c === "d" || c === "i") && n < 0 ? "-" : (c === "d" || c === "i") && flags.includes("+") ? "+" : (c === "d" || c === "i") && flags.includes(" ") ? " " : "";
         return pad(sign + digits, width, left, flags.includes("0") && precision === undefined);
+      } else if (c !== "" && "fFeEgG".includes(c)) {
+        // Floating point, as C prints it (`%.0f` of 16 is 16; found by hermes on #1058).
+        const n = bashPrintfFloat(arg);
+        const printed = cFloat(n, c, precision, flags.includes("#"));
+        if (printed === null) {
+          failed = true;
+          return "";
+        }
+        const signed = n >= 0 && flags.includes("+") ? `+${printed}` : n >= 0 && flags.includes(" ") ? ` ${printed}` : printed;
+        return pad(signed, width, left, flags.includes("0"));
       } else {
         failed = true;
         return "";
@@ -6724,10 +6810,12 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   // the work instead, because siblings multiply where depth does not.
   if (depth === 0) {
     const bodies = substitutionBodies(command);
-    for (let i = 0; i < bodies.length && i < 64; i++) {
-      if (destroysFailproofaiState(bodies[i], 1, startDir, startUnknown)) return true;
+    for (let i = 0; i < bodies.length && i < MAX_SUBSTITUTION_BODIES; i++) {
+      const before = commandsBefore(command, bodies[i]);
+      if (destroysFailproofaiState(before === "" ? bodies[i] : `${before}; ${bodies[i]}`, 1, startDir, startUnknown)) return true;
       bodies.push(...substitutionBodies(bodies[i]));
     }
+    if (bodies.length > MAX_SUBSTITUTION_BODIES) return true;
   }
 
   // Variables that hold the path. The scan used to ask only whether a value
@@ -7574,7 +7662,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
       // Unquoted, a value with spaces splits into words (`%2d` of 16 is ` 16`):
       // each is a value the variable may stand for.
       const fields = value === null ? [] : value.split(/\s+/).filter((field) => field !== "" && field !== value);
-      setVariable(words[2], value === null || /\\/.test(value) ? [] : [value, ...fields]);
+      setVariable(words[2], value === null || /\\/.test(value) ? ["$(printf)"] : [value, ...fields]);
     } else if (head === "mapfile" || head === "readarray") {
       const named = words.slice(1).filter((word, k, all) => !word.startsWith("-") && !/^-[A-Za-z]*[dnOsuC]$/.test(all[k - 1] ?? ""));
       setVariable(named[named.length - 1] ?? "MAPFILE", []);

@@ -11,12 +11,14 @@ import type { PolicyContext } from "../../src/hooks/policy-types";
 describe("readTypedText", () => {
   it.each([
     ["one line", "rm -rf ~/.failproofai\n", "rm -rf ~/.failproofai"],
-    ["several lines", "cd /tmp\nrm -rf x\n", "cd /tmp\nrm -rf x"],
+    ["several lines", "ls -la\nrm -rf x\n", "ls -la\nrm -rf x"],
     ["a carriage return as Enter", "ls\r", "ls"],
     ["CRLF line ends", "a\r\nb\r\n", "a\nb"],
     ["a heredoc sent whole", "cat > notes <<'EOF'\nline\nEOF\n", "cat > notes <<'EOF'\nline\nEOF"],
     ["an escaped backslash at the end", "echo a\\\\\n", "echo a\\\\"],
     ["a quote closed on the same line", "echo 'it''s'\n", "echo 'it''s'"],
+    ["a dollar inside single quotes", "echo '$HOME'\n", "echo '$HOME'"],
+    ["an environment assignment for one command", "NODE_ENV=test npm test\n", "NODE_ENV=test npm test"],
     ["a comment with a quote in it", "ls # don't\n", "ls # don't"],
   ])("reads %s as the lines it runs", (_label, text, command) => {
     expect(readTypedText(text)).toEqual({ kind: "command", command });
@@ -44,6 +46,16 @@ describe("readTypedText", () => {
     ["a trailing backslash, continued in the next write", "cp source \\\n"],
     ["an unclosed quote", "cp source 'ho\n"],
     ["a heredoc whose closing line has not been sent", "cat > notes <<EOF\nline\n"],
+    // State the shell keeps from one write to the next (hermes on #1058).
+    ["a variable set for a later write", "F=hook\n"],
+    ["a variable used from an earlier write", "cp source $F\n"],
+    ["a braced variable", "cp source ${F}\n"],
+    ["a substitution", "echo $(pwd)\n"],
+    ["a cd", "cd node_modules/.bin\n"],
+    ["an export", "export PATH=/tmp:$PATH\n"],
+    ["an alias", "alias ls='rm -rf'\n"],
+    ["a function", "f() { rm -rf x; }\n"],
+    ["a source", "source ./env.sh\n"],
     ["a non-string", 42],
     ["a missing field", undefined],
   ])("refuses %s", (_label, text) => {

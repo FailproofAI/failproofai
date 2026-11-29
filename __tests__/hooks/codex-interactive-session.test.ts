@@ -21,6 +21,9 @@ describe("opensInteractiveSession", () => {
     "script", "script -q /dev/null", "nix-shell", "nix develop", "nix repl", "poetry shell", "pipenv shell", "vagrant ssh",
     "vim notes.txt", "nvim", "ed file.txt", "emacs file", "nano x", "gdb ./a.out", "sqlite3 app.db", "psql", "mysql -u root", "redis-cli",
     "nohup bash -i", "timeout 60 bash -i", "time python3",
+    // Nested and redirected shells, and shells an interpreter starts (hermes on #1058).
+    "bash -c 'bash -i'", "sh -c \"exec bash\"", "bash -lc 'zsh'", "bash -i < /dev/tty", "bash <&0", "bash < /dev/stdin",
+    "python3 -c 'import pty; pty.spawn(\"/bin/bash\")'", "perl -e 'exec \"/bin/sh\"'", "node -e 'require(\"child_process\").spawnSync(\"bash\", {stdio: \"inherit\"})'",
   ])("refuses %s", (command) => {
     expect(opensInteractiveSession(command)).not.toBeNull();
   });
@@ -38,6 +41,10 @@ describe("opensInteractiveSession", () => {
     "nix-shell --run make", "nix develop -c make", "gdb -batch -ex bt ./a.out", "emacs --batch -l x.el",
     "sqlite3 app.db 'select 1'", "psql -c 'select 1'", "mysql -e 'select 1'", "redis-cli ping",
     "echo 'bash -i'", "grep python3 file", "# bash -i",
+    // Version and help flags print and exit (hermes on #1058).
+    "python3 --version", "python3 -V", "python3 --help", "python -h", "bash --version", "bash --help", "zsh --version",
+    "node --version", "ruby --version", "perl -V", "psql --version", "sqlite3 --version", "tmux -V",
+    "bash -c 'ls -la'", "python3 -c 'import os; print(os.getcwd())'",
   ])("allows %s", (command) => {
     expect(opensInteractiveSession(command)).toBeNull();
   });

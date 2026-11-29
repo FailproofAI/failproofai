@@ -1728,6 +1728,39 @@ describe("block-failproofai-commands — review round seven", () => {
     expect(await bashDecision(`rm -rf **/__pycache__`, p7)).toBe("allow");
   });
 
+  // hermes on 336194e1.
+  it("judges a substitution where it runs, after the commands before it", async () => {
+    mkdirSync(join(p7, "sub24"), { recursive: true });
+    symlinkSync(settings(), join(p7, "sub24", "cfg24.json"));
+    expect(await bash(`cd sub24; echo "$(cp ../disable.json cfg24.json)"`, p7)).toBe(true);
+    expect(await bash("cd sub24; echo \"`cp ../disable.json cfg24.json`\"", p7)).toBe(true);
+    expect(await bashDecision(`cd sub24; echo "$(ls)"`, p7)).toBe("allow");
+  });
+
+  it("refuses a line with more substitutions than it reads", async () => {
+    mkdirSync(join(p7, "sub25"), { recursive: true });
+    symlinkSync(settings(), join(p7, "sub25", "cfg25.json"));
+    const padding = "$(true)".repeat(64);
+    expect(await bashDecision(`echo "${padding}$(cp disable.json sub25/cfg25.json)"`, p7)).toBe("deny");
+    expect(await bashDecision(`echo "${"$(true)".repeat(63)}$(cp disable.json sub25/cfg25.json)"`, p7)).toBe("deny");
+    expect(await bashDecision(`echo "${"$(date)".repeat(10)}"`, p7)).toBe("allow");
+  });
+
+  it("reads git -C past the repositories it keeps as reaching anywhere", async () => {
+    mkdirSync(join(p7, "repo26", ".git"), { recursive: true });
+    const values = Array.from({ length: 17 }, (_, i) => `D=r${i}`).join("; ");
+    expect(await bashDecision(`cd repo26; ${values}; git -C "$D" log --format='format:{}' --output=cfg26.json`, p7)).toBe("deny");
+    expect(await bashDecision(`cd repo26; D=src; git -C "$D" log --oneline`, p7)).toBe("allow");
+  });
+
+  it("reads a glob destination once the walk loses where the shell stands", async () => {
+    const dirs = Array.from({ length: 17 }, (_, i) => `d27_${i}`);
+    for (const dir of dirs) mkdirSync(join(p7, "over27", dir), { recursive: true });
+    symlinkSync(settings(), join(p7, "over27", dirs[16], "cfg27.json"));
+    const values = dirs.map((dir) => `D=${dir}`).join("; ");
+    expect(await bashDecision(`cd over27; ${values}; cd "$D"; cp ../../disable.json cfg2*.json`, p7)).toBe("deny");
+  });
+
   it("checks what a glob expands to by name only once the command changes how globs match", async () => {
     // <home7>/.claude/settings.json is on disk, and under dotglob `*` reaches `.claude`.
     expect(await bash(`shopt -s dotglob; printf x | tee ~/*/settings.json`, p7)).toBe(true);

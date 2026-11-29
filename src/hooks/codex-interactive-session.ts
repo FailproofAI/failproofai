@@ -57,8 +57,13 @@ function simpleCommands(command: string): Array<{ words: string[]; stdinFed: boo
   let quote: "'" | '"' | null = null;
   let piped = false;
   let redirected = false;
+  // The word after `<` or `>` names the redirect's file, not an argument.
+  let skipNext = false;
   const endWord = () => {
-    if (inWord) words.push(word);
+    if (inWord) {
+      if (skipNext) skipNext = false;
+      else words.push(word);
+    }
     word = "";
     inWord = false;
   };
@@ -93,9 +98,30 @@ function simpleCommands(command: string): Array<{ words: string[]; stdinFed: boo
       endCommand(false);
     } else if (ch === "<" && command[i + 1] !== "(") {
       // `< file`, `<<EOF`, `<<<word`: what the program reads is not typed.
-      redirected = true;
+      // Except the terminal itself (`< /dev/tty`, `< /dev/stdin`, `<&0`),
+      // which is what is typed (found by hermes on #1058).
+      if (/^\d+$/.test(word)) {
+        word = "";
+        inWord = false;
+      }
       endWord();
       while (command[i + 1] === "<") i++;
+      skipNext = command[i + 1] !== "&";
+      const rest = command.slice(i + 1).replace(/^\s+/, "");
+      const source = /^&\s*0\b|^(?:\/dev\/(?:tty|stdin|fd\/0)|\/proc\/self\/fd\/0)(?=[\s;&|)]|$)/.exec(rest);
+      if (!source) redirected = true;
+    } else if (ch === ">" && command[i + 1] !== "(") {
+      // `> out.log`, `2>&1`, `&> log`: output elsewhere, still typed into.
+      if (/^\d+$/.test(word)) {
+        word = "";
+        inWord = false;
+      }
+      endWord();
+      while (command[i + 1] === ">") i++;
+      if (command[i + 1] === "&") {
+        i++;
+        while (/\d/.test(command[i + 1] ?? "")) i++;
+      } else skipNext = true;
     } else if (/\s/.test(ch)) {
       endWord();
     } else {
@@ -153,9 +179,42 @@ function operands(args: string[], valued: ReadonlySet<string>): string[] {
 const SHELL_VALUED = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
 const SSH_VALUED = new Set(["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w", "-B", "-P"]);
 
+/** Flags that print something and exit, for the programs below (`python3 --version`, `bash --help`). */
+const INFO_FLAGS = new Set(["--version", "--help", "-h", "-?", "--usage", "-version", "-help"]);
+/** Interpreter one-liners that hand the terminal to a shell: `pty.spawn("/bin/bash")`, `os.execv("/bin/sh", …)`. */
+const SPAWNS_SHELL_RE = /(?:pty\.spawn|os\.exec[lv]p?e?|os\.system|subprocess\.(?:call|run|Popen)|child_process|spawnSync|execSync|\bexec\s*\(|\bsystem\s*\(|\bexec\s+["'qQ{]|\bsystem\s+["'qQ{])[^\n]*?\b(?:bash|sh|zsh|dash|ksh|fish)\b/;
+
+/** The value a `-c` (or `-e`, `--eval`, …) option carries, if the command has one. */
+function inlineProgram(args: string[], flags: readonly string[]): string | undefined {
+  for (let k = 0; k < args.length; k++) {
+    const arg = args[k];
+    if (flags.includes(arg)) return args[k + 1];
+    for (const flag of flags) {
+      if (flag.length === 2 && /^-[A-Za-z]+$/.test(arg) && arg.endsWith(flag[1]) && arg.length > 2) return args[k + 1];
+      if (flag.startsWith("--") && arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
+
 /** Why `program args` opens an interactive session, or null when it does not. */
-function sessionReason(program: string, args: string[], stdinFed: boolean): string | null {
+function sessionReason(program: string, args: string[], stdinFed: boolean, depth = 0): string | null {
   const name = /^python[0-9.]*$|^pypy[0-9.]*$/.test(program) ? "python" : program;
+  // A version or help flag prints and exits (`python3 --version`; found by
+  // hermes on #1058). `-V` is that for the interpreters, not for the shells.
+  if (args.some((a) => INFO_FLAGS.has(a)) || (!SHELLS.has(name) && args.some((a) => a === "-V" || a === "-VV"))) return null;
+  // A program handed to a shell or an interpreter can open a session of its
+  // own: `bash -c 'bash -i'`, `python3 -c 'import pty; pty.spawn("/bin/bash")'`
+  // (found by hermes on #1058).
+  const program1 = SHELLS.has(name) ? inlineProgram(args, ["-c", "--command"]) : inlineProgram(args, ["-c", "-e", "-E", "--eval", "-p", "--print"]);
+  if (program1 !== undefined && depth < 4) {
+    if (SHELLS.has(name)) {
+      const nested = opensInteractiveSessionAt(program1, depth + 1);
+      if (nested) return nested;
+    } else if (SPAWNS_SHELL_RE.test(program1)) {
+      return `a shell started from ${name}`;
+    }
+  }
   if (SHELLS.has(name)) {
     if (args.some((a) => a === "-c" || clusterHas(a, "c") || a === "--command")) return null;
     const ops = operands(args, SHELL_VALUED);
@@ -214,7 +273,7 @@ function sessionReason(program: string, args: string[], stdinFed: boolean): stri
   if (name === "sudo" || name === "doas") {
     if (args.some((a) => a === "-i" || a === "-s" || a === "--login" || a === "--shell" || clusterHas(a, "i") || clusterHas(a, "s"))) return `a shell through ${name}`;
     const rest = programOf(skipSudoOptions(args));
-    return rest ? sessionReason(rest.program, rest.args, stdinFed) : null;
+    return rest ? sessionReason(rest.program, rest.args, stdinFed, depth) : null;
   }
   if (name === "script") return args.some((a) => a === "-c" || a === "--command" || clusterHas(a, "c")) ? null : "a recorded interactive shell (script)";
   if (name === "docker" || name === "podman" || name === "nerdctl") {
@@ -248,10 +307,14 @@ function skipSudoOptions(args: string[]): string[] {
 
 /** Why this command opens an interactive session (the first one found), or null. */
 export function opensInteractiveSession(command: string): string | null {
+  return opensInteractiveSessionAt(command, 0);
+}
+
+function opensInteractiveSessionAt(command: string, depth: number): string | null {
   for (const { words, stdinFed } of simpleCommands(command)) {
     const found = programOf(words);
     if (!found) continue;
-    const reason = sessionReason(found.program, found.args, stdinFed);
+    const reason = sessionReason(found.program, found.args, stdinFed, depth);
     if (reason) return reason;
   }
   return null;

@@ -93,8 +93,50 @@ export function readTypedText(text: unknown): TypedInput {
   if (continuesPastWrite(command)) {
     return { kind: "unreadable", why: "its command continues onto a later write, which would be judged without it" };
   }
+  if (usesShellState(command)) {
+    return {
+      kind: "unreadable",
+      why: "it sets or reads state the running shell keeps between writes (a variable, its directory, an alias or function), which a later write could build on unchecked",
+    };
+  }
   return { kind: "command", command };
 }
+
+/**
+ * Whether typed text sets or reads state the receiving shell keeps from one
+ * write to the next. Each write is judged on its own, so a value set in one and
+ * used in another (`F=hook`, then `cp source $F`), a `cd` in one and a relative
+ * write in the next, or an alias or function defined earlier, would reach the
+ * shell unchecked (found by hermes on #1058). So typed text may not expand a
+ * variable or a substitution, assign one, move the shell, or define or load
+ * anything; a command that needs any of that is sent on its own.
+ */
+function usesShellState(command: string): boolean {
+  // Quoted text is still expanded inside double quotes, so only single-quoted
+  // spans are taken out before looking for `$` and backticks.
+  const unquoted = command.replace(/'[^']*'/g, "''");
+  if (/[$`]/.test(unquoted)) return true;
+  for (const line of command.split("\n")) {
+    for (const piece of line.split(/;|&&|\|\||\||&/)) {
+      const words = piece.trim().split(/\s+/).filter(Boolean);
+      let i = 0;
+      while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[i])) i++;
+      // An assignment with no command after it sets the shell's own variable.
+      if (i > 0 && i === words.length) return true;
+      const head = (words[i] ?? "").replace(/^\\/, "");
+      if (STATEFUL_BUILTINS.has(head)) return true;
+      if (/^[A-Za-z_][\w-]*\s*\(\)/.test(piece.trim())) return true;
+    }
+  }
+  return false;
+}
+
+/** Builtins whose effect outlives the line they are typed on. */
+const STATEFUL_BUILTINS = new Set([
+  "cd", "pushd", "popd", "export", "declare", "typeset", "local", "readonly", "unset", "alias", "unalias",
+  "function", "source", ".", "eval", "set", "shopt", "setopt", "unsetopt", "trap", "hash", "enable",
+  "builtin", "exec", "read", "mapfile", "readarray", "let", "umask", "ulimit", "bind", "complete", "compdef",
+]);
 
 /**
  * Whether the shell is still reading the same command when this text ends: a

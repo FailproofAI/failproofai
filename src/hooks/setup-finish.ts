@@ -4,8 +4,8 @@
  * plugin, or none) and bring every hooked agent's Self Reports MCP entry in
  * line with `self-report.json`.
  *
- * All of it runs behind one spinner line and leaves at most the Self Reports
- * line behind, plus a line for anything that needs the user: a gateway they
+ * All of it runs behind one spinner line and leaves only a line for anything
+ * that needs the user: a gateway they
  * must restart themselves, a Hermes failure, an agent the sync could not
  * update. A gateway that is restarting by itself, and the per-agent MCP
  * changes, are not the user's to act on, so they are not printed (`self-report
@@ -53,7 +53,9 @@ export async function finishSetup(opts: FinishSetupOptions): Promise<number> {
       if (run.ok) markUpdated(opts.version);
       else exit = 1;
     }
-    if (summary) keep.push(summary.ok ? kit.ok(summary.text) : kit.caution(summary.text, summary.fix));
+    // Nothing about Self Reports when it worked (`self-report status` says
+    // where it stands); only an agent the sync could not update needs the user.
+    if (summary && !summary.ok) keep.push(kit.caution(summary.text, summary.fix));
   } finally {
     progress.done(keep);
   }

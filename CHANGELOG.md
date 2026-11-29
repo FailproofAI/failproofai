@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Quieter `update`, `config` and `policies --install`/`--uninstall`: no `Hermes: hermes/default already current, gateway restarting` or `OpenClaw: openclaw/default gateway restarting` rows and no `Self Reports: on for N agents` line when all went well. Only what needs the user is printed (a gateway to restart by hand, a Hermes failure, an agent the Self Reports sync could not update); `self-report status --verbose` shows the last update's gateway rows (#1062)
 - Self Reports: the daemon log's report preview is cut on a character boundary and marked with an ASCII `...`, so no multi-byte character is split (seen as `enviro�`); the stdio server and the CLI cut the preview and the guidance line by code point, never through a surrogate pair (#1062)
 - Self Reports: upgrading takes the `failproofai_local` MCP entry an earlier version wrote out of Hermes' `config.yaml` and OpenClaw's `openclaw.json` (their tool now comes from the plugin) before their gateways restart, so a restarted OpenClaw no longer starts the stdio server for it. Setup also syncs Self Reports before it restarts gateways, for the same reason (#1062)
 - Self Reports: the server instructions and the tool description now open with what to do (when stuck, call the `report` tool with `category` and a one-sentence `detail`). Codex 0.172's code mode keeps only about 250 characters of each, so the old opening never got as far as how to call it (#1062)

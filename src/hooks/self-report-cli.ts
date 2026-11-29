@@ -81,6 +81,8 @@ export interface SelfReportCliDeps {
   hookState?: (agent: string) => SelfReportHookState;
   /** Skip the agent sync after enable/disable (tests). */
   skipSync?: boolean;
+  /** The last update's routine gateway rows (tests; default `readGatewayReport`). */
+  gatewayReport?: () => { at: string; rows: string[] } | null;
   cwd?: string;
 }
 
@@ -446,6 +448,14 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   lines.push(...repairedLines);
   lines.push(selfReportDaemonLine(settings.mcp.url, daemonAnswering, deps));
   lines.push(...selfReportRegistrationLines(rows, health, owned, recorders));
+  // What the last update did to Hermes and OpenClaw gateways: `update` and
+  // `config` print only a gateway the user must restart, so the routine rows
+  // are shown here.
+  const gateways = (deps.gatewayReport ?? (await import("./update-run")).readGatewayReport)();
+  if (gateways) {
+    lines.push(`Gateways:   at the last update (${gateways.at})`);
+    lines.push(...gateways.rows.map((row) => `  ${row}`));
+  }
   return { exitCode: 0, lines };
 }
 

@@ -273,8 +273,9 @@ describe("setup's finish step", () => {
       expect(out.trimEnd().split("\n")).toEqual([
         "✕ Hermes: plugin could not be updated",
         "▲ hermes/work: restart the gateway",
-        "✓ Self Reports: on for 12 agents",
       ]);
+      // A sync that worked says nothing; `self-report status` does.
+      expect(out).not.toContain("Self Reports");
       expect(out).not.toContain("gateway restarting");
       expect(out).not.toContain("MCP server");
     } finally {

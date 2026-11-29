@@ -11,7 +11,7 @@
  * already migrated the home, so `config` skips those two.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { updatedVersionFile } from "./fp-home";
 import type { GatewayRestart } from "./gateway-restart";
 
@@ -156,6 +156,8 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
   let hermesOk = true;
   let hermesMigrated = 0;
   const restarts: GatewayRestart[] = [];
+  /** Routine gateway rows, not printed: `self-report status --verbose` shows them. */
+  const gatewayRows: string[] = [];
   try {
     const { runHermesUpdateMigration } = await import("./hermes-update");
     const restart = await import("./gateway-restart");
@@ -169,14 +171,20 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
           }
         : undefined,
     });
+    hermesOk = hermesResult.ok;
+    hermesMigrated = hermesResult.profiles.filter((p) => p.status === "migrated").length;
     if (hermesResult.lines.length > 0) {
       // Its lines open on a "Hermes:" heading over one row per profile; on a
       // failure the heading carries the ✕ and the rows say which profile.
+      // Printed only when something needs the user (a failure, a migration
+      // with its advice, a gateway to restart by hand). "already current,
+      // gateway restarting" is routine: it is kept for `self-report status
+      // --verbose` instead.
       const [heading, ...rest] = hermesResult.lines;
-      lines.push("", hermesResult.ok ? heading : `✕ ${heading}`, ...rest);
+      const needsUser = !hermesResult.ok || hermesMigrated > 0 || restarts.some(needsManualRestart);
+      if (needsUser) lines.push("", hermesResult.ok ? heading : `✕ ${heading}`, ...rest);
+      else gatewayRows.push(...rest);
     }
-    hermesOk = hermesResult.ok;
-    hermesMigrated = hermesResult.profiles.filter((p) => p.status === "migrated").length;
     // "already current" with no gateway touched is not news.
     changed =
       changed || !hermesOk || hermesMigrated > 0 || mentionsGateway(hermesResult.lines);
@@ -190,15 +198,18 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
       const restart = await import("./gateway-restart");
       const openclaw = restart.restartOpenClawGateways();
       restarts.push(...openclaw);
-      const restartLines = restart.openclawRestartLines(openclaw);
-      if (restartLines.length > 0) {
-        lines.push("", ...restartLines);
-        changed = true;
-      }
+      // Only a gateway the user has to restart is printed; the rest is kept
+      // for `self-report status --verbose`.
+      const restartLines = restart.openclawRestartLines(openclaw.filter(needsManualRestart));
+      if (restartLines.length > 0) lines.push("", ...restartLines);
+      gatewayRows.push(...restart.openclawRestartLines(openclaw).slice(1));
+      if (openclaw.some((r) => r.status === "restarting" || needsManualRestart(r))) changed = true;
     } catch {
       // Restarting is a convenience; the update itself already succeeded.
     }
   }
+
+  if (gatewayRows.length > 0) writeGatewayReport(gatewayRows.map((l) => l.trim().replace(/\s{2,}/g, "  ")));
 
   return {
     lines,
@@ -276,6 +287,38 @@ export async function restartNewlyPlugged(
   const hermes = deps.restartHermes ?? ((p) => restart.restartHermesGateway(p));
   const openclaw = deps.restartOpenClaw ?? ((p) => restart.restartOpenClawGateway(p));
   return fresh.map((p) => (p.host === "hermes" ? hermes(p) : openclaw(p)));
+}
+
+function needsManualRestart(r: GatewayRestart): boolean {
+  return r.status === "not-supervised" || r.status === "failed";
+}
+
+/** Where the last update's routine gateway rows are kept. */
+export function gatewayReportFile(home?: string): string {
+  return resolve(dirname(updatedVersionFile(home)), "gateway-report.json");
+}
+
+/** Keep the last update's routine gateway rows (`hermes/default  already current, gateway restarting`). Best effort. */
+export function writeGatewayReport(rows: string[], home?: string, now = new Date()): void {
+  try {
+    const file = gatewayReportFile(home);
+    if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, `${JSON.stringify({ at: now.toISOString(), rows })}\n`, { mode: 0o600 });
+  } catch {
+    // only `self-report status --verbose` reads it
+  }
+}
+
+/** The last update's routine gateway rows, or null. */
+export function readGatewayReport(home?: string): { at: string; rows: string[] } | null {
+  try {
+    const parsed = JSON.parse(readFileSync(gatewayReportFile(home), "utf8")) as { at?: unknown; rows?: unknown };
+    if (typeof parsed.at !== "string" || !Array.isArray(parsed.rows)) return null;
+    const rows = parsed.rows.filter((r): r is string => typeof r === "string");
+    return rows.length > 0 ? { at: parsed.at, rows } : null;
+  } catch {
+    return null;
+  }
 }
 
 function mentionsGateway(lines: string[]): boolean {

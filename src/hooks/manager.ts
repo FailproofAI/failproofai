@@ -1029,9 +1029,10 @@ async function installHooksImpl(
       alsoHooked: writtenSettingsPaths.map((written) => written.cli),
       binaryPath,
     });
-    // One line; the per-agent changes are `self-report sync`'s and `status`'s.
+    // Nothing when it worked: `self-report status` and `sync` show where each
+    // agent stands. Only an agent that could not be updated gets a line.
     const summary = selfReportSummary(results, selfReportSettingsState());
-    if (summary) console.log(summary.ok ? kit.ok(summary.text) : kit.caution(summary.text, summary.fix));
+    if (summary && !summary.ok) console.log(kit.caution(summary.text, summary.fix));
   } catch {
     // never block the install
   }
@@ -1248,7 +1249,7 @@ export async function removeHooks(policyNames?: string[], scope: HookScope | "al
     try {
       const summary = selfReportSummary(removeSelfReportMcp({ agents: selectedClis, quiet: true }), "removed");
       const kit = screenKit(optsFor(process.stdout));
-      if (summary) say(summary.ok ? kit.ok(summary.text) : kit.caution(summary.text, summary.fix));
+      if (summary && !summary.ok) say(kit.caution(summary.text, summary.fix));
     } catch {
       // never block the removal
     }

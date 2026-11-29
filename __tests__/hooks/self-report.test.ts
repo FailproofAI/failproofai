@@ -744,6 +744,23 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(lines.filter((l) => l.includes("cursor-agent mcp enable"))).toHaveLength(1);
   });
 
+  it("status --verbose shows what the last update did to the gateways; plain status does not", async () => {
+    writeEffectiveSelfReport({ enabled: true });
+    const deps = {
+      skipSync: true,
+      probeEndpoint: async () => false,
+      daemonExpected: () => false,
+      registrations: () => [],
+      gatewayReport: () => ({ at: "2026-11-29T16:25:41.000Z", rows: ["hermes/default  already current, gateway restarting", "openclaw/default  gateway restarting"] }),
+    };
+    const verbose = (await runSelfReportCommand(["status", "--verbose"], deps)).lines.join("\n");
+    expect(verbose).toContain("Gateways:   at the last update (2026-11-29T16:25:41.000Z)");
+    expect(verbose).toContain("  hermes/default  already current, gateway restarting");
+    expect(verbose).toContain("  openclaw/default  gateway restarting");
+    expect((await runSelfReportCommand(["status"], deps)).lines.join("\n")).not.toContain("gateway restarting");
+    expect((await runSelfReportCommand(["status", "--verbose"], { ...deps, gatewayReport: () => null })).lines.join("\n")).not.toContain("Gateways:");
+  });
+
   it("status says the daemon is not running, not \"not answering\", when there is no daemon", async () => {
     writeEffectiveSelfReport({ enabled: true });
     const status = (expected: boolean) =>

@@ -6697,7 +6697,14 @@ function expandParameters(
   // A result longer than PATH_MAX names no file anything can open, so it is
   // dropped as it grows: a value that refers to itself (`A=$A$A…`) doubles
   // with every reading.
+  //
+  // The PAIRS are bounded, not only the results: a pair past PATH_MAX is
+  // dropped without growing `next`, so a self-doubling value made `limit` ×
+  // `limit` concatenations per reference (0.9 s for 40 `A=${A}${A}`) while
+  // `next` stayed small. Past the bound the word is too complex to follow, as
+  // `wordForms` already rules for the same product.
   const append = (alternatives: readonly string[]): boolean => {
+    if (results.length * alternatives.length > limit) return false;
     const next = new Set<string>();
     for (const result of results) {
       for (const alternative of alternatives) {
@@ -8300,6 +8307,11 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         // The line as written is `reachesState`; a word adds to it only by
         // resolving from where the shell stands or through a symlink, or by
         // what expansion made it.
+        // Whether the command destroys anything is asked FIRST: both halves
+        // are pure, and the operand checks below stat every word on disk, so
+        // a `printf` of 40,000 arguments, which writes none of them, made
+        // 40,000 lstat calls before being asked.
+        lists.some((list) => simpleCommandDestroysForState(list, namesHere)) &&
         (reachesState ||
           words.some(
             (word, k) =>
@@ -8319,8 +8331,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
           ) ||
           variantLists.length > 0 ||
           // A file a sed script writes, read the same way.
-          (head === "sed" && lists.some((list) => sedWriteTargets(sedScriptArgs(list.slice(1))).some(namesHere)))) &&
-        lists.some((list) => simpleCommandDestroysForState(list, namesHere))
+          (head === "sed" && lists.some((list) => sedWriteTargets(sedScriptArgs(list.slice(1))).some(namesHere))))
       ) {
         // Judged BEFORE the closing parenthesis is counted: a `rm -rf ./*)`
         // still runs inside the subshell it closes.

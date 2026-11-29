@@ -4,9 +4,9 @@
  * instead of leaving that to a `failproofai update` nobody knew to run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const svc = vi.hoisted(() => ({
   isDaemonSupportedPlatform: vi.fn(() => true),
@@ -123,6 +123,35 @@ describe("runUpdateSteps as config runs it (no layout, no daemon, restart)", () 
     hermesWith("untouched");
     const run = await runUpdateSteps(AS_CONFIG);
     expect(run).toMatchObject({ ok: true, changed: false, lines: [] });
+  });
+
+  // An upgrade from a version that registered the MCP server in Hermes and
+  // OpenClaw: those entries come out before any gateway restarts, so no
+  // restarted gateway loads them again. The user's own servers stay.
+  it("takes out Hermes' and OpenClaw's old Self Reports MCP entries before restarting their gateways", async () => {
+    const hermesCfg = join(home, ".hermes", "config.yaml");
+    const openclawCfg = join(home, ".openclaw", "openclaw.json");
+    mkdirSync(dirname(hermesCfg), { recursive: true });
+    mkdirSync(dirname(openclawCfg), { recursive: true });
+    const cli = "/usr/local/bin/failproofai";
+    writeFileSync(hermesCfg, `model: x\nmcp_servers:\n  failproofai_local:\n    url: http://127.0.0.1:4319/mcp?agent=hermes\n  mine:\n    command: node\n`);
+    writeFileSync(
+      openclawCfg,
+      JSON.stringify({ mcp: { servers: { failproofai_local: { command: cli, args: ["mcp", "--agent", "openclaw"] }, mine: { command: "node" } } } }),
+    );
+    const seenAtRestart: string[] = [];
+    hermes.runHermesUpdateMigration.mockImplementation(async (deps: { restartGateway?: (p: unknown) => unknown }) => {
+      seenAtRestart.push(readFileSync(hermesCfg, "utf8"), readFileSync(openclawCfg, "utf8"));
+      deps.restartGateway?.({ name: "default", home: join(home, ".hermes") });
+      return { ok: true, lines: [], profiles: [{ name: "default", status: "current" }] };
+    });
+    await runUpdateSteps(AS_CONFIG);
+    expect(gateways.restartHermesGateway).toHaveBeenCalledTimes(1);
+    expect(seenAtRestart.join("\n")).not.toContain("failproofai_local");
+    expect(readFileSync(hermesCfg, "utf8")).toContain("mine:");
+    expect((JSON.parse(readFileSync(openclawCfg, "utf8")) as { mcp: { servers: Record<string, unknown> } }).mcp.servers).toEqual({
+      mine: { command: "node" },
+    });
   });
 });
 

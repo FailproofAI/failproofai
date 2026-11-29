@@ -32,6 +32,13 @@ export async function finishSetup(opts: FinishSetupOptions): Promise<number> {
   let exit = 0;
   const progress = progressLine(out, "Finishing setup…");
   try {
+    // Self Reports (on by default): write self-report.json when it is missing
+    // off Cloud, then sync every hooked agent, also when setup found the
+    // machine already configured and wrote no hooks. Best-effort. Ahead of the
+    // gateway restarts, so a Hermes or OpenClaw gateway restarts without the
+    // MCP entry an earlier version wrote (their tool comes from the plugin).
+    progress.set("Updating Self Reports…");
+    const summary = await selfReportSetupSummary();
     if (!setupNeedsUpdateSteps(opts.version)) {
       // Already updated on this version: only a profile this run plugged in
       // (one created since) has a gateway still running without the plugin.
@@ -46,11 +53,6 @@ export async function finishSetup(opts: FinishSetupOptions): Promise<number> {
       if (run.ok) markUpdated(opts.version);
       else exit = 1;
     }
-    // Self Reports (on by default): write self-report.json when it is missing
-    // off Cloud, then sync every hooked agent, also when setup found the
-    // machine already configured and wrote no hooks. Best-effort.
-    progress.set("Updating Self Reports…");
-    const summary = await selfReportSetupSummary();
     if (summary) keep.push(summary.ok ? kit.ok(summary.text) : kit.caution(summary.text, summary.fix));
   } finally {
     progress.done(keep);

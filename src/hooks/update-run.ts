@@ -140,6 +140,19 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
   // platform, is also `daemonOk`.
   const restartsGateways =
     opts.restart && daemonOk && svc.isDaemonSupportedPlatform() && svc.daemonServiceStatus() === "running";
+
+  // Self Reports: Hermes and OpenClaw get the `report` tool from failproofai's
+  // own plugin now. A `failproofai_local` MCP entry an earlier version wrote
+  // into their configs comes out here, on every update and before their
+  // gateways restart below: a gateway restarted with it still there loads it
+  // again (OpenClaw starts the stdio server for it). Whatever the setting says,
+  // and silent: `self-report status` shows registrations.
+  try {
+    const { removeSelfReportMcp } = await import("./self-report-install");
+    removeSelfReportMcp({ agents: ["hermes", "openclaw"], quiet: true });
+  } catch {
+    // Best effort: the next sync takes it out too.
+  }
   let hermesOk = true;
   let hermesMigrated = 0;
   const restarts: GatewayRestart[] = [];

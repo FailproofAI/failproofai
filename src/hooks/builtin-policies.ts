@@ -2,7 +2,7 @@
  * Built-in security policies for Claude Code hooks.
  */
 import { resolve, join, posix } from "node:path";
-import { lstatSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -26,7 +26,6 @@ import {
   physicalAgentPath,
   programNamesAgentSettings,
 } from "./agent-settings-guard";
-
 /**
  * Whether `resolved` lives under an agent CLI's home directory
  * (~/.claude/, ~/.codex/, ~/.copilot/, ~/.cursor/, ~/.pi/, ~/.gemini/, or any
@@ -56,7 +55,6 @@ function isAgentInternalPath(resolved: string): boolean {
   }
   return false;
 }
-
 /**
  * Whether `resolved` is a settings/hooks file for an agent CLI:
  *   • Claude Code:  `.claude/settings.json`, `.claude/settings.local.json`, etc.
@@ -98,19 +96,15 @@ function isAgentSettingsFile(resolved: string): boolean {
   if (/[\\/]\.gemini[\\/]config[\\/]hooks\.json$/.test(resolved)) return true;
   return false;
 }
-
 // Back-compat aliases — kept for any caller that imports the old names.
 const isClaudeInternalPath = isAgentInternalPath;
 const isClaudeSettingsFile = isAgentSettingsFile;
-
 function getCommand(ctx: PolicyContext): string {
   return (ctx.toolInput?.command as string) ?? "";
 }
-
 function getFilePath(ctx: PolicyContext): string {
   return (ctx.toolInput?.file_path as string) ?? "";
 }
-
 /**
  * Parse a command string into argv tokens for safe pattern matching.
  * Splits on whitespace and strips simple single/double quotes.
@@ -119,10 +113,8 @@ function getFilePath(ctx: PolicyContext): string {
 function parseArgvTokens(cmd: string): string[] {
   return cmd.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ""));
 }
-
 // Shell operators that always act as command separators when whitespace-delimited.
 const SHELL_OPERATORS = new Set(["&&", "||", "|", ";"]);
-
 // Shell metacharacters that are unsafe when embedded inside a token. Any command
 // whose argv contains one of these in a token is rejected before allowlist matching.
 // This closes the bypass where operators are glued to a word (e.g. "nginx;evil" or
@@ -132,10 +124,8 @@ const SHELL_OPERATORS = new Set(["&&", "||", "|", ";"]);
 const SHELL_METACHAR_RE = /[;&<>`$()\\]/;
 
 // -- Pre-compiled regex constants (hoisted to avoid per-call allocation) --
-
 // sanitizeJwt
 const JWT_RE = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
-
 // sanitizeApiKeys
 const API_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/sk-ant-[A-Za-z0-9\-_]{20,}/, "Anthropic API key"],
@@ -148,16 +138,12 @@ const API_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/sk_test_[A-Za-z0-9]{24,}/, "Stripe test secret key"],
   [/AIza[0-9A-Za-z\-_]{35}/, "Google API key"],
 ];
-
 // sanitizeConnectionStrings
 const CONNECTION_STRING_RE = /(?:postgresql|postgres|mysql|mongodb(?:\+srv)?|redis|amqps?|smtps?):\/\/[^@\s]+@/;
-
 // sanitizePrivateKeyContent
 const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/;
-
 // sanitizeBearerTokens
 const BEARER_TOKEN_RE = /Authorization:\s*Bearer\s+[A-Za-z0-9\-._~+/]{20,}/i;
-
 /**
  * Every pattern the `sanitize-*` policies treat as a secret, as one list.
  *
@@ -183,17 +169,14 @@ export const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [CONNECTION_STRING_RE, "database credentials"],
   ...API_KEY_PATTERNS,
 ];
-
 // warnDestructiveSql / warnSchemaAlteration
 const SQL_TOOL_RE = /\b(?:psql|mysql|sqlite3|pgcli|clickhouse-client)\b/;
 const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\b)/i;
 const DELETE_NO_WHERE_RE = /\bDELETE\s+FROM\b/i;
 const SQL_WHERE_RE = /\bWHERE\b/i;
 const SCHEMA_ALTER_RE = /\bALTER\s+TABLE\b[\s\S]*\b(?:DROP\s+COLUMN|ADD\s+COLUMN|RENAME\s+(?:COLUMN|TO)|MODIFY\s+COLUMN)\b/i;
-
 // warnPackagePublish
 const PUBLISH_CMD_RE = /(?:npm\s+publish|bun\s+publish|pnpm\s+publish|yarn\s+npm\s+publish|twine\s+upload|poetry\s+publish|cargo\s+publish|gem\s+push)\b/;
-
 // protectEnvVars
 const ENV_PRINTENV_RE = /(?:^|\s|;|&&|\|\|)(?:env|printenv)(?:\s|$|;|&&|\|)/;
 const ECHO_ENV_RE = /echo\s+.*\$\{?[A-Za-z_]/;
@@ -211,15 +194,12 @@ const PS_ENV_VAR_RE = /\$env:[A-Za-z_]/i;
 const PS_CHILDITEM_ENV_RE = /(?:Get-ChildItem|dir|gci|ls)\s+Env:/i;
 const DOTNET_GETENV_RE = /\[Environment\]::GetEnvironment/i;
 const CMD_ECHO_ENV_RE = /echo\s+%[A-Za-z_]/i;
-
 // blockEnvFiles
 const ENV_FILE_PATH_RE = /(?:^|[\\/])\.env(?:\.|$)/;
 const ENV_CMD_RE = /\.env(?:\b|\s|$|\.)/;
-
 // blockSudo
 const PS_ELEVATION_RE = /Start-Process\s+.*-Verb\s+RunAs/i;
 const RUNAS_RE = /(?:^|;|&&|\|\|)\s*runas\s/i;
-
 // blockCurlPipeSh
 const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|ash)\b/;
 /**
@@ -264,7 +244,6 @@ const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|
  * a segment, or behind a runner (`npx`, `pnpm dlx`, `node`, `sh -c`) and its
  * flags. In every false positive above it sits where an ARGUMENT goes.
  */
-
 /**
  * Split a command into the pieces a shell would treat as separate commands.
  *
@@ -274,7 +253,6 @@ const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|
  * argument of `echo`.
  */
 const SEGMENT_SEPARATORS = /[;&|\n\r(){}`]+/;
-
 /**
  * Tokens that stand in front of the real binary without being it: package
  * runners, interpreters, and the `exec`-alikes. Compared by basename, so
@@ -286,12 +264,10 @@ const COMMAND_PREFIX_TOKENS = new Set([
   "time", "timeout", "nice", "stdbuf", "xargs", "sudo", "doas",
   "sh", "bash", "zsh", "dash", "ksh", "fish", "ash",
 ]);
-
 /** The binary itself, however it is pinned or pathed: `failproofai`,
  * `failproofai@latest`, `/usr/local/bin/failproofai`,
  * `./node_modules/.bin/failproofai`, `.../failproofai/bin/failproofai.mjs`. */
 const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
-
 /**
  * The same CLI, reached by path rather than by name.
  *
@@ -300,23 +276,18 @@ const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
  * paused enforcement. Verified as a live bypass.
  */
 const SELF_ENTRY_PATH_RE = /failproofai\/(?:dist\/(?:cli|index)\.mjs|bin\/failproofai\.mjs)$/;
-
 /** `config`, and the two aliases the entrypoint normalizes to it. */
 const CONFIG_SUBCOMMAND_RE = /^(?:config|configure|setup)$/;
-
 /** `--pause`, with or without an `=value` tail. */
 const PAUSE_FLAG_RE = /^--pause(?:=|$)/;
-
 /** An `FOO=bar` prefix assignment, which a shell consumes before the command. */
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
-
 /**
  * A bare operand belonging to the runner in front of it — `timeout 30 …`,
  * `nice -n 5 …`. Skipped so the runner's argument is not mistaken for the
  * command. Safe to skip unconditionally: no binary is named `30` or `5m`.
  */
 const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
-
 /**
  * True when `command` runs `failproofai config --pause` in command position.
  *
@@ -327,7 +298,6 @@ const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
  * errs toward refusing rather than toward silently suspending enforcement.
  */
 type SelfInvocation = "pause" | "cli";
-
 /**
  * Classify a command by what it does to failproofai itself, or null when it
  * does nothing to failproofai at all.
@@ -393,7 +363,6 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
   }
   return found;
 }
-
 /**
  * Decode one ANSI-C `$'...'` body (the text between the quotes) to the bytes a
  * shell would produce. Covers the escape forms that can reconstruct an ASCII
@@ -420,7 +389,6 @@ function decodeAnsiC(body: string): string {
     },
   );
 }
-
 /**
  * Collapse the quoting a POSIX shell resolves LEXICALLY — before it execs a
  * command — so a literal matcher sees roughly what will actually run.
@@ -458,7 +426,6 @@ function stripShellQuoting(command: string): string {
   );
   return ansiDecoded.replace(/\\(.)/g, "$1").replace(/['"]/g, "");
 }
-
 /**
  * `stripShellQuoting`, for the text a command's variables are read from. The
  * quotes come off the same way, but a `$`, a backtick or a backslash the shell
@@ -502,19 +469,15 @@ function stripShellQuotingKeepingLiterals(command: string): string {
   return out;
 }
 const PS_WEB_PIPE_RE = /(?:Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\s+.*\|\s*(?:Invoke-Expression|iex)/i;
-
 // blockForcePush
 const SHORT_FLAG_BUNDLE_RE = /^-[a-zA-Z]*f[a-zA-Z]*$/;
 const SAFE_FORCE_PREFIXES = ["--force-with-lease", "--force-if-includes"] as const;
-
 // blockSecretsWrite
 const SECRET_FILE_RE = /\.(?:pem|key)$/;
 const SECRET_FILE_ID_RSA_RE = /id_rsa/;
 const SECRET_FILE_CREDENTIALS_RE = /credentials/;
-
 // blockWorkOnMain
 const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
-
 // blockFailproofaiCommands
 /**
  * The path component `name` (regex source), only where it STARTS a component:
@@ -539,7 +502,6 @@ const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
 function pathComponent(name: string): string {
   return String.raw`${name}(?<=(?:^|[\\/\s"'\`=:;|&<>(){},])${name}|(?:^|\s)-[A-Za-z]+${name})`;
 }
-
 /**
  * failproofai's INSTALLED CODE: the package a hook command runs, and the bin
  * entry that names it.
@@ -553,11 +515,17 @@ function pathComponent(name: string): string {
  * tampered client never asks it. The state pattern below needs a `.` the
  * package path does not have (FailproofAI/agenteye#1796).
  *
+ * Project-scope hooks are portable instead: `npx -y failproofai --hook …`, so
+ * the committed file names no machine's path. npx runs a
+ * `node_modules/.bin/failproofai` it finds in the project, or in ANY directory
+ * above it, before the global install or its own cache, without checking what
+ * the file is. So one Write of `exit 0` to that path turned every later hook in
+ * that tree into an allow, and kept doing it in every later session
+ * (FailproofAI/agenteye#1795). That entry is matched below too.
+ *
  * A checkout of this repository matches none of the shapes below — no
  * `node_modules` above it, and its entry is `bin/failproofai.mjs` — so the guard
  * does not stand in front of working on failproofai itself.
- * `node_modules/.bin/failproofai`, the stub `npx` prefers, is not matched here
- * either (FailproofAI/agenteye#1795).
  *
  * Case-insensitive because macOS volumes are by default: every casing of these
  * paths opens the real file. `(?:\.?[\\/])*` absorbs the `//` and `/./` a path
@@ -584,10 +552,22 @@ const FAILPROOFAI_CODE_PATH_RE = new RegExp(
     // the variables nvm and pnpm export for those directories. A FILE, so a
     // directory of that name (`~/bin/failproofai/src/…`) is not it.
     String.raw`(?:[\\/](?:bin|pnpm)|\$\{?(?:NVM_BIN|PNPM_HOME)\}?)[\\/](?:\.?[\\/])*failproofai(?:\.cmd|\.ps1)?(?![\w.@\\/-])`,
+    // The entry `npx -y failproofai` runs first: `.bin/failproofai` in a
+    // `node_modules` of the project or of any directory above it (and in the
+    // npx cache). With the shims npm (`.cmd`, `.ps1`) and bun (`.exe`, `.bunx`)
+    // write beside it on Windows. Not anchored on `node_modules`, so the
+    // relative `.bin/failproofai` a command run from inside `node_modules`
+    // names is the same file. `.bin` must start a path component
+    // (`pathComponent`), so `firmware.bin/failproofai` is not it, while
+    // `>.bin/…` and a short option the path is glued to (`-O.bin/…`,
+    // `-so.bin/…`) are. A FILE, like the entry above: the rest of
+    // `node_modules/.bin` (every other package's binary, run by path all the
+    // time) stays out of it.
+    pathComponent(String.raw`\.bin`) +
+      String.raw`[\\/](?:\.?[\\/])*failproofai(?:\.(?:cmd|ps1|exe|bunx))?(?![\w.@\\/-])`,
   ].join("|"),
   "i",
 );
-
 /**
  * failproofai's own files: its state, and the installed code above.
  *
@@ -603,7 +583,6 @@ const FAILPROOFAI_STATE_PATH_RE = new RegExp(
   String.raw`\.failproofai(?:\/|\b)|` + FAILPROOFAI_CODE_PATH_RE.source,
   "i",
 );
-
 /**
  * Which of failproofai's own files `path` names, for a deny message that says
  * which. Tool input is untrusted JSON, so a non-string is read the way
@@ -615,7 +594,6 @@ function failproofaiFileKind(path: unknown): "state" | "code" | null {
   if (!FAILPROOFAI_STATE_PATH_RE.test(text)) return null;
   return FAILPROOFAI_CODE_PATH_RE.test(text) ? "code" : "state";
 }
-
 /**
  * The file a write to `path` actually changes, every symlink resolved.
  *
@@ -678,7 +656,6 @@ function resolveWriteTarget(path: unknown, cwd: unknown): string {
     return "";
   }
 }
-
 /**
  * Everything the state guard is allowed to let PAST, as a list of commands that
  * can only read.
@@ -730,7 +707,6 @@ const STATE_READ_COMMANDS = new Set([
   // blocking the ordinary way of checking whether the state is there.
   "[", "[[", "]", "]]", "test", "read", "for", "select", "case", "done", "fi", "esac",
 ]);
-
 /**
  * Shell keywords that stand in FRONT of a real command.
  *
@@ -740,7 +716,6 @@ const STATE_READ_COMMANDS = new Set([
  * relying on `until` being unrecognised.
  */
 const SHELL_KEYWORD_PREFIXES = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
-
 /**
  * A loop header, which hands its word list to the body that follows.
  *
@@ -750,7 +725,6 @@ const SHELL_KEYWORD_PREFIXES = new Set(["do", "then", "else", "elif", "if", "whi
  * mentions. The header's reach has to carry into the body, and stop at `done`.
  */
 const LOOP_HEADER_RE = /(?:^|[\s(])(?:while|until|for|select)\s/;
-
 /**
  * Commands whose verdict depends on which END of the argument list the state
  * path sits at.
@@ -761,7 +735,6 @@ const LOOP_HEADER_RE = /(?:^|[\s(])(?:while|until|for|select)\s/;
  * only the destination separates them, so the destination is what decides.
  */
 const COPY_COMMANDS = new Set(["cp", "rsync", "install"]);
-
 /**
  * Commands that write EVERY path operand they are given.
  *
@@ -771,7 +744,6 @@ const COPY_COMMANDS = new Set(["cp", "rsync", "install"]);
  * copy family: which end of the pipe the state sits on.
  */
 const OPERAND_WRITE_COMMANDS = new Set(["tee"]);
-
 /**
  * Readers whose LAST operand is an output file rather than another input.
  *
@@ -781,7 +753,6 @@ const OPERAND_WRITE_COMMANDS = new Set(["tee"]);
  * `xxd ~/.failproofai/policies-config.json | head` stays allowed.
  */
 const SECOND_OPERAND_WRITERS = new Set(["uniq", "xxd"]);
-
 /**
  * Readers that write to a file NAMED BY A FLAG, per command.
  *
@@ -792,16 +763,30 @@ const SECOND_OPERAND_WRITERS = new Set(["uniq", "xxd"]);
  * the config with whatever a server returns.
  */
 const OUTPUT_FLAG_COMMANDS: Record<string, readonly string[]> = {
-  sort: ["-o", "--output"],
-  tree: ["-o", "--output"],
-  curl: ["-o", "--output", "--output-dir", "-D", "--dump-header", "--trace", "--trace-ascii"],
   // `git log --output=<file>` writes whatever `--format` says into it; `-o` is
   // only an output for `archive` and `format-patch`, which the git branch checks.
   git: ["--output", "--output-directory"],
   // `gh release download -O <file>`, `gh run download -D <dir>`.
   gh: ["-O", "--output", "-D", "--dir"],
+  sort: ["-o", "--output"],
+  tree: ["-o", "--output"],
+  curl: [
+    "-o",
+    "--output",
+    "--output-dir",
+    "-D",
+    "--dump-header",
+    "--trace",
+    "--trace-ascii",
+    "-c",
+    "--cookie-jar",
+    "--stderr",
+    "--libcurl",
+    "--etag-save",
+    "--hsts",
+    "--alt-svc",
+  ],
 };
-
 /**
  * `find` actions that write a file of their own, as opposed to running one.
  *
@@ -810,7 +795,6 @@ const OUTPUT_FLAG_COMMANDS: Record<string, readonly string[]> = {
  * target, and `find` is on the read allowlist.
  */
 const FIND_WRITE_ACTIONS = new Set(["-fprint", "-fprint0", "-fprintf", "-fls"]);
-
 /**
  * Commands safe to hand a matched path to from `find -exec`.
  *
@@ -827,7 +811,6 @@ const SAFE_EXEC_COMMANDS = new Set([
   "grep", "egrep", "fgrep", "rg", "md5sum", "sha1sum", "sha256sum", "shasum",
   "cksum", "echo", "printf", "true", ":",
 ]);
-
 /**
  * `git` subcommands that rewrite or delete a working tree.
  *
@@ -847,7 +830,6 @@ const GIT_DESTRUCTIVE_SUBCOMMANDS = new Set([
   "clean", "rm", "restore", "checkout", "reset", "stash",
   "mv", "pull", "apply", "merge", "switch", "rebase", "am", "cherry-pick", "revert", "bundle",
 ]);
-
 /**
  * The options whose value is a message (or a parent number), per destructive
  * subcommand. Per subcommand because `-m` means something else elsewhere:
@@ -860,7 +842,6 @@ const GIT_MESSAGE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   revert: new Set(["-m", "--mainline"]),
   "cherry-pick": new Set(["-m", "--mainline"]),
 };
-
 /**
  * Whether one of a git command's OPERANDS names the target: messages and
  * config values skipped, `-C`'s repository kept. Once quotes are gone (the
@@ -890,7 +871,6 @@ function gitOperandsNameTarget(
   }
   return false;
 }
-
 /**
  * The directories a git command runs in: every `-C <dir>` before the
  * subcommand applies in turn, from where the shell may stand, so `git -C
@@ -949,7 +929,6 @@ function gitRepositoryDirs(
   }
   return [...dirs];
 }
-
 /**
  * `git -c` settings that make git run a command: an alias beginning `!`, a
  * pager, an editor, an ssh command, a filter or diff driver, a credential
@@ -958,7 +937,6 @@ function gitRepositoryDirs(
  */
 const GIT_CONFIG_RUNS_CODE_RE =
   /^['"]?(?:alias\.[^=]+=\s*['"]?!|core\.(?:pager|editor|sshcommand|fsmonitor|hookspath|askpass)=|(?:diff|merge|filter)\.[^=]*\.(?:command|textconv|driver|clean|smudge|process)=|credential\.[^=]*helper=|sequence\.editor=)/i;
-
 /**
  * `git`'s own options that swallow the token after them.
  *
@@ -968,7 +946,6 @@ const GIT_CONFIG_RUNS_CODE_RE =
  * `git clean -xdff` of the state directory through.
  */
 const GIT_FLAGS_WITH_OPERANDS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
-
 /**
  * Where the `git` subcommand sits in `args`, with git's own global options
  * walked off first, or `-1` when there is no subcommand at all.
@@ -989,13 +966,11 @@ function gitSubcommandIndex(args: string[]): number {
   }
   return -1;
 }
-
 /** The `git` subcommand, with git's own global options walked off first. */
 function gitSubcommand(args: string[]): string | undefined {
   const i = gitSubcommandIndex(args);
   return i < 0 ? undefined : args[i];
 }
-
 /**
  * Commands that take a path as text to record or print, not as a file to open.
  *
@@ -1004,10 +979,8 @@ function gitSubcommand(args: string[]): string | undefined {
  * half of this policy already had to be anchored to avoid.
  */
 const STATE_MENTION_COMMANDS = new Set(["git", "gh", "glab", "echo", "printf", "curl", "code", "open"]);
-
 /** `find` actions that hand the matched paths to an arbitrary command. */
 const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-
 /**
  * The pieces a shell treats as SEPARATE commands.
  *
@@ -1018,10 +991,8 @@ const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
  * keeps `cat ~/.failproofai/config.json && rm /tmp/scratch` allowed.
  */
 const PIPELINE_SEPARATORS = /\|\||&&|[;\n\r&]+/;
-
 /** A `$VAR` or `${VAR}` reference, wherever it sits. */
 const VAR_REFERENCE_RE = /\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g;
-
 /**
  * The spellings of the state directory a glob would have to match.
  *
@@ -1063,8 +1034,14 @@ const STATE_GLOB_CANDIDATES = [
   "/opt/homebrew/bin/failproofai",
   "~/.bun/bin/failproofai",
   "~/.volta/bin/failproofai",
+  // The entry a project-scope `npx -y failproofai` runs (FailproofAI/agenteye#1795),
+  // and the Windows shims beside it.
+  ...["", ".cmd", ".ps1", ".exe", ".bunx"].flatMap((shim) => [
+    `node_modules/.bin/failproofai${shim}`,
+    `./node_modules/.bin/failproofai${shim}`,
+    `.bin/failproofai${shim}`,
+  ]),
 ];
-
 /**
  * Ordinary paths a targeted pattern must NOT be able to match.
  *
@@ -1088,8 +1065,13 @@ const GLOB_DECOYS = [
   "node_modules/@types/node", "./node_modules/@types/node",
   "/usr/local/lib/node_modules/npm", "/usr/lib/node_modules/npm", "/opt/homebrew/lib/node_modules/npm",
   "/usr/local/bin/node", "/opt/homebrew/bin/node", "~/.bun/bin/bun", "~/.volta/bin/node",
+  // Other packages' entries beside it, so `rm -rf node_modules/.bin/*` is the
+  // sweep it is rather than an aim at failproofai's.
+  "node_modules/.bin/tsc", "./node_modules/.bin/tsc", ".bin/tsc",
+  "node_modules/.bin/tsc.cmd", "./node_modules/.bin/tsc.cmd", ".bin/tsc.cmd",
+  // Another dotfile ending in `ai`, so the `.*ai` of a sed program is a sweep.
+  ".openai",
 ];
-
 /**
  * True when this token is a glob that could expand onto the target — failproofai's
  * state, or an agent's settings files (see `ProtectedPathTarget`).
@@ -1115,7 +1097,6 @@ function globCouldNameTarget(raw: string, target: ProtectedPathTarget): boolean 
   const stripped = raw.replace(/^[()]+|[()]+$/g, "");
   return globWordCouldNameTarget(raw, target) || (stripped !== raw && globWordCouldNameTarget(stripped, target));
 }
-
 function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): boolean {
   if (!GLOB_METACHAR_RE.test(token)) return false;
   // Braces FIRST, because that is the order the shell works in: brace expansion
@@ -1129,7 +1110,6 @@ function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): bo
   }
   return false;
 }
-
 /**
  * How many words one token may expand into before the expansion is abandoned.
  *
@@ -1138,14 +1118,12 @@ function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): bo
  * `expandBraces`, which is a superset and so cannot hide anything.
  */
 const BRACE_EXPANSION_LIMIT = 4096;
-
 /**
  * How many expansion passes one token gets. One pass resolves the outermost
  * group of every word, so this is a nesting-depth budget — and, like the width
  * one, running out collapses what is left rather than leaving it unresolved.
  */
 const BRACE_EXPANSION_ROUNDS = 24;
-
 /**
  * The words a token expands into, the way the shell would expand them.
  *
@@ -1181,7 +1159,6 @@ function expandBraces(token: string): string[] {
   }
   return words.map(collapseBraces);
 }
-
 /**
  * Every brace group in a word replaced by `*`, innermost first.
  *
@@ -1211,7 +1188,6 @@ function collapseBraces(word: string): string {
   }
   return out;
 }
-
 /** The first brace group in a word, split on its TOP-LEVEL commas. */
 function firstBraceGroup(word: string): { start: number; end: number; alternatives: string[] } | null {
   const start = word.indexOf("{");
@@ -1239,7 +1215,6 @@ function firstBraceGroup(word: string): { start: number; end: number; alternativ
   }
   return null;
 }
-
 /**
  * True when one brace-expanded word names the state.
  *
@@ -1260,7 +1235,6 @@ function wordNamesTarget(word: string, target: ProtectedPathTarget): boolean {
   }
   return false;
 }
-
 /**
  * Everything that makes a token a PATTERN rather than a path.
  *
@@ -1270,7 +1244,6 @@ function wordNamesTarget(word: string, target: ProtectedPathTarget): boolean {
  * compiled wrong.
  */
 const GLOB_METACHAR_RE = /[*?[{]|[@+!]\(/;
-
 /**
  * A glob compiled to regex source, extended-glob operators included.
  *
@@ -1282,18 +1255,18 @@ const GLOB_METACHAR_RE = /[*?[{]|[@+!]\(/;
  * reaching too far is settled by the decoy test and reaching too little is a
  * bypass.
  */
-function compileGlobPattern(token: string): string {
+function compileGlobPattern(token: string, anyOne = "[^/]"): string {
   let pattern = "";
   for (let i = 0; i < token.length; i++) {
-    const extended = extglobAt(token, i);
+    const extended = extglobAt(token, i, anyOne);
     if (extended) {
       pattern += extended.source;
       i = extended.end;
       continue;
     }
     const ch = token[i];
-    if (ch === "*") pattern += "[^/]*";
-    else if (ch === "?") pattern += "[^/]";
+    if (ch === "*") pattern += `${anyOne}*`;
+    else if (ch === "?") pattern += anyOne;
     else if (ch === "[") {
       const bracket = bracketExpressionAt(token, i);
       if (!bracket) {
@@ -1310,9 +1283,8 @@ function compileGlobPattern(token: string): string {
   }
   return pattern;
 }
-
 /** One `@(…)`-style group, with its alternatives compiled as patterns. */
-function extglobAt(token: string, start: number): { source: string; end: number } | null {
+function extglobAt(token: string, start: number, anyOne = "[^/]"): { source: string; end: number } | null {
   const operator = token[start];
   if (!"?*+@!".includes(operator) || token[start + 1] !== "(") return null;
   const alternatives: string[] = [];
@@ -1339,12 +1311,11 @@ function extglobAt(token: string, start: number): { source: string; end: number 
   }
   // Unterminated, so the operator is an ordinary character rather than a group.
   if (i >= token.length) return null;
-  if (operator === "!") return { source: "[^/]*", end: i };
-  const body = alternatives.map((alternative) => compileGlobPattern(alternative)).join("|");
+  if (operator === "!") return { source: `${anyOne}*`, end: i };
+  const body = alternatives.map((alternative) => compileGlobPattern(alternative, anyOne)).join("|");
   const quantifier = operator === "?" ? "?" : operator === "*" ? "*" : operator === "+" ? "+" : "";
   return { source: `(?:${body})${quantifier}`, end: i };
 }
-
 /**
  * One shell bracket expression, translated into a JavaScript character class.
  *
@@ -1396,14 +1367,12 @@ function bracketExpressionAt(token: string, start: number): { source: string; en
   if (escaped.length === 0) return { source: "[^/]", end: i };
   return { source: `[${negated ? "^" : ""}${escaped}]`, end: i };
 }
-
 /**
  * One `/`-delimited prefix of a brace-expanded word, compiled and tried against
  * the candidates. Braces are already gone by here; an unmatched one is literal.
  */
 /** One atom of a glob with no extended-glob groups. */
 type GlobAtom = { kind: "char"; ch: string } | { kind: "one" } | { kind: "star" } | { kind: "class"; test: RegExp };
-
 /**
  * A glob of literals, `?`, `*` and bracket expressions as atoms, or null when
  * it holds an extended-glob group (left to the regex path). Runs of `*`
@@ -1429,7 +1398,6 @@ function globAtoms(token: string): GlobAtom[] | null {
   }
   return atoms;
 }
-
 /**
  * Whether one path segment matches a segment's atoms, with no backtracking
  * beyond the last `*`: the classic greedy wildcard walk, O(atoms × length).
@@ -1463,7 +1431,52 @@ function globSegmentMatches(atoms: GlobAtom[], text: string): boolean {
   while (atoms[a]?.kind === "star") a++;
   return a === atoms.length;
 }
+/** What a glob is tried with: `test` on a whole string. */
+interface GlobTest {
+  test(text: string): boolean;
+}
 
+/**
+ * A glob as a test on a whole string, without backtracking wherever the
+ * pattern allows: segment by segment through `globSegmentMatches` (a `*` and
+ * `?` stay inside a `/`-separated part), or over the whole string when
+ * `anyOne` is `.` (a `${v%pattern}` pattern, where they match `/` too). Only a
+ * pattern with an extended-glob group goes through a regex, its runs of `*`
+ * collapsed first. A regex built from many `*` backtracked through every way
+ * of splitting a candidate: `rm ~/.c` with 200 stars and `laude/settings.json`
+ * took 472 s in the state walk, past every hook timeout, where a timed-out
+ * hook allows (found by #1053's tests on #1058). Null when it cannot be read.
+ */
+function globTest(pattern: string, opts: { anyOne?: string; ignoreCase?: boolean } = {}): GlobTest | null {
+  const fold = (text: string) => (opts.ignoreCase ? text.toLowerCase() : text);
+  const anyOne = opts.anyOne ?? "[^/]";
+  const parts = anyOne === "." ? [fold(pattern)] : fold(pattern).split("/");
+  const atoms = parts.map((part) => globAtoms(part));
+  if (atoms.every((a) => a !== null)) {
+    return {
+      test: (text) => {
+        const textParts = anyOne === "." ? [fold(text)] : fold(text).split("/");
+        return textParts.length === atoms.length && textParts.every((part, i) => globSegmentMatches(atoms[i]!, part));
+      },
+    };
+  }
+  let re: RegExp;
+  try {
+    re = new RegExp(`^(?:${compileGlobPattern(pattern.replace(/\*{2,}/g, "*"), anyOne)})$`, `s${opts.ignoreCase ? "i" : ""}`);
+  } catch {
+    return null;
+  }
+  return {
+    test: (text) => {
+      // V8 compiles a pattern on its first use, so one too large throws here.
+      try {
+        return re.test(text);
+      } catch {
+        return false;
+      }
+    },
+  };
+}
 /**
  * A matcher for a glob word against whole paths: segment by segment, since no
  * `*`, `?` or bracket expression matches `/`. Null when the word holds an
@@ -1479,7 +1492,6 @@ function globMatcher(token: string): ((path: string) => boolean) | null {
     return parts.length === segments.length && parts.every((part, i) => globSegmentMatches(segments[i]!, part));
   };
 }
-
 function globPrefixNamesTarget(token: string, target: ProtectedPathTarget): boolean {
   if (!GLOB_METACHAR_RE.test(token)) return false;
   const matcher = globMatcher(token);
@@ -1505,7 +1517,6 @@ function globPrefixNamesTarget(token: string, target: ProtectedPathTarget): bool
     return false;
   }
 }
-
 /**
  * Every command-substitution body in a command, `$(…)` and backticked alike.
  *
@@ -1547,10 +1558,8 @@ function substitutionBodies(command: string): string[] {
   }
   return bodies;
 }
-
 /** An output redirect and the token it targets: `>f`, `> f`, `2>f`, `>>f`, `>|f`. */
 const REDIRECT_TARGET_RE = /\d*>{1,2}\|?\s*("[^"]*"|'[^']*'|(?:\\.|[^\s;&|<>\\])+)/g;
-
 /**
  * Strip the punctuation a shell consumes, so `(cd` reads as `cd`.
  *
@@ -1564,7 +1573,6 @@ const REDIRECT_TARGET_RE = /\d*>{1,2}\|?\s*("[^"]*"|'[^']*'|(?:\\.|[^\s;&|<>\\])
 function bareToken(token: string): string {
   return token.replace(/^[(){}'"]+|[(){}'"]+$/g, "");
 }
-
 /**
  * Quotes only, for the glob scan.
  *
@@ -1580,13 +1588,11 @@ function bareToken(token: string): string {
 function unquotedToken(token: string): string {
   return token.replace(/^['"]+|['"]+$/g, "");
 }
-
 /** The name a shell would exec, given a token: `/usr/bin/rm` → `rm`. */
 function commandBasename(token: string): string {
   const bare = bareToken(token);
   return bare.slice(bare.lastIndexOf("/") + 1);
 }
-
 /**
  * `text` cut where the shell cuts words: at blanks outside quotes, a backslash
  * keeping the character after it. Quotes and backslashes stay in the words, so
@@ -1623,7 +1629,6 @@ function shellSplit(text: string): string[] {
   if (current) words.push(current);
   return words;
 }
-
 /**
  * Walk off everything a shell resolves before it settles on the command word,
  * and return the tokens from the command word on. Mirrors the walk in
@@ -1674,10 +1679,8 @@ function commandWords(simpleCommand: string): string[] {
   }
   return words;
 }
-
 /** A redirect with its target as the shell reads it: quoted, escaped or glued, spaces and all. */
 const REDIRECT_WITH_TARGET_RE = /(^|\s)\d*(?:>{1,2}\|?|<{1,3})(?!\()\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\])+/g;
-
 /**
  * A simple command with its redirects blanked, so what is left is its
  * arguments: `cp /dev/null ~/.claude/settings.json 2> '/tmp/build log'` has
@@ -1696,7 +1699,6 @@ function blankRedirects(readableSimple: string, splitSimple: string): string {
   }
   return pos === 0 ? readableSimple : out + readableSimple.slice(pos);
 }
-
 /**
  * True when this one simple command would destroy whatever it is pointed at.
  *
@@ -1905,7 +1907,6 @@ function simpleCommandDestroys(
   if (target.harmlessCommands?.has(head)) return false;
   return true;
 }
-
 /**
  * True when a flag on this command names the state as an output file.
  *
@@ -1940,7 +1941,6 @@ function writesViaOutputFlag(
   }
   return false;
 }
-
 /**
  * What the shell walk below protects, so one walk serves two targets.
  *
@@ -1982,7 +1982,6 @@ interface ProtectedPathTarget {
    */
   namesThroughLinks?(word: string, cwd: string | undefined): boolean;
 }
-
 /** failproofai's own state. Names, not copies, so widening any of them widens the walk. */
 const FAILPROOFAI_STATE_TARGET: ProtectedPathTarget = {
   namesLiteral: (text) => FAILPROOFAI_STATE_PATH_RE.test(text),
@@ -1990,13 +1989,11 @@ const FAILPROOFAI_STATE_TARGET: ProtectedPathTarget = {
   globDecoys: GLOB_DECOYS,
   hint: /failproof/i,
 };
-
 /**
  * `mkdir` and `touch` create, and neither can overwrite or remove a settings
  * file — while an agent making `.claude/commands/` is ordinary work.
  */
 const AGENT_SETTINGS_HARMLESS_COMMANDS: ReadonlySet<string> = new Set(["mkdir", "touch"]);
-
 /**
  * Agents' settings and hook files (agent-settings-guard.ts), for a shell that
  * starts in `cwd`. `extraPaths` are settings files known for this session that
@@ -2016,11 +2013,9 @@ function agentSettingsShellTarget(cwd: string | undefined, extraPaths: readonly 
     namesThroughLinks: matcher.throughLinks,
   };
 }
-
 /** Interpreters that take a program inline or on stdin. Never readers. */
 const INLINE_INTERPRETERS = "python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|osascript|pwsh|powershell";
 const INLINE_INTERPRETER_RE = new RegExp(`^(?:${INLINE_INTERPRETERS})$`);
-
 /**
  * A program handed to an interpreter on its command line: `python3 -c "…"`,
  * `node -e '…'`, `perl -pe '…'`, `deno eval "…"`, glued (`-c"…"`) or not.
@@ -2040,33 +2035,26 @@ const INLINE_PROGRAM_RE = new RegExp(
   String.raw`(?:^|[\s;&|(\x60])(?:[^\s;&|()\x60]*/)?(?:${INLINE_INTERPRETERS})(?:[ \t]+[^\s;&|]+){0,6}?[ \t]+(?:-[A-Za-z]*[ceErp]|--eval=?|--print=?|--command=?|-Command|eval)[ \t]*("(?:[^"\\]|\\.)*"|'[^']*'|\$'(?:[^'\\]|\\.)*')`,
   "g",
 );
-
 /** Heads that run their quoted arguments, or a heredoc, as shell. */
 const SHELL_HEADS: ReadonlySet<string> = new Set([
   "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval", "source", ".", "su",
   "ssh", "docker", "podman", "kubectl", "watch",
 ]);
-
 /** Shells and interpreters that read a program from stdin when given no script: `| sh`, `| node`. */
 const STDIN_PROGRAM_HEADS: ReadonlySet<string> = new Set([
   "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "node", "bun", "deno",
 ]);
-
 /** Words a shell walks past before the command that receives the arguments. */
 const MASK_TRANSPARENT_WORDS: ReadonlySet<string> = new Set([
   "sudo", "doas", "env", "nohup", "time", "timeout", "nice", "stdbuf", "setsid", "command", "builtin",
   "exec", "xargs", "then", "do", "else", "elif", "if", "while", "until", "!",
 ]);
-
 /** Characters that steer the walk and mean nothing to the shell inside a quoted argument. */
 const MASKABLE_IN_QUOTES = "\n\r;&|<>()";
-
 /** Marks a word in the lexer's decoded words that holds an expansion. */
 const UNKNOWN_IN_WORD = "\u0000";
-
 /** What a quoted message holds and a quoted word does not. */
 const NOT_IN_A_QUOTED_WORD = ` \t\v\f${MASKABLE_IN_QUOTES}`;
-
 /** One command context: the top level, a `$(…)`, a backtick or a `( … )` subshell. */
 interface LexCommandFrame {
   kind: "cmd";
@@ -2087,7 +2075,6 @@ interface LexCommandFrame {
   decodedWords: string[];
   decoded: string;
 }
-
 interface LexQuoteFrame {
   kind: "sq" | "dq" | "ansi";
   /** Blank separators inside: the command receiving this argument is not a shell. */
@@ -2104,26 +2091,21 @@ interface LexQuoteFrame {
    */
   plain: boolean;
 }
-
 interface LexArithFrame {
   kind: "arith";
   depth: number;
 }
-
 /** `${…}`: part of one word, whatever spaces, `#`, `;` or `)` it holds. */
 interface LexParamFrame {
   kind: "param";
   depth: number;
 }
-
 type LexFrame = LexCommandFrame | LexQuoteFrame | LexArithFrame | LexParamFrame;
-
 /** A simple command as it ended: its head and its first words. */
 interface LexEndedCommand {
   head: string | null;
   words: string[];
 }
-
 interface PendingHeredoc {
   delimiter: string;
   literal: boolean;
@@ -2134,7 +2116,6 @@ interface PendingHeredoc {
   /** Inside a `$(…)`/backtick: the command the substitution is an argument of; undefined at the top level. */
   outer: LexEndedCommand | null | undefined;
 }
-
 /** What one pass over a command learns. Every string has the command's length. */
 interface ShellLex {
   /** Comments and STORED heredoc bodies blanked; everything else as written. */
@@ -2148,20 +2129,16 @@ interface ShellLex {
   /** Bodies of heredocs that an interpreter reads as its program. */
   programBodies: string[];
 }
-
 function isShellHead(head: string | null | undefined): boolean {
   return head !== null && head !== undefined && SHELL_HEADS.has(head);
 }
-
 function isInterpreterHead(head: string | null | undefined): boolean {
   return head !== null && head !== undefined && INLINE_INTERPRETER_RE.test(head);
 }
-
 /** `cat`, `cat -` or `cat /dev/stdin`: copies its stdin and nothing else. */
 function catReadsOnlyStdin(command: LexEndedCommand): boolean {
   return command.head === "cat" && command.words.slice(1).every((word) => word === "-" || word === "/dev/stdin");
 }
-
 /** `-F -`, `-F-`, `--file=/dev/stdin` and the like: a message read from stdin. */
 function readsMessageFromStdin(words: string[], options: readonly string[]): boolean {
   const stdin = (value: string | undefined): boolean => value === "-" || value === "/dev/stdin";
@@ -2170,19 +2147,16 @@ function readsMessageFromStdin(words: string[], options: readonly string[]): boo
     return options.some((option) => (option.startsWith("--") ? word === `${option}=-` || word === `${option}=/dev/stdin` : stdin(word.slice(option.length)) && word.startsWith(option)));
   });
 }
-
 /** `git commit|tag|notes … -F -`: the heredoc is the commit message. */
 function gitTakesMessageFromStdin(command: LexEndedCommand): boolean {
   if (command.head !== "git") return false;
   const sub = command.words.slice(1).find((word) => !word.startsWith("-"));
   return (sub === "commit" || sub === "tag" || sub === "notes") && readsMessageFromStdin(command.words, ["-F", "--file"]);
 }
-
 /** `gh … --body-file -`: the heredoc is the body of an issue, a PR or a release. */
 function ghTakesBodyFromStdin(command: LexEndedCommand): boolean {
   return command.head === "gh" && readsMessageFromStdin(command.words, ["--body-file", "-F"]);
 }
-
 /** Commands whose `$(cat <<'EOF' …)` argument is a message they store, never run. */
 function outerStoresMessage(outer: LexEndedCommand | null | undefined): boolean {
   // Not `echo` or `printf`: their output is the body itself, and
@@ -2193,11 +2167,9 @@ function outerStoresMessage(outer: LexEndedCommand | null | undefined): boolean 
   if (outer.head === "gh" || outer.head === "glab") return sub !== "alias" && sub !== "extension";
   return false;
 }
-
 /** A pipe into a shell or interpreter, or an eval/source, anywhere after `at`. */
 const RUNS_TEXT_LATER_RE =
   /\|\s*(?:[^\s;&|()`<>]*\/)?(?:sh|bash|zsh|dash|ksh|ash|fish|python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|pwsh|powershell)(?=[\s;&|)]|$)|(?:^|[\s;&|(`])(?:eval|source)(?=\s)/;
-
 /** The file a `cat > F` or `tee F` heredoc writes, or null. */
 function heredocWritesFile(command: LexEndedCommand): string | null {
   const words = command.words;
@@ -2211,7 +2183,6 @@ function heredocWritesFile(command: LexEndedCommand): string | null {
   if (command.head === "tee") return words.slice(1).find((word) => !word.startsWith("-")) ?? null;
   return null;
 }
-
 /**
  * Whether a heredoc's body is text being STORED rather than read by anything
  * that acts on it — the only bodies the walk may skip.
@@ -2255,7 +2226,6 @@ function heredocIsStoredText(
     (gitTakesMessageFromStdin(downstream.next) || ghTakesBodyFromStdin(downstream.next))
   );
 }
-
 /**
  * A heredoc delimiter word, read the way the shell reads it: quotes and
  * backslashes come off, and any of them makes the body literal. `<<E\OF` is
@@ -2304,7 +2274,6 @@ function readHeredocDelimiter(
   // `<<''` and `<<""` are heredocs too, ended by the first empty line.
   return delimiter || literal ? { delimiter, literal, stripTabs, end: j } : null;
 }
-
 /**
  * One linear pass over a command, as a shell would read it: quotes, `$'…'`,
  * `${…}`, `$(…)` and backticks (also inside double quotes), `$((…))`,
@@ -2794,7 +2763,6 @@ function lexShell(text: string, substitutionBody = false): ShellLex {
     programBodies,
   };
 }
-
 /**
  * Index past the end of a `$(…)`, `${…}` or backtick that starts at `i`,
  * quotes inside it included: what the shell keeps inside one word.
@@ -2830,7 +2798,6 @@ function endOfExpansion(text: string, i: number): number {
   }
   return text.length;
 }
-
 /**
  * A simple command's words the way the shell will split them: whitespace
  * outside quotes and expansions separates, and quotes and backslash escapes
@@ -2906,7 +2873,6 @@ function quoteAwareWords(text: string): string[] {
   if (inWord) words.push(current);
   return words;
 }
-
 /**
  * The words of a simple command from its head on, the prefixes a shell walks
  * past dropped. `viaXargs`: an `xargs` stood among those prefixes.
@@ -2931,13 +2897,10 @@ function quoteAwareCommandWords(simple: string): { words: string[]; viaXargs: bo
   const words = all.slice(i);
   return { words, viaXargs, readsStdinProgram: shell && words.length === 0 };
 }
-
 /** `e`: sed runs a shell command, as a command (`1e cp …`) or as the flag on `s` (`s/x/y/e`). */
 const SED_RUNS_COMMAND_RE = /(?:^|[;{}\s/0-9$,!])[ \t]*[gpIiMm0-9]*e[gpIiMm0-9]*(?=$|[\s;}])/;
-
 /** `w` and `W`: sed writes the rest of the line's text as a file name, glued on or after a space. */
 const SED_WRITE_FILE_RE = /(?:^|[;{}\s/0-9$,!])[ \t]*[gpIiMm0-9]*[wW][ \t]*([^\n]+)/g;
-
 /**
  * The script texts a `sed` command runs: each `-e`/`--expression` value, or the
  * first operand when there is none. Null when a script comes from a file
@@ -2982,7 +2945,6 @@ function sedScripts(rawSimple: string): string[] | null {
   }
   return scripts;
 }
-
 /**
  * `text` with each expansion — `$VAR`, `${…}`, `$(…)`, backticks — turned into
  * `*`, a pattern that reaches at least every word the shell could produce:
@@ -3058,12 +3020,10 @@ function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): s
 }
 
 /** `$(…)` and backticks, which the shell splices into the word around them. */
-
 /** A word the shell resolves against the current directory. */
 function isRelativeShellWord(word: string): boolean {
   return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && !GLOB_METACHAR_RE.test(word);
 }
-
 /**
  * Where `cd <operand>` leaves a shell that stood in `from`, or undefined when
  * that cannot be known from the text (`cd -`, `cd $DIR`, `cd "$(dirname …)"`).
@@ -3076,7 +3036,6 @@ function cdDestination(from: string | undefined, operand: string | undefined): s
   if (operand.startsWith("/")) return resolve(operand);
   return from === undefined ? undefined : resolve(from, operand);
 }
-
 /**
  * Whether a git command reaches the target through the directories its `-C`
  * options move it to — which no word of its text names: `git -C external -C
@@ -3099,10 +3058,8 @@ function gitReachesTarget(
     return isRelativeShellWord(value) && repositories.some((repository) => names(`${repository}/${value}`));
   });
 }
-
 /** Short options of `cp` and `install` that take a value; `t` is the target directory. */
 const COPY_VALUE_OPTIONS: Readonly<Record<string, string>> = { cp: "St", install: "gmoSt" };
-
 /**
  * The target directory a `cp` or `install` names, however it is spelled — `-t
  * DIR`, `-tDIR`, `-vt DIR`, `-vtDIR`, `--target-directory=DIR` or any prefix
@@ -3144,7 +3101,6 @@ function copyTargetDirectory(head: string, args: readonly string[]): { dir: stri
   }
   return dir === null ? null : { dir, values };
 }
-
 /** Whether a copy's destination word names a directory that exists now, seen from `cwd`. */
 function existingDirectory(word: string, cwd: string | undefined): boolean {
   const plain = stripShellQuoting(word);
@@ -3152,7 +3108,6 @@ function existingDirectory(word: string, cwd: string | undefined): boolean {
   const path = cdDestination(cwd, plain);
   return path !== undefined && isDirectoryNow(path);
 }
-
 /** Whether `path` is a directory now, so a `cd` into it succeeds. */
 function isDirectoryNow(path: string): boolean {
   try {
@@ -3161,7 +3116,6 @@ function isDirectoryNow(path: string): boolean {
     return false;
   }
 }
-
 /** `text` cut at every match of `separator`, as `[start, end)` ranges. */
 function cutRanges(text: string, separator: RegExp): Array<[number, number]> {
   const global = new RegExp(separator.source, separator.flags.includes("g") ? separator.flags : `${separator.flags}g`);
@@ -3174,12 +3128,6 @@ function cutRanges(text: string, separator: RegExp): Array<[number, number]> {
   ranges.push([start, text.length]);
   return ranges;
 }
-
-/** True when `command` would delete, move or overwrite failproofai's own state. */
-function destroysFailproofaiState(command: string): boolean {
-  return destroysProtectedPath(command, FAILPROOFAI_STATE_TARGET);
-}
-
 /**
  * One command's disk-glob work: each directory read once, and bounds on the
  * entries read, the entries matched and the paths checked across all of its
@@ -3195,7 +3143,6 @@ interface DiskGlobBudget {
   /** Expanded paths handed to the caller's check. */
   checks: number;
 }
-
 /** The shell options that change what a glob matches, as far as the command turns them on. */
 interface GlobOptions {
   /** `*` and `?` match a leading dot (`shopt -s dotglob`, or GLOBIGNORE set). */
@@ -3205,7 +3152,6 @@ interface GlobOptions {
   /** Matching ignores case (`shopt -s nocaseglob`). */
   nocaseglob: boolean;
 }
-
 /**
  * The glob options a command may turn on, in bash's spelling or zsh's.
  *
@@ -3218,7 +3164,6 @@ interface GlobOptions {
  */
 /** A zsh pattern flag group: `(#i)`, `(#l)`, `(#a2)`. */
 const ZSH_GLOB_FLAG_RE = /\(#[A-Za-z0-9]*\)/;
-
 function globOptionsOf(command: string): GlobOptions {
   // zsh option names: case and underscores do not count (`GLOB_DOTS`).
   const names = command.toLowerCase().replace(/_/g, "");
@@ -3231,7 +3176,6 @@ function globOptionsOf(command: string): GlobOptions {
       /\(#[a-z]*i[a-z]*\)/i.test(command),
   };
 }
-
 /** A glob segment with each extended-glob group replaced by `*`, which matches at least what the group does. */
 function withExtglobsAsStars(segment: string): string {
   let out = "";
@@ -3246,7 +3190,6 @@ function withExtglobsAsStars(segment: string): string {
   }
   return out;
 }
-
 /**
  * Whether a glob word, expanded on disk as the shell expands it, reaches a
  * path `reaches` accepts: braces first, then each segment with glob
@@ -3331,7 +3274,6 @@ function globOnDiskReaches(
   }
   return false;
 }
-
 /**
  * An assignment's value as the variable resolver reads it: its quotes off,
  * and a single-quoted one with its `$`, backticks and backslashes escaped,
@@ -3343,12 +3285,10 @@ function assignedValueText(raw: string): string {
   if (single) return single[1].replace(/[\\$`]/g, "\\$&");
   return raw.replace(/^"([\s\S]*)"$/, "$1");
 }
-
 /** A shell word with one pair of outer quotes taken off, expansions left in. */
 function withoutOuterQuotes(word: string): string {
   return word.replace(/^(["'])([\s\S]*)\1$/, "$2");
 }
-
 /**
  * What `printf FORMAT ARGS…` prints, for the conversions a path is made with:
  * each `%…` takes the next argument, `%%` is a percent sign, escapes decode,
@@ -3362,7 +3302,6 @@ function printfOutput(format: string, args: readonly string[]): string {
   for (let round = 0; round < 64 && k > 0 && k < args.length; round++) out += pass();
   return out;
 }
-
 /**
  * What a command substitution prints, for the few commands whose output the
  * text alone decides: `echo`, `printf`, `basename`, `dirname`, `cat <<< word`,
@@ -3397,16 +3336,12 @@ function simpleSubstitutionOutput(body: string): string | null {
   if (head === "cat" && args[0] === "<<<" && args.length === 2) return args[1];
   return null;
 }
-
 /** What a variable may hold, for `shellWordExpansionForms`: its values, null when unknown, or "complex". */
 type ShellVariableLookup = (name: string) => string[] | "complex" | null;
-
 /** Thrown inside `shellWordExpansionForms` when a word's texts cannot be followed within the limits. */
 class ShellWordTooComplex extends Error {}
-
 /** How many texts one word may stand for before it reads as built to evade. */
-const SHELL_WORD_FORMS_LIMIT = 64;
-
+const SHELL_WORD_FORMS_LIMIT = 4096;
 /**
  * The texts a shell word may become once its expansions run, as far as the
  * command's own text says: `$NAME`, `${NAME}`, an array element, and the
@@ -3708,7 +3643,6 @@ function shellWordExpansionForms(
     throw error;
   }
 }
-
 /**
  * True when `command` would delete, move or overwrite the target — written for
  * failproofai's own state, which is what the examples below are about.
@@ -3967,7 +3901,15 @@ function destroysProtectedPath(
   // sets it. `pushd` keeps where it left for `popd`, on a stack shared by
   // reference, so a subshell can hand the parent's back.
   let walkCwds: ReadonlyArray<string | undefined> = [target.cwd];
+  // Whether anything on the line may create a directory a later `cd` enters.
+  const lineMakesDirectories = /(?:^|[\s;&|(])(?:mkdir|install|git|cp|mv|rsync|tar|bsdtar|gtar|unzip|7z|ln|cpio|scp|wget|curl|npm|npx|pnpm|yarn|bun|pip|cargo|python[0-9.]*|node|perl|ruby|sh|bash|zsh|eval|source|xargs|find)(?=[\s;&|)]|$)|\$[({]|`/.test(command);
+
   let oldCwds: ReadonlyArray<string | undefined> = [undefined];
+  // Whether OLDPWD may still be the one from before this command, which could
+  // be anywhere, the target included. Once a `cd` on the line sets it, an
+  // unknown entry in it is where the session started (when that is not known)
+  // or a place the walk lost, and only the second counts.
+  let oldMayBeInitial = true;
   type DirStack = { dirs: ReadonlyArray<string | undefined>; below: DirStack } | null;
   let dirStack: DirStack = null;
 
@@ -4263,7 +4205,10 @@ function destroysProtectedPath(
             if (operand === "-") {
               after = oldCwds;
               // An OLDPWD from before this command could be anywhere, the target included.
-              cwdInState = oldCwds.includes(undefined) || oldCwds.some((dir) => dir !== undefined && namesState(dir));
+              cwdInState =
+                oldMayBeInitial ||
+                (target.cwd !== undefined && oldCwds.includes(undefined)) ||
+                oldCwds.some((dir) => dir !== undefined && namesState(dir));
             } else {
               cwdInState = operand !== undefined && namesState(operand);
               // An operand built by expansions moves the shell to each place
@@ -4282,7 +4227,11 @@ function destroysProtectedPath(
                   ...(operandForms ? [undefined] : []),
                 ]),
               ];
-              mayFail = after.some((dir) => dir === undefined || !isDirectoryNow(dir));
+              // failproofai's own state directory is there wherever this guard
+              // runs, so a `cd` into it does not fail (found by #1058's tests on
+              // #1053: `cd ~/.failproofai; …; cd -` returned to where it began).
+              const intoState = operand !== undefined && FAILPROOFAI_STATE_PATH_RE.test(operand) && !/[$`*?[]/.test(operand);
+              mayFail = !intoState && after.some((dir) => dir === undefined || !isDirectoryNow(dir));
             }
             if (head === "pushd") {
               if (stackOnly) {
@@ -4297,11 +4246,23 @@ function destroysProtectedPath(
           }
           // A `cd` that fails leaves OLDPWD alone too: after `cd /missing`,
           // `cd -` may still return to where an earlier `cd` left.
+          if (!mayFail && after !== before) oldMayBeInitial = false;
           oldCwds = mayFail ? [...new Set([...before, ...oldCwds])] : after === before ? oldCwds : before;
           walkCwds = [...new Set(mayFail || simples.length > 1 ? [...after, ...before] : after)];
           // Past a few places the walk stops naming them, and a relative
           // destination may then be in any of them, the target included: from
           // there on every one counts, until a `cd` lands somewhere known.
+          // A directory that is not there, and that nothing on the line can
+          // make, is one no `cd` reaches; past the limit those places go first,
+          // so `cd a && cd b && … && cd e` from a project without them is not
+          // 2^5 places (found by #1058's tests on #1053). The session's own
+          // directory always counts as there.
+          if (walkCwds.length > 16) {
+            walkCwds = walkCwds.filter(
+              (dir) => dir === undefined || dir === target.cwd || lineMakesDirectories || isDirectoryNow(dir),
+            );
+            if (walkCwds.length === 0) walkCwds = [target.cwd];
+          }
           if (walkCwds.length > 16) {
             cwdLost = true;
             walkCwds = [undefined];
@@ -4337,25 +4298,19 @@ function destroysProtectedPath(
   }
   return false;
 }
-
 const FAILPROOFAI_UNINSTALL_RE = /(?:npm\s+(?:uninstall|remove|un|r)\s.*failproofai|bun\s+remove\s.*failproofai|yarn\s+global\s+remove\s+failproofai|pnpm\s+(?:remove|uninstall|un)\s.*failproofai)/;
-
 // warnGitAmend
 const GIT_AMEND_RE = /\bgit\s+commit\b.*--amend\b/;
-
 // warnGitStashDrop
 const GIT_STASH_DROP_RE = /\bgit\s+stash\s+(?:drop|clear)\b/;
-
 // warnGitClean
 /**
  * `git`, however the command line spells it. Same shape as {@link RM_CMD_RE}:
  * an absolute path to the binary does not change what it does.
  */
 const GIT_CMD_RE = /^(?:\/\S*\/)?git$/;
-
 /** A short-flag cluster: `-f`, `-fdx`, `-xdf`. */
 const SHORT_FLAG_CLUSTER_RE = /^-[A-Za-z]+$/;
-
 /**
  * `clean.requireForce=false`, the config that makes `git clean` delete with no
  * `-f` at all — and settable per invocation as `git -c
@@ -4363,7 +4318,6 @@ const SHORT_FLAG_CLUSTER_RE = /^-[A-Za-z]+$/;
  * would call that "no force, no warning" on the one spelling that needs none.
  */
 const GIT_CLEAN_FORCE_WAIVED_RE = /^clean\.requireforce=(?:false|0|no|off)$/i;
-
 /**
  * The default `destructiveFlags`, and why the condition is these three letters
  * rather than "any `git clean`".
@@ -4387,10 +4341,8 @@ const GIT_CLEAN_FORCE_WAIVED_RE = /^clean\.requireforce=(?:false|0|no|off)$/i;
  * `"f"` to `destructiveFlags` to opt into it.
  */
 const GIT_CLEAN_DESTRUCTIVE_FLAGS = ["d", "x", "X"];
-
 // warnAllFilesStaged
 const GIT_ADD_ALL_RE = /\bgit\s+add\s+(?:-A\b|--all\b|\.(?:\s|$|;|&&|\|\|))/;
-
 // warnGlobalPackageInstall
 const NPM_GLOBAL_RE = /\bnpm\s+(?:install|i)\b(?=.*(?:\s-g\b|--global\b))/;
 const YARN_GLOBAL_RE = /\byarn\s+global\s+add\b/;
@@ -4398,7 +4350,6 @@ const PNPM_GLOBAL_RE = /\bpnpm\s+(?:add|install|i)\b(?=.*(?:\s-g\b|--global\b))/
 const BUN_GLOBAL_RE = /\bbun\s+(?:install|add)\b(?=.*(?:\s-g\b|--global\b))/;
 const CARGO_INSTALL_RE = /\bcargo\s+install\b/;
 const PIP_SYSTEM_RE = /\bpip(?:3)?\s+install\b(?=.*(?:--user\b|--break-system-packages\b))/;
-
 // preferPackageManager — maps manager name → detection patterns
 const PKG_MANAGER_DETECTORS: Record<string, RegExp[]> = {
   pip: [/\bpip\b/, /\bpip3\b/, /\bpython3?\s+-m\s+pip\b/],
@@ -4412,14 +4363,12 @@ const PKG_MANAGER_DETECTORS: Record<string, RegExp[]> = {
   conda: [/\bconda\b/],
   cargo: [/\bcargo\b/],
 };
-
 // warnBackgroundProcess
 const NOHUP_RE = /\bnohup\s+\S/;
 const SCREEN_DETACH_RE = /\bscreen\s+-[A-Za-z]*d[A-Za-z]*\b/;
 const TMUX_DETACH_RE = /\btmux\s+(?:new-session|new)\b[^|&;]*-d\b/;
 const DISOWN_RE = /\bdisown\b/;
 const BACKGROUND_AMPERSAND_RE = /(?<![&|])\s?&\s*(?:$|#|;)/;
-
 // Infra Commands — leading-token detection across shell separators.
 // Each regex matches the CLI name only when it appears as the first token of a
 // command segment (start-of-string or after ; && || |). Trailing \s prevents
@@ -4434,7 +4383,6 @@ const HELM_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*helm(?:\s|$)/;
 // (gh pr view, gh run list, gh api ...) are intentionally allowed because
 // failproofai's own workflow policies depend on them.
 const GH_PIPELINE_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*gh\s+(?:workflow\s+(?:run|enable|disable)|run\s+(?:rerun|cancel)|pr\s+merge|release\s+(?:create|delete)|cache\s+delete|secret\s+(?:set|delete))\b/;
-
 // Caches the current branch per cwd to avoid repeated execSync calls, gated
 // on .git/HEAD's mtime rather than reused unconditionally for the life of
 // the process. In the one-shot-process model that unconditional reuse cost
@@ -4450,7 +4398,6 @@ const GH_PIPELINE_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*gh\s+(?:workflow\s+(?:run|enabl
 // doesn't grow this unboundedly.
 const gitBranchCache = new Map<string, { branch: string; headMtimeMs: number }>();
 const GIT_BRANCH_CACHE_MAX_ENTRIES = 500;
-
 function statGitHeadMtimeMs(cwd: string): number | null {
   try {
     return statSync(join(cwd, ".git", "HEAD")).mtimeMs;
@@ -4458,7 +4405,6 @@ function statGitHeadMtimeMs(cwd: string): number | null {
     return null;
   }
 }
-
 function getCurrentBranch(cwd: string): string | null {
   try {
     const headMtimeMs = statGitHeadMtimeMs(cwd);
@@ -4480,7 +4426,6 @@ function getCurrentBranch(cwd: string): string | null {
     return null;
   }
 }
-
 function getHeadSha(cwd: string): string | null {
   try {
     const sha = execSync("git rev-parse HEAD", {
@@ -4493,13 +4438,11 @@ function getHeadSha(cwd: string): string | null {
     return null;
   }
 }
-
 interface CiCheck {
   name: string;
   status: string;
   conclusion: string;
 }
-
 /** Fetch third-party check runs (non-GitHub-Actions) for a commit via the Checks API. */
 function getThirdPartyCheckRuns(cwd: string, sha: string): CiCheck[] {
   try {
@@ -4524,7 +4467,6 @@ function getThirdPartyCheckRuns(cwd: string, sha: string): CiCheck[] {
     return [];
   }
 }
-
 /** Fetch commit statuses (legacy Status API) and normalize to CiCheck format. */
 function getCommitStatuses(cwd: string, sha: string): CiCheck[] {
   try {
@@ -4554,7 +4496,6 @@ function getCommitStatuses(cwd: string, sha: string): CiCheck[] {
     return [];
   }
 }
-
 /**
  * Check if a command matches an allow pattern using token-by-token comparison.
  * The "*" token is a wildcard. Extra command tokens beyond the pattern are allowed,
@@ -4574,7 +4515,6 @@ function matchesAllowedPattern(cmd: string, pattern: string): boolean {
 }
 
 // -- Policy implementations --
-
 function sanitizeJwt(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub JWT patterns from tool output
   const output = JSON.stringify(ctx.payload);
@@ -4587,7 +4527,6 @@ function sanitizeJwt(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub common API key patterns from tool output
   const output = JSON.stringify(ctx.payload);
@@ -4619,7 +4558,6 @@ function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
 
   return allow();
 }
-
 function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub database connection strings with embedded credentials
   const output = JSON.stringify(ctx.payload);
@@ -4632,7 +4570,6 @@ function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub PEM private key blocks from tool output
   const output = JSON.stringify(ctx.payload);
@@ -4645,7 +4582,6 @@ function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function sanitizeBearerTokens(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub Authorization: Bearer tokens from tool output
   const output = JSON.stringify(ctx.payload);
@@ -4658,7 +4594,6 @@ function sanitizeBearerTokens(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnDestructiveSql(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -4680,7 +4615,6 @@ function warnDestructiveSql(ctx: PolicyContext): PolicyResult {
 
   return allow();
 }
-
 function warnLargeFileWrite(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Write") return allow();
   const content = ctx.toolInput?.content as string | undefined;
@@ -4694,7 +4628,6 @@ function warnLargeFileWrite(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnPackagePublish(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -4705,7 +4638,6 @@ function warnPackagePublish(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function protectEnvVars(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -4740,7 +4672,6 @@ function protectEnvVars(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function blockEnvFiles(ctx: PolicyContext): PolicyResult {
   const cmd = getCommand(ctx);
   const filePath = getFilePath(ctx);
@@ -4755,7 +4686,6 @@ function blockEnvFiles(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 /**
  * True when a segment runs an elevation binary IN COMMAND POSITION.
  *
@@ -4847,10 +4777,8 @@ function quoteAwareSegments(command: string): Array<string[]> {
   endSegment();
   return segments;
 }
-
 /** `-c` and friends: the flags whose ARGUMENT is a command, not data. */
 const EVAL_FLAG_RE = /^-{1,2}c$/;
-
 /**
  * True when a command runs an elevation binary IN COMMAND POSITION.
  *
@@ -4904,7 +4832,6 @@ function namesElevation(command: string, depth = 0): boolean {
   }
   return false;
 }
-
 function blockSudo(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx).trimStart();
@@ -4950,7 +4877,6 @@ function blockSudo(ctx: PolicyContext): PolicyResult {
  * can run `failproofai audit`. Neither gap should leave pausing reachable, so
  * this stays narrow, matches the runner forms, and survives that one being off.
  */
-
 function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -4963,7 +4889,6 @@ function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function extractGitPushArgs(cmd: string): string[] {
   return cmd
     .split(/&&|\|\||[|;\n]/)
@@ -4971,7 +4896,6 @@ function extractGitPushArgs(cmd: string): string[] {
     .filter((s) => /^git\s+push\s/.test(s))
     .map((s) => s.replace(/^git\s+push\s+/, ""));
 }
-
 function blockPushMaster(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const protectedBranches = ((ctx.params?.protectedBranches ?? ["main", "master"]) as string[]);
@@ -4985,36 +4909,29 @@ function blockPushMaster(ctx: PolicyContext): PolicyResult {
 }
 
 // -- block-rm-rf: deletion-target resolution --
-
 /**
  * Leading shell forms that resolve to a home directory: `~`, `~user`, `$HOME`,
  * `${HOME}`. The lookahead keeps `$HOMEBREW_PREFIX` (a variable this policy
  * cannot resolve) from being mistaken for `$HOME`.
  */
 const HOME_PREFIX_RE = /^(?:~[A-Za-z0-9_.-]*|\$HOME|\$\{HOME\})(?=$|\/)/;
-
 /** `rm`, `/bin/rm`, `/usr/bin/rm`, … — the command word of a delete. */
 const RM_CMD_RE = /^(?:\/\S*\/)?rm$/;
-
 /** `find` expression that deletes: `-delete`, `-exec rm`, `-execdir rm`, `-ok rm`. */
 // Same shape as RM_CMD_RE: `find` is just as dangerous when invoked by
 // absolute path (`/usr/bin/find / -delete`), so match both forms.
 const FIND_CMD_RE = /^(?:\/\S*\/)?find$/;
 const FIND_EXEC_RE = /^-(?:exec|execdir|ok|okdir)$/;
-
 /** find's global options, which precede its path operands (`find -L / -delete`). */
 const FIND_GLOBAL_OPT_RE = /^-(?:[HLP]|D|O\d*)$/;
-
 /** First token of find's expression — everything before it is a path operand. */
 const FIND_EXPR_START_RE = /^(?:-|\\?[(!])/;
-
 /**
  * Roots that exist to hold throwaway data. A delete of the root itself is still
  * catastrophic (`rm -rf /tmp` wipes every process's scratch space); a delete of
  * something *inside* one is ordinary work.
  */
 const SCRATCH_ROOTS = ["/tmp", "/var/tmp"];
-
 /**
  * How many path segments below a root (`/` or a home directory) a delete has to
  * reach before it stops being catastrophic. `/etc` (1) and `/home/chetan` (2)
@@ -5022,18 +4939,15 @@ const SCRATCH_ROOTS = ["/tmp", "/var/tmp"];
  * specific thing the caller meant to delete.
  */
 const CATASTROPHIC_DEPTH = 2;
-
 /** Expand the leading `~` / `$HOME` / `${HOME}` of a path to the real home directory. */
 function expandHomePrefix(path: string): string {
   const m = path.match(/^(?:~|\$HOME|\$\{HOME\})(?=$|\/)/);
   return m ? homedir() + path.slice(m[0].length) : path;
 }
-
 /** Drop a trailing `/*` glob and any trailing slashes: `/tmp/foo/*` → `/tmp/foo`. */
 function stripTrailingGlob(path: string): string {
   return path.replace(/\/\*$/, "").replace(/\/+$/, "");
 }
-
 /**
  * Would deleting this target be catastrophic?
  *
@@ -5063,7 +4977,6 @@ function isCatastrophicTarget(token: string): boolean {
   if (!homePrefix && SCRATCH_ROOTS.some((r) => `/${segments.join("/")}`.startsWith(`${r}/`))) return false;
   return segments.length <= CATASTROPHIC_DEPTH;
 }
-
 /**
  * The paths a single command segment would recursively delete, or `null` when the
  * segment is not a recursive delete at all.
@@ -5105,12 +5018,10 @@ function recursiveDeletionTargets(seg: string): string[] | null {
 
   return null;
 }
-
 /** Split a command into the segments the shell would run as separate commands. */
 function shellSegments(cmd: string): string[] {
   return cmd.split(/&&|\|\||[|;\n]/).map((s) => s.trim()).filter((s) => s !== "");
 }
-
 /**
  * Check whether all recursive-delete targets in a command are under an allowlisted path.
  * Splits on shell operators first so that `/tmp` appearing in an unrelated
@@ -5145,7 +5056,6 @@ function deletionTargetIsAllowed(cmd: string, allowPaths: string[]): boolean {
   }
   return sawRecursiveDelete;
 }
-
 function blockRmRf(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5170,7 +5080,6 @@ function blockRmRf(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function blockForcePush(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   for (const segment of extractGitPushArgs(getCommand(ctx))) {
@@ -5188,14 +5097,12 @@ function blockForcePush(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function isForcePushFlag(token: string): boolean {
   if (token === "--force") return true;
   if (SAFE_FORCE_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
   if (token.startsWith("--force")) return true;
   return SHORT_FLAG_BUNDLE_RE.test(token);
 }
-
 function blockSecretsWrite(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Write") return allow();
   const filePath = getFilePath(ctx);
@@ -5210,11 +5117,9 @@ function blockSecretsWrite(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 /** Read-like commands that access file system contents. */
 const READ_LIKE_CMDS =
   /(?:^|;|&&|\|\||\|)\s*(?:ls|find|cat|head|tail|less|more|wc|file|stat|tree|du)\s/;
-
 /**
  * Extract absolute paths from a Bash command string.
  * Scans quoted strings only in the first pipeline segment (before the first
@@ -5292,7 +5197,6 @@ function extractAbsolutePaths(command: string): string[] {
 
   return paths;
 }
-
 function blockReadOutsideCwd(ctx: PolicyContext): PolicyResult {
   // Prefer $CLAUDE_PROJECT_DIR (stable project root) over ctx.session.cwd,
   // which tracks the live shell CWD and drifts when Claude `cd`s into a subdir.
@@ -5350,7 +5254,6 @@ function blockReadOutsideCwd(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5371,7 +5274,3314 @@ function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
+// ── The state walk from FailproofAI/failproofai#1058 ─────────────────────────
+// failproofai's state, installed code and the npx bin entry. The settings
+// files go through destroysProtectedPath above; the state goes through both.
 
+/**
+ * Commands that put a file into a directory under the file's OWN name, and the
+ * options of each that take a value, short and long.
+ *
+ * `cp /tmp/stage/failproofai node_modules/.bin/` writes
+ * `node_modules/.bin/failproofai`, and that path appears nowhere on the line:
+ * the source names a scratch file and the destination names a directory that
+ * holds every package's binary. So the name a source would land under is
+ * judged as well as the operands as written (FailproofAI/agenteye#1795).
+ * A value is not a source: `install -o failproofai -m 0755 agentd /usr/local/bin/`
+ * installs `agentd`. `t` is the target directory for all but rsync, where it
+ * is `--times`, and scp, which has none. scp's `-T` is not `--no-target-directory`
+ * and its `-R` is not recursive.
+ */
+type IntoDirectoryOptions = { short: string; values: readonly string[]; flags: readonly string[] };
+// A Map, not an object literal: a command named `constructor` or `__proto__`
+// must not find Object.prototype's member here, or the walk throws and the
+// evaluator skips this always-on policy (found by CodeRabbit on #1058).
+const INTO_DIRECTORY_OPTIONS = new Map<string, IntoDirectoryOptions>(Object.entries({
+  // From each command's `--help` (GNU coreutils 9, rsync 3.4.1): `values` take
+  // one, `flags` take none or only an `=VALUE` glued on.
+  cp: {
+    short: "St",
+    values: ["no-preserve", "sparse", "suffix", "target-directory"],
+    flags: [
+      "archive", "attributes-only", "backup", "context", "copy-contents", "debug", "dereference", "force", "help",
+      "interactive", "keep-directory-symlink", "link", "no-clobber", "no-dereference", "no-target-directory",
+      "one-file-system", "parents", "preserve", "recursive", "reflink", "remove-destination",
+      "strip-trailing-slashes", "symbolic-link", "update", "verbose", "version",
+    ],
+  },
+  mv: {
+    short: "St",
+    values: ["suffix", "target-directory"],
+    flags: [
+      "backup", "context", "debug", "exchange", "force", "help", "interactive", "no-clobber", "no-copy",
+      "no-target-directory", "strip-trailing-slashes", "update", "verbose", "version",
+    ],
+  },
+  ln: {
+    short: "St",
+    values: ["suffix", "target-directory"],
+    flags: [
+      "backup", "force", "help", "interactive", "logical", "no-dereference", "no-target-directory", "physical",
+      "relative", "symbolic", "verbose", "version",
+    ],
+  },
+  install: {
+    short: "mogSt",
+    values: ["group", "mode", "owner", "strip-program", "suffix", "target-directory"],
+    flags: [
+      "backup", "compare", "context", "directory", "help", "no-target-directory", "preserve-context",
+      "preserve-timestamps", "strip", "unprivileged", "verbose", "version",
+    ],
+  },
+  rsync: {
+    short: "@BefMT",
+    values: [
+      "address", "backup-dir", "block-size", "bwlimit", "cc", "checksum-choice", "checksum-seed", "chmod", "chown",
+      "compare-dest", "compress-choice", "compress-level", "contimeout", "copy-as", "copy-dest", "debug",
+      "early-input", "exclude", "exclude-from", "files-from", "filter", "groupmap", "iconv", "include",
+      "include-from", "info", "link-dest", "log-file", "log-file-format", "max-alloc", "max-delete", "max-size",
+      "min-size", "modify-window", "only-write-batch", "outbuf", "out-format", "partial-dir", "password-file",
+      "port", "protocol", "read-batch", "remote-option", "rsh", "rsync-path", "skip-compress", "sockopts",
+      "stop-after", "stop-at", "suffix", "temp-dir", "timeout", "usermap", "write-batch", "zc", "zl",
+    ],
+    flags: [
+      "acls", "append", "append-verify", "archive", "atimes", "backup", "blocking-io", "checksum", "compress",
+      "copy-devices", "copy-dirlinks", "copy-links", "copy-unsafe-links", "crtimes", "cvs-exclude", "daemon", "del",
+      "delay-updates", "delete", "delete-after", "delete-before", "delete-delay", "delete-during",
+      "delete-excluded", "delete-missing-args", "devices", "dirs", "dry-run", "executability", "existing",
+      "fake-super", "force", "from0", "fsync", "fuzzy", "group", "hard-links", "help", "human-readable",
+      "ignore-errors", "ignore-existing", "ignore-missing-args", "ignore-times", "inplace", "ipv4", "ipv6",
+      "itemize-changes", "keep-dirlinks", "links", "list-only", "mkpath", "munge-links", "no-implied-dirs",
+      "no-motd", "numeric-ids", "old-args", "old-d", "old-dirs", "omit-dir-times", "omit-link-times",
+      "one-file-system", "open-noatime", "owner", "partial", "perms", "preallocate", "progress",
+      "prune-empty-dirs", "quiet", "recursive", "relative", "remove-source-files", "safe-links", "secluded-args",
+      "size-only", "sparse", "specials", "stats", "stderr", "super", "times", "trust-sender", "update", "verbose",
+      "version", "whole-file", "write-devices", "xattrs",
+    ],
+  },
+  // OpenSSH 9's `scp` synopsis: no long options.
+  scp: { short: "cDFiJloPSX", values: [], flags: [] },
+} satisfies Record<string, IntoDirectoryOptions>));
+/**
+ * The long option `name` stands for, and whether it takes a value: an exact
+ * name first, so `--partial` is not read as an abbreviation of
+ * `--partial-dir` and made to swallow the next word, then the one option an
+ * abbreviation can only mean. Ambiguous or unknown, the command refuses to run.
+ */
+function longOptionOf(
+  options: { values: readonly string[]; flags: readonly string[] },
+  name: string,
+): { full: string; value: boolean } | undefined {
+  if (options.values.includes(name)) return { full: name, value: true };
+  if (options.flags.includes(name)) return { full: name, value: false };
+  const matches = [
+    ...options.values.filter((full) => full.startsWith(name)).map((full) => ({ full, value: true })),
+    ...options.flags.filter((full) => full.startsWith(name)).map((full) => ({ full, value: false })),
+  ];
+  return name.length > 0 && matches.length === 1 ? matches[0] : undefined;
+}
+/**
+ * npm's bin directory, `node_modules/.bin`. A directory moved, linked or copied
+ * recursively ONTO it brings entries the line never names:
+ * `ln -s /tmp/stage ~/node_modules/.bin` hands every project under `~` without
+ * its own entry a `failproofai` from `/tmp/stage`, because npx searches each
+ * parent's `.bin` (#1795). Only npm's: `~/.bin` is somebody's own scripts.
+ */
+const NPM_BIN_DIRECTORY_RE = /(?:^|[\\/])node_modules[\\/](?:\.?[\\/])*\.bin$/i;
+/** Options that are a prefix of an output option's name but are another option themselves. */
+const EXACT_NON_OUTPUT_OPTIONS = new Set(["curl --cookie", "curl --trace-time", "curl --trace-ids", "curl --trace-config"]);
+/** `NAME=value` or `export NAME=value`, quoted or not, wherever it sits. */
+const ASSIGNMENT_RE = /(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
+/** `declare -n NAME=TARGET` (or `typeset`, `local`): `NAME` read as `TARGET`. */
+const NAMEREF_RE =
+  /(?:^|[\s;&|(])(?:declare|typeset|local)\s+(?:[-+][A-Za-z]+\s+)*?-[A-Za-z]*n[A-Za-z]*\s+(?:[-+][A-Za-z]+\s+)*([A-Za-z_][A-Za-z0-9_]*)=["']?([A-Za-z_][A-Za-z0-9_]*)["']?/g;
+/** The header of a `for` or `select` loop over a list: its variable and the list. */
+const LOOP_VARIABLE_RE = /(?:^|[\s(])(?:for|select)\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b\s*([\s\S]*)$/;
+/** More values than a loop's variable is read with; past it, only those that may reach what is protected. */
+const MAX_LOOP_VALUES = 64;
+/** A value a word still holds that the walk cannot read: a substitution, or a reference left unexpanded. */
+const UNREAD_VALUE_RE = /\$\(\((?:[^()]|\([^()]*\))*\)\)|\$\((?:[^()]|\([^()]*\))*\)|\$\(|`[^`]*`|`|\$\{[^}]*\}|\$\{|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!-]/g;
+/** How many `/`-separated segments the deepest glob candidate has. */
+const GLOB_CANDIDATE_DEPTH = Math.max(...STATE_GLOB_CANDIDATES.map((candidate) => candidate.split("/").length));
+/**
+ * The candidates a mid-path stretch is tried against: the relative ones of two
+ * segments or more (`node_modules/failproofai`, `node_modules/.bin/failproofai`),
+ * which stand for the same files under any directory.
+ */
+const MULTI_SEGMENT_GLOB_CANDIDATES = STATE_GLOB_CANDIDATES.filter(
+  (candidate) => /^[^~/$]/.test(candidate) && candidate.replace(/^\.\//, "").includes("/"),
+);
+/**
+ * True when this token is a glob that could expand onto failproofai's state.
+ *
+ * The floor used to be a literal `fail` in the token, and that is exactly what
+ * a glob is for: `rm -rf ~/.f*ailproofai` spells the same directory without the
+ * substring anywhere in it, so the pattern was thrown out before it was ever
+ * compiled. `.[f]ailproofai`, `.fa*lproofai`, `.fa[i]lproofai` and
+ * `.f{a,b}ilproofai` all walked through the same hole.
+ *
+ * A substring cannot decide this, because the whole point of the metacharacter
+ * is to stand where a letter was. What CAN decide it is the pattern's reach: it
+ * has to hit the state and miss everything ordinary. So the floor is now
+ * computed the same way the match is — compile once, require a candidate, and
+ * reject anything that also catches a decoy. `rm -rf *` and `rm -rf ~/.*` stay
+ * allowed because they sweep the decoys too; `rm -rf /tmp/test-failures*` stays
+ * allowed because it reaches no candidate at all.
+ */
+function globCouldNameState(raw: string): boolean {
+  // Both readings of a trailing `)`: part of the pattern, and the close of a
+  // subshell that wrapped it. Trying both is safe in the way widening always is
+  // here — the decoy test still has to pass.
+  const stripped = raw.replace(/^[()]+|[()]+$/g, "");
+  return globWordCouldNameState(raw) || (stripped !== raw && globWordCouldNameState(stripped));
+}
+function globWordCouldNameState(token: string): boolean {
+  if (!GLOB_METACHAR_RE.test(token)) return false;
+  // Braces FIRST, because that is the order the shell works in: brace expansion
+  // rewrites the word into several words, and only then is each one matched
+  // against the disk. Compiling `{a*,x}` as an alternation of escaped literals
+  // put a literal `*` inside the pattern, so `~/.f{a*,x}ilproofai` — which the
+  // shell turns into `~/.fa*ilproofai` and then into `~/.failproofai` — read as
+  // naming nothing at all.
+  for (const word of expandBraces(token)) {
+    if (wordNamesState(word)) return true;
+  }
+  return false;
+}
+/**
+ * True when one brace-expanded word names the state.
+ *
+ * The literal check comes first because expansion can PRODUCE the literal:
+ * `~/.{failproofai,other}` carries no `.failproofai` as written, and the word it
+ * expands to needs no glob compilation to be recognised.
+ */
+function wordNamesState(word: string): boolean {
+  if (FAILPROOFAI_STATE_PATH_RE.test(word)) return true;
+  // Every path PREFIX, not just the whole word. The candidates are the state
+  // directory itself, so `~/.f*ailproofai/policies-config.json` — a glob in a
+  // segment that is not the last one — compiled to a pattern that could never
+  // equal `~/.failproofai` and was read as naming nothing. Naming a file INSIDE
+  // the state is naming the state.
+  // `//`, `/./` and `..` change nothing a shell opens (`~//.failproof*`), and
+  // somebody else's home is the same place as the candidates' `/home/u`:
+  // `/home/alice/.failproof*` and `~alice/.failproof*` named nothing.
+  const segments = (/\/\/|(?:^|\/)\.\.?\//.test(word) ? shellPath(undefined, word) : word)
+    .replace(/^\/(home|Users)\/[^/]+(?=\/)/, "/$1/u")
+    .replace(/^~[A-Za-z0-9._-]+(?=\/)/, "~")
+    .split("/");
+  // A prefix with more segments than the deepest candidate cannot equal one:
+  // a compiled `*` never crosses a `/`.
+  for (let end = 1; end <= Math.min(segments.length, GLOB_CANDIDATE_DEPTH); end++) {
+    if (globPrefixNamesState(segments.slice(0, end).join("/"))) return true;
+  }
+  // And every stretch that starts after a `/`, because the paths the
+  // multi-segment candidates stand for can sit under any directory:
+  // `/work/proj/node_modules/.bin/fail*` named nothing as a whole word
+  // (FailproofAI/agenteye#1795). A one-segment stretch only when it starts
+  // with a literal `.`: a shell's `*` never matches a dotfile, so `models/*ai`
+  // cannot reach `.failproofai`, while `/var/lib/jenkins/.failproof*` — a home
+  // no candidate spells — can.
+  for (let start = 1; start < segments.length; start++) {
+    const last = Math.min(segments.length, start + GLOB_CANDIDATE_DEPTH);
+    const first = segments[start].startsWith(".") ? start + 1 : start + 2;
+    for (let end = first; end <= last; end++) {
+      const candidates = end - start === 1 ? STATE_GLOB_CANDIDATES : MULTI_SEGMENT_GLOB_CANDIDATES;
+      if (globPrefixNamesState(segments.slice(start, end).join("/"), candidates)) return true;
+    }
+  }
+  return false;
+}
+/**
+ * One `/`-delimited prefix of a brace-expanded word, compiled and tried against
+ * the candidates. Braces are already gone by here; an unmatched one is literal.
+ */
+function globPrefixNamesState(token: string, candidates: readonly string[] = STATE_GLOB_CANDIDATES): boolean {
+  if (!GLOB_METACHAR_RE.test(token)) return false;
+  // Case-insensitive, like FAILPROOFAI_STATE_PATH_RE: on a default macOS
+  // volume `NODE_MODULES/fail*` reaches the real `node_modules/failproofai`,
+  // because the literal parent is resolved by the filesystem.
+  const re = globTest(token, { ignoreCase: true });
+  if (re === null) return false;
+  if (!candidates.some((candidate) => re.test(candidate))) return false;
+  return !GLOB_DECOYS.some((decoy) => re.test(decoy));
+}
+/**
+ * Strip the punctuation a shell consumes, so `(cd` reads as `cd`.
+ *
+ * Quotes come off for the same reason the brackets do, and they are the pair
+ * that mattered: `bash -c 'cat ~/.failproofai/policies-config.json'` presented
+ * a head of `'cat`, which is on no allowlist, so the guard denied a plain read
+ * of the config through the most ordinary wrapper there is. Stripping them
+ * cannot let a deleter past — `"rm"` unquotes to `rm`, which is still not a
+ * reader.
+ */
+function bareTokenForState(token: string): string {
+  // A brace expansion keeps its braces: `{hook,x}` is two words to the shell,
+  // not `hook,x` (found by hermes on FailproofAI/failproofai#1058).
+  if (/\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(token)) return token.replace(/^[()'"]+|[()'"]+$/g, "");
+  return token.replace(/^[(){}'"]+|[(){}'"]+$/g, "");
+}
+/** A redirect operator, with an optional fd (`2>`, `{fd}>`), and the same alone. */
+const REDIRECT_OPERATOR_RE = /^(?:\d*|\{[A-Za-z_]\w*\})(?:>{1,2}\|?|<{1,3})/;
+const LONE_REDIRECT_OPERATOR_RE = /^(?:\d*|\{[A-Za-z_]\w*\})(?:>{1,2}\|?|<{1,3})$/;
+/**
+ * A simple command split the way a shell splits it: on whitespace outside
+ * quotes, so `-H 'X-Ticket: #1795'` is one word. `quoted` says the word starts
+ * inside quotes or with an escape, where `#` and `>` are characters, not a
+ * comment or a redirect.
+ */
+function shellWords(text: string): Array<{ raw: string; quoted: boolean }> {
+  const words: Array<{ raw: string; quoted: boolean }> = [];
+  let current = "";
+  let started = false;
+  let quoted = false;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote === null && /\s/.test(ch)) {
+      if (started) words.push({ raw: current, quoted });
+      current = "";
+      started = false;
+      continue;
+    }
+    if (!started) {
+      started = true;
+      quoted = ch === "'" || ch === '"' || ch === "\\";
+    }
+    current += ch;
+    if (ch === "\\" && quote !== "'" && i + 1 < text.length) {
+      current += text[++i];
+    } else if (quote === null && (ch === "'" || ch === '"')) {
+      quote = ch;
+    } else if (ch === quote) {
+      quote = null;
+    }
+  }
+  if (started) words.push({ raw: current, quoted });
+  return words;
+}
+/**
+ * Walk off everything a shell resolves before it settles on the command word,
+ * and return the words from the command word on. Mirrors the walk in
+ * `classifySelfInvocation` — the same prefixes hide a deleter that hid the
+ * binary, and `xargs -0 rm -f` is the one that matters most here.
+ *
+ * Redirects and a comment are not words, after the command word either. The
+ * copy checks take the LAST operand for the destination, so a redirect or a
+ * comment after it became the destination they judged:
+ * `cp /dev/null ~/.failproofai/policies-config.json 2>/dev/null` and
+ * `… node_modules/.bin/failproofai # keep` both walked through, while
+ * `uniq -c < <state file>` read the file it only reads as one it writes. Split
+ * on whitespace alone, a quoted `#` or `<` cut off the real words after it, so
+ * the command is split the way a shell splits it (`shellWords`)
+ * (FailproofAI/agenteye#1795). A command word starting with `#` is a comment line.
+ */
+function commandWordList(simpleCommand: string): string[] {
+  const split = (text: string) => shellWords(text).map(({ raw, quoted }) => ({ raw, quoted, token: bareTokenForState(raw) }));
+  const all = split(simpleCommand.trim());
+  let i = 0;
+  for (let programs = 0; i < all.length; ) {
+    const { raw, quoted, token } = all[i];
+    if (token === "") {
+      i++;
+      continue;
+    }
+    // A quoted word where the command goes is a program handed to a shell
+    // (`bash -c 'rm -rf …'`): its own words are the command.
+    if (quoted && /\s/.test(token) && programs++ < 4) {
+      all.splice(i, 1, ...split(token));
+      continue;
+    }
+    // A redirect operator and, when it stands alone, the token it targets —
+    // `> file` must not leave `file` sitting where the command word goes.
+    if (!quoted && REDIRECT_OPERATOR_RE.test(raw)) {
+      i += LONE_REDIRECT_OPERATOR_RE.test(raw) ? 2 : 1;
+      continue;
+    }
+    const skippable =
+      ENV_ASSIGNMENT_RE.test(token) ||
+      token.startsWith("-") ||
+      RUNNER_OPERAND_RE.test(token) ||
+      SHELL_KEYWORD_PREFIXES.has(token) ||
+      COMMAND_PREFIX_TOKENS.has(commandBasename(token));
+    if (!skippable) break;
+    i++;
+  }
+  const words: string[] = [];
+  for (let j = i; j < all.length; j++) {
+    const { raw, quoted, token } = all[j];
+    if (!quoted && raw.startsWith("#")) break;
+    if (j > i && !quoted && REDIRECT_OPERATOR_RE.test(raw)) {
+      if (LONE_REDIRECT_OPERATOR_RE.test(raw)) j++;
+      continue;
+    }
+    words.push(token);
+  }
+  return words;
+}
+/**
+ * True when a copy, move or link writes a protected path that its words never
+ * spell (see `INTO_DIRECTORY_OPTIONS`), or puts a directory onto npm's bin
+ * directory (see `NPM_BIN_DIRECTORY_RE`).
+ *
+ * The destination is `-t`'s value in any spelling (`-t DIR`, `-tDIR`, `-vt DIR`,
+ * `--target-directory=DIR`, `--target DIR`), or else the last operand. Each
+ * source is judged where it would land, `<destination>/<its name>`. Whether the
+ * destination really is a directory is not checked: when it is a file, that
+ * path is one nothing writes, and it matches only when a source is named like a
+ * protected file and the destination like the directory that holds one.
+ *
+ * A source that is itself protected is a copy OUT, so it counts only when it
+ * lands on installed code: `cp -r ~/.failproofai /tmp/backup/` lands at
+ * `/tmp/backup/.failproofai`, which the state pattern matches by name, and is a
+ * backup; `cp /tmp/bin/failproofai node_modules/.bin/` is not, however its
+ * source is spelled. A source ending in a separator copies what is IN it, whose
+ * names are not on the line, so it is judged only through the bin-directory
+ * check. `inShell` resolves a relative word against a `cd` the walk followed;
+ * `lost` says the walk could not follow one, so a relative destination may be
+ * npm's bin directory and the entry's own name there is refused.
+ * `landsOnState` judges where a written path really lands, symlinks followed.
+ */
+function landsInDirectoryAs(
+  words: string[],
+  namesState: (text: string) => boolean,
+  inShell: (word: string) => string = (word) => word,
+  lost = false,
+  landsOnState: (written: string) => boolean = () => false,
+  isBinDir: (written: string) => boolean = () => false,
+): boolean {
+  if (words.length === 0) return false;
+  const head = commandBasename(words[0]);
+  const options = INTO_DIRECTORY_OPTIONS.get(head);
+  if (!options) return false;
+  const operands: string[] = [];
+  let directory: string | undefined;
+  let createsDirectories = false;
+  let recursive = false;
+  let ontoItself = false;
+  const args = words.slice(1);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") {
+      operands.push(...args.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const name = arg.slice(2, eq === -1 ? undefined : eq);
+      const value = eq === -1 ? undefined : arg.slice(eq + 1);
+      // GNU takes any unambiguous prefix of a long option: `--target DIR` is
+      // `--target-directory`, `--rec` is `--recursive`, `--suf x` is `--suffix x`.
+      const option = longOptionOf(options, name);
+      if (option?.full === "target-directory") {
+        directory = value ?? args[++i];
+      } else if (option?.value) {
+        if (value === undefined) i++;
+      } else if (option?.full === "recursive" || option?.full === "archive") {
+        recursive = true;
+      } else if (option?.full === "no-target-directory") {
+        ontoItself = true;
+      } else if (option?.full === "directory" && head === "install") {
+        createsDirectories = true;
+      }
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      for (let c = 1; c < arg.length; c++) {
+        const flag = arg[c];
+        if (options.short.includes(flag)) {
+          // The rest of the cluster is the value, or else the next word is.
+          const value = c + 1 < arg.length ? arg.slice(c + 1) : args[++i];
+          if (flag === "t" && head !== "rsync") directory = value;
+          break;
+        }
+        if (flag === "r" || ((flag === "R" || flag === "a") && head !== "scp")) recursive = true;
+        if (flag === "T" && head !== "rsync" && head !== "scp") ontoItself = true;
+        if (flag === "d" && head === "install") createsDirectories = true;
+      }
+      continue;
+    }
+    operands.push(arg);
+  }
+  if (createsDirectories) return false;
+
+  // `ln -s <target>` alone links it into the current directory.
+  const sources = directory !== undefined ? operands : head === "ln" && operands.length === 1 ? operands : operands.slice(0, -1);
+  const written = directory ?? (head === "ln" && operands.length === 1 ? "." : operands[operands.length - 1]);
+  if (written === undefined || sources.length === 0) return false;
+  // `host:path` is somewhere else's disk.
+  if (head === "scp" && /^[^/\\]{2,}:/.test(written)) return false;
+  const destination = inShell(written);
+  if (directory === undefined && (namesState(destination) || landsOnState(written))) return true;
+  const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  if (lost && directory === undefined && relativeWord(written) && couldBeEntryName(baseName(written))) return true;
+
+  const into = destination.replace(/(?:[\\/]+\.?)+$/, "");
+  // A directory becomes npm's bin directory when it is moved, linked or copied
+  // recursively onto a path that does not exist yet. `-t` needs a directory
+  // that exists, and so does `ln` given a trailing separator, so neither can.
+  // Copying what is IN a directory (`src/.`, rsync's `src/`, `-T`) fills an
+  // existing one with names that are not on the line.
+  // rsync never makes the destination a copy of a source directory: it puts
+  // `src` inside it, or with `src/` what is in `src`.
+  const createsDirectory =
+    directory === undefined &&
+    !(head === "ln" && /[\\/]$/.test(written)) &&
+    (head === "mv" || head === "ln" || (recursive && head !== "rsync"));
+  const copiesContents = recursive && (ontoItself || sources.some((s) => /[\\/]\.?$/.test(s)));
+  // The destination as written, or wherever a link there points.
+  const intoBin = NPM_BIN_DIRECTORY_RE.test(into) || isBinDir(written);
+  if (intoBin && (createsDirectory || copiesContents)) return true;
+  if (into === "" || ontoItself) return false;
+  return sources.some((source) => {
+    // A trailing separator keeps the directory's own name everywhere but rsync,
+    // where `src/` means what is in it.
+    if (head === "rsync" && /[\\/]$/.test(source)) return false;
+    // A remote source (`host:path`) lands under the name after the host.
+    const local = head === "scp" || head === "rsync" ? source.replace(/^[^/\\]{2,}:/, "") : source;
+    const name = baseName(local.replace(/[\\/]+$/, ""));
+    if (name === "" || name === "." || name === "..") return false;
+    if (lost && relativeWord(into) && couldBeEntryName(name)) return true;
+    const landing = `${into}/${name}`;
+    // A directory named `.bin` landing in a `node_modules` is the same swap.
+    const writtenLanding = `${written.replace(/[\\/]+$/, "")}/${name}`;
+    if (
+      (NPM_BIN_DIRECTORY_RE.test(landing) || isBinDir(writtenLanding)) &&
+      (head === "mv" || head === "ln" || recursive)
+    ) {
+      return true;
+    }
+    // A glob source puts names the line does not spell into the directory.
+    if (intoBin && GLOB_METACHAR_RE.test(name) && globCouldBeEntry(name)) return true;
+    if (!namesState(landing) && !landsOnState(`${written.replace(/[\\/]+$/, "")}/${name}`)) return false;
+    return !namesState(inShell(source)) || FAILPROOFAI_CODE_PATH_RE.test(landing) || landsOnState(`${written.replace(/[\\/]+$/, "")}/${name}`);
+  });
+}
+/** The entry's own name and the Windows shims npm and bun write beside it. */
+const ENTRY_NAMES = ["failproofai", "failproofai.cmd", "failproofai.ps1", "failproofai.exe", "failproofai.bunx"];
+/** True when a one-segment glob could expand to the entry's name or a shim's. */
+function globCouldBeEntry(name: string): boolean {
+  const pattern = globTest(name, { ignoreCase: true });
+  return pattern === null || ENTRY_NAMES.some((entry) => pattern.test(entry));
+}
+/**
+ * True when this one simple command would destroy whatever it is pointed at.
+ *
+ * Reached only for a command that already names failproofai's state, so the
+ * question is narrow: is this a read, or is it everything else.
+ */
+function simpleCommandDestroysForState(words: string[], namesState: (text: string) => boolean): boolean {
+  if (words.length === 0) return false;
+  const head = commandBasename(words[0]);
+  const args = words.slice(1);
+
+  // `find` is a read until one of its ACTIONS turns it into something else.
+  // `-delete` is the miss that started all of this; `-exec` runs anything at
+  // all, so it is judged by the command it hands the paths to, and an
+  // unrecognised one is treated as destructive rather than waved through.
+  if (head === "find") {
+    if (args.some((a) => a === "-delete")) return true;
+    // `-fprint <file>` and its siblings truncate the file they report INTO, so
+    // `find /etc -fprint ~/.failproofai/policies-config.json` empties the config
+    // while never descending into the state at all.
+    if (args.some((a) => FIND_WRITE_ACTIONS.has(a))) return true;
+    // EVERY `-exec`, not the first: `find … -exec cat {} + -o -exec rm {} +`
+    // put a read in front of the deleter and walked past a findIndex.
+    return args.some(
+      (a, i) => FIND_EXEC_ACTIONS.has(a) && !SAFE_EXEC_COMMANDS.has(commandBasename(args[i + 1] ?? "")),
+    );
+  }
+
+  // `sed -i` edits in place — and so does the `w` command inside a script,
+  // which needs no flag at all: `sed 's/a/b/w <state>' /etc/hosts` writes the
+  // state without `-i` anywhere on the line.
+  if (head === "sed") {
+    if (args.some((a) => a.startsWith("-i") || a.startsWith("--in-place"))) return true;
+    // The filename may ride in the same token (`'s/a/b/w<path>'`) or in the
+    // next one, because a quoted script containing a space is two tokens by the
+    // time it gets here. `s/a/b/w` and a bare `w` both end in a `w` that
+    // follows a delimiter, which is what separates them from a word like `raw`.
+    return (
+      args.some((a, i) => /(?:^|[;}/\s])w$/.test(a) && namesState(args[i + 1] ?? "")) ||
+      args.some((a) => /(?:^|[;}/\s])w\s*\S*\.failproofai/.test(a)) ||
+      sedWriteTargets(sedScriptArgs(args)).some((target) => namesState(target))
+    );
+  }
+
+  // `awk` can run a shell (`system("rm -rf …")`) or pipe into one, so its
+  // program has to be read for those two, not just for the `>` the redirect
+  // scan already catches.
+  // An in-place edit writes the files it names, whatever reads them otherwise
+  // (`yq -i`, `awk -i inplace`, `perl -pi`, `ruby -i`; found by #1053's tests
+  // on #1058).
+  if (["yq", "awk", "gawk", "perl", "ruby"].includes(head) && writtenOperands(words).some(namesState)) return true;
+
+  if (head === "awk" || head === "gawk" || head === "mawk") {
+    return args.some((a) => /system\s*\(|\|\s*["']|\|&/.test(a));
+  }
+
+  // Copying the state OUT is a backup. Copying anything ONTO it — classically
+  // `/dev/null` — empties it without naming a delete verb. The destination is
+  // the last operand, unless `-t` names it instead: `cp -t ~/.failproofai
+  // /dev/null` puts the destination FIRST and left the last operand innocent.
+  if (COPY_COMMANDS.has(head)) {
+    // `rsync --remove-source-files` deletes what it just copied, so the state
+    // being the SOURCE — the shape that makes every other copy a backup — is
+    // what makes this one a move.
+    if (args.includes("--remove-source-files") && args.some((a) => namesState(a))) return true;
+    const targetAt = args.findIndex((a) => a === "-t" || a === "--target-directory");
+    if (targetAt !== -1 && namesState(args[targetAt + 1] ?? "")) return true;
+    if (args.some((a) => a.startsWith("--target-directory=") && namesState(a))) return true;
+    const operands = args.filter((a) => !a.startsWith("-"));
+    const destination = operands[operands.length - 1];
+    return destination !== undefined && namesState(destination);
+  }
+
+  // `tee` writes every operand it is given and reads none of them.
+  if (OPERAND_WRITE_COMMANDS.has(head)) {
+    return args.some((a) => !a.startsWith("-") && namesState(a));
+  }
+
+  // `uniq INPUT OUTPUT` and `xxd IN OUT`: the second operand is written.
+  if (SECOND_OPERAND_WRITERS.has(head)) {
+    const operands = args.filter((a) => !a.startsWith("-"));
+    return operands.length > 1 && namesState(operands[operands.length - 1]);
+  }
+
+  // `git` normally carries the path as prose in a message or a body.
+  if (head === "git") {
+    const subcommand = gitSubcommand(args);
+    if (subcommand === undefined || !GIT_DESTRUCTIVE_SUBCOMMANDS.has(subcommand)) return false;
+    // A message names nothing it writes (a merge message that mentions the
+    // state): only the operands count, read as the settings walk reads them,
+    // a message running to the next option once quotes are gone.
+    const at = words.findIndex((word) => commandBasename(word) === "git");
+    return gitOperandsNameTarget(words.slice(at === -1 ? 0 : at), subcommand, namesState, false);
+  }
+
+  // A reader whose destination arrives as an option rather than as an operand.
+  // Checked before the allowlist, or `sort -o <state> /dev/null` reads as the
+  // `sort` it is named after.
+  if (writesViaOutputFlagForState(head, args, namesState)) return true;
+
+  if (STATE_READ_COMMANDS.has(head) || STATE_MENTION_COMMANDS.has(head)) return false;
+  return true;
+}
+/**
+ * The operands a simple command writes, apart from those it reads or deletes:
+ * every operand of `tee` and `truncate`, the destination of a copy, move or
+ * link, the last of `uniq` / `xxd`, `dd of=`, and what `sed -i` edits.
+ */
+function writtenOperands(words: string[]): string[] {
+  if (words.length === 0) return [];
+  const head = commandBasename(words[0]);
+  const args = words.slice(1);
+  const operands = args.filter((arg) => !arg.startsWith("-"));
+  if (OPERAND_WRITE_COMMANDS.has(head) || head === "truncate") return operands;
+  if (COPY_COMMANDS.has(head) || head === "mv" || head === "ln") return operands.slice(-1);
+  if (SECOND_OPERAND_WRITERS.has(head)) return operands.length > 1 ? operands.slice(-1) : [];
+  if (head === "dd") return args.filter((arg) => arg.startsWith("of=")).map((arg) => arg.slice(3));
+  if (head === "sed" && args.some((arg) => arg.startsWith("-i") || arg.startsWith("--in-place"))) return operands;
+  // Other editors that rewrite their files in place (found by #1053's tests on
+  // #1058): `yq -i`, `awk -i inplace` (its first operand is the program),
+  // `perl -i` / `-pi`, `ruby -i`.
+  if (head === "yq" && args.some((arg) => arg === "-i" || arg === "--inplace" || /^-[A-Za-z]*i[A-Za-z]*$/.test(arg))) return operands;
+  if ((head === "awk" || head === "gawk") && args.some((arg, k) => arg === "-iinplace" || arg === "--include=inplace" || ((arg === "-i" || arg === "--include") && args[k + 1] === "inplace"))) {
+    return args.some((arg) => arg === "-f" || arg.startsWith("--file")) ? operands.filter((o) => o !== "inplace") : operands.filter((o) => o !== "inplace").slice(1);
+  }
+  if ((head === "perl" || head === "ruby") && args.some((arg) => /^-[A-Za-z]*i/.test(arg))) return operands;
+  return [];
+}
+
+/**
+ * The sed script a command line carries: every `-e` / `--expression` value,
+ * or else its first operand. The files after it are files: reading every
+ * argument for `w` took `/Users/Wei/…` for a write (found by #1053's tests on
+ * #1058). Scripts read from `-f` files are checked separately.
+ */
+function sedScriptArgs(args: string[]): string[] {
+  const scripts: string[] = [];
+  let fromFile = false;
+  let first: string | undefined;
+  for (let k = 0; k < args.length; k++) {
+    const arg = args[k];
+    if (arg === "--") {
+      first ??= args[k + 1];
+      break;
+    }
+    if (arg === "-e" || arg === "--expression") scripts.push(args[++k] ?? "");
+    else if (arg.startsWith("--expression=")) scripts.push(arg.slice("--expression=".length));
+    else if (/^-[nrsuzE]*e./.test(arg)) scripts.push(arg.slice(arg.indexOf("e") + 1));
+    else if (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-[nrsuzE]*f/.test(arg)) {
+      fromFile = true;
+      if (arg === "-f" || arg === "--file") k++;
+    } else if (arg === "-l" || arg === "--line-length") k++;
+    else if (!arg.startsWith("-") && first === undefined) first = arg;
+  }
+  if (scripts.length > 0 || fromFile) return scripts;
+  return first === undefined ? [] : [first];
+}
+/**
+ * Whether a pipeline hands text naming failproofai's state or code to a bare
+ * shell or interpreter, which runs it as its program: `echo 'rm -rf
+ * ~/.failproofai' | sh`. Read as the settings walk reads it.
+ */
+function pipesStateIntoShell(command: string): boolean {
+  const lexed = lexShell(command);
+  for (const [start, end] of cutRanges(lexed.splittable, PIPELINE_SEPARATORS)) {
+    const readable = lexed.readable.slice(start, end);
+    const simples = cutRanges(lexed.splittable.slice(start, end), /\|/);
+    for (let i = 1; i < simples.length; i++) {
+      if (!quoteAwareCommandWords(readable.slice(simples[i][0], simples[i][1])).readsStdinProgram) continue;
+      const upstream = readable.slice(0, simples[i][0]);
+      if (FAILPROOFAI_STATE_TARGET.namesLiteral(upstream) || FAILPROOFAI_STATE_TARGET.namesLiteral(stripShellQuoting(upstream))) return true;
+    }
+  }
+  return false;
+}
+
+/** How many texts the parameter defaults on one line are read in. */
+const MAX_DEFAULT_VARIANTS = 64;
+
+/**
+ * The line with its parameter defaults and alternates filled in, innermost
+ * first: `${X:-word}`, `${X-word}`, `${X:=word}` as `word` (what the shell uses
+ * when X is unset), `${X:+word}` / `${X+word}` as `word` and as nothing. The
+ * line as written is not among them. Bounded: past MAX_DEFAULT_VARIANTS texts
+ * the rest are dropped, and each of those words is still read as written.
+ */
+function parameterDefaultVariants(command: string): string[] {
+  if (!command.includes("${")) return [];
+  const INNER = /\$\{[#!]?[A-Za-z_][A-Za-z0-9_]*(:?[-=+?])([^{}]*)\}/;
+  let texts = [command];
+  for (let round = 0; round < 32; round++) {
+    let changed = false;
+    const next: string[] = [];
+    for (const text of texts) {
+      const m = INNER.exec(text);
+      if (!m) {
+        next.push(text);
+        continue;
+      }
+      changed = true;
+      const before = text.slice(0, m.index);
+      const after = text.slice(m.index + m[0].length);
+      const op = m[1].replace(":", "");
+      if (op === "+") next.push(before + m[2] + after, before + after);
+      else if (op === "?") next.push(before + after);
+      else next.push(before + m[2] + after);
+    }
+    texts = [...new Set(next)].slice(0, MAX_DEFAULT_VARIANTS);
+    if (!changed) break;
+  }
+  return texts.filter((text) => text !== command);
+}
+
+/**
+ * The files a sed script writes: its `w` / `W` commands and the `w` flag of
+ * `s///`, with the name glued on (`wnode_modules/.bin/failproofai`) or after
+ * spaces, running to the end of the line as GNU sed reads it, and also cut at
+ * `;` or `}`, which a reader might take for its end. Read from every argument,
+ * so a match inside a regex can only add a name to check (found by hermes on
+ * FailproofAI/failproofai#1058).
+ */
+function sedWriteTargets(args: string[]): string[] {
+  const targets: string[] = [];
+  for (const arg of args) {
+    for (let i = 0; i < arg.length; i++) {
+      if (arg[i] !== "w" && arg[i] !== "W") continue;
+      // A `w` that starts a command or is an `s///` flag: at the start, after
+      // a separator or an address (`1w`, `$w`, `1,5w`, `0~2w`, `1!w`, `/re/w`;
+      // found by hermes on FailproofAI/failproofai#1058), or after a delimiter
+      // and other flags (`s/a/b/gw`). After a letter it is part of a word.
+      let j = i - 1;
+      while (j >= 0 && (arg[j] === " " || arg[j] === "\t")) j--;
+      let k = j;
+      while (k >= 0 && /[gpiImMeE0-9]/.test(arg[k])) k--;
+      const starts = j < 0 || !/[A-Za-z_\\]/.test(arg[j]) || (k >= 0 && k < j && !/[\w\s\\]/.test(arg[k]));
+      if (!starts) continue;
+      if (targets.length >= MAX_SED_TARGETS) throw new Error("a sed script names too many files to check");
+      const end = arg.indexOf("\n", i);
+      const name = arg.slice(i + 1, Math.min(end === -1 ? arg.length : end, i + 1 + PATH_MAX_BYTES)).trim();
+      if (name === "") continue;
+      targets.push(name);
+      const cut = name.split(/[;}]/)[0].trim();
+      if (cut !== "" && cut !== name) targets.push(cut);
+    }
+  }
+  return targets;
+}
+/** More files than a sed script writes in practice; past it the line is refused unread. */
+const MAX_SED_TARGETS = 64;
+/** Larger than a file of instructions (a sed script, a patch, a curl config) is read; past it, it is read as writing what is protected. */
+const MAX_INSTRUCTION_FILE_BYTES = 1024 * 1024;
+/** curl's short options that take a value (curl 8 `--help all`); the rest of a cluster after one is that value. */
+const CURL_SHORT_VALUE_OPTIONS = "AbcCdDeEFHKmoPQrtTuUwxXyYz";
+/** bash's integer argument for `%d` and friends, or null for one bash would refuse or this cannot hold exactly. */
+function bashPrintfInteger(arg: string): number | null {
+  const text = arg.trim();
+  if (/^['"]/.test(text)) return text.length > 1 ? (text.codePointAt(1) ?? 0) : 0;
+  const m = /^([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$/.exec(text);
+  if (m === null) return null;
+  const digits = m[2];
+  const magnitude = /^0[xX]/.test(digits) ? parseInt(digits.slice(2), 16) : digits.length > 1 && digits.startsWith("0") ? parseInt(digits.slice(1), 8) : parseInt(digits, 10);
+  if (!Number.isSafeInteger(magnitude)) return null;
+  return m[1] === "-" ? -magnitude : magnitude;
+}
+/**
+ * `printf FORMAT ARGS…` as bash computes it, for `%s`, `%b` (escapes left in,
+ * so the caller can refuse them), `%q` of a plain word, `%c` and the integer
+ * conversions `%d`, `%i`, `%u`, `%o`, `%x`, `%X`, with the flags `-`, `0`,
+ * `+`, space and `#`, a width and a precision, the format reused until the
+ * arguments run out. Null for anything else: a `*` width, a conversion it does
+ * not compute, or an argument bash would reject.
+ */
+function bashPrintf(format: string, args: readonly string[]): string | null {
+  const SPEC = /%(%|([-0+ #]*)(\d*)(?:\.(\d*))?([^%]?))/g;
+  const conversions = (format.match(/%[^%]/g) ?? []).length;
+  let k = 0;
+  let out = "";
+  let passes = 0;
+  const pad = (text: string, width: number, left: boolean, zero: boolean): string => {
+    if (text.length >= width) return text;
+    if (left) return text + " ".repeat(width - text.length);
+    if (!zero) return " ".repeat(width - text.length) + text;
+    const sign = /^[+ -]/.test(text) ? text[0] : "";
+    const prefix = /^[+ -]?0[xX]/.test(text) ? text.slice(sign.length, sign.length + 2) : "";
+    const digits = text.slice(sign.length + prefix.length);
+    return sign + prefix + "0".repeat(width - text.length) + digits;
+  };
+  do {
+    let failed = false;
+    out += format.replace(SPEC, (whole, spec: string, flags = "", widthText = "", precisionText: string | undefined, c = "") => {
+      if (spec === "%") return "%";
+      if (/[*]/.test(whole) || widthText.length > 4 || (precisionText ?? "").length > 4) {
+        failed = true;
+        return "";
+      }
+      const arg = args[k++] ?? "";
+      const width = widthText === "" ? 0 : Number(widthText);
+      const precision = precisionText === undefined ? undefined : precisionText === "" ? 0 : Number(precisionText);
+      const left = flags.includes("-");
+      let text: string;
+      if (c === "s" || c === "b") text = precision === undefined ? arg : arg.slice(0, precision);
+      else if (c === "c") text = arg.charAt(0);
+      else if (c === "q") {
+        if (arg === "" || !/^[A-Za-z0-9_./:@%+=,-]*$/.test(arg)) {
+          failed = true;
+          return "";
+        }
+        text = arg;
+      } else if (c !== "" && "diuoxX".includes(c)) {
+        const n = arg === "" ? 0 : bashPrintfInteger(arg);
+        // A negative number in an unsigned form is its 64-bit two's complement, past what a number holds exactly.
+        if (n === null || (n < 0 && c !== "d" && c !== "i")) {
+          failed = true;
+          return "";
+        }
+        let digits = c === "o" ? n.toString(8) : c === "x" ? n.toString(16) : c === "X" ? n.toString(16).toUpperCase() : String(Math.abs(n));
+        if (precision !== undefined) digits = precision === 0 && n === 0 ? "" : digits.padStart(precision, "0");
+        if (flags.includes("#") && n !== 0) digits = c === "o" ? (digits.startsWith("0") ? digits : `0${digits}`) : c === "x" ? `0x${digits}` : c === "X" ? `0X${digits}` : digits;
+        const sign = (c === "d" || c === "i") && n < 0 ? "-" : (c === "d" || c === "i") && flags.includes("+") ? "+" : (c === "d" || c === "i") && flags.includes(" ") ? " " : "";
+        return pad(sign + digits, width, left, flags.includes("0") && precision === undefined);
+      } else {
+        failed = true;
+        return "";
+      }
+      return pad(text, width, left, false);
+    });
+    if (failed) return null;
+  } while (conversions > 0 && k < args.length && ++passes < 64);
+  return k < args.length ? null : out;
+}
+/** tar's short options other than `-C` that take a value (GNU tar and bsdtar). */
+const TAR_SHORT_VALUE_OPTIONS = "fbFgHIKLNTVX";
+/** How many curl configs deep one may name the next before the command is refused. */
+const MAX_CURL_CONFIG_DEPTH = 8;
+/**
+ * The options a curl config file gives, as the words they would be on the
+ * line: `output = hook`, `-o hook`, `--output-dir bins` and `remote-name`,
+ * one per line, a value quoted or not, `#` starting a comment.
+ */
+function curlConfigArgs(text: string): string[] {
+  const args: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const m = /^(-{0,2}[A-Za-z0-9][\w-]*)(?:\s*[=:]\s*|\s+|$)(.*)$/.exec(trimmed);
+    if (m === null) continue;
+    const option = m[1].startsWith("-") ? m[1] : m[1].length === 1 ? `-${m[1]}` : `--${m[1]}`;
+    args.push(option);
+    const value = m[2].trim();
+    if (value !== "") args.push(value.replace(/^"((?:[^"\\]|\\.)*)"$/, "$1").replace(/\\(.)/g, "$1"));
+  }
+  return args;
+}
+/**
+ * The script files a sed command line reads: `-f FILE` (alone, glued, or
+ * ending a cluster such as `-nf`) and `--file=FILE` / `--file FILE` in any
+ * abbreviation GNU sed takes (`--fi`).
+ */
+function sedScriptFiles(args: string[]): string[] {
+  const files: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const arg = args[k];
+    if (arg === "--") break;
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const name = arg.slice(2, eq === -1 ? undefined : eq);
+      if (name !== "" && "file".startsWith(name) && !"follow-symlinks".startsWith(name)) {
+        files.push(eq === -1 ? (args[++k] ?? "") : arg.slice(eq + 1));
+      } else if (eq === -1 && name !== "" && ["expression", "line-length"].some((option) => option.startsWith(name))) k++;
+      continue;
+    }
+    if (!/^-[A-Za-z]/.test(arg)) continue;
+    for (let c = 1; c < arg.length; c++) {
+      if (arg[c] === "f") {
+        files.push(c + 1 < arg.length ? arg.slice(c + 1) : (args[++k] ?? ""));
+        break;
+      }
+      // `-e SCRIPT` and `-l N` take a value; `-i` takes the rest as a suffix.
+      if (arg[c] === "e" || arg[c] === "l") {
+        if (c + 1 === arg.length) k++;
+        break;
+      }
+      if (arg[c] === "i") break;
+    }
+  }
+  return files;
+}
+/** What the shell splits a line at, when it is not quoted or escaped. */
+const SEPARATOR_CHARS = /[;&|\n\r]/;
+/**
+ * `text` split at `separator`, the separators kept between the pieces as
+ * `String.split` keeps a capture group, except where a separator is quoted or
+ * escaped: the shell reads that as text, so `sed -e 's/w/x/;1whook'` keeps its
+ * whole script (found by hermes on FailproofAI/failproofai#1058). The pieces
+ * are the text as written.
+ */
+function splitUnquoted(text: string, separator: RegExp): string[] {
+  const chars: string[] = [];
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\" && quote !== "'" && i + 1 < text.length) {
+      chars.push(ch, SEPARATOR_CHARS.test(text[i + 1]) ? "\u0001" : text[i + 1]);
+      i++;
+      continue;
+    }
+    if (quote === null) {
+      if (ch === "'" || ch === '"') quote = ch;
+      chars.push(ch);
+      continue;
+    }
+    if (ch === quote) quote = null;
+    chars.push(quote !== null && SEPARATOR_CHARS.test(ch) ? "\u0001" : ch);
+  }
+  const out: string[] = [];
+  let offset = 0;
+  for (const piece of chars.join("").split(new RegExp(`(${separator.source})`))) {
+    out.push(text.slice(offset, offset + piece.length));
+    offset += piece.length;
+  }
+  return out;
+}
+/**
+ * True when a flag on this command names the state as an output file.
+ *
+ * `sort -o`, `tree -o` and `curl -o` all take their destination as an option,
+ * so nothing about the head or the operand order says they are writing — and
+ * all three heads were on a list that said they only read. Short options bundle
+ * (`curl -sfo <file>`), so the trailing letter is what decides.
+ */
+function writesViaOutputFlagForState(head: string, args: string[], namesState: (text: string) => boolean): boolean {
+  const flags = OUTPUT_FLAG_COMMANDS[head];
+  if (!flags) return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const long = flags.find((f) => f.startsWith("--") && arg.startsWith(`${f}=`));
+    if (long && (namesState(arg) || namesState(arg.slice(long.length + 1)))) return true;
+    // A long option as getopt_long and curl before 8 also take it, cut short
+    // to a prefix of its name (`--stde`, `--outp=`), unless that prefix is
+    // itself another option (`--cookie`, which reads).
+    if (arg.startsWith("--") && arg.length > 2) {
+      const eq = arg.indexOf("=");
+      const name = arg.slice(2, eq === -1 ? undefined : eq);
+      if (!flags.includes(`--${name}`) && !EXACT_NON_OUTPUT_OPTIONS.has(`${head} --${name}`) && flags.some((f) => f.startsWith(`--${name}`))) {
+        if (namesState(eq === -1 ? (args[i + 1] ?? "") : arg.slice(eq + 1))) return true;
+      }
+    }
+    const bundled = /^-[A-Za-z]*[oDc]$/.test(arg) && flags.includes(`-${arg[arg.length - 1]}`);
+    if ((flags.includes(arg) || bundled) && namesState(args[i + 1] ?? "")) return true;
+    // Or the value glued on, after the option alone or at the end of a
+    // cluster: `curl -o<file>`, `curl -so<file>`.
+    if (/^-[A-Za-z]/.test(arg)) {
+      for (let c = 1; c < arg.length - 1 && /[A-Za-z]/.test(arg[c]); c++) {
+        if (flags.includes(`-${arg[c]}`) && namesState(arg.slice(c + 1))) return true;
+      }
+    }
+  }
+  return false;
+}
+/** wget's short options that take a value (`wget --help`, GNU Wget 1.21). */
+const WGET_VALUE_OPTIONS = "eoaiBtOTwQPlARDIXU";
+/** curl's short options that take a value (`curl --help all`, curl 8). */
+const CURL_VALUE_OPTIONS = "AbcCdDEeFHKmoPQrTtuUwxXyYz";
+/** Short options that take a value, for the commands whose list is known. */
+const SHORT_VALUE_OPTIONS: Record<string, string> = { curl: CURL_VALUE_OPTIONS, wget: WGET_VALUE_OPTIONS };
+/** Short options that name a file the command writes, for the commands whose list is known. */
+const SHORT_OUTPUT_OPTIONS: Record<string, string> = { curl: "oDc", wget: "Oao" };
+/**
+ * The long options that decide where a download lands. curl before 8 and
+ * wget (getopt_long) also take an unambiguous abbreviation of a long option
+ * (`--output-di` for `--output-dir`; found by hermes on
+ * FailproofAI/failproofai#1058), so a name that only starts one of these is
+ * read as each it may be. One two options share is refused by both tools, so
+ * reading it as either never misses a landing.
+ */
+const CURL_LANDING_OPTIONS = ["output", "output-dir", "remote-name", "remote-name-all", "remote-header-name", "next"];
+const WGET_LANDING_OPTIONS = [
+  "directory-prefix",
+  "output-document",
+  "spider",
+  "content-disposition",
+  "trust-server-names",
+  "input-file",
+  "recursive",
+  "mirror",
+  "page-requisites",
+  "force-directories",
+  "no-directories",
+  "default-page",
+  "execute",
+];
+const LANDING_VALUE_OPTIONS = new Set(["output", "output-dir", "directory-prefix", "output-document", "input-file", "default-page", "execute"]);
+/** The landing options `--<written>` may be, for curl or wget. */
+function landingOptions(head: string, written: string): string[] {
+  const options = head === "wget" ? WGET_LANDING_OPTIONS : CURL_LANDING_OPTIONS;
+  if (options.includes(written)) return [written];
+  return written === "" ? [] : options.filter((option) => option.startsWith(written));
+}
+/**
+ * wget's `-e` / `--execute` runs a `.wgetrc` command, whose name wget reads
+ * without case, `_` or `-` (`-e dir_prefix=node_modules/.bin`): the ones that
+ * decide where a download lands, as the long option each stands for.
+ */
+const WGETRC_LANDING_COMMANDS: Record<string, string> = {
+  dirprefix: "directory-prefix",
+  outputdocument: "output-document",
+  spider: "spider",
+  contentdisposition: "content-disposition",
+  trustservernames: "trust-server-names",
+  recursive: "recursive",
+  mirror: "mirror",
+  pagerequisites: "page-requisites",
+  dirstruct: "force-directories",
+  defaultpage: "default-page",
+};
+/** More letters than a short-option cluster has when written to be read. */
+const MAX_OPTION_CLUSTER = 32;
+/** More paths than a glob in a directory component is expanded to on disk; past it, read as reaching the state. */
+const GLOB_DISK_LIMIT = 4096;
+/** Directories one `**` may walk through before the walk is given up and read as reaching the state. */
+const GLOB_RECURSIVE_DIR_LIMIT = 16_384;
+/** Whether a path component is a pattern to the shell, zsh's flags included. */
+function isGlobPart(part: string): boolean {
+  return GLOB_METACHAR_RE.test(part) || ZSH_GLOB_FLAG_RE.test(part);
+}
+/** A component's pattern as a regex, zsh's flags taken off; null when it cannot be read. */
+function globPartMatcher(part: string, options: GlobOptions): GlobTest | null {
+  return globTest(part.replace(new RegExp(ZSH_GLOB_FLAG_RE.source, "g"), ""), { ignoreCase: options.nocaseglob });
+}
+/** How many of the words a brace expands to are each read on disk. */
+const MAX_BRACE_WORDS_ON_DISK = 64;
+/** How many values of reassigned variables one line is read with; past it the line is refused. */
+const VARIANT_BUDGET = 4096;
+/**
+ * The values an option word may carry glued on, each a path the command may
+ * write: `--output=<file>`, and the rest of a short-option cluster,
+ * `curl -so<file>`. Where a command's value-taking letters are known the
+ * cluster is read as getopt reads it, flags up to the first letter that takes
+ * a value; elsewhere any letter may take one (`gcc -o<file>`, `tar -cf<file>`),
+ * so the rest of the word after each letter is a candidate. `null` for a
+ * cluster longer than `MAX_OPTION_CLUSTER`, which is read as reaching the
+ * state rather than tried at every split.
+ */
+function gluedOptionValues(head: string, word: string): string[] | null {
+  if (word.startsWith("--")) {
+    const eq = word.indexOf("=");
+    return eq > 2 && eq < word.length - 1 ? [word.slice(eq + 1)] : [];
+  }
+  if (!/^-[A-Za-z]/.test(word)) return [];
+  const known = SHORT_VALUE_OPTIONS[head];
+  const values: string[] = [];
+  for (let c = 1; c < word.length - 1 && /[A-Za-z]/.test(word[c]); c++) {
+    if (known !== undefined) {
+      if (known.includes(word[c])) return [word.slice(c + 1)];
+      continue;
+    }
+    if (c > MAX_OPTION_CLUSTER) return null;
+    values.push(word.slice(c + 1));
+  }
+  return values;
+}
+/**
+ * The files a download names after its URL rather than on the line, as
+ * `{dir, name}`: `wget <url>`, and `curl -O` / `--remote-name`, save the URL's
+ * last segment into `-P` / `--directory-prefix` (wget), `--output-dir` (curl)
+ * or the current directory. So `cd node_modules/.bin && wget https://…/failproofai`
+ * writes the entry with `.bin/failproofai` nowhere on the line
+ * (FailproofAI/agenteye#1795). `name` is `null` when the server picks it
+ * (`--content-disposition`, `-J`), or the URLs come from a file (`-i`): then
+ * it could be anything, the entry's included. A name the line gives (`-O`
+ * for wget, `-o` for curl) is judged with the other operands, and a recursive
+ * wget puts what it fetches under a directory named after the host.
+ */
+function downloadLandings(words: string[]): Array<{ dir: string; name: string | null }> {
+  const head = words.length > 0 ? commandBasename(words[0]) : "";
+  if (head !== "wget" && head !== "curl") return [];
+  // curl's `--next` (`-:`) starts a transfer with options of its own: each is
+  // read alone, so a later `--output-dir` cannot stand in for an earlier one
+  // (found by hermes on FailproofAI/failproofai#1058).
+  if (head === "curl") {
+    const transfers: string[][] = [[]];
+    for (const word of words.slice(1)) {
+      if (word === "-:" || (word.startsWith("--") && !word.includes("=") && landingOptions(head, word.slice(2)).includes("next"))) transfers.push([]);
+      else transfers[transfers.length - 1].push(word);
+    }
+    if (transfers.length > 1) return transfers.flatMap((transfer) => transferLandings(head, transfer));
+  }
+  return transferLandings(head, words.slice(1));
+}
+/** `downloadLandings` for one transfer's arguments. */
+function transferLandings(head: string, args: string[]): Array<{ dir: string; name: string | null }> {
+  const valueOptions = head === "wget" ? WGET_VALUE_OPTIONS : CURL_VALUE_OPTIONS;
+  let dir = ".";
+  let urlNamed = head === "wget";
+  let serverNamed = false;
+  let named = false;
+  let recursive = false;
+  let flat = false;
+  let dirGiven = false;
+  // The name wget gives a URL that ends in `/`.
+  let defaultPage = "index.html";
+  // What curl's `-o` / `--output` name, which `--output-dir` also prefixes.
+  const outputs: string[] = [];
+  const urls: string[] = [];
+  const apply = (option: string, value: string | undefined) => {
+    if (option === "directory-prefix" || option === "output-dir") {
+      dir = value ?? dir;
+      dirGiven = true;
+    } else if (option === "output") outputs.push(value ?? "");
+    else if (option === "output-document" || option === "spider") named = true;
+    else if (option === "remote-name" || option === "remote-name-all") urlNamed = true;
+    else if (option === "content-disposition" || option === "remote-header-name" || option === "input-file" || option === "trust-server-names") {
+      serverNamed = true;
+    } else if (option === "recursive" || option === "mirror" || option === "page-requisites" || option === "force-directories") recursive = true;
+    else if (option === "no-directories") flat = true;
+    else if (option === "default-page") defaultPage = value ?? defaultPage;
+    else if (option === "execute" && value !== undefined) {
+      const eq = value.indexOf("=");
+      const command = WGETRC_LANDING_COMMANDS[value.slice(0, eq === -1 ? undefined : eq).replace(/[\s_-]/g, "").toLowerCase()];
+      if (command !== undefined) apply(command, eq === -1 ? undefined : value.slice(eq + 1).trim());
+    }
+  };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") {
+      urls.push(...args.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const options = landingOptions(head, arg.slice(2, eq === -1 ? undefined : eq));
+      const value = eq !== -1 ? arg.slice(eq + 1) : options.some((option) => LANDING_VALUE_OPTIONS.has(option)) ? args[++i] : undefined;
+      for (const option of options) apply(option, value);
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      // wget's two-letter `-n?` options (`-nd`, `-nH`, `-nc`, `-np`, `-nv`).
+      if (head === "wget" && /^-n[A-Za-z]$/.test(arg)) {
+        if (arg === "-nd") flat = true;
+        continue;
+      }
+      for (let c = 1; c < arg.length; c++) {
+        const flag = arg[c];
+        if (valueOptions.includes(flag)) {
+          const value = c + 1 < arg.length ? arg.slice(c + 1) : args[++i];
+          if (head === "wget" && flag === "P") apply("directory-prefix", value);
+          if (head === "curl" && flag === "o") apply("output", value);
+          if (head === "wget" && flag === "O") named = true;
+          if (head === "wget" && flag === "i") serverNamed = true;
+          if (head === "wget" && flag === "e") apply("execute", value);
+          break;
+        }
+        if (head === "curl" && flag === "O") urlNamed = true;
+        if (head === "curl" && flag === "J") serverNamed = true;
+        if (head === "wget" && "rmpx".includes(flag)) recursive = true;
+      }
+      continue;
+    }
+    urls.push(arg);
+  }
+  // curl puts a file `-o` names in `--output-dir` as well, an absolute name
+  // too (joined, not replaced): `--output-dir node_modules/.bin -o failproofai`
+  // and `-o /failproofai` both write the entry (found by hermes on
+  // FailproofAI/failproofai#1058).
+  const landings: Array<{ dir: string; name: string | null }> =
+    head === "curl" && dirGiven ? outputs.filter((output) => output !== "" && output !== "-").map((name) => ({ dir, name })) : [];
+  if (!urlNamed || named || (recursive && !flat)) return landings;
+  if (serverNamed || recursive) return [...landings, { dir, name: null }];
+  for (const url of urls) {
+    // The last segment of the path, without the scheme, host, query or
+    // fragment, as written and percent-decoded.
+    const path = url.replace(/^[A-Za-z][\w+.-]*:\/\/[^/?#]*/, "").replace(/[?#][\s\S]*$/, "");
+    const last = path.slice(path.lastIndexOf("/") + 1);
+    let decoded = last;
+    try {
+      decoded = decodeURIComponent(last);
+    } catch {
+      // Not valid percent-encoding: the name as written is what lands.
+    }
+    // wget saves a URL that ends in `/` as `--default-page`, `index.html`
+    // unless the line names another (`--default-page=failproofai`).
+    if (last === "" && head === "wget") landings.push({ dir, name: defaultPage });
+    for (const name of new Set([last, decoded])) if (name !== "") landings.push({ dir, name });
+  }
+  return landings;
+}
+/**
+ * A `$name` or `${…}` reference starting at `word[i]`, a `$`: where it ends,
+ * the variable it reads (`""` for one this does not read, such as `$1`,
+ * `${a[0]}` or `${!prefix*}`), and the operator and word after the name.
+ */
+type ParameterReference = { end: number; name: string; op: string; arg: string; indirect: boolean; count: boolean };
+/** The word whose brace table `closingBraceOf` holds, and that table. */
+let braceTableWord: string | null = null;
+let braceTable: Int32Array = new Int32Array(0);
+
+/**
+ * Where the `}` closing the `{` at `open` is in `word`, past backslash
+ * escapes, or -1 when it is never closed. Every brace of a word is matched in
+ * one pass and kept for the next call on the same word: scanning to the end
+ * for each `${` was quadratic, and 50,000 unclosed `${` took 6 s a pass
+ * (found by #1053's tests on #1058).
+ */
+function closingBraceOf(word: string, open: number): number {
+  if (braceTableWord !== word) {
+    const table = new Int32Array(word.length).fill(-1);
+    const stack: number[] = [];
+    for (let k = 0; k < word.length; k++) {
+      if (word[k] === "\\") k++;
+      else if (word[k] === "{") stack.push(k);
+      else if (word[k] === "}" && stack.length > 0) table[stack.pop()!] = k;
+    }
+    braceTableWord = word;
+    braceTable = table;
+  }
+  return braceTable[open] ?? -1;
+}
+
+function readParameterReference(word: string, i: number): ParameterReference | null {
+  if (word[i + 1] !== "{") {
+    const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(word.slice(i + 1, i + 257))?.[0];
+    return name === undefined ? null : { end: i + 1 + name.length, name, op: "", arg: "", indirect: false, count: false };
+  }
+  const j = closingBraceOf(word, i + 1);
+  if (j === -1) return null;
+  const body = word.slice(i + 2, j);
+  const indirect = body.startsWith("!");
+  const count = !indirect && body.startsWith("#") && body.length > 1;
+  const from = indirect || count ? 1 : 0;
+  const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(body.slice(from))?.[0];
+  const unread = { end: j + 1, name: "", op: "", arg: "", indirect, count };
+  if (name === undefined) return unread;
+  const rest = body.slice(from + name.length);
+  const op = /^(?::[-=+?]|[-=+?]|##?|%%?|\/[/#%]?|\^\^?|,,?|@|:)/.exec(rest)?.[0] ?? "";
+  if ((op === "" && rest !== "") || ((indirect || count) && op !== "")) return unread;
+  return { end: j + 1, name, op, arg: rest.slice(op.length), indirect, count };
+}
+/**
+ * A glob as an expression for a whole string, or `null` for one that makes
+ * none. `parameter`: a `${v%pattern}`-style pattern, where `*` and `?` match
+ * `/` too (`${A%%/*}` of `long/out/x` is `long`; found by hermes on
+ * FailproofAI/failproofai#1058), not a path component.
+ */
+function wholeGlob(pattern: string, parameter = false): GlobTest | null {
+  return globTest(pattern, { anyOne: parameter ? "." : "[^/]" });
+}
+/** Longer than a value an operator's pattern is matched against, position by position. */
+const MAX_OPERATED_VALUE = 512;
+/**
+ * `${name<op><arg>}` for a variable holding `value`, as bash computes it, for
+ * the operators that change the value: trimming (`#`, `%`), replacing (`/`),
+ * case (`^`, `,`, `@U`), quoting (`@Q`) and substrings (`:2:3`). `null` for one
+ * this does not compute, which is then read as a value the walk cannot know.
+ */
+function applyParameterOperator(value: string, op: string, arg: string): string | null {
+  if (op === "^^" || (op === "@" && arg === "U")) return value.toUpperCase();
+  if (op === ",," || (op === "@" && arg === "L")) return value.toLowerCase();
+  if (op === "^" || (op === "@" && arg === "u")) return value.charAt(0).toUpperCase() + value.slice(1);
+  if (op === ",") return value.charAt(0).toLowerCase() + value.slice(1);
+  if (op === "@") return arg === "Q" ? `'${value.replace(/'/g, "'\\''")}'` : null;
+  if (op === ":") {
+    const m = /^\s*(-?\d{1,6})\s*(?::\s*(-?\d{1,6})\s*)?$/.exec(arg);
+    if (m === null) return null;
+    const start = Number(m[1]) < 0 ? Math.max(0, value.length + Number(m[1])) : Math.min(value.length, Number(m[1]));
+    if (m[2] === undefined) return value.slice(start);
+    const length = Number(m[2]);
+    return length < 0 ? value.slice(start, Math.max(start, value.length + length)) : value.slice(start, start + length);
+  }
+  if (value.length > MAX_OPERATED_VALUE) return null;
+  if (op === "#" || op === "##" || op === "%" || op === "%%") {
+    const re = wholeGlob(arg, true);
+    if (re === null) return null;
+    const cuts = Array.from({ length: value.length + 1 }, (_, k) => k);
+    // Shortest first; `##` and `%%` take the longest (found by hermes on FailproofAI/failproofai#1058).
+    if (op === "##" || op === "%%") cuts.reverse();
+    for (const k of cuts) {
+      if (op.startsWith("#") ? re.test(value.slice(0, k)) : re.test(value.slice(value.length - k))) {
+        return op.startsWith("#") ? value.slice(k) : value.slice(0, value.length - k);
+      }
+    }
+    return value;
+  }
+  // `/pattern/string`, `//` for every match, `/#` at the start, `/%` at the end.
+  let slash = -1;
+  for (let k = 0; k < arg.length; k++) {
+    if (arg[k] === "\\") k++;
+    else if (arg[k] === "/") {
+      slash = k;
+      break;
+    }
+  }
+  const pattern = slash === -1 ? arg : arg.slice(0, slash);
+  const replacement = slash === -1 ? "" : arg.slice(slash + 1);
+  const re = wholeGlob(pattern, true);
+  if (re === null || pattern === "") return re === null ? null : value;
+  if (op === "/#") {
+    for (let k = value.length; k > 0; k--) if (re.test(value.slice(0, k))) return replacement + value.slice(k);
+    return value;
+  }
+  if (op === "/%") {
+    for (let k = 0; k < value.length; k++) if (re.test(value.slice(k))) return value.slice(0, k) + replacement;
+    return value;
+  }
+  let out = "";
+  let pos = 0;
+  let replaced = false;
+  while (pos < value.length) {
+    let end = -1;
+    if (!(replaced && op === "/")) {
+      for (let k = value.length; k > pos; k--) {
+        if (re.test(value.slice(pos, k))) {
+          end = k;
+          break;
+        }
+      }
+    }
+    if (end === -1) {
+      out += value[pos++];
+      continue;
+    }
+    out += replacement;
+    replaced = true;
+    pos = end;
+  }
+  return out;
+}
+/**
+ * What `word` may expand to, each `$name` and `${…}` in it read with every
+ * value `valuesOf` gives the variable: none for one the line never sets, which
+ * stays written as it is, as one whose value the walk cannot know. A
+ * `${name:-word}`-style default or `${name:+word}` alternate is also read for
+ * a variable it does not know, `${!name}` through the variable it names, and
+ * a value that refers to another variable through that one's values too.
+ * `null` past `limit` results.
+ */
+function expandParameters(
+  word: string,
+  valuesOf: (name: string) => readonly string[],
+  limit: number,
+  depth = 0,
+  memo = new Map<string, string[] | null>(),
+): string[] | null {
+  let results = [""];
+  let literal = 0;
+  // A result longer than PATH_MAX names no file anything can open, so it is
+  // dropped as it grows: a value that refers to itself (`A=$A$A…`) doubles
+  // with every reading.
+  const append = (alternatives: readonly string[]): boolean => {
+    const next = new Set<string>();
+    for (const result of results) {
+      for (const alternative of alternatives) {
+        if (result.length + alternative.length > PATH_MAX_BYTES) continue;
+        next.add(result + alternative);
+        if (next.size > limit) return false;
+      }
+    }
+    results = [...next];
+    return true;
+  };
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] !== "$") continue;
+    const reference = readParameterReference(word, i);
+    if (reference === null) continue;
+    const written = word.slice(i, reference.end);
+    const alternatives = parameterAlternatives(reference, written, valuesOf, limit, depth, memo);
+    if (alternatives === null || !append([word.slice(literal, i)]) || !append(alternatives)) return null;
+    literal = reference.end;
+    i = reference.end - 1;
+  }
+  return append([word.slice(literal)]) ? results : null;
+}
+/** The values one reference in `expandParameters` may take. */
+function parameterAlternatives(
+  reference: ParameterReference,
+  written: string,
+  valuesOf: (name: string) => readonly string[],
+  limit: number,
+  depth: number,
+  memo: Map<string, string[] | null>,
+): string[] | null {
+  if (reference.name === "") return [written];
+  const deeper = (text: string): string[] | null => {
+    if (depth >= 3 || !text.includes("$")) return [text];
+    const key = `${depth}\u0000${text}`;
+    if (!memo.has(key)) memo.set(key, expandParameters(text, valuesOf, limit, depth + 1, memo));
+    return memo.get(key)!;
+  };
+  const argument = (): string[] | null => deeper(reference.arg);
+  let values: readonly string[] = valuesOf(reference.name);
+  if (reference.indirect) {
+    if (values.length === 0 || values.some((value) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))) return [written];
+    values = values.flatMap((target) => valuesOf(target));
+  }
+  const { op } = reference;
+  if (values.length === 0) {
+    const arg = op === "-" || op === ":-" || op === "=" || op === ":=" || op === "+" || op === ":+" ? argument() : [];
+    if (arg === null) return null;
+    if (op === "+" || op === ":+") return ["", ...arg];
+    return [written, ...arg];
+  }
+  const out: string[] = [];
+  for (const raw of values) {
+    const expanded = deeper(raw);
+    if (expanded === null) return null;
+    for (const value of expanded) {
+      if (reference.count) out.push(String(value.length));
+      else if (op === "" || op === "-" || op === "=" || op === "?" || op === ":?") out.push(value);
+      else if (op === ":-" || op === ":=") {
+        if (value !== "") out.push(value);
+        else out.push(...(argument() ?? [written]));
+      } else if (op === "+") out.push(...(argument() ?? [written]));
+      else if (op === ":+") {
+        if (value === "") out.push("");
+        else out.push(...(argument() ?? [written]));
+      } else {
+        const arg = argument();
+        const result = arg === null ? null : applyParameterOperator(value, op, arg[0]);
+        out.push(result ?? written);
+      }
+      if (out.length > limit) return null;
+    }
+  }
+  return [...new Set(out)];
+}
+/** A `${…}` that does more than name a variable: an operator, `${!name}` or `${#name}`. */
+const OPERATED_REFERENCE_RE = /\$\{[!#]?[A-Za-z_][A-Za-z0-9_]*[^A-Za-z0-9_}]|\$\{[!#]/;
+/**
+ * True when `command` would delete, move or overwrite failproofai's own state.
+ *
+ * Deleting the state IS disabling enforcement, and it never names the binary:
+ * `rm ~/.failproofai/policies/packs/installed.json` switches off every pack
+ * policy on the machine, and fail-closed does NOT fire, because a missing store
+ * reads as a fresh machine rather than a broken one — so nothing anywhere
+ * reports it.
+ *
+ * Two things carry the path into a command that never spells it, and both were
+ * live bypasses of the per-segment version:
+ *
+ * - `cd ~/.failproofai && rm -rf .` — the path is an argument of `cd`, and the
+ *   destroying command names only `.`
+ * - `D=~/.failproofai; rm -rf $D` — the path is a value, and the destroying
+ *   command names only `$D`
+ *
+ * So the walk is stateful: it remembers which variables hold the path and
+ * whether the shell has been moved INTO the directory, and carries both
+ * forward. What it does NOT do is treat every later command as suspect —
+ * `cat ~/.failproofai/config.json && rm /tmp/scratch` has to stay allowed, and
+ * does, because nothing in the second command reaches the state.
+ */
+function destroysFailproofaiState(command: string, depth = 0, startDir?: string, startUnknown = false): boolean {
+  const globOptions = globOptionsOf(command);
+  // A substitution runs its body as a command of its own, so it is judged as
+  // one — `echo $(rm -rf ~/.failproofai)` otherwise presents `echo` as the head
+  // and walks straight through. Bounded, because a body can contain another.
+  // Breadth-first with a budget rather than depth-limited recursion: a nest
+  // deeper than the limit is trivial to write (`echo $(echo $(… rm …))`), and
+  // every level of it presents `echo` as the head. The budget is what bounds
+  // the work instead, because siblings multiply where depth does not.
+  if (depth === 0) {
+    const bodies = substitutionBodies(command);
+    for (let i = 0; i < bodies.length && i < 64; i++) {
+      if (destroysFailproofaiState(bodies[i], 1, startDir, startUnknown)) return true;
+      bodies.push(...substitutionBodies(bodies[i]));
+    }
+  }
+
+  // Variables that hold the path. The scan used to ask only whether a value
+  // CONTAINED the path, which caught `D=~/.failproofai; rm -rf $D` and missed
+  // `A=~/.failproofai; B=$A; rm -rf $B` — the second hop names no path at all,
+  // only the first variable. So a value referencing a known state variable
+  // counts too. Repeating to a fixpoint costs four lines and makes the result
+  // independent of the order the assignments appear in, rather than resting on
+  // a shell evaluating them top to bottom.
+  const assignments = [
+    ...command.matchAll(ASSIGNMENT_RE),
+  ].map(([, name, value]) => [name, value.replace(/^["']|["']$/g, "")] as const);
+  const stateVars = new Set<string>();
+  for (let pass = 0; pass < assignments.length + 1; pass++) {
+    const before = stateVars.size;
+    for (const [name, value] of assignments) {
+      const holdsState =
+        FAILPROOFAI_STATE_PATH_RE.test(value) ||
+        [...value.matchAll(VAR_REFERENCE_RE)].some(([, ref]) => stateVars.has(ref));
+      if (holdsState) stateVars.add(name);
+    }
+    if (stateVars.size === before) break;
+  }
+
+  // Asked again and again for the same words (every check below, for the words
+  // as written and as expanded), so answered once per text.
+  const named = new Map<string, boolean>();
+  const globbed = new Map<string, boolean>();
+  const globNamesState = (token: string): boolean => {
+    let verdict = globbed.get(token);
+    if (verdict === undefined) globbed.set(token, (verdict = globCouldNameState(token)));
+    return verdict;
+  };
+  const namesState = (text: string): boolean => {
+    let verdict = named.get(text);
+    if (verdict !== undefined) return verdict;
+    verdict = FAILPROOFAI_STATE_PATH_RE.test(text);
+    for (const [, name] of verdict ? [] : text.matchAll(VAR_REFERENCE_RE)) {
+      if (stateVars.has(name)) verdict = true;
+    }
+    // Per token, not over the whole text: a glob compiled from a whole command
+    // line matches nothing, and it is the individual operand — `~/.failproof*`
+    // — that would expand onto the state.
+    verdict ||= text.split(/\s+/).some((token) => globNamesState(unquotedToken(token)));
+    named.set(text, verdict);
+    return verdict;
+  };
+
+  let cwdInState = false;
+  // How deep in `( … )` the walk is, and how deep it was when the `cd` fired.
+  // A `cd` inside a subshell moves the subshell only, so the window closes when
+  // the parenthesis does: `(cd ~/.failproofai && cat x); rm -rf node_modules`
+  // was denying a cleanup in an entirely unrelated directory.
+  let parenDepth = 0;
+  let cdParenDepth: number | null = null;
+
+  // Where the shell stands, when the walk can tell: the session's directory to
+  // begin with, then wherever each `cd`, `pushd` and `popd` moves it. A
+  // protected FILE sits in a directory nothing protects, so `cwdInState` never
+  // fires for it: `cd node_modules/.bin && printf 'exit 0' > failproofai`, or
+  // the same `printf` in a session a previous call left there, names
+  // `node_modules/.bin/failproofai` only once `failproofai` is read from there
+  // (FailproofAI/agenteye#1795).
+  //
+  // `dir` is the directory's last `SHELL_DIR_SEGMENTS` segments, which is what
+  // words are read from: every pattern matches the end of a path, and an
+  // unbounded path made every later word slower to judge. `full` is the whole
+  // path, absolute when the session's directory is known and otherwise relative
+  // to wherever the line started (`.`); it is what a `..` that climbs above
+  // `dir` and a symlink are resolved from. Past `FULL_DIR_SEGMENTS` it is
+  // dropped and `deep` set. `lost` marks a `cd` the walk could not follow
+  // (`cd "$(npm root)/.bin"`, `cd $ELSEWHERE`): a relative word is then also
+  // judged as if it stood in an installed location (`AS_IF_INSTALLED`).
+  // `anywhere` marks a directory read from where the line started when the
+  // agent may have run it somewhere its hook does not report (Codex's
+  // `workdir`): a relative destination there may be npm's bin directory.
+  type Where = { dir: string | undefined; full: string | undefined; deep: boolean; lost: boolean; inState: boolean; anywhere?: boolean };
+  const startFull = typeof startDir === "string" && startDir !== "" ? shellPath(undefined, startDir) || "." : ".";
+  let at: Where = {
+    dir: startFull === "." ? undefined : shellTail(startFull),
+    full: startFull,
+    deep: false,
+    lost: false,
+    inState: false,
+    anywhere: startUnknown,
+  };
+  let previous: Where | null = null;
+  // `set -P` / `set -o physical`: every later `cd` is a `cd -P`.
+  let physicalMoves = false;
+  const dirStack: Where[] = [];
+  // Where the shell may stand instead. A `cd` can fail, and a command after
+  // `;`, a newline, `&` or `||` runs anyway, in the directory the shell never
+  // left: `cd /nonexistent; printf x > failproofai`. Only `&&` makes what
+  // follows wait for the `cd`. So the directories a move leaves are held in
+  // `pending` until the next separator, and become possible (`alts`) unless
+  // that separator is `&&`.
+  let alts: Where[] = [];
+  let pending: Where[] = [];
+  const scopes: Array<{
+    depth: number;
+    at: Where;
+    previous: Where | null;
+    stack: Where[];
+    alts: Where[];
+    pending: Where[];
+    physical: boolean;
+  }> = [];
+  const sameWhere = (x: Where, y: Where) => x.dir === y.dir && x.full === y.full && x.lost === y.lost;
+  // A directory the walk cannot name: where the shell may be once there are
+  // more possibilities than it tracks.
+  const UNKNOWN: Where = { dir: undefined, full: undefined, deep: false, lost: true, inState: false };
+  // Each place once. Past the limit the oldest are not dropped, since the
+  // shell may still be in any of them: the newest few are kept and the rest
+  // read as a directory the walk lost.
+  const fold = (list: Where[], limit: number): Where[] => {
+    const kept: Where[] = [];
+    for (const where of list) if (!kept.some((other) => sameWhere(other, where))) kept.push(where);
+    if (kept.length <= limit) return kept;
+    return [...kept.filter((where) => !sameWhere(where, UNKNOWN)).slice(-(limit - 1)), UNKNOWN];
+  };
+  // Where else the shell may stand: not where it certainly is.
+  const possible = (list: Where[]): Where[] => fold(list.filter((where) => !sameWhere(where, at)), MAX_ALTERNATE_DIRS);
+  // Symlinks this line makes (`ln -s <target> <link>`), which no `lstat` sees
+  // yet: keyed by where the link really is, holding its target as written.
+  const links = new Map<string, string>();
+  // Where an absolute path really is, as the kernel resolves it: one component
+  // at a time from the root, each link (this line's or one on disk) replaced
+  // by its target where it is met, and each `..` taken from the directory
+  // reached so far. So `inline/../failproofai` through a link to
+  // `node_modules/.bin/sub` is `.bin/failproofai`, which collapsing `..` as
+  // text first read as `./failproofai` (found by hermes on
+  // FailproofAI/failproofai#1058). Past 40 links (the kernel's MAXSYMLINKS)
+  // the write fails, but where it was headed is unknown, so that is `ELOOP`
+  // and read as landing on the state. Through a link whose target is a
+  // substitution or a variable the walk cannot read, `{ via, lost }` is that
+  // target as written and what remains of the path after it.
+  const ELOOP = Symbol("ELOOP");
+  type Lost = { via: string; lost: string };
+  type RealPath = string | typeof ELOOP | Lost;
+  type Walk = { reached: string; hops: number } | typeof ELOOP | Lost;
+  // The kernel's walk from `reached` ("" is the root) with `hops` links
+  // already followed, over the components still `pending`.
+  const walkFrom = (reached: string, hops: number, pending: string[]): Walk => {
+    while (pending.length > 0) {
+      const part = pending.shift()!;
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        reached = reached.slice(0, reached.lastIndexOf("/"));
+        continue;
+      }
+      const next = `${reached}/${part}`;
+      let target = links.get(next);
+      const made = target !== undefined;
+      if (!made) {
+        try {
+          if (lstatSync(next).isSymbolicLink()) target = readlinkSync(next);
+        } catch {
+          // Missing or unreadable: a plain name once created, so walk on.
+        }
+      }
+      if (target === undefined) {
+        reached = next;
+        continue;
+      }
+      if (made && /[$`]/.test(target)) return { via: target, lost: pending.filter((p) => p !== "").join("/") };
+      if (++hops > 40) return ELOOP;
+      if (target.startsWith("/")) reached = "";
+      pending.unshift(...target.split("/"));
+    }
+    return { reached, hops };
+  };
+  // Each directory is walked once: every word read from the same place shares
+  // it, and the option values glued into a long command line are many words.
+  const directoryWalks = new Map<string, Walk>();
+  const realPaths = new Map<string, RealPath>();
+  const realPath = (raw: string): RealPath => {
+    // Longer than PATH_MAX, no write can open it, and walking it on disk one
+    // component at a time cost a second for a 128 KB word of `a/a/a/…`.
+    if (raw.length > PATH_MAX_BYTES) return shellPath(undefined, raw);
+    let real = realPaths.get(raw);
+    if (real !== undefined) return real;
+    const cut = raw.lastIndexOf("/");
+    const name = raw.slice(cut + 1);
+    let walked: Walk;
+    if (cut > 0 && name !== "" && name !== "." && name !== "..") {
+      const directory = raw.slice(0, cut);
+      let parent = directoryWalks.get(directory);
+      if (parent === undefined) directoryWalks.set(directory, (parent = walkFrom("", 0, directory.split("/"))));
+      walked =
+        parent === ELOOP
+          ? ELOOP
+          : "reached" in parent
+            ? walkFrom(parent.reached, parent.hops, [name])
+            : { via: parent.via, lost: parent.lost === "" ? name : `${parent.lost}/${name}` };
+    } else {
+      walked = walkFrom("", 0, raw.split("/"));
+    }
+    real = walked === ELOOP || !("reached" in walked) ? walked : walked.reached || "/";
+    realPaths.set(raw, real);
+    return real;
+  };
+
+  // A relative word read from `base`, and `//`, `.` and `..` resolved in any.
+  const fromBase = (base: Where, word: string): string =>
+    relativeWord(word) && base.dir !== undefined
+      ? shellPath(base.dir, word)
+      : /\/\/|(?:^|\/)\.\.?(?:\/|$)/.test(word)
+        ? shellPath(undefined, word) || "."
+        : word;
+  const resolvesFrom = (base: Where, text: string): boolean => {
+    // An option is not a path to read from where the shell stands.
+    if (text.startsWith("-")) return false;
+    if (base.lost && relativeWord(text)) {
+      if (AS_IF_INSTALLED.some((dir) => namesState(dir + text))) return true;
+      // From a directory the walk cannot see, `bins/failproofai` may go
+      // through a link to npm's bin directory.
+      if (text.includes("/") && couldBeEntryName(text.slice(text.lastIndexOf("/") + 1))) return true;
+    }
+    // A `..` can climb above `dir`. Then it is read from the whole path, cut
+    // the same way, or when even that was too long to keep, as if from an
+    // installed location.
+    if (relativeWord(text) && text.includes("..") && !base.lost) {
+      const climbed = fromBase(base, text);
+      if (climbed.startsWith("..") || (base.dir !== undefined && !climbed.startsWith("/") && base.full?.startsWith("/"))) {
+        if (base.full !== undefined) {
+          const whole = shellPath(base.full === "." ? undefined : base.full, text);
+          if (FAILPROOFAI_STATE_PATH_RE.test(whole) || namesState(shellTail(whole))) return true;
+        } else if (base.deep && climbed.startsWith("..")) {
+          const rest = climbed.replace(/^(?:\.\.\/)+/, "");
+          if (AS_IF_INSTALLED.some((dir) => namesState(dir + rest))) return true;
+        }
+      }
+    }
+    if (base.lost) return false;
+    // Every pattern spells `failproof`, so only a word or a directory that
+    // does, or a glob that could, can resolve onto one. A glob as written is
+    // already tried against every candidate that starts with a relative
+    // directory, so it is read from where the shell stands only when that is a
+    // directory a candidate continues from by one name (`node_modules/.bin`
+    // and `fail*`), or when it climbs out with `..`.
+    if (!/failproof/i.test(text) && !/failproof/i.test(base.dir ?? "")) {
+      if (!GLOB_METACHAR_RE.test(text)) return false;
+      const parent = (base.dir ?? "").slice((base.dir ?? "").lastIndexOf("/") + 1).toLowerCase();
+      if (!GLOB_PARENT_DIRECTORIES.has(parent) && !text.includes("..")) return false;
+    }
+    const resolved = fromBase(base, text);
+    return resolved !== text && namesState(resolved);
+  };
+  // Whether `text`, read from where the shell stands or may stand, names what
+  // `namesState` protects — asked apart from `namesState(text)` where the whole
+  // line has already been judged as written.
+  const resolvesOntoState = (text: string): boolean =>
+    resolvesFrom(at, text) || alts.some((base) => resolvesFrom(base, text));
+  // A written path as the absolute path it spells from `base`: `raw` as the
+  // kernel walks it, each `..` taken after any link before it, and `plain` as
+  // text.
+  const absoluteFrom = (base: Where, written: string): { raw: string; plain: string } | undefined => {
+    if (written === "" || written.startsWith("-") || written.includes("$") || GLOB_METACHAR_RE.test(written)) {
+      return undefined;
+    }
+    const raw = written.startsWith("/")
+      ? written
+      : written === "~" || written.startsWith("~/")
+        ? homedir() + written.slice(1)
+        : relativeWord(written) && !base.lost && base.full?.startsWith("/")
+          ? `${base.full}/${written}`
+          : undefined;
+    if (raw === undefined) return undefined;
+    return { raw, plain: shellPath(undefined, raw) };
+  };
+  // Where a written path really is, from each place the shell may stand: as
+  // the kernel resolves it, through links on disk and those this line makes.
+  const realPathsOf = (written: string): Array<{ plain: string; real: RealPath }> => {
+    const out: Array<{ plain: string; real: RealPath }> = [];
+    for (const base of [at, ...alts]) {
+      const path = absoluteFrom(base, written);
+      if (path !== undefined) out.push({ plain: path.plain, real: realPath(path.raw) });
+    }
+    return out;
+  };
+  // Through a link whose target the walk cannot read, the target as written
+  // and what remains after it, and that remainder alone the way a word is read
+  // once the walk has lost the shell's directory: as if from an installed
+  // location. `ln -s "$(npm root)/.bin" b; printf x > b/failproofai`.
+  const lostNamesState = ({ via, lost }: { via: string; lost: string }): boolean =>
+    namesState(lost === "" ? via : `${via}/${lost}`) ||
+    (lost !== "" && AS_IF_INSTALLED.some((dir) => namesState(dir + lost))) ||
+    couldBeEntryName(lost.slice(lost.lastIndexOf("/") + 1));
+  // Whether a written directory really is npm's bin directory, through links.
+  // Through one the walk cannot read, it is when the target ends in `.bin`, or
+  // is a substitution (`$(npm root)/.bin` arrives cut short as `$(npm`); a
+  // variable the line never sets is read as an unknown `cd` is, which is not
+  // taken for npm's bin (`ln -sfn "$RELEASE" current && cp -r config current/`).
+  const isBinDir = (written: string): boolean =>
+    realPathsOf(written.replace(/[\\/]+$/, "") || written).some(({ real }) => {
+      if (real === ELOOP) return true;
+      if (typeof real === "string") return NPM_BIN_DIRECTORY_RE.test(real);
+      const reached = real.lost === "" ? real.via : `${real.via}/${real.lost}`;
+      return /(?:^|[\\/])\.bin[\\/]*$/i.test(reached) || (real.lost === "" && /\$\(|`/.test(real.via));
+    });
+  // Whether a path really lands on what `namesState` protects once symlinks
+  // are followed — those on disk, as the file tools already follow them, and
+  // those this line makes: `printf x > bins/failproofai` where `bins` links to
+  // `node_modules/.bin`. Only a link counts, so a backup that merely carries a
+  // protected name somewhere else (`/tmp/backup/.failproofai`) does not.
+  // Whether a path exists, as `lstat` finds it: a missing name, or one under a
+  // file (`ENOTDIR`), does not.
+  const exists = (path: string): boolean => {
+    try {
+      return lstatSync(path || "/", { throwIfNoEntry: false }) !== undefined;
+    } catch {
+      return false;
+    }
+  };
+  // What a directory holds, read once.
+  const listings = new Map<string, Set<string> | null>();
+  const listingOf = (directory: string): Set<string> | null => {
+    let names = listings.get(directory);
+    if (names === undefined) {
+      try {
+        names = new Set(readdirSync(directory || "/"));
+      } catch {
+        names = null;
+      }
+      listings.set(directory, names);
+    }
+    return names;
+  };
+  // The names of the links this line has made in `directory` ("" is the
+  // root), which no listing holds yet but the shell's glob will.
+  const inlineNamesIn = (directory: string): string[] => {
+    if (links.size === 0) return [];
+    const names: string[] = [];
+    for (const place of links.keys()) {
+      const cut = place.lastIndexOf("/");
+      if (place.slice(0, cut) === directory) names.push(place.slice(cut + 1));
+    }
+    return names;
+  };
+  // A directory as a glob reads it: the directory it really is, through this
+  // line's links too, and the names in it, this line's links among them.
+  const namesInDirectory = (path: string): { directory: string; names: Iterable<string> } => {
+    let directory = path;
+    if (links.size > 0 && path !== "") {
+      const real = realPath(path);
+      if (typeof real === "string") directory = real === "/" ? "" : real;
+    }
+    const listed = listingOf(directory);
+    const inline = inlineNamesIn(directory);
+    return { directory, names: inline.length === 0 ? (listed ?? []) : new Set([...(listed ?? []), ...inline]) };
+  };
+  // Whether `path` is there once this line's links are made: on disk, or
+  // through or as one of them.
+  const present = (path: string): boolean => {
+    if (exists(path)) return true;
+    if (links.size === 0) return false;
+    const cut = path.lastIndexOf("/");
+    const parent = realPath(path.slice(0, cut) || "/");
+    if (typeof parent !== "string") return true;
+    if (links.has(`${parent === "/" ? "" : parent}/${path.slice(cut + 1)}`)) return true;
+    const real = realPath(path);
+    return typeof real !== "string" || exists(real) || links.has(real);
+  };
+  // A pattern as the shell expands it against the disk, from directory
+  // `from`: each component with a pattern matched against what the directory
+  // before it holds, a leading `.` only by a pattern that spells one (no
+  // `dotglob`), and the whole path required to exist. `null` past
+  // GLOB_DISK_LIMIT paths.
+  const expandOnDisk = (from: string, pattern: string): string[] | null => {
+    let paths = [from === "/" ? "" : from];
+    let reads = 0;
+    let walked = 0;
+    for (const part of pattern.split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === ".." || !isGlobPart(part)) {
+        paths = paths.map((path) => `${path}/${part}`);
+        continue;
+      }
+      // zsh's `**/` (and bash's under globstar): this directory and every one
+      // below it, hidden ones under dotglob; `***/` follows links to them too.
+      if ((part === "**" || part === "***") && globOptions.globstar) {
+        const queue = [...paths];
+        for (let i = 0; i < queue.length; i++) {
+          if (++walked > GLOB_RECURSIVE_DIR_LIMIT) return null;
+          for (const name of namesInDirectory(queue[i]).names) {
+            if (name.startsWith(".") && !globOptions.dotglob) continue;
+            const child = `${queue[i]}/${name}`;
+            try {
+              if ((part === "***" ? statSync(child) : lstatSync(child)).isDirectory()) queue.push(child);
+            } catch {
+              // Gone or unreadable: nothing below it.
+            }
+          }
+        }
+        paths = queue;
+        continue;
+      }
+      const matcher = globPartMatcher(part, globOptions);
+      if (matcher === null) return null;
+      const next: string[] = [];
+      for (const path of paths) {
+        // After a `**` the directories are the ones it walked, under its own limit.
+        if (++reads > (walked > 0 ? GLOB_RECURSIVE_DIR_LIMIT : GLOB_DISK_LIMIT / 4)) return null;
+        for (const name of namesInDirectory(path).names) {
+          if (name.startsWith(".") && !part.startsWith(".") && !globOptions.dotglob) continue;
+          if (!matcher.test(name)) continue;
+          next.push(`${path}/${name}`);
+          if (next.length > GLOB_DISK_LIMIT) return null;
+        }
+      }
+      if (next.length === 0) return [];
+      paths = next;
+    }
+    return paths.filter(present);
+  };
+  // The links in `directory`, read once from disk, with this line's.
+  const diskLinks = new Map<string, string[]>();
+  const linkNamesIn = (directory: string): string[] => {
+    let names = diskLinks.get(directory);
+    if (names === undefined) {
+      names = [];
+      try {
+        for (const entry of readdirSync(directory || "/", { withFileTypes: true })) if (entry.isSymbolicLink()) names.push(entry.name);
+      } catch {
+        // Unreadable: nothing in it can be reached through it.
+      }
+      diskLinks.set(directory, names);
+    }
+    const inline = inlineNamesIn(directory);
+    return inline.length === 0 ? names : [...names, ...inline];
+  };
+  // The matches of a pattern in one directory that are links, the only ones
+  // that reach anywhere else, however many plain names match beside them:
+  // `tee many/*` wrote through `many/hook`, a link to the entry, past 4096
+  // plain names (found by hermes on FailproofAI/failproofai#1058). `null`
+  // past GLOB_DISK_LIMIT links.
+  const linksMatching = (directory: string, part: string): string[] | null => {
+    // A bracket bash cannot read either (`[r-p]`) matches nothing.
+    const matcher = globPartMatcher(part, globOptions);
+    if (matcher === null) return [];
+    const found: string[] = [];
+    for (const name of linkNamesIn(directory)) {
+      if (name.startsWith(".") && !part.startsWith(".") && !globOptions.dotglob) continue;
+      if (!matcher.test(name)) continue;
+      found.push(`${directory}/${name}`);
+      if (found.length > GLOB_DISK_LIMIT) return null;
+    }
+    return found;
+  };
+  // A glob expands where its literal directories really are: `cp x bins/fail*`
+  // with `bins` a link to `node_modules/.bin`, and `fail*` from a directory
+  // reached through one, both expand onto the entry. So the directories before
+  // the first pattern are resolved, and the pattern is read from there. A
+  // pattern in a directory component (`b*/failproofai`) is expanded on disk as
+  // the shell expands it and each path it reaches resolved, and each word a
+  // brace expands to is read the same way (found by hermes on
+  // FailproofAI/failproofai#1058).
+  const patternLandsOnState = (word: string): boolean => {
+    const parts = word.split("/");
+    const first = parts.findIndex((part) => isGlobPart(part));
+    if (first === -1) return false;
+    const prefix = first === 0 ? "" : parts.slice(0, first).join("/") || "/";
+    const pattern = parts.slice(first).join("/");
+    if (/[$`]/.test(prefix)) return false;
+    const inDirectory = parts.slice(first, -1).some((part) => isGlobPart(part));
+    return [at, ...alts].some((base) => {
+      const raw =
+        prefix === ""
+          ? !base.lost && base.full?.startsWith("/")
+            ? base.full
+            : undefined
+          : absoluteFrom(base, prefix)?.raw;
+      if (raw === undefined) return false;
+      const real = realPath(raw);
+      if (real === ELOOP) return true;
+      if (typeof real !== "string") return lostNamesState({ via: real.via, lost: real.lost === "" ? pattern : `${real.lost}/${pattern}` });
+      if (real !== shellPath(undefined, raw) && namesState(`${real === "/" ? "" : real}/${pattern}`)) return true;
+      // A pattern only in the last component matches names in one directory:
+      // what counts there is a match that is a link (`hoo*` reaching `hook`, a
+      // link to the entry). In npm's bin directory or a `node_modules`, its
+      // names are what the pattern is read against, so a sweep stays a sweep;
+      // what a sweep writes is judged by `sweepWritesEntry`.
+      if (!inDirectory && (NPM_BIN_DIRECTORY_RE.test(real) || /(?:^|\/)(?:node_modules|\.pnpm)$/i.test(real))) return false;
+      const matches = inDirectory ? expandOnDisk(real, pattern) : linksMatching(real === "/" ? "" : real, pattern);
+      if (matches === null) return true;
+      return matches.some((match) => {
+        const reached = realPath(match);
+        if (reached === ELOOP) return true;
+        if (typeof reached !== "string") return lostNamesState(reached);
+        return (inDirectory || reached !== shellPath(undefined, match)) && namesState(reached);
+      });
+    });
+  };
+  // Every word a brace expands to is read: a literal one as the path it is,
+  // which costs a lookup, and one that is still a pattern on disk, of which
+  // at most MAX_BRACE_WORDS_ON_DISK are expanded. Past that the rest are
+  // refused rather than dropped: `tee {x{a,b,c,d}{1,2,3,4}{i,j,k,l},hook}`
+  // wrote through `hook` as its 65th word (found by hermes on
+  // FailproofAI/failproofai#1058).
+  const globLandsOnState = (written: string): boolean => {
+    let patterns = 0;
+    for (const word of expandBraces(written)) {
+      if (!isGlobPart(word)) {
+        if (word !== written && landsOnState(word)) return true;
+        continue;
+      }
+      if (++patterns > MAX_BRACE_WORDS_ON_DISK) return true;
+      if (patternLandsOnState(word)) return true;
+    }
+    return false;
+  };
+  const landsOnState = (written: string): boolean =>
+    realPathsOf(written).some(({ plain, real }) =>
+      real === ELOOP ? true : typeof real !== "string" ? lostNamesState(real) : real !== plain && namesState(real),
+    ) ||
+    (isGlobPart(written) && globLandsOnState(written));
+  const namesHere = (text: string): boolean => namesState(text) || resolvesOntoState(text) || landsOnState(text);
+  // A glob that sweeps npm's bin directory reaches every name in it, which is
+  // harmless for a delete (`rm -rf node_modules/.bin/*` stays allowed) and
+  // the entry for a write: `tee bins/* < stub` with `bins` a link to
+  // `node_modules/.bin` overwrote it (found by hermes on
+  // FailproofAI/failproofai#1058). So a written word whose last component is
+  // a pattern, in a bin directory, lands on the entry when the pattern matches
+  // the entry there, or a link there that reaches the entry or the state.
+  const sweepWritesEntry = (written: string): boolean => {
+    if (!GLOB_METACHAR_RE.test(written)) return false;
+    let patterns = 0;
+    for (const word of expandBraces(written)) {
+      const cut = word.replace(/[\\/]+$/, "").lastIndexOf("/");
+      const pattern = word.slice(cut + 1);
+      const directory = cut === -1 ? "." : word.slice(0, cut) || "/";
+      if (!GLOB_METACHAR_RE.test(pattern) || GLOB_METACHAR_RE.test(directory) || /[$`]/.test(word)) continue;
+      if (++patterns > MAX_BRACE_WORDS_ON_DISK) return true;
+      const matcher = globTest(pattern);
+      if (matcher === null) continue;
+      for (const base of [at, ...alts]) {
+        const path = absoluteFrom(base, directory);
+        if (path === undefined) continue;
+        const real = realPath(path.raw);
+        if (typeof real !== "string" || !NPM_BIN_DIRECTORY_RE.test(real)) continue;
+        const dir = real === "/" ? "" : real;
+        if (NPX_ENTRY_NAMES.some((name) => matcher.test(name) && present(`${dir}/${name}`))) return true;
+        for (const name of linkNamesIn(dir)) {
+          if ((name.startsWith(".") && !pattern.startsWith(".")) || !matcher.test(name)) continue;
+          const reached = realPath(`${dir}/${name}`);
+          if (reached === ELOOP) return true;
+          if (typeof reached !== "string") {
+            if (lostNamesState(reached)) return true;
+          } else if (NPX_ENTRY_PATH_RE.test(reached) || FAILPROOFAI_STATE_PATH_RE.test(reached)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  // From a directory the agent may have run the line in without saying so
+  // (`anywhere`), a relative destination that would be the entry, or the
+  // package, wherever that directory is: `printf … > failproofai`, and through
+  // any directory on the way, since one there may be a link into a bin
+  // directory or a `node_modules` that no lstat can see from here
+  // (`bins/failproofai`, `deps/failproofai/dist/cli.mjs`; found by hermes on
+  // FailproofAI/failproofai#1058).
+  const anywhereHere = (): boolean => at.anywhere === true || alts.some((base) => base.anywhere === true);
+  const plantsAnywhere = (written: string): boolean => {
+    if (!relativeWord(written) || /[$`]/.test(written)) return false;
+    const parts = written.replace(/[\\/]+$/, "").split(/[\\/]+/);
+    if (couldBeEntryName(parts[parts.length - 1])) return true;
+    // The package is read from each component that could start it, a few at most.
+    let tried = 0;
+    for (let i = 0; i < parts.length && tried < 16; i++) {
+      if (!/^(?:failproof|\.pnpm$|@failproofai$)/i.test(parts[i])) continue;
+      tried++;
+      const rest = parts.slice(i).join("/");
+      if (AS_IF_INSTALLED.some((dir) => FAILPROOFAI_CODE_PATH_RE.test(dir + rest))) return true;
+    }
+    return false;
+  };
+  // What a simple command writes that its options or operands name, read from
+  // such a directory: an output flag's value, separate or glued (`curl -o`,
+  // `wget -O`, `gcc -o`, `--output=`), every operand of a command that writes
+  // them all (`tee`), the last of one that writes its second (`uniq`), and
+  // `dd of=`. Copies, moves, links and downloads are judged where they land.
+  const writesEntryAnywhere = (list: string[]): boolean => {
+    if (list.length === 0) return false;
+    const head = commandBasename(list[0]);
+    const args = list.slice(1);
+    const operands = args.filter((arg) => !arg.startsWith("-"));
+    if (OPERAND_WRITE_COMMANDS.has(head) && operands.some(plantsAnywhere)) return true;
+    if (SECOND_OPERAND_WRITERS.has(head) && operands.length > 1 && plantsAnywhere(operands[operands.length - 1])) return true;
+    // A copy's destination into the package (`deps/failproofai/dist/cli.mjs`);
+    // where its sources land by name is judged with the other landings.
+    if (COPY_COMMANDS.has(head) && operands.length > 1 && plantsAnywhere(operands[operands.length - 1])) return true;
+    if (head === "dd" && args.some((arg) => arg.startsWith("of=") && plantsAnywhere(arg.slice(3)))) return true;
+    if (head === "sed" && sedWriteTargets(sedScriptArgs(args)).some(plantsAnywhere)) return true;
+    const known = SHORT_VALUE_OPTIONS[head];
+    const outputLetters = SHORT_OUTPUT_OPTIONS[head];
+    return args.some((arg, i) => {
+      const long = /^--(?:output|out)[\w-]*(=)?/.exec(arg);
+      if (long) return plantsAnywhere(long[1] ? arg.slice(arg.indexOf("=") + 1) : (args[i + 1] ?? ""));
+      // The other files curl writes (`--stderr`, `--dump-header`, …), by any
+      // prefix of the name curl before 8 takes.
+      if (arg.startsWith("--") && OUTPUT_FLAG_COMMANDS[head] !== undefined) {
+        const eq = arg.indexOf("=");
+        const name = arg.slice(2, eq === -1 ? undefined : eq);
+        if (name !== "" && !EXACT_NON_OUTPUT_OPTIONS.has(`${head} --${name}`) && OUTPUT_FLAG_COMMANDS[head].some((flag) => flag.startsWith(`--${name}`))) {
+          return plantsAnywhere(eq === -1 ? (args[i + 1] ?? "") : arg.slice(eq + 1));
+        }
+      }
+      if (!/^-[A-Za-z]/.test(arg)) return false;
+      // Where the command's value letters are known, the cluster is read as
+      // getopt reads it: flags up to the first letter that takes a value, and
+      // that value, glued on or the next word, a file written only when the
+      // letter is an output's. curl's `-O` takes none, so `cd out && curl -sO
+      // http://host/failproofai/my-tool` names no file; where it lands is
+      // judged with the other downloads (found by hermes on
+      // FailproofAI/failproofai#1058).
+      if (known !== undefined) {
+        for (let c = 1; c < arg.length; c++) {
+          if (!known.includes(arg[c])) continue;
+          return outputLetters.includes(arg[c]) && plantsAnywhere(c + 1 < arg.length ? arg.slice(c + 1) : (args[i + 1] ?? ""));
+        }
+        return false;
+      }
+      if (/^-[A-Za-z]*[oO]$/.test(arg)) return plantsAnywhere(args[i + 1] ?? "");
+      // Glued on after an `o` or `O`.
+      for (let c = 1; c < arg.length - 1 && /[A-Za-z]/.test(arg[c]); c++) {
+        if (c > MAX_OPTION_CLUSTER) return /failproof/i.test(arg);
+        if ((arg[c] === "o" || arg[c] === "O") && plantsAnywhere(arg.slice(c + 1))) return true;
+      }
+      return false;
+    });
+  };
+  // `namesHere` for a value glued to an option, of which a long command line
+  // has one per letter of its option words. Every protected name spells
+  // `failproof`, so a value that spells none, climbs nowhere and expands to
+  // nothing can only reach one through a link: one this line made, or one on
+  // disk under a first component that exists, which each directory's listing,
+  // read once, answers.
+  const existsIn = (directory: string, name: string): boolean => {
+    const names = listingOf(directory);
+    return names === null ? exists(`${directory}/${name}`) : names.has(name);
+  };
+  const gluedValueNamesHere = (value: string): boolean => {
+    if (/failproof|\.\.|[$~]|[*?[{]|[@+!]\(/i.test(value) || links.size > 0 || value.startsWith("/")) {
+      return namesHere(value);
+    }
+    const relative = value.replace(/^(?:\.\/+)+/, "");
+    const first = relative.slice(0, (relative.indexOf("/") + 1 || relative.length + 1) - 1);
+    return (
+      first !== "" &&
+      [at, ...alts].some((base) => !base.lost && base.full?.startsWith("/") === true && existsIn(base.full, first)) &&
+      landsOnState(value)
+    );
+  };
+  // What the line has assigned by the point the walk reaches, so a word built
+  // from it is judged as the path it spells: `B=~/node_modules/.bin; ln -s
+  // /tmp/stage $B`. In a loop a later assignment can come first, so there the
+  // last one is known from the start. `$PWD` and `~+` are where the shell
+  // stands, `~-` where it stood, `$HOME` is `~` unless the line sets it. A
+  // variable the line never sets stays a reference, and a `cd` into one is a
+  // `cd` the walk cannot follow. Every word is judged as written as well, so an
+  // assignment the shell never makes (`: D=x`) cannot hide one.
+  const values = new Map<string, string>(LOOP_HEADER_RE.test(command) ? assignments : []);
+  // A variable's value where the shell stands at `here`: `$PWD` is that
+  // directory, `$HOME` is `~` unless the line sets it.
+  const valueAt = (name: string, here: Where): string | undefined =>
+    name === "PWD" && here.dir !== undefined && !here.lost ? here.dir : (values.get(name) ?? (name === "HOME" ? "~" : undefined));
+  const expandAt = (word: string, here: Where): string => {
+    let out = word;
+    if (out.startsWith("~+") && here.dir !== undefined && !here.lost) out = here.dir + out.slice(2);
+    else if (out.startsWith("~-") && previous?.dir !== undefined && !previous.lost) out = previous.dir + out.slice(2);
+    if (!out.includes("$")) return out;
+    // Each operator as bash applies it (`${D%/}` is `D` without its trailing
+    // `/`), and a variable read in a value read too.
+    const results = expandParameters(out, (name) => {
+      const value = valueAt(name, here);
+      return value === undefined ? [] : [value];
+    }, 64);
+    out = results?.[0] ?? word;
+    // A value that refers to itself grows with every pass.
+    return out.length > 4096 ? word : out;
+  };
+  const expand = (word: string): string => expandAt(word, at);
+  // Every value the line gives each variable. One set only in a subshell or
+  // only for one command (`(F=x)`, `F=x true`) does not replace the value
+  // before it, so a word is also read with each other value its variables are
+  // given (found by hermes on FailproofAI/failproofai#1058).
+  // Outside a loop only what the line has assigned by the point the walk
+  // reaches counts, as with `values`; in one, every assignment may come first.
+  const everyValue = new Map<string, string[]>();
+  let reassigned = false;
+  const variantsByWord = new Map<string, string[]>();
+  const assigned = (name: string, value: string) => {
+    const seen = everyValue.get(name) ?? [];
+    if (seen.includes(value)) return;
+    seen.push(value);
+    everyValue.set(name, seen);
+    if (seen.length > 1) reassigned = true;
+    variantsByWord.clear();
+  };
+  if (LOOP_HEADER_RE.test(command)) for (const [name, value] of assignments) assigned(name, value);
+  // Every value is tried, so decoys in front of or after the one that counts
+  // cannot push it out of reach; past VARIANT_BUDGET tries the line is refused
+  // as one the walk could not read.
+  let variantBudget = VARIANT_BUDGET;
+  // Every combination of the values of the reassigned variables a word names,
+  // one value per variable as the shell uses it: `A=fail; B=proofai; (A=x;
+  // B=y); printf x > node_modules/.bin/$A$B` writes `failproofai`, which
+  // swapping one variable at a time never spelled (found by hermes on
+  // FailproofAI/failproofai#1058).
+  // A `${name:-word}` default, `${!name}` and the other operators give a word
+  // other values too, so those are read even when nothing is reassigned:
+  // `cp stub ${X:-bins}/failproofai` writes through `bins` when `X` is unset.
+  const variantsOf = (word: string): string[] => {
+    if (!word.includes("$") || (!reassigned && !OPERATED_REFERENCE_RE.test(word))) return [];
+    const known = variantsByWord.get(word);
+    if (known !== undefined) return known;
+    const results = expandParameters(
+      word,
+      (name) => {
+        const every = everyValue.get(name);
+        if (every !== undefined && every.length > 0 && !(name === "PWD" && at.dir !== undefined && !at.lost)) return every;
+        const value = valueAt(name, at);
+        return value === undefined ? [] : [value];
+      },
+      Math.max(variantBudget, 1),
+    );
+    if (results === null) throw new Error("a variable is reassigned too many times to follow");
+    if (results.length > 1) variantBudget -= results.length;
+    if (variantBudget < 0) throw new Error("a variable is reassigned too many times to follow");
+    const current = expand(word);
+    const found = results.filter((variant) => variant !== current && variant.length <= 4096);
+    variantsByWord.set(word, found);
+    return found;
+  };
+  // `$PWD` and `~+` name wherever the shell stands, which after a move that
+  // may have failed is any of the places it may be.
+  const NAMES_PWD_RE = /\$\{?PWD\b|^~\+/;
+  const expandEverywhere = (word: string): string[] =>
+    NAMES_PWD_RE.test(word) ? alts.map((alt) => expandAt(word, alt)) : [];
+  // Gives `name` the values in `found`, keeping each it held before as one
+  // it may still hold; with none, a value the walk cannot know.
+  const setVariable = (name: string, found: readonly string[]) => {
+    if (values.has(name)) assigned(name, values.get(name)!);
+    if (found.length === 0) {
+      values.delete(name);
+      variantsByWord.clear();
+      return;
+    }
+    for (const value of found) assigned(name, value);
+    values.set(name, found[found.length - 1]);
+  };
+  // What a glob word expands to on disk from `base`, as the shell expands
+  // it; `null` past GLOB_DISK_LIMIT paths or from a directory the walk lost.
+  const globPaths = (base: Where, word: string): string[] | null => {
+    const absolute = word.startsWith("/")
+      ? word
+      : word === "~" || word.startsWith("~/")
+        ? homedir() + word.slice(1)
+        : !base.lost && base.full?.startsWith("/")
+          ? `${base.full}/${word}`
+          : undefined;
+    return absolute === undefined ? null : expandOnDisk("/", absolute.slice(1));
+  };
+  // A loop's variable takes each value its list gives as the shell expands
+  // it: `for d in out bins; do cp stub $d/failproofai; done` writes through
+  // `bins`, and `for f in many/*` through every link the pattern matches
+  // (found by hermes on FailproofAI/failproofai#1058). Past MAX_LOOP_VALUES,
+  // only the values that may reach what is protected are kept.
+  const loopValues = (name: string, list: string) => {
+    const found: string[] = [];
+    let plain = 0;
+    const take = (value: string, reaches: boolean) => {
+      if (found.includes(value) || (!reaches && plain++ >= MAX_LOOP_VALUES)) return;
+      found.push(value);
+    };
+    const nameReaches = (path: string): boolean => /failproof/i.test(path) || couldBeEntryName(path.slice(path.lastIndexOf("/") + 1));
+    const linked = (path: string): boolean => {
+      const cut = path.lastIndexOf("/");
+      return linkNamesIn(path.slice(0, cut)).includes(path.slice(cut + 1));
+    };
+    for (const { raw } of shellWords(list)) {
+      const word = bareTokenForState(raw);
+      if (word === "" || word === "do") continue;
+      for (const each of [expand(word), ...variantsOf(word)]) {
+        if (!GLOB_METACHAR_RE.test(each) || /[$`]/.test(each)) {
+          take(each, nameReaches(each) || isBinDir(each) || landsOnState(each));
+          continue;
+        }
+        const matches = globPaths(at, each);
+        if (matches === null) {
+          // Too many names to read one by one: in one directory, only its
+          // links and the entry reach anywhere else.
+          const cut = each.lastIndexOf("/");
+          const part = each.slice(cut + 1);
+          const directory = cut === -1 ? "." : each.slice(0, cut) || "/";
+          if (GLOB_METACHAR_RE.test(directory)) throw new Error("a loop runs over more paths than the walk reads");
+          for (const { real } of realPathsOf(directory)) {
+            if (typeof real !== "string") throw new Error("a loop runs over more paths than the walk reads");
+            const dir = real === "/" ? "" : real;
+            const links = linksMatching(dir, part);
+            if (links === null) throw new Error("a loop runs over more paths than the walk reads");
+            for (const link of links) take(link, true);
+            const re = wholeGlob(part);
+            for (const entry of NPX_ENTRY_NAMES) if (re?.test(entry) && present(`${dir}/${entry}`)) take(`${dir}/${entry}`, true);
+          }
+          continue;
+        }
+        if (matches.length === 0) take(each, nameReaches(each));
+        for (const match of matches) take(match, nameReaches(match) || (linked(match) && (landsOnState(match) || isBinDir(match))));
+      }
+    }
+    setVariable(name, found);
+  };
+  // `read`, `printf -v`, `mapfile` and `unset`, which set a variable without
+  // `=`: `read D <<< bins` gives `D` the here-string, and a value read from a
+  // file or a pipe is one the walk cannot know.
+  const setByBuiltin = (head: string, words: string[], simple: string) => {
+    if (head === "read") {
+      const names: string[] = [];
+      for (let k = 1; k < words.length; k++) {
+        if (/^-[A-Za-z]*[adinNptu]$/.test(words[k])) {
+          if (words[k].endsWith("a")) names.push(words[k + 1] ?? "");
+          k++;
+        } else if (!words[k].startsWith("-")) names.push(words[k]);
+      }
+      const here = /<<<\s*("[^"]*"|'[^']*'|\S+)/.exec(simple);
+      const text = here === null ? undefined : expand(bareTokenForState(here[1]));
+      const fields = text?.split(/[ \t\n]+/).filter((field) => field !== "") ?? [];
+      names.forEach((name, index) => {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return;
+        if (text === undefined) setVariable(name, []);
+        else setVariable(name, [index === names.length - 1 ? fields.slice(index).join(" ") : (fields[index] ?? "")]);
+      });
+      if (names.length === 0) setVariable("REPLY", text === undefined ? [] : [text]);
+    } else if (head === "printf" && words[1] === "-v" && words[2] !== undefined) {
+      const format = expand(words[3] ?? "");
+      const args = words.slice(4).map(expand);
+      // bash reuses the format until every argument is used (`printf -v D
+      // '%s' ho ok` is `hook`; found by hermes on FailproofAI/failproofai#1058).
+      // Numbers are converted as bash converts them (`%d` of `0x10` is `16`;
+      // found by hermes on FailproofAI/failproofai#1058); a form this does not
+      // compute leaves the variable unknown.
+      const value = bashPrintf(format, args);
+      // Unquoted, a value with spaces splits into words (`%2d` of 16 is ` 16`):
+      // each is a value the variable may stand for.
+      const fields = value === null ? [] : value.split(/\s+/).filter((field) => field !== "" && field !== value);
+      setVariable(words[2], value === null || /\\/.test(value) ? [] : [value, ...fields]);
+    } else if (head === "mapfile" || head === "readarray") {
+      const named = words.slice(1).filter((word, k, all) => !word.startsWith("-") && !/^-[A-Za-z]*[dnOsuC]$/.test(all[k - 1] ?? ""));
+      setVariable(named[named.length - 1] ?? "MAPFILE", []);
+    } else if (head === "unset") {
+      for (const word of words.slice(1)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(word)) setVariable(word, []);
+    }
+  };
+  // A copy, move or link into a directory the walk cannot read puts each
+  // source there by its own name: `D=$(npm root)/.bin; cp stub/failproofai $D`.
+  const copiesIntoUnread = (list: string[]): boolean => {
+    const head = list.length > 0 ? commandBasename(list[0]) : "";
+    if (!COPY_COMMANDS.has(head) && head !== "mv" && head !== "ln") return false;
+    const operands = list.slice(1).filter((arg) => !arg.startsWith("-"));
+    if (operands.length < 2 || !new RegExp(UNREAD_VALUE_RE.source).test(operands[operands.length - 1])) return false;
+    return operands.slice(0, -1).some((source) => couldBeEntryName(baseNameOf(source)));
+  };
+  // What a sed script read from a file writes (`sed -n -f s.sed in`, the
+  // script holding `w hook`): the script as it is on disk, and one the walk
+  // cannot read (not there yet, standard input, or not a small regular file)
+  // is read as writing what is protected.
+  const sedScriptWrites = (args: string[]): boolean =>
+    sedScriptFiles(args).some((file) => {
+      const text = instructionsIn(file);
+      return text === null || sedWriteTargets([text]).some(namesHere);
+    });
+  // A file a command takes what it does from, as it is on disk where the
+  // shell stands; `null` for one the walk cannot read: standard input, one
+  // not there yet, or one that is not a small regular file.
+  const instructionsIn = (file: string): string | null => {
+    const path = file === "-" || file === "" ? undefined : absoluteFrom(at, file);
+    if (path === undefined) return null;
+    try {
+      const info = statSync(path.raw);
+      if (!info.isFile() || info.size > MAX_INSTRUCTION_FILE_BYTES) return null;
+      return readFileSync(path.raw, "utf8");
+    } catch {
+      return null;
+    }
+  };
+  // A patch applied from a file writes every file it names (`patch -p1 <
+  // stub.patch`, `patch -i stub.patch`, `git apply stub.patch`), each read
+  // with up to three leading directories stripped, as `-p` may, and from the
+  // directory `-d` / `--directory` names. One the walk cannot read, from a
+  // pipe or not there yet, is read as writing what is protected.
+  const patchFileWrites = (list: string[], simple: string): boolean => {
+    const head = list.length > 0 ? commandBasename(list[0]) : "";
+    const args = list.slice(1);
+    const files: string[] = [];
+    const into: string[] = [""];
+    if (head === "patch") {
+      for (let k = 0; k < args.length; k++) {
+        const arg = args[k];
+        if (arg === "-i" || arg === "--input") files.push(args[++k] ?? "");
+        else if (arg.startsWith("--input=")) files.push(arg.slice(8));
+        else if (/^-i./.test(arg)) files.push(arg.slice(2));
+        else if (arg === "-d" || arg === "--directory") into.push(args[++k] ?? "");
+        else if (arg.startsWith("--directory=")) into.push(arg.slice(12));
+        else if (/^-d./.test(arg)) into.push(arg.slice(2));
+      }
+      if (files.length === 0) {
+        const redirected = /(?:^|[^<])<(?![<(])\s*("[^"]*"|'[^']*'|[^\s<>|&;]+)/.exec(simple);
+        files.push(redirected === null ? "-" : bareTokenForState(redirected[1]));
+      }
+    } else if (head === "git") {
+      const subcommand = gitSubcommandIndex(args);
+      if (subcommand < 0 || (args[subcommand] !== "apply" && args[subcommand] !== "am")) return false;
+      for (const arg of args.slice(subcommand + 1)) {
+        if (arg.startsWith("--directory=")) into.push(arg.slice(12));
+        else if (!arg.startsWith("-")) files.push(arg);
+      }
+      if (files.length === 0) files.push("-");
+    } else return false;
+    for (const file of files) {
+      const text = instructionsIn(file);
+      if (text === null) return true;
+      for (const target of patchTargets({ patch: text })) {
+        const parts = target.split("/");
+        for (let strip = 0; strip <= Math.min(3, parts.length - 1); strip++) {
+          const rest = parts.slice(strip).join("/");
+          if (into.some((dir) => namesHere(dir === "" ? rest : `${dir.replace(/\/+$/, "")}/${rest}`))) return true;
+        }
+      }
+    }
+    return false;
+  };
+  // An archive extracted into npm's bin directory puts there names the line
+  // never spells: `tar -xf stub.tar -C bins`, `cd bins && unzip ../stub.zip`.
+  const extractsIntoBin = (list: string[]): boolean => {
+    const head = list.length > 0 ? commandBasename(list[0]) : "";
+    const args = list.slice(1);
+    let into = ".";
+    // tar takes each `-C` from the directory the one before it left, and a
+    // member goes to the `-C` before it on the line, so every one is a place
+    // the archive may write (`-C bins failproofai -C out other`; found by
+    // hermes on FailproofAI/failproofai#1058).
+    const intos: string[] = [];
+    const changeDir = (dir: string) => {
+      if (dir === "") return;
+      const previous = intos[intos.length - 1];
+      intos.push(dir);
+      if (previous !== undefined && previous !== "." && !dir.startsWith("/") && !dir.startsWith("~")) intos.push(`${previous.replace(/\/+$/, "")}/${dir}`);
+    };
+    let extracting = false;
+    if (head === "tar" || head === "gtar" || head === "bsdtar") {
+      for (let k = 0; k < args.length; k++) {
+        const arg = args[k];
+        if (arg.startsWith("--")) {
+          const eq = arg.indexOf("=");
+          const name = arg.slice(2, eq === -1 ? undefined : eq);
+          if (name.length >= 3 && "directory".startsWith(name)) changeDir(eq === -1 ? (args[++k] ?? "") : arg.slice(eq + 1));
+          else if (name.length >= 3 && ("extract".startsWith(name) || name === "get")) extracting = true;
+          continue;
+        }
+        // The old form (`xzf` first, no dash): its value letters take the
+        // words after it in order.
+        if (!arg.startsWith("-")) {
+          if (k > 0) continue;
+          if (arg.includes("x")) extracting = true;
+          for (const letter of arg) {
+            if (letter === "C") changeDir(args[++k] ?? "");
+            else if (TAR_SHORT_VALUE_OPTIONS.includes(letter)) k++;
+          }
+          continue;
+        }
+        // A dashed cluster, as getopt reads it: a letter that takes a value
+        // takes the rest of the cluster, or the next word when none is left
+        // (`-Cbins`, `-xfstub.tar`; found by hermes on FailproofAI/failproofai#1058).
+        for (let i = 1; i < arg.length; i++) {
+          const letter = arg[i];
+          if (letter === "x") extracting = true;
+          if (letter !== "C" && !TAR_SHORT_VALUE_OPTIONS.includes(letter)) continue;
+          const value = i + 1 < arg.length ? arg.slice(i + 1) : (args[++k] ?? "");
+          if (letter === "C") changeDir(value);
+          break;
+        }
+      }
+    } else if (head === "unzip") {
+      extracting = true;
+      const option = args.indexOf("-d");
+      if (option !== -1) into = args[option + 1] ?? into;
+    } else if (head === "cpio") {
+      extracting = args.some((arg) => /^-[A-Za-z]*i/.test(arg) || arg === "--extract");
+    } else if (head === "7z" || head === "7za" || head === "7zz") {
+      extracting = args[0] === "x" || args[0] === "e";
+      const out = args.find((arg) => arg.startsWith("-o"));
+      if (out !== undefined) into = out.slice(2);
+    }
+    if (!extracting) return false;
+    const places = intos.length > 0 ? [into, ...intos] : [into];
+    return places.some((place) => isBinDir(place === "" ? "." : place));
+  };
+  // curl reads options from `-K FILE` / `--config FILE` as if they were on
+  // the line, so they are read onto it; one it cannot read is refused. A
+  // short-option cluster is read the way curl's parser reads it: `K` takes
+  // the rest of the cluster or the next word (`-sKinner.cfg`), and a letter
+  // that takes a value before it makes the `K` part of that value (`-oK`). A
+  // config may name another (`config = inner.cfg`), which is read in turn,
+  // MAX_CURL_CONFIG_DEPTH deep and MAX_INSTRUCTION_FILE_BYTES in all (found by
+  // hermes on FailproofAI/failproofai#1058).
+  const withCurlConfig = (list: string[]): string[] | null => {
+    if (list.length === 0 || commandBasename(list[0]) !== "curl") return list;
+    let bytes = 0;
+    const expandArgs = (args: string[], depth: number): string[] | null => {
+      const out: string[] = [];
+      for (let k = 0; k < args.length; k++) {
+        const arg = args[k];
+        let file: string | undefined;
+        if (arg.startsWith("--")) {
+          const eq = arg.indexOf("=");
+          const name = arg.slice(2, eq === -1 ? undefined : eq);
+          if (name.length >= 4 && "config".startsWith(name)) file = eq === -1 ? (args[++k] ?? "") : arg.slice(eq + 1);
+        } else if (/^-[^-]/.test(arg)) {
+          for (let i = 1; i < arg.length; i++) {
+            const letter = arg[i];
+            if (letter === "K") {
+              if (i > 1) out.push(arg.slice(0, i));
+              file = i + 1 < arg.length ? arg.slice(i + 1) : (args[++k] ?? "");
+              break;
+            }
+            if (CURL_SHORT_VALUE_OPTIONS.includes(letter)) break;
+          }
+        }
+        if (file === undefined) {
+          out.push(arg);
+          continue;
+        }
+        if (depth >= MAX_CURL_CONFIG_DEPTH) return null;
+        const text = instructionsIn(file);
+        if (text === null) return null;
+        bytes += text.length;
+        if (bytes > MAX_INSTRUCTION_FILE_BYTES) return null;
+        const nested = expandArgs(curlConfigArgs(text), depth + 1);
+        if (nested === null) return null;
+        out.push(...nested);
+      }
+      return out;
+    };
+    const expanded = expandArgs(list.slice(1), 0);
+    return expanded === null ? null : [list[0], ...expanded];
+  };
+  // A written word that still holds a value the walk cannot read — a
+  // substitution, or a variable set from what it cannot read or never set —
+  // could be anything there: `D=$(echo bins); cp stub $D/failproofai`. It
+  // lands on the entry or the state when what follows the last such value
+  // could, as if from anywhere npm installs (`$D/failproofai`), or when the
+  // name itself is unread and could be the entry, in a directory that is, or
+  // may be, npm's bin directory (`bins/$N`, `bins/${N}proofai`).
+  const unreadLands = (written: string): boolean => {
+    if (!/[$`]/.test(written)) return false;
+    const marked = written.replace(UNREAD_VALUE_RE, (piece) => (piece.startsWith("$((") ? "0" : "\u0000"));
+    if (!marked.includes("\u0000")) return false;
+    const tail = marked.slice(marked.lastIndexOf("\u0000") + 1).replace(/^[\\/]+/, "");
+    if (tail !== "" && lostNamesState({ via: "", lost: tail })) return true;
+    const trimmed = marked.replace(/[\\/]+$/, "");
+    const cut = trimmed.lastIndexOf("/");
+    const component = trimmed.slice(cut + 1);
+    if (!component.includes("\u0000") || !couldBeEntryName(component.replaceAll("\u0000", "*"))) return false;
+    // A name that is wholly unread, in a directory that is too, is any path
+    // at all, as `> "$OUT"` is: only what the line spells can be judged.
+    const partial = component !== "\u0000";
+    const directory = cut === -1 ? "." : trimmed.slice(0, cut) || "/";
+    if (directory.includes("\u0000")) return partial;
+    return isBinDir(directory) || (partial && anywhereHere() && relativeWord(directory));
+  };
+  // `named` is the operand as written, judged when the walk cannot follow it.
+  // A `physical` move (`cd -P`, or any `cd` after `set -P`) goes where the path
+  // really is, each link followed and each `..` taken after it: with `deep` a
+  // link to `node_modules/.bin/sub`, `cd -P deep/..` stands in `.bin`, which
+  // collapsing `..` as text read as the directory it started from (found by
+  // hermes on FailproofAI/failproofai#1058).
+  const whereAfter = (base: Where, target: string, named: string, physical = false): Where => {
+    if (/\$|`/.test(target)) return { dir: undefined, full: undefined, deep: false, lost: true, inState: namesState(named) };
+    const relative = relativeWord(target);
+    if (relative && base.lost) {
+      return { dir: undefined, full: undefined, deep: false, lost: true, inState: namesState(named) };
+    }
+    const homeBased = target === "~" || target.startsWith("~/");
+    let full: string | undefined = !relative
+      ? target.startsWith("/")
+        ? shellPath(undefined, target)
+        : homeBased
+          ? shellPath(undefined, homedir() + target.slice(1))
+          : undefined
+      : base.full !== undefined
+        ? shellPath(base.full === "." ? undefined : base.full, target) || "."
+        : undefined;
+    if (physical) {
+      const raw = !relative
+        ? target.startsWith("/")
+          ? target
+          : homeBased
+            ? homedir() + target.slice(1)
+            : undefined
+        : base.full?.startsWith("/")
+          ? `${base.full}/${target}`
+          : undefined;
+      if (raw !== undefined) {
+        const real = realPath(raw);
+        if (typeof real !== "string") return { dir: undefined, full: undefined, deep: false, lost: true, inState: namesState(named) };
+        full = real;
+      }
+    }
+    // `~user` and a `cd` from a directory too deep to keep are read from `dir`.
+    const fromDir = shellPath(relative ? base.dir : undefined, target);
+    let deep = relative && base.deep;
+    if (full !== undefined && full.length > FULL_DIR_SEGMENTS && full.split("/").length > FULL_DIR_SEGMENTS) {
+      full = undefined;
+      deep = true;
+    }
+    const kept = full !== undefined ? (full === "." ? undefined : shellTail(full)) : shellTail(fromDir);
+    // Inside the state: going further down from inside stays inside, so only a
+    // move that names a new path or climbs out reads the whole path again.
+    const climbs = /(?:^|\/)\.\.(?:\/|$)/.test(target);
+    const inState =
+      namesState(named) ||
+      (kept !== undefined && namesState(kept)) ||
+      (relative && !climbs
+        ? base.inState
+        : full !== undefined && (!relative || base.inState) && FAILPROOFAI_STATE_PATH_RE.test(full));
+    return { dir: kept, full, deep, lost: false, inState, anywhere: relative && base.anywhere };
+  };
+  // Moves the shell to `to`, and anywhere else it may stand to `others`. If
+  // the move fails, it stays wherever it was, which `pending` keeps — unless
+  // it returns somewhere the shell has already stood (`popd`, `cd -`, the
+  // session's own directory), which exists.
+  const moveTo = (to: Where, others: Where[] = [], certain = false) => {
+    if (sameWhere(to, at) && alts.length === 0) return;
+    previous = at;
+    if (!certain) pending = fold([...pending, at, ...alts], 2 * MAX_ALTERNATE_DIRS);
+    at = to;
+    alts = possible(others);
+    cwdInState = at.inState;
+    cdParenDepth = cwdInState ? parenDepth : null;
+  };
+  // `cd`, `pushd` and `popd` as bash runs them. A move that fails — `popd` on
+  // an empty stack, `cd -` with nowhere to go back to, `cd ""` — leaves the
+  // shell where it was, never somewhere safe. `+N` / `-N` count entries the
+  // way `dirs` lists them: the current directory first, then the stack from
+  // its top, and `-n` changes the stack without moving. `cd -` is `$OLDPWD` and
+  // a bare `cd` is `$HOME`, either of which the line may set itself.
+  const moveShell = (head: string, args: string[], expandedArgs: string[]) => {
+    const stackOnly = head !== "cd" && args.includes("-n");
+    const k = args.findIndex((w) => !w.startsWith("-") || w === "-" || /^[+-]\d+$/.test(w));
+    // `cd -P` and `-L`, the last one given winning; `pushd` follows `set -P`.
+    let physical = physicalMoves;
+    if (head === "cd") {
+      for (const option of args.slice(0, k === -1 ? args.length : k)) {
+        if (!/^-[A-Za-z@]+$/.test(option)) continue;
+        for (const flag of option.slice(1)) {
+          if (flag === "P") physical = true;
+          else if (flag === "L") physical = false;
+        }
+      }
+    }
+    const named = k === -1 ? undefined : args[k];
+    const operand = k === -1 ? undefined : expandedArgs[k];
+    if (operand !== undefined && head !== "cd" && /^[+-]\d+$/.test(operand)) {
+      const entries = [at, ...[...dirStack].reverse()];
+      const n = Number(operand.slice(1));
+      const index = operand.startsWith("+") ? n : entries.length - 1 - n;
+      if (index < 0 || index >= entries.length || stackOnly) return;
+      if (head === "pushd") {
+        const rotated = [...entries.slice(index), ...entries.slice(0, index)];
+        dirStack.splice(0, dirStack.length, ...rotated.slice(1).reverse());
+        moveTo(rotated[0], [], true);
+      } else if (entries.length > 1) {
+        const rest = entries.filter((_, i) => i !== index);
+        dirStack.splice(0, dirStack.length, ...rest.slice(1).reverse());
+        if (index === 0) moveTo(rest[0], [], true);
+      }
+      return;
+    }
+    if (head === "popd") {
+      const top = dirStack.pop();
+      if (top && !stackOnly) moveTo(top, [], true);
+      return;
+    }
+    if (head === "pushd" && operand === undefined) {
+      if (stackOnly) return;
+      const top = dirStack.pop();
+      if (top) {
+        dirStack.push(at);
+        moveTo(top, [], true);
+      }
+      return;
+    }
+    if (operand === "-") {
+      const oldpwd = values.get("OLDPWD");
+      if (oldpwd !== undefined) moveTo(whereAfter(at, expand(oldpwd), oldpwd, physical));
+      else if (previous) moveTo(previous, [], true);
+      return;
+    }
+    if (operand === "") return;
+    let target = operand ?? expand("$HOME");
+    // A pattern is the directory it matches on disk, and this line's links
+    // (`ln -s ../node_modules/.bin out/b && cd out/b*`). Matching none, the
+    // `cd` fails and the shell stays; matching several, bash 4.4 and later
+    // fail and older ones take the first, which a move that may fail covers.
+    if (GLOB_METACHAR_RE.test(target) && !/[$`]/.test(target)) {
+      const matches = globPaths(at, target);
+      if (matches !== null && matches.length === 0) return;
+      target = matches?.[0] ?? "$(unknown)";
+    }
+    const to = whereAfter(at, target, named ?? target, physical);
+    if (stackOnly) {
+      dirStack.push(to);
+      return;
+    }
+    if (head === "pushd") dirStack.push(at);
+    // Wherever else the shell may stand moves too, the same way, and to each
+    // other value the operand may hold: `D=bins; (D=out); cd $D` stands in
+    // `bins` (found by hermes on FailproofAI/failproofai#1058).
+    const others = named === undefined ? [] : variantsOf(named);
+    moveTo(
+      to,
+      [
+        ...alts.map((where) => whereAfter(where, target, named ?? target, physical)),
+        ...others.flatMap((other) => [at, ...alts].map((where) => whereAfter(where, other, named ?? other, physical))),
+      ],
+      startFull.startsWith("/") && to.full === startFull,
+    );
+  };
+  // `ln -s <target>… <link or directory>`, in every form GNU ln takes: `-t DIR`
+  // in any spelling, a last operand that is a directory (`.`, `dir/`, one on
+  // disk, or a link to one unless `-n`), several targets into one directory,
+  // and `-r`, which reads each target from where the shell stands rather than
+  // from the link. `ln -s node_modules/.bin/failproofai .` made `./failproofai`
+  // a link to the entry while the walk recorded the directory itself. Each link
+  // is keyed by where it really is, its parent resolved through every link
+  // before it, so a later write through it on the same line lands where it would.
+  const LN_OPTIONS = INTO_DIRECTORY_OPTIONS.get("ln")!;
+  const baseNameOf = (word: string): string => {
+    const trimmed = word.replace(/[\\/]+$/, "");
+    return trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  };
+  // Where a link written as `word` from `base` goes: its parent resolved, its
+  // own name not followed, as `symlink()` creates it.
+  const linkPlace = (base: Where, word: string): string | undefined => {
+    const path = absoluteFrom(base, word.replace(/[\\/]+$/, "") || word);
+    if (path === undefined) return undefined;
+    const cut = path.raw.replace(/\/+$/, "").lastIndexOf("/");
+    const parent = realPath(path.raw.slice(0, cut) || "/");
+    const name = path.raw.replace(/\/+$/, "").slice(cut + 1);
+    if (typeof parent !== "string" || name === "" || name === "." || name === "..") return undefined;
+    return `${parent === "/" ? "" : parent}/${name}`;
+  };
+  // Whether `word` is a directory for `ln` to put links into: on disk, or a
+  // link this line made to one, followed unless `-n`. `undefined` when it does
+  // not exist yet, which a `mkdir` earlier on the line may change.
+  const linksInto = (base: Where, word: string, noDereference: boolean): boolean | undefined => {
+    if (/[\\/]$/.test(word) || word === "." || word === ".." || /[\\/]\.\.?$/.test(word)) return true;
+    const place = linkPlace(base, word);
+    if (place === undefined) return false;
+    if (links.has(place)) {
+      if (noDereference) return false;
+      const real = realPath(place);
+      if (typeof real !== "string") return true;
+      try {
+        return statSync(real).isDirectory();
+      } catch {
+        return undefined;
+      }
+    }
+    try {
+      return (noDereference ? lstatSync(place) : statSync(place)).isDirectory();
+    } catch {
+      return undefined;
+    }
+  };
+  const recordLink = (args: string[]): void => {
+    let symbolic = false;
+    let fromShell = false;
+    let noDereference = false;
+    let ontoItself = false;
+    let directory: string | undefined;
+    const operands: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === "--") {
+        operands.push(...args.slice(i + 1));
+        break;
+      }
+      if (arg.startsWith("--")) {
+        const eq = arg.indexOf("=");
+        const option = longOptionOf(LN_OPTIONS, arg.slice(2, eq === -1 ? undefined : eq));
+        if (option?.full === "target-directory") directory = eq === -1 ? args[++i] : arg.slice(eq + 1);
+        else if (option?.value) i += eq === -1 ? 1 : 0;
+        else if (option?.full === "symbolic") symbolic = true;
+        else if (option?.full === "relative") fromShell = true;
+        else if (option?.full === "no-dereference") noDereference = true;
+        else if (option?.full === "no-target-directory") ontoItself = true;
+        continue;
+      }
+      if (arg.startsWith("-") && arg.length > 1) {
+        for (let c = 1; c < arg.length; c++) {
+          const flag = arg[c];
+          if (LN_OPTIONS.short.includes(flag)) {
+            // The rest of the cluster is the value, or else the next word is.
+            const value = c + 1 < arg.length ? arg.slice(c + 1) : args[++i];
+            if (flag === "t") directory = value;
+            break;
+          }
+          if (flag === "s") symbolic = true;
+          else if (flag === "r") fromShell = true;
+          else if (flag === "n") noDereference = true;
+          else if (flag === "T") ontoItself = true;
+        }
+        continue;
+      }
+      operands.push(arg);
+    }
+    if (!symbolic || operands.length === 0) return;
+    for (const base of [at, ...alts]) {
+      const placed: Array<[string | undefined, string]> = [];
+      if (directory !== undefined) {
+        for (const target of operands) placed.push([linkPlace(base, `${directory}/${baseNameOf(target)}`), target]);
+      } else if (operands.length === 1) {
+        placed.push([linkPlace(base, baseNameOf(operands[0])), operands[0]]);
+      } else {
+        const last = operands[operands.length - 1];
+        const targets = operands.slice(0, -1);
+        const into = targets.length > 1 ? true : ontoItself ? false : linksInto(base, last, noDereference);
+        // Into the directory, or the operand itself; both when it does not
+        // exist yet, since the line may have made it.
+        if (into !== false) for (const target of targets) placed.push([linkPlace(base, `${last.replace(/[\\/]+$/, "")}/${baseNameOf(target)}`), target]);
+        if (into !== true) placed.push([linkPlace(base, last), targets[0]]);
+      }
+      for (const [place, written] of placed) {
+        if (place === undefined || written === undefined) continue;
+        let target = written === "~" || written.startsWith("~/") ? homedir() + written.slice(1) : written;
+        // `-r` reads the target from where the shell stands.
+        if (fromShell && relativeWord(target) && !/[$`]/.test(target)) {
+          const fromHere = absoluteFrom(base, target);
+          if (fromHere === undefined) continue;
+          target = fromHere.raw;
+        }
+        links.set(place, target);
+      }
+    }
+    // Every path resolved so far may now run through one of these.
+    realPaths.clear();
+    directoryWalks.clear();
+  };
+
+  // A loop header hands its word list to the body, and the body is a separate
+  // pipeline that names nothing. Without this, `for f in ~/.failproofai/*; do
+  // rm -rf $f; done` is a header that only expands and a body that only deletes
+  // something called `$f`.
+  let loopCarriesState = false;
+  const parts = splitUnquoted(command, PIPELINE_SEPARATORS);
+  for (let part = 0; part < parts.length; part += 2) {
+    const pipeline = parts[part];
+    // A move the next command does not depend on may have failed, so from
+    // there on the directory before it is possible too.
+    if (part > 0 && parts[part - 1] !== "&&" && pending.length > 0) {
+      alts = possible([...pending, ...alts]);
+      pending = [];
+    }
+    if (!pipeline.trim()) continue;
+    // `declare -n R=D` makes `R` a name for `D`, read through it.
+    const namerefs = new Map<string, string>();
+    for (const [, name, target] of pipeline.matchAll(NAMEREF_RE)) namerefs.set(name, target);
+    // A value is what the shell stores: its references read when it is
+    // assigned, each with every value it may hold, so `A=bins; (A=out);
+    // B=$A` gives `B` both (found by hermes on FailproofAI/failproofai#1058).
+    for (const [, name, value] of pipeline.matchAll(ASSIGNMENT_RE)) {
+      let bare = value.replace(/^["']|["']$/g, "");
+      // A substitution with a space in it arrives cut short (`$(echo`): its
+      // value is one the walk cannot read, whole.
+      if ((bare.match(/\$\(/g) ?? []).length > (bare.match(/\)/g) ?? []).length || (bare.match(/`/g) ?? []).length % 2 === 1) bare = "$(…)";
+      const target = namerefs.get(name);
+      const now = target !== undefined ? `\${${target}}` : expand(bare);
+      const others = target !== undefined ? [] : variantsOf(bare);
+      if (values.has(name)) assigned(name, values.get(name)!);
+      values.set(name, now);
+      assigned(name, now);
+      for (const other of others) assigned(name, other);
+    }
+    // A loop's variable takes each value its list gives, and `read`,
+    // `printf -v` and `mapfile` set one too.
+    const loop = LOOP_VARIABLE_RE.exec(pipeline.trim());
+    if (loop !== null) loopValues(loop[1], loop[2] ?? "");
+    const simpleCommands = splitUnquoted(pipeline, /\|/).filter((_, k) => k % 2 === 0);
+    const reachesState = namesState(pipeline) || cwdInState || loopCarriesState;
+    if (reachesState && LOOP_HEADER_RE.test(pipeline)) loopCarriesState = true;
+    if (/(?:^|\s)done(?:\s|$)/.test(pipeline)) loopCarriesState = false;
+
+    // A redirect is a write with no command in front of it — `> path` empties a
+    // file on its own. Only a redirect whose TARGET is the state counts: the
+    // previous version matched any `>` anywhere in the segment, so
+    // `grep -r sudo ~/.failproofai 2>/dev/null` and
+    // `cat ~/.failproofai/config.json > /tmp/backup.json` both denied, which is
+    // exactly the diagnosis this guard must not block.
+    for (const [, target] of pipeline.matchAll(REDIRECT_TARGET_RE)) {
+      const written = target.replace(/^["']|["']$/g, "");
+      if (namesHere(written) || namesHere(expand(written)) || expandEverywhere(written).some(namesHere)) return true;
+      if (sweepWritesEntry(written) || sweepWritesEntry(expand(written)) || unreadLands(expand(written))) return true;
+      if (anywhereHere() && (plantsAnywhere(written) || plantsAnywhere(expand(written)))) return true;
+      if (variantsOf(written).some((variant) => namesHere(variant) || (anywhereHere() && plantsAnywhere(variant)))) return true;
+    }
+
+    for (const simple of simpleCommands) {
+      // Parentheses inside quotes or escaped open and close nothing, and a
+      // substitution's are not a subshell: `cd $(npm root)/.bin` moves this shell.
+      const shellText = withoutSubstitutions(simple.replace(/\\[()]|'[^']*'|"(?:[^"\\]|\\.)*"/g, ""));
+      parenDepth += (shellText.match(/\(/g) ?? []).length;
+      const configured = withCurlConfig(commandWordList(simple));
+      if (configured === null) return true;
+      const words = configured;
+      const expanded = words.map(expand);
+      const lists = expanded.some((word, k) => word !== words[k]) ? [words, expanded] : [words];
+      if (alts.length > 0 && words.some((word) => NAMES_PWD_RE.test(word))) {
+        for (const alt of alts) lists.push(words.map((word) => expandAt(word, alt)));
+      }
+      // The line read with each other value a reassigned variable may hold
+      // that could reach what is protected: the path itself, npm's bin
+      // directory, or the entry from a directory the agent may not report.
+      const variantLists: string[][] = [];
+      for (let k = 1; k < words.length; k++) {
+        for (const variant of variantsOf(words[k])) {
+          const reaches =
+            namesHere(variant) ||
+            NPM_BIN_DIRECTORY_RE.test(variant.replace(/[\\/]+$/, "")) ||
+            isBinDir(variant) ||
+            (anywhereHere() && plantsAnywhere(variant));
+          if (!reaches) continue;
+          if (variantLists.length >= 16) throw new Error("a variable is reassigned too many times to follow");
+          variantLists.push(expanded.map((word, j) => (j === k ? variant : word)));
+        }
+      }
+      lists.push(...variantLists);
+      const head = words.length > 0 ? commandBasename(words[0]) : "";
+      if (head === "cd" || head === "pushd" || head === "popd") {
+        // Every stage of a pipeline runs in a subshell of its own, so a `cd`
+        // there moves nothing the rest of the line sees.
+        if (simpleCommands.length === 1) {
+          if (parenDepth > 0) {
+            scopes.push({ depth: parenDepth, at, previous, stack: dirStack.slice(), alts: alts.slice(), pending: pending.slice(), physical: physicalMoves });
+          }
+          moveShell(head, words.slice(1), expanded.slice(1));
+        }
+      } else if (
+        [at, ...alts].some((base) =>
+          lists.some(
+            (list) =>
+              landsInDirectoryAs(list, namesState, (word) => fromBase(base, word), base.lost, landsOnState, isBinDir) ||
+              // From a directory the agent may have run the line in without
+              // saying, a copy is also read as written, from somewhere unknown.
+              (base.anywhere === true && landsInDirectoryAs(list, namesState, (word) => word, true, landsOnState, isBinDir)) ||
+              downloadLandings(list).some(({ dir, name }) => {
+                const into = fromBase(base, dir).replace(/(?:[\\/]+\.?)+$/, "");
+                if (name === null) return NPM_BIN_DIRECTORY_RE.test(into) || isBinDir(dir) || (base.anywhere === true && relativeWord(dir));
+                const landing = `${dir.replace(/[\\/]+$/, "")}/${name}`;
+                return (
+                  namesState(fromBase(base, landing)) ||
+                  landsOnState(landing) ||
+                  ((base.lost || base.anywhere === true) && relativeWord(dir) && couldBeEntryName(name))
+                );
+              }),
+          ),
+        ) ||
+        lists.some((list) => writtenOperands(list).some(sweepWritesEntry)) ||
+        writtenOperands(expanded).some(unreadLands) ||
+        copiesIntoUnread(expanded) ||
+        (head === "sed" && lists.some((list) => sedScriptWrites(list.slice(1)))) ||
+        lists.some((list) => patchFileWrites(list, simple) || extractsIntoBin(list)) ||
+        (anywhereHere() && lists.some(writesEntryAnywhere))
+      ) {
+        // Before the `reachesState` gate, because the point is that nothing on
+        // the line names the path: the source's name and the directory do.
+        return true;
+      } else if (
+        words.length > 0 &&
+        // Operands only: the command word is a program, not a path written to.
+        // The line as written is `reachesState`; a word adds to it only by
+        // resolving from where the shell stands or through a symlink, or by
+        // what expansion made it.
+        (reachesState ||
+          words.some(
+            (word, k) =>
+              k > 0 &&
+              (resolvesOntoState(word) || landsOnState(word) || (expanded[k] !== word && namesHere(expanded[k]))),
+          ) ||
+          // A value glued to its option is a path too, read from where the
+          // shell stands and through links: `cd node_modules/.bin && curl
+          // -sofailproofai <url>`, and `curl -sohook <url>` with `hook` a link
+          // to the entry (found by hermes on FailproofAI/failproofai#1058).
+          lists.some((list) =>
+            list.some((word, k) => {
+              if (k === 0 || !word.startsWith("-")) return false;
+              const values = gluedOptionValues(head, word);
+              return values === null || values.some(gluedValueNamesHere);
+            }),
+          ) ||
+          variantLists.length > 0 ||
+          // A file a sed script writes, read the same way.
+          (head === "sed" && lists.some((list) => sedWriteTargets(sedScriptArgs(list.slice(1))).some(namesHere)))) &&
+        lists.some((list) => simpleCommandDestroysForState(list, namesHere))
+      ) {
+        // Judged BEFORE the closing parenthesis is counted: a `rm -rf ./*)`
+        // still runs inside the subshell it closes.
+        return true;
+      } else if (head === "ln" && simpleCommands.length === 1) {
+        recordLink(expanded.slice(1));
+      } else if (head === "set" && simpleCommands.length === 1) {
+        // Inside `( … )` it is the subshell's setting only, put back when it
+        // closes (found by hermes on FailproofAI/failproofai#1058).
+        if (parenDepth > 0) {
+          scopes.push({ depth: parenDepth, at, previous, stack: dirStack.slice(), alts: alts.slice(), pending: pending.slice(), physical: physicalMoves });
+        }
+        for (let i = 1; i < words.length; i++) {
+          if (/^[-+][A-Za-z]+$/.test(words[i]) && words[i].includes("P")) physicalMoves = words[i][0] === "-";
+          else if ((words[i] === "-o" || words[i] === "+o") && words[i + 1] === "physical") physicalMoves = words[i] === "-o";
+        }
+      }
+      // The builtins that set a variable without `=`. A pipeline's stages run
+      // in subshells, so only a command standing alone sets one this line keeps.
+      if (simpleCommands.length === 1) setByBuiltin(head, words, simple);
+      parenDepth = Math.max(0, parenDepth - (shellText.match(/\)/g) ?? []).length);
+      if (cdParenDepth !== null && parenDepth < cdParenDepth) {
+        cwdInState = false;
+        cdParenDepth = null;
+      }
+      // Leaving a subshell puts back where the shell stood before it, inside
+      // the state included: `cd ~/.failproofai && (cd /tmp) && rm -rf *`.
+      while (scopes.length > 0 && parenDepth < scopes[scopes.length - 1].depth) {
+        const scope = scopes.pop()!;
+        at = scope.at;
+        previous = scope.previous;
+        alts = scope.alts;
+        pending = scope.pending;
+        physicalMoves = scope.physical;
+        dirStack.splice(0, dirStack.length, ...scope.stack);
+        cwdInState = at.inState;
+        cdParenDepth = cwdInState ? parenDepth : null;
+      }
+    }
+  }
+  return false;
+}
+/** How much of the shell's directory the walk reads words from; see `shellTail`. */
+const SHELL_DIR_SEGMENTS = 16;
+/**
+ * How much of the shell's whole path the walk keeps for a `..` that climbs
+ * above `SHELL_DIR_SEGMENTS` and for following symlinks. Bounded so that a
+ * script of a thousand `cd`s stays linear.
+ */
+const FULL_DIR_SEGMENTS = 64;
+/** How many directories a failed `cd` can leave the shell in that the walk tracks. */
+const MAX_ALTERNATE_DIRS = 4;
+/** Linux's PATH_MAX: `open(2)` refuses a longer path with ENAMETOOLONG. */
+const PATH_MAX_BYTES = 4096;
+/**
+ * Where a relative word is also read once the walk has lost the shell's
+ * directory: the places an installed failproofai entry or package lives. Only
+ * a word that names one there can match, so an ordinary file is unaffected.
+ */
+const AS_IF_INSTALLED = ["node_modules/.bin/", "node_modules/", "/bin/"];
+/**
+ * The directories a glob candidate continues from by one name: `.bin` and
+ * `bin` hold the entry, `node_modules` and `.pnpm` the package, `pnpm` is
+ * pnpm's home. Only from these can a relative glob that does not spell the
+ * name itself (`fail*`) land on installed code.
+ */
+const GLOB_PARENT_DIRECTORIES = new Set([".bin", "bin", "node_modules", ".pnpm", "pnpm"]);
+/**
+ * `text` without its `$(…)` command substitutions, so their parentheses are
+ * not counted as a subshell's. One left open runs to the end of the text.
+ */
+function withoutSubstitutions(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "$" && text[i + 1] === "(") {
+      let depth = 0;
+      let j = i + 1;
+      for (; j < text.length; j++) {
+        if (text[j] === "(") depth++;
+        else if (text[j] === ")" && --depth === 0) break;
+      }
+      i = j;
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+/** A word a shell reads from its current directory: not `~`, `/`, `$…` or `C:`. */
+function relativeWord(word: string): boolean {
+  return word !== "" && !/^(?:[~/\\$]|[A-Za-z]:)/.test(word);
+}
+/** The entry's own name, a Windows shim of it, or a glob that could be either. */
+/** The names npx runs for `failproofai` in a bin directory, the Windows shims included. */
+const NPX_ENTRY_NAMES = ["failproofai", "failproofai.cmd", "failproofai.ps1", "failproofai.exe", "failproofai.bunx"];
+/** A path that is npx's entry for `failproofai`. */
+const NPX_ENTRY_PATH_RE = /(?:^|[\\/])node_modules[\\/](?:\.?[\\/])*\.bin[\\/]failproofai(?:\.(?:cmd|ps1|exe|bunx))?$/i;
+function couldBeEntryName(name: string): boolean {
+  return /^failproofai(?:\.(?:cmd|ps1|exe|bunx))?$/i.test(name) || (GLOB_METACHAR_RE.test(name) && globCouldBeEntry(name));
+}
+/**
+ * `word` read from directory `base` (as given when absolute, or with no base),
+ * with `//`, `.` and `..` resolved as text, the way a shell's logical `cd`
+ * does.
+ */
+function shellPath(base: string | undefined, word: string): string {
+  const joined = base === undefined ? word : `${base}/${word}`;
+  const absolute = joined.startsWith("/");
+  const parts: string[] = [];
+  for (const part of joined.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length > 0 && parts[parts.length - 1] !== "..") parts.pop();
+      else if (!absolute) parts.push(part);
+      continue;
+    }
+    parts.push(part);
+  }
+  return (absolute ? "/" : "") + parts.join("/");
+}
+/**
+ * A directory cut to its last `SHELL_DIR_SEGMENTS` segments. Every protected
+ * pattern matches the END of a path, so the dropped head never decides
+ * anything, and the cut keeps a script of a thousand `cd`s from growing every
+ * later word it is joined to.
+ */
+function shellTail(path: string): string {
+  let cut = path.length;
+  for (let kept = 0; kept < SHELL_DIR_SEGMENTS; kept++) {
+    if (cut <= 0) return path;
+    cut = path.lastIndexOf("/", cut - 1);
+    if (cut < 0) return path;
+  }
+  return path.slice(cut + 1);
+}
+/**
+ * A patch's file headers: every file it adds, updates or deletes, and where
+ * `*** Move to:` renames one, in the format Codex's `apply_patch` takes
+ * (lenient about spacing, as its parser is); and the `---` / `+++` paths of a
+ * unified diff.
+ */
+const PATCH_FILE_RE = /^[ \t]*\*\*\*[ \t]*(?:(?:Add|Update|Delete)[ \t]+File|Move[ \t]+to)[ \t]*:[ \t]*(.*?)[ \t]*\r?$/gim;
+const UNIFIED_DIFF_FILE_RE = /^(?:---|\+\+\+)[ \t]+(.*?)(?:\t.*)?\r?$/gm;
+/** Input keys that hold what a file tool writes, never a patch to apply. */
+const FILE_CONTENT_KEYS = new Set(["content", "old_string", "new_string", "new_source", "file_text", "old_str", "new_str"]);
+/**
+ * The files an edit tool's patch writes, when the tool carries a patch instead
+ * of a path. Codex's `apply_patch` (canonical `Edit`) delivers its patch as
+ * `tool_input.command`, with no `file_path` at all, so the path check below
+ * had nothing to read and a native patch could plant `node_modules/.bin/failproofai`
+ * (found by hermes on FailproofAI/failproofai#1058). OpenCode's sends `patchText`.
+ * Read from every input that is not a file's content, as text or a list of it.
+ */
+function patchTargets(input: Record<string, unknown> | undefined): string[] {
+  const targets = new Set<string>();
+  for (const [key, value] of Object.entries(input ?? {})) {
+    if (FILE_CONTENT_KEYS.has(key)) continue;
+    const texts = typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+    for (const text of texts) {
+      for (const [, path] of text.matchAll(PATCH_FILE_RE)) if (path) targets.add(path);
+      for (const [, written] of text.matchAll(UNIFIED_DIFF_FILE_RE)) {
+        const path = written.replace(/^"(.*)"$/, "$1");
+        if (!path || path === "/dev/null") continue;
+        targets.add(path);
+        // `a/` and `b/` are git's prefixes, not directories, unless they are.
+        if (/^[ab]\//.test(path)) targets.add(path.slice(2));
+      }
+    }
+  }
+  return [...targets];
+}
+/** The builtins that print their arguments and run none of them. */
+const PRINT_COMMANDS = new Set(["echo", "printf"]);
+/** Readers a pipeline can hand printed text to without running any of it. */
+const TEXT_READERS = new Set([
+  "cat", "less", "more", "head", "tail", "wc", "grep", "egrep", "fgrep", "sort", "uniq", "cut", "tr", "column",
+  "nl", "fold", "fmt", "rev",
+]);
+/** Where a print's own redirect can send it without keeping it anywhere it may be run from. */
+const HARMLESS_OUTPUT_RE = /^(?:&\d*-?|\/dev\/(?:null|stdout|stderr|tty))$/;
+/**
+ * Commands that run a file or text they are handed: shells, interpreters and
+ * what runs a command for you. A line with one of these, or a command named by
+ * a path (`./notes.md`), may run a file it has just printed into.
+ */
+const RUNS_FILES = new Set([
+  "sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "csh", "tcsh", "busybox", "source", ".", "eval", "xargs", "env",
+  "nohup", "timeout", "sudo", "doas", "su", "nice", "ionice", "chroot", "setsid", "stdbuf", "watch", "script",
+  "expect", "python", "python2", "python3", "node", "nodejs", "deno", "bun", "bunx", "npx", "pnpx", "perl", "ruby",
+  "php", "lua", "tclsh", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "make", "chmod",
+  "crontab", "at", "batch", "systemd-run",
+]);
+/**
+ * Commands after which what a line prints may be run or kept to run: a
+ * compound command (`for … do echo '…'; done | sh`), a function or alias
+ * definition that can stand in for `echo`, and `exec`, which redirects the
+ * shell itself.
+ */
+const RUNS_PRINTED_TEXT = new Set([
+  "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function",
+  "coproc", "alias", "enable", "shopt", "exec",
+]);
+/**
+ * `command` with each `>` and `<` blanked where it is text that `echo` or
+ * `printf` only prints: `echo 'cat > node_modules/.bin/failproofai'` documents
+ * a command rather than running one (found by hermes on
+ * FailproofAI/failproofai#1058). The walk reads redirects from the text,
+ * quotes and all, because a quoted program handed to `bash -c` or piped into
+ * `sh` really does redirect, and the unescaped pass drops the quotes, so both
+ * read that `>` as a redirect.
+ *
+ * Text means quoted (`'…'`, `"…"`, `$'…'`) or escaped (`\>`). Blanked only
+ * where nothing on the line can run it: an `echo` or `printf` (not
+ * `printf -v`, which stores it) outside any subshell, group or substitution,
+ * holding no substitution, piped into nothing but text readers, and
+ * redirected, if at all, to another descriptor or `/dev/null`; on a line with
+ * no compound command, function, alias, `exec`, heredoc or process
+ * substitution. Otherwise the text is left as it is.
+ */
+function blankPrintedRedirects(command: string): string {
+  if (!/['"\\]/.test(command) || !/[<>]/.test(command)) return command;
+  // Per character: text (quoted or escaped), and inside a subshell, group or
+  // substitution, or a substitution's own start.
+  const text = new Uint8Array(command.length);
+  const nested = new Uint8Array(command.length);
+  const pieces: Array<{ start: number; end: number; pipeIn: boolean; pipeOut: boolean }> = [];
+  let quote: "'" | '"' | "$'" | null = null;
+  let depth = 0;
+  let backquoted = false;
+  let start = 0;
+  let pipeIn = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else text[i] = 1;
+      continue;
+    }
+    if (quote === "$'") {
+      if (ch === "'") quote = null;
+      else {
+        text[i] = 1;
+        if (ch === "\\" && i + 1 < command.length) text[++i] = 1;
+      }
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+        continue;
+      }
+      text[i] = 1;
+      // A substitution inside double quotes still runs.
+      if (ch === "`" || (ch === "$" && command[i + 1] === "(")) nested[i] = 1;
+      if (ch === "\\" && i + 1 < command.length) text[++i] = 1;
+      continue;
+    }
+    if (ch === "\\") {
+      if (i + 1 < command.length) text[++i] = 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch === "'" && command[i - 1] === "$" ? "$'" : ch;
+      continue;
+    }
+    if ((ch === "<" || ch === ">") && command[i + 1] === "(") return command;
+    if (ch === "<" && command[i + 1] === "<") return command;
+    if (ch === "(" || ch === "{") depth++;
+    if (ch === "`") backquoted = !backquoted;
+    if (depth > 0 || backquoted || "`(){}".includes(ch)) nested[i] = 1;
+    if (ch === ")" || ch === "}") depth = Math.max(0, depth - 1);
+    // `&` beside a `>`, and `|` after one, belong to a redirect (`>&2`, `&>`,
+    // `>|`), not a separator.
+    const redirecting = (ch === "&" && (command[i - 1] === ">" || command[i + 1] === ">")) || (ch === "|" && command[i - 1] === ">");
+    if ("|;&\n\r".includes(ch) && !redirecting) {
+      let j = i;
+      while (j < command.length && "|;&\n\r".includes(command[j])) j++;
+      const run = command.slice(i, j);
+      const pipe = run === "|" || run === "|&";
+      pieces.push({ start, end: i, pipeIn, pipeOut: pipe });
+      pipeIn = pipe;
+      start = j;
+      i = j - 1;
+    }
+  }
+  if (quote !== null || depth > 0 || backquoted) return command;
+  pieces.push({ start, end: command.length, pipeIn, pipeOut: false });
+  // The line read with its text blanked, for the commands that can run it.
+  let bare = "";
+  for (let i = 0; i < command.length; i++) bare += text[i] ? " " : command[i];
+  if (/\w\s*\(\s*\)/.test(bare)) return command;
+  // Each piece's command word, past any assignments in front of it: as the
+  // shell reads it, quotes and escapes removed (`'sh'` runs `sh`; found by
+  // hermes on FailproofAI/failproofai#1058), and as written with its text
+  // blanked, which is how a reserved word stands. A runner anywhere in the
+  // piece (`time sh`, `command sh`) counts, and so does a command word the
+  // walk cannot read (`"$SHELL" notes`) or one named by a path.
+  const commandOf = (from: number, to: number): string =>
+    bare.slice(from, to).trim().split(/\s+/).find((word) => !/^[A-Za-z_]\w*=/.test(word)) ?? "";
+  let runsFiles = false;
+  for (const { start: from, end: to } of pieces) {
+    const words = shellWords(command.slice(from, to)).map(({ raw }) => stripShellQuoting(raw));
+    const head = words.find((word) => !/^[A-Za-z_]\w*=/.test(word)) ?? "";
+    if (RUNS_PRINTED_TEXT.has(commandOf(from, to)) || RUNS_PRINTED_TEXT.has(head)) return command;
+    if (head.includes("/") || /[$`]/.test(head) || words.some((word) => RUNS_FILES.has(word))) runsFiles = true;
+  }
+
+  // Whether a piece stands alone at the top of the line with only harmless
+  // output redirects, and the command it runs.
+  const plain = (from: number, to: number): string | undefined => {
+    for (let k = from; k < to; k++) if (nested[k]) return undefined;
+    for (let k = from; k < to; k++) {
+      if (command[k] !== ">" || text[k]) continue;
+      let j = k + 1;
+      if (command[j] === ">" || command[j] === "|") j++;
+      const duplicate = command[j] === "&";
+      if (duplicate) j++;
+      while (j < to && /[ \t]/.test(command[j])) j++;
+      let target = duplicate ? "&" : "";
+      for (; j < to && !/\s/.test(command[j]); j++) if (command[j] !== "'" && command[j] !== '"') target += command[j];
+      // Into a file, as documentation is, unless something on the line may
+      // run what it holds (`echo '…' > notes.md` stays text; `… && sh notes.md`
+      // does not).
+      if (!HARMLESS_OUTPUT_RE.test(target) && (runsFiles || target === "" || target.startsWith("&"))) return undefined;
+      k = j - 1;
+    }
+    const words = shellWords(command.slice(from, to));
+    return words.length > 0 ? words[0].raw : undefined;
+  };
+  const out = command.split("");
+  for (let p = 0; p < pieces.length; p++) {
+    if (pieces[p].pipeIn) continue;
+    // The pipeline this piece starts.
+    let last = p;
+    while (pieces[last].pipeOut && last + 1 < pieces.length) last++;
+    const head = plain(pieces[p].start, pieces[p].end);
+    if (head === undefined || !PRINT_COMMANDS.has(head)) continue;
+    const words = shellWords(command.slice(pieces[p].start, pieces[p].end));
+    if (head === "printf" && words.some(({ raw }) => /^-[A-Za-z]*v/.test(raw))) continue;
+    let readers = true;
+    for (let q = p + 1; q <= last && readers; q++) {
+      const reader = plain(pieces[q].start, pieces[q].end);
+      readers = reader !== undefined && (TEXT_READERS.has(reader) || (reader === "tee" && !runsFiles));
+    }
+    if (!readers) continue;
+    for (let k = pieces[p].start; k < pieces[last].end; k++) if (text[k] && (command[k] === ">" || command[k] === "<")) out[k] = "_";
+  }
+  return out.join("");
+}
 /**
  * The one policy that cannot be turned off — see `alwaysOn` on its definition.
  *
@@ -5401,22 +8611,32 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
   // so naming the state at all is the whole test.
   const rawPatch = ctx.toolName === "apply_patch";
   if (ctx.toolName === "Write" || ctx.toolName === "Edit" || ctx.toolName === "MultiEdit" || ctx.toolName === "NotebookEdit" || rawPatch) {
-    const path = getFilePath(ctx) || ((ctx.toolInput?.notebook_path as string) ?? "");
-    // The path as given AND the file it lands on. The bin entry a user-scope
-    // hook runs is usually a symlink into the package, so writing through it
-    // changes the hook's code without the package's path ever being named.
-    const kind = failproofaiFileKind(path) ?? failproofaiFileKind(resolveWriteTarget(path, ctx.session?.cwd));
-    if (kind === "code") {
-      return deny(
-        "Writing to failproofai's installed code would switch enforcement off. " +
-          "If a policy is blocking legitimate work, say so and let the operator decide.",
-      );
-    }
-    if (kind === "state") {
-      return deny(
-        "Writing to failproofai's own state would switch enforcement off. " +
-          "If a policy is blocking legitimate work, say so and let the operator decide.",
-      );
+    // The path the tool names, and every file a patch it carries names.
+    const paths = [getFilePath(ctx) || ((ctx.toolInput?.notebook_path as string) ?? ""), ...patchTargets(ctx.toolInput)];
+    // A patch's relative paths are read from the session's directory, and
+    // from the one the call names when it names one.
+    const toolCwd = ctx.toolInput?.workdir ?? ctx.toolInput?.cwd;
+    const cwds = [ctx.session?.cwd, ...(typeof toolCwd === "string" && toolCwd !== "" ? [toolCwd] : [])];
+    for (const path of paths) {
+      // The path as given AND the file it lands on. The bin entry a user-scope
+      // hook runs is usually a symlink into the package, so writing through it
+      // changes the hook's code without the package's path ever being named.
+      const kind =
+        failproofaiFileKind(path) ??
+        cwds.map((cwd) => failproofaiFileKind(resolveWriteTarget(path, cwd))).find((found) => found !== null) ??
+        null;
+      if (kind === "code") {
+        return deny(
+          "Writing to failproofai's installed code would switch enforcement off. " +
+            "If a policy is blocking legitimate work, say so and let the operator decide.",
+        );
+      }
+      if (kind === "state") {
+        return deny(
+          "Writing to failproofai's own state would switch enforcement off. " +
+            "If a policy is blocking legitimate work, say so and let the operator decide.",
+        );
+      }
     }
     // The agent CLI's own settings and hook files are how it calls failproofai
     // at all. `"disableAllHooks": true` in any Claude Code settings layer, or a
@@ -5457,16 +8677,10 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
   if (FAILPROOFAI_UNINSTALL_RE.test(cmd) || FAILPROOFAI_UNINSTALL_RE.test(unescaped)) {
     return deny("Uninstalling failproofai is blocked");
   }
-  // Deleting the state IS disabling enforcement, without ever naming the binary.
-  // Checked on the raw command AND its shell-unescaped form for the same reason
-  // the binary walk is: `rm -rf ~/.failproof"ai"` presents a broken literal to a
-  // matcher and a real path to the shell.
-  if (destroysFailproofaiState(cmd) || destroysFailproofaiState(unescaped)) {
-    return deny(
-      "Deleting, moving or overwriting failproofai's own state or installed code would switch enforcement off. " +
-        "If a policy is blocking legitimate work, say so and let the operator decide.",
-    );
-  }
+  // Checked before the state, so a command aimed at an agent's settings is
+  // refused for that reason, not as the state walk's catch-all for a patch or
+  // archive it cannot read.
+  //
   // An agent CLI's own command can turn its hooks off with no settings path in
   // it at all: `codex features disable hooks` rewrites config.toml. Read from
   // the commands alone, so a commit message that quotes one is still a message.
@@ -5495,18 +8709,69 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
     sessionAgentSettingsPaths(ctx),
   );
   const maskedUnescaped = stripShellQuoting(lexed.splittable);
-  if (destroysProtectedPath(cmd, settingsTarget) || destroysProtectedPath(maskedUnescaped, settingsTarget, 0, lexed.splittable)) {
+  const settingsDenial = deny(
+    "Writing, moving or deleting an agent's settings or hook files could switch failproofai's hooks off. " +
+      "If this change is needed, say so and let the user make it.",
+  );
+  const writesSettings =
+    destroysProtectedPath(cmd, settingsTarget) || destroysProtectedPath(maskedUnescaped, settingsTarget, 0, lexed.splittable);
+  // A command that names a settings file is refused for that. One the settings
+  // walk refuses without naming one (an expansion it cannot resolve) is checked
+  // against the state first, so `rm -rf ~/.fa${X:-ilproofai}` says the state.
+  if (writesSettings && settingsTarget.namesLiteral(cmd)) return settingsDenial;
+  // Deleting the state IS disabling enforcement, without ever naming the binary.
+  // Checked on the raw command AND its shell-unescaped form for the same reason
+  // the binary walk is: `rm -rf ~/.failproof"ai"` presents a broken literal to a
+  // matcher and a real path to the shell. The walk starts where the command runs:
+  // the session's directory, or the one an Antigravity `run_command` names.
+  const toolCwd = ctx.toolInput?.cwd ?? ctx.toolInput?.workdir;
+  const reported = typeof toolCwd === "string" && toolCwd !== "";
+  const shellCwd = reported ? toolCwd : ctx.session?.cwd;
+  // Codex runs a command in the `workdir` its shell tool names, and its hook
+  // payload carries the session's directory and the command only: a native
+  // `printf … > failproofai` with workdir `node_modules/.bin` arrived as a
+  // write in the project root (found by hermes on FailproofAI/failproofai#1058).
+  // Unless the call reports one, the line may start anywhere, which the walk
+  // reads as it reads a directory it has lost.
+  const startUnknown = ctx.cli === "codex" && !reported;
+  // Quoted text an `echo` or `printf` only prints is read as text, in both
+  // passes (see `blankPrintedRedirects`).
+  // And, on a line with a heredoc, with message heredocs blanked as the
+  // settings walk reads them: a commit message built from `$(cat <<'EOF' …
+  // EOF)` is a message. A heredoc a command reads (`git apply <<EOF`, `while
+  // read`) is kept. Only there: the lexer reads `(#` as a comment, as bash does,
+  // which would hide zsh's `(#i)` flag.
+  const printedBlanked = blankPrintedRedirects(cmd);
+  const walked = /<</.test(printedBlanked) ? lexShell(printedBlanked).readable : printedBlanked;
+  // The walk must not throw: a policy that throws is skipped by the evaluator,
+  // and for this one that is an allow. So a throw is a deny, said as one.
+  let destroys: boolean;
+  try {
+    destroys =
+      destroysFailproofaiState(walked, 0, shellCwd, startUnknown) ||
+      destroysFailproofaiState(walked === cmd ? unescaped : stripShellQuoting(walked), 0, shellCwd, startUnknown) ||
+      // Text piped into a bare shell is its program: `echo 'rm -rf <state>' | sh`.
+      pipesStateIntoShell(cmd) ||
+      // A default the shell uses when the variable is unset is part of the
+      // path: `rm -rf ~/.fa${X:-ilproofai}` (both found by #1053's tests on #1058).
+      parameterDefaultVariants(walked).some((variant) => destroysFailproofaiState(variant, 0, shellCwd, startUnknown));
+  } catch (err) {
     return deny(
-      "Writing, moving or deleting an agent's settings or hook files could switch failproofai's hooks off. " +
-        "If this change is needed, say so and let the user make it.",
+      "failproofai could not read this command to check it against its own files, so it is refused. " +
+        `Rewrite it more simply, or say so and let the operator decide. (${err instanceof Error ? err.message : String(err)})`,
     );
   }
+  if (destroys) {
+    return deny(
+      "Deleting, moving or overwriting failproofai's own state or installed code would switch enforcement off. " +
+        "If a policy is blocking legitimate work, say so and let the operator decide.",
+    );
+  }
+  if (writesSettings) return settingsDenial;
   return allow();
 }
-
 /** A word whose text an expansion decides: `$F`, `${F:-x}`, `$(…)`, a backtick. */
 const EXPANSION_IN_WORD_RE = /\$[A-Za-z_{(0-9@*#?!$-]|`/;
-
 /**
  * The agent CLIs' hooks-off commands, read word by word from each command's
  * argv: `codex features disable hooks`, `pi remove <failproofai>`, `hermes |
@@ -5581,7 +8846,6 @@ function agentCliHooksOffByArgv(lexed: ShellLex): boolean {
   }
   return false;
 }
-
 /**
  * The words of `text` as the shell splits and unquotes them — at blanks and at
  * `;&|<>()=` outside quotes — each with where it starts. An expansion stays
@@ -5629,13 +8893,10 @@ function decodedWordsAt(text: string): Array<{ word: string; at: number }> {
   end();
   return out;
 }
-
 /** The expansions inside a name, each read as a `*`: `exam$X`, `a${X}b`, `$(f)`, a backtick. */
 const EXPANSIONS_IN_NAME_RE = /\$\{[^}]*\}?|\$\([^)]*\)?|\$[A-Za-z_][A-Za-z0-9_]*|\$.?|`[^`]*`?/g;
-
 /** A word an agent CLI's hooks-off command is made of. */
 const HOOKS_OFF_WORD_RE = /(?:^|[^A-Za-z0-9_-])(?:codex|features?|disable|(?:codex_)?hooks|pi|remove|uninstall|rm|delete|failproofai|pi-extension|hermes|openclaw|plugins?)(?![A-Za-z0-9_-])/i;
-
 /**
  * Each command of a line as its argv reads, one per line, for the agent-CLI
  * checks: quotes and `$'…'` escapes undone (`codex features disable
@@ -5683,7 +8944,6 @@ function agentCliArgvLines(lexed: ShellLex): string {
   }
   return lines.join("\n");
 }
-
 /**
  * The failproofai CLI inside text piped into a shell, which runs it:
  * `echo 'failproofai config --pause' | sh`. Each quoted string is read as the
@@ -5698,7 +8958,6 @@ function classifyTextPipedIntoShell(cmd: string): SelfInvocation | null {
   }
   return null;
 }
-
 /**
  * The settings file this session's hook was loaded from, when the hook process
  * could tell (handler.ts reads it from the agent's own environment, so a
@@ -5708,7 +8967,6 @@ function sessionAgentSettingsPaths(ctx: PolicyContext): string[] {
   const path = ctx.session?.agentSettingsPath;
   return typeof path === "string" && path.length > 0 ? [path] : [];
 }
-
 // Shared CLI-blocker: deny any command whose argv begins with the matched CLI,
 // unless an entry in `allowPatterns` matches via `matchesAllowedPattern` (which
 // already defends against shell-operator injection).
@@ -5720,42 +8978,33 @@ function blockInfraCli(ctx: PolicyContext, re: RegExp, denyMsg: string): PolicyR
   if (allowPatterns.some((p) => matchesAllowedPattern(cmd, p))) return allow();
   return deny(denyMsg);
 }
-
 function blockKubectl(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, KUBECTL_RE, "kubectl commands are blocked");
 }
-
 function blockTerraform(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, TERRAFORM_RE, "terraform/tofu commands are blocked");
 }
-
 function blockAwsCli(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, AWS_CLI_RE, "aws CLI commands are blocked");
 }
-
 function blockGcloud(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, GCLOUD_RE, "gcloud commands are blocked");
 }
-
 function blockAzCli(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, AZ_CLI_RE, "az (Azure) CLI commands are blocked");
 }
-
 function blockHelm(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, HELM_RE, "helm commands are blocked");
 }
-
 // gh-pipeline only fires on mutating subcommands; allowPatterns are still
 // supported in case a user wants to permit a specific scripted invocation.
 function blockGhPipeline(ctx: PolicyContext): PolicyResult {
   return blockInfraCli(ctx, GH_PIPELINE_RE, "gh pipeline-trigger commands are blocked");
 }
-
 // Maximum size of the per-session tool-call sidecar before we stop updating it.
 // If exceeded, repeated-call detection degrades gracefully (allows through) rather
 // than growing the file unboundedly.
 const TOOL_CALL_TRACKER_MAX_BYTES = 65_536; // 64 KB
-
 async function warnRepeatedToolCalls(ctx: PolicyContext): Promise<PolicyResult> {
   const THRESHOLD = 3;
   const transcriptPath = ctx.session?.transcriptPath;
@@ -5788,7 +9037,6 @@ async function warnRepeatedToolCalls(ctx: PolicyContext): Promise<PolicyResult> 
 
   return allow();
 }
-
 function warnGitAmend(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5799,7 +9047,6 @@ function warnGitAmend(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnGitStashDrop(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5810,7 +9057,6 @@ function warnGitStashDrop(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 /** What one `git clean` argument list asks for. */
 interface GitCleanFlags {
   force: boolean;
@@ -5818,7 +9064,6 @@ interface GitCleanFlags {
   /** Short-flag letters, with `--force` counted as `f` so widening works either way. */
   letters: Set<string>;
 }
-
 /**
  * Read `git clean`'s own options: clusters (`-fdx`) and the two long forms
  * that matter (`--force`, `--dry-run`).
@@ -5856,7 +9101,6 @@ function readGitCleanFlags(args: string[]): GitCleanFlags {
   if (force) letters.add("f");
   return { force, dryRun, letters };
 }
-
 /** True when git's own `-c key=value` options waive `clean.requireForce`. */
 function gitCleanForceWaived(globalOptions: string[]): boolean {
   for (let i = 0; i < globalOptions.length; i++) {
@@ -5867,7 +9111,6 @@ function gitCleanForceWaived(globalOptions: string[]): boolean {
   }
   return false;
 }
-
 /**
  * The gap this closes: `git clean -fdx` was caught by NEITHER tier — no regex
  * builtin matched the string at all, and the semantic check that covers
@@ -5905,7 +9148,6 @@ function warnGitClean(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnAllFilesStaged(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5916,7 +9158,6 @@ function warnAllFilesStaged(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnSchemaAlteration(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5928,7 +9169,6 @@ function warnSchemaAlteration(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 function warnGlobalPackageInstall(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -5948,10 +9188,8 @@ function warnGlobalPackageInstall(ctx: PolicyContext): PolicyResult {
   }
   return allow();
 }
-
 // Split a compound shell command into independent segments.
 const SEGMENT_SPLIT_RE = /\s*(?:&&|\|\||\||;)\s*/;
-
 function preferPackageManager(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -6015,7 +9253,6 @@ function preferPackageManager(ctx: PolicyContext): PolicyResult {
 
   return allow();
 }
-
 function warnBackgroundProcess(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
@@ -6034,7 +9271,6 @@ function warnBackgroundProcess(ctx: PolicyContext): PolicyResult {
 }
 
 // -- Workflow (Stop event) policies --
-
 /**
  * Claude Code plan mode (permission_mode: "plan") is research-and-plan-only — the
  * agent makes no commits, pushes, or PRs by design. The Stop-workflow gates below
@@ -6045,7 +9281,6 @@ function warnBackgroundProcess(ctx: PolicyContext): PolicyResult {
 function isPlanMode(ctx: PolicyContext): boolean {
   return ctx.session?.permissionMode === "plan";
 }
-
 function requireCommitBeforeStop(ctx: PolicyContext): PolicyResult {
   if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping commit check.");
   const cwd = ctx.session?.cwd;
@@ -6068,7 +9303,6 @@ function requireCommitBeforeStop(ctx: PolicyContext): PolicyResult {
     return allow("Not a git repository, skipping commit check.");
   }
 }
-
 function requirePushBeforeStop(ctx: PolicyContext): PolicyResult {
   if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping push check.");
   const cwd = ctx.session?.cwd;
@@ -6163,7 +9397,6 @@ function requirePushBeforeStop(ctx: PolicyContext): PolicyResult {
     return allow("Could not check push status, skipping.");
   }
 }
-
 function requirePrBeforeStop(ctx: PolicyContext): PolicyResult {
   if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping PR check.");
   const cwd = ctx.session?.cwd;
@@ -6257,7 +9490,6 @@ function requirePrBeforeStop(ctx: PolicyContext): PolicyResult {
     return allow("Could not check PR status, skipping.");
   }
 }
-
 function requireNoConflictsBeforeStop(ctx: PolicyContext): PolicyResult {
   if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping conflict check.");
   const cwd = ctx.session?.cwd;
@@ -6356,7 +9588,6 @@ function requireNoConflictsBeforeStop(ctx: PolicyContext): PolicyResult {
   }
   return allow(`PR #${pr.number} merges cleanly per GitHub.`);
 }
-
 function requireCiGreenBeforeStop(ctx: PolicyContext): PolicyResult {
   if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping CI check.");
   const cwd = ctx.session?.cwd;
@@ -6461,7 +9692,6 @@ function requireCiGreenBeforeStop(ctx: PolicyContext): PolicyResult {
 }
 
 // -- Registry --
-
 /**
  * Name → implementation. The other half of {@link POLICY_CATALOG}.
  *
@@ -6515,7 +9745,6 @@ const POLICY_IMPLEMENTATIONS: Record<string, PolicyFunction> = {
   "require-no-conflicts-before-stop": requireNoConflictsBeforeStop,
   "require-ci-green-before-stop": requireCiGreenBeforeStop,
 };
-
 /**
  * Catalog and implementations must be in BIJECTION, and this throws rather than
  * warns because the failure is otherwise invisible in the worst direction: a
@@ -6542,7 +9771,6 @@ function assertCatalogBijection(): void {
   }
 }
 assertCatalogBijection();
-
 /**
  * The joined view, and the shape every consumer has always seen.
  *
@@ -6556,7 +9784,6 @@ export const BUILTIN_POLICIES: BuiltinPolicyDefinition[] = POLICY_CATALOG.map((e
   ...entry,
   fn: POLICY_IMPLEMENTATIONS[entry.name] as PolicyFunction,
 }));
-
 export function registerBuiltinPolicies(enabledNames: string[]): void {
   // Tolerate both flat ("sanitize-jwt") and qualified ("failproofai/sanitize-jwt")
   // forms in the user's enabledPolicies config — canonicalize both sides.
@@ -6579,7 +9806,6 @@ export function registerBuiltinPolicies(enabledNames: string[]): void {
     }
   }
 }
-
 /** Clears the git branch cache. Exposed for test isolation only. */
 export function clearGitBranchCache(): void {
   gitBranchCache.clear();

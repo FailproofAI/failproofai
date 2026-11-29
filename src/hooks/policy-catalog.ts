@@ -246,7 +246,8 @@ export const POLICY_CATALOG: PolicyCatalogEntry[] = [
     match: {
       events: ["PreToolUse", "PermissionRequest"],
       // `apply_patch` by its own name too: OpenClaw passes its patch tool
-      // through uncanonicalized, where Codex, Copilot and OpenCode map theirs to Edit.
+      // through uncanonicalized, where Codex, Copilot and OpenCode map theirs to Edit
+      // (FailproofAI/failproofai#1058).
       toolNames: ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"],
     },
     defaultEnabled: true,

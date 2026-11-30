@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- `block-rm-rf`: each deletion target is judged on its own, so an `allowPaths` entry elsewhere in the command no longer covers a catastrophic sibling (`rm -rf ~ /tmp/build`, `rm -rf / # cleanup /tmp/build`). Targets and `allowPaths` entries are normalised first, so `rm -rf /tmp/../etc` and `rm -rf /tmp/..` are caught; quoted paths with spaces stay one target, a trailing `# comment` is ignored, and a backslash-newline is joined before the command is split (fixes #1076)
+- `block-rm-rf`: each deletion target is judged on its own, so an `allowPaths` entry elsewhere in the command no longer covers a catastrophic sibling (`rm -rf ~ /tmp/build`, `rm -rf / # cleanup /tmp/build`). Targets and `allowPaths` entries are normalised first, so `rm -rf /tmp/../etc` and `rm -rf /tmp/..` are caught; quoted paths with spaces stay one target, a trailing `# comment` is ignored, and a backslash-newline is joined before the command is split (#1109, fixes #1076)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

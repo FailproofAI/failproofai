@@ -2143,6 +2143,25 @@ function quoteAwareSegments(command: string): Array<string[]> {
     if (tokens.length) segments.push(tokens);
     tokens = [];
   };
+  // Here-documents opened on the current line, in order. Their bodies are
+  // DATA fed to the command's stdin, so once newlines separate commands they
+  // must be skipped: `cat > INSTALL.md <<'EOF'` with a `sudo apt-get …` line
+  // inside writes a file and runs nothing.
+  const pendingHeredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
+  const skipHeredocBodies = (from: number): number => {
+    let at = from;
+    for (const { delimiter, stripTabs } of pendingHeredocs.splice(0)) {
+      while (at < command.length) {
+        const eol = command.indexOf("\n", at);
+        const end = eol < 0 ? command.length : eol;
+        let line = command.slice(at, end).replace(/\r$/, "");
+        if (stripTabs) line = line.replace(/^\t+/, "");
+        at = end + 1;
+        if (line === delimiter) break;
+      }
+    }
+    return at;
+  };
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (quote) {
@@ -2174,9 +2193,23 @@ function quoteAwareSegments(command: string): Array<string[]> {
       quote = c;
       continue;
     }
+    // `<<DELIM` / `<<-DELIM` (not the `<<<` here-string): note the delimiter,
+    // quoted or bare, and keep scanning the line as usual.
+    if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<" && command[i - 1] !== "<") {
+      const m = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()`]+))/.exec(command.slice(i));
+      if (m) {
+        const delimiter = m[2] ?? m[3] ?? (m[4] ?? "").replace(/\\/g, "");
+        if (delimiter) pendingHeredocs.push({ delimiter, stripTabs: m[1] === "-" });
+      }
+    }
     // Separators BEFORE whitespace: `\s` matches a newline too, so testing it
     // first made every newline a plain token break, and `cd /app<newline>sudo …`
     // read as one command whose name is `cd` — allowed by block-sudo.
+    if (c === "\n" && pendingHeredocs.length > 0) {
+      endSegment();
+      i = skipHeredocBodies(i + 1) - 1;
+      continue;
+    }
     if (/[;&|\n\r(){}`]/.test(c)) {
       endSegment();
       continue;

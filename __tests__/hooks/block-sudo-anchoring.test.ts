@@ -163,3 +163,30 @@ describe("a newline starts a new command", () => {
     expect(denied("sudo systemctl status nginx||sudo bash", params)).toBe(true);
   });
 });
+
+/**
+ * A here-document's body is data on stdin, not commands. Once newlines
+ * separated commands, `cat > INSTALL.md <<'EOF'` with a `sudo apt-get …` line
+ * in its body read that line as a command and was denied.
+ */
+describe("here-document bodies are data", () => {
+  it("allows writing a file whose text mentions sudo on its own line", () => {
+    for (const cmd of [
+      "cat > INSTALL.md <<'EOF'\n# Install\nsudo apt-get install -y libfoo\nEOF",
+      'cat > notes.txt <<"END"\nsudo reboot\nEND',
+      "cat > a.txt <<EOF\nsudo id\nEOF\necho done",
+      "cat <<-EOF > b.txt\n\tsudo id\n\tEOF",
+    ]) {
+      expect(denied(cmd), JSON.stringify(cmd)).toBe(false);
+    }
+  });
+
+  it("still denies a command after the here-document ends", () => {
+    expect(denied("cat > a.txt <<EOF\nhello\nEOF\nsudo rm -rf /tmp/x")).toBe(true);
+    expect(denied("cat <<A <<B\nx\nA\ny\nB\nsudo id")).toBe(true);
+  });
+
+  it("does not treat a here-string as a here-document", () => {
+    expect(denied("cat <<< hi\nsudo id")).toBe(true);
+  });
+});

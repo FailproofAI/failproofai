@@ -4,7 +4,7 @@
 
 ### Docs
 
-- The keys and settings docs explain personal and organization keys, the rule that no organization key can manage people, keys or settings, the **keys may live for** limit with its 15-day expiry reminder, extending a working key without changing its secret and renewing an expired one, and that the allowed sign-ins list also governs AI tool connections, the Slack app and personal keys (FailproofAI/agenteye#1882, #1065, from #1064)
+- The keys and settings docs explain personal and organization keys, the rule that an organization key can no longer be created or edited with permission to manage people, keys or settings (an older key that has one keeps working and is marked **too broad**), the **keys may live for** limit with its 15-day expiry reminder, extending a working key without changing its secret and renewing an expired one, and that the allowed sign-ins list also governs AI tool connections, the Slack app and personal keys (FailproofAI/agenteye#1882, #1065, from #1064)
 - The MCP server docs say a client that can't show the approval prompt can't make changes (its writes are refused), and that an insight's fix context reaches your own agent marked as data, not instructions (FailproofAI/agenteye#1968, #1065, from #1063)
 - Drop the harness list from the English and Hindi docs landing-page descriptions (#1065, from #871)
 - The policy editor docs say what changes when a policy is cloud-managed: authority comes from the deployment assignment, not the source, publishing refuses a source that names the Jev-only authority fields anywhere in the file, and a cloud policy sees only the policy context (#1065, from #849)

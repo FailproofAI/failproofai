@@ -62,7 +62,7 @@ The allowed sign-ins list applies to everything that acts as a member, not only 
 - the [Slack app](/reference/slack) treats them as no longer allowed and answers nothing about the organization;
 - their personal `failproofai config` keys are refused.
 
-None of these are deleted. Loosening the list restores them. Organization API keys are not affected, because they act for the organization rather than a person. To end someone's access for good, remove them from the organization.
+None of these are deleted. Loosening the list restores them. Organization API keys are not affected, because they act for the organization rather than a person. To end someone's access for good, remove them from the organization, then regenerate or revoke the organization keys whose secrets they knew (see [Personal keys and organization keys](/admin/keys-and-permissions#personal-keys-and-organization-keys)).
 
 ## Security checklist
 

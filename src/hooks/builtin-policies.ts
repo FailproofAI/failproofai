@@ -9098,10 +9098,10 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
     return allow();
   }
   if (ctx.toolName !== "Bash") return allow();
-  return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx), agentPathOf(ctx.payload)));
+  return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx), agentPathOf(ctx.payload)), ctx);
 }
 
-function judgeFailproofaiCommand(cmd: string): PolicyResult {
+function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult {
   // The raw command AND its shell-unescaped form: a shell strips quotes and
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.

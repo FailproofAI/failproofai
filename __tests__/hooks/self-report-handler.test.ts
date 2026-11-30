@@ -605,17 +605,17 @@ describe("the agent process behind a hook-recorded report (F14)", () => {
   it("keeps the pids the hook CLI stamped on the report row, and only there", async () => {
     await evaluateHookEvent(
       "PreToolUse", "claude",
-      report({ tool_use_id: "toolu_p", failproofai_report_agent_pids: [6001, 6000, "x", 1] }),
+      report({ tool_use_id: "toolu_p", failproofai_report_agent_pid: 6001 }),
     );
-    expect(rows().pop()).toMatchObject({ toolCallId: "toolu_p", selfReport: { detail: "tracker rejected its API key" }, selfReportAgentPids: [6001, 6000] });
+    expect(rows().pop()).toMatchObject({ toolCallId: "toolu_p", selfReport: { detail: "tracker rejected its API key" }, agentPid: 6001 });
     // A PostToolUse row is no report, so it carries none.
-    await evaluateHookEvent("PostToolUse", "claude", report({ failproofai_report_agent_pids: [6001] }));
-    expect(rows().pop()).not.toHaveProperty("selfReportAgentPids");
+    await evaluateHookEvent("PostToolUse", "claude", report({ failproofai_report_agent_pid: "6001" }));
+    expect(rows().pop()).not.toHaveProperty("agentPid");
   });
 
   it("a report row with no pids stamped carries none", async () => {
     await evaluateHookEvent("PreToolUse", "claude", report());
-    expect(rows().pop()).not.toHaveProperty("selfReportAgentPids");
+    expect(rows().pop()).not.toHaveProperty("agentPid");
   });
 });
 

@@ -79,6 +79,11 @@ older daemon carries them, and from an older client they are simply absent.
   standard tool from this PATH alone; without it (an older client, or the
   Hermes and OpenClaw plugins, which call the daemon directly) nothing is
   exempt.
+- `failproofai_report_agent_pid` (number): the agent process above the hook
+  (the nearest that is not a shell or exec wrapper), on a Claude Code / Codex
+  Self Reports call and on every agent's session-start and prompt events. The
+  worker keeps it on the activity row as `agentPid` (local only), and the
+  stdio server matches rows and sessions to its own agent by it, exactly.
 - `failproofai_via_devin` (true): a Claude-path Self Reports call made under
   Devin.
 

@@ -45,6 +45,7 @@ import {
   selfReportSettingsState,
 } from "./self-report";
 import { flushSelfReportLogs, sendSelfReportLog } from "./self-report-log";
+import { selfReportAgentPidOf, selfReportServerAgentPid } from "./self-report-ancestry";
 
 /**
  * Set to `1` in the server's environment (by `self-report test`), it writes one
@@ -134,11 +135,23 @@ export interface SelfReportSessionMatch {
  * (`getHookActivityEntriesSince`), not just the newest ones: `current.jsonl`
  * rotates every 25 rows, so another busy project's hooks can push this
  * project's rows several pages back within minutes.
+ *
+ * The agent process comes first (F14). Hook rows carry the pid of the agent
+ * behind them (`agentPid`, on session-start, prompt and report rows). With
+ * `agentPid` known (this server's own agent), a session stamped with it is
+ * the answer, exactly; a session stamped only with another agent's pid is
+ * never taken, whatever directory it shares (an agent started inside
+ * another, in the same project, is its own session). Only sessions with no
+ * stamp at all (a hook that could not read its ancestry, rows from before
+ * this) are left to the directory ranking below. `excluded` receives the
+ * sessions known to be another agent's, for the transcript fallbacks.
  */
 export function selfReportFindSessionMatch(
   integration: string,
   cwd: string | undefined,
   now: number = Date.now(),
+  agentPid?: number,
+  excluded?: Set<string>,
 ): SelfReportSessionMatch | null {
   let entries: ReturnType<typeof getHookActivityEntriesSince>;
   try {
@@ -146,26 +159,53 @@ export function selfReportFindSessionMatch(
   } catch {
     return null; // No readable activity: nothing to attribute to.
   }
+  const rows = (entries as unknown as Array<Record<string, unknown>>).filter((row) => {
+    const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
+    return (
+      row.integration === integration &&
+      typeof row.sessionId === "string" &&
+      !!row.sessionId &&
+      Number.isFinite(ts) &&
+      now - ts <= SELF_REPORT_SESSION_WINDOW_MS &&
+      ts - now <= 60_000
+    );
+  });
+  if (agentPid !== undefined) {
+    const stamps = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const pid = selfReportAgentPidOf(row.agentPid);
+      if (pid === undefined) continue;
+      const set = stamps.get(row.sessionId as string) ?? new Set<number>();
+      set.add(pid);
+      stamps.set(row.sessionId as string, set);
+    }
+    let own: { ts: number; id: string; cwd: string | undefined } | null = null;
+    for (const row of rows) {
+      if (!stamps.get(row.sessionId as string)?.has(agentPid)) continue;
+      const ts = row.timestamp as number;
+      if (!own || ts > own.ts) own = { ts, id: row.sessionId as string, cwd: typeof row.cwd === "string" && row.cwd ? row.cwd : undefined };
+    }
+    if (own) return { sessionId: own.id, cwd: own.cwd };
+    for (const [id, pids] of stamps) {
+      if (!pids.has(agentPid)) excluded?.add(id);
+    }
+    return selfReportRankSessions(rows.filter((row) => !stamps.has(row.sessionId as string)), cwd);
+  }
+  return selfReportRankSessions(rows, cwd);
+}
+
+/** The directory ranking of `selfReportFindSessionMatch`, over rows already in the window. */
+function selfReportRankSessions(rows: Array<Record<string, unknown>>, cwd: string | undefined): SelfReportSessionMatch | null {
   let best: { rank: number; ts: number; id: string; cwd: string | undefined } | null = null;
   // The distinct cwds of this integration's rows, to tell one project from several.
   const cwds = new Set<string>();
-  for (const row of entries as unknown as Array<Record<string, unknown>>) {
-    const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
-    if (
-      row.integration !== integration ||
-      typeof row.sessionId !== "string" ||
-      !row.sessionId ||
-      !Number.isFinite(ts) ||
-      now - ts > SELF_REPORT_SESSION_WINDOW_MS ||
-      ts - now > 60_000
-    ) {
-      continue;
-    }
+  for (const row of rows) {
+    const ts = row.timestamp as number;
     const rowCwd = typeof row.cwd === "string" && row.cwd ? row.cwd : undefined;
     cwds.add(rowCwd === undefined ? "" : rowCwd.replace(/\/+$/, "") || "/");
     const rank = cwd ? selfReportCwdAffinity(cwd, row.cwd) : 0;
     if (!best || rank > best.rank || (rank === best.rank && ts > best.ts)) {
-      best = { rank, ts, id: row.sessionId, cwd: rowCwd };
+      best = { rank, ts, id: row.sessionId as string, cwd: rowCwd };
     }
   }
   if (!best || (best.rank === 0 && cwds.size > 1)) return null;
@@ -218,6 +258,8 @@ export interface SelfReportEventInput {
   now?: number;
   /** Overrides session attribution (the `self-report test` command). */
   sessionId?: string;
+  /** This server's agent process (default: read from the process tree); see `selfReportFindSessionMatch`. */
+  agentPid?: number | null;
 }
 
 /**
@@ -228,13 +270,19 @@ export interface SelfReportEventInput {
  */
 export async function writeSelfReportEvent(input: SelfReportEventInput): Promise<{ path: string; event: Record<string, unknown> }> {
   const now = input.now ?? Date.now();
+  // Sessions the hooks show to be another agent process's: never taken, not
+  // even by the transcript fallbacks (an agent started inside another one, in
+  // the same directory, has its own session).
+  const excluded = new Set<string>();
+  const agentPid = input.agentPid === undefined ? selfReportServerAgentPid() : input.agentPid ?? undefined;
+  const fallback = (m: SelfReportSessionMatch | null) => (m && !excluded.has(m.sessionId) ? m : null);
   const match =
     input.sessionId === undefined
-      ? selfReportFindSessionMatch(input.integration, input.cwd, now) ??
+      ? selfReportFindSessionMatch(input.integration, input.cwd, now, agentPid, excluded) ??
         (input.integration === "codex"
-          ? selfReportCodexRolloutSession(input.cwd, now)
+          ? fallback(selfReportCodexRolloutSession(input.cwd, now, undefined, excluded))
           : input.integration === "claude"
-            ? selfReportClaudeTranscriptSession(input.cwd, now)
+            ? fallback(selfReportClaudeTranscriptSession(input.cwd, now, undefined, excluded))
             : null)
       : null;
   const sessionId = input.sessionId ?? match?.sessionId ?? "unattributed";
@@ -302,6 +350,7 @@ export function selfReportCodexRolloutSession(
   cwd: string,
   now: number = Date.now(),
   home: string = process.env.CODEX_HOME?.trim() || join(homedirForCodex(), ".codex"),
+  excluded: ReadonlySet<string> = new Set(),
 ): SelfReportSessionMatch | null {
   const dayDirs = new Set<string>();
   for (const t of [now, now - SELF_REPORT_SESSION_WINDOW_MS]) {
@@ -325,6 +374,7 @@ export function selfReportCodexRolloutSession(
         const head = readFirstLine(file);
         const meta = JSON.parse(head) as { type?: unknown; payload?: { id?: unknown; cwd?: unknown } };
         if (meta.type !== "session_meta" || typeof meta.payload?.id !== "string" || typeof meta.payload.cwd !== "string") continue;
+        if (excluded.has(meta.payload.id)) continue;
         const rank = selfReportCwdAffinity(cwd, meta.payload.cwd);
         if (rank === 0) continue;
         if (!best || rank > best.rank || (rank === best.rank && mtime > best.mtime)) {
@@ -347,6 +397,7 @@ export function selfReportClaudeTranscriptSession(
   cwd: string,
   now: number = Date.now(),
   configDir: string = process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedirForCodex(), ".claude"),
+  excluded: ReadonlySet<string> = new Set(),
 ): SelfReportSessionMatch | null {
   const dir = join(configDir, "projects", cwd.replace(/\/+$/, "").replace(/[^A-Za-z0-9]/g, "-"));
   let best: { mtime: number; id: string } | null = null;
@@ -360,7 +411,9 @@ export function selfReportClaudeTranscriptSession(
     try {
       const mtime = statSync(join(dir, name)).mtimeMs;
       if (now - mtime > SELF_REPORT_SESSION_WINDOW_MS) continue;
-      if (!best || mtime > best.mtime) best = { mtime, id: name.slice(0, -".jsonl".length) };
+      const id = name.slice(0, -".jsonl".length);
+      if (excluded.has(id)) continue;
+      if (!best || mtime > best.mtime) best = { mtime, id };
     } catch {
       // gone since the listing
     }

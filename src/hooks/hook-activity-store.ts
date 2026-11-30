@@ -26,7 +26,7 @@ import type { IntegrationType } from "./types";
 import { hookActivityDir } from "./fp-home";
 import { sanitizeJevActivity, type JevCheckRecord } from "./jev-activity";
 import { selfReportClip } from "./self-report-names";
-import { selfReportAgentPids } from "./self-report-ancestry";
+import { selfReportAgentPidOf } from "./self-report-ancestry";
 
 export const PAGE_SIZE = 25;
 
@@ -192,11 +192,13 @@ export interface HookActivityEntry {
    */
   selfReport?: { category: string; detail: string; source: "mcp" };
   /**
-   * With `selfReport` only: the pids above the hook process that recorded it
-   * (its agent among them). Local only, never shipped: the stdio server lets
-   * a row stand for its own call only when its parent is one of them.
+   * The agent process behind the hook (the nearest process above it that is
+   * not a shell or exec wrapper), stamped on Self Reports calls and on
+   * session-start and prompt events (self-report-ancestry.ts). Local only,
+   * never shipped: the stdio server matches a row, and picks a session, only
+   * for its own agent's pid.
    */
-  selfReportAgentPids?: number[];
+  agentPid?: number;
 }
 
 export interface HookActivityFilters {
@@ -297,16 +299,15 @@ export function persistHookActivity(input: HookActivityEntry): void {
  * machine by the collector, so it is checked at this one door.
  */
 function sanitizeSelfReportActivity(entry: HookActivityEntry): HookActivityEntry {
-  if (entry.selfReport === undefined && entry.selfReportAgentPids === undefined) return entry;
+  if (entry.selfReport === undefined && entry.agentPid === undefined) return entry;
   const sr = entry.selfReport as unknown;
   const out = { ...entry };
-  const pids = selfReportAgentPids(entry.selfReportAgentPids);
-  if (pids && sr !== undefined) out.selfReportAgentPids = pids;
-  else delete out.selfReportAgentPids;
+  const pid = selfReportAgentPidOf(entry.agentPid);
+  if (pid !== undefined) out.agentPid = pid;
+  else delete out.agentPid;
   if (sr === undefined) return out;
   if (!sr || typeof sr !== "object" || Array.isArray(sr)) {
     delete out.selfReport;
-    delete out.selfReportAgentPids;
     return out;
   }
   const rec = sr as Record<string, unknown>;

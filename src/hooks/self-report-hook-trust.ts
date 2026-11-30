@@ -39,7 +39,7 @@ import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, resolveSelfReportCategory, selfReportArgs } from "./self-report";
 import { selfReportClip } from "./self-report-names";
-import { selfReportAgentPids } from "./self-report-ancestry";
+import { selfReportAgentPidOf, selfReportServerAgentPid } from "./self-report-ancestry";
 import { failproofaiHome } from "./fp-home";
 
 /** The agents whose hook, when it runs, is the recorder. */
@@ -198,9 +198,10 @@ export const SELF_REPORT_HOOK_DEDUPE_MS = 2 * 60 * 1000;
  * A hook row matches when it is a PreToolUse row from that integration,
  * written in the last two minutes, in the same working directory as this
  * server (`cwd`; a row or a server without one never matches), recorded by a
- * hook running under this server's own agent process (`agentPid`, the
- * server's parent, is among the row's `selfReportAgentPids`; a row without
- * them never matches), carrying a `selfReport` with the same category (as
+ * hook running under this server's own agent process (the row's `agentPid`
+ * is exactly this server's agent, `selfReportServerAgentPid`; not merely an
+ * ancestor, and a row without one never matches), carrying a `selfReport`
+ * with the same category (as
  * sent, or as resolved against the list) and detail as the hook would have
  * clipped them. Matching on the report's text alone suppressed distinct calls:
  * a report the hook recorded in project A made an identical report in project
@@ -225,9 +226,9 @@ export function selfReportHookRecordedRecently(
   args: unknown,
   now: number = Date.now(),
   cwd?: string,
-  agentPid: number = process.ppid,
+  agentPid: number | undefined = selfReportServerAgentPid(),
 ): boolean {
-  if (!cwd || !Number.isSafeInteger(agentPid) || agentPid <= 1) return false;
+  if (!cwd || agentPid === undefined || !Number.isSafeInteger(agentPid) || agentPid <= 1) return false;
   const { category, detail } = selfReportArgs(args ?? {});
   const want = { category: selfReportClip(category), detail: selfReportClip(detail) };
   // The hook row holds the category as it was resolved against the list
@@ -247,7 +248,7 @@ export function selfReportHookRecordedRecently(
     const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
     if (!Number.isFinite(ts) || now - ts > SELF_REPORT_HOOK_DEDUPE_MS || ts - now > 60_000) return false;
     if (typeof row.cwd !== "string" || !row.cwd || sameDir(row.cwd) !== here) return false;
-    if (!selfReportAgentPids(row.selfReportAgentPids)?.includes(agentPid)) return false;
+    if (selfReportAgentPidOf(row.agentPid) !== agentPid) return false;
     const sr = row.selfReport as { category?: unknown; detail?: unknown } | undefined;
     return !!sr && (sr.category === want.category || sr.category === resolved) && sr.detail === want.detail;
   });

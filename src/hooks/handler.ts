@@ -68,7 +68,7 @@ import {
 import { selfReportLogCategoryText } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
-import { SELF_REPORT_AGENT_PIDS_KEY, selfReportAgentPids, selfReportMarkAgentPids } from "./self-report-ancestry";
+import { SELF_REPORT_AGENT_PID_KEY, selfReportAgentPidOf, selfReportMarkAgentPid } from "./self-report-ancestry";
 import { markAgentPath } from "./agent-path";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
@@ -714,7 +714,7 @@ function recordSelfReportCall(
     : null;
   // The agent process the call came from, when the hook CLI could read it:
   // the stdio server suppresses its own copy only for a row from its agent.
-  const agentPids = report && resolved ? selfReportAgentPids(parsed[SELF_REPORT_AGENT_PIDS_KEY]) : undefined;
+  const agentPid = selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]);
   try {
     persistHookActivity({
       timestamp: writtenAt,
@@ -734,7 +734,7 @@ function recordSelfReportCall(
       permissionMode: session.permissionMode,
       hookEventName: session.hookEventName,
       ...(report && resolved ? { selfReport: { category: resolved.category, detail: report.detail, source: "mcp" as const } } : {}),
-      ...(agentPids ? { selfReportAgentPids: agentPids } : {}),
+      ...(agentPid !== undefined ? { agentPid } : {}),
     });
   } catch {
     hookLogWarn("activity persistence failed");
@@ -1487,6 +1487,12 @@ export async function evaluateHookEvent(
       cwd: session.cwd,
       permissionMode: session.permissionMode,
       hookEventName: session.hookEventName,
+      // The agent process behind the session (stamped by the hook CLI on
+      // session-start and prompt events): the stdio server attributes a
+      // report only to a session of its own agent (self-report-ancestry.ts).
+      ...(selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]) !== undefined
+        ? { agentPid: selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]) }
+        : {}),
       // Attribution. A builtin is anything registered that is not in the map,
       // so its absence is meaningful rather than missing — but only when a
       // policy actually decided; a plain allow names nobody. When Jev's own
@@ -1665,7 +1671,7 @@ export async function handleHookEvent(
   // The agent process above this hook, for a Claude Code / Codex report call
   // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, markAgentPath(selfReportMarkAgentPids(cli, stdinRead.payload)),
+    eventType, cli, markAgentPath(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

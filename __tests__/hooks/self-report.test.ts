@@ -588,7 +588,7 @@ describe("failproofai mcp (stdio, spawned)", () => {
       JSON.stringify({
         timestamp: Date.now() - 500, eventType: "PreToolUse", integration: "claude", sessionId: "c1", decision: "allow",
         cwd: home, toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
-        selfReportAgentPids: [77777, process.pid],
+        agentPid: process.pid,
       }) + "\n",
     );
     await runMcp(["--agent", "claude"], [INIT, CALL], home);
@@ -605,7 +605,7 @@ describe("failproofai mcp (stdio, spawned)", () => {
       JSON.stringify({
         timestamp: Date.now() - 500, eventType: "PreToolUse", integration: "claude", sessionId: "other", decision: "allow",
         cwd: home, toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
-        selfReportAgentPids: [77777, 77776],
+        agentPid: 77776,
       }) + "\n",
     );
     await runMcp(["--agent", "claude"], [INIT, CALL], home);
@@ -1053,6 +1053,6 @@ describe("failproofai self-report enable | disable | status", () => {
     const last = rows.pop();
     expect(last).toMatchObject({ toolName: "mcp__failproofai_local__report", decision: "allow", selfReport: { source: "mcp" } });
     // The real hook process stamped the agent above it: this test process started it.
-    if (process.platform === "linux" || process.platform === "darwin") expect(last.selfReportAgentPids).toContain(process.pid);
+    if (process.platform === "linux" || process.platform === "darwin") expect(last.agentPid).toBe(process.pid);
   }, 30_000);
 });

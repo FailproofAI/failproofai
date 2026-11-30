@@ -1,18 +1,18 @@
 ---
 title: "OpenTelemetry"
-description: "שלח טלמטריית coding-agent ויישום ל-FailproofAI Cloud עם OTLP."
+description: "שלחו טלמטריה של coding-agent ויישום ל-FailproofAI Cloud עם OTLP."
 icon: "radio"
 ---
 
-OpenTelemetry מאפשר לך לשלוח traces, logs ו-metrics של agents ל-FailproofAI Cloud באמצעות פרוטוקול OTLP/HTTP הסטנדרטי. זה אופציונלי. ההטמעות ב-FailproofAI הקיימות שלך ממשיכות לעבוד ללא הפעלתו.
+OpenTelemetry מאפשר לך לשלוח traces, logs ו-metrics של agents ל-FailproofAI Cloud באמצעות פרוטוקול OTLP/HTTP הסטנדרטי. זה אופציונלי. ההטמעות הקיימות שלך של FailproofAI ממשיכות לעבוד ללא הפעלתו.
 
-## קבלת מפתח
+## קבל מפתח
 
-OTLP ingest פעיל תמיד לכל ארגון; אין שום דבר להפעיל. השתמש במפתח Cloud API עם הרשאת `events:add`, אותה הרשאה המשמשת לדיווח agents.
+OTLP ingest פעיל תמיד עבור כל ארגון; אין שום דבר להפעיל. השתמש במפתח Cloud API עם הרשאת `events:add`, אותה הרשאה המשמשת לדיווח agents.
 
-בלוח הבקרה, **home → first-run setup** יש כרטיס **connect with OpenTelemetry**: **create collector key** יוצר מפתח `events:add`, מציג אותו פעם אחת עם משתני הexporter ומציג את סטטוס ההתחברות. אתה יכול גם ליצור אחד תחת **settings → api keys** על ידי בחירה ב-**sending logs only** תחת **new key**.
+בלוח הבקרה, **home → first-run setup** כולל כרטיס **connect with OpenTelemetry**: **create collector key** יוצר מפתח `events:add`, מציג אותו פעם אחת עם משתני exporter, ומציג את סטטוס החיבור. אתה יכול גם ליצור אחד תחת **settings → api keys** על ידי בחירת **sending logs only** תחת **new key**.
 
-## חיבור coding agent
+## חבר coding agent
 
 חבר את המכונה שלך עם `failproofai config`, ואז בחר agent:
 
@@ -22,13 +22,13 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-פקודת ההתקנה תומכת ב-Claude Code, Codex ו-Copilot ובוחרת Cloud או relay מקומי מאומת לפי הצורך. Copilot משתמש בrelay המקומי באופן אוטומטי. הפעל את daemon ב-FailproofAI המוגדר שלך לפני שימוש ב-relay.
+פקודת ההגדרה תומכת ב-Claude Code, Codex ו-Copilot ובוחרת Cloud או relay מורשה מקומי לפי הצורך. Copilot משתמש ב-relay המקומי באופן אוטומטי. הפעל את daemon FailproofAI שלך המוגדר לפני שימוש ב-relay.
 
-אם FailproofAI כבר שולח session transcripts של agent, ההתקנה שואלת אם להחליף את ה-agent הזה ל-OTEL. ברירת המחדל היא No. קבלה עוצרת uploads של transcripts עבור ה-agent הזה; היא לא משנה את אכיפת המדיניות או דיווח מ-agents אחרים.
+אם FailproofAI כבר שולח session transcripts של agent, ההגדרה שואלת אם להעביר את ה-agent הזה ל-OTEL. ברירת המחדל היא No. הסכמה עוצרת uploads של transcripts עבור agent זה; היא לא משנה את אכיפת המדיניות או דיווח מ-agents אחרים.
 
-## חיבור יישום
+## חבר יישום
 
-השתמש בinstrumentation OpenTelemetry של היישום שלך עם משתנים סביבה אלה:
+השתמש בעיצוב OpenTelemetry של היישום שלך עם משתני סביבה אלה:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-ה-endpoint הוא בסיס OTLP של Cloud, `https://app.befailproof.ai/otel`; ה-exporter שלך מוסיף `/v1/traces`, `/v1/logs`, או `/v1/metrics` בעצמו. משתנים per-signal כמו `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` משמשים כדי הם, כך שהם צריכים את הנתיב המלא, למשל `https://app.befailproof.ai/otel/v1/logs`.
+ה-endpoint הוא OTLP base של Cloud, `https://app.befailproof.ai/otel`; ה-exporter שלך מוסיף `/v1/traces`, `/v1/logs` או `/v1/metrics` בעצמו. משתנים של כל signal כמו `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` משמשים כמו שהם, כך שהם צריכים את הנתיב המלא, למשל `https://app.befailproof.ai/otel/v1/logs`.
 
-החלף את `<key>` במפתח ה-API שלך. שמור על הסוד בחוץ מhistory של shell, screen recordings וקונפיגורציה מקובעת. עבור מכונה מוגדרת, `failproofai otel env --service my-agent` מדפיס את הבלוק עם המפתח הקיים שלו. הoutput שלו מכיל credentials.
+החלף `<key>` במפתח ה-API שלך. שמור על הסוד בחוץ מהיסטוריית shell, הקלטות מסך וקונפיגורציה שהתחייבו. עבור מכונה מוגדרת, `failproofai otel env --service my-agent` מדפיס את הבלוק עם המפתח הקיים שלו. הפלט שלו מכיל נתיביים.
 
-Cloud מקבל exports של OTLP/HTTP עבור traces, logs ו-metrics, כ-protobuf או JSON, כולל requests דחוסים ב-gzip. הוא לא מקבל OTLP/gRPC.
+Cloud מקבל exports של OTLP/HTTP עבור traces, logs ו-metrics, כ-protobuf או JSON, כולל בקשות דחוסות gzip. הוא לא מקבל OTLP/gRPC.
 
-Metrics מוכרים לתאימות exporter אך לא מאוחסנים או מוצגים. Supported agent traces ו-coding-agent logs הופכים ל-sessions; fields שה-agent לא מייצא נשארים חסרים.
+Metrics מאושרים כדי לתאימות exporter אך אינם מאוחסנים או מוצגים. Supported agent traces ו-coding-agent logs הופכים ל-sessions; fields שה-agent לא מייצא נשארים נעדרים.
 
-## לכידת טקסט prompt
+## תפוס טקסט של prompts
 
 <Warning>
-לכידת טקסט יכולה לכלול prompts, tool arguments וקונטנט רגיש אחר. `failproofai otel enable` מפעיל אותה. הוסף `--no-content` כדי להשאיר capture של prompt וtool-detail כבוי.
+תפיסת טקסט יכולה לכלול prompts, tool arguments וטקסט רגיש אחר. `failproofai otel enable` מפעיל אותה. הוסף `--no-content` כדי להשאיר capture של prompts ופרטי tool כבויים.
 </Warning>
 
 ```bash
@@ -70,10 +70,10 @@ failproofai otel enable codex --no-content
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    הגדר שניי משתני content ל-`0` כדי להימנע מלכידת prompts וtool details.
+    הגדר את שני משתני ה-content ל-`0` כדי להימנע מתפיסת prompts ופרטי tool.
   </Tab>
   <Tab title="Codex">
-    בקונפיגורציה של משתמש של Codex, השתמש בהגדרות OTEL שלו:
+    בתצורת המשתמש של Codex, השתמש בהגדרות OTEL שלו:
 
     ```toml
     [otel]
@@ -81,10 +81,10 @@ failproofai otel enable codex --no-content
     exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
     ```
 
-    תוכן שיחה של Codex נמצא ב-logs; השאר traces וmetrics של runtime פנימי מנוטרלים. Codex משתמש ב-endpoint המלא שאתה מספק. הגדר את `log_user_prompt` ל-`false` כדי להשאיר prompts בחוץ; פקודת ההתקנה שומרת `false` מפורש.
+    תוכן שיחה של Codex נמצא ב-logs; השאר traces runtime פנימיים ו-metrics מכובים. Codex משתמש ב-endpoint המלא שאתה מספק. הגדר `log_user_prompt` ל-`false` כדי להשאיר prompts בחוץ; פקודת ההגדרה משמרת `false` ממשי.
   </Tab>
   <Tab title="Gemini CLI">
-    השתמש בהגדרות telemetry של Gemini עם ה-relay המקומי:
+    השתמש בהגדרות טלמטריה של Gemini עם ה-relay המקומי:
 
     ```json
     {
@@ -99,10 +99,10 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    Gemini CLI לא נתמך על ידי `failproofai otel enable`. קונפיגור אותו ידנית עם collector מאומת שלך. הגדר את `logPrompts` ל-`false` כדי לא לתפוס prompts.
+    Gemini CLI אינו נתמך על ידי `failproofai otel enable`. הגדר זאת ידנית עם collector מורשה משלך. הגדר `logPrompts` ל-`false` לעדיין capture של prompts.
   </Tab>
   <Tab title="Copilot in VS Code">
-    השתמש בהגדרות user של VS Code אלה:
+    השתמש בהגדרות משתמש ב-VS Code אלה:
 
     ```json
     {
@@ -113,23 +113,23 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    הפעל `failproofai otel enable copilot` כדי להפעיל את ה-relay המאומת. הגדר את `captureContent` ל-`false` כדי להשמיט תוכן.
+    הפעל `failproofai otel enable copilot` כדי להפעיל את ה-relay המורשה. הגדר `captureContent` ל-`false` כדי להשמיט תוכן.
   </Tab>
 </Tabs>
 
-## בדיקה או ביטול התקנה
+## בדוק או ביטל הגדרה
 
-ה-relay שומר על telemetry דרך failures זמניים של רשת וserver ו-retries לאחר recovery. דחיית `400` קבועה, כולל event שגדול מדי לאחסון, דורשת תיקון של ה-payload. ה-relay שומר את ה-batch הנדחה לבדיקה במקום לשלוח אותו שוב ושוב.
+ה-relay שומר על טלמטריה דרך כשלים זמניים של רשת וserver ו-retries לאחר התאוששות. דחייה קבועה של `400`, כולל event שגדול מדי לאחסון, דורשת תיקון ה-payload. ה-relay שומר על הbatch שנדחה לבדיקה במקום לשלוח אותו שוב וחוזר חלילה.
 
-לאחר `401` או `403`, החלף את credentials עם מפתח המעניק `events:add` לאותו ארגון. התחברות מחדש לא שולחת שוב באופן אוטומטי OTLP exports שמוחזקים ודחויים עבור credentials; בקש מה-operator שלך להחזיר את ה-batches האלה. שמור אותם בארגון המקורי שלהם.
+לאחר `401` או `403`, החלף את הnutrition עם מפתח המעניק `events:add` לאותו ארגון. התחברות מחדש לא שולחת שוב באופן אוטומטי OTLP exports עם טלמטריה שנשמרה שנדחו עבור nkredentials; בקש מהמפעיל שלך לשחזר את ה-batches האלה. שמור עליהם בארגון המקורי שלהם.
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-Status מבחין בהגדרות שמנוהלות על ידי FailproofAI מטלמטריה שקונפיגרת במקום אחר. Disable משחזרת את הגדרות המנוהלות הקודמות ובחירת upload transcript הקודמת של ה-agent.
+סטטוס מבחין בהגדרות שמנוהלות על ידי FailproofAI מטלמטריה שהגדרת במקום אחר. Disable משחזר את הגדרות managed קודמות וברירת ה-transcript-upload הקודמת של ה-agent.
 
 <Card title="OpenTelemetry CLI" href="/he/reference/otel" icon="terminal">
-  אפשרויות פקודה, התקנת local relay וtroubleshooting.
+  אפשרויות פקודה, הגדרת relay מקומי וטיוב תקלות.
 </Card>

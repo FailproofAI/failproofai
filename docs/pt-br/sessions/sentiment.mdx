@@ -4,28 +4,28 @@ description: "Encontre mensagens frustradas, confusas e corretivas com as pontua
 icon: "smile"
 ---
 
-O Jev pontua cada mensagem enviada por uma pessoa aos seus agentes de 0 a 100 para quatro emoções — **raiva**, **frustração**, **felicidade** e **confusão** — e três sinais sobre o desempenho do agente:
+O Jev pontua cada mensagem enviada por uma pessoa aos seus agentes de 0 a 100 para quatro sentimentos — **raiva**, **frustração**, **felicidade** e **confusão** — e três sinais sobre o desempenho do agente:
 
 - **Corrigindo**: a pessoa diz que o agente errou algo.
 - **Resolvido**: a pessoa confirma que o agente resolveu o problema dela.
-- **Duvidoso**: a pessoa questiona se a resposta do agente é verdadeira, ou se ele realmente fez o trabalho.
+- **Duvidoso**: a pessoa questiona se a resposta do agente é verdadeira ou se ele realmente realizou o trabalho.
 
-Use a análise de sentimento para encontrar conversas em que as pessoas estão perdendo a paciência, agentes que precisam de correções frequentes e respostas bem recebidas. Isso é uma pontuação Jev integrada; não é necessário criar uma avaliação. Para sua própria pergunta de resposta fixa, [crie uma avaliação Jev](/pt-br/evaluations/jev).
+Use a análise de sentimento para encontrar conversas em que as pessoas estão perdendo a paciência, agentes que precisam ser corrigidos repetidamente e respostas que funcionam bem. Isso é uma pontuação Jev integrada; você não precisa criar uma avaliação. Para sua própria pergunta com resposta fixa, [crie uma avaliação Jev](/pt-br/evaluations/jev).
 
 <Note>
   O sentimento fica desativado até que um administrador o ative para a organização. O Jev faz uma solicitação de pontuação por mensagem e recebe essa mensagem junto com a resposta do agente anterior a ela. A pontuação utiliza o orçamento de modelo da sua organização.
 </Note>
 
-## Ativar
+## Como ativar
 
 1. Acesse **configurações → geral**.
 2. Em **medições**, ative **sentimento humano** e confirme.
 
-As mensagens do último dia são pontuadas primeiro. Depois disso, as novas mensagens são pontuadas em um ou dois minutos após a chegada.
+As mensagens do último dia são pontuadas primeiro. Depois disso, as novas mensagens são pontuadas em um ou dois minutos após chegarem.
 
 ## Encontrar uma conversa para revisar
 
-Abra **rastreamento → sentimento**. Filtre por período, ambiente, agente ou ID de sessão. O cabeçalho exibe a contagem de mensagens e sessões, mostra quantas mensagens estão **sinalizadas** e indica o principal sinal. Uma mensagem é sinalizada quando uma pontuação de raiva, frustração, correção, confusão ou dúvida atinge 35 de 100.
+Abra **trace → sentiment**. Filtre por período, ambiente, agente ou ID de sessão. O cabeçalho exibe a contagem de mensagens e sessões, mostra quantas mensagens estão **sinalizadas** e indica o principal sinal. Uma mensagem é sinalizada quando uma pontuação de raiva, frustração, correção, confusão ou dúvida atinge 35 de 100.
 
 ![O painel de Sentimento exibindo contagens de mensagens e sessões, mensagens sinalizadas e pontuações Jev ao longo do tempo.](/images/dashboard/sentiment-overview.png)
 
@@ -37,7 +37,7 @@ Use **Pontuação ao longo do tempo** para comparar sinais. Escolha as pontuaç�
 
 Apenas mensagens escritas por uma pessoa:
 
-- Mensagens que seus agentes personalizados registram como entrada humana com o SDK.
-- Prompts digitados no Claude Code, Codex, OpenCode, pi, Hermes e OpenClaw, quando transcrições de sessão são enviadas (o padrão). Agendamentos de tarefas, instruções injetadas, transferências de subagentes e outros textos escritos pelo próprio runtime do agente não são pontuados. Também não são pontuadas execuções não interativas como `claude -p`, `codex exec` e `hermes -z`: esses prompts foram escritos por um script, não por uma pessoa.
+- Mensagens que seus agentes personalizados registram como entrada humana usando o SDK.
+- Prompts digitados no Claude Code, Codex, OpenCode, pi, Hermes e OpenClaw, quando as transcrições de sessão são enviadas (o padrão). Tarefas agendadas, instruções injetadas, transferências entre sub-agentes e outros textos escritos pelo próprio runtime do agente não são pontuados. Também não são pontuadas execuções não interativas como `claude -p`, `codex exec` e `hermes -z`: esses prompts foram escritos por um script, não por uma pessoa.
 
-A pontuação avalia as próprias palavras da pessoa. Uma instrução curta e direta como "conserta isso" não é contabilizada como raiva, e fazer uma pergunta não é contabilizado como confusão. Um novo pedido não é uma correção, e um simples agradecimento por si só não conta como resolvido.
+A pontuação avalia as próprias palavras da pessoa. Uma instrução curta e direta como "conserta isso" não é contada como raiva, e fazer uma pergunta não é contada como confusão. Um novo pedido não é uma correção, e um agradecimento isolado não conta como resolvido.

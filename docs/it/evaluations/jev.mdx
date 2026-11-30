@@ -1,28 +1,28 @@
 ---
 title: "Valutazioni Jev"
-description: "Utilizza Jev per valutare una sessione completata rispetto a una domanda con risposte note."
+description: "Usa Jev per valutare una sessione completata rispetto a una domanda con risposte note."
 icon: "list-checks"
 ---
 
-Una valutazione Jev legge una **sessione completata** e assegna un punteggio da 0 a 1. Utilizzala quando la risposta è nota in anticipo, ad esempio "Il cliente ha espresso urgenza?" oppure "Quanto frustrato era il cliente?" Ti aiuta a trovare schemi ricorrenti tra le esecuzioni; non interrompe una chiamata di strumento. Per le decisioni prese **prima** che uno strumento venga eseguito, utilizza [Jev policies](/it/policies/jev).
+Una valutazione Jev legge una **sessione completata** e assegna un punteggio da 0 a 1. Usala quando la risposta è nota in anticipo, ad esempio "Il cliente ha espresso urgenza?" oppure "Quanto era frustrato il cliente?" Ti aiuta a trovare pattern tra le esecuzioni; non interrompe una chiamata di tool. Per decisioni prese **prima** che un tool venga eseguito, utilizza [Jev policies](/it/policies/jev).
 
-## Crearne una nel dashboard
+## Creane una nella dashboard
 
-1. Apri **analyse → checks → new evaluation** e scegli **decision model** sotto **how should it score?**.
-2. Descrivi una domanda e le sue possibili risposte. Ad esempio: "L'agente ha promesso un rimborso prima di controllare la politica sui rimborsi? Rispondi sì o no." Su **review**, verifica la **question** e cosa significano **yes** e **no**; un decision model fornisce sempre un punteggio.
-3. [Provalo](/it/evaluations/test) su sessioni recenti, quindi [distribuiscilo](/it/evaluations/deploy). Le sessioni completate di nuovo ricevono un punteggio; [esegui un backfill](/it/evaluations/deploy#score-sessions-you-already-have) se hai bisogno anche della cronologia.
+1. Apri **analyse → checks → new evaluation** e seleziona **decision model** sotto **how should it score?**.
+2. Descrivi una domanda e le sue possibili risposte. Ad esempio: "L'agente ha promesso un rimborso prima di controllare la policy sui rimborsi? Rispondi sì o no." Su **review**, controlla la **question** e cosa significano **yes means** e **no means**; un decision model assegna sempre un punteggio.
+3. [Provalo](/it/evaluations/test) su sessioni recenti, quindi [distribuiscilo](/it/evaluations/deploy). Le nuove sessioni completate verranno valutate; [riempi i dati storici](/it/evaluations/deploy#score-sessions-you-already-have) se hai bisogno anche della cronologia.
 
-![Il modulo di creazione della valutazione condivisa, dove descrivi una domanda con risposta fissa, rivedi la bozza e distribuisci dopo il test. L'esempio mostrato è una valutazione di codice; una domanda Jev utilizza lo stesso flusso di creazione.](/images/dashboard/eval-authoring-draft.png)
+![Il modulo di creazione della valutazione condivisa, dove descrivi una domanda con risposta fissa, rivedi la bozza e distribuisci dopo i test. L'esempio mostrato è una valutazione di codice; una domanda Jev utilizza lo stesso flusso di creazione.](/images/dashboard/eval-authoring-draft.png)
 
-Quando crea una bozza, failproof può scegliere tra **code**, un **decision model** (Jev) e un [**llm as judge**](/it/evaluations/judge). Verifica la sua scelta prima di distribuire. Jev fornisce un punteggio senza ragionamento descrittivo; scegli un judge quando hai bisogno di una spiegazione. Consulta il [reference delle valutazioni Jev](/it/reference/jev-evaluations) per i tipi di domande e i limiti di punteggio.
+Quando crea la bozza, failproof può scegliere tra **code**, un **decision model** (Jev) e un [**llm as judge**](/it/evaluations/judge). Verifica la sua scelta prima di distribuire. Jev assegna un punteggio senza ragionamento narrativo; scegli un judge quando hai bisogno di una spiegazione. Consulta il [riferimento di valutazione Jev](/it/reference/jev-evaluations) per i tipi di domande e i limiti di punteggio.
 
 ## Leggi i punteggi
 
-Apri **analyse → checks → evals** e seleziona la valutazione per rappresentare il risultato per agente e tempo. Da un terminale, Cloud CLI può leggere gli stessi risultati:
+Apri **analyse → checks → evals** e seleziona la valutazione per rappresentare graficamente il risultato per agente e ora. Da un terminale, Cloud CLI può leggere gli stessi risultati:
 
 ```bash
 fp evals --since 7d
 fp evals --aggregate --since 7d
 ```
 
-Da un terminale, `fp evaluators` crea e distribuisce le valutazioni Jev e `fp evals` legge i loro risultati. Consulta il [reference di Cloud CLI](/it/reference/cloud-cli#evaluations) per entrambi.
+Da un terminale, `fp evaluators` crea e distribuisce valutazioni Jev e `fp evals` legge i loro risultati. Consulta il [riferimento Cloud CLI](/it/reference/cloud-cli#evaluations) per entrambi.

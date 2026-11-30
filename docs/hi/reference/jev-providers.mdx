@@ -4,58 +4,58 @@ description: "Provider endpoints, model IDs, configuration, और failure behav
 icon: "key-round"
 ---
 
-यह [Jev policies](/hi/policies/jev) के लिए provider और configuration reference है अपनी key के साथ। Regex policies strings को match करती हैं। वे `rm -rf build/` को जो आपने माँगा था उससे `rm -rf ~` को अलग नहीं बता सकते जो plan में स्लिप हुआ, इसलिए वे एक जगह बहुत ज़्यादा block करते हैं और दूसरी जगह बहुत कम। **Jev**, TypeSafe का classifier, call को उसके विरुद्ध पढ़ता है जो आपने वास्तव में माँगा था और एक तेज़ request में इसके बारे में yes/no प्रश्नों का एक सेट देता है।
+यह [Jev policies](/hi/policies/jev) के लिए provider और configuration reference है आपकी अपनी key के साथ। Regex policies strings को match करती हैं। वे `rm -rf build/` को यह नहीं बता सकतीं कि आपने इसे माँगा था `rm -rf ~` के विपरीत जो plan में आ गया, इसलिए वे एक जगह बहुत ज़्यादा block करती हैं और दूसरी जगह बहुत कम। **Jev**, TypeSafe का classifier, call को उसके विरुद्ध पढ़ता है जो आपने वास्तव में माँगा था और एक तेज़ request में इसके बारे में yes/no questions का एक सेट देता है।
 
-अपने Jev endpoint और key configure करने के साथ, Failproof AI प्रत्येक tool call के बारे में Jev से पूछता है **साथ ही** regex policies के, कभी उनके बजाय नहीं:
+अपने Jev endpoint और key के साथ configured होने पर, Failproof AI प्रत्येक tool call के बारे में Jev से पूछता है **साथ में** regex policies के, उनकी जगह कभी नहीं:
 
-- एक **hard** policy का deny अंतिम है। Jev इसे clear नहीं कर सकता। प्रत्येक policy hard है जब तक कि यह explicitly reviewable के रूप में marked न हो और Jev checks का नाम दे जो इसे कवर करते हैं, इसलिए एक custom, pack या Cloud policy जो कुछ नहीं कहता है hard है, और always-on self-protection guard हमेशा hard है।
-- एक **reviewable** policy का deny clear हो सकता है, लेकिन केवल तब जब Jev से उसी concern के बारे में पूछा गया था जो policy cover करता है और "कुछ नहीं यहाँ" या "user ने इसके लिए कहा" का जवाब दिया। एक check जो concern को real पाता है, जब user ने call के लिए नहीं कहा, deny को रखता है — यहाँ तक कि जब इसका अपना verdict केवल warning है, क्योंकि tool call से पहले warning agent को नहीं रोकता। और जब वह check एक है जो deny कर सकता है (secret exposure, credential exfiltration, destructive deletion, …), कुछ भी उस call पर clear नहीं होता है।
-- एक block अभी भी **warning** बन सकता है जब call task का एक step है जो आपने दिया था और आगे कोई नहीं पहुँचता: Jev अपने deny को एक warning में नरम करता है, और वह warning — call के साथ क्या गलत है इसका नाम देते हुए — policy के block को बदल देता है।
-- Jev अपने आप भी warn या deny कर सकता है, नुकसान के लिए जो कोई regex describe नहीं करता है।
-- अगर Jev answer नहीं दे सकता (timeout, rate limit, server error, कोई credits नहीं, एक unexpected model version), वह call regex result पाता है, बिल्कुल Jev के बिना की तरह।
-- Jev कभी call को अपनी policies से अधिक permissive नहीं बनाता है जब तक कि यह पूरी call को पढ़ी न हो और exact concern के बारे में पूछा गया न हो। कुछ भी कम — एक call जो भेजने के लिए बहुत बड़ी है, एक suspected injection — clearances को withdraw करता है और हर deny को रखता है।
+- एक **hard** policy का deny अंतिम है। Jev इसे clear नहीं कर सकता। हर policy hard है जब तक यह explicitly reviewable के रूप में marked न हो और Jev checks को name न करे जो इसे cover करते हैं, तो एक custom, pack या Cloud policy जो कुछ नहीं कहता है hard है, और हमेशा-on self-protection guard हमेशा hard है।
+- एक **reviewable** policy का deny clear हो सकता है, लेकिन केवल तब जब Jev से उस exact concern के बारे में पूछा गया था जो policy cover करता है और "यहाँ कुछ नहीं" या "user ने इसके लिए माँगा" का जवाब दिया गया हो। एक check जो concern को real पाता है, जब user ने call के लिए नहीं माँगा, deny को रखता है — भले ही इसका अपना verdict केवल warning हो, क्योंकि tool call से पहले warning agent को नहीं रोकता। और जब वह check एक है जो deny कर सकता है (secret exposure, credential exfiltration, destructive deletion, …), उस call पर कोई भी चीज़ clear नहीं होती है।
+- एक block अभी भी **warning** बन सकता है जब call आपने दिया गया task का एक step हो और आगे कहीं न पहुँचे: Jev अपने deny को एक warning में soften करता है, और वह warning — जो actually call के साथ क्या ग़लत है यह name करता है — policy के block को replace करता है।
+- Jev अपने पर भी warn या deny कर सकता है, harm के लिए जो कोई regex describe नहीं करता।
+- अगर Jev answer नहीं दे सकता (timeout, rate limit, server error, कोई credits नहीं, एक unexpected model version), वह call को regex result मिलता है, बिल्कुल वैसे ही जैसे Jev के बिना।
+- Jev एक call को आपकी policies के alone के मुक़ाबले कभी भी ज़्यादा permissive नहीं बनाता जब तक यह पूरे call को read न कर ले और exact concern के बारे में पूछा गया हो। कुछ भी कम — एक call जो भेजने के लिए बहुत बड़ा हो, suspected injection — clearances को withdraw करता है और हर deny को रखता है।
 
 <Note>
-Jev config के बिना कुछ नहीं बदलता: hooks regex policies को बिल्कुल वैसे चलाते हैं जैसे हमेशा। Config पूरी opt-in है।
+Jev config के बिना कुछ नहीं बदलता: hooks regex policies को बिल्कुल वैसे ही run करते हैं जैसे हमेशा करते आ रहे हैं। config पूरा opt-in है।
 </Note>
 
 <Tip>
-FailproofAI Cloud पर? आपको अपनी key की जरूरत नहीं है: एक machine जो `jev:evaluate` carry करने वाली key के साथ connected है आपके organization के plan पर Jev use कर सकता है। [Jev through FailproofAI Cloud](/hi/reference/jev-cloud) देखें।
+FailproofAI Cloud पर? आपको अपनी खुद की key की ज़रूरत नहीं है: एक machine जो एक key के साथ connected है जो `jev:evaluate` carry करता है आपके organization की plan पर Jev का उपयोग कर सकता है। [Jev through FailproofAI Cloud](/hi/reference/jev-cloud) देखें।
 </Tip>
 
-## शुरुआत से पहले
+## शुरू करने से पहले
 
-**failproofai 1.0.8-beta.0 या बाद का** install करें और इसके hooks को एक [supported harness](/hi/reference/harnesses) से attach करें जहाँ आपका agent चलता है। अगर यह एक नई machine है तो [quickstart](/hi/start/quickstart) follow करें, या अगर आप Cloud का उपयोग नहीं करते हैं तो [set up local enforcement](/hi/start/setup#enforce-locally) करें। `failproofai --version` के साथ installed CLI को check करें।
+**failproofai 1.0.8-beta.0 या बाद का version** install करें और इसके hooks को एक [supported harness](/hi/reference/harnesses) से attach करें उस machine पर जहाँ आपका agent चलता है। अगर यह एक नया machine है तो [quickstart](/hi/start/quickstart) follow करें, या अगर आप Cloud का उपयोग नहीं करते तो [set up local enforcement](/hi/start/setup#enforce-locally) करें। Installed CLI को `failproofai --version` से check करें।
 
-नीचे किसी provider से API key प्राप्त करें, या एक compatible endpoint और इसकी key तैयार रखें। Jev named tool calls को `PreToolUse` या `PermissionRequest` gate पर review करता है। यह अपना खुद का verdict issue कर सकता है, लेकिन existing policy deny को clear करने के लिए एक installed policy भी चाहिए जो [reviewable](/hi/policies/authority) के रूप में marked हो। Hard policy denies अंतिम रहते हैं।
+नीचे किसी provider से API key प्राप्त करें, या एक compatible endpoint और इसकी key तैयार रखें। Jev named tool calls को `PreToolUse` या `PermissionRequest` gate पर review करता है। यह अपना खुद का verdict issue कर सकता है, लेकिन existing policy deny को clear करने के लिए एक installed policy भी चाहिए जो [reviewable](/hi/policies/authority) के रूप में marked हो। Hard policy denies अंतिम रहती हैं।
 
 ## एक provider चुनें
 
-Jev पाँच routes के माध्यम से reachable है। उनमें से किसी के लिए key लाएँ।
+Jev पाँच routes के माध्यम से reachable है। उनमें से किसी एक के लिए एक key लाएँ।
 
 | Provider | `--provider` | Endpoint | Default model | Notes |
 | --- | --- | --- | --- | --- |
-| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Exact version pin। |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Requests zero-data-retention endpoints को route किए जाते हैं केवल, दूसरे provider के fallback के साथ नहीं। एक dated version जैसे `typesafe/jev-1.13-20260917` report करता है। |
-| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Jev को केवल एक alias के द्वारा names, इसलिए answering version को unverified के रूप में record किया जाता है। |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | `--account-id` की जरूरत है। लगभग छः calls एक सेकंड में प्रति key measure किए गए थे HTTP 429 से पहले। |
-| Your own endpoint | `custom` | `<base-url>/systemone` | `jev-1.13.0` | कोई भी endpoint जो TypeSafe के request body को accept करता है और report करता है कि कौन सा model answer दिया। `https` केवल; plain `http` एक loopback host (`localhost`, `127.0.0.1`, `::1`) के लिए local testing के लिए accept किया जाता है। |
+| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Exact version pin. |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Requests को zero-data-retention endpoints पर ही route किया जाता है, दूसरे provider पर कोई fallback नहीं। एक dated version जैसे `typesafe/jev-1.13-20260917` report करता है। |
+| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Jev को केवल एक alias द्वारा name करता है, इसलिए answering version को unverified के रूप में record किया जाता है। |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | `--account-id` की ज़रूरत है। लगभग छः calls एक सेकंड में प्रति key measure किए गए थे HTTP 429 से पहले। |
+| Your own endpoint | `custom` | `<base-url>/systemone` | `jev-1.13.0` | कोई भी endpoint जो TypeSafe के request body को accept करता है और report करता है कि कौन सा model answer दिया। `https` केवल; plain `http` एक loopback host (`localhost`, `127.0.0.1`, `::1`) को local testing के लिए स्वीकार किया जाता है। |
 
 <Warning>
-Vercel के अपने bring-your-own-key feature के साथ, एक failed request silently Vercel की credentials के साथ retry किया जाता है। अगर आप हर call को अपने खुद के TypeSafe account से bill किए जाने और देखे जाने की जरूरत है, तो TypeSafe को directly use करें।
+Vercel के अपने bring-your-own-key feature के साथ, एक failed request को silently Vercel के credentials के साथ retry किया जाता है। अगर आपको हर call को अपने खुद के TypeSafe account में bill किया जाना चाहिए, और केवल वहाँ देखा जाना चाहिए, तो TypeSafe को directly use करें।
 </Warning>
 
-## इसे setup करें
+## इसे set up करें
 
-एक command, endpoint और key। `observe` mode में start करें ताकि आप Jev के verdicts को inspect कर सकें जबकि existing policies calls decide करती हैं:
+एक command, endpoint और key। Observe mode में शुरू करें ताकि आप Jev के verdicts को inspect कर सकें जबकि existing policies calls को decide करते रहें:
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
 ```
 
-### URL provider को pick करता है
+### URL provider को चुनता है
 
-आपको provider का नाम देना नहीं है: URL का **host** ही यह है।
+आपको provider को name करने की ज़रूरत नहीं है: URL का **host** यह है कि कौन सा है।
 
 | URL host | Provider | Also needs |
 | --- | --- | --- |
@@ -63,19 +63,19 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
 | `openrouter.ai` | `openrouter` | — |
 | `ai-gateway.vercel.sh` | `vercel` | — |
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
-| कोई भी अन्य host | `custom` | — URL जो आपने दिया है वह base URL है |
+| कोई अन्य host | `custom` | — URL जो आपने दिया वह base URL है |
 
-तीन चीजें इससे आती हैं:
+तीन चीज़ें इससे आती हैं:
 
-- **एक URL जो provider का अपना API है कोई override नहीं लिखता है।** `--url https://api.typesafe.ai/v1` बिल्कुल वही config produce करता है जो `--provider typesafe` होगा। एक known provider पर एक अलग path या host दें और यह base URL के रूप में store किया जाता है, जैसे `--base-url` store करेगा।
-- **`--provider` अभी भी inference को override करता है**, यह है कि आप एक proxy तक कैसे पहुँचते हैं जो provider के API को एक अपने host से बोलता है: `--url https://jev-proxy.internal/v1 --provider typesafe`।
-- **एक `--provider` जो host के साथ contradicts किया जाता है refuse किया जाता है**, not guessed at। `--provider openrouter --url https://api.typesafe.ai/v1` कुछ नहीं लिखता है और कहता है क्यों: दोनों spellings disagree करते हैं कि आपकी key कहाँ भेजी जाने वाली है। वही pair `jev setup --base-url` से और dashboard के Jev settings से refuse किया जाता है। (`--provider custom` एक contradiction नहीं है — यह मतलब है "इस URL को खुद मानो" — Cloudflare के host को छोड़कर, जिसके per-account endpoint एक custom route नहीं reach कर सकता।)
+- **एक URL जो provider का अपना API है कोई override नहीं लिखता।** `--url https://api.typesafe.ai/v1` बिल्कुल वही config produce करता है जो `--provider typesafe` करता। एक known provider पर एक different path या host दें और यह base URL के रूप में store होता है, जैसे `--base-url` करता।
+- **`--provider` अभी भी inference को override करता है**, जो है कि आप एक proxy तक पहुँचते हैं जो एक provider के API को एक अपने host से बोलता है: `--url https://jev-proxy.internal/v1 --provider typesafe`।
+- **एक `--provider` जो host से contradict करता है refuse किया जाता है**, guessed नहीं किया। `--provider openrouter --url https://api.typesafe.ai/v1` कुछ नहीं लिखता और कहता है कि क्यों: दोनों spellings आपकी key को भेजे जाने की जगह के बारे में disagree करती हैं। `jev setup --base-url` से और dashboard के Jev settings से वही pair refuse है। (`--provider custom` एक contradiction नहीं है — इसका मतलब है "इस URL को खुद मानें" — except Cloudflare के host पर, जिसके per-account endpoint को एक custom route reach नहीं कर सकता।)
 
-`--url` को config file में `baseUrl` के रूप में validate किया जाता है exactly, और उन्हीं words में refuse किया जाता है: `https`, या plain `http` एक loopback host (`localhost`, `127.0.0.1`, `::1`) को किसी भी mode में। Risk: कुछ भी loopback server को authenticate नहीं करता, इसलिए जबकि यह down है एक अन्य local process अपना port ले सकता है और answer दे सकता है; local testing के बाहर `https` use करें।
+`--url` को उसी तरह validate किया जाता है जैसे `baseUrl` config file में है, और उसी words में refuse किया जाता है: `https`, या plain `http` एक loopback host (`localhost`, `127.0.0.1`, `::1`) को किसी भी mode में। Risk: कोई भी चीज़ एक loopback server को authenticate नहीं करती, इसलिए जबकि यह down है दूसरी local process अपनी port को ले सकती है और answer दे सकती है; local testing के बाहर `https` का उपयोग करें।
 
 ### Key
 
-इसे `--key-stdin` के साथ pipe करें, या बिना इसके एक terminal में command चलाएँ और एक masked prompt पर key paste करें। किसी भी तरह यह सीधे config file में जाता है और कभी print back नहीं होता है।
+इसे `--key-stdin` के साथ pipe करें, या command को एक terminal में इसके बिना run करें और key को एक masked prompt पर paste करें। किसी भी तरह से यह सीधे config file में जाता है और कभी print back नहीं होता।
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -107,23 +107,23 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
   </Tab>
 </Tabs>
 
-`failproofai jev setup` same flags लेता है और इसका longhand है: `setup --provider <kind>` जहाँ आप provider का नाम देना चाहेंगे बजाय URL के।
+`failproofai jev setup` same flags लेता है और इसका longhand है: `setup --provider <kind>` जहाँ आप provider को name करना चाहते हैं URL के बजाय।
 
 ### `--token`, और इसकी cost क्या है
 
-`--token <token>` key को command line पर put करता है, जो एक machine को configure करने का fastest way है और एक ही spelling है जो key को config file के अलावा कहीं और छोड़ता है:
+`--token <token>` key को command line पर रखता है, जो एक machine को configure करने का fastest तरीका है और एक मात्र spelling है जो key को config file के अलावा कहीं छोड़ता है:
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-एक command-line argument आपकी shell की history file में बाद में है, और जबकि command चलता है यह process list में है — `/proc` से anything that runs as you द्वारा readable। `setup` हर बार `--token` का use किया जाता है कहता है। एक machine पर `--key-stdin` को prefer करें जो आप share करते हैं, एक recorded session में, या कहीं history file sync होता है; एक key को rotate करें जो आपने इस तरह pass किया है अगर यह matter करता है।
+एक command-line argument आपकी shell की history file में बाद में होता है, और जबकि command run होता है यह process list में होता है — `/proc` द्वारा anything के द्वारा readable जो आपके जैसे run करता है। `setup` हर बार `--token` का उपयोग किया जाता है कहता है। एक machine को prefer करें जो आप share करते हैं, एक recorded session में, या कहीं history file sync होता है; एक key को rotate करें जो आपने इस तरीके से pass की है अगर यह matter करता है।
 </Warning>
 
-`--token`, `--key-stdin` और `--key-from-env` mutually exclusive हैं: एक को दें।
+`--token`, `--key-stdin` और `--key-from-env` mutually exclusive हैं: एक दें।
 
-फिर एक छोटी live request भेजें key, endpoint और कौन सा Jev answered को check करने के लिए:
+फिर एक छोटी live request भेजें key, endpoint और कौन सा Jev answer दिया यह check करने के लिए:
 
 ```bash
 failproofai jev test
@@ -138,26 +138,26 @@ failproofai jev test
   latency       523 ms — within the 3000 ms timeout
 ```
 
-`jev test` exit 1 करता है, और इसके title में कहता है, जब answer timeout के बाद आता है (हर hook regex पर fallback करेगा `timeout` के रूप में) या अपने check question को गलत answer देता है।
+`jev test` exit 1 करता है, और अपने title में कहता है, जब answer timeout के बाद arrives (हर hook regex में fallback करेगा `timeout` के रूप में) या अपनी check question को ग़लत answer करता है।
 
-Hooks config को हर tool call पर पढ़ते हैं, इसलिए यह अगले से apply होता है। कोई भी restart करने के लिए कुछ भी नहीं है, daemon के साथ या बिना।
+Hooks हर tool call पर config को read करते हैं, इसलिए यह अगले से apply होता है। कोई भी restart करने की ज़रूरत नहीं है, daemon के साथ या बिना।
 
-## Check करें कि यह क्या कर रहा है
+## यह क्या कर रहा है यह check करें
 
 ```bash
 failproofai jev status
 failproofai jev status --json
 ```
 
-`status` provider, endpoint, model, mode, config file और इसके permissions को show करता है, और कभी key नहीं। इसके नीचे यह recent activity को summarize करता है: कितने calls Jev ने evaluate किए, कितनी बार यह regex पर fallback हुआ और क्यों, इसकी latency, और कौन सी reviewable policies को यह clear करता है।
+`status` provider, endpoint, model, mode, config file और इसकी permissions को दिखाता है, और कभी key नहीं। इसके नीचे यह recent activity को summarize करता है: कितने calls Jev ने evaluate किए, कितनी बार यह regex में fallback हुआ और क्यों, इसकी latency, और कौन सी reviewable policies को यह clear किया।
 
 ## एक real call को verify करें
 
-Hooked agent में एक नया session start करें। इसे अपनी file-reading tool को `README.md` पर use करने और title को report करने के लिए कहें। Confirm करें कि session में वह tool call है, फिर `failproofai jev status` को फिर से चलाएँ: इसकी recent evaluated-call count बढ़नी चाहिए। [local dashboard](/hi/reference/local-dashboard#review-policy-activity) में **Policies → Activity** खोलें call के Jev verdict और mode को inspect करने के लिए। Observe mode में, policy result अभी भी call को decide करता है। एक clearance केवल तभी दिखाई देता है जब एक reviewable policy match हुई और Jev ने हर named check को clear किया; एक ordinary read में clear करने के लिए कोई policy नहीं हो सकता है।
+Hooked agent में एक नया session शुरू करें। इसे अपनी file-reading tool को `README.md` पर उपयोग करने के लिए कहें और title report करें। Confirm करें कि session में वह tool call है, फिर `failproofai jev status` को फिर से run करें: इसके recent evaluated-call count को increase होना चाहिए। [local dashboard](/hi/reference/local-dashboard#review-policy-activity) में **Policies → Activity** खोलें call के Jev verdict और mode को inspect करने के लिए। Observe mode में, policy result अभी भी call को decide करता है। एक clearance केवल तभी दिखाई देता है जब एक reviewable policy match हुई हो और Jev ने हर named check को clear किया हो; एक ordinary read के पास clear करने की कोई policy नहीं हो सकती।
 
 ## Observe mode
 
-`enforce` default है। Jev को बिना इसे कोई decision बदलने की अनुमति दिए देखने के लिए, `observe` में switch करें: Jev अभी भी पूछा जाता है और इसके verdicts record किए जाते हैं, लेकिन regex result enforce किया जाता है।
+`enforce` default है। Jev को किसी भी decision को change किए बिना देखने के लिए, `observe` में switch करें: Jev अभी भी पूछा जाता है और इसके verdicts record होते हैं, लेकिन regex result यह है जो enforce होता है।
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,13 +165,13 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` config को रखता है — endpoint और key — और Jev को asking बंद करता है: hooks regex policies को exactly वैसे चलाते हैं बिना config के, और `failproofai jev status` कहता है "off (switched off)"। `--mode observe` या `--mode enforce` के साथ वापस switch करें।
+`off` config को रखता है — endpoint और key — और Jev को asking बंद करता है: hooks regex policies को बिल्कुल वैसे ही run करते हैं जैसे config के बिना, और `failproofai jev status` कहता है "off (switched off)"। `--mode observe` या `--mode enforce` के साथ वापस switch करें।
 
-Same provider के लिए `setup` को re-running stored key को रखता है, इसलिए एक mode switch एक flag है। Provider को switching over start करता है और उस provider की key के लिए पूछता है। एक `--base-url` भी जो requests को एक अलग host पर move करता है: एक stored key केवल उस host को भेजा जाता है जिसके लिए यह दिया गया था, या provider के खुद के API को।
+Same provider के लिए `setup` को re-run करने से stored key रहती है, इसलिए एक mode switch एक flag है। Provider को switch करने से फिर से शुरू होता है और उस provider की key पूछी जाती है। एक `--base-url` जो requests को एक different host पर move करता है भी ऐसा करता है: एक stored key केवल उस host को भेजा जाता है जो यह दिया गया था, या provider के खुद के API को।
 
 ## Config file
 
-सब कुछ एक file में lives, `~/.failproofai/jev.json`, `setup` द्वारा written:
+सब कुछ एक file में रहता है, `~/.failproofai/jev.json`, `setup` द्वारा लिखा गया:
 
 ```json
 {
@@ -185,91 +185,91 @@ Same provider के लिए `setup` को re-running stored key को र�
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` या `custom` — या `failproofai`, जिसकी key इस file के बजाय FailproofAI Cloud connection से आता है (देखें [Jev through FailproofAI Cloud](/hi/reference/jev-cloud))। |
-| `apiKey` | `Authorization: Bearer <key>` के रूप में भेजा जाता है। |
-| `baseUrl` | `custom` के लिए required; अन्यथा provider के API base को replace करता है। `https` होना चाहिए। Plain `http` `localhost` को केवल `mode: observe` के साथ accept किया जाता है: कुछ भी loopback server को authenticate नहीं करता, इसलिए जबकि आपका proxy down है कोई भी process machine पर, agent सहित जिसका judge किया जा रहा है, अपनी जगह answer दे सकता है। |
+| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` या `custom` — या `failproofai`, जिसकी key इस file के बजाय FailproofAI Cloud connection से आती है ([Jev through FailproofAI Cloud](/hi/reference/jev-cloud) देखें)। |
+| `apiKey` | `Authorization: Bearer <key>` के रूप में भेजा। |
+| `baseUrl` | `custom` के लिए required; अन्यथा provider का API base replace करता है। `https` होना चाहिए। Plain `http` `localhost` को केवल `mode: observe` के साथ accepted है: कुछ भी एक local port को authenticate नहीं करता, इसलिए जबकि आपका proxy down है कोई भी machine पर process, agent को judge करना भी, इसके जगह answer दे सकता है। |
 | `accountId` | Cloudflare केवल: 32 lowercase hex characters। |
-| `model` | Provider के default model id को replace करता है। एक versioned id को Jev 1.13 का नाम देना चाहिए। एक value जो API key की तरह shaped है refuse किया जाता है (और repeat back नहीं किया जाता है), इसलिए एक key `--model` में pasted कभी store या model के रूप में send नहीं किया जाता है। |
-| `timeoutMs` | कितने समय के लिए एक tool call Jev के लिए regex result use करने से पहले wait करता है। 100–10000, default 3000। |
-| `mode` | `enforce` (default), `observe`, या `off` (config को रखो, कोई Jev नहीं चलाओ)। |
+| `model` | Provider का default model id replace करता है। एक versioned id को Jev 1.13 को name करना चाहिए। एक API key की तरह shaped value refuse है (और repeat back नहीं), इसलिए एक key `--model` में paste की गई कभी भी model के रूप में store या send नहीं होती। |
+| `timeoutMs` | कितनी देर एक tool call Jev के लिए regex result का उपयोग करने से पहले wait करता है। 100–10000, default 3000। |
+| `mode` | `enforce` (default), `observe`, या `off` (config को रखें, कोई Jev न run करें)। |
 
 तीन rules इसे protect करते हैं:
 
-- **Owner-only।** यह `0600` permissions के साथ written है। एक copy जो कोई अन्य user या group read या write कर सकता है **refused** किया जाता है, और hooks `chmod 600 ~/.failproofai/jev.json` या `setup` को फिर से चलाने तक regex पर fallback करते हैं। Directory को भी check किया जाता है: `~/.failproofai` किसी और द्वारा **writable** नहीं होना चाहिए, क्योंकि जो भी वहाँ write कर सकता है file को अपने own permissions के बावजूद replace कर सकता है। `setup` अगर यह उन्हें finds तो उन write bits को off ले जाता है। `failproofai jev status` कहता है जब एक config refuse किया गया है और file का endpoint show करता है: किसी और ने इसे change किया हो सकता है, इसलिए check करें कि यह yours है `chmod` से पहले। ऐसी file पर `setup` को re-running अपनी stored key केवल provider के खुद के API को ले जाता है; कोई भी अन्य endpoint यह नाम देता है key की जरूरत है फिर से (`--key-stdin`), या `--base-url default` requests को provider पर वापस भेजने के लिए।
-- **Global only।** एक repository Jev को turn on नहीं कर सकता, इसे दूसरे endpoint पर point करता है या इसके model को pick करता है: एक `.failproofai/jev.json` एक project के अंदर ignored होता है, और provider, URL, model और account id केवल उस file से read होते हैं — कभी environment से नहीं, जो repository के agent settings set कर सकते हैं। (`FAILPROOFAI_HOME` एक तरीका नहीं है इसे around करने के लिए: यह पूरे failproofai directory को move करता है, आपकी policies सहित, बजाय Jev को अपने आप में redirect करने के।)
-- **केवल key environment से आ सकती है।** अगर file में कोई `apiKey` नहीं है, `FAILPROOFAI_JEV_API_KEY` उस session के लिए इसे supply करता है (`setup --key-from-env` ऐसी file write करता है)। यह कभी key को replace नहीं करता है जो file hold करता है, और बिना file के Jev को turn on नहीं कर सकता। जहाँ variable set नहीं है, Jev simply उस shell के लिए off है: `failproofai jev status` कहता है, exit 0 करता है और config को alone छोड़ता है (`status --json` report करता है `"status": "key-missing"` with `"reason": "no-env-key"`)। `failproofaid` daemon आपकी shell की environment नहीं देखता, इसलिए एक machine पर `failproofai config` के साथ setup किया गया, key को file में रखो।
+- **Owner-only.** यह permissions `0600` के साथ लिखा गया है। एक copy जो कोई अन्य user या group read या write कर सकता है **refused** है, और hooks regex में fallback करते हैं जब तक आप `chmod 600 ~/.failproofai/jev.json` या `setup` को फिर से न run करें। Directory को भी check किया जाता है: `~/.failproofai` को किसी को write किए जाने से **writable** नहीं होना चाहिए, क्योंकि जो कोई भी वहाँ write कर सकता है file को अपनी permissions के बावजूद replace कर सकता है। `setup` अगर यह उन्हें ढूंढता है तो उन write bits को ले लेता है। `failproofai jev status` कहता है जब एक config को refuse किया गया है और endpoint को दिखाता है जो file names करता है: कोई अन्य व्यक्ति इसे change कर सकता था, इसलिए यह आपका है यह `chmod` से पहले check करें। एक ऐसी file पर `setup` को re-run करने से यह अपनी stored key को केवल provider के own API में carries करता है; कोई अन्य endpoint यह names करने के लिए key को फिर से चाहिए (`--key-stdin`), या `--base-url default` को requests को provider में वापस भेजने के लिए।
+- **Global only।** एक repository Jev को turn on नहीं कर सकता, इसे दूसरे endpoint पर point नहीं कर सकता या इसका model pick नहीं कर सकता: एक `.failproofai/jev.json` एक project के अंदर ignored है, और provider, URL, model और account id को केवल उस file से read किया जाता है — कभी environment से नहीं, जो एक repository का agent settings set कर सकता है। (`FAILPROOFAI_HOME` इसके आसपास एक तरीका नहीं है: यह पूरे failproofai directory को move करता है, आपकी policies सहित, Jev को अकेले redirect करने के बजाय।)
+- **Key alone environment से आ सकता है।** अगर file में कोई `apiKey` नहीं है, `FAILPROOFAI_JEV_API_KEY` उस session के लिए इसे supply करता है (`setup --key-from-env` ऐसी file को लिखता है)। यह कभी भी एक key को replace नहीं करता जो file रखती है, और यह Jev को बिना file के turn on नहीं कर सकता। जहाँ variable set नहीं है, Jev simply उस shell के लिए off है: `failproofai jev status` कहता है, exit 0 करता है और config को alone छोड़ता है (`status --json` report `"status": "key-missing"` करता है `"reason": "no-env-key"` के साथ)। `failproofaid` daemon आपके shell का environment नहीं देखता, इसलिए एक machine पर `failproofai config` के साथ set up किए गए पर, key को file में रखें।
 
-## कौन सा Jev answers
+## कौन सा Jev answers देता है
 
-Failproof AI के decision thresholds को Jev 1.13 पर calibrate किया गया था, इसलिए एक answer use किया जाता है केवल जब यह उस family से आता है: `jev-1.13.x`, या OpenRouter का `typesafe/jev-1.13-<date>`। जहाँ एक provider Jev को केवल एक alias के द्वारा names और कोई version नहीं report करता (Vercel, और Cloudflare जब यह नहीं कहता), answer use किया जाता है और unverified के रूप में record किया जाता है। एक `custom` endpoint को report करना चाहिए कि कौन सा model answer दिया; एक exception है एक unversioned `--model` name जो आपने इसके लिए configured किया, जो, echoed back, same तरीके से unverified के रूप में record किया जाता है। किसी अन्य version को report करने वाला एक answer, या एक `custom` answer reporting none, use नहीं किया जाता है: वह call `model-mismatch` reason के साथ regex पर fallback करता है।
+Failproof AI के decision thresholds को Jev 1.13 पर calibrate किया गया था, इसलिए एक answer का उपयोग केवल तब किया जाता है जब यह उस family से आता है: `jev-1.13.x`, या OpenRouter का `typesafe/jev-1.13-<date>`। जहाँ एक provider Jev को केवल एक alias द्वारा names करता है और कोई version report नहीं करता (Vercel, और Cloudflare जब यह नहीं कहता), answer का उपयोग किया जाता है और unverified के रूप में record किया जाता है। एक `custom` endpoint को यह report करना चाहिए कि model क्या answer दिया; एक exception है एक unversioned `--model` name जो आपने इसके लिए configured किया, जो, echoed back, unverified के उसी तरीके से record होता है। कोई अन्य version reporting करने वाला answer, या एक `custom` answer reporting none, का उपयोग नहीं किया जाता है: वह call regex में fallback करता है reason `model-mismatch` के साथ।
 
 ## जब Jev answer नहीं दे सकता
 
-इनमें से प्रत्येक उस call के लिए regex result पर fallback करता है और इसके reason के साथ record किया जाता है, जो `failproofai jev status` totals करता है:
+इनमें से प्रत्येक उस call के लिए regex result में fallback करता है और अपने reason के साथ record होता है, जो `failproofai jev status` totals:
 
 | Reason | Cause |
 | --- | --- |
-| `timeout` | `timeoutMs` के अंदर कोई answer नहीं। |
-| `http-429` | Provider ने key को rate-limited किया। |
-| `rate-limited` | Failproof AI का अपना limiter call को भेजने से पहले रोका: 5 requests एक सेकंड में, bursts में 5 तक, और provider 429 answer करने के बाद एक moment के लिए कोई नहीं। Provider नहीं। |
-| `http-500`, `http-502`, `http-503`, … | Provider पर एक server error। Exact status record किया जाता है। |
-| `out-of-credits` | HTTP 402: provider account के पास कोई credits नहीं हैं। |
-| `provider-refused` | Cloudflare से HTTP 402 "Model execution failed (Payment error)" reading: provider ने इस request पर model run करने से decline किया। Usually billing नहीं, इसलिए topping up यह move नहीं करेगा। |
+| `timeout` | `timeoutMs` में कोई answer नहीं। |
+| `http-429` | Provider ने key को rate-limit किया। |
+| `rate-limited` | Failproof AI का अपना limiter call को इसे भेजने से पहले रोक गया: 5 requests एक सेकंड में, bursts में up to 5, और provider `429` का answer देने के बाद एक moment के लिए कोई नहीं। Provider नहीं। |
+| `http-500`, `http-502`, `http-503`, … | Provider पर एक server error। Exact status record है। |
+| `out-of-credits` | HTTP 402: provider account के पास कोई credits बची नहीं है। |
+| `provider-refused` | Cloudflare से HTTP 402 "Model execution failed (Payment error)" reading: provider ने इस request पर model को run करने से decline किया। आमतौर पर billing नहीं, इसलिए top up करने से move नहीं होगा। |
 | `http-401`, `http-403` | Key को refuse किया गया। |
-| `http-404` | कुछ भी `<base>/systemone` पर serve नहीं है, इसलिए base URL गलत है — `/systemone` को इसमें appended किया जाता है, और हर provider इसे अपने version root पर serve करता है। `failproofai jev models` show करता है कि endpoint क्या serve करता है। |
+| `http-404` | कुछ भी `<base>/systemone` पर serve नहीं है, इसलिए base URL ग़लत है — `/systemone` को इसमें append किया जाता है, और हर provider इसे अपनी version root पर serve करता है। `failproofai jev models` दिखाता है कि endpoint क्या serve करता है। |
 | `network` | Endpoint को reach नहीं किया जा सका। |
-| `http-301`, `http-302`, `http-307`, `http-308` | Endpoint ने एक redirect के साथ answer दिया। Redirects कभी follow नहीं होते हैं, इसलिए answer केवल कभी आपके config में URL से आता है; `--base-url` को final URL पर set करें। |
-| `malformed` | Endpoint ने answer दिया, लेकिन एक Jev answer के साथ नहीं — एक body जो JSON नहीं है, या एक जिसमें answers नहीं हैं। |
-| `cloudflare-error`, `cloudflare-incomplete` | Cloudflare का envelope एक failure report करता है, या एक job जो finish नहीं हुई है। |
-| `model-mismatch` | Jev का 1.13 के अलावा एक अन्य version answer दिया, या एक `custom` endpoint ने नहीं कहा कि कौन सा model answer दिया। |
-| `request-cut` | **एक outage नहीं।** Jev ने answer दिया; यह केवल call का part दिखाया गया था, इसलिए इसके answer ने कुछ भी clear नहीं किया। देखें [When Jev answered, but not on the whole call](#when-jev-answered-but-not-on-the-whole-call)। |
+| `http-301`, `http-302`, `http-307`, `http-308` | Endpoint ने एक redirect के साथ answer दिया। Redirects को कभी भी follow नहीं किया जाता, इसलिए answer केवल कभी भी आपकी config में URL से आता है; `--base-url` को final URL पर set करें। |
+| `malformed` | Endpoint ने answer दिया, लेकिन एक Jev answer के साथ नहीं — एक body जो JSON नहीं है, या एक जिसमें कोई answers नहीं हैं। |
+| `cloudflare-error`, `cloudflare-incomplete` | Cloudflare का envelope ने एक failure report किया, या एक job जो finish नहीं हुई थी। |
+| `model-mismatch` | 1.13 के अलावा Jev version का answer दिया, या एक `custom` endpoint ने नहीं कहा कि model क्या answer दिया। |
+| `request-cut` | **एक outage नहीं।** Jev ने answer दिया; इसे केवल call का हिस्सा दिखाया गया था, इसलिए इसके answer ने कुछ भी clear नहीं किया। [जब Jev answer दिया, लेकिन पूरे call पर नहीं](#when-jev-answered-but-not-on-the-whole-call) देखें। |
 
-`failproofai jev status` कुछ rarer reasons भी show कर सकता है, जैसे `upstream-error` (answer provider का अपना error carry करता है) या `config`, और किसी भी reason को name नहीं कर सकता उसे `other` के रूप में total करता है।
+`failproofai jev status` कुछ और भी rare reasons दिखा सकता है, जैसे `upstream-error` (answer provider का अपना error carry करता था) या `config`, और कोई भी reason जो यह name नहीं कर सकता उसे `other` के रूप में totals करता है।
 
-`request-cut` इस table में है क्योंकि `failproofai jev status` इसे rest के साथ totals करता है, और क्योंकि यह भी हर deny को stand करने देता है। यह एक ही reason है यहाँ जो आपके provider के बारे में कुछ नहीं कहता है: request arrive हुई और Jev ने इसे answer दिया। ऊपर की हर row के विपरीत, वह answer अभी भी counts — Jev का अपना deny या warning regex result के ऊपर apply होता है बजाय discard किए जाने के। तो उनका एक run calls का मतलब है बहुत बड़े reach कर रहे हैं evaluator को पूरे भेजने के लिए नहीं, कि आपका endpoint unwell है, और credits को top up करना या URL को change करना number को move नहीं करेगा।
+`request-cut` इस table में है क्योंकि `failproofai jev status` इसे rest के साथ totals करता है, और क्योंकि यह भी हर deny को standing रखता है। यह एक मात्र reason यहाँ है जो आपके provider के बारे में कुछ नहीं कहता: request arrive हुई और Jev ने इसे answer दिया। ऊपर की हर row के विपरीत, वह answer अभी भी counts — Jev का अपना deny या warning regex result के बजाय इसके ऊपर apply होता है। तो उनका एक run calls को mean करता है evaluator तक पहुँच रहे हैं जो whole send करने के लिए बहुत बड़े हैं, यह नहीं कि आपका endpoint unwell है, और credits को top up करना या URL को change करना number को move नहीं करेगा।
 
-## जब Jev answered, लेकिन पूरी call पर नहीं
+## जब Jev answer दिया, लेकिन पूरे call पर नहीं
 
-दो और चीजें हो सकती हैं, और न ही answer fail करने के बारे में है Jev का। दोनों के बारे में हैं कितना call का, या conversation का, एक request में fit हुआ।
+दो और चीज़ें हो सकती हैं, और न ही Jev failure को answer देना है। दोनों यह हैं कि call का कितना, या conversation का कितना, एक request में fit हुआ।
 
-**Call का एक हिस्सा fit नहीं हुआ।** एक tool call एक fixed budget के अंदर भेजा जाता है, और एक oversized एक — एक बहुत बड़ी `Write`, एक huge MCP body, एक command cap तक padded — जो fit हुआ उसके साथ भेजा जाता है। Jev अभी भी answer देता है, और इसके answer को अभी भी counts: इसका अपना deny या warning usual के रूप में apply होता है। यह क्या नहीं कर सकता **clear** कुछ भी, क्योंकि part पर दिया गया verdict एक call पर verdict नहीं है। इसलिए हर policy deny stand करता है, और call को `request-cut` reason के साथ fallback के रूप में record किया जाता है, जो `failproofai jev status` ऊपर reasons के साथ totals करता है। Rule यह देता है आपको: एक call को बड़ा बनाना इसके clearances को cost कर सकता है, और कभी एक को खरीद नहीं सकता।
+**Call का हिस्सा फिट नहीं हुआ।** एक tool call एक fixed budget के अंदर भेजा जाता है, और एक oversized — एक बहुत बड़ा `Write`, एक huge MCP body, एक command cap तक padded — जो fit हुआ उसके साथ भेजा जाता है। Jev अभी भी answer देता है, और इसके answer को अभी भी counts: इसके अपना deny या warning usual के रूप में apply होता है। क्या यह नहीं कर सकता है **clear** करना कुछ भी, क्योंकि एक call के हिस्से पर दिया गया verdict, call पर एक verdict नहीं है। तो हर policy deny stands, और call को `request-cut` के reason के साथ एक fallback के रूप में record किया जाता है, जो `failproofai jev status` ऊपर reasons के साथ totals करता है। Rule यह देता है आपको: एक call को बड़ा बनाना इसे अपने clearances खो सकता है, और कभी भी एक खरीद नहीं सकता।
 
-**एक message fit नहीं हुआ।** एक long prompt जो आपने pasted किया, agent का last message, या एक prompt यह evaluator का अपना store पहले से ही cap किया हुआ। **कुछ भी नहीं बदलता है**: call को judge किया जाता है, cleared और recorded बिल्कुल वैसे किसी अन्य के रूप में, और यह fallback के रूप में count नहीं किया जाता है। आपके द्वारा type किए गए text की length कभी verdict को decide नहीं करता है, और एक cut cannot manufacture consent: जहाँ एक prompt पहले से ही capped arrive हुई, "आपने इसके लिए नहीं कहा" एक conclusion बनना बंद करता है जो drawn हो सकता है इससे बिल्कुल, बजाय बन जाने के।
+**एक message फिट नहीं हुआ।** एक long prompt आपने paste किया, agent का आख़िरी message, या एक prompt यह evaluator का अपना store पहले से cap किया हुआ। **कुछ भी नहीं बदलता है**: call को judge किया जाता है, cleared और record किया जाता है बिल्कुल किसी अन्य की तरह, और यह एक fallback के रूप में count नहीं किया जाता है। आप क्या type करते हैं की length कभी भी एक verdict decide नहीं करती है, और एक cut consent को manufacture नहीं कर सकता: जहाँ एक prompt पहले से पहुँचता है cap किया हुआ, "आपने इसे नहीं माँगा" एक निष्कर्ष बनना बंद करता है जो इससे draw किया जा सकता है सभी, बजाय एक बनने के।
 
-दोनों के बीच line यह है कि किसने text लिखी। Call agent का है, और एक rule जो अपनी length को severity से subtract करने देता था agent use कर सकता है एक rule होगा; आपका prompt yours है, और इसकी length को एक signal के रूप में treat करना केवल कभी punished किया जाता है एक spec पasting या एक stack trace।
+दोनों के बीच line यह है कि किसने text लिखा। Call agent का है, और एक rule जो इसकी length को severity से subtract करने दिया agent उपयोग कर सकता है; आपका prompt आपका है, और इसकी length को एक signal के रूप में treat करना केवल कभी भी paste करने को punish किया एक spec या एक stack trace।
 
 ## क्या machine छोड़ता है
 
-Jev हर tool call के लिए evaluate करता है, एक request आपके provider के पास जाता है, carrying:
+हर tool call के लिए Jev evaluate करता है, एक request आपके provider को जाता है, carrying:
 
-- tool call खुद, secrets के साथ जैसे API keys, bearer tokens और `KEY=` assignments redacted;
-- recent prompts आपने typed किए, text आपके agent के harness ने removed add किया;
-- agent का last message आपके latest prompt से पहले, agent-written के रूप में labelled;
-- facts computed locally, जैसे कि एक path project के अंदर है या नहीं — वही जहाँ session अपनी first reviewed call पर थी, [pinned for the session](/hi/reference/jev-intent#the-project-root) — और current git branch।
+- tool call खुद, secrets जैसे API keys, bearer tokens और `KEY=` assignments redacted के साथ;
+- recent prompts आपने typed किए, text आपके agent के harness ने removed के साथ;
+- latest prompt से पहले agent का last message, agent-written के रूप में labelled;
+- facts computed locally, जैसे कि क्या एक path project के अंदर है — जो session को अपने first reviewed call में [pinned](/hi/reference/jev-intent#the-project-root) था — और current git branch।
 
-यह केवल आपके config में endpoint को जाता है, आपकी key के तहत।
+यह केवल आपकी config में endpoint को जाता है, आपकी key के under।
 
-## इसे बंद करें
+## इसे turn off करें
 
 ```bash
 failproofai jev remove
 ```
 
-यह `~/.failproofai/jev.json` को delete करता है। अगली tool call से, hooks regex policies को बिल्कुल पहले की तरह run करते हैं। Per-session stores `~/.failproofai/state/semantic/` के तहत (recorded prompts `sessions/` में, project roots `roots/` में) place पर छोड़े जाते हैं और age out होते हैं। Jev को asking बंद करने के लिए लेकिन config को keep करने के लिए, `failproofai jev setup --mode off` के बजाय use करें।
+यह `~/.failproofai/jev.json` को delete करता है। अगली tool call से, hooks regex policies को बिल्कुल पहले की तरह run करते हैं। Per-session stores `~/.failproofai/state/semantic/` के under (recorded prompts `sessions/` में, project roots `roots/` में) जगह पर रहते हैं और age out होते हैं। Jev को asking बंद करने के लिए लेकिन config को रखें, `failproofai jev setup --mode off` का उपयोग करें बजाय।
 
 ## Command reference
 
 | Command | Outcome |
 | --- | --- |
-| `failproofai jev --url <url> --key-stdin` | एक command में configure करें; provider URL के host से आता है |
-| `failproofai jev --url <url> --token <token>` | Same, command line पर key के साथ — आपकी history और process list इसे देखते हैं |
-| `failproofai jev setup --provider <kind> --key-stdin` | Stdin पर piped key से config लिखें |
-| `failproofai jev setup --provider <kind>` | Same, एक masked prompt पर key के लिए ask करते हुए |
+| `failproofai jev --url <url> --key-stdin` | एक command में इसे configure करें; provider URL के host से आता है |
+| `failproofai jev --url <url> --token <token>` | Same, command line पर key के साथ — आपके history और process list को यह देखता है |
+| `failproofai jev setup --provider <kind> --key-stdin` | stdin पर piped key से config लिखें |
+| `failproofai jev setup --provider <kind>` | Same, एक masked prompt पर key के लिए पूछ रहे हैं |
 | `failproofai jev setup --key-from-env` | कोई key store न करें; per session `FAILPROOFAI_JEV_API_KEY` को read करें |
-| `failproofai jev setup --mode observe` | Mode switch करें (`enforce`, `observe` या `off`), stored key को keep करते हुए |
+| `failproofai jev setup --mode observe` | Mode को switch करें (`enforce`, `observe` या `off`), stored key को रखते हुए |
 | `failproofai jev setup --model <id>` / `--base-url <url>` | Model या API base को override करें; `default` override को clear करता है |
 | `failproofai jev setup --timeout-ms <n>` | Per-call budget को change करें |
 | `failproofai jev status [--json]` | Configuration, permissions और recent activity; कभी key नहीं |
-| `failproofai jev test [--json]` | एक live request: latency और version जो answer दिया |
+| `failproofai jev test [--json]` | एक live request: latency और वह version जो answer दिया |
 | `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | Model ids जो endpoint के `/models` report करते हैं, configured को mark करते हुए |
 | `failproofai jev remove` | Config को delete करें; Jev off है |

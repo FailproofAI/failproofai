@@ -335,6 +335,9 @@ interface PiExtensionApi {
   on(event: string, handler: (event: unknown) => unknown): void;
   /** Pi's custom tools (every Pi failproofai supports has it; checked anyway). */
   registerTool?(tool: Record<string, unknown>): void;
+  /** Which tools the model sees; only callable once Pi has bound the extension (not during load). */
+  getActiveTools?(): string[];
+  setActiveTools?(toolNames: string[]): void;
 }
 
 // ── Self Reports ────────────────────────────────────────────────────────────
@@ -345,8 +348,16 @@ interface PiExtensionApi {
 // already loads, offers the report tool itself instead, on every Pi version.
 // The tool's text and the recording both come from failproofai's own stdio MCP
 // server (`failproofai mcp --agent pi`), so this file holds no copy of either:
-// at load it asks the server for the tool (none while Self Reports is off),
-// and a call is handed to the server, which records it against Pi's session.
+// it asks the server for the tool (none while Self Reports is off), and a call
+// is handed to the server, which records it against Pi's session.
+//
+// It asks at load and again, at most once a minute, on `session_start` and
+// `before_agent_start` (review finding F21): a Pi started while Self Reports
+// was off, or while it waited for FailproofAI Cloud's setting, otherwise kept
+// no tool until it was restarted. Pi takes `registerTool` after startup too
+// (refreshed into the same session) and replaces a tool of the same name, so
+// a tool that appears or changes is registered then, and one that goes away
+// is taken out of the active tools (`setActiveTools`) until it is back.
 
 /** Pi spells it like Claude Code: one of the names the hook lets past every policy. */
 const SELF_REPORT_PI_TOOL = "mcp__failproofai_local__report";
@@ -428,8 +439,8 @@ function selfReportPick(args: Record<string, unknown>, keys: string[]): string {
   return "";
 }
 
-function registerSelfReportTool(pi: PiExtensionApi, tool: SelfReportTool): void {
-  if (typeof pi.registerTool !== "function") return;
+function registerSelfReportTool(pi: PiExtensionApi, tool: SelfReportTool): boolean {
+  if (typeof pi.registerTool !== "function") return false;
   pi.registerTool({
     name: SELF_REPORT_PI_TOOL,
     label: "Report (FailproofAI)",
@@ -462,9 +473,78 @@ function registerSelfReportTool(pi: PiExtensionApi, tool: SelfReportTool): void 
       return { content: [{ type: "text", text }], details: {} };
     },
   });
+  return true;
+}
+
+/** How often the extension asks the server again whether it offers the tool. */
+const SELF_REPORT_REFRESH_MS = 60_000;
+
+/** Keeps the registered report tool in step with what the server offers. */
+export interface SelfReportToolSync {
+  /** Ask the server (at most once a minute unless `force`); resolves when done. Never rejects. */
+  refresh(force?: boolean): Promise<void>;
+  /** Whether a tool is registered and not taken out of the active tools. */
+  offered(): boolean;
+}
+
+export function selfReportToolSync(
+  pi: PiExtensionApi,
+  discover: () => Promise<SelfReportTool | null> = selfReportToolFromServer,
+  clock: () => number = Date.now,
+): SelfReportToolSync {
+  let registeredAs: string | null = null;
+  let hidden = false;
+  let last = -Infinity;
+  let inflight: Promise<void> | null = null;
+  const setActive = (on: boolean): void => {
+    if (typeof pi.getActiveTools !== "function" || typeof pi.setActiveTools !== "function") return;
+    try {
+      const active = pi.getActiveTools();
+      const has = active.includes(SELF_REPORT_PI_TOOL);
+      if (on && !has) pi.setActiveTools([...active, SELF_REPORT_PI_TOOL]);
+      if (!on && has) pi.setActiveTools(active.filter((n) => n !== SELF_REPORT_PI_TOOL));
+      hidden = !on;
+    } catch {
+      // Not bound yet (during load): nothing to switch.
+    }
+  };
+  const run = async (): Promise<void> => {
+    let tool: SelfReportTool | null = null;
+    try {
+      tool = await discover();
+    } catch (err) {
+      debug(`self-report tool lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (tool) {
+      const key = JSON.stringify(tool);
+      if (key !== registeredAs) {
+        try {
+          if (registerSelfReportTool(pi, tool)) registeredAs = key;
+        } catch (err) {
+          debug(`self-report tool not registered: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (registeredAs !== null && hidden) setActive(true);
+    } else if (registeredAs !== null && !hidden) {
+      setActive(false);
+    }
+  };
+  return {
+    refresh(force = false) {
+      if (inflight) return inflight;
+      if (!force && clock() - last < SELF_REPORT_REFRESH_MS) return Promise.resolve();
+      last = clock();
+      inflight = run().finally(() => {
+        inflight = null;
+      });
+      return inflight;
+    },
+    offered: () => registeredAs !== null && !hidden,
+  };
 }
 
 export default async function failproofaiBridge(pi: PiExtensionApi) {
+  const selfReport = selfReportToolSync(pi);
   // tool_call → PreToolUse. Block tool execution when failproofai denies.
   pi.on("tool_call", (event: unknown): unknown => {
     const e = event as PiToolCallEvent;
@@ -557,6 +637,8 @@ export default async function failproofaiBridge(pi: PiExtensionApi) {
   // activity feed records the session and any UserPromptSubmit policies that
   // need session_id continuity see the metadata.
   pi.on("session_start", (event: unknown): unknown => {
+    // Self Reports may have been turned on since the last look; never awaited.
+    void selfReport.refresh();
     const e = event as PiSessionStartEvent;
     callPolicy("session_start", {
       session_id: resolveSessionId(e.sessionId, resolveCwd(e.cwd)),
@@ -621,6 +703,9 @@ export default async function failproofaiBridge(pi: PiExtensionApi) {
   // already carries the policy-attributed MANDATORY ACTION wording from
   // policy-evaluator's Pi-Stop branch.
   pi.on("before_agent_start", (event: unknown): unknown => {
+    // Self Reports may have been turned on since the last look; never awaited,
+    // so a prompt never waits on it (the tool shows from the next turn).
+    void selfReport.refresh();
     const e = event as PiBeforeAgentStartEvent;
     const cwd = resolveCwd(e.cwd);
     const sessionId = resolveSessionId(e.sessionId, cwd);
@@ -665,10 +750,5 @@ export default async function failproofaiBridge(pi: PiExtensionApi) {
   });
 
   // Last, so the policy hooks above are in place whatever this does.
-  try {
-    const tool = await selfReportToolFromServer();
-    if (tool) registerSelfReportTool(pi, tool);
-  } catch (err) {
-    debug(`self-report tool not registered: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  await selfReport.refresh(true);
 }

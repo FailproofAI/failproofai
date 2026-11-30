@@ -15,11 +15,12 @@
  * parser produces (`lib/log-entries.ts`) so the existing log viewer renders
  * Codex sessions without any UI-side branching.
  */
-import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
   formatTimestamp,
@@ -50,10 +51,12 @@ function readCache(): Record<string, string> {
 
 function writeCacheEntry(sessionId: string, path: string): void {
   try {
-    mkdirSync(dirname(CACHE_PATH), { recursive: true });
     const cache = readCache();
     cache[sessionId] = path;
-    writeFileSync(CACHE_PATH, JSON.stringify(cache), "utf-8");
+    // Temp file beside the cache, then rename over it: a write that dies
+    // halfway leaves the previous cache whole, instead of a torn JSON file
+    // that readCache() would discard along with every entry in it (#689).
+    writeJsonAtomically(CACHE_PATH, cache);
   } catch {
     // Cache is best-effort
   }

@@ -86,12 +86,15 @@ describe("lib/codex-sessions: findCodexTranscript cache writes", () => {
     expect(readdirSync(stateDir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("removes the temp file when the write itself fails", async () => {
+  it("still finds the transcript when the state dir is read-only", async () => {
+    // The temp file cannot even be created here, so this checks that the
+    // failure is swallowed, not the cleanup (the halfway test above covers
+    // that). Root can write a 0500 dir, so as root this passes trivially.
     const stateDir = join(fpHome, "state");
     mkdirSync(stateDir, { recursive: true });
     chmodSync(stateDir, 0o500);
     const { findCodexTranscript } = await import("@/lib/codex-sessions");
-    expect(() => findCodexTranscript(sessionId)).not.toThrow();
+    expect(findCodexTranscript(sessionId)).toBe(sessionFile);
     expect(readdirSync(stateDir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 

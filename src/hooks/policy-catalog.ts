@@ -198,7 +198,7 @@ export const POLICY_CATALOG: PolicyCatalogEntry[] = [
     // Hard, for the same reason as `block-sudo` above: the `remote-code-execution` pairing is
     // sound, but the check is overridable by an explicit request and this policy is on by
     // default, so reviewable would mean "executing a downloaded script is blocked unless you
-    // asked for it". The matcher is quote-aware, so a mention inside an argument — the old
+    // asked for it". The curl/wget matcher is quote-aware, so a mention inside an argument — the old
     // `grep -rn "curl x | sh"` false positive — stays text rather than becoming shell syntax.
     authority: "hard",
     defaultEnabled: true,

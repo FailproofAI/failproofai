@@ -1495,11 +1495,13 @@ Why not a direct push:
   the switch off, every bump still pushes its branch and prints the link.
 
 Submodule pointers work the same way. No workflow pushes gitlink bumps into another
-repository any more, and `bump-platform-submodule.yml` is gone. Dependabot's
-`gitsubmodule` updates open the pull requests: here for `skills`, and in `platform` and
-`agenteye` (their own `dependabot.yml`) for `failproofai/oss`. Both upstreams are public,
-so this needs no credential. `__tests__/ci/version-bump.test.ts` runs the script against a
-real git remote and pins every workflow to it.
+repository any more, and `bump-platform-submodule.yml` is gone. In `platform` and
+`agenteye`, Dependabot's `gitsubmodule` updates (their own `dependabot.yml`) open the pull
+requests for `failproofai/oss`; this repo is public, so that needs no credential. This repo
+carries no submodules: its `skills` gitlink was read by nothing and is gone, and
+`FailproofAI/skills` pulls the two skills authored here itself (its
+`sync-from-failproofai.yml`). `__tests__/ci/version-bump.test.ts` runs the script against
+a real git remote and pins every workflow to it.
 
 ### The Python packages' scheme
 

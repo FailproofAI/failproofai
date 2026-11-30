@@ -276,8 +276,9 @@ describe.each(BUMPS)("$file", ({ file, job, step }) => {
 describe("submodules stay current without a workflow pushing to another repository", () => {
   it("has Dependabot open pull requests for every submodule", () => {
     // `bump-platform-submodule.yml` pushed gitlink bumps into other repositories
-    // with the version bot. Dependabot opens reviewed pull requests instead, and
-    // `skills` is public, so it needs no credential to read it.
+    // with the version bot. Dependabot opens reviewed pull requests instead, which
+    // needs no credential for a public upstream. There are none today: the only one,
+    // `skills`, was unused and removed (skill-sources.test.ts).
     expect(existsSync(resolve(WORKFLOWS, "bump-platform-submodule.yml"))).toBe(false);
     if (!existsSync(resolve(ROOT, ".gitmodules"))) return;
     const dependabot = parse(readFileSync(resolve(ROOT, ".github/dependabot.yml"), "utf8"));

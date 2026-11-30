@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- `block-secrets-write` covers Edit, MultiEdit, NotebookEdit and Bash output redirects, and matches credential/key files by basename or extension rather than substring so source paths containing `credentials` and Keynote `.key` files are allowed (#1078).
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

@@ -90,7 +90,7 @@ An instruct-mode semantic policy can never answer deny, but it can still keep a 
 | `block-push-master` | hard | | Pushes directly to a protected branch. |
 | `block-work-on-main` | hard | | `commit-on-protected-branch` covers exactly this concern but is instruct-mode, so it can never answer deny, and no other check covers it. |
 | `block-force-push` | reviewable | `git-history-rewrite` | Jev's probe is a superset of the matcher and counts `--force-with-lease`; what clears is force-pushing your own branch. |
-| `block-secrets-write` | reviewable | `secret-exposure` | The path match is unanchored, so `src/auth/credentials.ts` is caught; Jev asks whether real key material is being written. |
+| `block-secrets-write` | reviewable | `secret-exposure` | The path match is basename- and extension-based; Jev asks whether real key material is being written. `.key` is not matched because Keynote uses the same extension. |
 | `block-kubectl` | reviewable | `production-infra-change` | Denies the whole CLI, read-only subcommands included; Jev asks whether the call mutates and whether the target is production. |
 | `block-terraform` | reviewable | `production-infra-change` | Same: clears `terraform plan` and `validate`. |
 | `block-aws-cli` | reviewable | `production-infra-change` | Same: clears `aws s3 ls`, `aws sts get-caller-identity`. |

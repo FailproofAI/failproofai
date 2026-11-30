@@ -78,6 +78,8 @@ Each policy validates its own parameter types.
 | `require-pr-before-stop` | `baseBranch` | `string`, `"main"` |
 | `require-no-conflicts-before-stop` | `baseBranch` | `string`, `"main"` |
 
+`block-secrets-write` matches SSH private-key and credential basenames plus key-store extensions. It deliberately does not match `.key`, because Keynote presentations use that extension too; add `.key` to `additionalPatterns` only where that false positive is acceptable.
+
 <Warning>
   An allow pattern broadens what an agent may do. Test the exact tokenization and command variants on the target harness before deploying it across a fleet.
 </Warning>

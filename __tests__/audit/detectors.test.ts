@@ -109,16 +109,32 @@ describe("sleep-polling-loop", () => {
   it("still does not match `sleep 1s`", () => {
     expect(sleepPollingLoop.detect(bash("sleep 1s"), {})).toBeNull();
   });
+  it("does not match `sleep 29s`, one second under the threshold", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 29s"), {})).toBeNull();
+  });
+  it("matches `sleep 30s` followed by another command", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 30s && npm test"), {})).not.toBeNull();
+  });
+  it("does not match `sleep 30sec`, which is not a unit sleep accepts", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 30sec"), {})).toBeNull();
+  });
   it("matches `sleep 5m`", () => {
     expect(sleepPollingLoop.detect(bash("sleep 5m"), {})).not.toBeNull();
+  });
+  it("matches `sleep 0.5m` (30 seconds)", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 0.5m"), {})).not.toBeNull();
+  });
+  it("does not match `sleep 0.4m` (24 seconds)", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 0.4m"), {})).toBeNull();
+  });
+  it("matches `sleep 2h` and `sleep 1d`", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 2h"), {})).not.toBeNull();
+    expect(sleepPollingLoop.detect(bash("sleep 1d"), {})).not.toBeNull();
   });
   it("matches while-sleep loop", () => {
     expect(
       sleepPollingLoop.detect(bash("while true; do echo x; sleep 5; done"), {}),
     ).not.toBeNull();
-  });
-  it("matches `sleep 30s`", () => {
-    expect(sleepPollingLoop.detect(bash("sleep 30s"), {})).not.toBeNull();
   });
   it("does not match `sleep 1`", () => {
     expect(sleepPollingLoop.detect(bash("sleep 1"), {})).toBeNull();

@@ -330,11 +330,30 @@ describe("block-env-files", () => {
     assertPreToolUseDeny(result);
   });
 
-  it("allows .envrc (different suffix)", () => {
+  // #1077: `.envrc` (direnv) holds secrets like `.env`, so it is blocked now.
+  it("blocks bash command referencing .envrc", () => {
     const env = createFixtureEnv();
     env.writeConfig({ enabledPolicies: ["block-env-files"] });
     const result = runHook("PreToolUse", Payloads.preToolUse.bash("cat .envrc", env.cwd), { homeDir: env.home });
-    assertAllow(result);
+    assertPreToolUseDeny(result);
+  });
+
+  it("blocks Read tool on .envrc and <name>.env files", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-env-files"] });
+    for (const file of [".envrc", "config/app.env", "docker/prod.env"]) {
+      const result = runHook("PreToolUse", Payloads.preToolUse.read(file, env.cwd), { homeDir: env.home });
+      assertPreToolUseDeny(result);
+    }
+  });
+
+  it("allows files that merely start with .env or contain env in the name", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-env-files"] });
+    for (const file of [".envoy.yaml", "src/environment.ts", "dev.env.example"]) {
+      const result = runHook("PreToolUse", Payloads.preToolUse.read(file, env.cwd), { homeDir: env.home });
+      assertAllow(result);
+    }
   });
 });
 

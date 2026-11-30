@@ -557,6 +557,63 @@ describe("hooks/builtin-policies", () => {
       const ctx = makeCtx({ toolName: "Read", toolInput: { file_path: "/app/src/main.ts" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
+
+    // #1077: every tool that can open an env-style file is checked, not just
+    // the ones that put the path in `file_path`.
+    describe("other tools and env-style names (#1077)", () => {
+      const decide = async (toolName: string, toolInput: Record<string, unknown>) =>
+        (await policy.fn(makeCtx({ toolName, toolInput }))).decision;
+
+      it.each<[string, string, Record<string, unknown>]>([
+        ["Grep path .env", "Grep", { pattern: "KEY", path: ".env" }],
+        ["Grep path /app/.env.local", "Grep", { pattern: "KEY", path: "/app/.env.local" }],
+        ["Grep path with backslashes", "Grep", { pattern: "KEY", path: "C:\\proj\\.env" }],
+        ["Grep glob .env*", "Grep", { pattern: "SECRET", path: ".", glob: ".env*" }],
+        ["Grep glob **/.env*", "Grep", { pattern: "SECRET", glob: "**/.env*" }],
+        ["Grep glob *.env", "Grep", { pattern: "SECRET", glob: "*.env" }],
+        ["Grep glob .env.*", "Grep", { pattern: "SECRET", glob: ".env.*" }],
+        ["Glob pattern .env*", "Glob", { pattern: ".env*" }],
+        ["Glob pattern **/*.env", "Glob", { pattern: "**/*.env" }],
+        ["Glob path .env", "Glob", { pattern: "*", path: "/app/.env" }],
+        ["NotebookEdit notebook_path .env", "NotebookEdit", { notebook_path: ".env", new_source: "x" }],
+        ["Read .envrc", "Read", { file_path: "/app/.envrc" }],
+        ["Read config/app.env", "Read", { file_path: "config/app.env" }],
+        ["Read docker/prod.env", "Read", { file_path: "docker/prod.env" }],
+        ["Read prod.env with backslashes", "Read", { file_path: "C:\\proj\\docker\\prod.env" }],
+        ["Edit .envrc", "Edit", { file_path: "/app/.envrc" }],
+        ["Bash cat .envrc", "Bash", { command: "cat .envrc" }],
+        ["Bash source ./.envrc", "Bash", { command: "source ./.envrc" }],
+        ["Bash cat config/app.env", "Bash", { command: "cat config/app.env" }],
+        ["Bash cat prod.env", "Bash", { command: "cat prod.env" }],
+      ])("blocks %s", async (_label, toolName, toolInput) => {
+        expect(await decide(toolName, toolInput)).toBe("deny");
+      });
+
+      it.each<[string, string, Record<string, unknown>]>([
+        ["Grep path . with no glob", "Grep", { pattern: "KEY", path: "." }],
+        ["Grep with no path", "Grep", { pattern: "KEY" }],
+        ["Grep glob *.ts", "Grep", { pattern: "KEY", path: ".", glob: "*.ts" }],
+        ["Grep for a pattern that mentions .env", "Grep", { pattern: "\\.env", path: "src" }],
+        ["Glob pattern **/*.ts", "Glob", { pattern: "**/*.ts" }],
+        ["Glob pattern *.envoy", "Glob", { pattern: "*.envoy" }],
+        ["NotebookEdit of a normal notebook", "NotebookEdit", { notebook_path: "/app/analysis.ipynb" }],
+        ["Read environment.ts", "Read", { file_path: "/app/src/environment.ts" }],
+        ["Read env.ts", "Read", { file_path: "/app/src/env.ts" }],
+        ["Read .envoy.yaml", "Read", { file_path: "/app/.envoy.yaml" }],
+        ["Read dev.env.example", "Read", { file_path: "/app/dev.env.example" }],
+        ["Read a file inside a .env venv directory", "Read", { file_path: "/app/.env/bin/activate" }],
+        ["Read src/main.ts", "Read", { file_path: "/app/src/main.ts" }],
+        ["Bash cat environment.ts", "Bash", { command: "cat src/environment.ts" }],
+        ["Bash cat .envoy.yaml", "Bash", { command: "cat .envoy.yaml" }],
+        ["Bash ls", "Bash", { command: "ls -la" }],
+      ])("allows %s", async (_label, toolName, toolInput) => {
+        expect(await decide(toolName, toolInput)).toBe("allow");
+      });
+
+      it("only reads path/glob from the search tools, not from unrelated tools", async () => {
+        expect(await decide("SomeMcpTool", { path: ".env" })).toBe("allow");
+      });
+    });
   });
 
   describe("block-sudo", () => {

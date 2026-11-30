@@ -201,8 +201,17 @@ const DOTNET_GETENV_RE = /\[Environment\]::GetEnvironment/i;
 const CMD_ECHO_ENV_RE = /echo\s+%[A-Za-z_]/i;
 
 // blockEnvFiles
-const ENV_FILE_PATH_RE = /(?:^|[\\/])\.env(?:\.|$)/;
-const ENV_CMD_RE = /\.env(?:\b|\s|$|\.)/;
+//
+// A path is an env file when its basename is `.env` or `.env.<anything>`, `.envrc`
+// (direnv) or `.envrc.<anything>`, or ends in `.env` (`config/app.env`,
+// `docker/prod.env`). Matches on `/` and `\` separators. A file only NAMED like
+// a template (`dev.env.example`) or a longer word (`environment.ts`,
+// `.envoy.yaml`) is not matched, and neither is a directory called `.env`
+// (a Python venv), which `.env/bin/activate` still reads as a plain path.
+const ENV_FILE_PATH_RE = /(?:^|[\\/])\.env(?:rc)?(?:\.|$)|[^\\/]\.env$/;
+// The same names as a glob: `.env*`, `**/.env.*`, `.env?`, `{.env,.envrc}`, `*.env`.
+const ENV_GLOB_RE = /(?:^|[\\/{,])\.env(?:rc)?(?:$|[.*?[\]{},])|[^\\/]\.env$/;
+const ENV_CMD_RE = /\.env(?:rc(?!\w)|\b|\s|$|\.)/;
 
 // blockSudo
 const PS_ELEVATION_RE = /Start-Process\s+.*-Verb\s+RunAs/i;
@@ -1988,11 +1997,28 @@ function protectEnvVars(ctx: PolicyContext): PolicyResult {
 
 function blockEnvFiles(ctx: PolicyContext): PolicyResult {
   const cmd = getCommand(ctx);
-  const filePath = getFilePath(ctx);
+  const input = ctx.toolInput ?? {};
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-  // Check file_path for Read/Write tools (match both / and \ path separators)
-  if (filePath && ENV_FILE_PATH_RE.test(filePath)) {
+  // Paths: `file_path` (Read/Write/Edit), `notebook_path` (NotebookEdit), and the
+  // `path` the search tools take as the file or directory to look in. `path` is
+  // read from Grep/Glob only, so an unrelated tool's `path` field is not judged.
+  const paths = [getFilePath(ctx), str(input.notebook_path)];
+  // Globs: Grep's `glob` filter and the Glob tool's `pattern`. Grep's own
+  // `pattern` is a regex over file contents and is never read.
+  const globs: string[] = [];
+  if (ctx.toolName === "Grep" || ctx.toolName === "Glob") {
+    paths.push(str(input.path));
+    globs.push(str(input.glob));
+    if (ctx.toolName === "Glob") globs.push(str(input.pattern));
+  }
+
+  // Match both / and \ path separators
+  if (paths.some((p) => p && ENV_FILE_PATH_RE.test(p))) {
     return deny("Access to .env file blocked");
+  }
+  if (globs.some((g) => g && (ENV_FILE_PATH_RE.test(g) || ENV_GLOB_RE.test(g)))) {
+    return deny("Search pattern targets .env files");
   }
   // Check Bash commands referencing .env files
   if (ctx.toolName === "Bash" && ENV_CMD_RE.test(cmd)) {

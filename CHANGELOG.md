@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- `block-env-files` now checks every tool that can open an env-style file: Grep and Glob `path`, Grep `glob` and Glob `pattern` (`.env`, `.env*`, `*.env`), and NotebookEdit `notebook_path`, not only `file_path`. `.envrc` and `<name>.env` files (`config/app.env`, `docker/prod.env`) now count as env files for Read, Edit and Bash (`cat .envrc`); a Grep with `path: "."` or a `*.ts` glob, and names like `environment.ts` or `.envoy.yaml`, stay allowed (fixes #1077)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

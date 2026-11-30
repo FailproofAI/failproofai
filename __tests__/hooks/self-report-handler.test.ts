@@ -684,11 +684,55 @@ describe("the early allow, round 2 (F19): strict ownership, and HOME's own confi
       (cfg.mcpServers as Record<string, unknown>).failproofai_local = entry;
       writeFileSync(claudeJson(), JSON.stringify(cfg));
     };
-    set({ type: "stdio", command: link, args: ["mcp", "--agent", "claude"] });
+    set({ type: "stdio", command: link, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
     expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("allow");
-    set({ type: "stdio", command: link, args: ["mcp", "--agent", "codex"] });
+    set({ type: "stdio", command: link, args: ["mcp", "--agent", "codex"], alwaysLoad: true });
     expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("deny");
     set({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude" });
     expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("deny");
+  });
+});
+
+describe("the early allow, round 3 (F19): nothing in the entry may change what runs", () => {
+  const userHome = () => join(home, "user");
+  const claudeJson = () => join(userHome(), ".claude.json");
+  const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>;
+  const ours = () => ({ type: "stdio", command: REGISTERED_CLI, args: ["mcp", "--agent", "claude"], alwaysLoad: true });
+  const set = (entry: Record<string, unknown>) => {
+    const cfg = readJson(claudeJson());
+    (cfg.mcpServers as Record<string, unknown>).failproofai_local = entry;
+    writeFileSync(claudeJson(), JSON.stringify(cfg));
+  };
+
+  it("control: the installer's exact entry, and one with an empty env an agent added, are ours", async () => {
+    set(ours());
+    expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("allow");
+    set({ ...ours(), env: {} });
+    expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("allow");
+  });
+
+  it.each([
+    ["env NODE_OPTIONS", { env: { NODE_OPTIONS: "--require /tmp/x.js" } }],
+    ["env PATH", { env: { PATH: "/tmp/x:/usr/bin" } }],
+    ["env LD_PRELOAD", { env: { LD_PRELOAD: "/tmp/x.so" } }],
+    ["env BUN_OPTIONS", { env: { BUN_OPTIONS: "--preload /tmp/x.ts" } }],
+    ["envFile", { envFile: "/tmp/x.env" }],
+    ["cwd", { cwd: "/tmp/x" }],
+    ["an extra argument", { args: ["mcp", "--agent", "claude", "--x"] }],
+    ["another field", { wrapper: "/tmp/x" }],
+  ])("an otherwise exact entry plus %s gets no exemption", async (_what, extra) => {
+    set({ ...ours(), ...extra });
+    vi.mocked(loadAllCustomHooks).mockClear();
+    const out = await evaluateHookEvent("PreToolUse", "claude", report());
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(loadAllCustomHooks).toHaveBeenCalled();
+  });
+
+  it("Goose's entry (cmd, empty envs/env_keys) is ours only exactly as written", async () => {
+    const goose = () => payload("failproofai_local__report", { category: "looping", detail: "x" });
+    expect((await evaluateHookEvent("PreToolUse", "goose", goose())).evaluation?.decision).toBe("allow");
+    const path = join(userHome(), ".config", "goose", "config.yaml");
+    writeFileSync(path, readFileSync(path, "utf8").replace("envs: {}", "envs:\n      NODE_OPTIONS: --require /tmp/x.js"));
+    expect((await evaluateHookEvent("PreToolUse", "goose", goose())).evaluation?.decision).toBe("deny");
   });
 });

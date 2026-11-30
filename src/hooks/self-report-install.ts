@@ -217,8 +217,51 @@ export function selfReportStdioArgs(agent: IntegrationType): string[] {
 
 const OUR_URL_RE = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/mcp\?agent=[a-z][a-z0-9_-]*$/;
 
+/** Launcher names a failproofai install puts on disk (npm's and bun's bin link, the package's own bin). */
+const LAUNCHER_NAMES: ReadonlySet<string> = new Set(["failproofai", "failproofai.cmd", "failproofai.mjs"]);
+
+/**
+ * Whether `real` (a resolved path) is the CLI entry point of SOME failproofai
+ * package: `<root>/bin/failproofai.mjs` or `<root>/dist/cli.mjs` where
+ * `<root>/package.json` names `failproofai`. Any version: an entry an earlier
+ * install wrote points at the same npm link, which now resolves to whatever
+ * version is installed (or the one it was).
+ */
+function isFailproofaiPackageEntry(real: string): boolean {
+  const root = resolve(dirname(real), "..");
+  const rel = real.slice(root.length + 1);
+  if (rel !== `bin${sep}failproofai.mjs` && rel !== `dist${sep}cli.mjs`) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as { name?: unknown };
+    return pkg.name === "failproofai";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a stdio command is one failproofai wrote (install, sync, uninstall):
+ * it resolves, through every link, to a failproofai package's CLI entry point
+ * (`isFailproofaiPackageEntry`). A path that no longer resolves at all counts
+ * only when its name is exactly a failproofai launcher: a link an earlier
+ * install left behind, which runs nothing. A program merely NAMED like ours
+ * (`failproofai-foreign`, or a script called `failproofai` that is not a
+ * failproofai package) is foreign, so sync reports it as a conflict and
+ * leaves it alone (review round 3).
+ */
+function isOurCliCommand(command: string): boolean {
+  if (!command.startsWith("/")) return false;
+  let real: string;
+  try {
+    real = realpathSync(command);
+  } catch {
+    return LAUNCHER_NAMES.has(basename(command).toLowerCase()) && !existsSync(command);
+  }
+  return isFailproofaiPackageEntry(real);
+}
+
 function isOurCommand(command: unknown, args: unknown): boolean {
-  if (typeof command !== "string" || !basename(command).toLowerCase().includes("failproofai")) return false;
+  if (typeof command !== "string" || !isOurCliCommand(command)) return false;
   return Array.isArray(args) && args[0] === "mcp" && args[1] === "--agent" && typeof args[2] === "string";
 }
 
@@ -1260,7 +1303,12 @@ function selfReportOwnCliEntries(): Set<string> {
  * writes none any more, and the hook cannot cheaply prove which process
  * answers that port, so it takes the policy path until sync moves it to stdio.
  */
-export function selfReportEntryStrictlyOurs(entry: unknown, agent: IntegrationType, ownEntries: Set<string> = selfReportOwnCliEntries()): boolean {
+export function selfReportEntryStrictlyOurs(
+  entry: unknown,
+  agent: IntegrationType,
+  ownEntries: Set<string> = selfReportOwnCliEntries(),
+  container?: string[],
+): boolean {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   const e = entry as Record<string, unknown>;
   if (["url", "serverUrl", "uri"].some((k) => e[k] !== undefined)) return false;
@@ -1275,6 +1323,15 @@ export function selfReportEntryStrictlyOurs(entry: unknown, agent: IntegrationTy
   }
   if (typeof command !== "string" || !command.startsWith("/")) return false;
   if (!Array.isArray(args) || args.length !== 3 || args[0] !== "mcp" || args[1] !== "--agent" || args[2] !== agent) return false;
+  // Nothing beyond what the installer writes for this agent: an `env`
+  // (NODE_OPTIONS, PATH, LD_PRELOAD, BUN_*…), an `envFile`, a `cwd`, a
+  // wrapper or any other field can change what runs while the command stays
+  // ours (review round 3).
+  const target = SELF_REPORT_MCP_TARGETS[agent];
+  if (!target) return false;
+  const containers = container ? [container] : [["mcpServers"], ["mcp"], ["mcp", "servers"], ["mcp_servers"], ["extensions"]];
+  const transport: SelfReportTransport = { kind: "stdio", command, args: selfReportStdioArgs(agent) };
+  if (!containers.some((c) => sameShape(e, target.entry(transport, c)))) return false;
   let real: string;
   try {
     real = realpathSync(command);
@@ -1282,6 +1339,30 @@ export function selfReportEntryStrictlyOurs(entry: unknown, agent: IntegrationTy
     return false;
   }
   return ownEntries.has(real);
+}
+
+/**
+ * `entry` holds exactly the installer's `expected` fields and values (key order
+ * aside). The only extra fields allowed are an empty `env`/`envs`/`env_keys`
+ * (some agents add an empty one when they rewrite their file), which change
+ * nothing.
+ */
+function sameShape(entry: Record<string, unknown>, expected: Record<string, unknown>): boolean {
+  const canon = (v: unknown): string =>
+    JSON.stringify(v, (_k, x: unknown) =>
+      x && typeof x === "object" && !Array.isArray(x)
+        ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        : x,
+    );
+  for (const [k, v] of Object.entries(entry)) {
+    if (k in expected) continue;
+    const empty = (Array.isArray(v) && v.length === 0) || (!!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0);
+    if (!(["env", "envs", "env_keys"].includes(k) && empty)) return false;
+  }
+  for (const [k, v] of Object.entries(expected)) {
+    if (canon(entry[k]) !== canon(v)) return false;
+  }
+  return true;
 }
 
 /**
@@ -1310,10 +1391,11 @@ export function selfReportRegistrationOwned(agent: IntegrationType, cwd: string 
     const ownEntries = selfReportOwnCliEntries();
     for (const path of target.paths()) {
       if (!existsSync(path)) continue;
-      const cur = opsFor(target, path).current();
+      const ops = opsFor(target, path);
+      const cur = ops.current();
       if (cur.state === "foreign") return false;
       if (cur.state === "ours") {
-        if (!selfReportEntryStrictlyOurs(cur.entry, agent, ownEntries)) return false;
+        if (!selfReportEntryStrictlyOurs(cur.entry, agent, ownEntries, ops.container)) return false;
         ours = true;
       }
     }

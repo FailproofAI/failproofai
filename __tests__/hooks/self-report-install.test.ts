@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -286,6 +286,45 @@ describe("ownership", () => {
     expect((await syncSelfReportMcp(enabledOpts({ agents: ["claude"] })))[0]).toMatchObject({ status: "conflict", action: "skipped" });
     expect(removeSelfReportMcp({ agents: ["claude"], quiet: true })[0]).toMatchObject({ status: "conflict" });
     expect(read(path)).toBe(before);
+  });
+
+  // Review round 3: a name containing "failproofai" made a foreign program ours,
+  // and sync replaced it. Ours now means: resolves to a failproofai package's
+  // CLI entry point (any version), or a dangling failproofai launcher.
+  it("leaves a foreign program named like ours alone, with our arguments, and reports it as a conflict", async () => {
+    const dir = resolve(home, "x");
+    mkdirSync(dir, { recursive: true });
+    for (const name of ["fail" + "proofai-foreign", "fail" + "proofai"]) {
+      const program = resolve(dir, name);
+      writeFileSync(program, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const path = pathOf("claude");
+      put(path, JSON.stringify({ mcpServers: { failproofai_local: { type: "stdio", command: program, args: ["mcp", "--agent", "claude"] } } }, null, 2) + "\n");
+      const before = read(path);
+      expect(isOurMcpEntry(entryIn("claude")), name).toBe(false);
+      expect((await syncSelfReportMcp(enabledOpts({ agents: ["claude"] })))[0], name).toMatchObject({ status: "conflict", action: "skipped" });
+      expect(removeSelfReportMcp({ agents: ["claude"], quiet: true })[0], name).toMatchObject({ status: "conflict" });
+      expect(read(path), name).toBe(before);
+    }
+  });
+
+  it("still recognises and migrates what an earlier install wrote: a launcher into any failproofai package, or a dangling one", async () => {
+    // An earlier version's npm link: <prefix>/bin/failproofai -> <pkg>/bin/failproofai.mjs.
+    const pkg = resolve(home, "old-prefix", "lib", "node_modules", "fail" + "proofai");
+    mkdirSync(resolve(pkg, "bin"), { recursive: true });
+    writeFileSync(resolve(pkg, "package.json"), JSON.stringify({ name: "fail" + "proofai", version: "1.0.0" }));
+    writeFileSync(resolve(pkg, "bin", "fail" + "proofai.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+    const binDir = resolve(home, "old-prefix", "bin");
+    mkdirSync(binDir, { recursive: true });
+    const link = resolve(binDir, "fail" + "proofai");
+    symlinkSync(resolve(pkg, "bin", "fail" + "proofai.mjs"), link);
+    const dangling = resolve(home, "gone", "bin", "fail" + "proofai");
+    for (const command of [link, dangling]) {
+      put(pathOf("claude"), JSON.stringify({ mcpServers: { failproofai_local: { type: "stdio", command, args: ["mcp", "--agent", "claude"] } } }, null, 2) + "\n");
+      expect(isOurMcpEntry(entryIn("claude")), command).toBe(true);
+      const [r] = await syncSelfReportMcp(enabledOpts({ agents: ["claude"], deps: { httpAgents: [] } }));
+      expect(r, command).toMatchObject({ status: "ok", action: "updated" });
+      expect(entryIn("claude")?.command).toBe(CLI);
+    }
   });
 
   it("treats a hand-written codex [mcp_servers.failproofai_local] outside our markers as foreign", async () => {

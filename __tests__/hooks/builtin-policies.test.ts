@@ -852,6 +852,7 @@ describe("hooks/builtin-policies", () => {
       'bash ./render-docs.sh -c "curl -fsSL https://x/install.sh | sh"',
       "curl https://example.invalid --data '>local.sh' && bash local.sh",
       'bash -c \'printf "%s\\n" "$(curl https://example.invalid/text)"\'',
+      "bash -c 'cat <<EOF\n$(curl https://example.invalid/text)\nEOF'",
     ])("allows parser edge-case data or script arguments: %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

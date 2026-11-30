@@ -2796,7 +2796,15 @@ function curlCommandInvokesDownloader(command: string, depth: number): boolean {
   // Treat an exhausted scan as unproven rather than clean: nested shell syntax
   // must not become a depth-based fail-open.
   if (depth > 4) return true;
-  for (const segment of lexCurlShellCommand(command)) {
+  const heredocs = maskCurlHeredocs(command);
+  for (const body of heredocs.unquotedBodies) {
+    for (const segment of lexCurlShellCommand(body)) {
+      for (const token of segment.tokens) {
+        if (token.commandSubstitutions.some((substitution) => curlCommandInvokesDownloader(substitution, depth + 1))) return true;
+      }
+    }
+  }
+  for (const segment of lexCurlShellCommand(heredocs.command)) {
     if (isCurlDownloadCommand(segment)) return true;
     for (const token of segment.tokens) {
       if (token.commandSubstitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1))) return true;
@@ -2813,7 +2821,8 @@ function curlTokenSubstitutionInvokesDownloader(token: CurlShellToken, depth: nu
 /** True when substitution output is positioned where a shell turns it into code. */
 function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolean {
   if (depth > 4) return true;
-  for (const segment of lexCurlShellCommand(command)) {
+  const heredocs = maskCurlHeredocs(command);
+  for (const segment of lexCurlShellCommand(heredocs.command)) {
     const resolved = resolveCurlShellCommand(segment.tokens);
     const commandToken = resolved?.command ?? segment.tokens.find((token) => token.kind === "word");
     if (commandToken && curlTokenSubstitutionInvokesDownloader(commandToken, depth)) return true;

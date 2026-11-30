@@ -48,9 +48,9 @@ const ALWAYS_INTERACTIVE = new Set([
 /** Words before the program that run it rather than being it. */
 const WRAPPERS = new Set(["env", "exec", "command", "builtin", "nohup", "time", "nice", "ionice", "stdbuf", "timeout", "setsid", "chrt", "taskset", "unbuffer", "caffeinate"]);
 
-/** Top-level simple commands of a line, each with whether its stdin comes from a pipe or a redirect. */
-function simpleCommands(command: string): Array<{ words: string[]; stdinFed: boolean }> {
-  const out: Array<{ words: string[]; stdinFed: boolean }> = [];
+/** Top-level simple commands of a line, each with whether its stdin comes from a pipe and whether from a redirect. */
+function simpleCommands(command: string): Array<{ words: string[]; piped: boolean; redirected: boolean }> {
+  const out: Array<{ words: string[]; piped: boolean; redirected: boolean }> = [];
   let words: string[] = [];
   let word = "";
   let inWord = false;
@@ -69,7 +69,7 @@ function simpleCommands(command: string): Array<{ words: string[]; stdinFed: boo
   };
   const endCommand = (nextPiped: boolean) => {
     endWord();
-    if (words.length > 0) out.push({ words, stdinFed: piped || redirected });
+    if (words.length > 0) out.push({ words, piped, redirected });
     words = [];
     piped = nextPiped;
     redirected = false;
@@ -134,6 +134,60 @@ function simpleCommands(command: string): Array<{ words: string[]; stdinFed: boo
 }
 
 const baseName = (word: string): string => word.slice(word.lastIndexOf("/") + 1);
+
+/** A program operand that reads the program from stdin: `node -`, `bash /dev/stdin`. */
+const STDIN_OPERAND_RE = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0|\/dev\/tty)$/;
+
+/**
+ * Filters that pass what they read from stdin on to stdout, so a shell or
+ * interpreter after them in a pipe runs what is typed into them: `cat | bash`
+ * (found by the #1105 review). Each with the options that take a value, so
+ * that value is not read as a file it reads instead.
+ */
+const STDIN_FORWARDERS: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
+  ["cat", new Set()],
+  ["tac", new Set(["-s"])],
+  ["head", new Set(["-n", "-c"])],
+  ["tail", new Set(["-n", "-c", "-s", "--pid"])],
+  ["tr", new Set()],
+  ["sort", new Set(["-k", "-t", "-o", "-S", "-T"])],
+  ["uniq", new Set(["-f", "-s", "-w"])],
+  ["cut", new Set(["-d", "-f", "-c", "-b"])],
+  ["nl", new Set(["-b", "-d", "-f", "-h", "-i", "-l", "-n", "-s", "-v", "-w"])],
+  ["rev", new Set()],
+  ["fold", new Set(["-w"])],
+  ["fmt", new Set(["-w"])],
+  ["iconv", new Set(["-f", "-t"])],
+  ["col", new Set()],
+  ["pv", new Set(["-L", "-s", "-N"])],
+  ["base64", new Set(["-w"])],
+  ["xxd", new Set(["-c", "-g", "-l", "-s"])],
+  ["sed", new Set(["-e", "-f", "-l"])],
+  ["awk", new Set(["-F", "-v", "-f"])],
+  ["gawk", new Set(["-F", "-v", "-f"])],
+  ["mawk", new Set(["-F", "-v", "-f"])],
+  ["grep", new Set(["-e", "-f", "-m", "-A", "-B", "-C"])],
+  ["egrep", new Set(["-e", "-f", "-m", "-A", "-B", "-C"])],
+  ["fgrep", new Set(["-e", "-f", "-m", "-A", "-B", "-C"])],
+  ["tee", new Set()],
+  ["dd", new Set()],
+]);
+
+/** Whether `program args`, reading typed input, passes it on to the next command in a pipe. */
+function forwardsStdin(program: string, args: string[]): boolean {
+  const valued = STDIN_FORWARDERS.get(program);
+  if (!valued) return false;
+  // `tee` writes its operands and still passes stdin on.
+  if (program === "tee") return true;
+  if (program === "dd") return !args.some((a) => a.startsWith("if=") && !STDIN_OPERAND_RE.test(a.slice(3)));
+  // Their first operand is the program or pattern, unless an option gave one.
+  const scripted =
+    (program === "sed" || program === "grep" || program === "egrep" || program === "fgrep" || /awk$/.test(program)) &&
+    !args.some((a) => a === "-e" || a === "-f" || a.startsWith("--expression") || a.startsWith("--file") || a.startsWith("--regexp"));
+  // `tr`'s operands are sets of characters, never files.
+  const files = program === "tr" ? [] : operands(args, valued).slice(scripted ? 1 : 0);
+  return files.every((file) => STDIN_OPERAND_RE.test(file));
+}
 
 /** Whether an option word is a cluster carrying `letter` (`-lc` carries `c`). */
 const clusterHas = (word: string, letter: string): boolean => /^-[A-Za-z]+$/.test(word) && word.includes(letter);
@@ -219,6 +273,9 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
     if (args.some((a) => a === "-c" || clusterHas(a, "c") || a === "--command")) return null;
     const ops = operands(args, SHELL_VALUED);
     if (name === "busybox" && ops[0] !== undefined && !SHELLS.has(ops[0])) return null;
+    // `bash -` and `bash /dev/stdin` read the script from what is typed.
+    const script = name === "busybox" ? ops[1] : ops[0];
+    if (script !== undefined && STDIN_OPERAND_RE.test(script)) return stdinFed ? null : `an interactive ${name} shell`;
     if ((name === "busybox" ? ops.length > 1 : ops.length > 0) && !args.includes("-s")) return null;
     return stdinFed ? null : `an interactive ${name} shell`;
   }
@@ -228,13 +285,14 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
     if (m !== -1) return ["code", "asyncio", "pdb", "IPython", "idlelib", "ptpython", "bpython"].includes(args[m + 1] ?? "") ? "an interactive Python session" : null;
     if (args.includes("-c")) return null;
     const ops = operands(args, new Set(["-W", "-X", "-Q"]));
-    if (ops.length > 0 && ops[0] !== "-") return null;
+    if (ops.length > 0 && !STDIN_OPERAND_RE.test(ops[0])) return null;
     return stdinFed ? null : "an interactive Python session";
   }
   if (name === "node" || name === "nodejs") {
     if (args.some((a) => a === "-i" || a === "--interactive")) return "an interactive Node.js session";
     if (args.some((a) => ["-e", "-p", "--eval", "--print", "--test", "--check", "-c", "--version", "-v", "--help", "-h"].includes(a))) return null;
-    return operands(args, new Set(["-r", "--require", "--import", "--loader", "--input-type"])).length > 0 || stdinFed ? null : "an interactive Node.js session";
+    const ops = operands(args, new Set(["-r", "--require", "--import", "--loader", "--input-type"]));
+    return (ops.length > 0 && !STDIN_OPERAND_RE.test(ops[0])) || stdinFed ? null : "an interactive Node.js session";
   }
   if (name === "bun" || name === "deno") {
     if (args[0] === "repl") return `an interactive ${name} session`;
@@ -245,7 +303,8 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
     if ((name === "lua" || name === "luajit") && args.includes("-i")) return `an interactive ${name} session`;
     if (name === "perl" && args.some((a) => /^-d/.test(a))) return "the Perl debugger";
     if (args.some((a) => a === "-e" || a === "-E" || a === "-r" || clusterHas(a, "e") || clusterHas(a, "E"))) return null;
-    return operands(args, new Set(["-I", "-M", "-f", "-F", "-v"])).length > 0 || stdinFed ? null : `${name} reading its program from typed input`;
+    const ops = operands(args, new Set(["-I", "-M", "-f", "-F", "-v"]));
+    return (ops.length > 0 && !STDIN_OPERAND_RE.test(ops[0])) || stdinFed ? null : `${name} reading its program from typed input`;
   }
   if (ALWAYS_INTERACTIVE.has(name)) {
     if (name === "tmux" && ["send-keys", "send", "ls", "list-sessions", "kill-session", "kill-server", "capture-pane", "has-session", "-V"].includes(operands(args, new Set(["-L", "-S", "-f", "-c", "-t"]))[0] ?? args[0] ?? "")) return null;
@@ -269,13 +328,19 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
     if (args.some((a) => a === "-N" || a === "-V" || a === "-G" || a === "-Q")) return null;
     return ops.length === 1 && !stdinFed ? "a remote shell over ssh" : ops.length > 1 && /^(bash|sh|zsh|fish|-?i?bash)$/.test(baseName(ops[1])) && ops.length === 2 ? "a remote shell over ssh" : null;
   }
-  if (name === "su") return args.some((a) => a === "-c" || a === "--command" || a.startsWith("--command=")) ? null : "a shell through su";
+  if (name === "su" || name === "script") {
+    // The command `-c` hands over runs as a shell line of its own:
+    // `script -qc bash /dev/null` is a shell (found by the #1105 review).
+    const line = inlineProgram(args, ["-c", "--command"]);
+    if (line !== undefined) return depth < 4 ? opensInteractiveSessionAt(line, depth + 1) : `a command started from ${name}`;
+    if (args.some((a) => a === "-c" || a === "--command" || clusterHas(a, "c"))) return null;
+    return name === "su" ? "a shell through su" : "a recorded interactive shell (script)";
+  }
   if (name === "sudo" || name === "doas") {
     if (args.some((a) => a === "-i" || a === "-s" || a === "--login" || a === "--shell" || clusterHas(a, "i") || clusterHas(a, "s"))) return `a shell through ${name}`;
     const rest = programOf(skipSudoOptions(args));
     return rest ? sessionReason(rest.program, rest.args, stdinFed, depth) : null;
   }
-  if (name === "script") return args.some((a) => a === "-c" || a === "--command" || clusterHas(a, "c")) ? null : "a recorded interactive shell (script)";
   if (name === "docker" || name === "podman" || name === "nerdctl") {
     const sub = args.find((a) => !a.startsWith("-"));
     if (sub === "attach") return `an attached ${name} container`;
@@ -311,10 +376,14 @@ export function opensInteractiveSession(command: string): string | null {
 }
 
 function opensInteractiveSessionAt(command: string, depth: number): string | null {
-  for (const { words, stdinFed } of simpleCommands(command)) {
+  // Whether the previous command in the pipe passes typed input on.
+  let forwardsTyped = false;
+  for (const { words, piped, redirected } of simpleCommands(command)) {
+    const typed: boolean = !redirected && (!piped || forwardsTyped);
     const found = programOf(words);
+    forwardsTyped = typed && found !== null && forwardsStdin(found.program, found.args);
     if (!found) continue;
-    const reason = sessionReason(found.program, found.args, stdinFed, depth);
+    const reason = sessionReason(found.program, found.args, !typed, depth);
     if (reason) return reason;
   }
   return null;

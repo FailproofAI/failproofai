@@ -19,7 +19,7 @@
 
 ### Dependencies
 
-- Update `posthog-node` from 5.73.0 to 6.0.5. The dashboard and CLI events it sends now go to PostHog's Capture V1 endpoint (`/i/v1/analytics/events`) and keep the `$lib` they set, so they report `$lib: failproofai` with a `$lib_version` instead of `posthog-node`; the real delivery test checks the new endpoint, its bearer token, per-event acknowledgements and retries (#1043)
+- Update `posthog-node` from 5.73.0 to 6.0.5. The dashboard server's events now go to PostHog's Capture V1 endpoint (`/i/v1/analytics/events`) and keep the `$lib` they set, so they report `$lib: failproofai` with a `$lib_version` instead of `posthog-node`; the real delivery test checks the new endpoint, its bearer token, per-event acknowledgements and retries (#1043)
 
 ## 1.0.18-beta.0 — 2026-11-24
 

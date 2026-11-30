@@ -30,6 +30,16 @@ import { isSelfReportToolName } from "./self-report-names";
 /** Payload key the hook CLI adds: the pid of the agent process above the hook. */
 export const SELF_REPORT_AGENT_PID_KEY = "failproofai_report_agent_pid";
 
+/**
+ * The earlier form of the stamp: a pid list a worker of the previous build
+ * copies onto a report row as `selfReportAgentPids`. The client writes BOTH,
+ * the list holding just the agent pid, because after `npm i -g` the daemon's
+ * warm worker keeps running the previous build until the daemon restarts, and
+ * a row it wrote without a stamp made the new stdio server record the report
+ * a second time.
+ */
+export const SELF_REPORT_AGENT_PIDS_KEY_V1 = "failproofai_report_agent_pids";
+
 /** How many processes above this one are looked at. */
 export const SELF_REPORT_ANCESTRY_DEPTH = 8;
 
@@ -114,6 +124,22 @@ export function selfReportServerAgentPid(): number | undefined {
   return serverAgentPid.value;
 }
 
+/**
+ * The agent pid a hook-activity row was stamped with, in either form: this
+ * build's `agentPid`, or `selfReportAgentPids` (a list, nearest process
+ * first) from a worker of the previous build. Only the list's FIRST pid
+ * counts: the client stamps `[pid]`, and a longer list from an older client
+ * names the agent only there when the hook ran with no shell between; any
+ * later entry may be an outer agent, and taking it would suppress a report
+ * that is not its own. With neither, undefined: the server records.
+ */
+export function selfReportRowAgentPid(row: Record<string, unknown>): number | undefined {
+  const pid = selfReportAgentPidOf(row.agentPid);
+  if (pid !== undefined) return pid;
+  const list = row.selfReportAgentPids;
+  return Array.isArray(list) ? selfReportAgentPidOf(list[0]) : undefined;
+}
+
 /** A pid in a payload or row field, kept only in its declared shape. */
 export function selfReportAgentPidOf(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 1 ? value : undefined;
@@ -134,16 +160,16 @@ export function selfReportMarkAgentPid(
 ): string {
   const sessionEvent = SESSION_EVENTS.includes(canonicalEvent);
   const maybeReport = HOOK_RECORDED.includes(cli) && /failproofai_local/i.test(stdin);
-  const carried = stdin.includes(SELF_REPORT_AGENT_PID_KEY);
+  const carried = stdin.includes(SELF_REPORT_AGENT_PID_KEY); // also matches the V1 key, which it prefixes
   if (!sessionEvent && !maybeReport && !carried) return stdin;
   try {
     const parsed = JSON.parse(stdin) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return stdin;
-    const { [SELF_REPORT_AGENT_PID_KEY]: dropped, ...rest } = parsed as Record<string, unknown>;
+    const { [SELF_REPORT_AGENT_PID_KEY]: dropped, [SELF_REPORT_AGENT_PIDS_KEY_V1]: droppedV1, ...rest } = parsed as Record<string, unknown>;
     const stamp = sessionEvent || (maybeReport && isSelfReportToolName(rest.tool_name));
     const pid = stamp ? agentPid() : undefined;
-    if (pid !== undefined) return JSON.stringify({ ...rest, [SELF_REPORT_AGENT_PID_KEY]: pid });
-    return dropped === undefined ? stdin : JSON.stringify(rest);
+    if (pid !== undefined) return JSON.stringify({ ...rest, [SELF_REPORT_AGENT_PID_KEY]: pid, [SELF_REPORT_AGENT_PIDS_KEY_V1]: [pid] });
+    return dropped === undefined && droppedV1 === undefined ? stdin : JSON.stringify(rest);
   } catch {
     return stdin;
   }

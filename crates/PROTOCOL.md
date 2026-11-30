@@ -84,6 +84,10 @@ older daemon carries them, and from an older client they are simply absent.
   Self Reports call and on every agent's session-start and prompt events. The
   worker keeps it on the activity row as `agentPid` (local only), and the
   stdio server matches rows and sessions to its own agent by it, exactly.
+  The client also sends `failproofai_report_agent_pids: [pid]`, the earlier
+  list form, which a worker of the previous build (still running after an
+  upgrade until the daemon restarts) copies onto the row as
+  `selfReportAgentPids`; the server reads the first pid of that list too.
 - `failproofai_via_devin` (true): a Claude-path Self Reports call made under
   Devin.
 

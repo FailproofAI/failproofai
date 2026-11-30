@@ -39,7 +39,7 @@ import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, resolveSelfReportCategory, selfReportArgs } from "./self-report";
 import { selfReportClip } from "./self-report-names";
-import { selfReportAgentPidOf, selfReportServerAgentPid } from "./self-report-ancestry";
+import { selfReportRowAgentPid, selfReportServerAgentPid } from "./self-report-ancestry";
 import { failproofaiHome } from "./fp-home";
 
 /** The agents whose hook, when it runs, is the recorder. */
@@ -248,7 +248,9 @@ export function selfReportHookRecordedRecently(
     const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
     if (!Number.isFinite(ts) || now - ts > SELF_REPORT_HOOK_DEDUPE_MS || ts - now > 60_000) return false;
     if (typeof row.cwd !== "string" || !row.cwd || sameDir(row.cwd) !== here) return false;
-    if (selfReportAgentPidOf(row.agentPid) !== agentPid) return false;
+    // Either stamp: a worker of the previous build (still running until the
+    // daemon restarts after an upgrade) writes `selfReportAgentPids`.
+    if (selfReportRowAgentPid(row) !== agentPid) return false;
     const sr = row.selfReport as { category?: unknown; detail?: unknown } | undefined;
     return !!sr && (sr.category === want.category || sr.category === resolved) && sr.detail === want.detail;
   });

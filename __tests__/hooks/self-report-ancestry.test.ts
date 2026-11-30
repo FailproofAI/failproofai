@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SELF_REPORT_AGENT_PID_KEY,
+  SELF_REPORT_AGENT_PIDS_KEY_V1,
   selfReportAgentPid,
   selfReportAgentPidOf,
   selfReportAncestry,
@@ -40,8 +41,13 @@ describe("selfReportMarkAgentPid", () => {
 
   it("stamps a Claude Code or Codex report call, and any agent's session-start and prompt events", () => {
     for (const cli of ["claude", "codex"]) {
-      expect(JSON.parse(selfReportMarkAgentPid(cli, "PreToolUse", report(), pid))[SELF_REPORT_AGENT_PID_KEY]).toBe(4001);
+      const out = JSON.parse(selfReportMarkAgentPid(cli, "PreToolUse", report(), pid));
+      expect(out[SELF_REPORT_AGENT_PID_KEY]).toBe(4001);
+      // And the earlier list form, which a worker of the previous build copies.
+      expect(out[SELF_REPORT_AGENT_PIDS_KEY_V1]).toEqual([4001]);
     }
+    const spoofedV1 = report({ [SELF_REPORT_AGENT_PIDS_KEY_V1]: [9, 8] });
+    expect(JSON.parse(selfReportMarkAgentPid("claude", "PreToolUse", spoofedV1, () => undefined))).not.toHaveProperty(SELF_REPORT_AGENT_PIDS_KEY_V1);
     for (const [cli, event] of [["cursor", "SessionStart"], ["claude", "UserPromptSubmit"], ["copilot", "UserPromptSubmit"]]) {
       const payload = JSON.stringify({ session_id: "s", prompt: "hi" });
       expect(JSON.parse(selfReportMarkAgentPid(cli, event, payload, pid))[SELF_REPORT_AGENT_PID_KEY], `${cli} ${event}`).toBe(4001);

@@ -22,7 +22,7 @@ import {
 } from "../../src/hooks/self-report-mcp";
 import { selfReportCliDirs, resolveSelfReportCliPath, syncSelfReportMcp } from "../../src/hooks/self-report-install";
 import { writeEffectiveSelfReport } from "../../src/hooks/self-report";
-import { selfReportServerAgentPid } from "../../src/hooks/self-report-ancestry";
+import { SELF_REPORT_AGENT_PIDS_KEY_V1, selfReportMarkAgentPid, selfReportServerAgentPid } from "../../src/hooks/self-report-ancestry";
 import { selfReportFindSessionMatch, writeSelfReportEvent } from "../../src/hooks/self-report-mcp";
 import { runSelfReportCommand } from "../../src/hooks/self-report-cli";
 
@@ -382,6 +382,36 @@ describe("the server records what the hook did not, once", () => {
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51002)).toBe(true);
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51002)).toBe(false);
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51001)).toBe(true);
+  });
+
+  // Round 3, item 6: after `npm i -g` the daemon's warm worker keeps running the
+  // previous build until the daemon restarts. That worker copies only the
+  // earlier list form of the stamp onto the row.
+  describe("mixed builds during an upgrade", () => {
+    const args = { category: "looping", detail: "same words" };
+
+    it("new hook client + a row written by the previous build's worker: the new server still matches it", () => {
+      // The new client stamps both forms (self-report-ancestry.test.ts).
+      const payload = JSON.parse(
+        selfReportMarkAgentPid("codex", "PreToolUse", JSON.stringify({ tool_name: "mcp__failproofai_local__report", tool_input: args }), () => 81001),
+      ) as Record<string, unknown>;
+      // What the previous build's handler did with it: copy the list form only.
+      const oldWorkerRow = { cwd: projA, selfReport: { ...args, source: "mcp" }, agentPid: undefined, selfReportAgentPids: payload[SELF_REPORT_AGENT_PIDS_KEY_V1] };
+      expect(oldWorkerRow.selfReportAgentPids).toEqual([81001]);
+      hookRows(oldWorkerRow);
+      expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 81002)).toBe(false);
+      expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 81001)).toBe(true);
+    });
+
+    it("an earlier-format row read by the new server: matched only by its first pid, else recorded", () => {
+      // The previous build's own client wrote the whole ancestry, nearest first.
+      hookRows({ cwd: projA, selfReport: { ...args, source: "mcp" }, agentPid: undefined, selfReportAgentPids: [82001, 82000] });
+      expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 82000)).toBe(false); // an outer process: record
+      expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 82001)).toBe(true);
+      // A shell first (the usual hook runner): the agent cannot be told, so the report is recorded.
+      hookRows({ cwd: projA, selfReport: { ...args, source: "mcp" }, agentPid: undefined, selfReportAgentPids: [83005, 83001] });
+      expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 83001)).toBe(false);
+    });
   });
 
   it("a row that does not say which agent process wrote it never vouches for a call: the report is recorded", () => {

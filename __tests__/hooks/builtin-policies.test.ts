@@ -817,6 +817,33 @@ describe("hooks/builtin-policies", () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "echo done && git push origin main" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
+
+    it.each([
+      "git push origin feature/main-menu",
+      "git push -u origin fix/master-detail-layout",
+      "git push origin chore/update-main.go",
+      "git push origin main:feature/x",
+      "git push origin",
+    ])("allows a push whose destination is not protected: %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      "git push origin HEAD:main",
+      "git push origin +main",
+      "git push origin HEAD:refs/heads/main",
+      "git push origin refs/heads/master",
+      "git push origin :main",
+      "git push --force origin main",
+      "git push origin --delete master",
+      "git -C ../repo push origin main",
+      'git push origin "main"',
+      "(cd repo && git push origin main)",
+    ])("blocks a push whose destination is protected: %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
   });
 
   describe("block-rm-rf", () => {
@@ -1278,6 +1305,36 @@ describe("hooks/builtin-policies", () => {
       vi.mocked(execSync).mockReturnValue("main\n");
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "git checkout -b new-branch" }, session: { cwd: "/repo" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      "git merge --abort",
+      "git rebase --abort",
+      "git cherry-pick --abort",
+      "git rebase --quit",
+      "git merge-base HEAD origin/feature",
+      'grep -rn "git commit" CONTRIBUTING.md',
+      "echo git merge feature",
+      "git -C ../other-repo commit -m fix",
+    ])("allows a command that does not change main's history: %s", async (command) => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      ["git merge --continue", "merge"],
+      ["git rebase --continue", "rebase"],
+      ["git -c user.name=x commit -m fix", "commit"],
+      ["GIT_AUTHOR_NAME=x git commit -m fix", "commit"],
+      ["git merge --abort && git commit -m fix", "commit"],
+      ["/usr/bin/git commit -m fix", "commit"],
+    ])("still blocks %s on main", async (command, subcommand) => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+      const result = await policy.fn(ctx);
+      expect(result.decision).toBe("deny");
+      expect(result.reason).toContain(subcommand);
     });
 
     it("allows git commit on feature branch", async () => {

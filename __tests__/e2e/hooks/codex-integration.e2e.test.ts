@@ -233,6 +233,29 @@ describe("E2E: Codex integration — native apply_patch", () => {
     }
   });
 
+  // The same for Codex's own hooks file (#1105 review): with workdir ~/.codex,
+  // `printf '{}' > hooks.json` empties the hooks Codex runs.
+  it("PreToolUse: a native shell write to the hooks file from the workdir the call reports is denied", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.cwd, []);
+      const withWorkdir = (command: string, workdir?: string) => ({
+        ...CodexPayloads.preToolUse.bash(command, env.cwd),
+        tool_input: workdir === undefined ? { command } : { command, workdir },
+      });
+      assertPreToolUseDeny(
+        runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json", resolve(env.home, ".codex")), { homeDir: env.home, cli: "codex" }),
+      );
+      // No workdir reported: it may be ~/.codex.
+      assertPreToolUseDeny(runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json"), { homeDir: env.home, cli: "codex" }));
+      assertAllow(
+        runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json", resolve(env.cwd, "src")), { homeDir: env.home, cli: "codex" }),
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
   it("PreToolUse: a native patch to project files is allowed", () => {
     const env = createCodexEnv();
     try {

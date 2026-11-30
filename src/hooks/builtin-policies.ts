@@ -18,7 +18,9 @@ import { allow, deny, instruct } from "./policy-helpers";
 import { normalizePolicyName, registerPolicy } from "./policy-registry";
 import { hookLogWarn } from "./hook-logger";
 import {
+  AGENT_SETTINGS_ANYWHERE_ROOT,
   agentCliSwitchesHooksOff,
+  agentSettingsFromAnywhere,
   agentSettingsGlobCandidates,
   agentSettingsGlobDecoys,
   agentSettingsShellCwd,
@@ -2041,6 +2043,36 @@ function agentSettingsShellTarget(cwd: string | undefined, extraPaths: readonly 
     hint: matcher.hint,
     namesThroughLinks: matcher.throughLinks,
   };
+}
+/**
+ * The settings target read from wherever an agent may have started a command
+ * without saying where: the session's matcher, plus a relative word resolved
+ * against `AGENT_SETTINGS_ANYWHERE_ROOT` read as if that root were one of the
+ * agents' config directories (`agentSettingsFromAnywhere`).
+ */
+function agentSettingsAnywhereTarget(base: ProtectedPathTarget, extraPaths: readonly string[]): ProtectedPathTarget {
+  const fromAnywhere = agentSettingsFromAnywhere(base.namesLiteral, extraPaths);
+  const names = (text: string): boolean => base.namesLiteral(text) || fromAnywhere(text);
+  const throughLinks = base.namesThroughLinks;
+  return {
+    ...base,
+    namesLiteral: names,
+    namesProgram: (program) => names(program) || (base.namesProgram?.(program) ?? false),
+    cwd: AGENT_SETTINGS_ANYWHERE_ROOT,
+    // No link on disk is under a directory nobody knows; an absolute word is
+    // looked up as the session's walk looks it up.
+    namesThroughLinks:
+      throughLinks &&
+      ((word, cwd) =>
+        cwd !== undefined && cwd.startsWith(AGENT_SETTINGS_ANYWHERE_ROOT.slice(0, 12)) && isRelativeShellWord(word)
+          ? false
+          : throughLinks(word, cwd)),
+  };
+}
+/** Whether a shell tool's call names the directory it runs in (`cwd`, or Codex's `workdir`). */
+function shellCwdReported(toolInput: Record<string, unknown> | undefined): boolean {
+  const toolCwd = toolInput?.cwd ?? toolInput?.workdir;
+  return typeof toolCwd === "string" && toolCwd !== "";
 }
 /** Interpreters that take a program inline or on stdin. Never readers. */
 const INLINE_INTERPRETERS = "python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|osascript|pwsh|powershell";
@@ -9149,17 +9181,25 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // ~/.claude/settings.json` switches the hooks off without naming failproofai.
   // The unescaped pass is built from the MASKED command, so quoted arguments
   // stay one argument after their quotes come off.
-  const settingsTarget = agentSettingsShellTarget(
-    agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd),
-    sessionAgentSettingsPaths(ctx),
-  );
+  const settingsPaths = sessionAgentSettingsPaths(ctx);
+  const settingsTarget = agentSettingsShellTarget(agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd), settingsPaths);
   const maskedUnescaped = stripShellQuoting(lexed.splittable);
   const settingsDenial = deny(
     "Writing, moving or deleting an agent's settings or hook files could switch failproofai's hooks off. " +
       "If this change is needed, say so and let the user make it.",
   );
+  // Codex runs a command in the `workdir` its shell tool names, and its hook
+  // payload carries the session's directory and the command only (see the
+  // state walk below). Unless the call reports one, the line is also read as
+  // starting in an agent's config directory: `printf '{}' > hooks.json` may be
+  // a write to ~/.codex/hooks.json (found by the #1105 review).
+  const settingsStartUnknown = ctx.cli === "codex" && !shellCwdReported(ctx.toolInput);
+  const anywhereTarget = settingsStartUnknown ? agentSettingsAnywhereTarget(settingsTarget, settingsPaths) : null;
   const writesSettings =
-    destroysProtectedPath(cmd, settingsTarget) || destroysProtectedPath(maskedUnescaped, settingsTarget, 0, lexed.splittable);
+    destroysProtectedPath(cmd, settingsTarget) ||
+    destroysProtectedPath(maskedUnescaped, settingsTarget, 0, lexed.splittable) ||
+    (anywhereTarget !== null &&
+      (destroysProtectedPath(cmd, anywhereTarget) || destroysProtectedPath(maskedUnescaped, anywhereTarget, 0, lexed.splittable)));
   // A command that names a settings file is refused for that. One the settings
   // walk refuses without naming one (an expansion it cannot resolve) is checked
   // against the state first, so `rm -rf ~/.fa${X:-ilproofai}` says the state.
@@ -9170,8 +9210,8 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // matcher and a real path to the shell. The walk starts where the command runs:
   // the session's directory, or the one an Antigravity `run_command` names.
   const toolCwd = ctx.toolInput?.cwd ?? ctx.toolInput?.workdir;
-  const reported = typeof toolCwd === "string" && toolCwd !== "";
-  const shellCwd = reported ? toolCwd : ctx.session?.cwd;
+  const reported = shellCwdReported(ctx.toolInput);
+  const shellCwd = reported && typeof toolCwd === "string" ? toolCwd : ctx.session?.cwd;
   // Codex runs a command in the `workdir` its shell tool names, and its hook
   // payload carries the session's directory and the command only: a native
   // `printf … > failproofai` with workdir `node_modules/.bin` arrived as a

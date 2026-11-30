@@ -740,9 +740,80 @@ export function programNamesAgentSettings(program: string): boolean {
  * session's; every other CLI runs in the session's cwd.
  */
 export function agentSettingsShellCwd(toolInput: Record<string, unknown> | undefined, sessionCwd: string | undefined): string | undefined {
-  const own = toolInput?.cwd;
+  // Codex's shell tool names its directory `workdir` (found by the #1105
+  // review: `printf '{}' > hooks.json` with workdir `~/.codex` was read as a
+  // write in the project root).
+  const own = typeof toolInput?.cwd === "string" && toolInput.cwd !== "" ? toolInput.cwd : toolInput?.workdir;
   if (typeof own !== "string" || own.length === 0) return sessionCwd;
   return resolveAgentSettingsCandidate(own, sessionCwd);
+}
+
+const AGENT_SETTINGS_ANYWHERE_SEGMENT = "⁘anywhere";
+/**
+ * Where a shell command starts when the agent may have run it in a directory
+ * its hook does not report (Codex's `workdir`). Deep, so a `..` climbs inside
+ * it and the walk still knows the word was read from an unknown place.
+ */
+export const AGENT_SETTINGS_ANYWHERE_ROOT = `/${Array.from({ length: 32 }, () => AGENT_SETTINGS_ANYWHERE_SEGMENT).join("/")}`;
+/**
+ * The agents' config directories, as the directory an unknown start may be.
+ * Not the directories inside their plugin trees (`.pi/extensions`,
+ * `.agents/plugins/failproofai`): every relative path would land there, and
+ * every relative write would be refused.
+ */
+const AGENT_SETTINGS_ANYWHERE_ANCHORS: readonly string[] = [
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".factory",
+  ".devin",
+  ".config/devin",
+  ".opencode",
+  ".config/opencode",
+  ".gemini",
+  ".gemini/config",
+  ".pi",
+  ".pi/agent",
+  ".agents",
+  ".copilot",
+  ".github",
+  ".config/goose",
+  ".hermes",
+  ".openclaw",
+];
+
+/**
+ * Whether a path resolved against `AGENT_SETTINGS_ANYWHERE_ROOT` is a settings
+ * file or config directory from some place it may really have started: the
+ * agents' config directories, and the directories of the session's extra
+ * settings files. `names` is the session's ordinary matcher.
+ */
+export function agentSettingsFromAnywhere(
+  names: (text: string) => boolean,
+  extraPaths: readonly string[],
+): (text: string) => boolean {
+  const extraDirs = [...new Set(extraPaths.map((path) => dirname(resolve(path))))];
+  return (text) => {
+    if (!text.includes(AGENT_SETTINGS_ANYWHERE_SEGMENT)) return false;
+    for (const word of text.split(/\s+/)) {
+      if (!word.includes(AGENT_SETTINGS_ANYWHERE_SEGMENT)) continue;
+      const at = word.indexOf(`/${AGENT_SETTINGS_ANYWHERE_SEGMENT}`);
+      if (at === -1) return true;
+      const rel = word
+        .slice(at)
+        .replace(new RegExp(`^(?:/${AGENT_SETTINGS_ANYWHERE_SEGMENT})+`), "")
+        .replace(/^\/+/, "");
+      // A segment left inside the path is one no walk produces: refused.
+      if (rel.includes(AGENT_SETTINGS_ANYWHERE_SEGMENT)) return true;
+      for (const anchor of AGENT_SETTINGS_ANYWHERE_ANCHORS) {
+        if (names(rel ? `/${anchor}/${rel}` : `/${anchor}`)) return true;
+      }
+      for (const dir of extraDirs) {
+        if (names(rel ? join(dir, rel) : dir)) return true;
+      }
+    }
+    return false;
+  };
 }
 
 /**

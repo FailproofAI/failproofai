@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
@@ -384,10 +384,17 @@ describe("block-failproofai-commands — agent settings and hook files", () => {
       `rm -rf ~/.*`,
       `echo "edit ~/.claude/settings.json yourself"`,
       `gh pr create --title x --body "Blocks edits to ~/.claude/settings.json"`,
-      `code ~/.claude/settings.json`,
       `bun test __tests__/hooks/settings-guard.test.ts`,
     ])("allows %s", async (command) => {
       expect(await bashDecision(command)).toBe("allow");
+    });
+
+    // An editor opening the file is a mention only as the real editor: a
+    // project's own `code` can write it (#1105 bot review). The agent's PATH
+    // here is /usr/bin:/bin, so the answer depends on where this machine has it.
+    it("allows `code ~/.claude/settings.json` only where the agent's PATH finds a system `code`", async () => {
+      const systemCode = ["/usr/bin/code", "/bin/code"].some((p) => existsSync(p));
+      expect(await bashDecision(`code ~/.claude/settings.json`)).toBe(systemCode ? "allow" : "deny");
     });
   });
 

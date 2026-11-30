@@ -145,6 +145,74 @@ function writeYamlDoc(path: string, doc: Document): void {
   writeConfigFileAtomic(path, doc.toString());
 }
 
+/**
+ * A hook config value that is present but not the shape failproofai writes into.
+ *
+ * Thrown by {@link hookObjectAt} / {@link hookListAt} and turned into an
+ * {@link UnreadableAgentConfigError} naming the file by the installer. Without
+ * it, `"hooks": []` took our entries as array properties that `JSON.stringify`
+ * drops — the install printed ✓ and wrote no hook at all — and a non-array
+ * event value crashed the install with `matchers is not iterable`.
+ */
+export class HookConfigShapeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HookConfigShapeError";
+  }
+}
+
+function jsonKind(value: unknown): string {
+  if (Array.isArray(value)) return "an array";
+  return typeof value === "object" ? "an object" : `a ${typeof value}`;
+}
+
+/**
+ * The plain object at `parent[key]`, created when absent (or `null`).
+ *
+ * Any other value is refused, because writing over it would replace something
+ * the user's agent reads. `owned` is for a key or file failproofai alone writes
+ * (Copilot's `failproofai.json`, Goose's plugin dir, Antigravity's `failproofai`
+ * named hook): there a malformed value is ours, so it is replaced instead.
+ */
+function hookObjectAt(
+  parent: Record<string, unknown>,
+  key: string,
+  opts: { owned?: boolean } = {},
+): Record<string, unknown> {
+  const value = parent[key];
+  if (value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (value !== undefined && value !== null && !opts.owned) {
+    throw new HookConfigShapeError(`"${key}" is ${jsonKind(value)}, not a JSON object`);
+  }
+  const fresh: Record<string, unknown> = {};
+  parent[key] = fresh;
+  return fresh;
+}
+
+/** The array at `parent[key]`, created when absent (or `null`); see {@link hookObjectAt}. */
+function hookListAt<T>(
+  parent: Record<string, unknown>,
+  key: string,
+  label: string,
+  opts: { owned?: boolean } = {},
+): T[] {
+  const value = parent[key];
+  if (Array.isArray(value)) return value as T[];
+  if (value !== undefined && value !== null && !opts.owned) {
+    throw new HookConfigShapeError(`"${label}" is ${jsonKind(value)}, not a JSON array`);
+  }
+  const fresh: T[] = [];
+  parent[key] = fresh;
+  return fresh;
+}
+
+/** A matcher group whose `hooks` list can be read; anything else is skipped and kept. */
+function hasHookList(matcher: unknown): matcher is { hooks: unknown[] } {
+  return !!matcher && typeof matcher === "object" && Array.isArray((matcher as { hooks?: unknown }).hooks);
+}
+
 function isMarkedHook(hook: unknown): boolean {
   if (!hook || typeof hook !== "object") return false;
   const h = hook as Record<string, unknown>;
@@ -319,7 +387,7 @@ export const claudeCode: Integration = {
 
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as ClaudeSettings;
-    if (!s.hooks) s.hooks = {};
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks");
 
     // Drop our hook from any event we no longer install. Without this, an
     // event removed from the list stays in settings.json forever on existing
@@ -337,9 +405,9 @@ export const claudeCode: Integration = {
     // written at all — the silent non-enforcement this file exists to prevent.
     // Skip anything not shaped like a matcher list and leave it untouched.
     const installed = new Set<string>(CLAUDE_INSTALL_EVENT_TYPES);
-    for (const eventType of Object.keys(s.hooks)) {
+    for (const eventType of Object.keys(hooks)) {
       if (installed.has(eventType)) continue;
-      const matchers = s.hooks[eventType];
+      const matchers = hooks[eventType];
       if (!Array.isArray(matchers)) continue;
       // Drop a matcher group only when WE emptied it. A group we never touched
       // (no `hooks` array, or one that held nothing of ours) is somebody else's
@@ -358,18 +426,17 @@ export const claudeCode: Integration = {
         const weEmptiedIt = matcher.hooks.length === 0 && before > 0;
         if (!weEmptiedIt) kept.push(matcher);
       }
-      s.hooks[eventType] = kept;
-      if (kept.length === 0) delete s.hooks[eventType];
+      hooks[eventType] = kept;
+      if (kept.length === 0) delete hooks[eventType];
     }
 
     for (const eventType of CLAUDE_INSTALL_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
-      if (!s.hooks[eventType]) s.hooks[eventType] = [];
-      const matchers: ClaudeHookMatcher[] = s.hooks[eventType];
+      const matchers = hookListAt<ClaudeHookMatcher>(hooks, eventType, `hooks.${eventType}`);
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry;
@@ -391,7 +458,7 @@ export const claudeCode: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i];
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isMarkedHook(h as Record<string, unknown>));
         removed += before - matcher.hooks.length;
@@ -414,7 +481,7 @@ export const claudeCode: Integration = {
       for (const matchers of Object.values(settings.hooks)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers) {
-          if (!matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isMarkedHook(h as Record<string, unknown>))) return true;
         }
       }
@@ -496,17 +563,16 @@ export const codex: Integration = {
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as CodexSettingsFile;
     stripLegacyVersion(s as Record<string, unknown>);
-    if (!s.hooks) s.hooks = {};
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks");
 
     for (const eventType of CODEX_HOOK_EVENT_TYPES) {
       const pascalKey = CODEX_EVENT_MAP[eventType as CodexHookEventType];
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
-      if (!s.hooks[pascalKey]) s.hooks[pascalKey] = [];
-      const matchers: ClaudeHookMatcher[] = s.hooks[pascalKey];
+      const matchers = hookListAt<ClaudeHookMatcher>(hooks, pascalKey, `hooks.${pascalKey}`);
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry;
@@ -532,7 +598,7 @@ export const codex: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i];
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isMarkedHook(h as Record<string, unknown>));
         removed += before - matcher.hooks.length;
@@ -560,7 +626,7 @@ export const codex: Integration = {
       for (const matchers of Object.values(settings.hooks)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers) {
-          if (!matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isMarkedHook(h as Record<string, unknown>))) return true;
         }
       }
@@ -679,16 +745,16 @@ export const copilot: Integration = {
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as CopilotSettingsFile;
     if (s.version === undefined) s.version = 1;
-    if (!s.hooks) s.hooks = {};
+    // failproofai.json is ours alone, so a malformed shape is repaired, not refused.
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks", { owned: true });
 
     for (const eventType of COPILOT_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as CopilotHookEntry;
-      if (!s.hooks[eventType]) s.hooks[eventType] = [];
-      const matchers: ClaudeHookMatcher[] = s.hooks[eventType];
+      const matchers = hookListAt<ClaudeHookMatcher>(hooks, eventType, `hooks.${eventType}`, { owned: true });
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isMarkedCopilotHook(h as Record<string, unknown>));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry as unknown as ClaudeHookEntry;
@@ -710,7 +776,7 @@ export const copilot: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i];
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isMarkedCopilotHook(h as Record<string, unknown>));
         removed += before - matcher.hooks.length;
@@ -733,7 +799,7 @@ export const copilot: Integration = {
       for (const matchers of Object.values(settings.hooks)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers) {
-          if (!matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isMarkedCopilotHook(h as Record<string, unknown>))) return true;
         }
       }
@@ -822,13 +888,13 @@ export const cursor: Integration = {
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as CursorSettingsFile;
     if (s.version === undefined) s.version = 1;
-    if (!s.hooks) s.hooks = {};
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks");
 
     for (const eventType of CURSOR_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
-      const existing = s.hooks[eventType];
-      const entries: Array<ClaudeHookEntry | Record<string, unknown>> = existing ?? [];
-      if (!existing) s.hooks[eventType] = entries;
+      const entries = hookListAt<ClaudeHookEntry | Record<string, unknown>>(
+        hooks, eventType, `hooks.${eventType}`,
+      );
 
       // Idempotent: replace an existing failproofai-marked entry; otherwise append.
       const idx = entries.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
@@ -2501,12 +2567,11 @@ export const factory: Integration = {
 
     for (const eventType of FACTORY_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
-      if (!Array.isArray(s[eventType])) s[eventType] = [];
-      const matchers: FactoryHookMatcher[] = s[eventType];
+      const matchers = hookListAt<FactoryHookMatcher>(s, eventType, eventType);
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry;
@@ -2532,7 +2597,7 @@ export const factory: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i] as FactoryHookMatcher;
-        if (!matcher || !matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isMarkedHook(h as Record<string, unknown>));
         removed += before - matcher.hooks.length;
@@ -2553,7 +2618,7 @@ export const factory: Integration = {
       for (const matchers of Object.values(settings)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers as FactoryHookMatcher[]) {
-          if (!matcher || !matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isMarkedHook(h as Record<string, unknown>))) return true;
         }
       }
@@ -2631,16 +2696,15 @@ export const devin: Integration = {
 
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as ClaudeSettings;
-    if (!s.hooks) s.hooks = {};
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks");
 
     for (const eventType of DEVIN_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
-      if (!s.hooks[eventType]) s.hooks[eventType] = [];
-      const matchers: ClaudeHookMatcher[] = s.hooks[eventType];
+      const matchers = hookListAt<ClaudeHookMatcher>(hooks, eventType, `hooks.${eventType}`);
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry;
@@ -2662,7 +2726,7 @@ export const devin: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i];
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isMarkedHook(h as Record<string, unknown>));
         removed += before - matcher.hooks.length;
@@ -2685,7 +2749,7 @@ export const devin: Integration = {
       for (const matchers of Object.values(settings.hooks)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers) {
-          if (!matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isMarkedHook(h as Record<string, unknown>))) return true;
         }
       }
@@ -2776,10 +2840,8 @@ export const antigravity: Integration = {
 
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as Record<string, unknown>;
-    if (!s[ANTIGRAVITY_HOOK_NAME] || typeof s[ANTIGRAVITY_HOOK_NAME] !== "object") {
-      s[ANTIGRAVITY_HOOK_NAME] = {};
-    }
-    const named = s[ANTIGRAVITY_HOOK_NAME] as AntigravityNamedHook;
+    // The `failproofai` named hook is ours alone: a malformed one is replaced.
+    const named = hookObjectAt(s, ANTIGRAVITY_HOOK_NAME, { owned: true }) as AntigravityNamedHook;
 
     for (const eventType of ANTIGRAVITY_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
@@ -2790,7 +2852,7 @@ export const antigravity: Integration = {
         const matchers = named[eventType] as AntigravityToolMatcher[];
         let found = false;
         for (const matcher of matchers) {
-          if (!matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           const idx = matcher.hooks.findIndex((h) => isMarkedHook(h as Record<string, unknown>));
           if (idx >= 0) {
             matcher.hooks[idx] = hookEntry;
@@ -2827,7 +2889,7 @@ export const antigravity: Integration = {
         const matchers = value as AntigravityToolMatcher[];
         for (let i = matchers.length - 1; i >= 0; i--) {
           const matcher = matchers[i];
-          if (!matcher || !matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           const before = matcher.hooks.length;
           matcher.hooks = matcher.hooks.filter((h) => !isMarkedHook(h as Record<string, unknown>));
           removed += before - matcher.hooks.length;
@@ -2960,16 +3022,16 @@ export const goose: Integration = {
 
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as GooseHooksFile;
-    if (!s.hooks) s.hooks = {};
+    // The plugin dir is ours alone, so a malformed shape is repaired, not refused.
+    const hooks = hookObjectAt(s as Record<string, unknown>, "hooks", { owned: true });
 
     for (const eventType of GOOSE_HOOK_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope);
-      if (!Array.isArray(s.hooks[eventType])) s.hooks[eventType] = [];
-      const matchers: GooseHookMatcher[] = s.hooks[eventType];
+      const matchers = hookListAt<GooseHookMatcher>(hooks, eventType, `hooks.${eventType}`, { owned: true });
 
       let found = false;
       for (const matcher of matchers) {
-        if (!matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const idx = matcher.hooks.findIndex((h) => isGooseFailproofaiHook(h));
         if (idx >= 0) {
           matcher.hooks[idx] = hookEntry;
@@ -2993,7 +3055,7 @@ export const goose: Integration = {
       if (!Array.isArray(matchers)) continue;
       for (let i = matchers.length - 1; i >= 0; i--) {
         const matcher = matchers[i];
-        if (!matcher || !matcher.hooks) continue;
+        if (!hasHookList(matcher)) continue;
         const before = matcher.hooks.length;
         matcher.hooks = matcher.hooks.filter((h) => !isGooseFailproofaiHook(h));
         removed += before - matcher.hooks.length;
@@ -3016,7 +3078,7 @@ export const goose: Integration = {
       for (const matchers of Object.values(settings.hooks)) {
         if (!Array.isArray(matchers)) continue;
         for (const matcher of matchers) {
-          if (!matcher || !matcher.hooks) continue;
+          if (!hasHookList(matcher)) continue;
           if (matcher.hooks.some((h) => isGooseFailproofaiHook(h))) return true;
         }
       }

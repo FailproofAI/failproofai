@@ -9,6 +9,7 @@ import {
   daemonSocketPath,
   openclawAgentSettingsPath,
   requestHookVerdict,
+  MAX_PAYLOAD_BYTES,
 } from "../../openclaw-plugin/daemon-client.js";
 import { registerFailproofaiHooks } from "../../openclaw-plugin/hooks.js";
 import { daemonSocket } from "../../src/hooks/fp-home";
@@ -177,7 +178,7 @@ describe("openclaw-plugin daemon-client: requestHookVerdict", () => {
   });
 
   it("evaluates an over-limit payload as empty, as the CLI does, and says so", async () => {
-    const payload = { tool_input: { content: "x".repeat(1_048_577) } };
+    const payload = { tool_input: { content: "x".repeat(MAX_PAYLOAD_BYTES + 1) } };
     const daemon = await fakeDaemon(socketPath, () => hookResult(""));
     try {
       const result = await requestHookVerdict({ event: "before_tool_call", payload, socketPath });
@@ -610,14 +611,29 @@ describe("openclaw-plugin hooks", () => {
     }
   });
 
-  it("logs a payload that was too large to evaluate", async () => {
+  it("blocks a gating hook whose payload was too large to evaluate", async () => {
+    // The daemon's "allow" was for an EMPTY payload: no policy saw the call.
     const { api, handlers, logged } = fakeApi();
     registerFailproofaiHooks(api, {
       evaluate: async () => ({ ok: true, verdict: { permission: "allow" }, oversized: true }),
     });
-    expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toBeUndefined();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toContain("exceeds 1 MiB");
+    expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toEqual({
+      block: true,
+      blockReason: expect.stringContaining("larger than 8 MiB"),
+    });
+    expect(await handlers.get("before_agent_run")!({ prompt: "hi" }, ctx)).toMatchObject({ outcome: "block" });
+    expect(logged).toHaveLength(2);
+  });
+
+  it("only logs an observation hook whose payload was too large to evaluate", async () => {
+    const { api, handlers, logged } = fakeApi();
+    registerFailproofaiHooks(api, {
+      evaluate: async () => ({ ok: true, verdict: { permission: "allow" }, oversized: true }),
+    });
+    expect(await handlers.get("after_tool_call")!(toolCall, ctx)).toBeUndefined();
+    expect(await handlers.get("before_agent_finalize")!({}, ctx)).toBeUndefined();
+    expect(logged).toHaveLength(2);
+    expect(logged[0]).toContain("exceeds 8 MiB");
   });
 
   it("blocks when the evaluator itself throws", async () => {

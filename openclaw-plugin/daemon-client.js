@@ -28,11 +28,12 @@ export const MIN_PROTOCOL_VERSION = 1;
 const AGENT_SETTINGS_PATH_SINCE = 2;
 // The daemon's frame limit (crates/fpai-ipc/src/framing.rs), both ways.
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
-// The payload limit the CLI applies to its stdin (handler.ts, read-stdin.ts).
-// It bounds the RAW payload: the envelope carries it as an escaped JSON
-// string plus routing fields, so it is larger, and only the frame limit
-// applies to the envelope.
-export const MAX_PAYLOAD_BYTES = 1_048_576;
+// The payload limit the CLI applies to its stdin (MAX_HOOK_STDIN_BYTES in
+// read-stdin.ts). It bounds the RAW payload: the envelope carries it as an
+// escaped JSON string plus routing fields, so it is larger, and only the frame
+// limit applies to the envelope. A gating hook past it is blocked (hooks.js),
+// never evaluated as an empty payload, which is an allow.
+export const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
 // One budget for the whole request, matching the daemon's own read timeout on
 // its worker (worker.rs).
@@ -188,8 +189,9 @@ function isVerdict(verdict) {
  * `{ok: false, failure, message}`.
  *
  * A payload over MAX_PAYLOAD_BYTES is sent as an empty stdin, exactly as the
- * CLI discards an oversized stdin and evaluates an empty payload;
- * `oversized: true` lets the caller say so instead of discarding it silently.
+ * CLI discards an oversized stdin. The verdict for that empty payload means
+ * nothing — no policy saw the call — so `oversized: true` tells the caller,
+ * which blocks a gating hook on it and only logs an observation hook.
  */
 export async function requestHookVerdict(request) {
   // One deadline for the whole call, shared by every attempt below (#1029).
@@ -299,8 +301,9 @@ function requestOnce(protocolVersion, {
       done(failed("invalid", `could not encode the hook request: ${err?.message ?? String(err)}`));
       return;
     }
-    // Unreachable for a payload within MAX_PAYLOAD_BYTES (escaping at most
-    // sextuples it); kept so nothing over the daemon's limit is ever sent.
+    // Reached only when escaping inflates a payload within MAX_PAYLOAD_BYTES
+    // past the frame (quotes and control characters); refused, so nothing over
+    // the daemon's limit is ever sent, and a gating hook blocks on it.
     if (body.length > MAX_FRAME_BYTES) {
       done(failed("invalid", "hook request exceeds the daemon's 16 MiB frame limit"));
       return;

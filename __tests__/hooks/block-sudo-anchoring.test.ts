@@ -125,3 +125,41 @@ describe("what static inspection genuinely cannot reach", () => {
     expect(denied("bash /tmp/wrapper.sh")).toBe(false);
   });
 });
+
+/**
+ * A newline is a command separator. The segmenter tested `\s` before its
+ * separator class, and `\s` matches a newline, so a multi-line command read as
+ * ONE command named by its first line: `cd /app` + `sudo systemctl restart`
+ * was allowed. Agents write multi-line commands all the time.
+ */
+describe("a newline starts a new command", () => {
+  it("denies sudo on any line after the first", () => {
+    for (const cmd of [
+      "cd /app\nsudo systemctl restart nginx",
+      "npm ci\nsudo npm i -g pm2",
+      "set -e\nsudo apt-get update",
+      "echo start\r\nsudo reboot",
+      "ls\n\n  /usr/bin/sudo -n true",
+    ]) {
+      expect(denied(cmd), JSON.stringify(cmd)).toBe(true);
+    }
+  });
+
+  it("joins a backslash-newline continuation the way the shell does", () => {
+    expect(denied("su\\\ndo rm -rf /tmp/x")).toBe(true);
+    expect(denied("sudo \\\n  apt-get install -y curl")).toBe(true);
+    // A continued NON-elevating command stays one command.
+    expect(denied("grep -rn \\\n  sudo README.md")).toBe(false);
+  });
+
+  it("still allows multi-line commands that never elevate", () => {
+    expect(denied("cd /app\nnpm test\necho 'run sudo later'")).toBe(false);
+  });
+
+  it("an allowPatterns entry covers one command, not the lines after it", () => {
+    const params = { allowPatterns: ["sudo systemctl status"] };
+    expect(denied("sudo systemctl status nginx", params)).toBe(false);
+    expect(denied("sudo systemctl status nginx\nsudo rm -rf /", params)).toBe(true);
+    expect(denied("sudo systemctl status nginx||sudo bash", params)).toBe(true);
+  });
+});

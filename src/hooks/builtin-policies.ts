@@ -2,7 +2,7 @@
  * Built-in security policies for Claude Code hooks.
  */
 import { resolve, join } from "node:path";
-import { lstatSync, readlinkSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -201,8 +201,24 @@ const DOTNET_GETENV_RE = /\[Environment\]::GetEnvironment/i;
 const CMD_ECHO_ENV_RE = /echo\s+%[A-Za-z_]/i;
 
 // blockEnvFiles
-const ENV_FILE_PATH_RE = /(?:^|[\\/])\.env(?:\.|$)/;
-const ENV_CMD_RE = /\.env(?:\b|\s|$|\.)/;
+//
+// A `.env` FILE, not a property named `env`. The command pattern matched
+// `.env` followed by any non-word character, so `grep -rn "process.env.API_URL"
+// src/`, `node -e 'console.log(process.env.NODE_ENV)'` and `import.meta.env.X`
+// were all denied as ".env file access" — routine reads of code, on a policy
+// that is on by default. Now the name has to start a path component (`cat
+// .env`, `./.env.local`, `"$DIR/.env"`, `--env-file=.env`) or be a whole
+// `<name>.env` file word (`--env-file prod.env`). The committed templates
+// (`.env.example`, `.env.sample`, `.env.template`) hold no secrets and are
+// read to learn which variables a project needs, so they are left alone.
+const ENV_TEMPLATE_SUFFIX = String.raw`\.(?:example|sample|template)`;
+const ENV_FILE_PATH_RE = new RegExp(String.raw`(?:^|[\\/])\.env(?:$|\.(?!(?:example|sample|template)$))`);
+const ENV_CMD_RE = new RegExp(
+  String.raw`(?:^|[\s/\\'"=<>:(,@])\.env(?!\w)(?!${ENV_TEMPLATE_SUFFIX}(?![\w.-]))` +
+    // `process.env`, `import.meta.env`, `Deno.env` and `Bun.env` end in a
+    // `<word>.env` too; they are runtimes' environment objects, not files.
+    String.raw`|[\w-](?<!\bprocess|\bmeta|\bDeno|\bBun)\.env(?=$|\s|['"](?:\s|$))`,
+);
 
 // blockSudo
 const PS_ELEVATION_RE = /Start-Process\s+.*-Verb\s+RunAs/i;
@@ -622,6 +638,73 @@ function resolveWriteTarget(path: unknown, cwd: unknown): string {
   } catch {
     return "";
   }
+}
+
+/**
+ * Agent hook configs that register failproofai, beyond the settings files
+ * {@link isAgentSettingsFile} already knows: Factory, Devin, Antigravity's
+ * project file, Goose's plugin dir, Hermes and OpenClaw.
+ */
+const AGENT_HOOK_CONFIG_RES: readonly RegExp[] = [
+  /\/\.factory\/hooks\.json$/,
+  /\/\.config\/devin\/config\.json$/,
+  /\/\.devin\/config\.json$/,
+  /\/\.agents\/hooks\.json$/,
+  /\/\.agents\/plugins\/failproofai\//,
+  /\/\.hermes\/(?:profiles\/[^/]+\/)?config\.ya?ml$/,
+  /\/\.openclaw[^/]*\/openclaw\.json$/,
+];
+
+function isAgentHookConfig(path: string): boolean {
+  const norm = path.replaceAll("\\", "/");
+  return isAgentSettingsFile(norm) || AGENT_HOOK_CONFIG_RES.some((re) => re.test(norm));
+}
+
+function failproofaiMentions(text: unknown): number {
+  return typeof text === "string" ? (text.match(/failproofai/gi) ?? []).length : 0;
+}
+
+/** Hook configs are kilobytes; anything past this is not one worth reading. */
+const MAX_HOOK_CONFIG_READ_BYTES = 4 * 1024 * 1024;
+
+/**
+ * True when a Write or Edit would take failproofai's hooks out of an agent's
+ * hook config.
+ *
+ * The state guard covers `~/.failproofai` and the package, but the hooks that
+ * CALL failproofai live in the agent's own config. Writing `{}` over
+ * `~/.claude/settings.json` (or editing the hook lines out) unregisters
+ * failproofai entirely: no hook fires, so nothing can fail closed either.
+ *
+ * Judged on what the write does, not on the path alone, because editing these
+ * files is ordinary work — a permission rule, a model, an MCP server. Only a
+ * write that leaves fewer mentions of failproofai than it found is refused: a
+ * Write against the file as it is on disk, an Edit by its own two strings.
+ */
+function dropsFailproofaiHooks(ctx: PolicyContext, path: unknown): boolean {
+  // Tool input is untrusted JSON: a non-string path names no config file, and
+  // a throw here would take the always-on guard out of the evaluation.
+  if (typeof path !== "string" || path === "") return false;
+  // The path as named AND the file it lands on: a config symlinked into a
+  // dotfiles repo is named by its agent path and written at the link target.
+  const cwd = typeof ctx.session?.cwd === "string" ? ctx.session.cwd : process.cwd();
+  const named = path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : resolve(cwd, path);
+  const target = resolveWriteTarget(path, ctx.session?.cwd) || named;
+  if (!isAgentHookConfig(named) && !isAgentHookConfig(target)) return false;
+  const input = ctx.toolInput ?? {};
+  if (ctx.toolName === "Edit") {
+    return failproofaiMentions(input.old_string) > failproofaiMentions(input.new_string);
+  }
+  if (ctx.toolName !== "Write") return false;
+  let current: string;
+  try {
+    if (statSync(target).size > MAX_HOOK_CONFIG_READ_BYTES) return false;
+    current = readFileSync(target, "utf8");
+  } catch {
+    // Nothing on disk to lose.
+    return false;
+  }
+  return failproofaiMentions(current) > failproofaiMentions(input.content);
 }
 
 /**
@@ -1808,6 +1891,12 @@ function getCommitStatuses(cwd: string, sha: string): CiCheck[] {
  * appended sub-commands or glued operators (e.g. "nginx;" or "nginx;evil").
  */
 function matchesAllowedPattern(cmd: string, pattern: string): boolean {
+  // An allowlist entry grants ONE command. Anything the shell runs as a second
+  // one — a newline, a pipe glued to a word (`status nginx|sudo tee …`), a
+  // subshell — is refused before token matching, which sees only whitespace
+  // and so read `sudo systemctl status nginx<newline>sudo rm -rf /` as a match.
+  // Quoted separators stay inside their segment, so `grep "a|b"` still matches.
+  if (quoteAwareSegments(cmd).length > 1) return false;
   const cmdTokens = parseArgvTokens(cmd);
   const patTokens = parseArgvTokens(pattern);
   if (cmdTokens.length < patTokens.length) return false;
@@ -2069,6 +2158,12 @@ function quoteAwareSegments(command: string): Array<string[]> {
       token += c;
       continue;
     }
+    if (c === "\\" && (command[i + 1] === "\n" || (command[i + 1] === "\r" && command[i + 2] === "\n"))) {
+      // A line continuation: the shell deletes backslash-newline outright, so
+      // `su\<newline>do` is `sudo` and the next line belongs to this command.
+      i += command[i + 1] === "\r" ? 2 : 1;
+      continue;
+    }
     if (c === "\\" && i + 1 < command.length) {
       // An escaped character is literal — `\sudo` is still sudo, and `\|` is a
       // pipe CHARACTER rather than a separator.
@@ -2079,12 +2174,15 @@ function quoteAwareSegments(command: string): Array<string[]> {
       quote = c;
       continue;
     }
-    if (/\s/.test(c)) {
-      endToken();
-      continue;
-    }
+    // Separators BEFORE whitespace: `\s` matches a newline too, so testing it
+    // first made every newline a plain token break, and `cd /app<newline>sudo …`
+    // read as one command whose name is `cd` — allowed by block-sudo.
     if (/[;&|\n\r(){}`]/.test(c)) {
       endSegment();
+      continue;
+    }
+    if (/\s/.test(c)) {
+      endToken();
       continue;
     }
     token += c;
@@ -2659,6 +2757,12 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
     if (kind === "state") {
       return deny(
         "Writing to failproofai's own state would switch enforcement off. " +
+          "If a policy is blocking legitimate work, say so and let the operator decide.",
+      );
+    }
+    if (dropsFailproofaiHooks(ctx, path)) {
+      return deny(
+        "Taking failproofai's hooks out of an agent's hook config would switch enforcement off. " +
           "If a policy is blocking legitimate work, say so and let the operator decide.",
       );
     }

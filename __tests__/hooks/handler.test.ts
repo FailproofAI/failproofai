@@ -1423,14 +1423,16 @@ describe("hooks/handler", () => {
       expect(hookLogWarn).toHaveBeenCalledWith(expect.stringContaining("payload parse failed"));
     });
 
-    it("logs warning and returns exit 0 when stdin exceeds 1 MB", async () => {
-      const oversized = "A".repeat(1_100_000); // 1.1 MB
+    it("logs warning and returns exit 0 when stdin exceeds the 8 MB cap", async () => {
+      const oversized = "A".repeat(8 * 1024 * 1024 + 1);
       mockStdin(oversized);
       const { hookLogWarn } = await import("../../src/hooks/hook-logger");
 
       const exitCode = await handleHookEvent("PreToolUse");
 
-      expect(hookLogWarn).toHaveBeenCalledWith(expect.stringContaining("exceeds 1 MB"));
+      expect(hookLogWarn).toHaveBeenCalledWith(expect.stringContaining("exceeds 8 MB"));
+      // Claude reads a PreToolUse deny from stdout at exit 0; the deny itself is
+      // asserted against the real evaluator in oversized-payload.test.ts.
       expect(exitCode).toBe(0);
     });
 

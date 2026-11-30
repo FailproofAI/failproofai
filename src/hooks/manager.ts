@@ -14,7 +14,15 @@ import { INTEGRATION_TYPES,
   type HookScope,
   type IntegrationType,
 } from "./types";
-import { claudeCode, codexSystemHookEntries, getIntegration, settingsPathsFor, type Integration } from "./integrations";
+import {
+  HookConfigShapeError,
+  UnreadableAgentConfigError,
+  claudeCode,
+  codexSystemHookEntries,
+  getIntegration,
+  settingsPathsFor,
+  type Integration,
+} from "./integrations";
 import {
   CODEX_UNTRUSTED_NOTICE,
   codexHookTrust,
@@ -885,7 +893,16 @@ async function installHooksImpl(
       for (const settingsPath of settingsPaths) {
         integration.prepareInstall?.(settingsPath);
         const settings = integration.readSettings(settingsPath);
-        integration.writeHookEntries(settings, binaryPath, scope);
+        try {
+          integration.writeHookEntries(settings, binaryPath, scope);
+        } catch (err) {
+          // A shape the agent's file holds but we cannot write into: name the
+          // file and leave it exactly as it is, like an unparseable one.
+          if (err instanceof HookConfigShapeError) {
+            throw new UnreadableAgentConfigError(settingsPath, err.message);
+          }
+          throw err;
+        }
         integration.writeSettings(settingsPath, settings);
         writtenSettingsPaths.push({ cli: cliId, path: settingsPath });
       }

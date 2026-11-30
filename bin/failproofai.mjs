@@ -186,8 +186,20 @@ if (hookIdx >= 0) {
     const { isDaemonConfigured, attemptDaemonHook } = await import("../src/hooks/daemon-client");
     if (isDaemonConfigured()) {
       const { readStdinPayload } = await import("../src/hooks/read-stdin");
-      const { evaluateHookEvent } = await import("../src/hooks/handler");
+      const { evaluateHookEvent, oversizedPayloadDecision } = await import("../src/hooks/handler");
       const stdinRead = await readStdinPayload();
+
+      // A payload past the read cap is discarded unread, and the daemon would
+      // evaluate the empty string it got in its place — an ALLOW for a tool
+      // call no policy saw. A gating event is denied here instead.
+      const oversizeDeny = stdinRead.oversized ? oversizedPayloadDecision(eventType, cli) : null;
+      if (oversizeDeny) {
+        const denied = await evaluateHookEvent(eventType, cli, "", { forceDecision: oversizeDeny });
+        if (denied.stdout) process.stdout.write(denied.stdout);
+        if (denied.stderr) process.stderr.write(denied.stderr);
+        await stdinRead.drained;
+        await exitAfterFlush(denied.exitCode);
+      }
 
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,

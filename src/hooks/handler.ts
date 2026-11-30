@@ -63,7 +63,7 @@ import { resolvePermissionMode } from "./resolve-permission-mode";
 import { resolveTranscriptPath } from "./resolve-transcript-path";
 import { getInstanceId } from "../../lib/telemetry-id";
 import { hookLogInfo, hookLogWarn } from "./hook-logger";
-import { readStdinPayload } from "./read-stdin";
+import { MAX_HOOK_STDIN_BYTES, readStdinPayload } from "./read-stdin";
 import {
   cloudJevAsks,
   cloudJevAssignmentsFor,
@@ -167,6 +167,43 @@ export function canonicalizeEventType(raw: string, cli: IntegrationType): HookEv
   return raw as HookEventType;
 }
 
+/**
+ * Events whose verdict is read BEFORE the action happens, so evaluating
+ * nothing lets the action through. Stop is left out on purpose: a payload too
+ * large to read there would turn into a forced continue on every turn.
+ */
+const GATING_EVENTS: ReadonlySet<HookEventType> = new Set<HookEventType>([
+  "PreToolUse",
+  "PermissionRequest",
+  "UserPromptSubmit",
+]);
+
+/**
+ * The verdict for a payload past {@link MAX_HOOK_STDIN_BYTES}, or `null` when
+ * the event gates nothing and the empty evaluation it always got is harmless.
+ *
+ * An oversized payload is discarded unread. It used to be evaluated as `{}`,
+ * which matches no policy, so a PreToolUse past the cap was ALLOWED: a Write of
+ * a large `.env`, or a command padded past the cap, skipped every policy. No
+ * policy can judge a call it cannot read, so a gating event is denied instead,
+ * the same answer an unreachable daemon gets.
+ */
+export function oversizedPayloadDecision(
+  eventType: string,
+  cli: IntegrationType,
+  maxBytes: number = MAX_HOOK_STDIN_BYTES,
+): { decision: "deny"; reason: string; policyName: string } | null {
+  if (!GATING_EVENTS.has(canonicalizeEventType(eventType, cli))) return null;
+  const mb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+  return {
+    decision: "deny",
+    policyName: "failproofai/payload-too-large",
+    reason:
+      `this call's hook payload is larger than ${mb} MB, so failproofai could not read it ` +
+      "and no policy could check it. Split the operation into smaller pieces and retry.",
+  };
+}
+
 export interface HookEventOutcome {
   exitCode: number;
   stdout: string;
@@ -207,7 +244,12 @@ export interface EvaluateHookEventOptions {
    * instead of hand-rolling a generic denial avoids a decision that *looks*
    * like protection but is silently inert for at least one CLI.
    */
-  forceDecision?: { decision: "deny"; reason: string };
+  forceDecision?: {
+    decision: "deny";
+    reason: string;
+    /** Logged as the deciding policy; defaults to `failproofai/daemon-unreachable`. */
+    policyName?: string;
+  };
   /**
    * Used only when the stdin payload itself carries no `cwd` (and, for
    * Cursor, no `workspace_roots`) — see `resolveCwd`. Callers running
@@ -786,12 +828,19 @@ export async function evaluateHookEvent(
       config = { enabledPolicies: [] };
       clearPolicies();
       const decision = opts.forceDecision;
-      registerPolicy(
-        "failproofai/daemon-unreachable",
-        "Fail-closed: the failproofaid daemon could not be reached for this daemon-configured scope.",
-        async (): Promise<PolicyResult> => ({ decision: decision.decision, reason: decision.reason }),
-        {},
-      );
+      const forced = async (): Promise<PolicyResult> => ({ decision: decision.decision, reason: decision.reason });
+      if (decision.policyName) {
+        // A deny that is not about the daemon (an unreadable payload) keeps its
+        // own name, so logs and the integration probe never read it as an outage.
+        registerPolicy(decision.policyName, `Fail-closed: ${decision.reason}`, forced, {});
+      } else {
+        registerPolicy(
+          "failproofai/daemon-unreachable",
+          "Fail-closed: the failproofaid daemon could not be reached for this daemon-configured scope.",
+          forced,
+          {},
+        );
+      }
     } else {
       // Load enabled policies (merge across project/local/global scopes)
       config = readMergedHooksConfig(session.cwd);
@@ -1430,8 +1479,7 @@ export async function handleHookEvent(
   cli: IntegrationType = "claude",
   agentSettingsPath?: string,
 ): Promise<number> {
-  const MAX_STDIN_BYTES = 1_048_576; // 1 MB
-  const stdinRead = await readStdinPayload(MAX_STDIN_BYTES);
+  const stdinRead = await readStdinPayload(MAX_HOOK_STDIN_BYTES);
   if (stdinRead.readError) {
     hookLogWarn(`stdin read failed for ${eventType}`);
     void trackHookEvent(getInstanceId(), "hook_stdin_error", {
@@ -1441,7 +1489,9 @@ export async function handleHookEvent(
     });
   }
   if (stdinRead.oversized) {
-    hookLogWarn(`stdin payload exceeds 1 MB for ${eventType}, discarding`);
+    hookLogWarn(
+      `stdin payload exceeds ${MAX_HOOK_STDIN_BYTES / (1024 * 1024)} MB for ${eventType}, discarding`,
+    );
     void trackHookEvent(getInstanceId(), "hook_stdin_error", {
       event_type: eventType,
       cli,
@@ -1461,10 +1511,11 @@ export async function handleHookEvent(
     });
   }
 
-  const result = await evaluateHookEvent(
-    eventType, cli, stdinRead.payload,
-    agentSettingsPath === undefined ? undefined : { agentSettingsPath },
-  );
+  const oversizeDeny = stdinRead.oversized ? oversizedPayloadDecision(eventType, cli) : null;
+  const result = await evaluateHookEvent(eventType, cli, stdinRead.payload, {
+    ...(agentSettingsPath === undefined ? {} : { agentSettingsPath }),
+    ...(oversizeDeny ? { forceDecision: oversizeDeny } : {}),
+  });
 
   // Say it out loud, once a session, when the collector is holding batches the
   // server definitively refused.
@@ -1497,5 +1548,8 @@ export async function handleHookEvent(
   if (result.stderr) {
     process.stderr.write(result.stderr);
   }
+  // Let the agent finish writing an oversized payload before this process
+  // exits under it; bounded by the read budget.
+  await stdinRead.drained;
   return result.exitCode;
 }

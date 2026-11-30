@@ -19,7 +19,7 @@
  */
 import { createInstructRetryGate, mapBeforeToolVerdict } from "./instruct-retry-gate.js";
 import { createWorkspaceContext } from "./workspace-context.js";
-import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
+import { MAX_PAYLOAD_BYTES, openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
 const sharedRetryGate = createInstructRetryGate();
 const sharedWorkspace = createWorkspaceContext();
@@ -33,6 +33,11 @@ const OBSERVATION_EVENTS = [
 ];
 
 const HOOK_OPTIONS = { priority: 100, timeoutMs: 60_000 };
+
+// The hooks whose verdict is read before the action runs (PreToolUse,
+// UserPromptSubmit). Stop's revise is left out: a payload too large to read
+// there would force a revise on every turn.
+const GATING_EVENTS = new Set(["before_tool_call", "before_agent_run"]);
 
 /** OpenClaw's id for the tool call a hook is about (on the event and the tool
  *  context of before/after_tool_call), the id its transcript records the call
@@ -108,10 +113,18 @@ export function registerFailproofaiHooks(api, {
       const message = result?.message ?? "no verdict";
       logFailure(api, event, result?.detail ? `${message} (${result.detail})` : message);
     }
-    // Same outcome as the CLI's oversized stdin (warn, evaluate an empty
-    // payload), and said out loud for the same reason it is there.
+    // Same outcome as the CLI's oversized stdin: a gating hook is refused,
+    // because the verdict came back for an EMPTY payload and no policy saw the
+    // call. It used to be returned as-is, an allow for any tool call past the
+    // limit. An observation hook is only logged.
     else if (result.oversized) {
-      logFailure(api, event, "payload exceeds 1 MiB, so it was evaluated as an empty payload");
+      const limit = `${MAX_PAYLOAD_BYTES / (1024 * 1024)} MiB`;
+      if (GATING_EVENTS.has(event)) {
+        const message = `its payload is larger than ${limit}, so no policy could check it`;
+        logFailure(api, event, message);
+        return { ok: false, message };
+      }
+      logFailure(api, event, `payload exceeds ${limit}, so it was evaluated as an empty payload`);
     }
     return result ?? { ok: false, message: "no verdict" };
   };

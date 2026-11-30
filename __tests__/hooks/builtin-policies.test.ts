@@ -557,6 +557,43 @@ describe("hooks/builtin-policies", () => {
       const ctx = makeCtx({ toolName: "Read", toolInput: { file_path: "/app/src/main.ts" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
+
+    const bashVerdict = async (command: string) =>
+      (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;
+
+    it.each([
+      "cat ./.env.local",
+      "source .env",
+      'cat "$DIR/.env"',
+      "cp .env.example .env",
+      "docker run --env-file prod.env img",
+      "docker run --env-file=.env img",
+      "grep KEY .env.production",
+      "cat ~/.env",
+    ])("still blocks a .env file in Bash: %s", async (command) => {
+      expect(await bashVerdict(command)).toBe("deny");
+    });
+
+    // `.env` followed by any non-word character used to match, so reading CODE
+    // that uses the environment object was denied as .env file access.
+    it.each([
+      'grep -rn "process.env.DATABASE_URL" src/',
+      "grep -rn process.env src/",
+      "node -e 'console.log(process.env.NODE_ENV)'",
+      "grep -r import.meta.env.VITE_API_URL src",
+      "cat src/config.env.ts",
+      "cat .env.example",
+      "diff .env.sample .env.template",
+    ])("does not block code that names the environment object, or a template: %s", async (command) => {
+      expect(await bashVerdict(command)).toBe("allow");
+    });
+
+    it("allows reading the committed templates, not the real file", async () => {
+      for (const file_path of ["/app/.env.example", "/app/.env.sample", "/app/.env.template"]) {
+        expect((await policy.fn(makeCtx({ toolName: "Read", toolInput: { file_path } }))).decision, file_path).toBe("allow");
+      }
+      expect((await policy.fn(makeCtx({ toolName: "Read", toolInput: { file_path: "/app/.env.example.bak" } }))).decision).toBe("deny");
+    });
   });
 
   describe("block-sudo", () => {
@@ -2420,13 +2457,30 @@ describe("hooks/builtin-policies", () => {
       });
 
       it("allows command with pipe character embedded in argument value", async () => {
-        // After quote-stripping, "foo|bar" is one token — | is argument content, not a separator
+        // Quoted, "foo|bar" is one argument — | is argument content, not a separator
         const ctx = makeCtx({
           toolName: "Bash",
-          toolInput: { command: "sudo grep foo|bar /var/log/auth.log" },
+          toolInput: { command: 'sudo grep "foo|bar" /var/log/auth.log' },
           params: { allowPatterns: ["sudo grep * *"] },
         });
         expect((await policy.fn(ctx)).decision).toBe("allow");
+      });
+
+      it("denies an unquoted pipe glued to an allowed command — the shell runs a second command", async () => {
+        // `sudo grep foo|bar …` is `sudo grep foo` piped into `bar …`, so an
+        // entry for `sudo grep` must not cover whatever follows the pipe.
+        for (const command of [
+          "sudo grep foo|bar /var/log/auth.log",
+          "sudo grep foo /var/log/auth.log|sudo tee /etc/sudoers",
+          "sudo grep foo /var/log/auth.log\nsudo rm -rf /",
+        ]) {
+          const ctx = makeCtx({
+            toolName: "Bash",
+            toolInput: { command },
+            params: { allowPatterns: ["sudo grep * *"] },
+          });
+          expect((await policy.fn(ctx)).decision, command).toBe("deny");
+        }
       });
     });
 

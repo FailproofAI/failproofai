@@ -17,7 +17,25 @@ export interface StdinRead {
   readError: boolean;
   /** No `end` arrived within the budget; the payload is `""`. */
   timedOut: boolean;
+  /**
+   * Settles once the rest of an oversized payload has been read and thrown
+   * away (or the read budget runs out); already settled otherwise. Await it
+   * before exiting, so the agent's write finishes instead of failing.
+   */
+  drained: Promise<void>;
 }
+
+/**
+ * The largest hook payload read off stdin.
+ *
+ * A payload past this is not evaluated, so for an event whose verdict gates an
+ * action it is denied (`oversizedPayloadDecision` in handler.ts), not allowed.
+ * It was 1 MB, and a bigger payload was read as empty and ALLOWED: a `Write` of
+ * a 1.1 MB `.env`, or `sudo …` padded past 1 MB, ran with every policy skipped.
+ * 8 MB keeps ordinary large writes evaluable and stays well under the 16 MB
+ * frame the daemon accepts (`MAX_FRAME_LEN`), JSON escaping included.
+ */
+export const MAX_HOOK_STDIN_BYTES = 8 * 1024 * 1024;
 
 /**
  * How long to wait for the agent to finish writing the payload.
@@ -55,7 +73,7 @@ const STDIN_TIMEOUT_MS = 10_000;
  * policy decision.
  */
 export async function readStdinPayload(
-  maxBytes = 1_048_576,
+  maxBytes = MAX_HOOK_STDIN_BYTES,
   timeoutMs = STDIN_TIMEOUT_MS,
   // Injectable so a test can hand in a stream that never ends — which is the
   // whole condition under test — WITHOUT reassigning `process.stdin`. Doing
@@ -74,20 +92,43 @@ export async function readStdinPayload(
   // A terminal never ends on its own. Checked before any listener is attached,
   // so the hand-run case costs nothing and returns immediately.
   if (stream.isTTY) {
-    return { payload: "", oversized: false, readError: false, timedOut: false };
+    return { payload: "", oversized: false, readError: false, timedOut: false, drained: Promise.resolve() };
   }
+
+  // Settles when the stream is done, however it ends. Only awaited for an
+  // oversized payload, whose remainder is read and discarded rather than cut
+  // off: destroying the pipe mid-write hands the agent an EPIPE, and an agent
+  // whose write failed may never read the deny written back to it.
+  const ended = new Promise<void>((settle) => {
+    stream.on("end", () => settle());
+    stream.on("error", () => settle());
+    stream.on("close", () => settle());
+  });
+  let drained: Promise<void> = Promise.resolve();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     payload = await new Promise<string>((resolve, reject) => {
-      const chunks: string[] = [];
+      let chunks: string[] = [];
       let totalBytes = 0;
       stream.setEncoding("utf8");
       stream.on("data", (chunk: string) => {
+        if (oversized) return; // draining: discard the rest
         totalBytes += Buffer.byteLength(chunk);
         if (totalBytes > maxBytes) {
           oversized = true;
-          stream.destroy?.();
+          chunks = [];
+          let drainTimer: ReturnType<typeof setTimeout> | undefined;
+          drained = Promise.race([
+            ended,
+            new Promise<void>((settle) => {
+              drainTimer = setTimeout(() => {
+                stream.destroy?.();
+                settle();
+              }, timeoutMs);
+              drainTimer.unref?.();
+            }),
+          ]).finally(() => clearTimeout(drainTimer));
           resolve("");
           return;
         }
@@ -114,5 +155,5 @@ export async function readStdinPayload(
   } finally {
     if (timer) clearTimeout(timer);
   }
-  return { payload, oversized, readError, timedOut };
+  return { payload, oversized, readError, timedOut, drained };
 }

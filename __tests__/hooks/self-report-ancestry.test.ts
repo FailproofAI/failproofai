@@ -4,7 +4,11 @@
  * nearest process above that is not a shell or exec wrapper, matched EXACTLY
  * (self-report-hook-trust.test.ts covers the dedup and the session choice).
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeEffectiveSelfReport } from "../../src/hooks/self-report";
 import {
   SELF_REPORT_AGENT_PID_KEY,
   SELF_REPORT_AGENT_PIDS_KEY_V1,
@@ -38,6 +42,17 @@ describe("selfReportAncestry / selfReportAgentPid", () => {
 
 describe("selfReportMarkAgentPid", () => {
   const pid = () => 4001;
+  // Stamping now needs Self Reports on: a home of its own where it is, never the developer's.
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "fpai-sr-anc-on-"));
+    vi.stubEnv("FAILPROOFAI_HOME", home);
+    writeEffectiveSelfReport({ enabled: true });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
 
   it("stamps a Claude Code or Codex report call, and any agent's session-start and prompt events", () => {
     for (const cli of ["claude", "codex"]) {
@@ -64,6 +79,58 @@ describe("selfReportMarkAgentPid", () => {
     const bashSpoof = JSON.stringify({ tool_name: "Bash", [SELF_REPORT_AGENT_PID_KEY]: 5 });
     expect(JSON.parse(selfReportMarkAgentPid("claude", "PreToolUse", bashSpoof, pid))).not.toHaveProperty(SELF_REPORT_AGENT_PID_KEY);
     expect(selfReportMarkAgentPid("claude", "SessionStart", "{not json", pid)).toBe("{not json");
+  });
+});
+
+describe("selfReportMarkAgentPid only while Self Reports is on (review #1105 item 10)", () => {
+  const session = JSON.stringify({ session_id: "s", prompt: "hi" });
+
+  it("with Self Reports off, never looks up the ancestry (no `ps` on macOS), and still drops a carried value", () => {
+    const lookup = vi.fn(() => 4001);
+    for (const [cli, event, payload] of [
+      ["claude", "SessionStart", session],
+      ["cursor", "UserPromptSubmit", session],
+      ["codex", "PreToolUse", report()],
+    ] as const) {
+      expect(selfReportMarkAgentPid(cli, event, payload, lookup, () => false)).toBe(payload);
+    }
+    const spoofed = report({ [SELF_REPORT_AGENT_PID_KEY]: 12345 });
+    expect(JSON.parse(selfReportMarkAgentPid("claude", "PreToolUse", spoofed, lookup, () => false))).not.toHaveProperty(SELF_REPORT_AGENT_PID_KEY);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("the default check reads the effective settings: off in self-report.json means no lookup", () => {
+    const home = mkdtempSync(join(tmpdir(), "fpai-sr-anc-"));
+    vi.stubEnv("FAILPROOFAI_HOME", home);
+    try {
+      const lookup = vi.fn(() => 4001);
+      writeEffectiveSelfReport({ enabled: false });
+      expect(selfReportMarkAgentPid("claude", "SessionStart", session, lookup)).toBe(session);
+      expect(lookup).not.toHaveBeenCalled();
+      writeEffectiveSelfReport({ enabled: true });
+      expect(JSON.parse(selfReportMarkAgentPid("claude", "SessionStart", session, lookup))[SELF_REPORT_AGENT_PID_KEY]).toBe(4001);
+      expect(lookup).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("an ordinary tool call reads neither the settings nor the ancestry", () => {
+    const lookup = vi.fn(() => 4001);
+    const enabled = vi.fn(() => true);
+    const bash = JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } });
+    expect(selfReportMarkAgentPid("claude", "PreToolUse", bash, lookup, enabled)).toBe(bash);
+    expect(enabled).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe("selfReportAncestry stops early", () => {
+  it.runIf(process.platform === "linux" || process.platform === "darwin")("at the first process the caller is looking for", () => {
+    const up = selfReportAncestry(8, () => true);
+    expect(up).toHaveLength(1);
+    expect(up[0].pid).toBe(process.ppid);
   });
 });
 

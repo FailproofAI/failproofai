@@ -140,10 +140,18 @@ export function trackEvent(
   const client = globalThis.__FAILPROOFAI_POSTHOG__;
   if (!client) return;
 
+  // posthog-node 6 keeps a `$lib` the event sets (5 overwrote it with its own
+  // name), and sends `$lib_version` only when the event sets it too.
   client.capture({
     distinctId: getInstanceId(),
     event: name,
-    properties: { ...properties, $lib: "failproofai", failproofai_version: version, product: POSTHOG_PRODUCT },
+    properties: {
+      ...properties,
+      $lib: "failproofai",
+      $lib_version: version,
+      failproofai_version: version,
+      product: POSTHOG_PRODUCT,
+    },
   });
 }
 

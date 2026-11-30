@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- Drop the `skills` submodule and its daily Dependabot `gitsubmodule` entry. Nothing in this repo read it, nor did the npm package or any workflow, and the job in `FailproofAI/skills` that kept it current failed on every merge once the version-bot App was gone. The skills reach users through `npx skills add FailproofAI/skills`, which this pin never fed (#1075)
 - Delete `sync-fp-cloud-cli-skill.yml` and `sync-failproofai-sdk-skill.yml`, red on every run since August because the `SKILLS_SYNC_PAT` they pushed to `FailproofAI/skills` with was never created; that repo now pulls both skills from this public one with its own token, so nothing here holds a credential that writes to it. The fp-cloud-cli skill's description is cut from 1118 to 995 characters, under the 1024 that the skills repo's validator enforces and past which Copilot drops a skill (#1068)
 - Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
 - CI: the contributor-welcome workflow no longer tries to approve Dependabot pull requests. GitHub refuses a workflow approval while "Allow GitHub Actions to create and approve pull requests" is off, so every Dependabot PR got a failed run, and with it on the approval would count as the one review `main` requires. Dependency updates are reviewed by a person; the workflow drops `pull-requests: write` (#1049)
@@ -22,6 +23,7 @@
 ### Dependencies
 
 - `fpai-collect`: update `notify` from 8.2.2 to 9.0.0 and `rusqlite` from 0.42.0 to 0.43.0 (#1049)
+- Update `posthog-node` from 5.73.0 to 6.0.5. The dashboard server's events now go to PostHog's Capture V1 endpoint (`/i/v1/analytics/events`) and keep the `$lib` they set, so they report `$lib: failproofai` with a `$lib_version` instead of `posthog-node`; the real delivery test checks the new endpoint, its bearer token, per-event acknowledgements and retries (#1043)
 
 ## 1.0.18-beta.4 — 2026-11-29
 

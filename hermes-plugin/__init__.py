@@ -1046,16 +1046,20 @@ def register(ctx: Any) -> None:
         middleware = plugin.wraps_execution
         # Self Reports: the report tool as a direct native tool (never behind
         # Hermes' tool search), recorded by failproofaid like the MCP call was.
+        # Registered even while Self Reports is off: its check_fn and the
+        # pre_llm_call instructions follow the daemon live.
         try:
             plugin.self_report = register_self_report_tool(ctx)
         except Exception as exc:
             logger.error("FailproofAI could not register the Self Reports tool: %s", exc)
         self_report_tool = plugin.self_report is not None
+        self_report_on = self_report_tool and plugin.self_report.current is not None
     except Exception as exc:
         logger.exception("FailproofAI plugin failed to register")
         error = f"{type(exc).__name__}: {exc}"
         middleware = False
         self_report_tool = False
+        self_report_on = False
 
     beat.update(
         stage="end",
@@ -1063,6 +1067,7 @@ def register(ctx: Any) -> None:
         hooks_registered=hooks,
         middleware_registered=middleware,
         self_report_tool=self_report_tool,
+        self_report_on_at_start=self_report_on,
     )
     if error:
         beat["error"] = error

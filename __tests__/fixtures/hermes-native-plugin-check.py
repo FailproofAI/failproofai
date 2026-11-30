@@ -1862,12 +1862,54 @@ class SelfReportToolTests(unittest.TestCase):
         # On Hermes' never-deferred list, so tool search keeps it direct.
         self.assertIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
 
-    def test_registers_nothing_while_self_reports_is_off_or_the_daemon_is_gone(self) -> None:
+    def test_registers_a_hidden_tool_while_self_reports_is_off_or_the_daemon_is_gone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ctx = ToolContext(Path(tmp))
-            self.assertIsNone(self_report_mod.register_self_report_tool(ctx, self_report_mod.SelfReportTool(discover=lambda: None)))
-        self.assertEqual(ctx.tools, [])
-        self.assertNotIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+            state = self_report_mod.SelfReportTool(discover=lambda: None)
+            self.assertIs(self_report_mod.register_self_report_tool(ctx, state), state)
+        [reg] = ctx.tools
+        self.assertEqual(reg["name"], "mcp_failproofai_local_report")
+        self.assertEqual(reg["schema"]["parameters"]["required"], ["category", "detail"])
+        self.assertFalse(reg["check_fn"]())  # hidden from the model while off
+        self.assertEqual(state.instructions(), "")
+        self.assertIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+
+    # F16: a gateway that started while Self Reports was off kept no tool, so
+    # enabling it later never reached that gateway until a restart.
+    def test_off_at_start_then_enabled_shows_the_tool_and_its_instructions_without_a_restart(self) -> None:
+        offered = {"on": False}
+        clock = {"t": 0.0}
+
+        def discover():
+            if not offered["on"]:
+                return None
+            return {**SR_SERVER, "description": "Report it.", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            state = self_report_mod.SelfReportTool(discover=discover, clock=lambda: clock["t"])
+            instance = plugin.FailproofAIPlugin(FakeContext(Path(tmp)))
+            instance.self_report = self_report_mod.register_self_report_tool(ctx, state)
+            [reg] = ctx.tools
+            self.assertFalse(reg["check_fn"]())
+            self.assertEqual(instance.pre_llm_call(), {"context": plugin._PROTOCOL_CONTEXT})
+            # Self Reports is turned on; within a minute the tool and its text follow.
+            offered["on"] = True
+            clock["t"] += 61.0
+            self.assertTrue(reg["check_fn"]())
+            self.assertTrue(instance.pre_llm_call()["context"].endswith("Report when stuck."))
+            # The registered schema took the daemon's text in place.
+            self.assertEqual(reg["schema"]["description"], "Report it.")
+            self.assertEqual(reg["schema"]["parameters"], SR_SCHEMA)
+            # And a call is handed to the daemon.
+            calls: list = []
+            state._call = lambda tool, args, cwd: self_report_mod.call_self_report_tool(tool, args, cwd, lambda: SR_SERVER, sr_rpc(calls))
+            self.assertEqual(reg["handler"]({"category": "looping", "detail": "again"}, cwd="/w"), "Recorded.")
+            self.assertEqual(calls[-1][1]["params"]["arguments"], {"category": "looping", "detail": "again"})
+            # Turned off again: hidden again.
+            offered["on"] = False
+            clock["t"] += 61.0
+            self.assertFalse(reg["check_fn"]())
 
     def test_a_register_tool_that_raises_never_breaks_register(self) -> None:
         class Raising(ToolContext):
@@ -1899,14 +1941,16 @@ class SelfReportToolTests(unittest.TestCase):
         self.assertTrue(context.startswith(plugin._PROTOCOL_CONTEXT))
         self.assertTrue(context.endswith("Report when stuck."))
 
-    def test_register_without_a_daemon_registers_hooks_and_no_tool(self) -> None:
+    def test_register_without_a_daemon_registers_hooks_and_a_hidden_tool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"FAILPROOFAI_DAEMON_SOCKET": str(Path(tmp) / "none.sock")}):
             data_dir = Path(tmp) / "data"
             ctx = ToolContext(data_dir)
             plugin.register(ctx)
             beat = json.loads((data_dir / "heartbeat.json").read_text())
-        self.assertEqual(ctx.tools, [])
-        self.assertIs(beat["self_report_tool"], False)
+            [reg] = ctx.tools
+            self.assertFalse(reg["check_fn"]())
+        self.assertIs(beat["self_report_tool"], True)
+        self.assertIs(beat["self_report_on_at_start"], False)
         self.assertIs(beat["register_ok"], True)
 
 

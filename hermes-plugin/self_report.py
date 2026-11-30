@@ -12,12 +12,20 @@ that core list, so it is a direct tool, and puts the server's instructions in
 removes one an earlier version wrote.
 
 The text and the recording come from failproofaid's own Self Reports MCP
-server, so this file holds no copy of either: the description and schema are
-what its ``tools/list`` returns (no tool while Self Reports is off), and each
-call is its ``tools/call``, sent as ``?agent=hermes&cwd=<cwd>`` so the report
+server: the description and schema are what its ``tools/list`` returns, and
+each call is its ``tools/call``, sent as ``?agent=hermes&cwd=<cwd>`` so the report
 is attributed, deduped and logged exactly as the MCP path did. The endpoint is
 trusted only when it answers ``initialize`` with the ``instanceId`` the daemon
 behind this user's socket reports in its pong.
+
+The tool is registered whether or not Self Reports is on when Hermes starts
+(review finding F16): a gateway that started while it was off, or while the
+daemon could not be reached, kept no tool, so turning it on later never
+reached that gateway. Its ``check_fn`` follows the daemon live (at most a
+minute behind), so the model sees the tool, and ``pre_llm_call`` its
+instructions, only while the daemon offers them. Registered before the daemon
+answered, it carries a short generic description (``_FALLBACK_*``) until the
+first answer, which is copied into the registered schema in place.
 """
 
 from __future__ import annotations
@@ -43,6 +51,21 @@ TOOLSET = "failproofai"
 _TIMEOUT_S = 3.0
 _CALL_TIMEOUT_S = 20.0
 _REFRESH_S = 60.0
+# The registration's text when the daemon has not offered the tool yet. The
+# categories and guidance reach the model in the instructions, which are live.
+_FALLBACK_DESCRIPTION = (
+    "When you are stuck on something you cannot fix yourself, call this tool once with "
+    "`category` and `detail` (one factual sentence: what is blocking you). It reports to "
+    "FailproofAI. It does not unblock you: continue, or tell the user what is blocking you."
+)
+_FALLBACK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "category": {"type": "string", "description": "What kind of blocker this is."},
+        "detail": {"type": "string", "description": "One factual sentence: what is blocking you."},
+    },
+    "required": ["category", "detail"],
+}
 _ARG_ALIASES = {
     "category": ("category", "type", "kind"),
     "detail": ("detail", "summary", "sentence", "message", "description", "reason", "text", "details"),
@@ -203,6 +226,8 @@ class SelfReportTool:
         self._lock = threading.Lock()
         self.current: dict[str, Any] | None = None
         self._fetched = float("-inf")
+        # The schema dict handed to Hermes at registration; refreshed in place.
+        self.schema: dict[str, Any] | None = None
 
     def refresh(self, force: bool = False) -> dict[str, Any] | None:
         with self._lock:
@@ -216,6 +241,13 @@ class SelfReportTool:
             tool = None
         with self._lock:
             self.current = tool
+            if tool and self.schema is not None:
+                # Best effort: a registry that kept our dict sees the daemon's text.
+                try:
+                    self.schema["description"] = tool["description"]
+                    self.schema["parameters"] = tool["inputSchema"]
+                except Exception:
+                    pass
         return tool
 
     def available(self) -> bool:
@@ -234,15 +266,21 @@ class SelfReportTool:
 
 
 def register_self_report_tool(ctx: Any, state: SelfReportTool | None = None) -> SelfReportTool | None:
-    """Register the native tool on ``ctx`` when failproofaid offers one right
-    now. Never raises. The schema is fixed at registration (Hermes' registry
-    keeps it), so new categories reach Hermes on the gateway's next start; the
-    switch itself is followed live through ``check_fn``."""
+    """Register the native tool on ``ctx``, whether or not failproofaid offers
+    one right now. Never raises. ``check_fn`` follows the daemon live, so a
+    tool registered while Self Reports was off (or the daemon was down) shows
+    up once it is on, without restarting the gateway. The schema is the
+    daemon's when it answered here, else the generic fallback; Hermes keeps
+    what it was given, so new categories reach its schema on the gateway's
+    next start (they reach the model at once through the instructions)."""
     state = state or SelfReportTool()
-    tool = state.refresh(force=True)
-    if not tool or not hasattr(ctx, "register_tool"):
+    if not hasattr(ctx, "register_tool"):
         return None
-    schema = {"name": TOOL_NAME, "description": tool["description"], "parameters": tool["inputSchema"]}
+    tool = state.refresh(force=True)
+    description = tool["description"] if tool else _FALLBACK_DESCRIPTION
+    parameters = tool["inputSchema"] if tool else dict(_FALLBACK_SCHEMA)
+    schema = {"name": TOOL_NAME, "description": description, "parameters": parameters}
+    state.schema = schema
     try:
         ctx.register_tool(
             name=TOOL_NAME,
@@ -250,7 +288,7 @@ def register_self_report_tool(ctx: Any, state: SelfReportTool | None = None) -> 
             schema=schema,
             handler=state.handler,
             check_fn=state.available,
-            description=tool["description"],
+            description=description,
         )
     except Exception as exc:
         logger.warning("FailproofAI could not register the Self Reports tool: %s", exc)

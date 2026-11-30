@@ -2280,6 +2280,7 @@ function curlHeredocDelimiters(line: string): CurlHeredocDelimiter[] {
       quote = c;
       continue;
     }
+    if (c === "#" && (i === 0 || /[\s;&|()]/.test(line[i - 1]))) break;
     if (c !== "<" || line[i + 1] !== "<") continue;
     if (line[i + 2] === "<") {
       i += 2;
@@ -2366,6 +2367,44 @@ function maskCurlHeredocs(command: string): { command: string; unquotedBodies: s
 }
 
 /**
+ * Extract command substitutions from an unquoted here-document body. Quotes are
+ * literal body text there, unlike in shell words; only backslash escaping can
+ * suppress a substitution.
+ */
+function scanCurlHeredocSubstitutions(body: string): string[] {
+  const substitutions: string[] = [];
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "\\" && i + 1 < body.length) {
+      i++;
+      continue;
+    }
+    if (c === "$" && body[i + 1] === "(") {
+      const sub = readCurlParenSubstitution(body, i + 1);
+      if (sub) {
+        substitutions.push(sub.body);
+        i = sub.end;
+      }
+      continue;
+    }
+    if (c === "`") {
+      const sub = readCurlBacktickSubstitution(body, i);
+      if (sub) {
+        substitutions.push(sub.body);
+        i = sub.end;
+      }
+    }
+  }
+  return substitutions;
+}
+
+class CurlScanIncompleteError extends Error {}
+
+function assertCurlScanDepth(depth: number): void {
+  if (depth > 4) throw new CurlScanIncompleteError();
+}
+
+/**
  * Split a shell command into simple commands without letting quoted text become
  * syntax. This is the same contract as `quoteAwareSegments` above — separators
  * inside quotes stay data — plus the two pieces of information this policy
@@ -2390,7 +2429,7 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
     ensureToken().text += text;
   };
   const endToken = () => {
-    if (token && token.text) tokens.push(token);
+    if (token && (token.text || token.quoted)) tokens.push(token);
     token = null;
   };
   const endSegment = (operator: string | null) => {
@@ -2664,25 +2703,44 @@ function isCurlDownloadCommand(segment: CurlShellSegment): boolean {
 }
 
 function curlShellReadsStdin(args: CurlShellToken[]): boolean {
+  let inputRedirected = false;
+  let optionsEnded = false;
+  let stdinForced = false;
   let i = 0;
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
-      if (args[i].redirectInput) return false;
+      inputRedirected ||= args[i].redirectInput;
       i += redirectWidth;
       continue;
     }
     const text = args[i].text;
-    if (isCurlEvalFlag(text)) return false;
-    if (text === "-") return true;
-    if (text === "--") return i + 1 >= args.length || args[i + 1].text === "-";
-    if (text.startsWith("-")) {
+    if (isCurlEvalFlag(text) && !optionsEnded) return false;
+    // The first bare `-` or `--` ends option parsing. A later one is already
+    // past that terminator and is a script operand, not a stdin request.
+    if ((text === "-" || text === "--") && !optionsEnded) {
+      optionsEnded = true;
+      i++;
+      continue;
+    }
+    if (!optionsEnded && !stdinForced && /^-[a-z]*s[a-z]*$/i.test(text)) {
+      // `-s` makes remaining words positional parameters rather than a script
+      // operand; the shell still reads its program from stdin.
+      stdinForced = true;
+      i++;
+      continue;
+    }
+    if (stdinForced) {
+      i++;
+      continue;
+    }
+    if (!optionsEnded && text.startsWith("-")) {
       i += text === "-o" ? 2 : 1;
       continue;
     }
     return false;
   }
-  return true;
+  return !inputRedirected;
 }
 
 const CURL_INTERPRETER_CODE_OPTIONS = new Set([
@@ -2691,27 +2749,41 @@ const CURL_INTERPRETER_CODE_OPTIONS = new Set([
 ]);
 
 function curlInterpreterReadsStdin(args: CurlShellToken[]): boolean {
-  if (args.length === 0) return true;
+  let inputRedirected = false;
+  let optionsEnded = false;
+  let explicitStdin = false;
   let i = 0;
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
-      if (args[i].redirectInput) return false;
+      inputRedirected ||= args[i].redirectInput;
       i += redirectWidth;
       continue;
     }
     const text = args[i].text;
     const lower = text.toLowerCase();
-    if (text === "-") return true;
-    if (CURL_INTERPRETER_CODE_OPTIONS.has(lower)) return false;
-    if (text === "--") return i + 1 >= args.length || args[i + 1].text === "-";
-    if (text.startsWith("-")) {
+    if (text === "-") {
+      explicitStdin = true;
+      i++;
+      continue;
+    }
+    if (text === "--" && !optionsEnded) {
+      optionsEnded = true;
+      i++;
+      continue;
+    }
+    if (explicitStdin) {
+      i++;
+      continue;
+    }
+    if (!optionsEnded && CURL_INTERPRETER_CODE_OPTIONS.has(lower)) return false;
+    if (!optionsEnded && text.startsWith("-")) {
       i++;
       continue;
     }
     return false;
   }
-  return true;
+  return !inputRedirected;
 }
 
 function curlCommandReadsStdin(segment: CurlShellSegment): boolean {
@@ -2795,14 +2867,10 @@ function curlProcessSubstitutionTarget(segment: CurlShellSegment): CurlShellToke
 function curlCommandInvokesDownloader(command: string, depth: number): boolean {
   // Treat an exhausted scan as unproven rather than clean: nested shell syntax
   // must not become a depth-based fail-open.
-  if (depth > 4) return true;
+  assertCurlScanDepth(depth);
   const heredocs = maskCurlHeredocs(command);
   for (const body of heredocs.unquotedBodies) {
-    for (const segment of lexCurlShellCommand(body)) {
-      for (const token of segment.tokens) {
-        if (token.commandSubstitutions.some((substitution) => curlCommandInvokesDownloader(substitution, depth + 1))) return true;
-      }
-    }
+    if (scanCurlHeredocSubstitutions(body).some((substitution) => curlCommandInvokesDownloader(substitution, depth + 1))) return true;
   }
   for (const segment of lexCurlShellCommand(heredocs.command)) {
     if (isCurlDownloadCommand(segment)) return true;
@@ -2820,7 +2888,7 @@ function curlTokenSubstitutionInvokesDownloader(token: CurlShellToken, depth: nu
 
 /** True when substitution output is positioned where a shell turns it into code. */
 function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolean {
-  if (depth > 4) return true;
+  assertCurlScanDepth(depth);
   const heredocs = maskCurlHeredocs(command);
   for (const segment of lexCurlShellCommand(heredocs.command)) {
     const resolved = resolveCurlShellCommand(segment.tokens);
@@ -2853,6 +2921,11 @@ function curlProcessSubstitutionExecutesDownload(segments: CurlShellSegment[], d
   return false;
 }
 
+const CURL_DATA_VALUE_OPTIONS = new Set([
+  "-d", "--data", "--data-ascii", "--data-binary", "--data-raw", "--data-urlencode",
+]);
+const WGET_DATA_VALUE_OPTIONS = new Set(["--post-data", "--post-file"]);
+
 function curlDownloadOutputs(segment: CurlShellSegment): string[] {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved || !CURL_DOWNLOAD_COMMANDS.has(resolved.base)) return [];
@@ -2862,10 +2935,18 @@ function curlDownloadOutputs(segment: CurlShellSegment): string[] {
     const text = words[i];
     const next = words[i + 1];
     if (resolved.base === "curl") {
+      if (CURL_DATA_VALUE_OPTIONS.has(text)) {
+        i++;
+        continue;
+      }
       if ((text === "-o" || text === "--output") && next) outputs.push(next);
       else if (text.startsWith("--output=")) outputs.push(text.slice("--output=".length));
       else if (text.startsWith("-o") && text.length > 2) outputs.push(text.slice(2));
     } else {
+      if (WGET_DATA_VALUE_OPTIONS.has(text)) {
+        i++;
+        continue;
+      }
       if ((text === "-O" || text === "--output-document") && next) outputs.push(next);
       else if (text.startsWith("--output-document=")) outputs.push(text.slice("--output-document=".length));
       else if (text.startsWith("-O") && text.length > 2) outputs.push(text.slice(2));
@@ -2907,14 +2988,10 @@ function curlDownloadThenRunExecutesDownload(segments: CurlShellSegment[]): bool
 /** True when shell text causes downloaded content to be executed. */
 function curlDownloadExecution(command: string, depth = 0): boolean {
   // Keep the scan bounded, but do not mistake a truncated scan for a clean one.
-  if (depth > 4) return true;
+  assertCurlScanDepth(depth);
   const heredocs = maskCurlHeredocs(command);
   for (const body of heredocs.unquotedBodies) {
-    for (const segment of lexCurlShellCommand(body)) {
-      for (const token of segment.tokens) {
-        if (token.commandSubstitutions.some((substitution) => curlDownloadExecution(substitution, depth + 1))) return true;
-      }
-    }
+    if (scanCurlHeredocSubstitutions(body).some((substitution) => curlDownloadExecution(substitution, depth + 1))) return true;
   }
   const segments = lexCurlShellCommand(heredocs.command);
   for (const segment of segments) {
@@ -2943,8 +3020,15 @@ function curlDownloadExecution(command: string, depth = 0): boolean {
 function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
-  if (curlDownloadExecution(cmd)) {
-    return deny("Piping downloads to shell is blocked");
+  try {
+    if (curlDownloadExecution(cmd)) {
+      return deny("Piping downloads to shell is blocked");
+    }
+  } catch (error) {
+    if (error instanceof CurlScanIncompleteError) {
+      return deny("Download execution inspection limit exceeded");
+    }
+    throw error;
   }
   // PowerShell: iwr | iex, irm | iex, Invoke-WebRequest | Invoke-Expression
   if (PS_WEB_PIPE_RE.test(cmd)) {

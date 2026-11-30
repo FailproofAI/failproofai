@@ -567,9 +567,22 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
-    it.each(["&>/dev/null sudo id", "&> /dev/null sudo id"])("blocks sudo after combined redirect %s", async (command) => {
-      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+    it.each(["&>/dev/null sudo id", "&> /dev/null sudo id", "&>> /dev/null sudo id"])(
+      "blocks sudo after combined redirect %s",
+      async (command) => {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      },
+    );
+
+    it("does not skip the command after an attached dash redirect target", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: ">- sudo id" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("does not treat a quoted combined-redirect-shaped command as a redirect", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "'&>helper' sudo" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
     it("allows non-sudo commands", async () => {
@@ -1236,6 +1249,7 @@ describe("hooks/builtin-policies", () => {
       ["append target before an input redirect", "printf token >>./credentials.json</dev/null"],
       ["separate target before an input redirect", "printf token > ./credentials.json</dev/null"],
       ["target before a combined redirect", "printf token >./credentials.json&>/dev/null"],
+      ["separate target before a combined redirect", "printf token > ./credentials.json&>/dev/null"],
       ["quoted target", 'cat > "~/x/.npmrc" <<EOF'],
       ["noclobber override", "printf key >|./credentials.json"],
     ])("blocks a Bash output redirect using %s", async (_label, command) => {
@@ -1277,6 +1291,18 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+    it("accepts a quoted empty heredoc delimiter", async () => {
+      const command = "cat <<''\nExample: cat > credentials.json\n\nprintf done";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("does not let quotes in one literal heredoc body hide the next declaration", async () => {
+      const command = "cat <<'A'\ndon't\nA\ncat <<'B'\nExample: cat > credentials.json\nB";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
     it("still checks redirects after a heredoc body", async () => {
       const command = "cat > README.md <<'EOF'\ntext\nEOF\ncat > ~/.ssh/id_rsa";
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
@@ -1301,6 +1327,24 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
+    it("checks adjacent command substitutions in an unquoted heredoc body", async () => {
+      const command = "cat <<EOF\n$(printf ok)$(printf token > ./credentials.json)\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("does not end a command substitution at a quoted parenthesis", async () => {
+      const command = "cat <<EOF\n$(printf '%s' ')'; printf token > ./credentials.json)\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks adjacent backtick substitutions in an unquoted heredoc body", async () => {
+      const command = "cat <<EOF\n`printf ok``printf token > ./credentials.json`\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
     it("does not execute-looking literal text in an unquoted heredoc body", async () => {
       const command = "cat > README.md <<EOF\nExample: cat > ~/.ssh/id_rsa\nEOF";
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
@@ -1308,9 +1352,29 @@ describe("hooks/builtin-policies", () => {
     });
 
     it("does not treat a quoted hash as the start of a comment", async () => {
-      const command = "printf '# <<EOF'\nprintf token > ./credentials.json";
+      const command = "printf '# harmless' <<'EOF'\nExample: cat > credentials.json\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("does not treat redirect examples in comments as redirects", async () => {
+      const command = "printf ok # Example: cat > credentials.json";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      ["outside quotes", "true \\\ncat <<EOF\ntext\nEOF\nprintf token > ./credentials.json"],
+      ["inside double quotes", "printf \"start\\\nend\"\ncat <<EOF\ntext\nEOF\nprintf token > ./credentials.json"],
+    ])("keeps heredoc lines aligned after a backslash-newline continuation %s", async (_label, command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("preserves an escaped ampersand in a redirect target", async () => {
+      const command = "printf token >./credentials.json\\&>/dev/null";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
     it("does not treat a quoted greater-than sign as a redirect", async () => {

@@ -27,7 +27,8 @@
  *    happens inside register()'s handlers.
  */
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { registerFailproofaiHooks } from "./hooks.js";
+import { registerFailproofaiHooks, sharedWorkspace } from "./hooks.js";
+import { registerSelfReportTool } from "./self-report.js";
 
 export default definePluginEntry({
   id: "failproofai",
@@ -35,5 +36,7 @@ export default definePluginEntry({
   description: "Real-time policy enforcement for OpenClaw by failproofai",
   register(api) {
     registerFailproofaiHooks(api);
+    // Self Reports: the `report` tool as a direct (never deferred) plugin tool.
+    registerSelfReportTool(api, { workspace: sharedWorkspace });
   },
 });

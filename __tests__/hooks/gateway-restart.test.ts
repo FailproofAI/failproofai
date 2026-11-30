@@ -73,6 +73,29 @@ describe("Hermes gateway restart", () => {
     const run = () => { throw new Error("ENOENT"); };
     expect(restartHermesGateway(PROFILE, { run }).status).toBe("failed");
   });
+
+  it("says nothing when Hermes is not installed: there is no gateway to restart", () => {
+    const d = deps({ "hermes gateway status": { status: null, stdout: "", missing: true } });
+    expect(restartHermesGateway(PROFILE, d).status).toBe("not-running");
+    expect(d.spawnDetached).not.toHaveBeenCalled();
+  });
+});
+
+describe("a gateway whose program is not installed", () => {
+  it("reads as not running for OpenClaw too, so update prints no row for it", () => {
+    const d = deps({ "openclaw gateway status --json": { status: null, stdout: "", missing: true } });
+    const r = restartOpenClawGateway({ name: "default", home: "/home/u/.openclaw" }, d);
+    expect(r.status).toBe("not-running");
+    expect(openclawRestartLines([r])).toEqual([]);
+  });
+
+  it("is detected from a real spawn of a program that does not exist", () => {
+    const r = restartHermesGateway(PROFILE, { run: undefined, spawnDetached: () => false });
+    // Only meaningful where no `hermes` is on PATH (CI); otherwise it is a real status.
+    if (!process.env.PATH?.split(":").some((d) => { try { return statSync(join(d, "hermes")).isFile(); } catch { return false; } })) {
+      expect(r.status).toBe("not-running");
+    }
+  });
 });
 
 const RUNNING = JSON.stringify({ service: { loaded: true, runtime: { status: "running" } } });

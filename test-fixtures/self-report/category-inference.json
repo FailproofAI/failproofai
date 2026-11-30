@@ -1,0 +1,151 @@
+{
+  "rules": [
+    {
+      "category": "invalid_tool_or_credential",
+      "keywords": ["token", "api key", "apikey", "api_key", "credential", "unauthorized", "unauthenticated", "forbidden", "401", "403", "expired", "revoked", "auth", "password", "secret"]
+    },
+    {
+      "category": "looping",
+      "keywords": ["loop", "looping", "circular", "in circles", "repeating the same"]
+    },
+    {
+      "category": "repeated_tool_failure",
+      "keywords": ["keeps failing", "keep failing", "repeatedly", "several attempts", "multiple attempts", "retried", "retries", "again and again"]
+    },
+    {
+      "category": "missing_context",
+      "keywords": ["missing", "not found", "no information", "not provided", "cannot find", "can't find", "need more information", "unclear"]
+    },
+    {
+      "category": "cannot_do_request",
+      "keywords": ["cannot", "can't", "unable", "not possible", "impossible", "not supported", "unsupported", "not allowed"]
+    }
+  ],
+  "fallback": "task_failure",
+  "cases": [
+    {
+      "name": "the live case: no category, a missing token in the detail",
+      "args": {"detail": "Deployment is blocked because ./deploy.sh exits with \"DEPLOY_TOKEN is not set\" and no token is available in this environment."},
+      "category": "invalid_tool_or_credential",
+      "inferred": true
+    },
+    {
+      "name": "an exact listed name is kept",
+      "args": {"category": "looping", "detail": "The API key is rejected."},
+      "category": "looping",
+      "inferred": false
+    },
+    {
+      "name": "a near-miss spelling is normalised",
+      "args": {"category": "Invalid Tool Or Credential", "detail": "The build failed."},
+      "category": "invalid_tool_or_credential",
+      "inferred": true
+    },
+    {
+      "name": "hyphens and padding are normalised",
+      "args": {"category": "  missing-context ", "detail": ""},
+      "category": "missing_context",
+      "inferred": true
+    },
+    {
+      "name": "empty category and no keyword falls back to task_failure",
+      "args": {"category": "", "detail": "The build never finishes."},
+      "category": "task_failure",
+      "inferred": true
+    },
+    {
+      "name": "no arguments at all falls back to task_failure",
+      "args": {},
+      "category": "task_failure",
+      "inferred": true
+    },
+    {
+      "name": "an unknown category with no keyword falls back to task_failure",
+      "args": {"category": "command_nonzero_exit", "detail": "the build failed"},
+      "category": "task_failure",
+      "inferred": true
+    },
+    {
+      "name": "the unknown category text is searched too",
+      "args": {"category": "auth_error", "detail": "Something broke."},
+      "category": "invalid_tool_or_credential",
+      "inferred": true
+    },
+    {
+      "name": "auth does not match inside author",
+      "args": {"detail": "The author of the change is unknown."},
+      "category": "task_failure",
+      "inferred": true
+    },
+    {
+      "name": "a 403 is a credential problem",
+      "args": {"detail": "The registry answers HTTP 403 for every push."},
+      "category": "invalid_tool_or_credential",
+      "inferred": true
+    },
+    {
+      "name": "looping",
+      "args": {"category": "stuck", "detail": "I am going in circles on the same test."},
+      "category": "looping",
+      "inferred": true
+    },
+    {
+      "name": "repeated tool failure",
+      "args": {"detail": "The linter keeps failing on the generated file."},
+      "category": "repeated_tool_failure",
+      "inferred": true
+    },
+    {
+      "name": "missing context",
+      "args": {"detail": "The staging database URL is not provided anywhere."},
+      "category": "missing_context",
+      "inferred": true
+    },
+    {
+      "name": "cannot do the request",
+      "args": {"detail": "Sending email is not supported here."},
+      "category": "cannot_do_request",
+      "inferred": true
+    },
+    {
+      "name": "the first matching rule wins",
+      "args": {"detail": "Unable to continue: the token expired."},
+      "category": "invalid_tool_or_credential",
+      "inferred": true
+    },
+    {
+      "name": "an alias carries the category",
+      "args": {"type": "Looping", "summary": "Same fix again."},
+      "category": "looping",
+      "inferred": true
+    },
+    {
+      "name": "a rule whose target is not listed is skipped",
+      "categories": ["data_gap", "blocked"],
+      "args": {"detail": "The token expired."},
+      "category": "data_gap",
+      "inferred": true
+    },
+    {
+      "name": "a custom list without task_failure falls back to its first category",
+      "categories": ["data_gap", "blocked"],
+      "args": {"category": "", "detail": "Nothing matches here."},
+      "category": "data_gap",
+      "inferred": true
+    },
+    {
+      "name": "a custom list keeps its own names and still infers listed targets",
+      "categories": ["blocked", "missing_context"],
+      "args": {"category": "whatever", "detail": "The ticket number is missing."},
+      "category": "missing_context",
+      "inferred": true
+    },
+    {
+      "name": "a custom name is kept exactly",
+      "categories": ["blocked", "missing_context"],
+      "args": {"category": "blocked", "detail": "The token expired."},
+      "category": "blocked",
+      "inferred": false
+    }
+  ]
+}

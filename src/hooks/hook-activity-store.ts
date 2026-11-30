@@ -25,6 +25,8 @@ import { join } from "node:path";
 import type { IntegrationType } from "./types";
 import { hookActivityDir } from "./fp-home";
 import { sanitizeJevActivity, type JevCheckRecord } from "./jev-activity";
+import { selfReportClip, selfReportCutDetail } from "./self-report-names";
+import { selfReportAgentPidOf } from "./self-report-ancestry";
 
 export const PAGE_SIZE = 25;
 
@@ -181,6 +183,22 @@ export interface HookActivityEntry {
     decision: "deny" | "instruct";
     reason: string | null;
   }>;
+  /**
+   * Set only on a call to the Self Reports tool (`mcp__failproofai_local__report` and
+   * its per-agent spellings): what the agent reported. Such a row was allowed
+   * before any policy ran and was never evaluated, so its decision is always
+   * `allow` and it names no policy. The collector turns it into a
+   * `self_report` event. `detail` is at most 2000 characters.
+   */
+  selfReport?: { category: string; detail: string; source: "mcp" };
+  /**
+   * The agent process behind the hook (the nearest process above it that is
+   * not a shell or exec wrapper), stamped on Self Reports calls and on
+   * session-start and prompt events (self-report-ancestry.ts). Local only,
+   * never shipped: the stdio server matches a row, and picks a session, only
+   * for its own agent's pid.
+   */
+  agentPid?: number;
 }
 
 export interface HookActivityFilters {
@@ -250,7 +268,7 @@ export function persistHookActivity(input: HookActivityEntry): void {
   // machine by the collector, and a fallback reason is the one field that can
   // carry free text (see jev-activity.ts). A row with no Jev fields is written
   // exactly as given.
-  const entry = sanitizeJevActivity(input);
+  const entry = sanitizeSelfReportActivity(sanitizeJevActivity(input));
   ensureDir();
   acquireLock();
   try {
@@ -273,6 +291,32 @@ export function persistHookActivity(input: HookActivityEntry): void {
   } finally {
     releaseLock();
   }
+}
+
+/**
+ * Keep `selfReport` only in its declared shape: two strings of at most 2000
+ * code points (no lone surrogate) and `source: "mcp"`. Like the Jev fields it is shipped off the
+ * machine by the collector, so it is checked at this one door.
+ */
+function sanitizeSelfReportActivity(entry: HookActivityEntry): HookActivityEntry {
+  if (entry.selfReport === undefined && entry.agentPid === undefined) return entry;
+  const sr = entry.selfReport as unknown;
+  const out = { ...entry };
+  const pid = selfReportAgentPidOf(entry.agentPid);
+  if (pid !== undefined) out.agentPid = pid;
+  else delete out.agentPid;
+  if (sr === undefined) return out;
+  if (!sr || typeof sr !== "object" || Array.isArray(sr)) {
+    delete out.selfReport;
+    return out;
+  }
+  const rec = sr as Record<string, unknown>;
+  out.selfReport = {
+    category: typeof rec.category === "string" ? selfReportClip(rec.category) : "",
+    detail: typeof rec.detail === "string" ? selfReportCutDetail(rec.detail) : "",
+    source: "mcp",
+  };
+  return out;
 }
 
 function rotate(currentPath: string, countPath: string): void {

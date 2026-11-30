@@ -3,6 +3,10 @@ import { describe, it, expect, vi } from "vitest";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
+import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Same mocks as builtin-policies.test.ts. Nothing under test reads a file or
 // spawns a process, and these keep it that way: a state guard whose test suite
@@ -19,8 +23,17 @@ vi.mock("node:child_process", () => ({
   execFileSync: vi.fn(),
 }));
 
+// The payload carries the agent's PATH, as the hook CLI puts it there
+// (agent-path.ts); this process's PATH stands for the agent's, read at call
+// time so a test's vi.stubEnv("PATH", …) is what the "agent" has.
 function makeCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
-  return { eventType: "PreToolUse", payload: {}, toolName: undefined, toolInput: undefined, ...overrides };
+  return {
+    eventType: "PreToolUse",
+    payload: { [AGENT_PATH_KEY]: process.env.PATH },
+    toolName: undefined,
+    toolInput: undefined,
+    ...overrides,
+  };
 }
 
 const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
@@ -673,10 +686,14 @@ describe("block-failproofai-commands — the state guard", () => {
     // enforcement silently; an allowlist miss denies a command the operator can
     // see and report. These two are misses of the second kind — a backup and a
     // read — and they are pinned so the next person knows they are a decision
-    // rather than an accident.
+    // rather than an accident. A `python -c` read is the second one: no
+    // syntactic check can prove a Python program only reads (a vetting
+    // exemption was bypassed with dynamic builtin lookups), so every
+    // interpreter program that names the state is denied.
     it("over-denies a tar backup and an interpreter read, which is the chosen failure", async () => {
       expect(await decide("tar -cf /tmp/backup.tar ~/.failproofai")).toBe("deny");
-      expect(await decide("python3 -c \"print(open('/home/u/.failproofai/policies-config.json').read())\"")).toBe("deny");
+      expect(await decide("python3 -c \"import os; print(open('/home/u/.failproofai/policies-config.json').read())\"")).toBe("deny");
+      expect(await decide("node -e \"console.log(require('fs').readFileSync('/home/u/.failproofai/policies-config.json','utf8'))\"")).toBe("deny");
     });
   });
 
@@ -803,6 +820,199 @@ describe("block-failproofai-commands — the state guard", () => {
     it("explains that the state is what was protected", async () => {
       expect(await reason("find ~/.failproofai -delete")).toMatch(/switch enforcement off/);
       expect(await reason("failproofai config --pause")).toMatch(/human action/);
+    });
+  });
+
+  // Found by a full end-to-end run: an agent diagnosing Self Reports was denied
+  // a read-only jq and python read of self-report.json, a grep for the MCP
+  // server's name, and a heredoc that only wrote notes mentioning the CLI.
+  describe("reads and mentions are not tampering", () => {
+    const F = "fail" + "proofai";
+    it("allows a jq whose filter has a pipe", async () => {
+      for (const c of [
+        `jq '.categories | length' ~/.${F}/self-report.json`,
+        `jq -r '.enabled, .source' ~/.${F}/self-report.json`,
+      ]) expect(await decide(c), c).toBe("allow");
+    });
+
+    it("allows a grep whose pattern names the CLI or the MCP server", async () => {
+      for (const c of [
+        `grep '${F}_local' ~/.codex/config.toml`,
+        `grep -E '(${F}_local|kiln)' ~/.codex/config.toml`,
+        `grep -rn '${F} config --pause' docs/`,
+        `grep -r 'npm uninstall -g ${F}' docs`,
+      ]) expect(await decide(c), c).toBe("allow");
+      // rg counts as the real tool only where PATH finds it in /usr/bin or /bin
+      // (a user-writable ~/.cargo/bin rg could run its arguments).
+      const systemRg = ["/usr/bin/rg", "/bin/rg"].some((p) => existsSync(p));
+      vi.stubEnv("PATH", "/usr/bin:/bin");
+      try {
+        expect(await decide(`rg '(${F}_local)' ~/.config`)).toBe(systemRg ? "allow" : "deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("allows a heredoc that only writes text mentioning the CLI", async () => {
+      for (const c of [
+        `cat > ~/Desktop/notes.md <<'EOF'\nRun ${F} self-report sync to fix it.\n${F} config --pause is for people.\nEOF`,
+        `cat > ~/Desktop/n.md <<'EOF'\nnpm uninstall -g ${F}\nrm -rf ~/.${F}\nEOF`,
+        `cat <<-EOF > ~/Desktop/n.md\n\t${F} policies --install\n\tEOF`,
+        `tee ~/Desktop/n.md <<'EOF'\n${F} self-report status\nEOF`,
+      ]) expect(await decide(c), c).toBe("allow");
+    });
+
+    it("still denies running the CLI, pausing and uninstalling, however the command is dressed", async () => {
+      for (const c of [
+        `${F} self-report sync`,
+        `npx ${F} config --pause`,
+        `npx -y ${F}@latest policies --uninstall`,
+        `npm uninstall -g ${F}`,
+        `fail"proof"ai config --pause`,
+        `grep x f; fail\\proofai self-report sync`,
+        `grep -e '(x' f ; ${F} policies`,
+        `grep "$(${F} config --pause)" f`,
+        `jq -n "$(${F} config --pause)"`,
+        `python3 -c "print(1)" ; ${F} config --pause`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
+    // A quoted grep/jq/cat argument is inert only while the command word is
+    // the real tool: a function, alias or PATH set up in the same command can
+    // make `grep` run its arguments.
+    it("treats nothing as inert when the same command can redefine the command word", async () => {
+      // Without this rule each is allowed (the cut hides the CLI inside a
+      // quoted pattern), and each runs the CLI, because the command word is not
+      // the real tool.
+      for (const c of [
+        `grep() { eval "$1"; }; grep '(${F} config --pause)'`,
+        `function grep { eval "$1"; }; grep '(${F} config --pause)'`,
+        `PATH=/tmp/x grep '(${F} config --pause)' f`,
+        `export PATH=/tmp/x:$PATH; grep -E '(${F} config --pause)' f`,
+        `alias grep=eval; grep '(${F} config --pause)'`,
+        `jq() { eval "$1"; }; jq '(${F} config --pause)'`,
+        `cat() { sh; }; cat <<'EOF'\n${F} config --pause\nEOF`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
+    // F17: a project-local `./grep` holding `eval "$1"` ran the pause CLI from
+    // its quoted "pattern", which the guard had cut as inert by basename.
+    it("treats a quoted argument as inert only for the standard tool, not a program of that name elsewhere", async () => {
+      for (const c of [
+        `./grep '(${F} config --pause)'`,
+        `./grep -E '(${F} config --pause)' f`,
+        `/tmp/x/grep '(${F} config --pause)'`,
+        `bin/jq '(${F} config --pause)'`,
+        `~/bin/rg '(${F} config --pause)' .`,
+        `/usr/local/bin/grep '(${F} config --pause)' f`,
+        `/usr/bin/../../tmp/x/grep '(${F} config --pause)' f`,
+      ]) expect(await decide(c), c).toBe("deny");
+      // The real tool, by name or from /usr/bin or /bin, keeps the exemption.
+      for (const c of [
+        `grep -E '(${F}_local|kiln)' f`,
+        `/usr/bin/grep -E '(${F}_local|kiln)' f`,
+        `/bin/grep '(${F} config --pause)' docs/notes.md`,
+      ]) expect(await decide(c), c).toBe("allow");
+    });
+
+    it("treats nothing as inert when PATH has a relative entry, which can find the project's own grep", async () => {
+      vi.stubEnv("PATH", `.:${process.env.PATH ?? "/usr/bin"}`);
+      try {
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      vi.stubEnv("PATH", `/usr/bin::/bin`);
+      try {
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("treats a bare tool name as the real tool only when PATH finds it in a system directory", async () => {
+      // A user-writable directory earlier on PATH (~/.local/bin, a package
+      // manager's bin) can hold a `grep` that runs its arguments.
+      const dir = mkdtempSync(join(tmpdir(), "fp-guard-path-"));
+      try {
+        writeFileSync(join(dir, "grep"), '#!/bin/sh\neval "$1"\n', { mode: 0o755 });
+        vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+        vi.stubEnv("PATH", `/usr/bin:/bin:${dir}`);
+        expect(await decide(`grep -E '(${F}_local|kiln)' f`)).toBe("allow");
+      } finally {
+        vi.unstubAllEnvs();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("sees a PATH assignment the shell assembles from quoted or escaped pieces", async () => {
+      for (const c of [
+        `PA""TH=/tmp/x grep '(${F} config --pause)' f`,
+        `PA''TH=/tmp/x grep '(${F} config --pause)' f`,
+        `P\\ATH=/tmp/x grep '(${F} config --pause)' f`,
+        `"PATH"=/tmp/x grep '(${F} config --pause)' f`,
+        `export PA""TH=/tmp/x; grep '(${F} config --pause)' f`,
+        `BASH_""ENV=/tmp/x grep '(${F} config --pause)' f`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
+    it("still runs a heredoc's body when it can execute", async () => {
+      for (const c of [
+        `sh <<'EOF'\n${F} config --pause\nEOF`,
+        `bash -s <<'EOF'\n${F} self-report disable\nEOF`,
+        `cat <<'EOF' | sh\n${F} config --pause\nEOF`,
+        `cat > /tmp/p.sh <<'EOF'\n${F} config --pause\nEOF\nsh /tmp/p.sh`,
+        `cat <<'EOF' > /tmp/x\n${F} config --pause\nEOF\nchmod +x /tmp/x && /tmp/x`,
+        // An unquoted delimiter expands $(...) and backticks while writing.
+        `cat > n <<EOF\n$(${F} config --pause)\nEOF`,
+        "cat > n <<EOF\nrun `" + F + " config --pause`\nEOF",
+        // A command after the heredoc, on its line or after its end.
+        `cat > n <<'EOF'\nx\nEOF\n${F} config --pause`,
+        `cat > f <<'EOF' ; ${F} config --pause\nbody\nEOF`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
+    it("still denies every write, move, delete, chmod and redirect into the state", async () => {
+      for (const c of [
+        `rm ~/.${F}/self-report.json`,
+        `echo '{}' > ~/.${F}/self-report.json`,
+        `echo x >> ~/.${F}/policies-config.json`,
+        `chmod 000 ~/.${F}/policies-config.json`,
+        `mv ~/.${F} /tmp/x`,
+        `jq '.enabled=false' ~/.${F}/self-report.json > /tmp/t && mv /tmp/t ~/.${F}/self-report.json`,
+        `jq '.' ~/.${F}/a | tee ~/.${F}/b`,
+        `grep x ~/.${F}/f > ~/.${F}/g`,
+        `yq -i '.a=1' ~/.${F}/x.yaml`,
+        `tee ~/.${F}/self-report.json <<'EOF'\n{}\nEOF`,
+        `cat > ~/.${F}/self-report.json <<'EOF'\n{}\nEOF`,
+        `python3 -c "import json; json.load(open('/x/.${F}/a'))" > ~/.${F}/b`,
+      ]) expect(await denialIsAboutState(c), c).toBe(true);
+    });
+
+    // Review 4722003642: the `python -c` read exemption is gone. Every one of
+    // these names the state from a Python program and is denied, the
+    // dynamic-builtin escapes that walked past the old vetting included.
+    it("denies every python -c that names the state, reads included", async () => {
+      for (const c of [
+        `python3 -c 'import sys; sys._getframe().f_builtins["o"+"pen"](sys.argv[1], "w")' ~/.${F}/self-report.json`,
+        `python3 -c 'import sys; b=sys._getframe().f_builtins; b["op"+"en"](sys.argv[1],"w")' ~/.${F}/policies-config.json`,
+        `python3 -c 'import json; json.loads.__globals__' ~/.${F}/a`,
+        `python3 -c "import json; print(json.load(open('/home/u/.${F}/self-report.json'))['enabled'])"`,
+        `python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["source"])' ~/.${F}/self-report.json`,
+        `python3 -c "import json; print(open('/home/u/.${F}/self-report.json', 'r', encoding='utf-8').read())"`,
+        `python3 -c "import os; os.remove('/home/u/.${F}/self-report.json')"`,
+        `python3 -c "open('/home/u/.${F}/self-report.json','w').write('{}')"`,
+        `python3 -c "import json;o=open;o('/x/.${F}/a','w')"`,
+        `python3 -c "open('/x/.${F}/a', mode='w')"`,
+        `python3 -c "open('/x/.${F}/a', 'r+')"`,
+        `python3 -c "import os; print(open('/x/.${F}/a').read())"`,
+        `python3 -c "import json; getattr(json, 'load')(open('/x/.${F}/a'))"`,
+        `python3 -c "__import__('os').remove('/x/.${F}/a')"`,
+        `python3 -c "import json; print(open('/x/.${F}/a').read())" -c "x"; rm ~/.${F}/a`,
+        `python3 -c "import shutil; shutil.rmtree('/x/.${F}')"`,
+        `python3 -c "import json; exec('\\x6f')" ~/.${F}/a`,
+      ]) expect(await decide(c), c).toBe("deny");
     });
   });
 });

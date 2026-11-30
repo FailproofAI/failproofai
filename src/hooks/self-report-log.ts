@@ -27,6 +27,8 @@ import { SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
 
 /** The whole budget for one event, connect to close. */
 export const SELF_REPORT_LOG_BUDGET_MS = 250;
+/** How late a budget timer may fire before it counts as a blocked event loop, not a slow daemon. */
+export const SELF_REPORT_LOG_LATE_MS = 50;
 /**
  * How much detail is sent: the detail AS SENT, not the 2,000-character report
  * (a credential straddling that cut was split into something the daemon's
@@ -124,7 +126,24 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
       socket.destroy();
       resolve();
     };
-    const timer = setTimeout(done, SELF_REPORT_LOG_BUDGET_MS);
+    // A timer that fires late means the event loop was blocked (a synchronous
+    // call elsewhere), not that the daemon is slow: the connect may already be
+    // done and simply not delivered yet. Give it one more budget before
+    // dropping, so a busy process never reads as an unreachable daemon (#1024).
+    let armedAt = Date.now();
+    let extended = false;
+    const expire = (): void => {
+      const late = Date.now() - armedAt - SELF_REPORT_LOG_BUDGET_MS;
+      if (!extended && late > SELF_REPORT_LOG_LATE_MS) {
+        extended = true;
+        armedAt = Date.now();
+        timer = setTimeout(expire, SELF_REPORT_LOG_BUDGET_MS);
+        timer.unref?.();
+        return;
+      }
+      done();
+    };
+    let timer = setTimeout(expire, SELF_REPORT_LOG_BUDGET_MS);
     timer.unref?.();
     socket.unref();
     socket.on("error", done);

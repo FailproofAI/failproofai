@@ -158,6 +158,25 @@ describe("selfReportLog over the daemon socket", () => {
     }
   });
 
+  // macOS: the stdio server's process lookup runs `ps` synchronously. A blocked
+  // event loop made the budget timer fire before the (already finished)
+  // connect was delivered, and the line was dropped as if no daemon answered.
+  it("still delivers when the event loop was blocked past the budget while it connected", async () => {
+    const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
+    try {
+      const sent = sendSelfReportLog({ event: "tools/call", agent: "claude", transport: "stdio", outcome: "recorded" });
+      const until = Date.now() + SELF_REPORT_LOG_BUDGET_MS + 200;
+      while (Date.now() < until) {
+        // a synchronous call holding the event loop, like execFileSync("ps")
+      }
+      await sent;
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      expect(frames[0]).toMatchObject({ event: { event: "tools/call", outcome: "recorded" } });
+    } finally {
+      server.close();
+    }
+  });
+
   it("never waits on a daemon: none, a dead socket, or one that never reads", async () => {
     // None.
     let t = Date.now();

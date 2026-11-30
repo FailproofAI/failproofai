@@ -544,6 +544,10 @@ export function runSelfReportMcpServer(opts: SelfReportMcpOptions = {}): Promise
   const input = opts.input ?? process.stdin;
   const output = opts.output ?? process.stdout;
   const handlerOpts = { agent: opts.agent, cwd: opts.cwd, now: opts.now };
+  // Read this server's agent now, before any request: on macOS it runs `ps`
+  // synchronously, and doing that later blocked the event loop while a log
+  // frame was connecting, so its short budget fired first and the line was lost.
+  if (!opts.input) selfReportServerAgentPid();
   let chain: Promise<void> = Promise.resolve();
   const send = (msg: unknown) => {
     output.write(`${JSON.stringify(msg)}\n`);

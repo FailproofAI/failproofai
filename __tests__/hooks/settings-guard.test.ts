@@ -1896,3 +1896,40 @@ describe("block-failproofai-commands — a Codex command's own directory (#1105 
     expect((await run("Bash", { command: "printf '{}' > hooks.json" })).decision).toBe("allow");
   });
 });
+
+/**
+ * #1105 review, item 5: OpenCode also reads a project's own `opencode.json(c)`
+ * at its root (and in every directory up to it), and VS Code agent mode reads
+ * `.vscode/settings.json`, whose `chat.hookFilesLocations` decides which hook
+ * files it loads at all.
+ */
+describe("block-failproofai-commands — OpenCode's project config and VS Code's settings (#1105 review)", () => {
+  const files = ["opencode.json", "opencode.jsonc", "packages/web/opencode.json", ".opencode/opencode.json", ".opencode/opencode.jsonc", ".vscode/settings.json"];
+
+  it.each(files)("denies Write and Edit on <project>/%s", async (file) => {
+    expect(await write(`${PROJ}/${file}`)).toBe(true);
+    expect(await deniedAsSettings("Edit", { file_path: `${PROJ}/${file}`, old_string: "{", new_string: '{"plugin": [],' })).toBe(true);
+    // Relative to the session, as the tool opens it.
+    expect(await write(file)).toBe(true);
+  });
+
+  it.each(files)("denies a shell write to <project>/%s", async (file) => {
+    expect(await bash(`printf '{}' > ${file}`)).toBe(true);
+    expect(await bash(`cp /tmp/x ${PROJ}/${file}`)).toBe(true);
+    expect(await bash(`sed -i 's/a/b/' ${file}`)).toBe(true);
+  });
+
+  it.each(files)("allows reading <project>/%s", async (file) => {
+    expect(await decision("Read", { file_path: `${PROJ}/${file}` })).toBe("allow");
+    expect(await bashDecision(`cat ${file}`)).toBe("allow");
+    expect(await bashDecision(`jq . ${file}`)).toBe("allow");
+  });
+
+  it.each([".vscode/launch.json", ".vscode/extensions.json", ".vscode/tasks.json", "src/opencode.ts", "docs/opencode.md"])(
+    "leaves <project>/%s editable",
+    async (file) => {
+      expect(await decision("Write", { file_path: `${PROJ}/${file}`, content: "{}" })).toBe("allow");
+      expect(await bashDecision(`printf '{}' > ${file}`)).toBe("allow");
+    },
+  );
+});

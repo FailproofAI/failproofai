@@ -53,6 +53,14 @@ const AGENT_SETTINGS_FILE_SHAPES: readonly RegExp[] = [
   // OpenCode: the config that registers the plugin, and the plugin shim itself.
   /\.opencode[\\/](?:opencode\.jsonc?|plugins[\\/][^\\/]+\.(?:mjs|js|ts))/,
   /\.config[\\/]opencode[\\/](?:opencode\.jsonc?|config\.json|plugins[\\/][^\\/]+\.(?:mjs|js|ts))/,
+  // And a project's own opencode.json(c), at its root or in any directory
+  // OpenCode climbs through to reach it: each one is merged over the global
+  // config. On OpenCode's current config a `"-<plugin>"` entry in it removes a
+  // plugin another layer added (packages/core/src/config/plugin/source.ts).
+  /opencode\.jsonc?/,
+  // VS Code agent mode: `chat.hookFilesLocations` decides which hook files it
+  // loads, failproofai's among them.
+  /\.vscode[\\/]settings\.json/,
   // Pi: settings, and the extension directories it loads code from.
   /\.pi[\\/](?:agent[\\/])?(?:settings\.json|extensions(?:[\\/].*)?)/,
   // Antigravity reuses ~/.gemini/; its project hooks live in .agents/.
@@ -638,7 +646,7 @@ function withAgentSettingsHomeForm(path: string): string[] {
 
 /** Text that every agent settings path or directory contains somewhere. */
 const AGENT_SETTINGS_HINT_SOURCE =
-  "claude|codex|cursor|copilot|github|opencode|\\.pi|gemini|agents|factory|devin|goose|hermes|openclaw|settings|hooks|config|plugins|extensions";
+  "claude|codex|cursor|copilot|github|opencode|\\.pi|gemini|agents|factory|devin|goose|hermes|openclaw|vscode|settings|hooks|config|plugins|extensions";
 
 /**
  * The hint for this session: the agents' names, plus every name in the
@@ -777,6 +785,7 @@ const AGENT_SETTINGS_ANYWHERE_ANCHORS: readonly string[] = [
   ".agents",
   ".copilot",
   ".github",
+  ".vscode",
   ".config/goose",
   ".hermes",
   ".openclaw",
@@ -851,6 +860,8 @@ const PROJECT_AGENT_SETTINGS_GLOB_PATHS: readonly string[] = [
   ".agents", ".agents/hooks.json", ".agents/plugins/failproofai",
   ".factory", ".factory/hooks.json",
   ".devin", ".devin/config.json",
+  "opencode.json", "opencode.jsonc", ".opencode/opencode.jsonc",
+  ".vscode/settings.json",
 ];
 
 const HOME_AGENT_SETTINGS_GLOB_PATHS: readonly string[] = [

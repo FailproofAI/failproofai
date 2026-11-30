@@ -88,6 +88,19 @@ older daemon carries them, and from an older client they are simply absent.
   list form, which a worker of the previous build (still running after an
   upgrade until the daemon restarts) copies onto the row as
   `selfReportAgentPids`; the server reads the first pid of that list too.
+- `failproofai_agent_env` (object of strings, each at most 4,096 characters):
+  the client's config-locating variables (`HOME`, `USERPROFILE`, `APPDATA`,
+  `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
+  `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `OPENCLAW_STATE_DIR`, `OPENCLAW_HOME`,
+  `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`, `GOOSE_PATH_ROOT`,
+  `OPENCODE_CONFIG`; unset ones are left out), set only on a payload that
+  names `failproofai_local`. The worker decides the Self Reports exemption
+  (whether the `failproofai_local` registration the agent uses is
+  failproofai's own) under exactly these, never its own environment, and
+  refuses the exemption without them (an older client, a value past the
+  bound). The Hermes and OpenClaw plugins send none; their exemption reads
+  the profile config named by the request's `agentSettingsPath`, and none
+  without it.
 - `failproofai_via_devin` (true): a Claude-path Self Reports call made under
   Devin.
 

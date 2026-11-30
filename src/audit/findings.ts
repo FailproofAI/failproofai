@@ -235,7 +235,7 @@ const POLICY_META: Record<string, { displayTitle: string; impact: string }> = {
   },
   "block-secrets-write": {
     displayTitle: "Tried to write a secret-key file",
-    impact: "blocks writes to .pem, id_rsa, credentials.json, and similar.",
+    impact: "blocks writes to SSH private keys, certificate/key stores, credentials files, and shell redirects into them.",
   },
   "warn-background-process": {
     displayTitle: "Started a long-lived background process",

@@ -453,9 +453,41 @@ const SHORT_FLAG_BUNDLE_RE = /^-[a-zA-Z]*f[a-zA-Z]*$/;
 const SAFE_FORCE_PREFIXES = ["--force-with-lease", "--force-if-includes"] as const;
 
 // blockSecretsWrite
-const SECRET_FILE_RE = /\.(?:pem|key)$/;
-const SECRET_FILE_ID_RSA_RE = /id_rsa/;
-const SECRET_FILE_CREDENTIALS_RE = /credentials/;
+const SECRET_FILE_EXTENSIONS = [".pem", ".p12", ".pfx", ".keystore"] as const;
+const SECRET_FILE_BASENAMES = new Set([
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  "credentials",
+  "credentials.json",
+  "service-account.json",
+  "service_account.json",
+  "serviceaccountkey.json",
+]);
+
+function secretPathBasename(filePath: string): string {
+  const trimmed = filePath.replace(/[\\/]+$/, "");
+  const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return trimmed.slice(slash + 1).toLowerCase();
+}
+
+/**
+ * True when a path names a credential or private-key file by its basename.
+ *
+ * `.key` is deliberately absent: Keynote presentations use the same extension,
+ * so an extension-only matcher cannot separate them from private keys. Users
+ * who accept that tradeoff can add it back through `additionalPatterns`.
+ * Service-account JSON has no required filename, so only the conventional
+ * exact basenames above are covered; arbitrary names remain a job for
+ * `additionalPatterns` rather than a heuristic over every `*.json` file.
+ */
+function isSecretFilePath(filePath: string): boolean {
+  const basename = secretPathBasename(filePath);
+  if (!basename) return false;
+  if (basename.startsWith("id_") && !basename.endsWith(".pub")) return true;
+  if (SECRET_FILE_BASENAMES.has(basename)) return true;
+  return SECRET_FILE_EXTENSIONS.some((extension) => basename.endsWith(extension));
+}
 
 // blockWorkOnMain
 const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
@@ -2040,14 +2072,22 @@ function blockEnvFiles(ctx: PolicyContext): PolicyResult {
  * are. Quoted tokens are returned separately so a caller can decide whether
  * their CONTENTS deserve a second look — see `EVAL_FLAG_RE`.
  */
-function quoteAwareSegments(command: string): Array<string[]> {
-  const segments: Array<string[]> = [];
-  let tokens: string[] = [];
+interface ShellLexedToken {
+  text: string;
+  /** Indexes of unquoted, unescaped `<` and `>` characters in `text`. */
+  redirectOperators: number[];
+}
+
+function lexShellSegments(command: string): ShellLexedToken[][] {
+  const segments: ShellLexedToken[][] = [];
+  let tokens: ShellLexedToken[] = [];
   let token = "";
+  let redirectOperators: number[] = [];
   let quote: '"' | "'" | null = null;
   const endToken = () => {
-    if (token) tokens.push(token);
+    if (token) tokens.push({ text: token, redirectOperators });
     token = "";
+    redirectOperators = [];
   };
   const endSegment = () => {
     endToken();
@@ -2083,14 +2123,62 @@ function quoteAwareSegments(command: string): Array<string[]> {
       endToken();
       continue;
     }
-    if (/[;&|\n\r(){}`]/.test(c)) {
+    // `>|` is one redirection operator (noclobber override), not a redirect
+    // followed by a pipe. Every other pipe keeps its ordinary separator role.
+    const noClobberPipe =
+      c === "|" && token.endsWith(">") && redirectOperators[redirectOperators.length - 1] === token.length - 1;
+    if (/[;&|\n\r(){}`]/.test(c) && !noClobberPipe) {
       endSegment();
       continue;
     }
+    if (c === "<" || c === ">") redirectOperators.push(token.length);
     token += c;
   }
   endSegment();
   return segments;
+}
+
+function quoteAwareSegments(command: string): Array<string[]> {
+  return lexShellSegments(command).map((segment) => segment.map((token) => token.text));
+}
+
+/**
+ * Extract output redirect targets using the same quote-aware lexing as
+ * `block-sudo`. Redirections are shell syntax even when glued to a word
+ * (`cat>file`), while quoted or escaped `>` characters are data.
+ */
+function outputRedirectTargets(command: string): string[] {
+  const targets: string[] = [];
+  for (const segment of lexShellSegments(command)) {
+    for (let index = 0; index < segment.length; index++) {
+      const token = segment[index];
+      for (let operatorPosition = 0; operatorPosition < token.redirectOperators.length; operatorPosition++) {
+        const operatorIndex = token.redirectOperators[operatorPosition];
+        if (token.text[operatorIndex] !== ">") continue;
+        // The second half of `>>`, and the `>` in the read-write operator
+        // `<>`, are not separate output redirections.
+        if (
+          operatorIndex > 0 &&
+          (token.text[operatorIndex - 1] === ">" || token.text[operatorIndex - 1] === "<") &&
+          token.redirectOperators[operatorPosition - 1] === operatorIndex - 1
+        ) {
+          continue;
+        }
+
+        let targetStart = operatorIndex + 1;
+        if (token.text[targetStart] === ">") targetStart++;
+        if (token.text[targetStart] === "|") targetStart++;
+
+        const nextOperator = token.redirectOperators[operatorPosition + 1];
+        const targetEnd = nextOperator !== undefined && nextOperator > targetStart ? nextOperator : token.text.length;
+        let target = token.text.slice(targetStart, targetEnd);
+        if (!target && index + 1 < segment.length) target = segment[index + 1].text;
+        // `>&2` duplicates a descriptor; it does not open a file named `2`.
+        if (target && !target.startsWith("&")) targets.push(target);
+      }
+    }
+  }
+  return targets;
 }
 
 /** `-c` and friends: the flags whose ARGUMENT is a command, not data. */
@@ -2441,16 +2529,36 @@ function isForcePushFlag(token: string): boolean {
   return SHORT_FLAG_BUNDLE_RE.test(token);
 }
 
+const SECRET_WRITE_FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
 function blockSecretsWrite(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Write") return allow();
-  const filePath = getFilePath(ctx);
-  if (SECRET_FILE_RE.test(filePath) || SECRET_FILE_ID_RSA_RE.test(filePath) || SECRET_FILE_CREDENTIALS_RE.test(filePath)) {
-    return deny("Writing secret key files is blocked");
-  }
   const additionalPatterns = ((ctx.params?.additionalPatterns ?? []) as string[]);
-  for (const pattern of additionalPatterns) {
-    if (filePath.includes(pattern)) {
-      return deny(`Writing blocked file pattern: ${pattern}`);
+  const blockedPath = (filePath: string): PolicyResult | null => {
+    if (!filePath) return null;
+    if (isSecretFilePath(filePath)) {
+      return deny("Writing secret key files is blocked");
+    }
+    for (const pattern of additionalPatterns) {
+      if (filePath.includes(pattern)) {
+        return deny(`Writing blocked file pattern: ${pattern}`);
+      }
+    }
+    return null;
+  };
+
+  if (ctx.toolName && SECRET_WRITE_FILE_TOOLS.has(ctx.toolName)) {
+    const filePath =
+      getFilePath(ctx) ||
+      ((ctx.toolInput?.notebook_path as string) ?? "") ||
+      ((ctx.toolInput?.path as string) ?? "");
+    const blocked = blockedPath(filePath);
+    if (blocked) return blocked;
+  }
+
+  if (ctx.toolName === "Bash") {
+    for (const target of outputRedirectTargets(getCommand(ctx))) {
+      const blocked = blockedPath(target);
+      if (blocked) return blocked;
     }
   }
   return allow();

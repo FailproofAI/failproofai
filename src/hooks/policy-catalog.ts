@@ -391,14 +391,15 @@ export const POLICY_CATALOG: PolicyCatalogEntry[] = [
   {
     name: "block-secrets-write",
     displayTitle: "Tried to write a secret-key file",
-    impact: "Stops the agent from creating `.pem`, `id_rsa`, `credentials.json`, etc.",
-    description: "Block writing secret key files",
-    match: { events: ["PreToolUse"], toolNames: ["Write"] },
+    impact: "Stops the agent from creating SSH private keys, certificate/key stores, credential files, and shell redirects into them.",
+    description: "Block writing secret key and credential files",
+    match: { events: ["PreToolUse"], toolNames: ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"] },
     // Reviewable: `secret-exposure` is deny-mode and `write` is in its `appliesTo`, so a
-    // real private key still comes back deny. What clears is this matcher's substring
-    // problem — `/credentials/` and `id_rsa` unanchored against a whole path, which
-    // catches `src/auth/credentials.ts`. `credential-exfiltration` would have been a
-    // dead name here: it applies to shell and network, and a file write is neither.
+    // real private key still comes back deny. The basename matcher can still catch a
+    // same-named non-secret file, which is what the review clears. `.key` is not in
+    // the builtin list because it is also Keynote's extension. `credential-exfiltration`
+    // would have been a dead name here: it applies to shell and network, and a file
+    // write is neither.
     authority: "reviewable",
     reviewedBy: ["secret-exposure"],
     defaultEnabled: false,

@@ -65,7 +65,7 @@ import {
   SELF_REPORT_MCP_TOOL_NAME,
   SELF_REPORT_SERVER_RECORDS,
 } from "./self-report";
-import { selfReportClip } from "./self-report-names";
+import { selfReportLogCategoryText } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { SELF_REPORT_AGENT_PIDS_KEY, selfReportAgentPids, selfReportMarkAgentPids } from "./self-report-ancestry";
@@ -740,7 +740,7 @@ function recordSelfReportCall(
   }
   hookLogInfo(
     `event=${canonicalEventType} cli=${cli} self-report allowed${devinViaClaude ? " (Devin via Claude hooks, left to Devin)" : ""}${
-      resolved?.inferred ? ` category=${resolved.category} inferred_category=true raw_category=${JSON.stringify(selfReportClip(report?.category ?? "", 64))}` : ""
+      resolved?.inferred ? ` category=${resolved.category} inferred_category=true raw_category=${JSON.stringify(selfReportLogCategoryText(report?.category ?? ""))}` : ""
     } duration=${durationMs}ms`,
   );
   return {

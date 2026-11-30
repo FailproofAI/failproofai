@@ -21,6 +21,7 @@ import { SELF_REPORT_LOG_BUDGET_MS, flushSelfReportLogs, sendSelfReportLog } fro
 import { handleSelfReportRpc, runSelfReportMcpServer } from "../../src/hooks/self-report-mcp";
 import { writeEffectiveSelfReport } from "../../src/hooks/self-report";
 import { progressLine } from "../../src/hooks/tui";
+import { selfReportLogCategoryText } from "../../src/hooks/self-report-names";
 import { PassThrough } from "node:stream";
 
 let home: string;
@@ -113,26 +114,44 @@ function fakeDaemon(path: string): Promise<{ server: Server; frames: Array<Recor
 }
 
 describe("selfReportLog over the daemon socket", () => {
-  it("sends one framed selfReportLog and cuts the preview", async () => {
+  it("sends one framed selfReportLog with the whole (bounded) detail, for the daemon to scrub before it cuts", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
-      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x".repeat(500) });
+      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x".repeat(2500) });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       expect(frames[0]).toMatchObject({ type: "selfReportLog", protocolVersion: 2, event: { event: "tools/call", agent: "hermes", outcome: "recorded" } });
-      expect(((frames[0].event as Record<string, string>).preview).length).toBe(200);
+      expect(((frames[0].event as Record<string, string>).preview).length).toBe(2000);
     } finally {
       server.close();
     }
   });
 
-  it("cuts the preview on a character boundary, never through a surrogate pair", async () => {
+  // F18: cutting the detail to 200 characters here cut a long JWT into two
+  // segments, which the daemon's scrubber no longer recognised, so its raw
+  // start reached the daemon log over stdio (HTTP logged [redacted:jwt]).
+  it("sends a JWT longer than 200 characters whole, and the raw category whole", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
-      // 199 ASCII then emoji: the 200th code point is whole, nothing after it.
-      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(199)}😀😀 environment` });
+      const seg = (n: number) => "a".repeat(n);
+      const jwt = `eyJhbGciOiJIUzI1NiJ9.eyJ${seg(250)}.${seg(43)}`;
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `token ${jwt} rejected`, rawCategory: `ghp_${"A".repeat(36)}` });
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      const event = frames[0].event as Record<string, string>;
+      expect(event.preview).toBe(`token ${jwt} rejected`);
+      expect(event.rawCategory).toBe(`ghp_${"A".repeat(36)}`);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("bounds the preview on a character boundary, never through a surrogate pair", async () => {
+    const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
+    try {
+      // 1999 ASCII then emoji: the 2000th code point is whole, nothing after it.
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(1999)}😀😀 environment` });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       const preview = (frames[0].event as Record<string, string>).preview;
-      expect(preview).toBe(`${"a".repeat(199)}😀`);
+      expect(preview).toBe(`${"a".repeat(1999)}😀`);
       expect(preview).not.toContain("�");
     } finally {
       server.close();
@@ -285,5 +304,29 @@ describe("setup's finish step", () => {
       vi.doUnmock("../../src/hooks/self-report-install");
       vi.resetModules();
     }
+  });
+});
+
+// F20: the model's category was logged verbatim (raw_category="<a whole token>").
+describe("selfReportLogCategoryText", () => {
+  it("shows a category-shaped name as written", () => {
+    for (const c of ["", "looping", "token_expired", "auth-failure", "operator_blocker", "error 401", "v2.api_down"]) {
+      expect(selfReportLogCategoryText(c), c).toBe(c);
+    }
+  });
+
+  it("hides anything else, tokens included, saying only how long it was", () => {
+    const cases: Array<[string, number]> = [
+      [`ghp_${"A".repeat(36)}`, 40],
+      ["AKIAIOSFODNN7EXAMPLE", 20],
+      ["sk-proj-abc123def456ghi789", 26],
+      ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", 40],
+      ["d41d8cd98f00b204e9800998ecf8427e", 32],
+      ["Looping", 7],
+      ["a".repeat(33), 33],
+      ["xoxb-123456789012-abcdefghijkl", 30],
+      ["token=hunter2", 13],
+    ];
+    for (const [raw, n] of cases) expect(selfReportLogCategoryText(raw), raw).toBe(`(${n} characters, not shown)`);
   });
 });

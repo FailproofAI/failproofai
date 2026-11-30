@@ -1061,6 +1061,33 @@ pub fn log_preview(detail: &str) -> String {
     }
 }
 
+/// The longest agent-sent category [`log_category_text`] shows as written.
+pub const LOG_CATEGORY_CHARS: usize = 32;
+
+/// A category the model sent, as a log line may show it: as written only
+/// when it is shaped like a category name (lowercase ASCII letters, digits,
+/// `_`, `-`, `.` or a space, starting with a letter, at most
+/// [`LOG_CATEGORY_CHARS`] characters and at most 4 digits), else
+/// `(N characters, not shown)`. The model can put anything in the field, a
+/// token included, and machine logs can leave the machine; no credential
+/// format is that short, lowercase and digit-poor. The TypeScript side
+/// (`selfReportLogCategoryText`, src/hooks/self-report-names.ts) applies the
+/// same rule to the hook's own log line.
+pub fn log_category_text(raw: &str) -> String {
+    let n = raw.chars().count();
+    let digits = raw.chars().filter(char::is_ascii_digit).count();
+    let mut chars = raw.chars();
+    let shaped = matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && chars.all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | ' ' | '-')
+        });
+    if raw.is_empty() || (shaped && n <= LOG_CATEGORY_CHARS && digits <= 4) {
+        raw.to_string()
+    } else {
+        format!("({n} characters, not shown)")
+    }
+}
+
 /// The line [`log_event`] writes (without its level).
 pub fn log_line(ev: &McpLog) -> String {
     fn word(v: &str, max: usize) -> String {
@@ -1082,13 +1109,16 @@ pub fn log_line(ev: &McpLog) -> String {
     if let Some(v) = ev.outcome {
         field("outcome", word(v, 32));
     }
+    // `category` is the listed name a call resolved to, or, for a call that
+    // was skipped before resolving, what the model sent; either way it goes
+    // through the same rule as `raw_category`, which a listed name passes.
     if let Some(v) = ev.category {
-        field("category", format!("{:?}", word(v, 64)));
+        field("category", format!("{:?}", log_category_text(v)));
     }
     match (ev.known_category, ev.raw_category) {
         (Some(false), Some(raw)) => {
             field("inferred_category", "true".to_string());
-            field("raw_category", format!("{:?}", word(raw, 64)));
+            field("raw_category", format!("{:?}", log_category_text(raw)));
         }
         // A sender older than inference: it recorded the category as sent.
         (Some(false), None) => field("unknown_category", "true".to_string()),
@@ -1557,6 +1587,54 @@ pub fn write_event_file(home: &Path, events: &[Value]) -> io::Result<PathBuf> {
 mod tests {
     use super::*;
 
+    /// F18: the stdio sender used to cut the detail to 200 characters before
+    /// sending it, so a JWT longer than that reached this scrubber in pieces
+    /// and its raw start was logged. The sender now sends the whole (bounded)
+    /// detail; this is what the daemon does with it.
+    #[test]
+    fn a_log_preview_scrubs_a_jwt_longer_than_two_hundred_characters() {
+        let jwt = format!(
+            "eyJhbGciOiJIUzI1NiJ9.eyJ{}.{}",
+            "a".repeat(250),
+            "b".repeat(43)
+        );
+        assert!(jwt.len() > 200);
+        let preview = log_preview(&format!("token {jwt} rejected"));
+        assert!(!preview.contains("eyJhbGci"), "{preview}");
+        assert!(preview.contains("[redacted:"), "{preview}");
+    }
+
+    #[test]
+    fn a_category_is_logged_only_when_it_is_shaped_like_a_name() {
+        for name in [
+            "",
+            "looping",
+            "token_expired",
+            "auth-failure",
+            "operator_blocker",
+            "error 401",
+            "v2.api_down",
+        ] {
+            assert_eq!(log_category_text(name), name);
+        }
+        for (raw, n) in [
+            (format!("ghp_{}", "A".repeat(36)), 40),
+            ("AKIAIOSFODNN7EXAMPLE".to_string(), 20),
+            ("sk-proj-abc123def456ghi789".to_string(), 26),
+            ("d41d8cd98f00b204e9800998ecf8427e".to_string(), 32),
+            ("Looping".to_string(), 7),
+            ("a".repeat(33), 33),
+            ("token=hunter2".to_string(), 13),
+            ("ünïcode".to_string(), 7),
+        ] {
+            assert_eq!(
+                log_category_text(&raw),
+                format!("({n} characters, not shown)"),
+                "{raw}"
+            );
+        }
+    }
+
     #[test]
     fn a_log_preview_is_scrubbed_before_it_is_cut() {
         // The key starts inside the first 40 characters and ends after them:
@@ -1644,6 +1722,31 @@ mod tests {
             "Self Reports MCP tools/call over http outcome=recorded \
              category=\"invalid_tool_or_credential\" inferred_category=true raw_category=\"\""
         );
+        // F20: the model's category is shown only when it is shaped like a
+        // name; a token sent as the category is never logged.
+        let token = format!("ghp_{}", "A".repeat(36));
+        let tokened = log_line(&McpLog {
+            event: "tools/call",
+            transport: "stdio",
+            outcome: Some("recorded"),
+            category: Some("invalid_tool_or_credential"),
+            known_category: Some(false),
+            raw_category: Some(&token),
+            ..Default::default()
+        });
+        assert!(!tokened.contains("AAAA"), "{tokened}");
+        assert!(
+            tokened.ends_with("inferred_category=true raw_category=\"(40 characters, not shown)\""),
+            "{tokened}"
+        );
+        let skipped = log_line(&McpLog {
+            event: "tools/call",
+            transport: "http",
+            outcome: Some("skipped"),
+            category: Some(&token),
+            ..Default::default()
+        });
+        assert!(!skipped.contains("AAAA"), "{skipped}");
         let bare = log_line(&McpLog {
             event: "initialize",
             transport: "http",

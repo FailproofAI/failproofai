@@ -49,6 +49,26 @@ export function selfReportClip(text: string, max: number = SELF_REPORT_DETAIL_MA
   return out;
 }
 
+/** The longest agent-sent category a log line shows as written. */
+export const SELF_REPORT_LOG_CATEGORY_MAX = 32;
+
+/**
+ * A category the model sent, as a log line may show it: as written only when
+ * it is shaped like a category name (lowercase letters, digits, `_`, `-`, `.`
+ * or a space, starting with a letter, at most 32 characters and at most 4
+ * digits), else `(N characters, not shown)`. The model can put anything in
+ * the field, a token included, and a log line can leave the machine; no
+ * credential format is that short, lowercase and digit-poor. The daemon
+ * (`log_category_text`, crates/fpai-collect/src/self_report.rs) applies the
+ * same rule to what it logs.
+ */
+export function selfReportLogCategoryText(raw: string): string {
+  const n = [...raw].length;
+  const digits = (raw.match(/[0-9]/g) ?? []).length;
+  if (raw === "" || (n <= SELF_REPORT_LOG_CATEGORY_MAX && digits <= 4 && /^[a-z][a-z0-9_. -]*$/.test(raw))) return raw;
+  return `(${n} characters, not shown)`;
+}
+
 /**
  * Every spelling of the report tool an agent's hook can deliver. Exact matches
  * only: a prefix or substring match would let any tool whose name merely

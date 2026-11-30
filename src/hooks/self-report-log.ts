@@ -10,22 +10,26 @@
  * it is dropped. No daemon, a slow one, or any error: dropped too, inside
  * `SELF_REPORT_LOG_BUDGET_MS`. Nothing here ever throws or holds up an agent.
  *
- * Only a short start of a report's detail is sent; the daemon scrubs secrets
- * from it and cuts it again before logging.
+ * A report's whole detail is sent (it is already bounded at 2000 code points):
+ * the daemon scrubs secrets from the whole text and only then cuts it for the
+ * log line. Cutting it here first cut long credentials (a JWT past 200
+ * characters) into pieces the scrubber no longer recognised (F18). The model's
+ * category is sent whole too, and the daemon shows it only when it is shaped
+ * like a category name (F20).
  *
  * Top-level names are prefixed for the same bundle reason as self-report.ts.
  */
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { daemonSocket } from "./fp-home";
-import { selfReportClip } from "./self-report-names";
+import { SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
 
 /** The whole budget for one event, connect to close. */
 export const SELF_REPORT_LOG_BUDGET_MS = 250;
-/** How much detail is sent; the daemon logs at most its first 40 characters. */
-export const SELF_REPORT_LOG_PREVIEW_CHARS = 200;
-/** How much of an inferred report's raw category is sent; the daemon logs at most 64 characters. */
-export const SELF_REPORT_LOG_RAW_CATEGORY_CHARS = 64;
+/** How much detail is sent: all of it, so the daemon scrubs before it cuts (it logs at most 40 characters). */
+export const SELF_REPORT_LOG_PREVIEW_CHARS = SELF_REPORT_DETAIL_MAX;
+/** How much of an inferred report's raw category is sent: all of it, for the same reason. */
+export const SELF_REPORT_LOG_RAW_CATEGORY_CHARS = SELF_REPORT_DETAIL_MAX;
 const SELF_REPORT_LOG_PROTOCOL_VERSION = 2;
 
 export interface SelfReportLogEvent {
@@ -40,7 +44,7 @@ export interface SelfReportLogEvent {
   /** What the model sent as the category (maybe empty), when `category` was inferred; cut before sending. */
   rawCategory?: string;
   session?: string;
-  /** The report's detail; cut to `SELF_REPORT_LOG_PREVIEW_CHARS` here. */
+  /** The report's detail; bounded at `SELF_REPORT_LOG_PREVIEW_CHARS` here, scrubbed then cut by the daemon. */
   preview?: string;
   summary?: string;
 }

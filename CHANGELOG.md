@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (from #695, #700, #848, fixes #688)
+- Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
 
 ### Docs
 

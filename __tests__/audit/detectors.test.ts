@@ -115,6 +115,13 @@ describe("sleep-polling-loop", () => {
   it("matches `sleep 30s` followed by another command", () => {
     expect(sleepPollingLoop.detect(bash("sleep 30s && npm test"), {})).not.toBeNull();
   });
+  it("matches a long sleep after a short one (`sleep 1s && sleep 60`)", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 1s && sleep 60"), {})).not.toBeNull();
+    expect(sleepPollingLoop.detect(bash("sleep 1; make; sleep 45s"), {})).not.toBeNull();
+  });
+  it("does not match when every sleep is short (`sleep 1s && sleep 5`)", () => {
+    expect(sleepPollingLoop.detect(bash("sleep 1s && sleep 5"), {})).toBeNull();
+  });
   it("does not match `sleep 30sec`, which is not a unit sleep accepts", () => {
     expect(sleepPollingLoop.detect(bash("sleep 30sec"), {})).toBeNull();
   });

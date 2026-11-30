@@ -22,8 +22,9 @@ export const sleepPollingLoop: Detector = {
     // Standalone long sleep. parseFloat so `sleep 0.5m` (= 30s) isn't dropped;
     // the unit group includes `s` so the common explicit form `sleep 30s` matches
     // (the trailing \b used to fail on `0s`, dropping the whole match).
-    const match = /\bsleep\s+(\d+(?:\.\d+)?)(s|m|h|d)?\b/.exec(cmd);
-    if (match) {
+    // Every sleep in the command is checked, not just the first, so a short one
+    // ahead of a long one (`sleep 1s && sleep 60`) does not hide it.
+    for (const match of cmd.matchAll(/\bsleep\s+(\d+(?:\.\d+)?)(s|m|h|d)?\b/g)) {
       const n = parseFloat(match[1]);
       const unit = match[2] ?? "s";
       const seconds = unit === "m" ? n * 60 : unit === "h" ? n * 3600 : unit === "d" ? n * 86400 : n;

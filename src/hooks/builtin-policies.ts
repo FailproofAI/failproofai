@@ -2123,11 +2123,16 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
       endToken();
       continue;
     }
-    // `>|` is one redirection operator (noclobber override), not a redirect
-    // followed by a pipe. Every other pipe keeps its ordinary separator role.
+    // `>|`, `>&`, and `&>` are redirection operators rather than a redirect
+    // followed by a pipe or a command separator. Every other pipe or
+    // ampersand keeps its ordinary separator role.
     const noClobberPipe =
       c === "|" && token.endsWith(">") && redirectOperators[redirectOperators.length - 1] === token.length - 1;
-    if (/[;&|\n\r(){}`]/.test(c) && !noClobberPipe) {
+    const redirectAmpersand =
+      c === "&" &&
+      ((token.endsWith(">") && redirectOperators[redirectOperators.length - 1] === token.length - 1) ||
+        command[i + 1] === ">");
+    if (/[;&|\n\r(){}`]/.test(c) && !noClobberPipe && !redirectAmpersand) {
       endSegment();
       continue;
     }
@@ -2147,19 +2152,75 @@ function quoteAwareSegments(command: string): Array<string[]> {
  * `block-sudo`. Redirections are shell syntax even when glued to a word
  * (`cat>file`), while quoted or escaped `>` characters are data.
  */
+function heredocDelimitersInLine(line: string): Array<{ delimiter: string; stripTabs: boolean }> {
+  const delimiters: Array<{ delimiter: string; stripTabs: boolean }> = [];
+  for (const segment of lexShellSegments(line)) {
+    for (let index = 0; index < segment.length; index++) {
+      const token = segment[index];
+      for (let operatorPosition = 0; operatorPosition < token.redirectOperators.length; operatorPosition++) {
+        const operatorIndex = token.redirectOperators[operatorPosition];
+        if (token.text[operatorIndex] !== "<" || token.text[operatorIndex + 1] !== "<") continue;
+        if (
+          operatorIndex > 0 &&
+          token.text[operatorIndex - 1] === "<" &&
+          token.redirectOperators[operatorPosition - 1] === operatorIndex - 1
+        ) {
+          continue;
+        }
+
+        let delimiterStart = operatorIndex + 2;
+        if (token.text[delimiterStart] === "<") continue; // `<<<` is a here-string, not a heredoc.
+        const stripTabs = token.text[delimiterStart] === "-";
+        if (stripTabs) delimiterStart++;
+        const boundary = token.redirectOperators.find((position) => position >= delimiterStart);
+        let delimiter = token.text.slice(delimiterStart, boundary ?? token.text.length);
+        if (!delimiter && index + 1 < segment.length) {
+          const nextToken = segment[index + 1];
+          delimiter = nextToken.text.slice(0, nextToken.redirectOperators[0] ?? nextToken.text.length);
+        }
+        if (delimiter) delimiters.push({ delimiter, stripTabs });
+      }
+    }
+  }
+  return delimiters;
+}
+
+function stripHeredocBodies(command: string): string {
+  const keptLines: string[] = [];
+  const pending: Array<{ delimiter: string; stripTabs: boolean }> = [];
+  for (const line of command.split("\n")) {
+    if (pending.length) {
+      const terminator = pending.findIndex(({ delimiter, stripTabs }) =>
+        (stripTabs ? line.replace(/^\t+/, "") : line) === delimiter,
+      );
+      if (terminator >= 0) pending.splice(terminator, 1);
+      continue;
+    }
+    keptLines.push(line);
+    pending.push(...heredocDelimitersInLine(line));
+  }
+  return keptLines.join("\n");
+}
+
+/**
+ * Extract output redirect targets using the same quote-aware lexing as
+ * `block-sudo`. Redirections are shell syntax even when glued to a word
+ * (`cat>file`), while quoted or escaped `>` characters are data.
+ */
 function outputRedirectTargets(command: string): string[] {
   const targets: string[] = [];
-  for (const segment of lexShellSegments(command)) {
+  for (const segment of lexShellSegments(stripHeredocBodies(command))) {
     for (let index = 0; index < segment.length; index++) {
       const token = segment[index];
       for (let operatorPosition = 0; operatorPosition < token.redirectOperators.length; operatorPosition++) {
         const operatorIndex = token.redirectOperators[operatorPosition];
         if (token.text[operatorIndex] !== ">") continue;
-        // The second half of `>>`, and the `>` in the read-write operator
-        // `<>`, are not separate output redirections.
+        // The second half of `>>` is part of the append operator, not a
+        // separate output redirection. `<>` is a read-write redirection, so
+        // its target is writable and must be checked.
         if (
           operatorIndex > 0 &&
-          (token.text[operatorIndex - 1] === ">" || token.text[operatorIndex - 1] === "<") &&
+          token.text[operatorIndex - 1] === ">" &&
           token.redirectOperators[operatorPosition - 1] === operatorIndex - 1
         ) {
           continue;
@@ -2168,13 +2229,18 @@ function outputRedirectTargets(command: string): string[] {
         let targetStart = operatorIndex + 1;
         if (token.text[targetStart] === ">") targetStart++;
         if (token.text[targetStart] === "|") targetStart++;
+        const duplicatesDescriptor = token.text[targetStart] === "&";
+        if (duplicatesDescriptor) targetStart++;
 
-        const nextOperator = token.redirectOperators[operatorPosition + 1];
-        const targetEnd = nextOperator !== undefined && nextOperator > targetStart ? nextOperator : token.text.length;
-        let target = token.text.slice(targetStart, targetEnd);
-        if (!target && index + 1 < segment.length) target = segment[index + 1].text;
-        // `>&2` duplicates a descriptor; it does not open a file named `2`.
-        if (target && !target.startsWith("&")) targets.push(target);
+        const boundary = token.redirectOperators.find((position) => position >= targetStart);
+        let target = token.text.slice(targetStart, boundary ?? token.text.length);
+        if (!target && index + 1 < segment.length) {
+          const nextToken = segment[index + 1];
+          target = nextToken.text.slice(0, nextToken.redirectOperators[0] ?? nextToken.text.length);
+        }
+        // `>&1` duplicates a descriptor and `>&-` closes it; neither opens a
+        // file. A non-numeric word after `>&` is a combined-output filename.
+        if (target && (!duplicatesDescriptor || !/^(?:\d+|-)$/.test(target))) targets.push(target);
       }
     }
   }

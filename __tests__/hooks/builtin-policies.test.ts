@@ -1181,32 +1181,102 @@ describe("hooks/builtin-policies", () => {
   describe("block-secrets-write", () => {
     const policy = BUILTIN_POLICIES.find((p) => p.name === "block-secrets-write")!;
 
-    it("blocks writing .pem files", async () => {
-      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: "/home/user/cert.pem" } });
+    it("matches file-writing tools and Bash", () => {
+      expect(policy.match.toolNames).toEqual(["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
+    });
+
+    it.each([
+      "/home/user/.ssh/id_rsa",
+      "/home/user/.ssh/id_ed25519",
+      "/home/user/.ssh/id_ecdsa",
+      "/home/user/.ssh/id_dsa",
+      "/home/user/.ssh/id_xmss",
+      "/home/user/cert.pem",
+      "/home/user/cert.p12",
+      "/home/user/cert.pfx",
+      "/home/user/store.keystore",
+      "/home/user/.netrc",
+      "/home/user/.npmrc",
+      "/home/user/.pypirc",
+      "/home/user/.aws/credentials",
+      "/home/user/.config/credentials.json",
+      "/home/user/service-account.json",
+      "/home/user/service_account.json",
+      "/home/user/serviceAccountKey.json",
+    ])("blocks Write to credential file %s", async (filePath) => {
+      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: filePath } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
-    it("blocks writing .key files", async () => {
-      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: "/etc/ssl/private.key" } });
+    it.each(["Edit", "MultiEdit"])("blocks %s to a credential file", async (toolName) => {
+      const ctx = makeCtx({ toolName, toolInput: { file_path: "/home/user/.ssh/id_ed25519" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
-    it("blocks writing id_rsa", async () => {
-      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: "/home/user/.ssh/id_rsa" } });
+    it("blocks NotebookEdit to a credential file", async () => {
+      const ctx = makeCtx({ toolName: "NotebookEdit", toolInput: { notebook_path: "/home/user/.ssh/id_rsa" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
-    it("blocks writing credentials files", async () => {
-      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: "/home/user/.aws/credentials" } });
+    it.each([
+      ["heredoc target", "cat > ~/.ssh/id_rsa <<EOF"],
+      ["redirect glued to a word", "echo key>./id_ed25519"],
+      ["append redirect", "printf key >> ./cert.pem"],
+      ["append redirect glued to its target", "printf key>>./cert.p12"],
+      ["operator glued to its target", "cat >~/.ssh/id_ecdsa <<EOF"],
+      ["numbered descriptor", "printf key 2>/home/user/.netrc"],
+      ["combined stdout and stderr", "printf key &>./credentials.json"],
+      ["quoted target", 'cat > "~/x/.npmrc" <<EOF'],
+      ["noclobber override", "printf key >|./credentials.json"],
+    ])("blocks a Bash output redirect using %s", async (_label, command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
-    it("allows writing normal files", async () => {
-      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: "/app/src/index.ts" } });
+    it("blocks a Bash redirect target matching additionalPatterns", async () => {
+      const ctx = makeCtx({
+        toolName: "Bash",
+        toolInput: { command: "printf token > ./secrets/vault-token.txt" },
+        params: { additionalPatterns: ["secrets/"] },
+      });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it.each([
+      "src/auth/credentials.ts",
+      "docs/credentials/setup.md",
+      "slides/Roadmap.key",
+      "slides/private.key",
+      "/home/user/.ssh/id_rsa.pub",
+      "/home/user/mycredentials",
+      "/home/user/credentials.txt",
+      "/home/user/service-account-details.json",
+    ])("allows writing non-secret file %s", async (filePath) => {
+      const ctx = makeCtx({ toolName: "Write", toolInput: { file_path: filePath } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
-    it("allows non-Write tools", async () => {
+    it("allows a Bash redirect to a non-secret file", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "cat ~/.ssh/id_rsa > ./backup.txt" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("does not treat a quoted greater-than sign as a redirect", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: 'echo "literal > ~/.ssh/id_rsa"' } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("does not treat an escaped greater-than sign as a redirect", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "echo literal\\>~/.ssh/id_rsa" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("ignores descriptor duplication", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "echo hi 2>&1" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("allows non-writing tools", async () => {
       const ctx = makeCtx({ toolName: "Read", toolInput: { file_path: "/home/user/cert.pem" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });

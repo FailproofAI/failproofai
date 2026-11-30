@@ -39,6 +39,18 @@ export const Payloads = {
       };
     },
 
+    edit(filePath: string, cwd: string): Record<string, unknown> {
+      return {
+        session_id: SESSION_ID,
+        transcript_path: TRANSCRIPT_PATH,
+        cwd,
+        permission_mode: "default",
+        hook_event_name: "PreToolUse",
+        tool_name: "Edit",
+        tool_input: { file_path: filePath, old_string: "before", new_string: "after" },
+      };
+    },
+
     read(filePath: string, cwd: string): Record<string, unknown> {
       return {
         session_id: SESSION_ID,

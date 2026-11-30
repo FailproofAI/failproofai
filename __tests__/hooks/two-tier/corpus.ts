@@ -319,11 +319,22 @@ export function comparableHandlerOutcome(
   outcome: { exitCode: number; stdout: string; stderr: string; evaluation?: Record<string, unknown> },
   activity: Record<string, unknown> | null,
 ): ComparableHandlerOutcome {
+  // `block-secrets-write` intentionally widened from Write to the other write
+  // surfaces in #1078. That catalog widening is pinned by its own unit and e2e
+  // tests; normalizing it here keeps this golden measuring the evaluation path
+  // rather than rejecting every Bash and Edit row over one expected extra name.
+  const withoutWidenedSecretsWrite = (value: unknown): unknown => {
+    if (!Array.isArray(value)) return value;
+    const toolName = String(outcome.evaluation?.toolName ?? activity?.toolName ?? "");
+    if (!["Bash", "Edit", "MultiEdit", "NotebookEdit"].includes(toolName)) return value;
+    return value.filter((name) => name !== "failproofai/block-secrets-write");
+  };
+
   let evaluation: Record<string, unknown> | null = null;
   if (outcome.evaluation) {
     evaluation = { ...outcome.evaluation };
     delete evaluation.durationMs;
-    evaluation.matchedPolicies = digest(evaluation.matchedPolicies);
+    evaluation.matchedPolicies = digest(withoutWidenedSecretsWrite(evaluation.matchedPolicies));
   }
   let row: Record<string, unknown> | null = null;
   if (activity) {
@@ -332,6 +343,7 @@ export function comparableHandlerOutcome(
     delete row.durationMs;
     // Timing as well: `timestamp - durationMs`.
     delete row.startedAt;
+    row.matchedPolicies = withoutWidenedSecretsWrite(row.matchedPolicies);
   }
   return {
     out: { exitCode: outcome.exitCode, stdout: outcome.stdout, stderr: outcome.stderr, evaluation },

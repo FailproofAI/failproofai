@@ -110,10 +110,40 @@ describe("block-secrets-write", () => {
     assertPreToolUseDeny(result);
   });
 
+  it("blocks editing a secret key file", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-secrets-write"] });
+    const result = runHook("PreToolUse", Payloads.preToolUse.edit(`${env.cwd}/id_ed25519`, env.cwd), { homeDir: env.home });
+    assertPreToolUseDeny(result);
+  });
+
+  it("blocks a Bash redirect into a secret key file", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-secrets-write"] });
+    const result = runHook("PreToolUse", Payloads.preToolUse.bash("cat > ~/.ssh/id_rsa <<EOF", env.cwd), { homeDir: env.home });
+    assertPreToolUseDeny(result);
+  });
+
   it("allows writing to normal files", () => {
     const env = createFixtureEnv();
     env.writeConfig({ enabledPolicies: ["block-secrets-write"] });
     const result = runHook("PreToolUse", Payloads.preToolUse.write(`${env.cwd}/config.json`, "{}", env.cwd), { homeDir: env.home });
+    assertAllow(result);
+  });
+
+  it("allows source and document paths that merely contain credentials", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-secrets-write"] });
+    for (const filePath of [`${env.cwd}/src/auth/credentials.ts`, `${env.cwd}/docs/credentials/setup.md`]) {
+      const result = runHook("PreToolUse", Payloads.preToolUse.write(filePath, "content", env.cwd), { homeDir: env.home });
+      assertAllow(result);
+    }
+  });
+
+  it("allows a Keynote .key file", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-secrets-write"] });
+    const result = runHook("PreToolUse", Payloads.preToolUse.write(`${env.cwd}/slides/Roadmap.key`, "content", env.cwd), { homeDir: env.home });
     assertAllow(result);
   });
 });

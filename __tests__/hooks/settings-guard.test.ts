@@ -1861,16 +1861,12 @@ describe("block-failproofai-commands — a Codex command's own directory (#1105 
   it.each([
     "printf '{}' > hooks.json",
     "printf x >> config.toml",
-    "cp /tmp/x settings.json",
-    "cp /tmp/x settings.local.json",
     "tee hooks.json < /tmp/x",
     "mv /tmp/x opencode.json",
     "printf x > ../hooks.json",
     "cd sub && printf x > ../hooks.json",
     "cd .codex && printf x > hooks.json",
-    "printf x > plugins/failproofai.mjs",
     "rm -rf .",
-    "cd hooks && printf '{}' > agent.json",
   ])("denies a Codex command that would write a settings file wherever it runs: %s", async (command) => {
     expect(await codexDeniedAsSettings({ command })).toBe(true);
   });
@@ -1884,6 +1880,15 @@ describe("block-failproofai-commands — a Codex command's own directory (#1105 
     "cd /tmp && printf x > hooks.json",
     "printf x > docs/settings.md",
     "rm -rf dist/*",
+    // Only Codex's own directory is assumed for an unreported start, so other
+    // agents' file names written relative to a project stay allowed.
+    "cp /tmp/x settings.json",
+    "cp /tmp/x settings.local.json",
+    "printf x > plugins/failproofai.mjs",
+    "cd hooks && printf '{}' > agent.json",
+    "printf '{}' > config.json",
+    "printf x > config.yaml",
+    "printf x > .vscode-notes.json",
   ])("allows a Codex command that writes no settings file: %s", async (command) => {
     expect((await codex({ command })).decision).toBe("allow");
   });

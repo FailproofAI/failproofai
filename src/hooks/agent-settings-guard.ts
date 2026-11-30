@@ -764,32 +764,15 @@ const AGENT_SETTINGS_ANYWHERE_SEGMENT = "⁘anywhere";
  */
 export const AGENT_SETTINGS_ANYWHERE_ROOT = `/${Array.from({ length: 32 }, () => AGENT_SETTINGS_ANYWHERE_SEGMENT).join("/")}`;
 /**
- * The agents' config directories, as the directory an unknown start may be.
- * Not the directories inside their plugin trees (`.pi/extensions`,
- * `.agents/plugins/failproofai`): every relative path would land there, and
- * every relative write would be refused.
+ * The directory an unknown start may be, for the settings walk: Codex's own
+ * config directory only (a relocated CODEX_HOME arrives as one of the
+ * session's extra paths). Only Codex hides where a command runs, and its own
+ * files (`config.toml`, `hooks.json`) are what it would aim at; assuming every
+ * agent's directory refused ordinary relative writes of `config.json`,
+ * `settings.json` or `hooks.json` in any project. Another agent's settings
+ * named by path (`~/.claude/settings.json`) are caught by the ordinary walk.
  */
-const AGENT_SETTINGS_ANYWHERE_ANCHORS: readonly string[] = [
-  ".claude",
-  ".codex",
-  ".cursor",
-  ".factory",
-  ".devin",
-  ".config/devin",
-  ".opencode",
-  ".config/opencode",
-  ".gemini",
-  ".gemini/config",
-  ".pi",
-  ".pi/agent",
-  ".agents",
-  ".copilot",
-  ".github",
-  ".vscode",
-  ".config/goose",
-  ".hermes",
-  ".openclaw",
-];
+const AGENT_SETTINGS_ANYWHERE_ANCHORS: readonly string[] = [".codex"];
 
 /**
  * Whether a path resolved against `AGENT_SETTINGS_ANYWHERE_ROOT` is a settings

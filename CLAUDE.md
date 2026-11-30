@@ -29,6 +29,60 @@ failproofai policies --install --cli codex --scope project
 ```
 which writes a portable `npx -y failproofai --hook ... --cli codex` command.
 
+**User scope with sudo: Codex's system config, through the hook runner.** Codex ≥0.129
+runs a `~/.codex/hooks.json` hook only once a person trusts it, but runs hooks from its
+system config (`/etc/codex/config.toml`) as managed, with no trust. So with root,
+`src/hooks/codex-system-hooks.ts` puts the user-scope hooks there, in one marked block that
+serves every account on the machine. Every hook in it runs the **hook runner**,
+`/opt/failproofai-codex/codex-hook` (its own directory: `/opt/failproofai/<user>` is the
+daemon's): a root-owned `sh` script with one `case` arm per uid that set the hooks up,
+`<uid>) exec '<that account's failproofai>' "$@"`, which for any other uid drains stdin with
+`cat` and exits 0 (no decision). It names `sh`, `id` and `cat` by absolute path from `/bin`
+or `/usr/bin`. Rules that keep it safe:
+- **Check what it runs, every time.** `untrustedPathReason()` walks a path the way the
+  kernel resolves it, following each symlink, and requires every directory, link and the
+  final file to be owned by a trusted uid and writable by no one else (a sticky directory,
+  like `/tmp`, is allowed). For `/etc/codex/config.toml` the trusted uid is root alone
+  (`codexTrustedOwners`); only a test's config path (`FAILPROOFAI_CODEX_SYSTEM_CONFIG`)
+  also trusts that path's owner. The runner's directory, the runner, `sh`, `id`, `cat`
+  and each account's line are checked on install (`installCodexSystemHooks`) and on every
+  `failproofai update` (`refreshCodexSystemHooks`, a step in `update-run.ts`). A runner
+  that fails takes the block out; a line that fails is taken out of the runner.
+- **Each line runs only that account's own install.** An account's line must resolve
+  through files owned by root or that account. Its group may write them only when it is
+  the account's private group, as a umask of 002 leaves an install: its primary group,
+  named after it, nobody else's primary group and no other member in `/etc/passwd` and
+  `/etc/group` (`isPrivateGroup`), and only where `/etc/nsswitch.conf` takes accounts
+  and groups from `files`, `compat` (no `+`/`-` entries) or `systemd` alone. With LDAP,
+  SSSD, NIS or winbind in it, those files cannot prove a group private, so such an
+  install is refused and that account keeps `hooks.json` (or runs `chmod -R g-w` on it).
+  An entry with an extended ACL never counts as group-only (`getfacl -s`, else `ls -ld`
+  `+`): on Linux its group bits are the ACL mask, which a named outsider's write sets.
+- **The config itself must be root's.** `configProblem()` walks `/etc/codex/config.toml`
+  (through any link) and its directories the same way. Install refuses an unsafe config
+  and writes nothing to it; update reports it (`unsafe-config`) and never calls it
+  current, because whoever can change it can replace every managed command. Root's line must be root's alone, group included, and
+  names its interpreter by absolute path, so nothing on it goes through PATH. Another
+  account's line that this process cannot read (a 0750 home) is kept as it is.
+- **What root wrote is read back.** The runner and the config are compared with what was
+  meant once the block is in; anything else undoes this call's writes. A runner edited by
+  hand or no longer 0755 is written again on update. A directory that already exists is
+  never re-moded before it is checked.
+- **One block, many accounts.** Install adds this uid and keeps the others. Uninstall
+  removes only this uid, and the block and runner once none is left.
+  `codexSystemHooksPresent()` / `codexHookTrust()` answer for **this** uid. A runner with
+  no block is stale: its lines are never merged back, and update removes it once it is
+  10 minutes old (an install writes the runner before the block). There is no lock: two
+  accounts installing at the same moment can lose one line.
+- **Earlier blocks.** A block in the format earlier versions wrote is rewritten to run the
+  runner for the account that owns the program it ran; one whose program is root's alone
+  is left as it is. `update` asks for root (`sudo -n`) only when this account is one the
+  block runs for or owns what it runs; any other account gets a notice and its update
+  does not fail.
+- **Tests never reach `/opt`.** The runner sits beside the system config whenever
+  `FAILPROOFAI_CODEX_SYSTEM_CONFIG` points anywhere but `/etc/codex/config.toml`
+  (`codexHookRunnerPath`). Both vitest configs set that variable to `off`.
+
 ### Copilot hooks (`.github/hooks/failproofai.json`)
 
 Copilot's project-scope hook config lives under `.github/hooks/`, **not**
@@ -262,7 +316,12 @@ only a marked copy or a link into a FailproofAI `hermes-plugin/`, refuses anythi
 else with the same name, and uses the `yaml` package's comment-preserving
 `Document` API for config changes. `failproofai update` migrates profiles already
 using FailproofAI (legacy shell hooks or a copy) to the link, gated on the daemon
-answering `policyEvaluation`; legacy shell hooks never run for Hermes cron jobs.
+answering `policyEvaluation`; legacy shell hooks never run for Hermes cron jobs. It then
+restarts each running gateway (Hermes and OpenClaw) through the host's own drain-aware
+restart (`hermes gateway restart`, `openclaw gateway restart --safe`) so it loads the
+updated plugin — a gateway keeps the plugin it imported at start. Only a service-managed
+gateway is touched: without a service, `hermes gateway restart` runs the new gateway in the
+caller's foreground (`src/hooks/gateway-restart.ts`; `update --no-restart` opts out).
 
 Settings file paths:
 
@@ -909,13 +968,15 @@ in-process fallback on that path: a second policy engine reachable by breaking t
 is not a guarantee, and a machine where stopping one service silently disables every
 guardrail is not a guarded machine.
 
-The mismatch case denies with a message naming the version and `failproofai update`,
-because the remedy differs from "the daemon is down" and that difference is the whole
-value of telling them apart. The accepted cost: both sides hardcode `PROTOCOL_VERSION`,
-so the first time it is bumped a machine whose CLI updated via npm before its daemon did
-denies until `failproofai update` runs. `publish.yml` ships both from one commit and
-`daemonVersionSkew()` hints on every CLI command, so the window is bounded and announces
-itself.
+A version mismatch outside the supported range denies with a message naming the version
+and `failproofai update`, because the remedy differs from "the daemon is down". Inside the
+range it does not deny: the daemon answers every version from `MIN_PROTOCOL_VERSION` to
+`PROTOCOL_VERSION` in the client's own version, and a client facing an older daemon asks
+again in the daemon's version (crates/PROTOCOL.md). This was strict until 1.0.15: a Hermes
+gateway still holding the v1 plugin it loaded before an upgrade was refused by the v2
+daemon, and every Slack/Telegram tool call denied until the gateway was restarted. A
+request older than a field is read without it — a v1 request is evaluated with its profile
+unknown — so compatibility never widens what a scoped deployment applies to.
 
 **In-process evaluation still exists**, reachable only when `daemonConfigured` is false —
 which means the machine is not yet set up. No hooks are installed then either, so
@@ -949,6 +1010,21 @@ Three consequences, all handled explicitly rather than assumed:
   anything; when it fails, the install writes nothing and returns the exact commands to
   run, classified as `needs_root`. `sudo -n`, never interactive — a password prompt fired
   from under the wizard's TUI is unreadable.
+- **Root is never handed a path the user can write.** Every file written as root (unit,
+  plist, Codex's `/etc/codex/config.toml`, the `/opt` binary) goes through
+  `writePrivilegedFile()`: the bytes go to `PRIVILEGED_INSTALL_SCRIPT` on stdin with their
+  SHA-256 as an argument, and root checks them in a hidden `mktemp` file beside the
+  destination before it sets the mode and renames. On Linux the `/opt` binary is read by
+  the CLI, as the user, with `O_NOFOLLOW`, and checked before the install tears anything
+  down; on macOS root writes only the plist, which runs the user's own copy as that user.
+  No `sudo install <file under $HOME or $TMPDIR>`: root installs only bytes it has
+  verified. The printed `needs_root` recipe carries the same digests.
+- **Nor a program found through PATH.** `sudo` and everything it runs come from
+  `src/hooks/system-command.ts`, which looks only in `/usr/bin`, `/bin`, `/usr/sbin` and
+  `/sbin` and starts them with `privilegedEnv()` (root's PATH, the caller's locale and the
+  settings sudo authenticates with). PATH is the user's to change. Printed commands use
+  `sudoCommandLine()`, which returns null rather than a bare name where root's directories
+  lack sudo or the program; callers then print what to do instead of a command.
 - **A system unit has no login environment.** `resolveWorkerCommand()` uses
   `process.execPath`, not a bare `node`: the single most common Node install is nvm, whose
   binary lives under `~/.nvm/versions/node/*/bin` and is on no system PATH. A bare `node`
@@ -990,7 +1066,12 @@ that is optional and absent on three machines out of four at build time.
 
 **2. The GitHub Release asset.** `failproofaid-<os>-<arch>.gz` plus a `SHA256SUMS` manifest,
 which `daemon-download.ts` fetches for this CLI's own version, verifying the SHA-256
-**before** decompressing. Covers installs that skipped optional dependencies, tarballs
+**before** decompressing. `SHA256SUMS` comes from the same release as the binary, so it
+catches corruption but not a replaced asset. A CLI installed from the npm registry also holds
+the decompressed binary to the digest `build-daemon-packages.mjs` recorded in the npm package
+(`failproofaidBinaries`; the release's own CLI tarball is packed before it exists). That digest is the same one the npm channel checks, and the one a
+copy already at `~/.failproofai/bin` must still match before `ensureFailproofaidBinary()`
+reuses it. Covers installs that skipped optional dependencies, tarballs
 installed from disk, and anyone installing the daemon standalone. The URL is *constructed*
 from `package.json`'s version, never discovered — no API call, no `releases/latest`
 redirect, no rate limit, and no way to end up with a daemon built from different source than
@@ -1036,7 +1117,10 @@ binary — so the hook path can never block on the network. Two escape hatches:
 `FAILPROOFAI_NO_DOWNLOAD=1` (air-gapped: fail with a reason instead of reaching out, while
 an already-installed binary keeps working — it gates *fetching*, not the npm copy) and
 `FAILPROOFAI_DAEMON_BASE_URL` (an internal mirror, and what the tests point at a local HTTP
-server).
+server). The mirror must be https. Plain http is accepted only for a loopback address,
+because over http `SHA256SUMS` arrives on the same unauthenticated connection as the binary.
+The rule covers every redirect hop too: `fetchBytes()` follows redirects by hand and refuses
+a hop to plain http before requesting it (`fetch`'s own following went there silently).
 
 The release also carries `failproofai-<version>.tgz`, the CLI's own npm tarball, packed by
 the `cli-tarball` job at the version being published and covered by the same `SHA256SUMS`.
@@ -1177,7 +1261,9 @@ src/hooks/
                               @failproofai/failproofaid-<os>-<arch> optional dependency
                               (no network — the air-gapped path), and
                               downloadFailproofaidBinary() fetches the release asset for
-                              this version, SHA-256 verified before it is decompressed.
+                              this version, SHA-256 verified before it is decompressed
+                              and, on a published build, against the recorded
+                              failproofaidBinaries digest after.
                               Never throws; FAILPROOFAI_NO_DOWNLOAD /
                               FAILPROOFAI_DAEMON_BASE_URL opt out of or redirect the
                               download only

@@ -1820,9 +1820,59 @@ function matchesAllowedPattern(cmd: string, pattern: string): boolean {
 
 // -- Policy implementations --
 
+
+function extractToolOutputToScan(ctx: PolicyContext): string {
+  const p = ctx.payload;
+  if (p && typeof p === "object") {
+    if ("tool_response" in p && p.tool_response !== undefined) return JSON.stringify(p.tool_response);
+    if ("tool_output" in p && p.tool_output !== undefined) return JSON.stringify(p.tool_output);
+    if ("output" in p && p.output !== undefined) return JSON.stringify(p.output);
+  }
+  return JSON.stringify(p);
+}
+
+const EXTENDED_API_KEY_PATTERNS: Array<[RegExp, string]> = [
+  [/sk-ant-[A-Za-z0-9\-_]{20,}/, "Anthropic API key"],
+  [/sk-proj-[A-Za-z0-9\-_]{20,}/, "OpenAI project API key"],
+  [/sk-svcacct-[A-Za-z0-9\-_]{20,}/, "OpenAI service account API key"],
+  [/sk-admin-[A-Za-z0-9\-_]{20,}/, "OpenAI admin API key"],
+  [/(?<![A-Za-z0-9_-])sk-[A-Za-z0-9]{20,}/, "OpenAI API key"],
+  [/ghp_[A-Za-z0-9]{36}/, "GitHub personal access token"],
+  [/gho_[A-Za-z0-9]{36}/, "GitHub OAuth access token"],
+  [/ghs_[A-Za-z0-9]{36}/, "GitHub server-to-server token"],
+  [/ghu_[A-Za-z0-9]{36}/, "GitHub user-to-server token"],
+  [/ghr_[A-Za-z0-9]{36}/, "GitHub refresh token"],
+  [/github_pat_[A-Za-z0-9_]{82}/, "GitHub fine-grained token"],
+  [/glpat-[A-Za-z0-9\-_]{20,}/, "GitLab personal access token"],
+  [/AKIA[A-Z0-9]{16}/, "AWS access key ID"],
+  [/ASIA[A-Z0-9]{16}/, "AWS temporary access key ID"],
+  [/aws_secret_access_key\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}/i, "AWS secret access key"],
+  [/xox[baprs]-[A-Za-z0-9-]{10,}/, "Slack token"],
+  [/npm_[A-Za-z0-9]{36}/, "npm access token"],
+  [/hf_[A-Za-z0-9]{34,}/, "Hugging Face token"],
+  [/SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}/, "SendGrid API key"],
+  [/sk_live_[A-Za-z0-9]{24,}/, "Stripe live secret key"],
+  [/sk_test_[A-Za-z0-9]{24,}/, "Stripe test secret key"],
+  [/rk_live_[A-Za-z0-9]{24,}/, "Stripe live restricted key"],
+  [/AIza[0-9A-Za-z\-_]{35}/, "Google API key"],
+  [/ya29\.[0-9A-Za-z\-_]{20,}/, "Google OAuth access token"],
+  [/pypi-[A-Za-z0-9\-_]{50,}/, "PyPI API token"],
+  [/AccountKey=[A-Za-z0-9+/]{40,}={0,2}/, "Azure storage account key"],
+  [/dop_v1_[a-f0-9]{64}/, "DigitalOcean personal access token"],
+];
+
+const EXTENDED_CONNECTION_STRING_RE =
+  /(?:(?:postgresql(?:\+[a-z0-9]+)?|postgres|mysql|mariadb|mssql|sqlserver|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|https?|ftp):\/\/[^@\s"']+:(?:[^@\s"']+)@[^"\s]+|[?&]password=[^&\s"']+|(?:^|[;\s])Password=[^;\s"']+)/i;
+
+const EXTENDED_PRIVATE_KEY_RE =
+  /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-\d+:/;
+
+const EXTENDED_BEARER_TOKEN_RE =
+  /(?:["']?Authorization["']?\s*:\s*["']?(?:Bearer|token|Basic)\s+[A-Za-z0-9\-._~+/=]{16,}|["']?X-Api-Key["']?\s*:\s*["']?[A-Za-z0-9\-._~+/]{16,})/i;
+
 function sanitizeJwt(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub JWT patterns from tool output
-  const output = JSON.stringify(ctx.payload);
+  const output = extractToolOutputToScan(ctx);
   if (JWT_RE.test(output)) {
     return {
       decision: "deny",
@@ -1835,8 +1885,8 @@ function sanitizeJwt(ctx: PolicyContext): PolicyResult {
 
 function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub common API key patterns from tool output
-  const output = JSON.stringify(ctx.payload);
-  for (const [pattern, label] of API_KEY_PATTERNS) {
+  const output = extractToolOutputToScan(ctx);
+  for (const [pattern, label] of EXTENDED_API_KEY_PATTERNS) {
     if (pattern.test(output)) {
       return {
         decision: "deny",
@@ -1867,8 +1917,8 @@ function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
 
 function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub database connection strings with embedded credentials
-  const output = JSON.stringify(ctx.payload);
-  if (CONNECTION_STRING_RE.test(output)) {
+  const output = extractToolOutputToScan(ctx);
+  if (EXTENDED_CONNECTION_STRING_RE.test(output)) {
     return {
       decision: "deny",
       reason: "Database connection string with credentials detected in tool output",
@@ -1880,8 +1930,8 @@ function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
 
 function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub PEM private key blocks from tool output
-  const output = JSON.stringify(ctx.payload);
-  if (PRIVATE_KEY_RE.test(output)) {
+  const output = extractToolOutputToScan(ctx);
+  if (EXTENDED_PRIVATE_KEY_RE.test(output)) {
     return {
       decision: "deny",
       reason: "Private key content detected in tool output",
@@ -1893,8 +1943,8 @@ function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
 
 function sanitizeBearerTokens(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub Authorization: Bearer tokens from tool output
-  const output = JSON.stringify(ctx.payload);
-  if (BEARER_TOKEN_RE.test(output)) {
+  const output = extractToolOutputToScan(ctx);
+  if (EXTENDED_BEARER_TOKEN_RE.test(output)) {
     return {
       decision: "deny",
       reason: "Bearer token detected in tool output",

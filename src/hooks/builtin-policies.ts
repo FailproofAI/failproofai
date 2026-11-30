@@ -2320,6 +2320,14 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
         }
       }
       if (c === "\\" && quote === '"' && i + 1 < command.length) {
+        if (command[i + 1] === "\n") {
+          i++;
+          continue;
+        }
+        if (command[i + 1] === "\r") {
+          i += command[i + 2] === "\n" ? 2 : 1;
+          continue;
+        }
         append(command[++i]);
         continue;
       }
@@ -2332,6 +2340,14 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
     }
 
     if (c === "\\" && i + 1 < command.length) {
+      if (command[i + 1] === "\n") {
+        i++;
+        continue;
+      }
+      if (command[i + 1] === "\r") {
+        i += command[i + 2] === "\n" ? 2 : 1;
+        continue;
+      }
       append(command[++i]);
       continue;
     }
@@ -2361,9 +2377,19 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
         continue;
       }
     }
+    if (c === "#" && (token as CurlShellToken | null) === null) {
+      // A hash at the start of a shell word begins a comment. The newline that
+      // ends it is still lexed below, so it remains a command boundary.
+      while (i + 1 < command.length && command[i + 1] !== "\n" && command[i + 1] !== "\r") i++;
+      continue;
+    }
     if (/\s/.test(c)) {
-      if (c === "\n" || c === "\r") endSegment(c);
-      else endToken();
+      if (c === "\n" || c === "\r") {
+        // Newline after a pipe continues that pipeline (`curl … |\nsh` still
+        // feeds the download to `sh`); anywhere else it ends the command list.
+        if (tokens.length === 0 && (operatorBefore === "|" || operatorBefore === "|&")) continue;
+        endSegment(c);
+      } else endToken();
       continue;
     }
     if (c === "&" && (command[i + 1] === ">" || (/[><]$/.test((token as CurlShellToken | null)?.text ?? "") && command[i + 1] && !/\s/.test(command[i + 1])))) {

@@ -69,16 +69,15 @@ describe("Copilot tool-input canonicalization (verified 1.0.71 captures)", () =>
   });
 });
 
-describe("Copilot tool-name canonicalization", () => {
-  it("maps `task` to Task so sub-agent policies fire on Copilot sessions", () => {
-    expect(canonicalizeToolName("task", "copilot")).toBe("Task");
-  });
-
+// The lowercase `task` / `web_search` IDs are covered by the permissionRequest
+// test above; these are the names the PascalCase payloads report.
+describe("Copilot subagent and web-search tool names (#690)", () => {
   it("maps `Agent` to Task - the PascalCase PreToolUse payload reports the Claude name", () => {
     expect(canonicalizeToolName("Agent", "copilot")).toBe("Task");
   });
 
-  it("maps `web_search` to WebSearch", () => {
-    expect(canonicalizeToolName("web_search", "copilot")).toBe("WebSearch");
+  it("passes the canonical `Task` and `WebSearch` through unchanged", () => {
+    expect(canonicalizeToolName("Task", "copilot")).toBe("Task");
+    expect(canonicalizeToolName("WebSearch", "copilot")).toBe("WebSearch");
   });
 });

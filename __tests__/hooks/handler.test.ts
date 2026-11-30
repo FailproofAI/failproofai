@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleHookEvent, evaluateHookEvent } from "../../src/hooks/handler";
+import { COPILOT_TOOL_MAP } from "../../src/hooks/types";
 
 vi.mock("../../src/hooks/hooks-config", () => ({
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: ["block-sudo"] })),
@@ -249,6 +250,29 @@ describe("hooks/handler", () => {
     );
   });
 
+  it("canonicalizes the lowercase `task` ID a Copilot permissionRequest carries (#690)", async () => {
+    // permissionRequest is where Copilot still sends runtime IDs. Without the
+    // `task` entry a PermissionRequest policy matching `Task` never fires.
+    mockStdin(
+      JSON.stringify({
+        hookName: "permissionRequest",
+        sessionId: "e5740815-966c-4c4e-8c51-153a8f1fa466",
+        timestamp: 1784186747245,
+        cwd: "/home/user/project",
+        toolName: "task",
+        toolInput: { description: "Explore the repo", prompt: "List the hooks" },
+        permissionSuggestions: [],
+      }),
+    );
+    const { persistHookActivity } = await import("../../src/hooks/hook-activity-store");
+
+    await handleHookEvent("PermissionRequest", "copilot");
+
+    expect(persistHookActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: "PermissionRequest", integration: "copilot", toolName: "Task" }),
+    );
+  });
+
   it("flushes pending telemetry before returning, even on the allow path", async () => {
     // The allow path fires no awaited event, so without an explicit flush the
     // caller's process.exit() would drop un-awaited (`void`) load/error events.
@@ -470,8 +494,11 @@ describe("hooks/handler", () => {
         ["ls", "LS"],
         ["web_fetch", "WebFetch"],
         ["task", "Task"],
+        ["Agent", "Task"],
         ["web_search", "WebSearch"],
       ];
+      // Keeps the test name true: a map entry with no case here fails.
+      expect(cases.map(([raw]) => raw).sort()).toEqual(Object.keys(COPILOT_TOOL_MAP).sort());
       for (const [raw, canonical] of cases) {
         vi.mocked(evaluatePolicies).mockResolvedValueOnce({
           exitCode: 0, stdout: "", stderr: "", policyName: null, reason: null, decision: "allow",

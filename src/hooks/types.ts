@@ -282,18 +282,20 @@ export const COPILOT_TOOL_MAP: Record<string, string> = {
   rg: "Grep",
   ls: "LS",
   web_fetch: "WebFetch",
-  // Copilot's sub-agent and web-search tools (documented). Without these a
-  // policy matching `Task` or `WebSearch` silently never fires on Copilot -
-  // the names pass through uncanonicalised, same failure mode the rest of
-  // this map exists to prevent. `ask_user` is deliberately unmapped: it has
-  // no filesystem or shell reach, so no builtin policy targets it.
+  // The subagent launcher and web search (#690). Unmapped names pass through
+  // raw, so without these a policy matching `Task` or `WebSearch` silently
+  // never fires on Copilot. Copilot reports each tool under one of two names:
+  //   - the runtime ID (`task`, `web_search`) on the camelCase
+  //     `permissionRequest` payload and from older CLIs;
+  //   - the Claude name on the PascalCase `PreToolUse`/`PostToolUse` payloads
+  //     failproofai registers. GitHub's hooks reference maps `task` to `Agent`
+  //     there (`web_search` becomes `WebSearch`, already canonical), so `Agent`
+  //     needs an entry of its own. That mapping is from the reference, not yet
+  //     from a live capture.
+  //     Ref: https://docs.github.com/en/copilot/reference/hooks-reference
+  // `ask_user` is deliberately unmapped: it has no filesystem or shell reach,
+  // so no builtin policy targets it.
   task: "Task",
-  // PascalCase `PreToolUse` payloads (the shape failproofai registers) report
-  // `tool_name` as the Claude tool name, and the docs table maps the runtime
-  // `task` tool to `Agent` there. Without this entry a Task policy still
-  // never fires on Copilot's PascalCase payload - the more common of the two
-  // shapes for this integration.
-  // Ref: https://docs.github.com/en/copilot/reference/hooks-reference
   Agent: "Task",
   web_search: "WebSearch",
 };

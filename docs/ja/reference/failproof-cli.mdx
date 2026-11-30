@@ -4,20 +4,20 @@ description: "フックのインストール、ローカルポリシーの管理
 icon: "terminal"
 ---
 
-`npm install -g failproofai` でローカル CLI をインストールします。引数なしで実行するとローカルポリシーダッシュボードが開きます。
+ローカルCLIは `npm install -g failproofai` でインストールします。引数なしで実行するとローカルポリシーダッシュボードが開きます。
 
-このパッケージには Node.js 20.9 以降が必要です。開発環境およびソースインストールには Bun 1.3 以降がサポートされています。`failproofai configure` と `failproofai setup` は `failproofai config` のエイリアスです。`failproofai policy`、`failproofai pack`、`failproofai p` はいずれも `failproofai policies` の別表記です — パックと個別ポリシーはもともと 3 つのコマンドに分かれていましたが、1 つの概念として統合されました。古い表記も引き続き使用できますが、例外が 2 つあります: `pack list <source>` は `policies show <source>` に、`pack build` は `publish` に変更されました。
+このパッケージにはNode.js 20.9以降が必要です。Bun 1.3以降は開発用およびソースインストールでサポートされています。`failproofai configure` と `failproofai setup` は `failproofai config` のエイリアスです。`failproofai policy`、`failproofai pack`、`failproofai p` はいずれも `failproofai policies` の別表記です。パックと個別ポリシーはもともと3つのコマンドに分かれていましたが、今は1つに統合されています。古い表記は引き続き使用できますが、2つだけ例外があります。`pack list <source>` は `policies show <source>` に、`pack build` は `publish` になりました。
 
 ## マシンのセットアップ
 
-CLI をインストールし、マシンキーをシェルに読み込みます。`read -s` を使うとコマンドに表示されずにプロンプトで入力できるため、履歴に残りません:
+CLIをインストールした後、マシンキーをシェルに読み込みます。`read -s` はエコーされないプロンプトで入力を受け取るため、コマンドラインに表示されることはありません。
 
 ```bash
 npm install -g failproofai
 read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
 ```
 
-次に、マシンをセットアップして適用するポリシーを選択します:
+次に、マシンをセットアップして適用するポリシーを選択します。
 
 ```bash
 failproofai config
@@ -25,90 +25,116 @@ failproofai policies add FailproofAI/policies
 failproofai config --status
 ```
 
-`failproofai config` はセットアップのすべてを担います: `failproofaid` サービスのインストール（ルート権限で一度だけ、`sudo -n` 経由 — 対話的なパスワードプロンプトは表示されません）、見つかったすべてのエージェント CLI へのフックの接続、キーが有効な場合の Cloud への接続を行います。ターミナルがない環境（CI、コンテナ、エージェントが操作している場合など）では、対話なしで設定を適用し、指定された操作が完了しない場合は終了コード 1 で終了します。
+`failproofai config` はセットアップのすべてを担います。`failproofaid` サービスのインストール（rootで1回 — ターミナルではsudoパスワードを求められ、セットアップ完了前にそれが失効した場合は再度求められます。ターミナルがない場合は `sudo -n` を使用し、プロンプトは表示されません）、見つかったすべてのエージェントCLIへのフックの設定、そしてCloudへの接続を行います。ターミナルがない場合（CI、コンテナ、エージェントによる自動実行）は、確認なしに設定を適用し、指定された操作が1つでも完了しなかった場合は終了コード1で終了します。
 
-ポリシーは**何も**選択されません。それは 2 番目のコマンドの役割であり、これがなければ新しく設定されたマシンは常時オンのガードのみを適用します。
+ターミナルでは、未接続のマシンで **Cloud への接続** ステップが始まると、すぐに **FailproofAI Cloud へのログイン** が開始されます。Tabキーを押すと **APIキーの貼り付け** または **オープンソースとして使用** などの他のオプションを選択できます。ログインするとリンクが開きます。SSHや画面なしの環境ではリンクが表示され、任意のデバイスで開けます。サインアップまたはサインインし、組織を選択または作成してマシンを承認すると、ターミナルが自動的に承認を検出し、承認者と対象組織を表示します。キーはセットアップ完了後、デーモンがインストールされた時点で発行されます。有効なキーですでに接続済みのマシンでは、このステップは **現在の接続を維持する** が先頭に表示されるメニューになるため、セットアップを再実行しても自動的にブラウザが開くことはありません。保存されたキーが機能しない場合はすぐにログインが再開され、その理由が表示されます。再ログインすると新しいキーが生成され、古いキーは失効させるまで使い続けられます。ブラウザログイン以前のCloudはその旨を表示し、他のオプションを提示します。
 
-`--token` よりも環境変数を推奨します: コマンドライン引数はシステム上のすべてのユーザーが `ps` で読み取れるためです。ただし、環境変数が保護するのはその点のみです — `export` を含め、コマンドに直接キーを入力するとシェル履歴に残るため、上記のように `read -s` で読み込んでいます。CI では、シェルトレーシング（`set -x`）をオフにした状態でシークレットストアから設定してください。オンにするとトレースに出力されてしまいます。
+初期状態ではポリシーは **なし** に設定されます。ポリシーの設定は2番目のコマンドの役割であり、それなしでは新しく設定されたマシンは常時有効なガードのみを適用します。
+
+`--token` よりも環境変数を優先してください。コマンドライン引数はそのマシンのすべてのユーザーが `ps` から読み取ることができます。変数が保護するのはその点のみです。`export` を含むコマンドに直接キーを入力した場合はシェル履歴に残るため、上記のように `read -s` で読み込んでください。CIでは、シークレットストアから設定し、シェルのトレース（`set -x`）をオフにしてください。オンにすると値が出力されます。
 
 <Warning>
-  `--connect <url>` は**すでにセットアップ済み**のマシンを登録します。登録が成功するとすぐに返り、デーモンのインストールやフックの接続は行いません。まだセットアップされていないマシンには `failproofai config`（または `failproofai config --token <key>`）を使用してください。そうしないと、接続済みと表示されながら何も収集・適用されない状態になります。
+  `--connect <url>` は **すでにセットアップ済みの** マシンを登録します。登録が成功した時点で即座に返り、デーモンのインストールやフックの設定は行いません。まだセットアップしていないマシンには、`failproofai config`（または `failproofai config --token <key>`）を使用してください。そうしないと、実際には何も収集・適用していないのに接続済みと表示される状態になります。
 </Warning>
 
-引数なしで `failproofai` を実行するとローカルポリシーダッシュボードが開きます。
+引数なしで `failproofai` を実行すると、ローカルポリシーダッシュボードが開きます。
 
 | コマンド | 動作 |
 | --- | --- |
-| `failproofai config` | マシンをセットアップ: エージェント、デーモン、キーがある場合は Cloud も接続 |
-| `failproofai config --token <key>` | 対話なしで一括セットアップと接続 |
-| `failproofai config --connect <url>` | **すでに**セットアップ済みのマシンを登録 — デーモンとフックは対象外 |
-| `failproofai config --status` | 接続、デーモン、配信、一時停止の状態を表示 |
-| `failproofai policies` | 組み込み、カスタム、規約、パック、Cloud 管理のポリシーを一覧表示 |
-| `failproofai policies --install` | エージェント CLI にフックを接続。それ自体はポリシーを有効化しない |
-| `failproofai policies add <name>` | ポリシーを 1 つ有効化 — 組み込みポリシー、またはインストール済みパックの `<pack-id>:<name>` |
-| `failproofai policies remove <name>` | ポリシーを 1 つ無効化、同じ命名規則 |
-| `failproofai policies --uninstall` | ポリシーを無効化するかハーネスフックを削除 |
-| `failproofai policies show <owner>/<repo>` | パックが持つ内容をマニフェストから確認（適用前に） |
-| `failproofai policies show <owner>/<repo> --releases` | 公開済みの全バージョンと現在のバージョン |
-| `failproofai policies add <source>` | GitHub リリースからポリシーパックをインストール; タグなしは最新版を取得してピン留め |
-| `failproofai publish` | 独自ポリシーをパックとして公開; `--init` でひな形を作成 |
-| `failproofai policies remove <publisher/name>` | パックをアンインストール |
-| `failproofai audit` | ローカルエージェント履歴をスキャンしてローカル監査ビューを開く |
-| `failproofai audit --schedule [days] --email <address>` | 定期的なローカルスキャンをスケジュールし、結果をメール送信 |
-| `failproofai audit --status` | レポートアドレス、間隔、次回スキャン予定を表示 |
-| `failproofai audit --no-schedule` | 監査履歴を削除せずに定期スキャンを停止 |
-| `failproofai harness list` | 追加のキャプチャパスを一覧表示 |
-| `failproofai flush --wait` | 現在のイベントスプールを配信 |
-| `failproofai backfill --since 30d` | 以前に通過した履歴を再読み込み |
-| `failproofai config --pause [duration]` | 現在のローカルセッションを一時停止（デフォルト 30 分、最大 8 時間） |
-| `failproofai config --resume` | 一時停止中のローカルセッションを再開; `--all` ですべての一時停止を解除 |
-| `failproofai update` | パッケージマイグレーションを完了してデーモンを更新 |
-| `failproofai migrate --dry-run` | ホームレイアウトのマイグレーション予定をプレビューまたは実行 |
-| `failproofai uninstall` | パッケージを削除する前にフックとデーモンを削除 |
-| `failproofai --version` | インストール済みパッケージのバージョンを表示 |
-| `failproofai --help` | コマンドと全体的な使い方を表示 |
+| `failproofai config` | マシンをセットアップします。エージェント、デーモン、Cloud — ブラウザ経由でログイン、キーの貼り付け、またはオープンソースとして使用。マシン上のすべてのエージェントに、オンラインの [FailproofAI スキル](https://github.com/FailproofAI/skills) を指す小さな `failproofai` スキルも追加されます |
+| `failproofai config --token <key>` | 確認なしで一度にセットアップと接続を行います。`jev:evaluate` 権限を持つキーは、`jev.json` が既に存在するか `--no-transcripts` が指定されていない限り、観察モードで [FailproofAI Cloud 経由のJev](/ja/reference/jev-cloud) も有効にします |
+| `failproofai config --connect <url>` | **すでに** セットアップ済みのマシンを登録のみします。デーモンとフックはスキップされます |
+| `failproofai config --status` | 接続、デーモン、配信、一時停止の状態を表示します |
+| `failproofai policies` | 組み込み、カスタム、規約、パック、Cloud管理のポリシーを一覧表示します |
+| `failproofai policies --install` | エージェントCLIにフックを設定します。それ単体ではポリシーを有効にしません |
+| `failproofai policies add <name>` | 1つのポリシーを有効にします。組み込みポリシー、またはインストール済みパックからの `<pack-id>:<name>` 形式 |
+| `failproofai policies remove <name>` | 1つのポリシーを無効にします。同じ命名規則を使用します |
+| `failproofai policies --uninstall` | ポリシーを無効にするか、ハーネスフックを削除します |
+| `failproofai policies show <owner>/<repo>` | インストール前に、マニフェストから読み取ったパックの内容を表示します |
+| `failproofai policies show <owner>/<repo> --releases` | 公開されているすべてのバージョンと、現在インストールされているバージョンを表示します |
+| `failproofai policies add <source>` | GitHubリリースからポリシーパックをインストールします。タグを指定しない場合は最新版を取得してピン留めします |
+| `failproofai publish` | 独自のポリシーをパックとして公開します。`--init` でひな形を生成し、`--min-cli-version <version>` でインストール可能な最古のCLIバージョンを設定します（[パック内のJevチェック](/ja/policies/publish-a-pack#jev-checks-in-a-pack)） |
+| `failproofai policies remove <publisher/name>` | パックをアンインストールします |
+| `failproofai audit` | ローカルのエージェント履歴をスキャンし、ローカル監査ビューを開きます |
+| `failproofai audit --schedule [days] --email <address>` | 定期的なローカルスキャンをスケジュールし、結果をメールで送信します |
+| `failproofai audit --status` | レポートアドレス、間隔、次のスキャン予定時刻を表示します |
+| `failproofai audit --no-schedule` | 監査履歴を削除せずに定期スキャンを停止します |
+| `failproofai harness list` | 追加のキャプチャパスを一覧表示します |
+| `failproofai otel status` | オプションの [OpenTelemetryレポート](/ja/reference/otel) を確認します |
+| `failproofai jev --url <url> --key-stdin` | Jevを1ステップでセットアップします。プロバイダーはURLのホストから取得されます |
+| `failproofai jev setup --provider <kind> --key-stdin` | [Jev](/ja/reference/jev-providers) が独自のエンドポイントとキーを通じてツール呼び出しを評価するよう設定します |
+| `failproofai jev setup --provider failproofai` | このマシンのCloudキーを使用して [FailproofAI Cloud 経由](/ja/reference/jev-cloud) でJevがツール呼び出しを評価するよう設定します |
+| `failproofai jev setup --mode <m>` | Jevのモードを切り替えます。`enforce`、`observe`、または `off`（設定を保持したままJevの問い合わせを停止）|
+| `failproofai jev status` | Jevの設定、権限、最近のフォールバックを表示します。キーは表示されません |
+| `failproofai jev test` | ライブのJevリクエストを1件送信し、レイテンシとバージョンを表示します。応答がフックに対して遅延または不正な場合は終了コード1で終了します |
+| `failproofai jev models` | エンドポイントの `GET <base>/models` が返すモデルIDを一覧表示します |
+| `failproofai jev remove` | Jevをオフにします。フックは以前と同様に正規表現ポリシーのみで動作します |
+| `failproofai flush --wait` | 現在のイベントスプールを配信します |
+| `failproofai backfill --since 30d` | 以前に処理済みの履歴を再送信します |
+| `failproofai config --pause [duration]` | 現在のローカルセッションをデフォルト30分（最大8時間）一時停止します |
+| `failproofai config --resume` | 一時停止中のローカルセッションを再開します。`--all` を追加するとすべての一時停止を解除します |
+| `failproofai update` | パッケージのマイグレーションを完了し、デーモンを更新します |
+| `failproofai migrate --dry-run` | ホームレイアウトの保留中のマイグレーションをプレビューまたは実行します |
+| `failproofai uninstall` | パッケージを削除する前に、フック、`failproofai` スキル、デーモンを削除します |
+| `failproofai --version` | インストール済みパッケージのバージョンを表示します |
+| `failproofai --help` | コマンドと全体的な使用方法を表示します |
+| `failproofai help <command>` | 1つのコマンドのオプションと例を表示します。`failproofai <command> --help` と同等です |
+| `failproofai <command> --no-color` | カラーなしで出力します。`NO_COLOR=1` と同等です。コマンドの前後どちらでも指定できます |
 
 ## 設定フラグ
 
 | フラグ | 用途 |
 | --- | --- |
-| `--token <key>` | 非対話的にセットアップと接続; `FAILPROOFAI_CLOUD_TOKEN` からも読み取り可能 |
-| `--url <url>` | `app.befailproof.ai` 以外の場所に接続; `FAILPROOFAI_CLOUD_URL` からも読み取り可能 |
-| `--connect <url>` | すでにセットアップ済みのマシンのみ登録。デーモンとすべてのフックをスキップ |
-| `--machine-id <id>` | 固定マシン ID を設定 |
-| `--machine-label <name>` | **すでに接続済み**のマシンの名前を変更。それ自体はセットアップを実行しないため、セットアップ中ではなく `failproofai config` の後に使用すること |
-| `--no-transcripts` | トランスクリプト内容なしで決定を送信 |
-| `--disconnect` | Cloud ポリシーの取得とイベント配信を停止 |
-| `--status` | 現在のマシン状態を表示 |
-| `--pause [duration]` | 現在のディレクトリの最新セッションを一時停止; 秒、分、時間を受け付け、デフォルトは 30 分 |
-| `--resume` | 一致する一時停止を早期終了 |
-| `--session <id>` | 一時停止または再開の対象セッションを明示的に指定 |
-| `--all` | `--resume` と併用して、すべてのアクティブな一時停止を終了 |
+| `--token <key>` | 非インタラクティブにセットアップと接続を行います。`FAILPROOFAI_CLOUD_TOKEN` からも読み込まれます |
+| `--oss` | Cloud接続なしでオープンソースとして使用します。既存の接続はそのまま維持されます |
+| `--agents <a,b>` | 確認なしでこれらのエージェント（または `all`）をトレースします |
+| `--url <url>` | `app.befailproof.ai` 以外の場所に接続します。`FAILPROOFAI_CLOUD_URL` からも読み込まれます |
+| `--connect <url>` | すでにセットアップ済みのマシンで登録のみ行います。デーモンとすべてのフックをスキップします |
+| `--machine-id <id>` | `--connect` 用のマシンID。デフォルトは安定したIDです |
+| `--machine-label <name>` | 単独で使用すると **すでに接続済みの** マシンの名前を変更します（セットアップは実行されません）。`--token` と併用すると指定した名前で接続します。`FAILPROOFAI_CLOUD_TOKEN` のみに設定されたキーでは不十分です。`--machine-label` を `--token` なしで使用すると名前変更になるためです。`--oss` または `--agents` と併用すると、すでに接続済みのマシンの名前を変更しますが、未セットアップのマシンでは拒否されます。`--oss` は接続を行わず、`--agents` は接続にキーまたはインタラクティブなCloudサインインが必要なためです |
+| `--no-transcripts` | トランスクリプトの内容なしで判定結果のみを送信し、Cloud Jevも有効にしません（有効にするとチェック済みの各ツール呼び出しと直近のプロンプトが送信されます）。FailproofAI Cloud経由でJevを実行している `jev.json` は削除されます |
+| `--disconnect` | CloudポリシーのプルとイベントDeliveryを停止します。Cloud JevキーとFailproofAI Cloudを参照する `jev.json` も削除されます。独自のJev設定はそのまま維持されます |
+| `--status` | 現在のマシン状態を表示します |
+| `--pause [duration]` | 現在のディレクトリの最新セッションを一時停止します。秒、分、時間を受け付け、デフォルトは30分です |
+| `--resume` | 一致する一時停止を早期に終了します |
+| `--session <id>` | 一時停止または再開の対象とするセッションを明示的に指定します |
+| `--all` | `--resume` と併用すると、すべてのアクティブな一時停止を解除します |
 
-ローカルの一時停止は、組み込み、カスタム、規約、パックのポリシーを 1 セッションの間だけ停止します。一時停止は必ず期限切れになり、Cloud 管理のポリシーは無効化されません。`block-failproofai-commands` は常時オンで無効化も一時停止もできず、インストゥルメント済みエージェントがこの回避策を使うことを防ぎます。
+ローカルの一時停止は、1セッションの間、組み込み、カスタム、規約、パックのポリシーを停止します。一時停止は必ず期限切れになり、実行中の最初の一時停止から最長8時間で解除されます。Cloud管理ポリシーや `block-failproofai-commands`（常時オンで無効化・一時停止不可）は無効になりません。このガードは、エージェントが自分自身を一時停止しようとする直接的な方法（`failproofai config --pause` の実行や `~/.failproofai/state/sessions/` 配下への一時停止ファイルの書き込み）を防ぎます。ただし、コマンド自体は読み取りますが、スクリプトが実行時に行う操作は読み取りません。そのため、エージェントが作成して実行するスクリプトは同じ状態に到達できます。一時停止ファイルは、記述者の確認ではなく、有効な期限と1分以内の未来の開始時刻が設定されているかどうかで検証されます。
 
 ## ポリシーフラグ
 
 | フラグ | 用途 |
 | --- | --- |
-| `--install`, `-i` | ハーネスフックをインストール。後続の名前はそのポリシーを有効化; 名前なしの場合はポリシー変更なし |
-| `--uninstall`, `-u` | ポリシーを無効化またはフックを削除 |
-| `--cli <names...>` | サポートされているハーネスを 1 つ以上指定 |
-| `--scope user\|project\|local\|all` | 設定スコープを選択; `all` はアンインストール用 |
-| `--beta` | ベータポリシーを含める |
-| `--custom`, `-c <path>` | カスタムポリシーファイルを検証して読み込み; 繰り返し指定可能 |
+| `--install`, `-i` | ハーネスフックをインストールします。後続の名前が指定されたポリシーを有効にします。指定がない場合、ポリシーは変更されません |
+| `--uninstall`, `-u` | ポリシーを無効にするか、フックを削除します |
+| `--cli <names...>` | 1つ以上のサポート対象ハーネスを対象にします |
+| `--scope user\|project\|local\|all` | 設定スコープを選択します。`all` はアンインストール用です |
+| `--beta` | ベータポリシーを含めます |
+| `--custom`, `-c <path>` | `--install` と併用すると、カスタムポリシーファイルを検証して読み込みます。繰り返し指定可能です。`--uninstall -c` はすべてのカスタムポリシーファイルを削除します |
+| `--policy`, `--only <a,b>` | パックからこれらのポリシーのみをインストールします |
+| `--category <x,y>` | パックからこれらのカテゴリのみをインストールします |
+| `--all` | すべてのポリシーを一覧表示します。パックと併用するとすべてをインストールします |
+| `--releases` | `show` と併用すると、パックのリリース一覧とインストール済みのバージョンを表示します |
 
-## 配信とメンテナンスフラグ
+## 配信とメンテナンスのフラグ
 
 | コマンド | フラグ |
 | --- | --- |
-| `backfill` | `--since <30d\|6m\|YYYY-MM-DD>`, `--dry-run` |
+| `backfill` | `--since <30d\|6m\|1y\|YYYY-MM-DD>`, `--agents <a,b>`, `--dry-run` |
 | `flush` | `--wait`, `--timeout <seconds>` |
 | `update` | `--no-daemon` |
 | `migrate` | `--dry-run` |
-| `uninstall` | `--purge`, `--dry-run`, `--yes` |
+| `uninstall` | `--purge`, `--dry-run`, `--yes` (`-y`) |
 
-`failproofai update` は `npm install -g failproofai@latest` の後に実行してください。ホームレイアウトのマイグレーション、対応するデーモンバイナリのインストール、サービスの再起動を行います。`--no-daemon` はレイアウトマイグレーションのみを実行します。
+### ハーネスごとのバックフィル
+
+`backfill` は、Cloudに接続されたマシンで、コレクターがすでに読み取った履歴を再送信します。`--since` はほとんどのハーネスのウィンドウを設定しますが、2つの例外があります。
+
+- **Goose、OpenCode、Devin** は `--since` の指定に関わらず全履歴を送信します。これらのハーネスの履歴はデータベースに保存されており、コレクターが時間ウィンドウなしで読み取るため、`--dry-run` ではすべてのセッションとして報告されます。
+- **Hermes** の履歴は `backfill` では再送信されません。
+
+`failproofai update` は `npm install -g failproofai@latest` の後に実行することをお勧めします。ホームレイアウトのマイグレーション、対応するデーモンバイナリのインストール、サービスの再起動を行います。その後、すでにFailproofAIを使用しているすべてのHermesプロファイルをリンク済みのネイティブプラグインに移行し、プロファイルごとに1行出力します。`--no-daemon` はデーモンのステップをスキップします。デーモンを置き換えられなかった場合、マイグレーションが失敗した場合、またはHermesプロファイルを移行できなかった場合（例：実行中のデーモンがネイティブプラグインを提供できない場合は、シェルフックがそのまま維持されます）、`update` は0以外の終了コードで終了します。
 
 ## ハーネスパス
 
@@ -120,9 +146,9 @@ failproofai harness remove-path <harness> <path-or-label>
 
 サポートされているハーネス名は `claude`、`codex`、`copilot`、`cursor`、`opencode`、`pi`、`hermes`、`openclaw`、`factory`、`devin`、`antigravity`、`goose` です。
 
-ラベルは、2 つのルートが同じプロジェクトのコピーを含む場合に、派生エージェント ID を名前空間で区別します。重複するルートと重複するラベルは、収集の重複やカーソルの破損を防ぐために拒否されます。追加パスの設定はデーモンの再起動なしにリロードされます。
+ラベルは、2つのルートに同じプロジェクトのコピーが含まれている場合に、派生したエージェントIDの名前空間を分けます。重複するルートや重複したラベルは、コレクションの重複やカーソルの破損を防ぐために拒否されます。追加パスの設定はデーモンの再起動なしにリロードされます。
 
-コンテナ環境では、ファイルで設定された追加パスをカンマ区切りの変数 `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` で置き換えることができます。例:
+コンテナ環境では、ファイルで設定された追加パスを、`FAILPROOFAI_<HARNESS>_EXTRA_PATHS` という名前のカンマ区切り変数で置き換えることができます。例：
 
 ```bash
 export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/openclaw-b"
@@ -130,30 +156,30 @@ export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/opencl
 
 ## 環境変数
 
-永続的なマシン動作には設定ファイルを使用してください。環境変数はコンテナ、テスト、単一プロセスに最も適しています。
+永続的なマシン動作には設定ファイルを使用してください。環境変数は、コンテナ、テスト、単一プロセスに最も有効です。
 
 | 変数 | 用途 |
 | --- | --- |
-| `FAILPROOFAI_CLOUD_TOKEN` | `--token` の代わりに使用する Cloud キー。こちらを推奨: 引数はシステム上のすべてのユーザーが `ps` で読み取れます。`read -s` または CI のシークレットストアから設定し、コマンドに直接キーを入力しないでください（どちらの方法でもシェル履歴に残ります） |
-| `FAILPROOFAI_CLOUD_URL` | `--url` の代わりに使用する Cloud URL。デーモンが読み取るのと同じ変数 |
-| `FAILPROOFAI_HOME` | `~/.failproofai` レイアウト全体を別の場所に移動 |
-| `FAILPROOFAI_LOG_LEVEL` | ローカルログの詳細レベルを設定 |
-| `FAILPROOFAI_HOOK_LOG_FILE` | フック診断を指定ファイルに書き込み |
-| `FAILPROOFAI_TELEMETRY_DISABLED=1` | このプロセスの匿名テレメトリを無効化 |
-| `FAILPROOFAI_NO_FIRST_RUN=1` | 対話的な初回セットアップをスキップ |
-| `FAILPROOFAI_NO_AUTO_AUDIT=1` | セットアップ後のローカル監査をスキップ |
-| `FAILPROOFAI_LLM_BASE_URL` | LLM ポリシーが使用する OpenAI 互換エンドポイントを上書き |
-| `FAILPROOFAI_LLM_API_KEY` | LLM ポリシーが使用する API キーを提供 |
-| `FAILPROOFAI_LLM_MODEL` | LLM ポリシーが使用するモデルを選択 |
-| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | カスタムポリシーモジュールの読み込み時間を制限 |
-| `FAILPROOFAI_NO_DOWNLOAD=1` | パックとデーモンバイナリの取得を拒否; インストール済みのものは引き続き適用 |
-| `FAILPROOFAI_PACK_BASE_URL` | `github.com` の代わりにミラーからパックを取得 |
-| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | 1 つのハーネスに設定された追加キャプチャパスを置き換え |
-| `NO_COLOR` | カラーターミナル出力を無効化 |
+| `FAILPROOFAI_CLOUD_TOKEN` | `--token` の代わりに使用するCloudキー。こちらを推奨します。引数はすべてのユーザーが `ps` から読み取ることができます。`read -s` またはCIのシークレットストアから設定し、コマンドに直接キーを入力しないでください。どちらの方法でもシェル履歴に残ります |
+| `FAILPROOFAI_CLOUD_URL` | `--url` の代わりに使用するCloud URL。デーモンが読み込む変数と同じです |
+| `FAILPROOFAI_HOME` | `~/.failproofai` のレイアウト全体を別の場所に移動します |
+| `FAILPROOFAI_LOG_LEVEL` | ローカルのログ詳細度を設定します |
+| `FAILPROOFAI_HOOK_LOG_FILE` | フックの診断情報を指定ファイルに書き込みます |
+| `FAILPROOFAI_TELEMETRY_DISABLED=1` | このプロセスの匿名テレメトリーを無効にします |
+| `FAILPROOFAI_NO_FIRST_RUN=1` | インタラクティブな初回セットアップをスキップします |
+| `FAILPROOFAI_NO_AUTO_AUDIT=1` | セットアップ後のローカル監査をスキップします |
+| `FAILPROOFAI_LLM_BASE_URL` | LLMポリシーが使用するOpenAI互換エンドポイントを上書きします |
+| `FAILPROOFAI_LLM_API_KEY` | LLMポリシーが使用するAPIキーを指定します |
+| `FAILPROOFAI_LLM_MODEL` | LLMポリシーが使用するモデルを選択します |
+| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | カスタムポリシーモジュールの読み込み時間に上限を設けます |
+| `FAILPROOFAI_NO_DOWNLOAD=1` | パックとデーモンバイナリの取得を拒否します。インストール済みのものは引き続き適用されます |
+| `FAILPROOFAI_PACK_BASE_URL` | `github.com` の代わりにミラーからパックを取得します |
+| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | 1つのハーネスに設定された追加キャプチャパスを置き換えます |
+| `NO_COLOR` | ターミナルのカラー出力を無効にします。`--no-color` は1つのコマンドに対して同じ効果を持ちます |
 
-`CLAUDE_PROJECTS_PATH`、`CURSOR_HOME`、`HERMES_HOME`、`OPENCLAW_HOME` などのエージェント固有のホーム変数は、Failproof AI がそのハーネスのローカルセッションを検出する場所を上書きします。
+`CLAUDE_PROJECTS_PATH`、`CURSOR_HOME`、`HERMES_HOME`、`OPENCLAW_HOME` などのエージェント固有のホーム変数は、Failproof AI がそのハーネスのローカルセッションを探す場所を上書きします。
 
-## マシンを安全に一時停止または削除する
+## マシンの安全な一時停止と削除
 
 ```bash
 failproofai config --pause
@@ -161,9 +187,9 @@ failproofai config --status
 failproofai config --resume
 ```
 
-ローカルセッションの一時停止は Cloud 管理のポリシーを無効化しません。ロールアウト自体が問題の場合は、Cloud の適用ワークフローを通じて Cloud のデプロイを復元してください。
+ローカルセッションの一時停止はCloud管理ポリシーを無効にしません。ロールアウト自体が問題の場合は、Cloud の **fix → deploy policies** からCloudのデプロイを復元してください。
 
-npm パッケージを削除する前に、インストール済みのフックとデーモンを削除してください:
+npmパッケージを削除する前に、インストール済みのフックとデーモンを削除してください。
 
 ```bash
 failproofai uninstall --dry-run
@@ -174,5 +200,5 @@ npm rm -g failproofai
 バージョン固有の詳細は `failproofai <command> --help` で確認してください。
 
 <Warning>
-  `npm rm -g failproofai` の前に `failproofai uninstall` を実行してください。npm はインストール済みのエージェントフックやデーモンサービスを削除しません。
+  `npm rm -g failproofai` の前に `failproofai uninstall` を実行してください。npmはインストール済みのエージェントフック、`failproofai` スキル、デーモンサービスを削除しません。
 </Warning>

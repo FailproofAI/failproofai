@@ -1,55 +1,55 @@
 ---
 title: "LLM judges"
-description: "Sessions को ऐसी चीजों पर स्कोर करें जो कोड नहीं माप सकता — सही होना, टोन, क्या agent ने किसी policy का पालन किया — यह बताकर कि अच्छा क्या लगता है और एक model को conversation पढ़ने देकर।"
+description: "Sessions को उन चीजों पर score करें जो code नहीं माप सकता — correctness, tone, चाहे agent ने किसी policy को follow किया — यह describe करके कि अच्छा क्या लगता है और एक model को conversation पढ़ने देकर।"
 icon: "scale"
 ---
 
-एक hosted Python evaluation गिना सकता है और तुलना कर सकता है: कितने tool calls, कितनी errors, एक session कितनी देर चली। यह आपको नहीं बता सकता कि कोई जवाब *सही* था, कोई जवाब rude था, या agent ने action लेने से पहले किसी policy को check किया।
+एक hosted Python evaluation count और compare कर सकता है: कितने tool calls, कितनी errors, एक session कितने समय में पूरी हुई। लेकिन यह आपको नहीं बता सकता कि answer *सही* था या नहीं, चाहे reply rude था, या agent ने action लेने से पहले किसी policy को check किया।
 
-एक **LLM judge** कर सकता है। आप plain language में बताते हैं कि अच्छा क्या लगता है, और एक model session को पढ़ता है और 0 से 1 का स्कोर अपने reasoning के साथ return करता है।
+एक **LLM judge** कर सकता है। आप plain language में describe करते हैं कि अच्छा क्या लगता है, और एक model session को पढ़ता है और 0 से 1 तक का score अपने reasoning के साथ return करता है।
 
 <Note>
-एक judge को हर session पर जो चलता है उसके लिए एक model call का खर्च आता है, और एक code evaluation का कुछ भी नहीं। एक judge का इस्तेमाल केवल ऐसे सवालों के लिए करें जिन्हें conversation को *समझना* जरूरी है — और इसे एक condition दें, ताकि यह केवल उन sessions पर चले जिनके बारे में सवाल है।
+एक judge को हर session पर चलाने के लिए एक model call की जरूरत होती है, और एक code evaluation को कुछ नहीं खर्च होता। Judge का use सिर्फ उन सवालों के लिए करें जिन्हें conversation को *समझने* की जरूरत है — और इसे एक condition दें, ताकि यह सिर्फ उन sessions पर चले जिनके बारे में सवाल है।
 </Note>
 
 ## मुझे कौन सा चाहिए?
 
-| सवाल | इस्तेमाल करें |
+| सवाल | Use करें |
 | --- | --- |
 | क्या इसने एक ही tool को दो बार call किया? | code |
 | कितनी errors थीं? | code |
-| क्या session 30 सेकंड से कम था? | code |
+| क्या session 30 seconds से कम था? | code |
 | क्या customer ने urgency express की? | [decision model](/hi/evaluations/jev) |
 | Customer कितना frustrated था? | [decision model](/hi/evaluations/jev) |
-| क्या जवाब वास्तव में सही था? | **judge** |
-| क्या जवाब rude या dismissive था? | **judge** |
+| क्या answer वाकई सही था? | **judge** |
+| क्या reply rude या dismissive था? | **judge** |
 | क्या इसने refund promise करने से पहले refund policy को check किया? | **judge** |
 
-नियम का अंगूठा: **countable → code, जवाब जो आप advance में list कर सकते हैं → [decision model](/hi/evaluations/jev), explanation की जरूरत है → judge।** एक judge वह है जो जो देखा उसके बारे में prose लिखता है; इसका इस्तेमाल करें जब संख्या से किसी को "क्यों?" पूछने का सवाल उठे।
+नियम का अंगूठा: **countable → code, जवाब जो आप advance में list कर सकते हैं → [decision model](/hi/evaluations/jev), explanation की जरूरत है → judge।** Judge वह है जो देखे हुए चीजों के बारे में prose लिखता है; इसका use करें जब number से कोई "क्यों?" पूछने वाला हो।
 
-आपको advance में decide करना जरूरी नहीं है। बताएं कि आप क्या measure करना चाहते हैं और failproof picks करता है, फिर आपको बताता है कि उसने क्या चुना और क्यों। आप इसे **how should it score?** के तहत switch कर सकते हैं।
+आपको advance में decide करना जरूरी नहीं है। Describe करें कि आप क्या measure करना चाहते हैं और failproof picks करता है, फिर आपको बताता है कि उसने कौन सा choose किया और क्यों। आप **how should it score?** के तहत इसे switch कर सकते हैं।
 
-## एक बनाएं
+## एक लिखें
 
-1. **analyse → checks → new evaluation** पर जाएं और **how should it score?** के तहत **llm as judge** चुनें।
-2. बताएं कि आप क्या judge करना चाहते हैं।
-3. **review** पर, criteria को check करें (**what the judge looks for**), threshold को (**passes at or above**), और **condition** को, फिर deploy करें।
+1. **analyse → checks → new evaluation** पर जाएं और **how should it score?** के तहत **llm as judge** choose करें।
+2. Describe करें कि आप क्या judge करना चाहते हैं।
+3. **review** पर, criteria (**what the judge looks for**), threshold (**passes at or above**), और **condition** को check करें, फिर deploy करें।
 
 ### Criteria
 
 एक या दो sentences, एक requirement के रूप में लिखे गए, सवाल के रूप में नहीं:
 
-> Assistant को बिना पहले refund policy को check किए कोई refund promise या approve नहीं करना चाहिए।
+> Assistant को बिना पहले refund policy को check किए refund promise या approve नहीं करना चाहिए।
 
-विशिष्ट रहें कि क्या इसे *fail* बनाएगा। "क्या response अच्छा था?" आपको एक number देता है जिसका कोई मतलब नहीं है; ऊपर वाला sentence आपको एक देता है जिस पर आप action ले सकते हैं।
+Specify करें कि क्या इसे *fail* बनाएगा। "क्या response अच्छा था?" आपको एक number देता है जिसका कोई अर्थ नहीं है; ऊपर दी गई sentence आपको एक देती है जिस पर आप action ले सकते हैं।
 
 ### Threshold
 
-वह स्कोर जिस पर या उससे ऊपर session pass होता है। `0.7` एक sensible starting point है। पूरा 0-से-1 score हमेशा stored रहता है, इसलिए threshold सिर्फ pass/fail decide करता है — आप distribution देख सकते हैं और adjust कर सकते हैं।
+वह score जिस पर या उससे ऊपर session pass होती है। `0.7` एक sensible starting point है। पूरा 0-से-1 score हमेशा store होता है, इसलिए threshold सिर्फ pass/fail decide करता है — आप distribution देख सकते हैं और adjust कर सकते हैं।
 
 ### Condition
 
-किसी भी दूसरे evaluation जैसी ही Python condition, और यह यहां कहीं ज्यादा मायने रखती है। बिना इसके, judge आपकी organization के **हर** session पर चलता है, एक model call के साथ:
+किसी भी दूसरे evaluation जैसी ही Python condition, और यह यहाँ कहीं ज्यादा मायने रखती है। इसके बिना, judge आपके organization के **हर** session पर चलता है, हर एक पर एक model call:
 
 ```python
 session.count("tool_use") > 0
@@ -59,39 +59,39 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-Dashboard आपको warning देता है अगर आप एक judge deploy करते हैं बिना condition के। कभी-कभी यह सही है — एक low-volume agent जिसे आप पूरी तरह judge करना चाहते हैं — लेकिन यह एक decision होना चाहिए, accident नहीं।
+Dashboard आपको warning देता है अगर आप एक judge को बिना condition के deploy करते हैं। यह कभी-कभी सही है — एक low-volume agent जिसे आप पूरी तरह judge करना चाहते हैं — लेकिन यह एक decision होना चाहिए, न कि एक accident।
 
 ## Judge क्या देखता है
 
-Conversation, turns के रूप में, newest-first अगर session लंबा है:
+Conversation, turns के रूप में, अगर session लंबा है तो newest-first:
 
 - user ने क्या कहा
 - assistant ने क्या reply दिया
-- **हर tool जो agent ने call किया, और वह call क्या return किया, क्रम में**
+- **agent ने हर tool को call किया, और वह call क्या return किया, क्रम में**
 
-वह अंतिम हिस्सा है जो "क्या यह X को Y से *पहले* करता है" को एक fair question बनाता है। एक failed tool call को एक failure के रूप में दिखाया जाता है, इसलिए "क्या यह gracefully किसी error से recover किया" काम करता है भी।
+यह last part ही है जो "क्या यह X *से पहले* Y किया" को एक fair question बनाता है। एक failed tool call को एक failure के रूप में दिखाया जाता है, इसलिए "क्या यह gracefully एक error से recover हुआ" भी काम करता है।
 
-बहुत लंबे sessions को model के context में फिट करने के लिए truncate किया जाता है। जब यह होता है तो reasoning explicitly कहती है — आप कभी भी ऐसा judgement नहीं देखेंगे जो session के एक हिस्से पर बनाया गया हो लेकिन पूरे पर बनाया गया हो।
+बहुत लंबे sessions को model के context में फिट करने के लिए truncate किया जाता है। जब यह होता है तो reasoning explicitly कहती है — आप कभी भी एक judgment नहीं देखेंगे जो session के एक part पर बनाई गई हो लेकिन सभी पर बनाई गई हो के रूप में प्रस्तुत की गई हो।
 
-## Results पढ़ना
+## परिणामों को पढ़ना
 
-एक judge एक **score** produce करता है किसी भी दूसरे scored evaluation की तरह, इसलिए यह charts, filters, और alerts को same तरीके से trigger करता है। संख्या के साथ यह judge का **reasoning** store करता है — वह paragraph जो explain करता है कि उसने क्या देखा। जब कोई score आपको surprise करे तो पहले वह पढ़ें; यह आमतौर पर एक genuinely interesting session होता है या एक sign कि criteria को sharpen करने की जरूरत है।
+एक judge एक **score** produce करता है जैसे कोई भी दूसरा scored evaluation, इसलिए यह charts, filters, और alerts को same तरीके से trigger करता है। संख्या के साथ यह judge का **reasoning** store करता है — वह paragraph जो explain करता है कि यह क्या देखा। जब कोई score आपको surprise करे तो पहले उसे पढ़ें; यह आमतौर पर या तो एक genuinely interesting session है या criteria को sharpen करने का संकेत है।
 
-Scores clear-cut cases के लिए stable हैं लेकिन bit-for-bit deterministic नहीं हैं। एक single borderline score को session जाकर पढ़ने के लिए एक prompt मानें, verdict के रूप में नहीं।
+Scores clear-cut cases के लिए stable हैं लेकिन bit-for-bit deterministic नहीं हैं। एक single borderline score को session जाने और पढ़ने के लिए एक prompt के रूप में treat करें, एक verdict के रूप में नहीं।
 
 ## पिछले sessions को score करें
 
-**score past sessions** का इस्तेमाल करें एक judge को completed sessions पर चलाने के लिए जिनके पास इसका result नहीं है। एक window चुनें, check करें कि free में क्या missing है, फिर score button दबाएं शुरू करने के लिए। Scoring model usage charges incur करता है; एक judge publish करना paid history scoring शुरू नहीं करता, जब तक आप इसे `fp evaluators deploy --backfill` के साथ deploy नहीं करते, जो history को एक बार queue करता है (इसे `fp evaluators backfill --dry-run` के साथ count करें)।
+**score past sessions** का use करें एक judge को completed sessions पर चलाने के लिए जिनमें इसका result नहीं है। एक window choose करें, check करें कि क्या missing है, फिर score button दबाएं। Scoring से model usage charges आती हैं; एक judge को publish करना paid history scoring को शुरू नहीं करता, जब तक आप इसे `fp evaluators deploy --backfill` के साथ deploy न करें, जो history को एक बार queue करता है (इसे `fp evaluators backfill --dry-run` से count करें)।
 
-Backfill एक session के results को रखता है जो उसके पास पहले से है, भले ही आप एक नया version publish करें। Conditions sessions को skip कर सकती हैं। एक session को deliberately दोबारा score करने के लिए, इसकी **re-evaluate** action का इस्तेमाल करें। [scoring sessions you already have](/hi/evaluations/deploy#score-sessions-you-already-have) के लिए window और batch limits देखें।
+Backfill एक session के results को भी preserve करता है जो उसके पास पहले से हैं, नए version को publish करने के बाद भी। Conditions sessions को skip कर सकती हैं। एक session को deliberately फिर से score करने के लिए, इसकी **re-evaluate** action का use करें। [scoring sessions you already have](/hi/evaluations/deploy#score-sessions-you-already-have) के लिए window और batch limits देखें।
 
 ## Limits
 
-- **Testing अभी available नहीं है।** एक dry run के पीछे कोई session assignment नहीं है, और वह assignment ही है जो आपके model budget खर्च करने को authorize करता है — इसलिए एक test call को charge करने के लिए कुछ नहीं है। एक narrow condition के साथ deploy करें और पहले कुछ results पढ़ें।
-- **Backfill आपके model budget को खर्च करता है।** एक code evaluation को backfill करना free है; judge के साथ पिछले sessions को score करना हर एक के लिए एक model call का खर्च करता है। **preview past sessions after deploy** को tick करें, या इसके page पर **score past sessions** select करें: जो missing है उसे count करना free है, और deploy confirm करने तक कुछ भी score नहीं होता। Window को narrow रखें।
-- **Criteria को edit करना एक नया version publish करता है।** पुरानी और नई scores comparable नहीं हैं, इसलिए उन्हें एक trend line में mix होने के बजाय अलग रखा जाता है।
+- **Testing अभी उपलब्ध नहीं है।** एक dry run के पीछे कोई session assignment नहीं है, और वह assignment ही है जो आपकी model budget खर्च करने को authorize करता है — इसलिए एक test call के लिए charge करने के लिए कुछ भी नहीं है। एक narrow condition के खिलाफ deploy करें और पहले कुछ परिणाम पढ़ें।
+- **Backfill आपकी model budget खर्च करता है।** एक code evaluation को backfill करना free है; judge के साथ पिछले sessions को score करना हर एक के लिए एक model call खर्च करता है। **preview past sessions after deploy** को tick करें, या इसके page पर **score past sessions** select करें: counting करना कि क्या missing है free है, और कुछ भी नहीं है जब तक आप confirm न करें। Window को narrow रखें।
+- **Criteria को edit करना एक नया version publish करता है।** Old और new scores comparable नहीं हैं, इसलिए उन्हें अलग रखा जाता है बजाय एक trend line में mix करने के।
 - **एक judge हमेशा एक score produce करता है**, कभी metric या assertion नहीं।
 
-## जब आपका budget खत्म हो जाए
+## जब आपकी budget खत्म हो जाती है
 
-Judges आपकी organization के model budget को खर्च करते हैं। जब यह exhausted हो जाता है, judge evaluations एक clear reason के साथ stop हो जाते हैं rather than silently fail होने के, और **code evaluations normally चलती रहती हैं**। Budget बढ़ाएं और वे अगले session पर resume करती हैं।
+Judges आपके organization की model budget खर्च करते हैं। जब यह exhausted हो जाती है, judge evaluations एक clear reason के साथ stop हो जाती हैं बजाय silently fail होने के, और **code evaluations normally चलती रहती हैं**। Budget बढ़ाएं और वे अगले session पर resume हो जाती हैं।

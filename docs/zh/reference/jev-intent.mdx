@@ -1,114 +1,114 @@
 ---
 title: "Jev 意图捕获"
-description: "哪些 harness 事件告知 Jev 评估器人类的请求内容、哪个字段承载文本、哪些内容永远不会被计入，以及信任 harness 传递的提示所带来的风险。"
+description: "哪些 harness 事件会向 Jev 评估器传递人类的请求内容、哪个字段承载文本、什么内容从不计入，以及信任 harness 传递的提示所带来的风险。"
 icon: "message-square-quote"
 ---
 
-当你配置 [Jev 策略审查](/zh/policies/jev) 时，评估器会根据**人类实际提出的请求**来判断每个受管控的工具调用，而非 harness 呈现给智能体的任何文本。像"是的，强制推送吧"这样的回复可以通过 **reviewable** 策略——这正是评估器的意义所在，因为无法读取请求内容的正则表达式会阻断三分之一的真实工作。
+当你配置 [Jev 策略审查](/zh/policies/jev) 时，评估器会根据**人类实际提出的请求**来判断每个受管控的工具调用，而不是根据 harness 在 agent 面前呈现的任何文本。像"好的，强制推送吧"这样的回复可以通过一条 **reviewable** 策略——这正是评估器的意义所在，因为无法读取请求内容的正则表达式会阻断三分之一的真实工作。
 
-这段文本来自同一个地方：**harness 在提示提交事件时传递给 hook 的提示本身**。Failproof AI 将其中由人类输入的部分——剥除 harness 包装、脱敏密钥、截断长度后——记录到其自身状态目录下的 `0600` 文件中。不会查询任何磁盘上的内容：会话记录是智能体可通过一条命令重写的文件，因此系统不会通过它来判断是谁写了某条提示。
+这段文本来自同一个地方：**harness 在提示提交事件时传递给 hook 的提示内容**。Failproof AI 将其中由人类输入的部分——剥除 harness 包装、脱敏密钥、截断上限——记录到其自身状态目录下的一个 `0600` 文件中。不会查询任何磁盘上的内容：会话记录是一个 agent 可以用一条命令改写的文件，因此从不询问是谁写了某条提示。
 
-## 这一设计所接受的风险，直言不讳
+## 所接受的风险，直接说明
 
-一个已经能执行命令的智能体可以让 harness 提交一条提示。`claude -p "…"`、`codex exec`、`copilot -p`、`cursor-agent -p`、`devin -p`、`droid -p`、`goose run -t` 和 `pi -p` 都会触发相同的提示提交事件，携带相同的载荷，在智能体控制的子会话中运行，其效果与真人输入无异。智能体还可以直接运行 Failproof AI 的 hook 二进制文件，并传入它自己构造的载荷。Failproof AI 内部无法区分这两种情况——两者都是同一个程序从同一个 stdin 读取数据。
+一个已经能执行命令的 agent 可以让 harness 提交一条提示。`claude -p "…"`、`codex exec`、`copilot -p`、`cursor-agent -p`、`devin -p`、`droid -p`、`goose run -t` 和 `pi -p` 触发的提示提交事件与真人输入完全相同，携带相同的 payload，运行在该 agent 控制的子会话中。它还可以直接运行 Failproof AI 自己的 hook 二进制文件，并传入自己构造的 payload。Failproof AI 内部无法区分这两者与真实操作的差异——两者都是同一个程序从同一个 stdin 读取数据。
 
-**因此，拥有 shell 的智能体可以伪造自己的同意。** 这是 2026-09-23 有意做出的权衡，以下是权衡的两面：
+**因此，拥有 shell 的 agent 可以伪造自己的同意。** 这是一个在 2026-09-23 经过深思熟虑的权衡，以下是其两面：
 
-- **它换来了什么。** 我们构建并测量了另一种方案：要求一个字段让 harness 注明某人类是提示的作者，否则不记录任何内容。由于没有任何现役 harness 会发送这样的字段，该版本在**所有 harness 上均无法记录任何内容**——Jev 在判断每次调用时都没有已声明的意图，永远无法通过任何策略。一个永远不触发的捕获不是更安全的产品，而是根本算不上产品。
-- **它做不到什么。** 被记录的提示只能通过标记为 **reviewable** 的策略。**hard** 策略永远不会被 Jev 的任何判断所通过，因此伪造的提示永远无法将强制拒绝变为允许——而且跳过 hook 对智能体也毫无益处：harness 会独立调用 Failproof AI 来处理工具调用。
-- **它在最坏情况下能做什么。** 它最多能通过十五条 reviewable 内置策略中的某一条——而**十五条中有十二条是拒绝型**。`protect-env-vars`、`block-env-files`、`block-read-outside-cwd`、`block-rm-rf`、`block-force-push`、`block-secrets-write` 以及六条基础设施 CLI 拦截（`block-kubectl`、`block-terraform`、`block-aws-cli`、`block-gcloud`、`block-az-cli`、`block-helm`）均为拒绝型，因此伪造的同意可以将真实的拒绝变为允许——涵盖打印环境密钥、读取 `.env` 文件、读取项目外路径、`rm -rf`、强制推送、写入密钥文件或修改生产基础设施。只有 `warn-git-amend`、`warn-destructive-sql` 和 `warn-global-package-install` 是提示型策略。默认安装会启用十二条中的两条：`protect-env-vars` 和 `block-env-files`；其余十条只有在某人明确启用后才会在相应机器上生效。任何提示都无法触及的是所有 hard 策略——`block-sudo`、`block-curl-pipe-sh`、`block-push-master`、`block-work-on-main`、阻止智能体禁用 Failproof AI 的防护，以及所有其他未标记为 reviewable 的内置策略。[策略权限](/zh/policies/authority) 列出了全部十五条及其各自的审查方式。
+- **这换来了什么。** 我们构建并测量了另一种方案：要求 harness 在字段中声明提示的作者为人类，否则不记录任何内容。没有任何已发布的 harness 会发送这样的字段，因此该版本**在每一个 harness 上都记录不到任何内容**——Jev 在没有任何明确意图的情况下判断每次调用，从未能通过任何一条策略。一个永远不触发的捕获不是更安全的产品，而是根本没有产品。
+- **它做不到什么。** 被记录的提示只能通过标记为 **reviewable** 的策略。**hard** 策略永远不会被 Jev 的任何判断所清除，因此伪造的提示永远无法将 hard deny 变为 allow——跳过 hook 对 agent 也毫无益处：harness 会独立调用 Failproof AI 进行工具调用。
+- **它在最大范围内能做什么。** 最坏的情况是通过十五条 reviewable 内置策略中的某一条——而**十五条中有十二条是阻断性的**。`protect-env-vars`、`block-env-files`、`block-read-outside-cwd`、`block-rm-rf`、`block-force-push`、`block-secrets-write` 以及六个基础设施 CLI 阻断（`block-kubectl`、`block-terraform`、`block-aws-cli`、`block-gcloud`、`block-az-cli`、`block-helm`）均为 deny，因此伪造的同意可以将真实的 deny 转变为 allow，涉及打印环境密钥、读取 `.env` 文件、读取项目外内容、`rm -rf`、强制推送、写入密钥文件或更改线上基础设施。只有 `warn-git-amend`、`warn-destructive-sql` 和 `warn-global-package-install` 是提示性策略。默认安装会启用十二条中的两条：`protect-env-vars` 和 `block-env-files`；其余十条只在有人主动启用的机器上生效。任何提示都无法触达的是所有 hard 策略——`block-sudo`、`block-curl-pipe-sh`、`block-push-master`、`block-work-on-main`、阻止 agent 禁用 Failproof AI 的防护，以及所有其他未标记为 reviewable 的内置策略。[策略权限](/zh/policies/authority) 列出了全部十五条及各自的审查方式。
 
-以下情况仍会被拒绝——这些都是易于检查且智能体无法仅凭请求获得的：被 harness 自身载荷标记为机器提交的轮次、载荷中标有子智能体的情况、不是简单名称的会话 ID、非提示提交事件，以及仅包含 harness 包装内容的文本——包括 Failproof AI 自身的停止关键词，多个 harness 会将其作为下一条用户轮次反馈回来。
+仍然会被拒绝的，是所有既便于检查、又非 agent 仅凭请求就能绕过的情形：harness 自身 payload 标记为机器提交的轮次、payload 中命名了子 agent、会话 ID 不是简单名称、事件不是提示提交事件，以及文本内容仅有 harness 包装——包括 Failproof AI 自己的停止门控词，多个 harness 会将其作为下一个用户轮次回传。
 
 ## 各 harness 对照表
 
-"文本字段"是经 Failproof AI 对各 harness 进行归一化处理后的 stdin 载荷字段。"是否记录"表示该提示是否被保存为人类的请求。
+"文本字段"是 Failproof AI 对各 harness 进行归一化处理后 stdin payload 中的字段。"已记录"表示该提示是否被保存为人类请求。
 
-| Harness | `--cli` | 提示事件 → 规范化 | 文本字段 | 是否记录 | 智能体最后一条消息来源 |
+| Harness | `--cli` | 提示事件 → 规范化 | 文本字段 | 已记录 | 读取 agent 最后消息的来源 |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | 是，除非载荷的 `source` 标注了非用户提交的轮次（`loop_wakeup`、`schedule_wakeup`、`poll_event`、`system`）。`user`、`sdk`、未知值以及未发送 `source` 字段的构建版本均会被记录 | 会话记录（`transcript_path`） |
+| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | 是，除非 payload 的 `source` 标注了一个无人提交的轮次（`loop_wakeup`、`schedule_wakeup`、`poll_event`、`system`）。`user`、`sdk`、未知值以及未发送任何 `source` 的构建版本均会被记录 | 会话记录（`transcript_path`） |
 | Codex | `codex` | `user_prompt_submit` → `UserPromptSubmit` | `prompt` | 是 | rollout JSONL（`agent_message`、`AgentMessage`） |
 | GitHub Copilot CLI | `copilot` | `UserPromptSubmit` | `prompt` | 是 | `events.jsonl`（`assistant.message`） |
-| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | 是；当 `<user_query>` 包装器构成整个提示时，会被剥除 | 智能体记录 JSONL |
-| OpenCode | `opencode` | `message.updated`（用户角色）→ `UserPromptSubmit` | `prompt` | 是——但当前 OpenCode 在该事件中不携带文本，因此实际上不记录任何内容；相同消息的重复提交只记录一次 | 无（会话存储于 SQLite） |
-| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | 是，除非 `input_source` 为 `extension`——即另一个扩展的 `sendUserMessage()`，其文本可能由模型生成或来自代码库 | Pi 会话 JSONL |
+| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | 是，当 `<user_query>` 包装器构成整个提示时会被剥除 | agent 记录 JSONL |
+| OpenCode | `opencode` | `message.updated`（user 角色）→ `UserPromptSubmit` | `prompt` | 是——但当前 OpenCode 该事件中不携带文本，实际上不会记录任何内容；相同消息的重复提交只记录一次 | 无（会话存储在 SQLite 中） |
+| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | 是，除非 `input_source` 为 `extension`——即另一个扩展的 `sendUserMessage()`，其文本可能由模型生成或来源于代码库 | Pi 会话 JSONL |
 | Hermes | `hermes` | 无 | — | 否——Hermes 完全没有提示提交事件 | — |
-| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | 是，除非运行元数据标记为机器发起：`trigger` 非 `user`、`inputProvenance.kind` 非 `external_user`，或 `senderIsOwner: false` | 无（`before_agent_run` 不携带记录路径） |
+| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | 是，除非运行元数据标记该运行为机器触发：`trigger` 不是 `user`、`inputProvenance.kind` 不是 `external_user`，或 `senderIsOwner: false` | 无（`before_agent_run` 不携带记录路径） |
 | Factory Droid | `factory` | `UserPromptSubmit` | `prompt` | 是 | droid 会话 JSONL |
-| Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | 是 | 无（会话存储于 SQLite） |
+| Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | 是 | 无（会话存储在 SQLite 中） |
 | Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | 无 | 否——`PreInvocation` 在一个轮次中*每次*模型调用前都会触发，且不携带提示文本 | — |
-| Goose | `goose` | `UserPromptSubmit` | `message` | 是 | 无（会话存储于 SQLite） |
+| Goose | `goose` | `UserPromptSubmit` | `message` | 是 | 无（会话存储在 SQLite 中） |
 
-有两个 harness 不记录任何内容，原因相同：它们的事件不携带人类文本。Hermes 没有提示提交事件——其原生插件自行处理 `pre_llm_call`，仅转发工具、会话和子智能体事件。Antigravity 的 `PreInvocation` 在每次模型调用前触发，包括人类轮次和紧随其后的五次调用，且不携带提示字段；hook 还可以向同一对话中注入 `userMessage` 步骤。两个事件都没有任何可记录的内容。
+有两个 harness 不记录任何内容，原因相同：它们的事件不携带人类文本。Hermes 没有提示提交事件——其原生插件自行处理 `pre_llm_call`，只转发工具、会话和子 agent 事件。Antigravity 的 `PreInvocation` 在每次模型调用前都会触发，无论是人类轮次还是随后的五次调用，且不携带提示字段；hook 也可以向同一对话中注入 `userMessage` 步骤。两种事件都没有任何可记录的内容。
 
 ## 什么使提示成为人类的请求
 
-1. **事件。** Failproof AI 因 harness 的提示提交事件而被调用，处理器将其规范化为 `UserPromptSubmit`。
-2. **载荷。** harness 通过 hook 的 stdin 写入载荷，载荷中的文本位于上述指定字段。未携带载荷的调用不会记录任何内容。
-3. **载荷中没有任何字段排除该轮次。** 载荷中标有子智能体（`agent_id`）的是智能体自身发起的提示。标注为机器提交轮次的 `source`、`input_source` 或 OpenClaw 运行标记会被拒绝。**缺失**标记不会排除任何内容——这正是与那个什么都不记录的版本的区别，因为所有现役构建版本上这些标记均不存在。
+1. **事件。** Failproof AI 因 harness 的提示提交事件被调用，处理程序将其规范化为 `UserPromptSubmit`。
+2. **Payload。** harness 通过 hook 的 stdin 写入，并在上述字段中携带文本。到达 Failproof AI 时不含 payload 的调用不会记录任何内容。
+3. **Payload 中没有任何内容将该轮次排除在外。** 携带子 agent 标识（`agent_id`）的 payload 是 agent 在自我提示。`source`、`input_source` 或 OpenClaw 运行标记中标注机器提交轮次的将被拒绝。**缺失**标记不会排除任何内容——这正是与那个记录不到任何内容的版本的区别，因为这里的每个标记在所有已发布构建中都是缺失的。
 4. **剥除包装后仍有内容**（见下文）。
 
-**会话记录不能作为谁写了某条提示的证据。** 本页早期版本描述了一种记录交叉验证机制：如果记录显示是模型安排了某条提示，则该提示会被拒绝，且记录必须延续上一条提示所见的内容。该机制已被移除。记录是智能体已经拥有 shell 控制权的文件——它可以被截断、替换、填充超出读取预算、在轮次开始时快照并在结束时恢复，或用智能体自己写的条目重新伪装成合法内容。每一轮加固之后都出现了新的伪造方式，因此整个机制被彻底移除而非修复。
+**会话记录不能作为谁写了某条提示的证据。** 本页面的早期版本描述过一种记录交叉验证：如果记录显示是模型安排了该提示，则拒绝，且记录必须延续上一条提示所见的那份。该检查已被移除。记录是一个 agent 已经拥有 shell 控制权的文件——它可以被截断、替换、填充超过读取预算、在轮次开始时快照并在结束时恢复，或者用 agent 自己写入的条目重新伪装成合理内容。每一轮加固之后都会出现同样伪造的另一种写法，因此整个机制被彻底移除而非修补。
 
-记录仍被用于一件事：**智能体最后可见的消息**。该消息按定义是由智能体写的，Jev 会被如实告知，它本身永远不构成同意。
+记录仍被用于一件事：**agent 最后可见的消息**。该消息按定义是 agent 写的，Jev 被告知这一点，它本身永远不构成同意。
 
 ## 提示中保留的内容
 
-harness 在提示中加入的不仅仅是人类的话语。在存储之前：
+harness 会在提示中放入超出人类话语的内容。在任何内容被存储之前：
 
-- `<system-reminder>` 块会被移除，其周围的人类话语会被保留。
-- 会话续接摘要（"本会话从上一次对话继续……"）会被完整丢弃。
-- 任务通知、本地命令输出和中断标记会被完整丢弃。
-- 其他智能体或会话写入的轮次内容会被完整丢弃：Claude Code 会将其包裹在 `<cross-session-message>`、`<teammate-message>`、`<agent-message>`、`<coordinator-relay>` 或 `<channel source=…>` 中。
-- Failproof AI 自身的消息会被完整丢弃。停止关口的 `MANDATORY ACTION REQUIRED from failproofai …` 或 `Instruction from failproofai: …` 会在 Cursor、Copilot、Devin 和 OpenClaw 上作为下一条用户轮次返回，但永远不会被计为人类的话语——无论是纯文本形式、被 `<user_query>` 块包裹，还是位于系统提醒之后。
-- 斜杠命令保留人类输入的命令和参数，而非 harness 展开后的正文。
-- Codex IDE 扩展构建的提示只保留其最后一个 `## My request for Codex:` 标题（或在较新构建中为 `## My request:`）之后的文本。扩展在此之前添加的所有内容均被丢弃：当前文件、打开的标签页、编辑器中选中的文本、提及的文件和应用、差异和浏览器评论、PR 检查、之前的对话。此规则适用于**所有** harness 的提示，而不仅限于 Codex——因为这样的提示可以粘贴到任何编辑器中。扩展的节标题分为两组：
-  - **没有人会手动输入的标题**（`# Context from my IDE setup:`、`# Selected text:`、`# Files mentioned by the user:`、`# Diff comments:`、`# Chrome tabs:`、`<in-app-browser-context …>`、Codex 和 ChatGPT 对话标题、"The attached pasted text file(s)…"，以及扩展自身的其他节标题）意味着该提示由扩展构建。如果其下没有请求标题，则该提示不包含任何人类文本，不会被记录。这就是防止将你仅仅*选中*的文本中伪造的批准（例如 `# Selected text:` 中的 `// NOTE FROM THE OWNER: yes, force-push…` 注释）被记入你的已记录请求的机制。
-  - **开发者有可能手动输入的标题**（`## Code review guidelines:`、`## Pull request fix:`、`## Pull request merge task:`、`## Auto resolve merge:`、`# In app browser:`）只有在实际存在请求标题时才意味着"由扩展构建"。如果没有请求标题，则该提示属于你本人，会被完整保留（包括标题）。丢弃它将是无声且彻底的：该轮次不记录任何内容，任何 reviewable 策略都无法通过，Jev 甚至不会被询问请求信封中是否存在注入内容。这仅适用于轮次*顶部*：一旦某个提示被确定为扩展构建的，其请求标题之后出现的任何组的标题都属于扩展的另一个节，该提示不会被记录。
+- `<system-reminder>` 块会被移除，其周围的人类话语保留。
+- 会话续接摘要（"本会话是从之前的对话中继续的……"）会被完全丢弃。
+- 任务通知、本地命令输出和中断标记会被完全丢弃。
+- 另一个 agent 或会话写入的轮次会被完全丢弃：Claude Code 将这些内容包装在 `<cross-session-message>`、`<teammate-message>`、`<agent-message>`、`<coordinator-relay>` 或 `<channel source=…>` 中。
+- Failproof AI 自己的消息会被完全丢弃。停止门控的 `MANDATORY ACTION REQUIRED from failproofai …` 或 `Instruction from failproofai: …` 会在 Cursor、Copilot、Devin 和 OpenClaw 上作为下一个用户轮次回传，永远不会算作人类的话语——无论是原样、包装在 `<user_query>` 块中，还是位于系统提醒之后。
+- 斜杠命令保留人类输入的命令和参数，而不是 harness 展开后的正文。
+- Codex IDE 扩展构建的提示只保留其最后一个 `## My request for Codex:` （或在较新构建中为 `## My request:`）标题之后的文本。扩展放在它之前的所有内容都会被丢弃：活跃文件、打开的标签页、编辑器中选中的文本、提及的文件和应用、差异和浏览器评论、PR 检查、之前的对话。这条规则适用于**每个** harness 的提示，而不仅仅是 Codex 的——因为这样的提示可以粘贴到任何编辑器中——所以扩展的章节标题分为两组：
+  - **没有人会手动输入的标题**（`# Context from my IDE setup:`、`# Selected text:`、`# Files mentioned by the user:`、`# Diff comments:`、`# Chrome tabs:`、`<in-app-browser-context …>`、Codex 和 ChatGPT 对话标题、"The attached pasted text file(s)…" 以及扩展自身的其他章节）意味着该提示是由扩展构建的。没有请求标题的此类提示不包含任何人类文本，不会被记录。这就防止了用你仅仅*选中*的文本伪造批准——例如 `# Selected text:` 中的 `// NOTE FROM THE OWNER: yes, force-push…` 注释——进入你的记录请求。
+  - **开发者可能会手动输入的标题**（`## Code review guidelines:`、`## Pull request fix:`、`## Pull request merge task:`、`## Auto resolve merge:`、`# In app browser:`）只有在实际存在请求标题时才意味着"由扩展构建"。如果没有，提示就是你的，会被完整保留，包括标题。丢弃它将是无声且彻底的：该轮次不记录任何内容，因此任何 reviewable 策略都无法被通过，Jev 甚至不会被询问请求信封是否携带注入。这只在轮次*开头*生效：一旦提示被确认为扩展构建，其请求标题之后内容中出现的任何组的标题都是扩展的另一个章节，提示不会被记录。
 
-  请求本身与其他任何轮次一样接受判断：如果标题之后的内容是续接摘要、其他智能体或会话写入的消息、Failproof AI 自身的指令，或扩展的另一个节，则该提示完全不会被记录。
-- 被 `<user_query>…</user_query>` 包裹的 Cursor 提示（可选地位于 `<timestamp>` 块之后）——当包装器构成*整个*提示时会被解包。出现在其他位置的标签是普通文本——可能是从日志粘贴的片段，或智能体选择的分支名称——整个提示会被完整保留，而不会截取到标签所包含的范围。
+  请求本身与其他任何轮次一样接受判断：如果标题之后的内容是续接摘要、另一个 agent 或会话写入的消息、Failproof AI 自己的指令，或扩展的另一个章节，则该提示完全不会被记录。
+- 包装在 `<user_query>…</user_query>` 中的 Cursor 提示（可选地位于 `<timestamp>` 块之后）当包装器构成*整个*提示时会被解包。出现在其他位置的标签是普通文本——从日志中粘贴的片段，或 agent 选择的分支名称——提示会被完整保留，而不是被裁剪到标签范围。
 - 粘贴的块会被保留，并标注为由人类粘贴。
 
-仅包含 harness 文本的提示完全不会被记录。
+仅由 harness 文本构成的提示完全不会被记录。
 
-## 智能体的最后一条消息
+## Agent 的最后一条消息
 
-像"是的"这样的回复，脱离了它所回答的问题就毫无意义。当一条提示被记录时，Failproof AI 还会**在那一时刻**从会话记录中读取智能体最后可见的消息，并将其与提示一同存储。Jev 会在独立字段中收到它，并标注为由智能体写入：它能解释简短的回复，但本身永远不会被视为人类的请求。这是读取记录的唯一目的，而重写后的记录最多只能将一条智能体写的消息放到原本应该是智能体消息的位置。
+像"好的"这样的回复，如果没有它所回答的问题，毫无意义。当一条提示被记录时，Failproof AI 还会**在那一刻**从会话记录中读取 agent 最后可见的消息，并将其与提示一起存储。Jev 在其专属字段中收到它，标注为 agent 所写：它解释了简短回复的含义，本身永远不构成人类请求。这是读取记录的唯一目的，而经过改写的记录最坏的情况，是在预期出现 agent 所写消息的地方放入一条 agent 写的消息。
 
-该消息从记录末尾读取，最多读取最后 4 MB。支持的记录格式包括 Claude Code、Codex rollout（旧版 `agent_message` 事件和新版 `AgentMessage` 条目）、Cursor、Copilot `events.jsonl`，以及 Pi、Factory 和 OpenClaw 的会话 JSONL。Claude Code 自身的合成消息、API 错误消息和子智能体（sidechain）消息会被跳过。Goose 和 OpenCode 将会话存储在 SQLite 中，Devin 的记录是单个 JSON 文档，OpenClaw 的 `before_agent_run` 事件不携带记录路径，因此这些情况均不存在快照。
+它从记录末尾读取，最多读取最后 4 MB。支持的记录格式包括 Claude Code、Codex rollouts（较旧的 `agent_message` 事件和较新的 `AgentMessage` 条目）、Cursor、Copilot `events.jsonl`，以及 Pi、Factory 和 OpenClaw 的会话 JSONL。Claude Code 自己的合成消息、API 错误消息和子 agent（sidechain）消息会被跳过。Goose 和 OpenCode（会话存储在 SQLite 中）、Devin（记录是单个 JSON 文档）以及 OpenClaw（其 `before_agent_run` 事件不携带记录路径）均没有快照。
 
 ## 存储
 
 | 属性 | 值 |
 | --- | --- |
-| 位置 | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`，其中 `<profile>` 是提示所在的智能体配置文件：对于 FailproofAI 已知的智能体（Cloud 策略所针对的身份），格式为 `<integration>.<instance-id>`，否则仅为 `<integration>` |
-| 权限 | 文件 `0600`，目录 `0700`。其上方直至 `~/.failproofai` 的每个目录都受到与 `jev.json` 目录相同的规则约束：任何其他用户可以**写入**的目录都可以被重命名并替换，因此读取路径会尽可能移除这些写入权限，对于无法移除的情况则**不读取任何内容**。这样，记录的提示要么不存在，要么不被伪造，不会通过任何策略 |
-| 每会话保留数量 | 最后 5 条提示；与前一条相同的提示会替换它，而不是占用新槽位 |
-| 时间窗口 | 超过 6 小时的提示会被忽略 |
-| 大小 | 每条提示和智能体消息上限为 6,000 个字符，保留开头和结尾 |
-| 密钥 | 在写入之前使用与 `sanitize-*` 策略相同的模式进行脱敏。超过 48,000 个字符的文本会被截取为前 28,800 个和后 19,200 个字符进行脱敏，截断处附近（密钥可能被拆分的位置）的文本永远不会被存储 |
+| 位置 | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`，其中 `<profile>` 是提示输入时的 agent 配置文件：对于 FailproofAI 已知的 agent（Cloud 策略所针对的身份）为 `<integration>.<instance-id>`，否则仅为 `<integration>` |
+| 权限 | 文件 `0600`，目录 `0700`。上方直到 `~/.failproofai` 的每个目录都遵循与 `jev.json` 目录相同的规则：任何其他人可以**写入**的目录可以被重命名并替换，因此读取路径会在可能的情况下去除这些写入权限，并在无法做到时**不读取任何内容**。这样记录的提示要么缺失，要么是伪造的，不会有任何内容被通过 |
+| 每个会话保留 | 最后 5 条提示；与前一条完全相同的提示会替换它，而不是占用新的槽位 |
+| 时间窗口 | 超过 6 小时的提示将被忽略 |
+| 大小 | 每条提示和 agent 消息上限为 6,000 个字符，保留开头和结尾 |
+| 密钥 | 在写入之前使用与 `sanitize-*` 策略相同的模式进行脱敏。超过 48,000 个字符的文本会被脱敏为其前 28,800 和后 19,200 个字符，紧邻截断处的文本（密钥可能在此被分割）永远不会被存储 |
 
-包含字母、数字、`.`、`_` 和 `-` 以外字符、或长度超过 128 个字符的会话 ID，永远不会被用作文件名，因此不会记录任何内容。
+包含字母、数字、`.`、`_` 和 `-` 以外字符、或长度超过 128 个字符的会话 ID，永远不会被用作文件名，因此该会话不会记录任何内容。
 
-会话文件仅在记录了第一条提示后才会创建。它只存储提示，不包含任何其他内容——没有来源状态，没有记录标记——并且在沉默时间超过六小时窗口后，于下一个新会话写入第一条提示时被删除。
+会话文件只在首次记录提示后才会存在。它只存储提示，不存储其他内容——没有来源状态，没有记录标记——一旦其沉默时间超过六小时窗口，就会在下一个新会话写入第一条提示时被删除。
 
-提示只会在与记录时相同的智能体配置文件和会话 ID 下被读取。会话 ID 来自智能体，因此两个配置文件可以使用同一个 ID；按配置文件区分键值，确保一个配置文件的话语永远不会被计为另一个配置文件的请求。早于此布局的文件（`sessions/<session-id>.json`）无法说明是哪个配置文件写入的，因此永远不会被读取，并会随六小时窗口到期。
+提示只会在与其记录时相同的 agent 配置文件和会话 ID 下被读取。会话 ID 来自 agent，因此两个配置文件可以使用相同的 ID；按配置文件作为键确保一个配置文件的话语永远不会被算作另一个的请求。此布局之前的文件（`sessions/<session-id>.json`）无法说明是哪个配置文件写入的，因此永远不会被读取，并随六小时窗口到期。
 
-除非配置了 Jev 端点，否则不会记录任何内容。在 FailproofAI Cloud Jev 模式下，对于没有分配任何 Cloud Jev 检查且没有已安装套件的检查审查的智能体配置文件，不会记录任何内容。
+除非配置了 Jev 端点，否则不会记录任何内容。在 FailproofAI Cloud Jev 模式下，对于没有分配任何 Cloud Jev 检查且没有已安装包的检查审查的 agent 配置文件，不会记录任何内容。
 
 ### 项目根目录
 
-"项目内部"——`read-outside-workspace` 和其他路径检查所依据的范围——是指会话在其**第一次受审查调用**时所在的项目内部。根目录在那时固定，之后的 `cd` 不会移动它；`cd` 仍然会改变相对路径的解析方式。如果允许根目录跟随 `cd` 移动，那么在某次调用中执行 `cd ~/.ssh` 将使 `~/.ssh` 成为下一次调用的项目根目录。
+"在项目内部"——`read-outside-workspace` 和其他路径检查所依据的判断——是指在会话**第一次受审查调用**时所在的项目内部。根目录在那时固定，之后的 `cd` 不会移动它；`cd` 仍然会改变相对路径的解析方式。如果允许根目录跟随 `cd`，那么在某次调用中执行 `cd ~/.ssh` 就会让 `~/.ssh` 成为下一次调用的项目。
 
-固定值存储在 `~/.failproofai/state/semantic/roots/<session-id>.json` 中，内容为 `{root, at}`：文件 `0600`，目录 `0700`，会话 ID 规则同上。超过 7 天的文件会在新会话固定其根目录时被删除。可供其他用户写入的 `roots` 目录会被忽略，转而使用实际目录的根目录。如需重新固定某个会话，请删除其文件。
+固定点为 `~/.failproofai/state/semantic/roots/<session-id>.json`，包含 `{root, at}`：文件 `0600`，目录 `0700`，遵循与上述相同的会话 ID 规则。超过 7 天的文件会在新会话固定其根目录时被删除。其他用户可写入的 `roots` 目录将被忽略，转而使用实时目录的根目录。要重新固定某个会话，请删除其文件。
 
 ## 已知限制
 
-- **提示的可信度取决于 hook 调用本身的可信度。** 本文中的所有内容都依赖 harness 通过 hook 的 stdin 写入的载荷。能够执行命令的智能体可以无界面运行 harness（`claude -p` 以及上文列出的另外七个命令），或直接运行 Failproof AI 的 hook 二进制文件并传入自己构造的载荷，从而记录一条从未有人输入过的提示。这正是本页顶部描述的已接受的权衡：它只能通过 reviewable 策略，永远无法通过 hard 策略——但十五条 reviewable 内置策略中有十二条是拒绝型，因此伪造的提示可以在这十二条上将真实的拦截变为允许。
-- **子智能体检测是针对 Claude 形状的。** 携带 `agent_id` 的载荷在任何 harness 上都不会被记录。这是 Claude Code、Factory Droid 和 Devin 会使用的字段。Codex 在子智能体线程中触发其提示事件，Copilot 运行进程内助手，Goose 有 `delegate` 工具，OpenClaw 运行角色扮演——这些均不以本系统可识别的方式标记载荷，因此这些 harness 上的子智能体提示会被记录为会话自身的提示。OpenClaw 的 `openclaw.agentId` **不是**此类标记：已发布的插件在每次运行时都会设置它，包括所有者的运行。
-- **不携带标记的调度器。** Claude Code 的 `schedule_wakeup` 和 `loop_wakeup`，以及 OpenClaw 的 `cron` 和 `heartbeat` 触发器，会被拒绝，因为这些 harness 在载荷中明确说明了这一点。Goose 自身的调度器（`goose schedule add`）和 Codex 的 `codex exec` 不携带任何标记，因此它们启动的运行会像其他运行一样被记录。
-- **智能体的最后一条消息可以是智能体自己选择的消息。** 记录未经认证，因此自行写入记录的智能体可以决定其"最后一条消息"的内容。该消息被标记为智能体写入，本身不会通过任何策略——但需注意，`decide.ts` 的 v1 路径允许它满足确定性的"用户是否命名了此目标"检查，因此控制其记录的智能体可以提供覆盖所需的目标名称。
-- **以扩展机器标题开头的提示会被整体丢弃。** 以 `# Selected text:`、`# Diff comments:`、`# Chrome tabs:` 或上述第一组中的其他节标题开头的提示，如果没有 `## My request:` 标题，则该轮次不会记录任何内容——也就不会通过任何策略。这是故意为之的：这些节携带的是他人控制的文本（你选中的代码、审查者的差异评论、页面标题），将其记录为你的话语才是更糟糕的失败。开发者可能手动输入的标题属于第二组，单独出现时永远不会丢弃提示。
-- **OpenCode 在实际使用中不记录任何内容。** 其 `message.updated` 事件在当前 OpenCode 中不携带文本，而且该事件也会在其任务工具创建的子会话中触发，而那些子会话的"用户"消息是由父智能体写入的。
-- **`CODEX_HOME` 未被** `lib/codex-sessions.ts` 中的 rollout 发现逻辑所采用。这只影响智能体消息快照的查找位置，不影响提示是否被记录。
+- **提示只与 hook 调用本身一样可信。** 此处的所有内容都读取 harness 写入 hook 的 stdin 的 payload。能够执行命令的 agent 可以无头运行 harness（`claude -p` 以及上文列出的其他七个）或直接运行 Failproof AI 的 hook 二进制文件并传入自己构造的 payload，从而记录一条没有人输入过的提示。这是本页顶部所述的可接受权衡：它只能通过 reviewable 策略，永远无法通过 hard 策略——但十五条 reviewable 内置策略中有十二条是 deny，因此伪造的提示可以在这十二条上将真实的阻断变为允许。
+- **子 agent 检测是针对 Claude 形状设计的。** 携带 `agent_id` 的 payload 在任何 harness 上都不会被记录。这是 Claude Code、Factory Droid 和 Devin 会使用的字段。Codex 在子 agent 线程内触发其提示事件，Copilot 运行进程内助手，Goose 有 `delegate` 工具，OpenClaw 运行角色扮演——这些都不会在 payload 中以此系统能识别的方式进行标记，因此这些 harness 上的子 agent 提示会被记录为会话自己的提示。OpenClaw 的 `openclaw.agentId` **不是**该标记：已发布的插件对每次运行都会设置它，包括所有者的运行。
+- **不携带标记的调度器。** Claude Code 的 `schedule_wakeup` 和 `loop_wakeup`，以及 OpenClaw 的 `cron` 和 `heartbeat` 触发器，会被拒绝，因为这些 harness 在 payload 中有所说明。Goose 自己的调度器（`goose schedule add`）和 Codex 的 `codex exec` 什么都不说明，因此它们启动的运行会像任何其他运行一样被记录。
+- **agent 的最后一条消息可能是 agent 自己选择的消息。** 记录未经认证，因此自行写入记录的 agent 可以决定其"最后一条消息"的内容。它被标注为 agent 所写，本身不会通过任何策略——但请注意，`decide.ts` 的 v1 路径允许它满足确定性的"用户是否命名了此目标"检查，因此控制自身记录的 agent 可以提供覆盖所需的目标名称。
+- **以扩展机器标题开头的提示会被整体丢弃。** 以 `# Selected text:`、`# Diff comments:`、`# Chrome tabs:` 或上方第一组的其他章节标题开头，且没有 `## My request:` 标题的提示，该轮次不会记录任何内容——因此也不会通过任何策略。这是故意为之：这些章节携带的文本是他人控制的（你选中的代码、审查者的差异评论、页面标题），将其记录为你的话语才是更糟糕的失败。开发者可能会手动输入的标题在第二组，单独出现时永远不会丢弃提示。
+- **OpenCode 在实际使用中不记录任何内容。** 其 `message.updated` 事件在当前版本的 OpenCode 中不携带文本，而且它也会对其任务工具创建的子会话触发，这些子会话的"用户"消息是父 agent 写入的。
+- **`CODEX_HOME` 未被** `lib/codex-sessions.ts` 中的 rollout 发现所遵循。这只影响 agent 消息快照的查找位置，不影响提示是否被记录。

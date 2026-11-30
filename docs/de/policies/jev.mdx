@@ -1,27 +1,27 @@
 ---
 title: "Jev policies"
-description: "Fügen Sie Jevs Live-Überprüfung zu kontrollierten Tool-Aufrufen hinzu und untersuchen Sie diese, bevor die Entscheidungen durchgesetzt werden."
+description: "Füge Jevs Live-Überprüfung zu kontrollierten Tool-Aufrufen hinzu und untersuche sie, bevor ihre Entscheidungen durchgesetzt werden."
 icon: "shield-check"
 ---
 
-Jev liest einen Tool-Aufruf im Kontext dessen, was die Person den Agenten zu tun gebeten hat. Verwenden Sie es, wenn eine String-Matching-Policy valide Arbeit blockiert oder eine riskante Aktion mit Kontextbedarf übersieht. Es antwortet zusammen mit Ihren Policies am `PreToolUse`- oder `PermissionRequest`-Gate. Für eine Bewertung **nach** dem Ende einer Sitzung verwenden Sie [Jev evaluations](/de/evaluations/jev).
+Jev liest einen Tool-Aufruf im Kontext dessen, was die Person den Agenten zu tun gebeten hat. Verwende es, wenn eine auf Zeichenkettenvergleich basierende Richtlinie gültige Arbeit blockiert oder eine riskante Aktion übersieht, die Kontext erfordert. Es antwortet zusammen mit deinen Richtlinien am `PreToolUse`- oder `PermissionRequest`-Gate. Für eine Bewertung **nach** dem Ende einer Sitzung verwende [Jev evaluations](/de/evaluations/jev).
 
 ## Im Beobachtungsmodus starten
 
-Installieren Sie Failproof AI und hängen Sie Hooks an ein [unterstütztes Harness](/de/reference/harnesses). Verwenden Sie failproofai 1.0.8-beta.0 oder neuer.
+Installiere Failproof AI und hänge Hooks an ein [unterstütztes Harness](/de/reference/harnesses) an. Verwende failproofai 1.0.8-beta.0 oder neuer.
 
-Failproof AI wird ohne Jev-Checks ausgeliefert. Installieren Sie diese als Pack, sonst hat Jev nichts zu überprüfen und wird nie aufgerufen:
+Failproof AI enthält keine Jev-Prüfungen. Installiere sie als Paket, da Jev sonst nichts zu prüfen hat und nie aufgerufen wird:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-Wählen Sie dann, wie Anfragen Jev erreichen:
+Wähle dann, wie Anfragen Jev erreichen:
 
 | Route | Erster Schritt |
 | --- | --- |
-| FailproofAI Cloud | Verbinden Sie sich mit einem **machine**-Schlüssel, der `jev:evaluate` trägt. Auf einem Rechner ohne Jev-Konfiguration schaltet `failproofai config` Jev im Beobachtungsmodus ein. |
-| Eigener Anbieter | Öffnen Sie im lokalen Dashboard **Settings → Jev**, wählen Sie den Anbieter, fügen Sie dessen Token ein und wählen Sie **observe**. Oder führen Sie `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` aus. |
+| FailproofAI Cloud | Verbinde dich mit einem **Machine**-Schlüssel, der `jev:evaluate` enthält. Auf einem Rechner ohne Jev-Konfiguration schaltet `failproofai config` Jev im Beobachtungsmodus ein. |
+| Eigener Anbieter | Öffne im lokalen Dashboard **Settings → Jev**, wähle den Anbieter, füge den Token ein und wähle **observe**. Oder führe `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` aus. |
 
 ![Die Jev-Einstellungen im lokalen Dashboard: Anbieter, Endpunkt, Token und Beobachtungsmodus, bevor Jev aktiviert wird.](/images/dashboard/jev-settings.png)
 
@@ -30,16 +30,16 @@ failproofai jev status
 failproofai jev test
 ```
 
-`test` prüft den Endpunkt. Um den Hook-Pfad zu überprüfen, bitten Sie einen Hook-verbundenen Agenten, sein Datei-Lese-Tool auf `README.md` anzuwenden. Bestätigen Sie, dass dieser Tool-Aufruf in der Sitzung erscheint, und überprüfen Sie dann **Policies → Activity** im [lokalen Dashboard](/de/reference/local-dashboard#review-policy-activity). Der Jev-Zähler in `status` sollte steigen. Der Beobachtungsmodus zeichnet auf, was Jev entschieden hätte, während Ihr bestehendes Policy-Ergebnis weiterhin gilt.
+`test` prüft den Endpunkt. Um den Hook-Pfad zu überprüfen, bitte einen mit Hooks versehenen Agenten, sein Datei-Lese-Tool auf `README.md` anzuwenden. Bestätige, dass dieser Tool-Aufruf in der Sitzung erscheint, und untersuche dann **Policies → Activity** im [lokalen Dashboard](/de/reference/local-dashboard#review-policy-activity). Der Jev-Zähler in `status` sollte ansteigen. Der Beobachtungsmodus zeichnet auf, was Jev entschieden hätte, während das bestehende Richtlinienergebnis weiterhin gilt.
 
 ## Entscheiden, wann durchgesetzt wird
 
-Eine **hard** Policy hat immer das letzte Wort. Jev kann ein Deny nur bei einer Policy aufheben, die explizit als **reviewable** markiert ist, und nur wenn es das benannte Anliegen dieser Policy geprüft hat. Lesen Sie [policy authority](/de/policies/authority), bevor Sie sich auf eine Freigabe verlassen. Jev kann auch eigenständig warnen oder ablehnen. Kann es nicht antworten, entscheidet das Policy-Ergebnis über diesen Aufruf.
+Eine **harte** Richtlinie hat immer das letzte Wort. Jev darf ein Verbot nur bei einer Richtlinie aufheben, die explizit als **reviewable** markiert ist, und nur wenn sie das benannte Anliegen dieser Richtlinie geprüft hat. Lies [policy authority](/de/policies/authority), bevor du dich auf eine Freigabe verlässt. Jev kann auch eigenständig warnen oder ablehnen. Wenn es keine Antwort geben kann, entscheidet das Richtlinienergebnis über diesen Aufruf.
 
-Sobald die Beobachtungsergebnisse korrekt aussehen, wechseln Sie in **Settings → Jev** in den Durchsetzungsmodus oder führen Sie aus:
+Sobald die Beobachtungsergebnisse korrekt aussehen, wechsle in **Settings → Jev** in den Durchsetzungsmodus oder führe aus:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-Informationen zu Anbieter-URLs, Cloud-Schlüsseln, Konfiguration, Fallbacks und den mit jeder Anfrage gesendeten Daten finden Sie in der [Jev-Integrationsreferenz](/de/reference/jev).
+Informationen zu Anbieter-URLs, Cloud-Schlüsseln, Konfiguration, Fallbacks und den mit jeder Anfrage gesendeten Daten findest du in der [Jev-Integrationsreferenz](/de/reference/jev).

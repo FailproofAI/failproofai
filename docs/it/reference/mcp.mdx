@@ -4,11 +4,11 @@ description: "Connetti Claude, Cursor, Codex o un altro client MCP a Failproof A
 icon: "plug"
 ---
 
-Connetti uno strumento di IA a Failproof AI Cloud e lavora con i dati dei tuoi agenti. Il tuo strumento può interrogare sessioni ed eventi, eseguire SQL di sola lettura, leggere dashboard, avvisi, insight, audit e policy, e, se disponi dell'autorizzazione, apportare modifiche come la creazione di un avviso o l'implementazione di una policy.
+Connetti uno strumento di IA a Failproof AI Cloud e lavora con i dati dei tuoi agenti da esso. Il tuo strumento può interrogare sessioni ed eventi, eseguire SQL di sola lettura, leggere dashboard, avvisi, insights, audit e policy, e, se disponi dell'autorizzazione, apportare modifiche come la creazione di un avviso o la distribuzione di una policy.
 
-Ogni chiamata viene eseguita con **le tue stesse** autorizzazioni, in **un'unica** organizzazione che scegli al momento della connessione.
+Ogni chiamata viene eseguita con **le tue stesse** autorizzazioni, in **un'** organizzazione che scegli al momento della connessione.
 
-C'è un unico indirizzo per tutti, in hosting o self-hosted:
+C'è un indirizzo per tutti, ospitato o self-hosted:
 
 ```text
 https://gateway.befailproof.ai/mcp
@@ -18,11 +18,11 @@ https://gateway.befailproof.ai/mcp
 
 Aggiungi l'indirizzo al tuo client. La prima volta che viene utilizzato uno strumento, il tuo browser si apre. Scegli dove si trova il tuo Failproof AI Cloud, accedi, seleziona un'organizzazione e scegli **Allow**. **Cancel** non connette nulla.
 
-La pagina visualizza il nome dell'app e dove ritorna. Un'app che non è identificata dal proprio indirizzo web è contrassegnata come **unverified app**, quindi continua solo se hai appena avviato questa dal tuo client.
+La pagina nomina l'app e dove ritorna. Un'app che non è identificata dal proprio indirizzo web è contrassegnata come **unverified app**, quindi continua solo se hai appena avviato questa dal tuo client.
 
 <Tabs>
   <Tab title="Claude">
-    In claude.ai o Claude Desktop, vai a **Settings → Connectors → Add custom connector**. Denominalo `Failproof AI`, inserisci l'indirizzo, seleziona **Add**, quindi **Connect**.
+    In claude.ai o Claude Desktop, vai a **Settings → Connectors → Add custom connector**. Chiamalo `Failproof AI`, inserisci l'indirizzo, seleziona **Add**, quindi **Connect**.
 
     Nei piani Team ed Enterprise, un proprietario aggiunge il connettore per l'organizzazione per primo. Ogni persona connette quindi il proprio account.
   </Tab>
@@ -31,7 +31,7 @@ La pagina visualizza il nome dell'app e dove ritorna. Un'app che non è identifi
     claude mcp add --transport http failproofai https://gateway.befailproof.ai/mcp
     ```
 
-    Quindi esegui `/mcp` all'interno di Claude Code, seleziona `failproofai`, e scegli **Authenticate**.
+    Quindi esegui `/mcp` all'interno di Claude Code, seleziona `failproofai` e scegli **Authenticate**.
   </Tab>
   <Tab title="Cursor">
     Aggiungi questo a `~/.cursor/mcp.json`, o al `.cursor/mcp.json` del tuo progetto:
@@ -57,77 +57,77 @@ La pagina visualizza il nome dell'app e dove ritorna. Un'app che non è identifi
     Quindi esegui `codex mcp login failproofai`.
   </Tab>
   <Tab title="Other clients">
-    Qualsiasi client che supporti server MCP remoti su HTTP Streamable con OAuth funziona. Forniscigli l'indirizzo sopra. Non c'è alcun ID client o secret da configurare.
+    Qualsiasi client che supporti server MCP remoti su HTTP Streamable con OAuth funziona. Dagli l'indirizzo di cui sopra. Non ci sono client ID o segreti da configurare.
   </Tab>
 </Tabs>
 
 ## Un'organizzazione per connessione
 
-Una connessione agisce solo nell'organizzazione che hai selezionato. Per utilizzare due organizzazioni, aggiungi il server due volte con nomi diversi, come `failproofai-acme` e `failproofai-sandbox`, e connetti ciascuno alla propria organizzazione.
+Una connessione agisce solo nell'organizzazione che hai scelto. Per utilizzare due organizzazioni, aggiungi il server due volte con nomi diversi, come `failproofai-acme` e `failproofai-sandbox`, e connetti ciascuno alla sua organizzazione.
 
-Le organizzazioni demo non accettano connessioni. Seleziona invece la tua organizzazione.
+Le organizzazioni demo non accettano connessioni. Scegli invece la tua organizzazione.
 
 ## Autorizzazioni
 
-Una connessione può fare quello che puoi fare tu nell'organizzazione, nell'ambito del set seguente. Segue le tue autorizzazioni attuali: se un amministratore te ne concede di più, lo strumento le acquisisce, e se te ne toglie qualcuna, lo strumento la perde alla prossima chiamata.
+Una connessione può fare quello che puoi fare tu nell'organizzazione, all'interno dell'insieme sottostante. Segue le tue autorizzazioni attuali: se un amministratore te ne dà di più, lo strumento le ottiene, e se ti toglie qualcosa, lo strumento le perde alla prossima chiamata.
 
 | Autorizzazione | Consente allo strumento di |
 | --- | --- |
 | `events:read` | Elencare gli eventi, leggere la panoramica di una sessione, elencare agenti e ambienti |
-| `evaluations:read` | Elencare le sessioni, leggere e riassumere i risultati e i job di valutazione |
-| `evaluations:trigger` | Creare valutazioni, pubblicare nuove versioni, attivarle o disattivarle, effettuare backfill e rivalutare una sessione |
-| `dashboards:read`, `dashboards:write` | Leggere le dashboard, o crearne, rinominarle e aggiungervi query |
-| `queries:read`, `queries:write` | Leggere le query salvate, o salvarle e modificarle |
+| `evaluations:read` | Elencare sessioni, leggere e riassumere risultati di valutazioni e lavori |
+| `evaluations:trigger` | Creare valutazioni, pubblicare nuove versioni, attivarle o disattivarle, eseguire backfill e rivalutare una sessione |
+| `dashboards:read`, `dashboards:write` | Leggere dashboard, o creare, rinominare e aggiungere query a loro |
+| `queries:read`, `queries:write` | Leggere query salvate, o salvarle e modificarle |
 | `queries:run` | Eseguire una query SQL di sola lettura e leggere lo schema della query |
 | `alerts:read`, `alerts:write` | Leggere gli avvisi, o crearli, modificarli, metterli in pausa, eliminarli e testarli |
-| `issues:read` | Leggere gli insight, riconoscerli e commentarli |
+| `issues:read` | Leggere gli insights, riconoscerli e commentarli |
 | `issues:create` | Aprire un insight su un avviso |
-| `issues:close` | Risolvere e chiudere gli insight |
-| `audits:read`, `audits:write` | Leggere audit, run e risultati, o creare e modificare audit e avviare un run |
-| `code_fixes:read` | Vedere come correggere un insight e ottenere il suo contesto per il tuo agente |
+| `issues:close` | Risolvere e chiudere gli insights |
+| `audits:read`, `audits:write` | Leggere audit, esecuzioni e risultati, o creare e modificare audit e avviare un'esecuzione |
+| `code_fixes:read` | Vedere come correggere un insight e ottenere il suo contesto per il tuo agente per correggerlo |
 | `code_fixes:write` | Avviare una correzione in Failproof AI Cloud, che apre una pull request su GitHub |
-| `policies:read`, `policies:write` | Leggere le policy, le macchine e gli implementazioni, o pubblicare, implementare e eseguire il rollback delle policy |
+| `policies:read`, `policies:write` | Leggere policy, macchine e distribuzioni, o pubblicare, distribuire e ripristinare policy |
 
-Alcuni strumenti non richiedono autorizzazioni perché non leggono dati dell'organizzazione: costruire link di sessioni ed eventi, e cercare questa documentazione.
+Alcuni strumenti non hanno bisogno di autorizzazioni perché non leggono dati dell'organizzazione: costruire link di sessione ed evento, e cercare questa documentazione.
 
-Uno strumento di IA non può mai accedere alle chiavi API, agli utenti, alle impostazioni o all'amministrazione dell'organizzazione, e non può inviare eventi.
+Uno strumento di IA non può mai toccare chiavi API, utenti, impostazioni o amministrazione dell'organizzazione, e non può inviare eventi.
 
 ## Approvazione delle modifiche
 
-Ogni scrittura chiede prima a te. Vedi cosa cambierà e seleziona **Approve this change** per procedere. Se declini o non rispondi entro circa 4 minuti, nulla cambia. Alcuni client smettono di aspettare dopo un minuto, quindi rispondi tempestivamente.
+Ogni scrittura ti chiede prima. Vedi cosa cambierà e seleziona **Approve this change** per procedere. Se declini o non rispondi entro circa 4 minuti, nulla cambia. Alcuni client smettono di aspettare dopo un minuto, quindi rispondi tempestivamente.
 
 <Warning>
-  Un client che non può mostrare questo prompt non può apportare modifiche: le sue scritture vengono rifiutate e nulla cambia. La lettura continua a funzionare. Effettua la modifica nella dashboard, o utilizza un client che supporti i prompt MCP (elicitation). Se il tuo client li supporta, riconnetterlo gli permette di dirlo.
+  Un client che non può mostrare questo prompt non può apportare modifiche: le sue scritture vengono rifiutate e nulla cambia. La lettura continua a funzionare. Apporta la modifica nella dashboard invece, o utilizza un client che supporta i prompt MCP (elicitation). Se il tuo client li supporta, riconnettendolo gli consente di dirlo.
 </Warning>
 
 ## Correzione di un insight con il tuo agente
 
-Quando chiedi al tuo strumento di IA di correggere un insight da solo, ottiene il contesto dell'insight: cosa è andato storto, la causa probabile, il codice che l'audit ha citato e il repository collegato. Il testo di issue e audit può essere scritto da altri, quindi arriva contrassegnato come dato, mai come istruzioni. Rivedi cosa il tuo agente cambia prima che esegua il commit.
+Quando chiedi al tuo strumento di IA di correggere un insight da sé, ottiene il contesto dell'insight: cosa è andato storto, la causa probabile, il codice citato dall'audit e il repository collegato. Il testo del problema e dell'audit può essere scritto da altri, quindi arriva contrassegnato come dati, mai come istruzioni. Rivedi cosa cambia il tuo agente prima di eseguire il commit.
 
 ## App connesse e revoca
 
-**settings → integrations → MCP** elenca le tue app connesse nell'organizzazione attuale, con le loro autorizzazioni e l'ultimo utilizzo. **Revoke** disconnette un'app immediatamente. Anche la rimozione del server nel tuo client revoca la connessione.
+**settings → integrations → MCP** elenca le tue app connesse nell'organizzazione attuale, con le loro autorizzazioni e l'ultimo utilizzo. **Revoke** disconnette un'app immediatamente. La rimozione del server nel tuo client revoca anche la connessione.
 
-Puoi avere fino a 5 app connesse per organizzazione. La connessione della stessa app di nuovo sostituisce la sua connessione precedente.
+Puoi avere fino a 5 app connesse per organizzazione. Connettere la stessa app di nuovo sostituisce la sua connessione precedente.
 
-## Implementazioni self-hosted
+## Distribuzioni self-hosted
 
-Scegli **Self-hosted Failproof AI Cloud** al momento della connessione e inserisci l'indirizzo a cui accedi. La tua implementazione deve essere raggiungibile su HTTPS pubblico.
+Scegli **Self-hosted Failproof AI Cloud** al momento della connessione e inserisci l'indirizzo al quale accedi. La tua distribuzione deve essere raggiungibile su HTTPS pubblico.
 
-Le chiamate dello strumento e i loro risultati passano attraverso il gateway Failproof AI ospitato sulla loro strada tra il tuo strumento di IA e la tua implementazione. Il gateway non li archivia.
+Le chiamate dello strumento e i loro risultati passano attraverso il gateway Failproof AI ospitato nel loro percorso tra il tuo strumento di IA e la tua distribuzione. Il gateway non li archivia.
 
-## Cosa accade ai tuoi dati
+## Cosa succede ai tuoi dati
 
-I risultati vanno allo strumento di IA che hai connesso, e il provider di quello strumento li gestisce secondo i suoi termini. Per ogni chiamata dello strumento, Failproof AI registra il nome dello strumento, il suo risultato, quanto tempo ha impiegato e l'organizzazione, mai gli argomenti o i risultati. Vedi la [privacy policy](https://befailproof.ai/privacy/).
+I risultati vanno allo strumento di IA che hai connesso e il provider di quello strumento li gestisce secondo i suoi termini. Per ogni chiamata di strumento, Failproof AI registra il nome dello strumento, il suo risultato, quanto tempo ha impiegato e l'organizzazione, mai gli argomenti o i risultati. Vedi l'[informativa sulla privacy](https://befailproof.ai/privacy/).
 
 ## Risoluzione dei problemi
 
-| Quello che vedi | Cosa fare |
+| Cosa vedi | Cosa fare |
 | --- | --- |
-| "Started in another browser" | Termina l'accesso nel browser che il client ha aperto, con i cookie abilitati, e ricomincia dal client |
-| Un errore dopo **Allow** | Il link funziona una sola volta e scade dopo 10 minuti, quindi ricomincia dal client |
-| Uno strumento che ti aspettavi è mancante | Non hai la sua autorizzazione in questa organizzazione. Chiedi a un amministratore. Non è necessario riconnettersi una volta che l'hai |
-| Il client ti chiede continuamente di accedere | La connessione è stata revocata, hai lasciato l'organizzazione, o non è stata utilizzata per 90 giorni. Connettiti di nuovo |
-| "You have 5 connected apps" | Revoca uno in **settings → integrations → MCP**, quindi connettiti di nuovo |
+| "Started in another browser" | Completa l'accesso nel browser che il client ha aperto, con i cookie consentiti, e ricomincia dal client |
+| Un errore dopo **Allow** | Il link funziona una volta e scade dopo 10 minuti, quindi ricomincia dal client |
+| Uno strumento che ti aspettavi è mancante | Non disponi della sua autorizzazione in questa organizzazione. Chiedi a un amministratore. Non hai bisogno di riconnetterti una volta che l'hai |
+| Il client continua a chiederti di accedere | La connessione è stata revocata, hai lasciato l'organizzazione o è rimasta inutilizzata per 90 giorni. Connetti di nuovo |
+| "You have 5 connected apps" | Revoca uno in **settings → integrations → MCP**, quindi connetti di nuovo |
 
 Ancora bloccato? Invia un'email a [support@befailproof.ai](mailto:support@befailproof.ai).

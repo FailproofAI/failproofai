@@ -1,23 +1,23 @@
 ---
 title: "Failproof AI CLI"
-description: "התקן hooks, נהל מדיניות מקומית, התחבר ל-Cloud והפעל את ה-daemon המקומי."
+description: "התקנת hooks, ניהול מדיניות מקומית, חיבור Cloud וניהול ה-daemon המקומי."
 icon: "terminal"
 ---
 
-התקן את ה-CLI המקומי עם `npm install -g failproofai`. הפעל אותו ללא ארגומנטים כדי לפתוח את לוח הבקרה של המדיניות המקומית.
+התקן את ה-CLI המקומי באמצעות `npm install -g failproofai`. הפעל אותו ללא ארגומנטים כדי לפתוח את לוח הבקרה של המדיניות המקומית.
 
-החבילה דורשת Node.js 20.9 ובאופן חדש יותר. Bun 1.3 ובאופן חדש יותר נתמך לפיתוח והתקנות מקור. `failproofai configure` ו-`failproofai setup` הם כינויים ל-`failproofai config`. `failproofai policy`, `failproofai pack` ו-`failproofai p` הם כל הכתיבות של `failproofai policies` — packs ומדיניות בודדות היו שלוש פקודות לרעיון אחד והן כעת אחת. הכתיבות הישנות עדיין עובדות, עם שתי חריגויות: `pack list <source>` הוא כעת `policies show <source>`, ו-`pack build` הוא כעת `publish`.
+החבילה דורשת Node.js 20.9 ומעלה. Bun 1.3 ומעלה נתמך עבור פיתוח והתקנות מהמקור. `failproofai configure` ו-`failproofai setup` הם כינויים ל-`failproofai config`. `failproofai policy`, `failproofai pack` ו-`failproofai p` הם כל הצלילים של `failproofai policies` — packs ומדיניות בודדות היו שלוש פקודות לרעיון אחד והם כעת אחת. הצלילים הישנים עדיין עובדים, עם שתי חריגויות: `pack list <source>` הוא כעת `policies show <source>`, ו-`pack build` הוא כעת `publish`.
 
-## הגדר מכונה
+## הגדרת מכונה
 
-התקן את ה-CLI, ואז קרא את מפתח המכונה לתוך ה-shell. `read -s` לוקח אותו בהנמקה שלא משתקפת, כך שהוא לא מופיע בפקודה:
+התקן את ה-CLI, ואז קרא את מפתח המכונה לתוך ה-shell. `read -s` לוקח אותו בהנמקה שלא מהדהדת, כך שהוא לעולם לא מופיע בפקודה:
 
 ```bash
 npm install -g failproofai
 read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
 ```
 
-אז הגדר את המכונה בחר מה היא אוכפת:
+ואז הגדר את המכונה ובחר מה היא אוכפת:
 
 ```bash
 failproofai config
@@ -25,92 +25,118 @@ failproofai policies add FailproofAI/policies
 failproofai config --status
 ```
 
-`failproofai config` הוא כל ההגדרה: הוא מתקין את שירות `failproofaid` (root פעם אחת, דרך `sudo -n` — לא לעולם הנחיית סיסמה אינטראקטיבית), חיווט hooks לכל agent CLI שהוא מוצא, והתחברות ל-Cloud כשמפתח זמין. ללא טרמינל — CI, קונטיינר, agent המנהל אותו — הוא מיישם במקום לשאול, ויוצא 1 אם משהו שהוא התבקש לעשות לא קרה.
+`failproofai config` הוא כל ההתקנה: הוא מתקין את שירות `failproofaid` (root פעם אחת — בטרמינל הוא מבקש את סיסמת ה-sudo שלך, ושואל שוב אם זה פג לפני שהתקנה הסתיימה; ללא טרמינל הוא משתמש ב-`sudo -n` ולעולם לא מנחה), קושר hooks לכל CLI של agent שהוא מוצא, ומתחבר ל-Cloud. ללא טרמינל — CI, container, agent המנהל זאת — הוא חל במקום לשאול, ויוצא 1 אם כל דבר שהוא התבקש לעשות לא קרה.
 
-הוא בוחר **לא** מדיניות. זו עבודת הפקודה השנייה, וללא זה מכונה שנוצרה זה עתה אוכפת שום דבר פרט לשומר שתמיד פועל.
+בטרמינל, שלב ה-**Connect to cloud** על מכונה שעדיין לא מחוברת מתחיל **logging in to FailproofAI Cloud** ישר; לחץ על Tab עבור האפשרויות האחרות, **Paste an API key** או **Use open source**. התחברות פותחת קישור — או מדפיסה אותו על SSH או ללא תצוגה, לפתיחה בכל устройство — כאשר אתה מנויים או נכנסים, בוחרים או יוצרים org, ומאשרים את המכונה; הטרמינל מקבל את האישור בעצמו ומציג מי אישר זאת ולאיזה org. המפתח נטבע רק כאשר ההתקנה מסתיימת, לאחר התקנת ה-daemon. על מכונה שכבר מחוברת עם מפתח עובד, השלב הוא תפריט עם **Keep current connection** ראשון, כך שהפעלה חוזרת של הגדרה לא פותחת דפדפן בעצמו; מפתח שמור שלא עוד עובד מתחיל להיכנס שוב מיד, ואומר למה. התחברות שוב עושה מפתח חדש ומשאירה את הישן עובד עד שתשיך אותו. Cloud מלפני התחברות דפדפן אומר כך ומציע את האפשרויות האחרות.
 
-עדיף להשתמש במשתנה הסביבה על פני `--token`: ארגומנט שורת פקודה קריא מ-`ps` על ידי כל משתמש בתיבה. זה כל מה שהמשתנה מגן עליו — מפתח שהוקלד לכל פקודה, כולל `export`, עדיין נוחת בהיסטוריית shell, וזו הסיבה שהוא קרא עם `read -s` למעלה. ב-CI, הגדר זאת מחנות הסודות והשאר עקיבה shell (`set -x`) כבויה, או העקיבה מדפיסה אותה.
+הוא בוחר במדיניות של **no**. זה עבודתה של הפקודה השנייה, וללא זה מכונה שהוגדרה זה עתה לא אוכפת כלום חוץ מהשמיר תמיד פעול.
+
+העדף את משתנה הסביבה על פני `--token`: טיעון שורת הפקודה קריא מ-`ps` על ידי כל משתמש בתיבה. זה כל מה שהמשתנה מגן עליו — מפתח שהקלדתם לכל פקודה, `export` כלול, עדיין נוחת בהיסטוריית shell, וזו הסיבה לקריאתו עם `read -s` למעלה. בـ CI, הגדר אותו מחנות ה-secret וש לשמור על עקיבת shell (`set -x`) כבויה, או העקיבה תדפיס אותו.
 
 <Warning>
-  `--connect <url>` רושם מכונה שהוא **כבר הוגדר**. זה חוזר ברגע שההרשמה מצליחה — זה לא מתקין את ה-daemon וזה לא חיווט כל hooks. השתמש בפשוט `failproofai config` (או `failproofai config --token <key>`) על מכונה שלא הוגדרה עדיין, או זה יקרא כמחובר תוך איסוף והטלה של שום דבר.
+  `--connect <url>` רושם מכונה שכבר **set up**. הוא חוזר ברגע שהרישום מצליח — הוא לא מתקין את ה-daemon ולא קושר hooks. השתמש ב-`failproofai config` רגיל (או `failproofai config --token <key>`) על מכונה שלא הוגדרה עדיין, או זה יקרא כמחובר תוך אסיפה ואיכוף שום דבר.
 </Warning>
 
 הפעל את `failproofai` ללא ארגומנטים כדי לפתוח את לוח הבקרה של המדיניות המקומית.
 
-| פקודה | תוצאה |
+| Command | Outcome |
 | --- | --- |
-| `failproofai config` | הגדר את המכונה: agents, daemon, ו-Cloud כשמפתח נוכח |
-| `failproofai config --token <key>` | הגדר והתחבר בפעם אחת, ללא שאלה |
-| `failproofai config --connect <url>` | רשום מכונה שהיא **כבר** הוגדרה — לא daemon, לא hooks |
-| `failproofai config --status` | הצג חיבור, daemon, משלוח, והשהיה של מדינה |
-| `failproofai policies` | רשום מדיניות מובנית, מותאמת אישית, קונבנציה, pack, ו-Cloud |
-| `failproofai policies --install` | חיווט hooks לתוך agent CLIs שלך. לא מאפשר מדיניות בעצמו |
-| `failproofai policies add <name>` | אפשר מדיניות אחת — מובנית, או `<pack-id>:<name>` מ-pack מותקן |
+| `failproofai config` | הגדר את המכונה: agents, daemon, ו-Cloud — היכנס דרך הדפדפן, הדבק מפתח, או הישאר open source. כל agent במכונה מקבל גם `failproofai` skill קטן שמצביע על [FailproofAI skills](https://github.com/FailproofAI/skills) מקוונות |
+| `failproofai config --token <key>` | הגדר וחברת בפתיחה אחת, לא שואל כלום. מפתח הנושא `jev:evaluate` גם הופך [Jev through FailproofAI Cloud](/he/reference/jev-cloud) במצב observe, אלא אם `jev.json` כבר קיים או `--no-transcripts` ניתן |
+| `failproofai config --connect <url>` | רשום מכונה שכבר **set up** — ללא daemon, ללא hooks |
+| `failproofai config --status` | הצג חיבור, daemon, delivery, ומצב pause |
+| `failproofai policies` | רשום builtin, custom, convention, pack, ומדיניות מנוהלת ב-Cloud |
+| `failproofai policies --install` | קשור hooks לתוך CLI ה-agent שלך. לא מאפשר מדיניות בעצמו |
+| `failproofai policies add <name>` | אפשר מדיניות אחת — builtin, או `<pack-id>:<name>` מ-pack מותקן |
 | `failproofai policies remove <name>` | השבת מדיניות אחת, אותו שם |
-| `failproofai policies --uninstall` | השבת מדיניות או הסר hook hooks harness |
-| `failproofai policies show <owner>/<repo>` | מה pack נושא, קרא מהמניפסט שלו, לפני שתיקח אותו |
-| `failproofai policies show <owner>/<repo> --releases` | כל גרסה שפרסמה, וזה איזה אחד כאן |
-| `failproofai policies add <source>` | התקן pack מדיניות מ-GitHub release; ללא תג לוקח את החדש ביותר וקובע אותו |
-| `failproofai publish` | שלח את המדיניות שלך כ-pack; `--init` כותב אחד להתחיל ממנו |
+| `failproofai policies --uninstall` | השבת מדיניות או הסר harness hooks |
+| `failproofai policies show <owner>/<repo>` | מה pack נושא, קרא מהמניפיסט שלו, לפני שתקח אותו |
+| `failproofai policies show <owner>/<repo> --releases` | כל גרסה שפרסם, ואיזו כאן |
+| `failproofai policies add <source>` | התקן policy pack מ-GitHub release; ללא tag לוקח את החדש ביותר ומקשר זאת |
+| `failproofai publish` | שלח את המדיניות שלך כ-pack; `--init` כותב אחד להתחיל ממנו, ו-`--min-cli-version <version>` מגדיר את ה-CLI הישן ביותר שעשוי להתקין אותו ([Jev checks in a pack](/he/policies/publish-a-pack#jev-checks-in-a-pack)) |
 | `failproofai policies remove <publisher/name>` | הסר התקנה של pack |
-| `failproofai audit` | סרוק היסטוריית agent מקומית ופתח את התצוגה ביקורת מקומית |
-| `failproofai audit --schedule [days] --email <address>` | תזמן סריקות מקומיות חוזרות ודברים את הממצאים שלהם |
-| `failproofai audit --status` | הצג את כתובת הדוח, את המרווח, וסריקה מתוזמנת הבאה |
+| `failproofai audit` | סרוק היסטוריה של agent מקומי ופתח את תצוגת הביקורת המקומית |
+| `failproofai audit --schedule [days] --email <address>` | תזמן סריקות מקומיות חוזרות וברא את הממצאים שלהם |
+| `failproofai audit --status` | הצג את כתובת הדוח, המרווח, והסריקה המתוזמנת הבאה |
 | `failproofai audit --no-schedule` | עצור סריקות חוזרות ללא מחיקת היסטוריית ביקורת |
-| `failproofai harness list` | רשום נתיבים של לכידה נוספים |
-| `failproofai flush --wait` | משלוח ספול האירוע הנוכחי |
-| `failproofai backfill --since 30d` | קרא מחדש היסטוריה שעברה בעבר |
-| `failproofai config --pause [duration]` | השהה הפעלה מקומית אחת במשך 30 דקות כברירת מחדל, עד 8 שעות |
-| `failproofai config --resume` | חידוש הפעלה מקומית מושהית אחת; הוסף `--all` כדי לנקות את כל ההשהיות |
-| `failproofai update` | סיים הגדרות חבילה והעדכן את ה-daemon |
-| `failproofai migrate --dry-run` | תצוגה מקדימה או הפעלת הגדרות בית הנדירות |
-| `failproofai uninstall` | הסר hooks ו-daemon לפני הסרת החבילה |
-| `failproofai --version` | הדפס גרסה חבילה מותקנת |
+| `failproofai harness list` | רשום נתיבי capture נוספים |
+| `failproofai otel status` | בדוק דיווח [OpenTelemetry](/he/reference/otel) אופציונלי |
+| `failproofai jev --url <url> --key-stdin` | הגדר את Jev בשלב אחד; הספק נלקח מהמארח של ה-URL |
+| `failproofai jev setup --provider <kind> --key-stdin` | תן ל-[Jev](/he/reference/jev-providers) לשפוט קריאות כלים דרך נקודת הסיום שלך והמפתח |
+| `failproofai jev setup --provider failproofai` | תן ל-Jev לשפוט קריאות כלים [through FailproofAI Cloud](/he/reference/jev-cloud), עם מפתח Cloud של המכונה הזו |
+| `failproofai jev setup --mode <m>` | החלף את מצב Jev: `enforce`, `observe`, או `off` (שומר על ההגדרה, מפסיק לשאול את Jev) |
+| `failproofai jev status` | הצג את הגדרת Jev, את ההרשאות שלה וחזרות אחרונות; לעולם לא את המפתח |
+| `failproofai jev test` | שלח בקשת Jev חיה אחת והצג את הקביעות שלה והגרסה; יוצא 1 כאשר התשובה מאוחרת ל-hooks או שגויה |
+| `failproofai jev models` | רשום את מזהי המודל `GET <base>/models` אומר endpoint משרת |
+| `failproofai jev remove` | כבה את Jev; hooks הפעל את מדיניות regex בדיוק כמו קודם |
+| `failproofai flush --wait` | הסר את spool ההאירוע הנוכחי |
+| `failproofai backfill --since 30d` | קרא שוב היסטוריה שעברה קודם לכן |
+| `failproofai config --pause [duration]` | השהה כניסה מקומית אחת ל-30 דקות כברירת מחדל, עד 8 שעות |
+| `failproofai config --resume` | כניסה הוספה מושהה מקומית אחת; הוסף `--all` כדי לנקות את כל ההשהיות |
+| `failproofai update` | סיים הצעות חבילה והעדכן את ה-daemon |
+| `failproofai migrate --dry-run` | התאמה מראש או הפעלת הגדרות ביתיות ממתינות |
+| `failproofai uninstall` | הסר hooks, את `failproofai` skill ו-daemon לפני הסרת החבילה |
+| `failproofai --version` | הדפס את גרסת החבילה המותקנת |
 | `failproofai --help` | הצג פקודות ושימוש גלובלי |
+| `failproofai help <command>` | הצג אפשרויות של פקודה אחת ודוגמאות, כמו `failproofai <command> --help` |
+| `failproofai <command> --no-color` | הדפס ללא צבע, כמו `NO_COLOR=1`; מופיע לפני או אחרי כל פקודה |
 
 ## דגלי תצורה
 
-| דגל | שימוש |
+| Flag | Use |
 | --- | --- |
-| `--token <key>` | הגדר והתחבר ללא אינטראקטיבי; קראו גם מ-`FAILPROOFAI_CLOUD_TOKEN` |
-| `--url <url>` | התחבר למקום אחר מאשר `app.befailproof.ai`; קראו גם מ-`FAILPROOFAI_CLOUD_URL` |
-| `--connect <url>` | רשום בלבד, על מכונה כבר הוגדרה. דלג על ה-daemon וכל hook |
-| `--machine-id <id>` | הגדר את מזהה המכונה היציב |
-| `--machine-label <name>` | שנה שם של מכונה שהיא **כבר מחוברת**. בעצמו זה לא מריץ הגדרה, כךשתן אותו אחרי `failproofai config`, לא במהלכו |
-| `--no-transcripts` | שלח החלטות ללא תוכן תמלול |
-| `--disconnect` | עצור משיכות מדיניות Cloud ומשלוח אירוע |
+| `--token <key>` | הגדר וחברת ללא אינטראקציה; גם קרא מ-`FAILPROOFAI_CLOUD_TOKEN` |
+| `--oss` | השתמש ב-open source ללא חיבור Cloud; חיבור קיים נשאר כפי שהוא |
+| `--agents <a,b>` | עקוב אחר agents אלה, או `all`, ללא שאלה |
+| `--url <url>` | התחבר למקום אחר מאשר `app.befailproof.ai`; גם קרא מ-`FAILPROOFAI_CLOUD_URL` |
+| `--connect <url>` | רשום בלבד, על מכונה שכבר הוגדרה. דלג על ה-daemon וכל hook |
+| `--machine-id <id>` | Machine ID ל-`--connect`; ברירות למחדל ל-ID יציב |
+| `--machine-label <name>` | בעצמו, שנה את שם המכונה שכבר **connected**; זה לעולם לא מפעיל הגדרה. עם `--token`, התחברת תחת השם הזה; מפתח הקבוע רק ב-`FAILPROOFAI_CLOUD_TOKEN` לא מספיק, כי `--machine-label` ללא `--token` הוא שינוי שם. עם `--oss` או `--agents`, זה משנה שם מכונה שכבר מחוברת ודחוי לפני הגדרה על אחד שלא: `--oss` לעולם לא מתחבר, ו-`--agents` צריך מפתח או Cloud sign-in אינטראקטיבי להתחבר |
+| `--no-transcripts` | שלח החלטות ללא תוכן תמלול, ואל תפעיל Cloud Jev, שיטלטל כל קריאה כלי בדוקה והנושא הקרוב; `jev.json` שהותיר Jev פועל דרך FailproofAI Cloud מוסר |
+| `--disconnect` | עצור Cloud policy pulls וספיקת events. גם מסיר את מפתח Cloud Jev ו-`jev.json` ששם FailproofAI Cloud; הגדרת Jev שלך נשארת במקום |
 | `--status` | הצג מצב מכונה נוכחי |
-| `--pause [duration]` | השהה את הפעלה החדשה ביותר בספריה הנוכחית; קובל שניות, דקות, או שעות ברירת מחדל ל-30 דקות |
-| `--resume` | סיים השהיה משובטת מוקדם |
-| `--session <id>` | היעד הפעלה מפורשת להשהיה או חידוש |
-| `--all` | עם `--resume`, סיים כל השהיה פעילה |
+| `--pause [duration]` | השהה את הכניסה החדשה ביותר בספריה הנוכחית; מקבל שניות, דקות או שעות וברירות ל-30 דקות |
+| `--resume` | סיים pause תואם מוקדם |
+| `--session <id>` | target כניסה מפורשת לעצירה או חזרה |
+| `--all` | עם `--resume`, סיים כל pause פעיל |
 
-השהיות מקומיות מחליקים מדיניות מובנית, מותאמת אישית, קונבנציה, ו-pack לפעלה אחת. הם תמיד פוקעים וזה לא משבית מדיניות Cloud. `block-failproofai-commands` — שהוא תמיד פועל ולא יכול להיות מושבת או מושהית — מונע agent מכשיר מ שימוש בדלק זה בעצמו.
+השהיות מקומיות מעלימות מדיניות builtin, custom, convention ו-pack עבור כניסה אחת. הם תמיד פוקעים, לכל היותר 8 שעות אחרי הפאוז הראשון בריצה, והם לא משביתים מדיניות מנוהלת ב-Cloud או `block-failproofai-commands`, שתמיד פעול ולא ניתן להשבית או להשהות. זה שומר מסרב את הדרכים הישירות שבהן agent מכוונה יכול להשהות את עצמו: הפעלת `failproofai config --pause`, או כתיבת קובץ ההשהיה תחת `~/.failproofai/state/sessions/`. הוא קורא פקודות, לא מה script עושה כשהוא פועל, כךscript agent כותב ואז מפעיל עדיין יכול להגיע אותו מדינה. קובץ pause בדוק לפקיעות מוגבלת וstart לא יותר מדקה בעתיד, לא למי כתב זה.
 
 ## דגלי מדיניות
 
-| דגל | שימוש |
+| Flag | Use |
 | --- | --- |
-| `--install`, `-i` | התקן hook harness. שמות אחריו מאפשרים את המדיניות הללו; ללא אחריו, לא שינויי מדיניות |
+| `--install`, `-i` | התקן harness hooks. שמות אחריו אפשר מדיניות אלה; ללא אף אחד, ללא שינויי מדיניות |
 | `--uninstall`, `-u` | השבת מדיניות או הסר hooks |
-| `--cli <names...>` | היעד מכשירים נתמכים אחד או יותר |
-| `--scope user\|project\|local\|all` | בחר טווח התצורה; `all` להסרה |
-| `--beta` | כלול מדיניות בטא |
-| `--custom`, `-c <path>` | אמת וטען קובץ מדיניות מותאם אישית; חוזר |
+| `--cli <names...>` | target harnesses אחד או יותר נתמך |
+| `--scope user\|project\|local\|all` | בחר את scope ההגדרה; `all` ל-uninstall |
+| `--beta` | כלול מדיניות beta |
+| `--custom`, `-c <path>` | עם `--install`, אמת וטען קובץ מדיניות custom; חוזר. `--uninstall -c` מסיר כל קובץ מדיניות custom |
+| `--policy`, `--only <a,b>` | התקן רק מדיניות אלה מ-pack |
+| `--category <x,y>` | התקן רק קטגוריות אלה מ-pack |
+| `--all` | רשום כל מדיניות; עם pack, התקן הכל |
+| `--releases` | עם `show`, רשום releases של pack ואיזו מותקנת |
 
-## משלוח וצמודים תחזוקה
+## דגלי Delivery ותחזוקה
 
-| פקודה | דגלים |
+| Command | Flags |
 | --- | --- |
-| `backfill` | `--since <30d\|6m\|YYYY-MM-DD>`, `--dry-run` |
+| `backfill` | `--since <30d\|6m\|1y\|YYYY-MM-DD>`, `--agents <a,b>`, `--dry-run` |
 | `flush` | `--wait`, `--timeout <seconds>` |
 | `update` | `--no-daemon` |
 | `migrate` | `--dry-run` |
-| `uninstall` | `--purge`, `--dry-run`, `--yes` |
+| `uninstall` | `--purge`, `--dry-run`, `--yes` (`-y`) |
 
-`failproofai update` צריך להיות מופעל אחרי `npm install -g failproofai@latest`; זה מבצע הגדרות בית וסיגים, מתקין את ה-daemon בינארי התואם, ומפעיל מחדש את השירות. `--no-daemon` מבצע רק את הגדרת הנתח.
+### Backfill per harness
 
-## נתיבי Harness
+`backfill` שלוח מחדש היסטוריה שקולט כבר קרא, על מכונה מחוברת ל-Cloud. `--since` מגדיר את החלון עבור harnesses ברובם, עם שתי חריגויות:
+
+- **Goose, OpenCode ו-Devin** שלחו את כל היסטוריתם, מה שזה `--since` אומר: היסטוריה שלהם חיה במסד נתונים שקולט קורא ללא חלון זמן, כך `--dry-run` מדווח אליהם כל הכניסות.
+- **Hermes** היסטוריה לא נשלחה מחדש על ידי `backfill`.
+
+`failproofai update` צריך להפעיל אחרי `npm install -g failproofai@latest`; זה מבצע הגדרות עיצוב ביתיות, מתקין את daemon binary ההתאמה, ומפעיל מחדש את השירות. זה תוך הרחקת כל פרופיל Hermes שכבר משתמש FailproofAI לתוסף נטיבי מקושר והדפס שורה אחת לכל פרופיל. `--no-daemon` דלג על שלב daemon. `update` יוצא non-zero כאשר daemon לא יכול להיות מוחלף, הגדרה נכשלה, או פרופיל Hermes לא יכול להיות מועבר (למשל מכיוון שה-daemon הפועל לא יכול להיות שירות את התוסף הנטיבי, במקרה זה shell hooks שלו נשארים במקום).
+
+## Harness paths
 
 ```text
 failproofai harness list [harness]
@@ -120,9 +146,9 @@ failproofai harness remove-path <harness> <path-or-label>
 
 שמות harness נתמכים הם `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, ו-`goose`.
 
-תוויות מרחב שמות agent ID נגזר כאשר שני שורשים מכילים עותקים של אותו פרויקט. שורשים חופפים וערכות כינויים כפולות נדחים כדי להתחמק מאיסוף כפול או קולקציה פעכרסור. תצורת נתיב נוסף טוענת מחדש ללא הפעלה מחדש של daemon.
+תוויות namespace נגזרו agent IDs כאשר שני roots מכילים עותקים של אותו פרויקט. חפיפה roots וכפילות תוויות דחויות כדי למנוע אסיפה משוכפלת או קורסור corruption. תצורה extra-path טוענת מחדש ללא daemon restart.
 
-סביבות קונטיינר יכולות להחליף נתיבים מוגדרים בקבצים בעזרת משתנה המופרד בפסיקים בשם `FAILPROOFAI_<HARNESS>_EXTRA_PATHS`, לדוגמה:
+סביבות Container יכולות להחליף קובץ-מוגדר extra paths עם משתנה מופרד בשם `FAILPROOFAI_<HARNESS>_EXTRA_PATHS`, למשל:
 
 ```bash
 export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/openclaw-b"
@@ -130,30 +156,30 @@ export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/opencl
 
 ## משתני סביבה
 
-השתמש בקבצי תצורה להתנהגות מכונה קבועה. משתני סביבה הם שימושיים ביותר לקונטיינרים, בדיקות, תהליך אחד.
+השתמש בקובצי תצורה עבור התנהגות מכונה קבועה. משתני סביבה הם השימושיים ביותר עבור containers, בדיקות, וכניסה אחת.
 
-| משתנה | שימוש |
+| Variable | Use |
 | --- | --- |
-| `FAILPROOFAI_CLOUD_TOKEN` | המפתח Cloud, במקום `--token`. עדיף זה: ארגומנט קריא מ-`ps` על ידי כל משתמש. הגדר אותו עם `read -s` או מחנות סוד CI, לעולם לא על ידי הקלדת המפתח לפקודה, אשר נוחתת בהיסטוריית shell בכל מקרה |
+| `FAILPROOFAI_CLOUD_TOKEN` | מפתח Cloud, במקום `--token`. העדף זאת: טיעון קריא מ-`ps` על ידי כל משתמש. הגדר זאת עם `read -s` או מחנות CI secret, לעולם לא על ידי הקלדת המפתח לפקודה, שנוחת בהיסטוריית shell כך או אחרת |
 | `FAILPROOFAI_CLOUD_URL` | Cloud URL, במקום `--url`. אותו משתנה ש-daemon קורא |
-| `FAILPROOFAI_HOME` | איכלס את הפריסה `~/.failproofai` הושלמה |
-| `FAILPROOFAI_LOG_LEVEL` | הגדר מילולוביות רישום מקומי |
-| `FAILPROOFAI_HOOK_LOG_FILE` | כתוב diagnostics hook לקובץ שנבחר |
-| `FAILPROOFAI_TELEMETRY_DISABLED=1` | השבת טלמטריה אנונימית לתהליך זה |
-| `FAILPROOFAI_NO_FIRST_RUN=1` | דלג על הגדרת הפעלה ראשונה אינטראקטיבית |
-| `FAILPROOFAI_NO_AUTO_AUDIT=1` | דלג על ביקורת מקומית לאחר הגדרה |
-| `FAILPROOFAI_LLM_BASE_URL` | לעקוף את endpoint התואם OpenAI המשמש במדיניות LLM |
-| `FAILPROOFAI_LLM_API_KEY` | סחן את מפתח API המשמש במדיניות LLM |
-| `FAILPROOFAI_LLM_MODEL` | בחר את המודל המשמש במדיניות LLM |
-| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | חוק קובץ מדיניות מותאם אישית טעינת מודול |
-| `FAILPROOFAI_NO_DOWNLOAD=1` | סרב להביא packs ודק binaries; מה התקן שומר אכיפה |
-| `FAILPROOFAI_PACK_BASE_URL` | הביא packs מראי במקום `github.com` |
-| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | החלף נתיבי לכידה נוסף מוגדרים לאחד harness |
-| `NO_COLOR` | השבת פלט טרמינל צבעוני |
+| `FAILPROOFAI_HOME` | הגדרת מחדש את הפריסה `~/.failproofai` השלמה |
+| `FAILPROOFAI_LOG_LEVEL` | הגדר verbosity יומן מקומי |
+| `FAILPROOFAI_HOOK_LOG_FILE` | כתוב hook diagnostics לקובץ נבחר |
+| `FAILPROOFAI_TELEMETRY_DISABLED=1` | השבת telemetry אנונימיות לתהליך זה |
+| `FAILPROOFAI_NO_FIRST_RUN=1` | דלג על הגדרה interactual first-run |
+| `FAILPROOFAI_NO_AUTO_AUDIT=1` | דלג על ביקורת מקומית post-setup |
+| `FAILPROOFAI_LLM_BASE_URL` | override את OpenAI-compatible endpoint בשימוש על ידי מדיניות LLM |
+| `FAILPROOFAI_LLM_API_KEY` | סپ את מפתח API בשימוש על ידי מדיניות LLM |
+| `FAILPROOFAI_LLM_MODEL` | בחר את המודל בשימוש על ידי מדיניות LLM |
+| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | Bound custom policy module loading |
+| `FAILPROOFAI_NO_DOWNLOAD=1` | סרב להביא packs ו-daemon binaries; מה מותקן משמר אכיפה |
+| `FAILPROOFAI_PACK_BASE_URL` | הביא packs מ-mirror במקום `github.com` |
+| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | החלף קובץ-מוגדר extra capture paths עבור harness אחד |
+| `NO_COLOR` | השבת צבעי פלט טרמינל; `--no-color` עושה את אותו הדבר עבור פקודה אחת |
 
-משתני בית ספציפיים agent כגון `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, ו-`OPENCLAW_HOME` לעקוף איפה Failproof AI גולש הפעלות מקומיות ל-harness זה.
+Agent-specific home variables כגון `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, ו-`OPENCLAW_HOME` override איפה Failproof AI חיוני sessions מקומיות עבור harness זה.
 
-## השהה או הסר מכונה בבטחה
+## Pause או הסר מכונה בבטחה
 
 ```bash
 failproofai config --pause
@@ -161,9 +187,9 @@ failproofai config --status
 failproofai config --resume
 ```
 
-השהיה הפעלה מקומית אינה משביתה מדיניות Cloud. שחזר פרסומי Cloud דרך זרימת עבודת Cloud כאשר ההטלה עצמה היא הבעיה.
+pause כניסה מקומי לא משביתה מדיניות מנוהלת ב-Cloud. שחזר Cloud deployments מ-**fix → deploy policies** בـ Cloud כאשר ה-rollout עצמו הוא הבעיה.
 
-לפני הסרת חבילת npm, הסר hooks מותקנים ו-daemon:
+לפני הסרת החבילה npm, הסר hooks מותקנת ו-daemon:
 
 ```bash
 failproofai uninstall --dry-run
@@ -174,5 +200,5 @@ npm rm -g failproofai
 הפעל את `failproofai <command> --help` לפרטים ספציפיים לגרסה.
 
 <Warning>
-  הפעל את `failproofai uninstall` לפני `npm rm -g failproofai`; npm לא מסיר hook agent מותקנים או שירות daemon.
+  הפעל את `failproofai uninstall` לפני `npm rm -g failproofai`; npm לא מסיר agent hooks מותקנת, את `failproofai` skill או את שירות daemon.
 </Warning>

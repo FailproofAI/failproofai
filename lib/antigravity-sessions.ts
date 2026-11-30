@@ -112,6 +112,7 @@ export function antigravityLinesToLogEntries(
     if (!type || ANTIGRAVITY_META_STEP_TYPES.has(type)) continue;
 
     const date = toDate(line.created_at, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const stepIndex = typeof line.step_index === "number" ? line.step_index : i;
     const raw: Record<string, unknown> = {

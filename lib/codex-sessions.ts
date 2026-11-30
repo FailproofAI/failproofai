@@ -23,6 +23,7 @@ import { runtimeCache } from "./runtime-cache";
 import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
+  isLogRecord,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -186,7 +187,9 @@ export async function parseCodexLog(
     const line = lines[i];
     let raw: CodexRecord;
     try {
-      raw = JSON.parse(line) as CodexRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CodexRecord;
     } catch {
       continue;
     }

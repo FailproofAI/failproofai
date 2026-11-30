@@ -52,6 +52,7 @@ import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
+  isLogRecord,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -227,7 +228,9 @@ export async function parsePiLog(
     const line = lines[i];
     let raw: PiSessionRecord;
     try {
-      raw = JSON.parse(line) as PiSessionRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as PiSessionRecord;
     } catch {
       continue;
     }

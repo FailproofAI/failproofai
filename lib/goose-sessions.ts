@@ -171,6 +171,7 @@ export function gooseRowsToLogEntries(
 
     const role = typeof r.role === "string" ? r.role : "system";
     const date = toDate(r.created_timestamp, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = { uuid: `goose-${i}`, parentUuid: null };
     const base = baseEntry(raw, timestamp, date, source);

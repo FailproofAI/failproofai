@@ -174,6 +174,7 @@ export function devinRowsToLogEntries(
 
     const role = typeof m.role === "string" ? m.role : "system";
     const date = messageDate(m, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
       uuid: m.message_id != null ? String(m.message_id) : `devin-${i}`,

@@ -37,6 +37,7 @@ import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
+  isLogRecord,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -180,7 +181,9 @@ export async function parseCopilotLog(
     const line = lines[i];
     let raw: CopilotRecord;
     try {
-      raw = JSON.parse(line) as CopilotRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CopilotRecord;
     } catch {
       continue;
     }

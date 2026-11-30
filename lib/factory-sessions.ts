@@ -113,6 +113,7 @@ export function factoryLinesToLogEntries(
     const role = typeof m.role === "string" ? m.role : "system";
 
     const date = toDate(line.timestamp ?? m.timestamp, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
       uuid: line.id != null ? String(line.id) : `factory-${i}`,

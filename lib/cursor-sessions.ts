@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
+  isLogRecord,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -169,7 +170,9 @@ export async function parseCursorLog(
     const line = lines[i];
     let raw: CursorRecord;
     try {
-      raw = JSON.parse(line) as CursorRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CursorRecord;
     } catch {
       continue;
     }
@@ -180,7 +183,7 @@ export async function parseCursorLog(
     // ── New `{role, message: {content: [...]}}` shape (cursor-agent 2026-04+) ──
     // No `type` / `timestamp`; synthesize a per-record timestamp by index so
     // entries sort in input order.
-    if (!raw.type && raw.role && raw.message?.content) {
+    if (!raw.type && raw.role && Array.isArray(raw.message?.content)) {
       const synthDate = new Date(SYNTH_T0 + i);
       const synthTs = synthDate.toISOString();
       const textParts = raw.message.content

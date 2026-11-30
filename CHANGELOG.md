@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- `block-curl-pipe-sh` now parses shell syntax quote-aware, covering shell `-c` download substitutions, process substitution, interpreter stdin pipelines, output-redirection sinks, literal download-then-run chains and here-document stdin data while allowing quoted mentions, empty quoted shell arguments, curl/wget request-data values and data-only substitution operands of those commands (#1114, fixes #1071)
+- `block-curl-pipe-sh` now parses shell syntax quote-aware, covering shell `-c` download substitutions, eval execution positions, process substitution, interpreter stdin pipelines, value-taking shell invocation options, output-redirection sinks, literal download-then-run chains and here-document stdin data with multiline quote and line-continuation handling while allowing quoted mentions, empty quoted shell arguments, curl/wget request-data values and data-only substitution operands of those commands (#1114, fixes #1071)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

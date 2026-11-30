@@ -2262,9 +2262,14 @@ type CurlHeredocDelimiter = {
   quoted: boolean;
 };
 
-function curlHeredocDelimiters(line: string): CurlHeredocDelimiter[] {
+type CurlHeredocLineScan = {
+  delimiters: CurlHeredocDelimiter[];
+  quote: '"' | "'" | null;
+};
+
+function curlHeredocDelimiters(line: string, initialQuote: '"' | "'" | null = null): CurlHeredocLineScan {
   const delimiters: CurlHeredocDelimiter[] = [];
-  let quote: '"' | "'" | null = null;
+  let quote = initialQuote;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (quote) {
@@ -2324,7 +2329,7 @@ function curlHeredocDelimiters(line: string): CurlHeredocDelimiter[] {
     if (delimiter) delimiters.push({ delimiter, stripTabs, quoted });
     i = Math.max(i, j - 1);
   }
-  return delimiters;
+  return { delimiters, quote };
 }
 
 /**
@@ -2338,9 +2343,12 @@ function maskCurlHeredocs(command: string): { command: string; unquotedBodies: s
   const masked = new Set<number>();
   const unquotedBodies: string[] = [];
 
+  let quote: '"' | "'" | null = null;
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     if (masked.has(lineIndex)) continue;
-    const delimiters = curlHeredocDelimiters(lines[lineIndex]);
+    const scan = curlHeredocDelimiters(lines[lineIndex], quote);
+    quote = scan.quote;
+    const delimiters = scan.delimiters;
     if (delimiters.length === 0) continue;
     let bodyStart = lineIndex + 1;
     for (const heredoc of delimiters) {
@@ -2371,7 +2379,36 @@ function maskCurlHeredocs(command: string): { command: string; unquotedBodies: s
  * literal body text there, unlike in shell words; only backslash escaping can
  * suppress a substitution.
  */
+function joinCurlHeredocLineContinuations(body: string): string {
+  let output = "";
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] !== "\\") {
+      output += body[i++];
+      continue;
+    }
+    let end = i;
+    while (body[end] === "\\") end++;
+    const count = end - i;
+    const newlineLength = body[end] === "\r" && body[end + 1] === "\n" ? 2 : body[end] === "\n" || body[end] === "\r" ? 1 : 0;
+    if (!newlineLength) {
+      output += "\\".repeat(count);
+    } else if (count % 2 === 1) {
+      // The final unescaped backslash quotes the newline; any preceding pairs
+      // remain escaped backslashes in the heredoc text.
+      output += "\\".repeat(count - 1);
+    } else {
+      output += "\\".repeat(count) + body.slice(end, end + newlineLength);
+    }
+    i = end + newlineLength;
+  }
+  return output;
+}
+
 function scanCurlHeredocSubstitutions(body: string): string[] {
+  // Bash removes an unescaped backslash-newline in an unquoted heredoc before
+  // performing expansions, so `$\newline(` is the start of one substitution.
+  body = joinCurlHeredocLineContinuations(body);
   const substitutions: string[] = [];
   for (let i = 0; i < body.length; i++) {
     const c = body[i];
@@ -2702,8 +2739,24 @@ function isCurlDownloadCommand(segment: CurlShellSegment): boolean {
   return resolved !== null && CURL_DOWNLOAD_COMMANDS.has(resolved.base);
 }
 
+const CURL_SHELL_VALUE_OPTIONS = new Set(["-o", "-O", "+o", "+O", "--init-file", "--rcfile"]);
+
+/** Return the index after an option value, skipping interspersed redirections. */
+function curlShellOptionValueEnd(args: CurlShellToken[], start: number): number {
+  let i = start;
+  while (i < args.length) {
+    const redirectWidth = curlRedirectWidth(args, i);
+    if (redirectWidth) {
+      i += redirectWidth;
+      continue;
+    }
+    return i + 1;
+  }
+  return i;
+}
+
 function curlShellReadsStdin(args: CurlShellToken[]): boolean {
-  let inputRedirected = false;
+  const inputRedirected = args.some((token) => token.kind === "redirect" && token.redirectInput);
   let optionsEnded = false;
   let stdinForced = false;
   let positionalSeen = false;
@@ -2711,7 +2764,6 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
-      inputRedirected ||= args[i].redirectInput;
       i += redirectWidth;
       continue;
     }
@@ -2735,8 +2787,12 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
       i++;
       continue;
     }
-    if (!optionsEnded && text.startsWith("-")) {
-      i += text === "-o" ? 2 : 1;
+    if (!optionsEnded && CURL_SHELL_VALUE_OPTIONS.has(text)) {
+      i = curlShellOptionValueEnd(args, i + 1);
+      continue;
+    }
+    if (!optionsEnded && (text.startsWith("-") || text.startsWith("+"))) {
+      i++;
       continue;
     }
     if (stdinForced) {
@@ -2832,8 +2888,11 @@ function curlShellEvalArgument(segment: CurlShellSegment): CurlShellEvalArgument
       return token ? { text: token.text, token } : null;
     }
     if (text === "--") break;
-    if (text.startsWith("-")) {
-      if (text === "-o") i++;
+    if (CURL_SHELL_VALUE_OPTIONS.has(text)) {
+      i = curlShellOptionValueEnd(resolved.args, i + 1) - 1;
+      continue;
+    }
+    if (text.startsWith("-") || text.startsWith("+")) {
       continue;
     }
     // Once the script operand is reached, later words belong to that script;
@@ -2843,7 +2902,7 @@ function curlShellEvalArgument(segment: CurlShellSegment): CurlShellEvalArgument
   return null;
 }
 
-function firstCurlScriptOperand(args: CurlShellToken[]): CurlShellToken | null {
+function firstCurlScriptOperand(args: CurlShellToken[], shellInvocation = false): CurlShellToken | null {
   for (let i = 0; i < args.length; i++) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
@@ -2853,8 +2912,11 @@ function firstCurlScriptOperand(args: CurlShellToken[]): CurlShellToken | null {
     const text = args[i].text;
     if (isCurlEvalFlag(text) || CURL_INTERPRETER_CODE_OPTIONS.has(text.toLowerCase())) return null;
     if (text === "--") return args[i + 1] ?? null;
-    if (text.startsWith("-")) {
-      if (text === "-o") i++;
+    if (shellInvocation && CURL_SHELL_VALUE_OPTIONS.has(text)) {
+      i = curlShellOptionValueEnd(args, i + 1) - 1;
+      continue;
+    }
+    if (text.startsWith("-") || (shellInvocation && text.startsWith("+"))) {
       continue;
     }
     return args[i];
@@ -2867,7 +2929,7 @@ function curlProcessSubstitutionTarget(segment: CurlShellSegment): CurlShellToke
   if (!resolved) return null;
   if (resolved.base === "source" || resolved.base === ".") return resolved.args[0] ?? null;
   if (!CURL_SHELL_COMMANDS.has(resolved.base)) return null;
-  return firstCurlScriptOperand(resolved.args);
+  return firstCurlScriptOperand(resolved.args, true);
 }
 
 function curlCommandInvokesDownloader(command: string, depth: number): boolean {
@@ -2898,14 +2960,20 @@ function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolea
   const heredocs = maskCurlHeredocs(command);
   for (const segment of lexCurlShellCommand(heredocs.command)) {
     const resolved = resolveCurlShellCommand(segment.tokens);
-    const commandToken = resolved?.command ?? segment.tokens.find((token) => token.kind === "word");
+    const firstWord = segment.tokens.find((token) => token.kind === "word");
+    const commandToken = resolved?.command ?? (firstWord && !ENV_ASSIGNMENT_RE.test(firstWord.text) ? firstWord : undefined);
     if (commandToken && curlTokenSubstitutionInvokesDownloader(commandToken, depth)) return true;
     if (!resolved) continue;
 
     const words = resolved.args.filter((token) => token.kind === "word");
     // `eval` concatenates its operands and parses them again, so even a
     // substitution in an operand supplies shell syntax rather than data.
-    if (resolved.base === "eval" && words.some((token) => curlTokenSubstitutionInvokesDownloader(token, depth))) return true;
+    if (resolved.base === "eval") {
+      if (words.some((token) => curlTokenSubstitutionInvokesDownloader(token, depth))) return true;
+      // Eval reparses its operand, so even a substitution that was quoted and
+      // inactive in the outer shell becomes shell syntax there.
+      if (words.some((token) => curlDownloadExecution(token.text, depth + 1))) return true;
+    }
 
     if (CURL_SHELL_COMMANDS.has(resolved.base)) {
       const evalArgument = curlShellEvalArgument(segment);
@@ -2975,8 +3043,9 @@ function curlExecutesScriptFile(segment: CurlShellSegment, path: string): boolea
   if (resolved.base === "source" || resolved.base === ".") {
     return resolved.args[0]?.text === path;
   }
-  if (!CURL_SHELL_COMMANDS.has(resolved.base) && !CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return false;
-  return firstCurlScriptOperand(resolved.args)?.text === path;
+  const shellInvocation = CURL_SHELL_COMMANDS.has(resolved.base);
+  if (!shellInvocation && !CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return false;
+  return firstCurlScriptOperand(resolved.args, shellInvocation)?.text === path;
 }
 
 function curlDownloadThenRunExecutesDownload(segments: CurlShellSegment[]): boolean {
@@ -3018,6 +3087,7 @@ function curlDownloadExecution(command: string, depth = 0): boolean {
   }
   return (
     curlPipelineExecutesDownload(segments) ||
+    curlSubstitutionUsedAsShellCode(command, depth) ||
     curlProcessSubstitutionExecutesDownload(segments, depth) ||
     curlDownloadThenRunExecutesDownload(segments)
   );

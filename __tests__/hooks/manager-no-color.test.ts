@@ -1,9 +1,9 @@
 // @vitest-environment node
 //
-// `failproofai policies` (listHooks) hardcoded ANSI escapes in
+// `failproofai policies` (listHooks) once hardcoded ANSI escapes in
 // src/hooks/manager.ts, so it printed color even when NO_COLOR=1 / --no-color
-// was set under a TTY — every other surface routes through tui.ts's
-// `colorsEnabled` predicate, and manager.ts was the holdout (issue #688).
+// was set under a TTY (issue #688). The listing now renders through tui.ts,
+// whose `printBlock` strips every escape when `colorsEnabled` says no.
 //
 // These assert the gate both ways: colored when a TTY has color on, and zero
 // ESC bytes the moment NO_COLOR is set — with stdout.isTTY forced true so the
@@ -32,36 +32,41 @@ function policySource(hookName: string): string {
 describe("listHooks — NO_COLOR / --no-color gating", () => {
   let tmp: string;
   let emptyHome: string;
-  let lines: string[];
-  let logSpy: ReturnType<typeof vi.spyOn>;
+  let packRoot: string;
+  let out: string[];
   let origIsTTY: boolean | undefined;
 
   beforeEach(() => {
     tmp = mkdtempSync(join(tmpdir(), "fp-nocolor-"));
     emptyHome = mkdtempSync(join(tmpdir(), "fp-nocolor-home-"));
+    packRoot = mkdtempSync(join(tmpdir(), "fp-nocolor-packs-"));
     vi.stubEnv("HOME", emptyHome);
     vi.stubEnv("USERPROFILE", emptyHome);
-    // Seed a convention policy so a colored "✓ ON" status row is produced.
+    // The listing mirrors convention policies into the user config and reads
+    // installed packs; keep both off the real machine.
+    vi.stubEnv("FAILPROOFAI_HOME", join(emptyHome, ".failproofai"));
+    vi.stubEnv("FAILPROOFAI_PACK_DIR", packRoot);
+    // Seed a convention policy so the listing has a row of its own to color.
     const dir = join(tmp, ".failproofai", "policies");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "team-policies.mjs"), policySource("team-rule"), "utf8");
 
-    lines = [];
-    logSpy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => {
-      lines.push(a.map(String).join(" "));
+    out = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+      out.push(String(chunk));
+      return true;
     });
-    // The escapes short-circuit off a TTY; force one so we measure the
+    // Color is off for anything but a TTY; force one so we measure the
     // NO_COLOR gate, not the isTTY gate.
     origIsTTY = process.stdout.isTTY;
     Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
   });
 
   afterEach(() => {
-    logSpy.mockRestore();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     Object.defineProperty(process.stdout, "isTTY", { value: origIsTTY, configurable: true });
-    rmSync(tmp, { recursive: true, force: true });
-    rmSync(emptyHome, { recursive: true, force: true });
+    for (const dir of [tmp, emptyHome, packRoot]) rmSync(dir, { recursive: true, force: true });
   });
 
   it("emits ANSI escapes on a color TTY", async () => {
@@ -70,25 +75,20 @@ describe("listHooks — NO_COLOR / --no-color gating", () => {
     // leaving it deleted for later tests.
     vi.stubEnv("NO_COLOR", "");
     await listHooks(tmp);
-    const out = lines.join("\n");
-    // The convention-policy section renders a colored status for the seeded
-    // team-policies.mjs (a green "✓ ON" when its `import "failproofai"` resolves,
-    // or a red "✗ failed to load" when the bare specifier can't resolve in this
-    // env). Either way manager.ts wraps that span in an ANSI escape — assert on
-    // the row so the test measures manager.ts's own gated output, not incidental
-    // color from elsewhere.
-    expect(out).toContain("team-policies.mjs");
-    expect(out).toMatch(/\x1B\[3[0-9]m/); // a foreground-color span from the status row
+    const text = out.join("");
+    expect(text).toContain("Policies");
+    expect(text).toContain("team-policies.mjs");
+    expect(text).toContain(ESC);
   });
 
   it("emits zero ESC bytes when NO_COLOR is set", async () => {
     vi.stubEnv("NO_COLOR", "1");
     await listHooks(tmp);
-    const out = lines.join("\n");
-    expect(out).not.toContain(ESC);
+    const text = out.join("");
+    expect(text).not.toContain(ESC);
     // The same rows still render as plain text — the header and the convention
-    // section's status/filename — proving only the color wrapping was dropped.
-    expect(out).toContain("Failproof AI");
-    expect(out).toContain("team-policies.mjs");
+    // policy's file — proving only the color was dropped.
+    expect(text).toContain("Policies");
+    expect(text).toContain("team-policies.mjs");
   });
 });

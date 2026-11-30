@@ -208,8 +208,6 @@ const ENV_CMD_RE = /\.env(?:\b|\s|$|\.)/;
 const PS_ELEVATION_RE = /Start-Process\s+.*-Verb\s+RunAs/i;
 const RUNAS_RE = /(?:^|;|&&|\|\|)\s*runas\s/i;
 
-// blockCurlPipeSh
-const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|ash)\b/;
 /**
  * `failproofai config --pause` in any of its reachable spellings — direct, via
  * `npx`/`bunx`/`pnpm dlx`, by absolute path, or through the `configure`/`setup`
@@ -2196,10 +2194,482 @@ function blockSudo(ctx: PolicyContext): PolicyResult {
  * this stays narrow, matches the runner forms, and survives that one being off.
  */
 
+/**
+ * A shell word after quote-aware lexing. The substitution bodies are kept
+ * separately from `text` because quoting decides whether they execute in the
+ * OUTER shell: `"$(curl …)"` does, `'$(curl …)'` does not, and `<(curl …)`
+ * inside either kind of quote is only eight characters of text.
+ */
+type CurlShellToken = {
+  text: string;
+  commandSubstitutions: string[];
+  processSubstitutions: string[];
+};
+
+type CurlShellSegment = {
+  tokens: CurlShellToken[];
+  operatorBefore: string | null;
+};
+
+function readCurlParenSubstitution(command: string, openIndex: number): { body: string; end: number } | null {
+  let depth = 1;
+  let quote: '"' | "'" | null = null;
+  for (let i = openIndex + 1; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === "\\" && quote === '"' && i + 1 < command.length) {
+        i++;
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "\\" && i + 1 < command.length) {
+      i++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === "(") depth++;
+    else if (c === ")") {
+      depth--;
+      if (depth === 0) return { body: command.slice(openIndex + 1, i), end: i };
+    }
+  }
+  return null;
+}
+
+function readCurlBacktickSubstitution(command: string, openIndex: number): { body: string; end: number } | null {
+  for (let i = openIndex + 1; i < command.length; i++) {
+    if (command[i] === "\\" && i + 1 < command.length) {
+      i++;
+      continue;
+    }
+    if (command[i] === "`") return { body: command.slice(openIndex + 1, i), end: i };
+  }
+  return null;
+}
+
+/**
+ * Split a shell command into simple commands without letting quoted text become
+ * syntax. This is the same contract as `quoteAwareSegments` above — separators
+ * inside quotes stay data — plus the two pieces of information this policy
+ * cannot do without: which operator joined two commands, and which substitution
+ * bodies were active rather than quoted. Command and process substitutions are
+ * kept inside their containing word because that is how a shell tokenizes them.
+ */
+function lexCurlShellCommand(command: string): CurlShellSegment[] {
+  const segments: CurlShellSegment[] = [];
+  let tokens: CurlShellToken[] = [];
+  let token: CurlShellToken | null = null;
+  let quote: '"' | "'" | null = null;
+  let operatorBefore: string | null = null;
+
+  const ensureToken = (): CurlShellToken => {
+    if (!token) token = { text: "", commandSubstitutions: [], processSubstitutions: [] };
+    return token;
+  };
+  const append = (text: string) => {
+    ensureToken().text += text;
+  };
+  const endToken = () => {
+    if (token && token.text) tokens.push(token);
+    token = null;
+  };
+  const endSegment = (operator: string | null) => {
+    endToken();
+    if (tokens.length) {
+      segments.push({ tokens, operatorBefore });
+      tokens = [];
+    }
+    operatorBefore = operator;
+  };
+  const captureParenSubstitution = (at: number, process: boolean): number | null => {
+    const sub = readCurlParenSubstitution(command, at + 1);
+    if (!sub) return null;
+    append(command.slice(at, sub.end + 1));
+    const target = process ? ensureToken().processSubstitutions : ensureToken().commandSubstitutions;
+    target.push(sub.body);
+    return sub.end;
+  };
+  const captureBacktickSubstitution = (at: number): number | null => {
+    const sub = readCurlBacktickSubstitution(command, at);
+    if (!sub) return null;
+    append(command.slice(at, sub.end + 1));
+    ensureToken().commandSubstitutions.push(sub.body);
+    return sub.end;
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (quote === '"' && c === "$" && command[i + 1] === "(") {
+        const end = captureParenSubstitution(i, false);
+        if (end !== null) {
+          i = end;
+          continue;
+        }
+      }
+      if (quote === '"' && c === "`") {
+        const end = captureBacktickSubstitution(i);
+        if (end !== null) {
+          i = end;
+          continue;
+        }
+      }
+      if (c === "\\" && quote === '"' && i + 1 < command.length) {
+        append(command[++i]);
+        continue;
+      }
+      if (c === quote) {
+        quote = null;
+        continue;
+      }
+      append(c);
+      continue;
+    }
+
+    if (c === "\\" && i + 1 < command.length) {
+      append(command[++i]);
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      ensureToken();
+      continue;
+    }
+    if (c === "$" && command[i + 1] === "(") {
+      const end = captureParenSubstitution(i, false);
+      if (end !== null) {
+        i = end;
+        continue;
+      }
+    }
+    if (c === "<" && command[i + 1] === "(") {
+      const end = captureParenSubstitution(i, true);
+      if (end !== null) {
+        i = end;
+        continue;
+      }
+    }
+    if (c === "`") {
+      const end = captureBacktickSubstitution(i);
+      if (end !== null) {
+        i = end;
+        continue;
+      }
+    }
+    if (/\s/.test(c)) {
+      if (c === "\n" || c === "\r") endSegment(c);
+      else endToken();
+      continue;
+    }
+    if (c === "&" && (command[i + 1] === ">" || (/[><]$/.test((token as CurlShellToken | null)?.text ?? "") && command[i + 1] && !/\s/.test(command[i + 1])))) {
+      // `2>&1`, `>&2` and `&>file` are redirections, not background operators.
+      append(c);
+      continue;
+    }
+    if (c === "|" || c === "&") {
+      let operator = c;
+      if (command[i + 1] === c || (c === "|" && command[i + 1] === "&")) {
+        operator += command[++i];
+      }
+      endSegment(operator);
+      continue;
+    }
+    if (/[;(){}]/.test(c)) {
+      endSegment(c);
+      continue;
+    }
+    append(c);
+  }
+  endSegment(null);
+  return segments;
+}
+
+function curlShellBasename(token: string): string {
+  return token.slice(token.lastIndexOf("/") + 1).toLowerCase();
+}
+
+function skipCurlWrapperOptions(tokens: CurlShellToken[], start: number, valueOptions: Set<string>): number {
+  let i = start;
+  while (i < tokens.length) {
+    const text = tokens[i].text;
+    if (ENV_ASSIGNMENT_RE.test(text)) {
+      i++;
+      continue;
+    }
+    if (text === "--") return i + 1;
+    if (!text.startsWith("-")) break;
+    i += valueOptions.has(text) ? 2 : 1;
+  }
+  return i;
+}
+
+type ResolvedCurlCommand = {
+  base: string;
+  args: CurlShellToken[];
+};
+
+/** Resolve the command word after assignments and ordinary wrappers. */
+function resolveCurlShellCommand(tokens: CurlShellToken[]): ResolvedCurlCommand | null {
+  let i = 0;
+  while (i < tokens.length) {
+    const text = tokens[i].text;
+    if (/^\d*(?:>{1,2}\|?|<)$/.test(text)) {
+      i += 2;
+      continue;
+    }
+    if (/^\d*(?:>{1,2}\|?)\S/.test(text)) {
+      i++;
+      continue;
+    }
+    if (ENV_ASSIGNMENT_RE.test(text)) {
+      i++;
+      continue;
+    }
+    const base = curlShellBasename(text);
+    if (base === "env") {
+      const next = skipCurlWrapperOptions(tokens, i + 1, new Set(["-u", "-c", "-C", "--chdir", "-S", "--split-string"]));
+      if (next <= i) return null;
+      i = next;
+      continue;
+    }
+    if (base === "sudo" || base === "doas") {
+      i = skipCurlWrapperOptions(tokens, i + 1, new Set(["-u", "-g", "-h", "-p", "-C", "-T", "-R"]));
+      continue;
+    }
+    if (base === "timeout") {
+      i = skipCurlWrapperOptions(tokens, i + 1, new Set(["-k", "--kill-after", "-s", "--signal"]));
+      if (i < tokens.length && RUNNER_OPERAND_RE.test(tokens[i].text)) i++;
+      continue;
+    }
+    if (base === "nice") {
+      i = skipCurlWrapperOptions(tokens, i + 1, new Set(["-n", "--adjustment"]));
+      continue;
+    }
+    if (base === "command" || base === "builtin" || base === "nohup" || base === "setsid" || base === "time") {
+      i++;
+      continue;
+    }
+    if (i >= tokens.length) return null;
+    const commandText = tokens[i].text;
+    return { base: curlShellBasename(commandText), args: tokens.slice(i + 1) };
+  }
+  return null;
+}
+
+const CURL_DOWNLOAD_COMMANDS = new Set(["curl", "wget"]);
+const CURL_SHELL_COMMANDS = new Set(["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "ash"]);
+const CURL_STDIN_INTERPRETER_RE = /^(?:python(?:\d+(?:\.\d+)*)?|node(?:js)?|ruby|perl|pwsh|powershell)(?:\.exe)?$/;
+const CURL_PIPE_OPERATOR = new Set(["|", "|&"]);
+
+function isCurlEvalFlag(token: string): boolean {
+  return /^-{1,2}c$/.test(token) || /^-[a-z]*c$/i.test(token);
+}
+
+function isCurlDownloadCommand(segment: CurlShellSegment): boolean {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  return resolved !== null && CURL_DOWNLOAD_COMMANDS.has(resolved.base);
+}
+
+function curlShellReadsStdin(args: CurlShellToken[]): boolean {
+  let i = 0;
+  while (i < args.length) {
+    const text = args[i].text;
+    if (isCurlEvalFlag(text)) return false;
+    if (text === "-") return true;
+    if (text === "--") return i + 1 >= args.length || args[i + 1].text === "-";
+    if (text.startsWith("-")) {
+      i += text === "-o" ? 2 : 1;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+const CURL_INTERPRETER_CODE_OPTIONS = new Set([
+  "-c", "-e", "-p", "--eval", "--print", "-m", "--module",
+  "-command", "--command", "-file", "--file",
+]);
+
+function curlInterpreterReadsStdin(args: CurlShellToken[]): boolean {
+  if (args.length === 0) return true;
+  let i = 0;
+  while (i < args.length) {
+    const text = args[i].text;
+    const lower = text.toLowerCase();
+    if (text === "-") return true;
+    if (CURL_INTERPRETER_CODE_OPTIONS.has(lower)) return false;
+    if (text === "--") return i + 1 >= args.length || args[i + 1].text === "-";
+    if (text.startsWith("-")) {
+      i++;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+function curlCommandReadsStdin(segment: CurlShellSegment): boolean {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  if (!resolved) return false;
+  if (CURL_SHELL_COMMANDS.has(resolved.base)) return curlShellReadsStdin(resolved.args);
+  if (CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return curlInterpreterReadsStdin(resolved.args);
+  return false;
+}
+
+function curlPipelineExecutesDownload(segments: CurlShellSegment[]): boolean {
+  for (let sinkIndex = 0; sinkIndex < segments.length; sinkIndex++) {
+    const sink = segments[sinkIndex];
+    if (!CURL_PIPE_OPERATOR.has(sink.operatorBefore ?? "") || !curlCommandReadsStdin(sink)) continue;
+    for (let producerIndex = sinkIndex - 1; producerIndex >= 0; producerIndex--) {
+      if (isCurlDownloadCommand(segments[producerIndex])) return true;
+      if (!CURL_PIPE_OPERATOR.has(segments[producerIndex].operatorBefore ?? "")) break;
+    }
+  }
+  return false;
+}
+
+function curlShellEvalArgument(segment: CurlShellSegment): string | null {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  if (!resolved || !CURL_SHELL_COMMANDS.has(resolved.base)) return null;
+  for (let i = 0; i < resolved.args.length; i++) {
+    if (isCurlEvalFlag(resolved.args[i].text)) {
+      return resolved.args[i + 1]?.text ?? null;
+    }
+  }
+  return null;
+}
+
+function firstCurlScriptOperand(args: CurlShellToken[]): CurlShellToken | null {
+  for (let i = 0; i < args.length; i++) {
+    const text = args[i].text;
+    if (isCurlEvalFlag(text) || CURL_INTERPRETER_CODE_OPTIONS.has(text.toLowerCase())) return null;
+    if (text === "--") return args[i + 1] ?? null;
+    if (text.startsWith("-")) {
+      if (text === "-o") i++;
+      continue;
+    }
+    return args[i];
+  }
+  return null;
+}
+
+function curlProcessSubstitutionTarget(segment: CurlShellSegment): CurlShellToken | null {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  if (!resolved) return null;
+  if (resolved.base === "source" || resolved.base === ".") return resolved.args[0] ?? null;
+  if (!CURL_SHELL_COMMANDS.has(resolved.base)) return null;
+  return firstCurlScriptOperand(resolved.args);
+}
+
+function curlCommandInvokesDownloader(command: string, depth: number): boolean {
+  if (depth > 4) return false;
+  for (const segment of lexCurlShellCommand(command)) {
+    if (isCurlDownloadCommand(segment)) return true;
+    for (const token of segment.tokens) {
+      if (token.commandSubstitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1))) return true;
+      if (token.processSubstitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1))) return true;
+    }
+  }
+  return false;
+}
+
+function curlProcessSubstitutionExecutesDownload(segments: CurlShellSegment[], depth: number): boolean {
+  for (const segment of segments) {
+    const target = curlProcessSubstitutionTarget(segment);
+    if (!target) continue;
+    if (target.processSubstitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1))) return true;
+  }
+  return false;
+}
+
+function curlDownloadOutputs(segment: CurlShellSegment): string[] {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  if (!resolved || !CURL_DOWNLOAD_COMMANDS.has(resolved.base)) return [];
+  const outputs: string[] = [];
+  const args = resolved.args.map((token) => token.text);
+  for (let i = 0; i < args.length; i++) {
+    const text = args[i];
+    const next = args[i + 1];
+    if (resolved.base === "curl") {
+      if ((text === "-o" || text === "--output") && next) outputs.push(next);
+      else if (text.startsWith("--output=")) outputs.push(text.slice("--output=".length));
+      else if (text.startsWith("-o") && text.length > 2) outputs.push(text.slice(2));
+    } else {
+      if ((text === "-O" || text === "--output-document") && next) outputs.push(next);
+      else if (text.startsWith("--output-document=")) outputs.push(text.slice("--output-document=".length));
+      else if (text.startsWith("-O") && text.length > 2) outputs.push(text.slice(2));
+    }
+    // Only stdout (or bash's combined `&>`) is downloaded content. `2>` is
+    // stderr and must not turn an error log into a script in this analysis.
+    if (/^(?:1?>{1,2}\|?|&>{1,2})$/.test(text) && next) outputs.push(next);
+    else {
+      const redirect = text.match(/^(?:1?>{1,2}\|?|&>{1,2})(.+)$/);
+      if (redirect) outputs.push(redirect[1]);
+    }
+  }
+  return outputs.filter((output) => output && !output.startsWith("-"));
+}
+
+function curlExecutesScriptFile(segment: CurlShellSegment, path: string): boolean {
+  const resolved = resolveCurlShellCommand(segment.tokens);
+  if (!resolved) return false;
+  if (resolved.base === "source" || resolved.base === ".") {
+    return resolved.args[0]?.text === path;
+  }
+  if (!CURL_SHELL_COMMANDS.has(resolved.base) && !CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return false;
+  return firstCurlScriptOperand(resolved.args)?.text === path;
+}
+
+function curlDownloadThenRunExecutesDownload(segments: CurlShellSegment[]): boolean {
+  for (let producerIndex = 0; producerIndex < segments.length; producerIndex++) {
+    const outputs = curlDownloadOutputs(segments[producerIndex]);
+    if (outputs.length === 0) continue;
+    for (let consumerIndex = producerIndex + 1; consumerIndex < segments.length; consumerIndex++) {
+      if (CURL_PIPE_OPERATOR.has(segments[consumerIndex].operatorBefore ?? "")) continue;
+      if (outputs.some((output) => curlExecutesScriptFile(segments[consumerIndex], output))) return true;
+    }
+  }
+  return false;
+}
+
+/** True when shell text causes downloaded content to be executed. */
+function curlDownloadExecution(command: string, depth = 0): boolean {
+  if (depth > 4) return false;
+  const segments = lexCurlShellCommand(command);
+  for (const segment of segments) {
+    for (const token of segment.tokens) {
+      if (token.commandSubstitutions.some((body) => curlDownloadExecution(body, depth + 1))) return true;
+    }
+    const evalArgument = curlShellEvalArgument(segment);
+    if (evalArgument) {
+      if (curlDownloadExecution(evalArgument, depth + 1)) return true;
+      // The output of a substitution in `-c` becomes the command the shell is
+      // handed, so a bare download inside it is already execution — unlike a
+      // substitution in an ordinary argument, which is only dangerous when the
+      // substituted command itself executes the download.
+      const substitutions = lexCurlShellCommand(evalArgument).flatMap((evalSegment) =>
+        evalSegment.tokens.flatMap((token) => token.commandSubstitutions),
+      );
+      if (substitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1))) return true;
+    }
+  }
+  return (
+    curlPipelineExecutesDownload(segments) ||
+    curlProcessSubstitutionExecutesDownload(segments, depth) ||
+    curlDownloadThenRunExecutesDownload(segments)
+  );
+}
+
 function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const cmd = getCommand(ctx);
-  if (CURL_PIPE_SH_RE.test(cmd)) {
+  if (curlDownloadExecution(cmd)) {
     return deny("Piping downloads to shell is blocked");
   }
   // PowerShell: iwr | iex, irm | iex, Invoke-WebRequest | Invoke-Expression

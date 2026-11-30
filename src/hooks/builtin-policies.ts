@@ -1,7 +1,7 @@
 /**
  * Built-in security policies for Claude Code hooks.
  */
-import { resolve, join } from "node:path";
+import { resolve, join, posix } from "node:path";
 import { lstatSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
@@ -2280,6 +2280,59 @@ function stripTrailingGlob(path: string): string {
 }
 
 /**
+ * Resolve `.` and `..` in an absolute path the way the kernel would, then drop a
+ * trailing glob: `/tmp/../etc` → `/etc`, `/opt/build/../..` → `/`. Relative paths
+ * are returned as they are (minus the trailing glob): they resolve under the
+ * working directory, which this policy does not know.
+ */
+function normalizeDeletionPath(path: string): string {
+  const resolved = path.startsWith("/") ? posix.normalize(path) : path;
+  return stripTrailingGlob(resolved) || "/";
+}
+
+/**
+ * Split one command segment into the words the shell would pass to the command.
+ * Unlike {@link parseArgvTokens}, quotes group words (`"/tmp/my dir"` is one
+ * word), a backslash escapes the next character, and an unquoted `#` at the start
+ * of a word begins a comment that runs to the end of the segment. Expansions
+ * (`~`, `$VAR`, `$(…)`) are kept as literal text for the caller to judge.
+ */
+function shellWords(seg: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else word += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else if (c === "\\" && /["\\$`]/.test(seg[i + 1] ?? "")) word += seg[++i];
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      inWord = true;
+    } else if (c === "\\" && i + 1 < seg.length) {
+      word += seg[++i];
+      inWord = true;
+    } else if (/\s/.test(c)) {
+      if (inWord) words.push(word);
+      word = "";
+      inWord = false;
+    } else if (c === "#" && !inWord) {
+      break;
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  if (inWord) words.push(word);
+  return words;
+}
+
+/**
  * Would deleting this target be catastrophic?
  *
  * Rather than pattern-matching the raw command text, this resolves the token as
@@ -2304,7 +2357,9 @@ function isCatastrophicTarget(token: string): boolean {
   const belowRoot = homePrefix ? raw.slice(homePrefix[0].length) : raw.startsWith("/") ? raw : null;
   if (belowRoot === null) return false;
 
-  const segments = stripTrailingGlob(belowRoot).split("/").filter(Boolean);
+  // Resolve `..` first, so `/tmp/../etc` is judged as `/etc` and `/tmp/..` as `/`.
+  const resolvedBelowRoot = belowRoot === "" ? "" : posix.normalize(belowRoot);
+  const segments = stripTrailingGlob(resolvedBelowRoot).split("/").filter(Boolean);
   if (!homePrefix && SCRATCH_ROOTS.some((r) => `/${segments.join("/")}`.startsWith(`${r}/`))) return false;
   return segments.length <= CATASTROPHIC_DEPTH;
 }
@@ -2318,7 +2373,7 @@ function isCatastrophicTarget(token: string): boolean {
  * paired with `-delete` or an `-exec rm`.
  */
 function recursiveDeletionTargets(seg: string): string[] | null {
-  const tokens = parseArgvTokens(seg);
+  const tokens = shellWords(seg);
 
   const findIdx = tokens.findIndex((t) => FIND_CMD_RE.test(t));
   if (findIdx >= 0) {
@@ -2351,41 +2406,41 @@ function recursiveDeletionTargets(seg: string): string[] | null {
   return null;
 }
 
-/** Split a command into the segments the shell would run as separate commands. */
+/**
+ * Split a command into the segments the shell would run as separate commands.
+ * A backslash-newline is a line continuation, not a separator, so it is joined
+ * first: `rm -rf \⏎~/` is one command.
+ */
 function shellSegments(cmd: string): string[] {
-  return cmd.split(/&&|\|\||[|;\n]/).map((s) => s.trim()).filter((s) => s !== "");
+  return cmd.replace(/\\\r?\n/g, " ").split(/&&|\|\||[|;\n]/).map((s) => s.trim()).filter((s) => s !== "");
 }
 
 /**
  * Check whether all recursive-delete targets in a command are under an allowlisted path.
  * Splits on shell operators first so that `/tmp` appearing in an unrelated
  * sub-command (e.g. `echo /tmp && rm -rf /`) does not trigger a false allow.
- * Uses path-boundary comparison so `/tmp` does not cover `/tmp2`.
+ * Every target is judged on its own: an allowed path elsewhere in the segment
+ * (`rm -rf ~ /tmp/build`, or in a `# comment`) covers nothing but itself.
+ * Targets and allowPaths entries are normalised the same way (home prefix
+ * expanded, `.` and `..` resolved, trailing glob dropped) and compared on path
+ * boundaries, so `/tmp` does not cover `/tmp2` and `/tmp/../etc` is `/etc`.
  * Non-recursive rm segments (no -r/-R flag) are skipped — they pose no catastrophic risk.
- * Quoted paths with spaces are handled via a segment-level regex fallback.
+ * Quoted paths with spaces arrive as one target (see {@link shellWords}).
  * Home-relative targets and allowPaths entries are expanded, so `~/scratch` is
  * covered by an allowPaths entry of either `~/scratch` or the absolute home path.
  */
 function deletionTargetIsAllowed(cmd: string, allowPaths: string[]): boolean {
   if (allowPaths.length === 0) return false;
-  const normalizedAllowPaths = allowPaths.map((p) => stripTrailingGlob(expandHomePrefix(p)) || "/");
+  const normalizedAllowPaths = allowPaths.map((p) => normalizeDeletionPath(expandHomePrefix(p)));
   let sawRecursiveDelete = false;
   for (const seg of shellSegments(cmd)) {
     const targets = recursiveDeletionTargets(seg);
     if (targets === null) continue;
     sawRecursiveDelete = true;
     for (const target of targets) {
-      const normalized = stripTrailingGlob(expandHomePrefix(target)) || "/";
+      const normalized = normalizeDeletionPath(expandHomePrefix(target));
       const covered = normalizedAllowPaths.some((np) => normalized === np || normalized.startsWith(np + "/"));
-      if (!covered) {
-        // Fallback: check the raw segment for quoted paths that contain spaces
-        // (parseArgvTokens splits on whitespace, so "/tmp/my dir" becomes two tokens)
-        const segCovered = allowPaths.some((p) => {
-          const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          return new RegExp(`${escaped}(?:[/"'\\s/*]|$)`).test(seg);
-        });
-        if (!segCovered) return false;
-      }
+      if (!covered) return false;
     }
   }
   return sawRecursiveDelete;

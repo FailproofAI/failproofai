@@ -842,6 +842,26 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+    it("blocks rm -rf /tmp/../etc (.. is resolved before the depth check)", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "rm -rf /tmp/../etc" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("blocks rm -rf /tmp/.. (climbs out of the scratch root to /)", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "rm -rf /tmp/.." } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("blocks rm -rf with the target on a continuation line", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "rm -rf \\\n~/" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("ignores a catastrophic-looking path inside a trailing comment", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "rm -rf ./dist # not /" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
     it("blocks rm -r -f / (flags as separate tokens)", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "rm -r -f /" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -2594,6 +2614,73 @@ describe("hooks/builtin-policies", () => {
           toolInput: { command: "find /var/lib -name '*.log' -delete" },
           params: { allowPaths: ["/var/lib"] },
         });
+        expect((await policy.fn(ctx)).decision).toBe("allow");
+      });
+
+      // #1076: every target is judged on its own. An allowed path that appears
+      // elsewhere in the segment must not cover a catastrophic sibling target.
+      it("blocks rm -rf ~ when an allowed path is a second target", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: "rm -rf ~ /tmp/build" },
+          params: { allowPaths: ["/tmp/build"] },
+        });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      });
+
+      it("blocks rm -rf / when the allowed path only appears in a comment", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: "rm -rf / # cleanup /tmp/build" },
+          params: { allowPaths: ["/tmp/build"] },
+        });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      });
+
+      it("blocks a quoted target that only shares a prefix with an allowed path", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: 'rm -rf "/opt/data dir"' },
+          params: { allowPaths: ["/opt/data"] },
+        });
+        // "/opt/data dir" is a sibling of /opt/data, not inside it
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      });
+
+      it("allows a quoted target with spaces outside any scratch root when it is allowed", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: 'rm -rf "/opt/my dir"' },
+          params: { allowPaths: ["/opt/my dir"] },
+        });
+        expect((await policy.fn(ctx)).decision).toBe("allow");
+      });
+
+      it("blocks a target that escapes an allowed path through ..", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: "rm -rf /tmp/../etc" },
+          params: { allowPaths: ["/tmp"] },
+        });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      });
+
+      it("blocks a target that climbs out of an allowed path to /", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: "rm -rf /opt/build/../.." },
+          params: { allowPaths: ["/opt/build"] },
+        });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      });
+
+      it("allows a target that is inside an allowed path once normalised", async () => {
+        const ctx = makeCtx({
+          toolName: "Bash",
+          toolInput: { command: "rm -rf /opt/./cache/../build" },
+          params: { allowPaths: ["/opt"] },
+        });
+        // resolves to /opt/build: catastrophic depth, but covered by /opt
         expect((await policy.fn(ctx)).decision).toBe("allow");
       });
     });

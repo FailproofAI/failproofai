@@ -130,6 +130,13 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
     // call elsewhere), not that the daemon is slow: the connect may already be
     // done and simply not delivered yet. Give it one more budget before
     // dropping, so a busy process never reads as an unreachable daemon (#1024).
+    //
+    // The budget timer is NOT unref'd: it is what keeps the process alive
+    // while a send is in flight, and it bounds that to the budget (one more
+    // when it fires late). Unref'd along with the socket, a process whose
+    // other work had finished saw a pending flush with nothing keeping the
+    // loop alive and exited 13 (unsettled top-level await) instead of waiting
+    // the few milliseconds for the daemon to close. `done` clears it.
     let armedAt = Date.now();
     let extended = false;
     const expire = (): void => {
@@ -138,13 +145,11 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
         extended = true;
         armedAt = Date.now();
         timer = setTimeout(expire, SELF_REPORT_LOG_BUDGET_MS);
-        timer.unref?.();
         return;
       }
       done();
     };
     let timer = setTimeout(expire, SELF_REPORT_LOG_BUDGET_MS);
-    timer.unref?.();
     socket.unref();
     socket.on("error", done);
     socket.on("close", done);

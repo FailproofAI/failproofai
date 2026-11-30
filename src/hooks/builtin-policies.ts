@@ -1820,22 +1820,64 @@ function matchesAllowedPattern(cmd: string, pattern: string): boolean {
 
 // -- Policy implementations --
 
+/** Keys under which a PostToolUse payload carries the tool's result, in priority order. */
+const TOOL_OUTPUT_KEYS = ["tool_response", "tool_output", "output"] as const;
 
-function extractToolOutputToScan(ctx: PolicyContext): string {
-  const p = ctx.payload;
-  if (p && typeof p === "object") {
-    if ("tool_response" in p && p.tool_response !== undefined) return JSON.stringify(p.tool_response);
-    if ("tool_output" in p && p.tool_output !== undefined) return JSON.stringify(p.tool_output);
-    if ("output" in p && p.output !== undefined) return JSON.stringify(p.output);
+/**
+ * The text the `sanitize-*` policies scan, as one string per JSON string value (#1074).
+ *
+ * - Only the tool's RESULT is scanned. A secret that appears only in `tool_input`
+ *   (a test fixture being written, say) is not tool output and is not flagged.
+ *   A payload with none of TOOL_OUTPUT_KEYS is scanned whole, minus `tool_input`.
+ * - Each string is scanned RAW, not through `JSON.stringify`, so a quoted header
+ *   inside the output (`{"Authorization":"Bearer …"}`) keeps its quotes instead of
+ *   gaining backslashes the patterns would have to step over.
+ * - Each string is its own unit, so a match can never run from one field into the
+ *   next (`{"db":"postgres://host/app","maintainer":"dev@example.com"}`).
+ * - A string held under an object key is scanned as `key: value`, so a secret whose
+ *   only label is its property name (`{aws_secret_access_key: "…"}`,
+ *   `{Authorization: "Bearer …"}`) is still recognised.
+ */
+function extractToolOutputTexts(ctx: PolicyContext): string[] {
+  const p = ctx.payload as unknown;
+  let root: unknown = p;
+  if (p && typeof p === "object" && !Array.isArray(p)) {
+    const rec = p as Record<string, unknown>;
+    const key = TOOL_OUTPUT_KEYS.find((k) => rec[k] !== undefined);
+    if (key) {
+      root = rec[key];
+    } else {
+      const { tool_input: _ignored, ...rest } = rec;
+      root = rest;
+    }
   }
-  return JSON.stringify(p);
+  // Iterative, with no depth limit: a recursive walk overflows the stack on a
+  // deeply nested result, and a depth cap would let a secret hide below it.
+  const texts: string[] = [];
+  const stack: Array<[unknown, string | undefined]> = [[root, undefined]];
+  while (stack.length > 0) {
+    const [value, label] = stack.pop()!;
+    if (typeof value === "string") {
+      texts.push(label === undefined ? value : `${label}: ${value}`);
+    } else if (Array.isArray(value)) {
+      for (const item of value) stack.push([item, undefined]);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) stack.push([v, k]);
+    }
+  }
+  return texts;
 }
 
+function anyTextMatches(texts: readonly string[], re: RegExp): boolean {
+  return texts.some((t) => re.test(t));
+}
+
+// `sk-svcacct-` and `sk-admin-` are deliberately absent: hyphenated `sk-` keys are
+// the Jev redactor's to remove, not the blocker's (see VENDOR_RULES in
+// src/hooks/semantic/redact.ts and __tests__/hooks/sanitize-gateway-keys.test.ts).
 const EXTENDED_API_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/sk-ant-[A-Za-z0-9\-_]{20,}/, "Anthropic API key"],
   [/sk-proj-[A-Za-z0-9\-_]{20,}/, "OpenAI project API key"],
-  [/sk-svcacct-[A-Za-z0-9\-_]{20,}/, "OpenAI service account API key"],
-  [/sk-admin-[A-Za-z0-9\-_]{20,}/, "OpenAI admin API key"],
   [/(?<![A-Za-z0-9_-])sk-[A-Za-z0-9]{20,}/, "OpenAI API key"],
   [/ghp_[A-Za-z0-9]{36}/, "GitHub personal access token"],
   [/gho_[A-Za-z0-9]{36}/, "GitHub OAuth access token"],
@@ -1846,7 +1888,7 @@ const EXTENDED_API_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/glpat-[A-Za-z0-9\-_]{20,}/, "GitLab personal access token"],
   [/AKIA[A-Z0-9]{16}/, "AWS access key ID"],
   [/ASIA[A-Z0-9]{16}/, "AWS temporary access key ID"],
-  [/aws_secret_access_key\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}/i, "AWS secret access key"],
+  [/aws_secret_access_key["']?\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}/i, "AWS secret access key"],
   [/xox[baprs]-[A-Za-z0-9-]{10,}/, "Slack token"],
   [/npm_[A-Za-z0-9]{36}/, "npm access token"],
   [/hf_[A-Za-z0-9]{34,}/, "Hugging Face token"],
@@ -1861,19 +1903,23 @@ const EXTENDED_API_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/dop_v1_[a-f0-9]{64}/, "DigitalOcean personal access token"],
 ];
 
+// URL userinfo stops at `/`, `?` and `#`, so `https://host/docs/alice:notes@draft`
+// (a path, not credentials) does not match. Every SQLAlchemy-style dialect takes an
+// optional `+driver` suffix. The username may be empty (`rediss://:secret@cache`);
+// the password may not.
 const EXTENDED_CONNECTION_STRING_RE =
-  /(?:(?:postgresql(?:\+[a-z0-9]+)?|postgres|mysql|mariadb|mssql|sqlserver|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|https?|ftp):\/\/[^@\s"']+:(?:[^@\s"']+)@[^"\s]+|[?&]password=[^&\s"']+|(?:^|[;\s])Password=[^;\s"']+)/i;
+  /(?:\b(?:(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver|oracle)(?:\+[a-z0-9_]+)?|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|https?|ftp):\/\/[^\s"'/?#@:]*:[^\s"'/?#@]+@[^\s"'/?#@]|[?&;]password=[^&;\s"']+|(?:^|[;\s])Password=[^;\s"']+)/i;
 
 const EXTENDED_PRIVATE_KEY_RE =
   /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-\d+:/;
 
 const EXTENDED_BEARER_TOKEN_RE =
-  /(?:["']?Authorization["']?\s*:\s*["']?(?:Bearer|token|Basic)\s+[A-Za-z0-9\-._~+/=]{16,}|["']?X-Api-Key["']?\s*:\s*["']?[A-Za-z0-9\-._~+/]{16,})/i;
+  /["']?Authorization["']?\s*[:=]\s*["']?(?:Bearer|token|Basic)\s+[A-Za-z0-9\-._~+/]{20,}|["']?X-Api-Key["']?\s*[:=]\s*["']?[A-Za-z0-9\-._~+/]{20,}/i;
 
 function sanitizeJwt(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub JWT patterns from tool output
-  const output = extractToolOutputToScan(ctx);
-  if (JWT_RE.test(output)) {
+  const texts = extractToolOutputTexts(ctx);
+  if (anyTextMatches(texts, JWT_RE)) {
     return {
       decision: "deny",
       reason: "JWT token detected in tool output",
@@ -1885,9 +1931,9 @@ function sanitizeJwt(ctx: PolicyContext): PolicyResult {
 
 function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub common API key patterns from tool output
-  const output = extractToolOutputToScan(ctx);
+  const texts = extractToolOutputTexts(ctx);
   for (const [pattern, label] of EXTENDED_API_KEY_PATTERNS) {
-    if (pattern.test(output)) {
+    if (anyTextMatches(texts, pattern)) {
       return {
         decision: "deny",
         reason: `${label} detected in tool output`,
@@ -1900,7 +1946,7 @@ function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
   const additional = ((ctx.params?.additionalPatterns ?? []) as Array<{ regex: string; label: string }>);
   for (const { regex, label } of additional) {
     try {
-      if (new RegExp(regex).test(output)) {
+      if (anyTextMatches(texts, new RegExp(regex))) {
         return {
           decision: "deny",
           reason: `${label} detected in tool output`,
@@ -1917,8 +1963,7 @@ function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
 
 function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub database connection strings with embedded credentials
-  const output = extractToolOutputToScan(ctx);
-  if (EXTENDED_CONNECTION_STRING_RE.test(output)) {
+  if (anyTextMatches(extractToolOutputTexts(ctx), EXTENDED_CONNECTION_STRING_RE)) {
     return {
       decision: "deny",
       reason: "Database connection string with credentials detected in tool output",
@@ -1930,8 +1975,7 @@ function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
 
 function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub PEM private key blocks from tool output
-  const output = extractToolOutputToScan(ctx);
-  if (EXTENDED_PRIVATE_KEY_RE.test(output)) {
+  if (anyTextMatches(extractToolOutputTexts(ctx), EXTENDED_PRIVATE_KEY_RE)) {
     return {
       decision: "deny",
       reason: "Private key content detected in tool output",
@@ -1943,8 +1987,7 @@ function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
 
 function sanitizeBearerTokens(ctx: PolicyContext): PolicyResult {
   // PostToolUse: scrub Authorization: Bearer tokens from tool output
-  const output = extractToolOutputToScan(ctx);
-  if (EXTENDED_BEARER_TOKEN_RE.test(output)) {
+  if (anyTextMatches(extractToolOutputTexts(ctx), EXTENDED_BEARER_TOKEN_RE)) {
     return {
       decision: "deny",
       reason: "Bearer token detected in tool output",

@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- `sanitize-*` policies detect the credential formats listed in #1074 (AWS `ASIA…` and `aws_secret_access_key`, GitHub `gho_`/`ghs_`/`ghu_`/`ghr_`, GitLab, Slack, npm, Hugging Face, SendGrid, Stripe `rk_live_`, Google `ya29.`, PyPI, Azure `AccountKey=`, DigitalOcean; `rediss://`, MariaDB, SQL Server, SQLAlchemy `+driver` URLs, `https`/`ftp` userinfo, JDBC and ADO.NET passwords; PGP and PuTTY private keys; quoted `Authorization` headers, `token`/`Basic` schemes and `X-Api-Key`). They now scan only the tool's result, one string value at a time, so a key in `tool_input`, an id like `disk-…`, or a scheme and an `@` in two different fields no longer cause a denial (#1106, fixes #1074)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

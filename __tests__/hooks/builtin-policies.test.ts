@@ -295,6 +295,148 @@ describe("hooks/builtin-policies", () => {
     });
   });
 
+  describe("sanitize-* coverage and scoping (#1074)", () => {
+    // Key-shaped fixtures are assembled at runtime so no literal token sits in the source.
+    const A = (n: number) => "A".repeat(n);
+    const a = (n: number) => "a".repeat(n);
+    const byName = (name: string) => BUILTIN_POLICIES.find((p) => p.name === name)!;
+    const run = async (name: string, payload: Record<string, unknown>) =>
+      byName(name).fn(makeCtx({ eventType: "PostToolUse", payload }));
+
+    const apiKeyCases: Array<[string, string]> = [
+      ["ASIA" + A(16), "AWS temporary access key ID"],
+      ["aws_secret_access_key = " + A(40), "AWS secret access key"],
+      ["gho_" + A(36), "GitHub OAuth access token"],
+      ["ghs_" + A(36), "GitHub server-to-server token"],
+      ["ghu_" + A(36), "GitHub user-to-server token"],
+      ["ghr_" + A(36), "GitHub refresh token"],
+      ["glpat-" + A(20), "GitLab personal access token"],
+      ["xoxb-" + "1234567890-" + A(12), "Slack token"],
+      ["npm_" + A(36), "npm access token"],
+      ["hf_" + A(34), "Hugging Face token"],
+      ["SG." + A(22) + "." + A(43), "SendGrid API key"],
+      ["rk_live_" + A(24), "Stripe live restricted key"],
+      ["ya29." + A(30), "Google OAuth access token"],
+      ["pypi-" + A(60), "PyPI API token"],
+      ["DefaultEndpointsProtocol=https;AccountName=x;AccountKey=" + A(86) + "==", "Azure storage account key"],
+      ["dop_v1_" + a(64), "DigitalOcean personal access token"],
+    ];
+    for (const [text, label] of apiKeyCases) {
+      it(`sanitize-api-keys detects ${label} in tool_response`, async () => {
+        const r = await run("sanitize-api-keys", { tool_response: { stdout: `value ${text}` } });
+        expect(r.decision).toBe("deny");
+        expect(r.reason).toContain(label);
+      });
+    }
+
+    it("detects a ghs_ token in `git remote -v` output (the issue's reproduction)", async () => {
+      const r = await run("sanitize-api-keys", {
+        tool_name: "Bash",
+        tool_input: { command: "git remote -v" },
+        tool_response: { stdout: `origin https://x-access-token:ghs_${A(36)}@github.com/o/r` },
+      });
+      expect(r.decision).toBe("deny");
+    });
+
+    it("detects an AWS secret held under a quoted property name", async () => {
+      const r = await run("sanitize-api-keys", { tool_response: { aws_secret_access_key: A(40) } });
+      expect(r.decision).toBe("deny");
+      const raw = await run("sanitize-api-keys", { tool_response: { stdout: `{"aws_secret_access_key": "${A(40)}"}` } });
+      expect(raw.decision).toBe("deny");
+    });
+
+    it("finds a key nested 50,000 levels deep without overflowing the stack", async () => {
+      let nested: unknown = { stdout: "sk-ant-api03-" + A(24) };
+      for (let i = 0; i < 50_000; i++) nested = { next: nested };
+      const r = await run("sanitize-api-keys", { tool_response: nested as Record<string, unknown> });
+      expect(r.decision).toBe("deny");
+    });
+
+    it("does not treat `disk-…` or `task-…` ids as OpenAI keys", async () => {
+      for (const id of ["disk-" + a(24), "task-" + a(24)]) {
+        const r = await run("sanitize-api-keys", { tool_response: { stdout: `created ${id}` } });
+        expect(r.decision, id).toBe("allow");
+      }
+    });
+
+    it("ignores a secret that appears only in tool_input", async () => {
+      const key = "sk-ant-api03-" + A(24);
+      const r = await run("sanitize-api-keys", {
+        tool_input: { file_path: "fixtures.ts", content: `const KEY = "${key}"` },
+        tool_response: { success: true },
+      });
+      expect(r.decision).toBe("allow");
+    });
+
+    it("still scans the whole payload minus tool_input when no output key is present", async () => {
+      const key = "sk-ant-api03-" + A(24);
+      expect((await run("sanitize-api-keys", { data: { token: key } })).decision).toBe("deny");
+      expect((await run("sanitize-api-keys", { tool_input: { content: key } })).decision).toBe("allow");
+    });
+
+    const connectionCases = [
+      "rediss://user:" + a(8) + "@cache:6379",
+      "rediss://:" + a(8) + "@cache:6379",
+      "mariadb://alice:" + a(8) + "@db/app",
+      "mssql://alice:" + a(8) + "@db/app",
+      "sqlserver://alice:" + a(8) + "@db/app",
+      "postgresql+psycopg2://alice:" + a(8) + "@db/app",
+      "mysql+pymysql://alice:" + a(8) + "@db/app",
+      "mssql+pyodbc://alice:" + a(8) + "@db/app",
+      "https://alice:" + a(8) + "@example.com/docs",
+      "ftp://alice:" + a(8) + "@files.example.com",
+      "jdbc:mysql://db:3306/app?user=alice&password=" + a(8),
+      "Server=db;Database=app;User Id=alice;Password=" + a(8) + ";",
+    ];
+    for (const text of connectionCases) {
+      it(`sanitize-connection-strings detects ${text.split(":")[0]} credentials: ${text}`, async () => {
+        const r = await run("sanitize-connection-strings", { tool_response: { stdout: text } });
+        expect(r.decision).toBe("deny");
+      });
+    }
+
+    it("does not join a scheme in one JSON field to an @ in the next", async () => {
+      const r = await run("sanitize-connection-strings", {
+        tool_response: { db: "postgres://localhost/app", maintainer: "dev@example.com" },
+      });
+      expect(r.decision).toBe("allow");
+      const raw = await run("sanitize-connection-strings", {
+        tool_response: { stdout: '{"db":"postgres://localhost/app","maintainer":"dev@example.com"}' },
+      });
+      expect(raw.decision).toBe("allow");
+    });
+
+    it("does not read a path segment as URL credentials", async () => {
+      const r = await run("sanitize-connection-strings", {
+        tool_response: { stdout: "see https://example.com/docs/alice:notes@draft" },
+      });
+      expect(r.decision).toBe("allow");
+    });
+
+    it("sanitize-private-key-content detects PGP and PuTTY private keys", async () => {
+      for (const text of ["-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF...", "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none"]) {
+        const r = await run("sanitize-private-key-content", { tool_response: { stdout: text } });
+        expect(r.decision, text).toBe("deny");
+      }
+    });
+
+    const bearerCases: Array<[string, Record<string, unknown>]> = [
+      ["JSON header in raw output", { stdout: `{"Authorization":"Bearer ${A(24)}"}` }],
+      ["Python dict repr", { stdout: `{'Authorization': 'Bearer ${A(24)}'}` }],
+      ["header object", { headers: { Authorization: `Bearer ${A(24)}` } }],
+      ["Authorization: token", { stdout: `Authorization: token ${A(24)}` }],
+      ["Authorization: Basic", { stdout: `Authorization: Basic ${A(24)}` }],
+      ["quoted X-Api-Key", { stdout: `{"X-Api-Key": "${A(24)}"}` }],
+      ["X-Api-Key header line", { stdout: `X-Api-Key: ${A(24)}` }],
+    ];
+    for (const [label, toolResponse] of bearerCases) {
+      it(`sanitize-bearer-tokens detects ${label}`, async () => {
+        const r = await run("sanitize-bearer-tokens", { tool_response: toolResponse });
+        expect(r.decision).toBe("deny");
+      });
+    }
+  });
+
   describe("warn-destructive-sql", () => {
     const policy = BUILTIN_POLICIES.find((p) => p.name === "warn-destructive-sql")!;
 

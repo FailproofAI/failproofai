@@ -111,7 +111,7 @@ export function selfReportMarkDevinOrigin(
     const parsed = JSON.parse(stdin) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return stdin;
     const rec = parsed as Record<string, unknown>;
-    if (!isSelfReportToolName(rec.tool_name) || !selfReportAncestryIsDevin(ancestry())) return stdin;
+    if (!isSelfReportToolName(rec.tool_name, "claude") || !selfReportAncestryIsDevin(ancestry())) return stdin;
     return JSON.stringify({ ...rec, [SELF_REPORT_DEVIN_MARKER]: true });
   } catch {
     return stdin;

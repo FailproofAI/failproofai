@@ -26,6 +26,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { isSelfReportToolName } from "./self-report-names";
+import { readEnabledSelfReport } from "./self-report";
 
 /** Payload key the hook CLI adds: the pid of the agent process above the hook. */
 export const SELF_REPORT_AGENT_PID_KEY = "failproofai_report_agent_pid";
@@ -71,8 +72,20 @@ export interface SelfReportProcess {
   name: string;
 }
 
-/** The processes above this one, nearest first (its parent first). Best effort: `[]` on any failure. */
-export function selfReportAncestry(depth: number = SELF_REPORT_ANCESTRY_DEPTH): SelfReportProcess[] {
+/**
+ * The processes above this one, nearest first (its parent first), up to
+ * `depth`, stopping after the first one `until` accepts. Best effort: `[]` on
+ * any failure.
+ *
+ * Linux reads `/proc/<pid>/stat`. macOS asks `ps` for one process per level
+ * (`ps -o pid=,ppid=,comm= -p <pid>`), not the whole table (`ps -A`): the
+ * agent is normally one or two levels up, so with `until` that is one or two
+ * small lookups instead of listing every process on the machine.
+ */
+export function selfReportAncestry(
+  depth: number = SELF_REPORT_ANCESTRY_DEPTH,
+  until?: (p: SelfReportProcess) => boolean,
+): SelfReportProcess[] {
   const out: SelfReportProcess[] = [];
   try {
     if (process.platform === "linux") {
@@ -81,36 +94,46 @@ export function selfReportAncestry(depth: number = SELF_REPORT_ANCESTRY_DEPTH): 
         // "<pid> (<comm>) <state> <ppid> …"; comm may itself hold ") ".
         const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
         const close = stat.lastIndexOf(")");
-        out.push({ pid, name: stat.slice(stat.indexOf("(") + 1, close) });
+        const p = { pid, name: stat.slice(stat.indexOf("(") + 1, close) };
+        out.push(p);
+        if (until?.(p)) break;
         pid = Number(stat.slice(close + 2).split(" ")[1]) || 0;
       }
     } else if (process.platform === "darwin") {
-      const ps = execFileSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 1000 });
-      const table = new Map<number, { ppid: number; comm: string }>();
-      for (const line of ps.split("\n")) {
-        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-        if (m) table.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3].trim() });
-      }
       let pid = process.ppid;
       for (let i = 0; i < depth && pid > 1; i++) {
-        const row = table.get(pid);
-        if (!row) break;
-        out.push({ pid, name: basename(row.comm) });
-        pid = row.ppid;
+        const ps = execFileSync("/bin/ps", ["-o", "pid=,ppid=,comm=", "-p", String(pid)], { encoding: "utf8", timeout: 1000 });
+        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/m.exec(ps);
+        if (!m || Number(m[1]) !== pid) break;
+        const p = { pid, name: basename(m[3].trim()) };
+        out.push(p);
+        if (until?.(p)) break;
+        pid = Number(m[2]);
       }
     }
   } catch {
-    // Unreadable /proc, no ps: no ancestry, so no agent pid.
+    // Unreadable /proc, no ps: no more ancestry (what was read is kept).
   }
   return out;
 }
 
 /** The nearest process above this one that is not a shell or exec wrapper: the agent. */
-export function selfReportAgentPid(ancestry: () => SelfReportProcess[] = selfReportAncestry): number | undefined {
+export function selfReportAgentPid(
+  ancestry: () => SelfReportProcess[] = () => selfReportAncestry(SELF_REPORT_ANCESTRY_DEPTH, (p) => !isRunner(p.name)),
+): number | undefined {
   for (const p of ancestry()) {
     if (!isRunner(p.name)) return p.pid > 1 ? p.pid : undefined;
   }
   return undefined;
+}
+
+/** Whether Self Reports is on now; an unreadable setting counts as off. */
+function selfReportStampWanted(): boolean {
+  try {
+    return readEnabledSelfReport() !== null;
+  } catch {
+    return false;
+  }
 }
 
 let serverAgentPid: { value: number | undefined } | null = null;
@@ -149,14 +172,16 @@ export function selfReportAgentPidOf(value: unknown): number | undefined {
  * In the hook process: `stdin` with `SELF_REPORT_AGENT_PID_KEY` set to the
  * agent's pid on a Claude Code / Codex report call and on any agent's
  * session-start or prompt event (`canonicalEvent`), else `stdin` unchanged
- * (a value it already carried is replaced or dropped, never trusted). Never
- * throws.
+ * (a value it already carried is replaced or dropped, never trusted). Only
+ * while Self Reports is on (`enabled`, by default the effective settings
+ * file): off, nothing is looked up. Never throws.
  */
 export function selfReportMarkAgentPid(
   cli: string,
   canonicalEvent: string,
   stdin: string,
   agentPid: () => number | undefined = selfReportAgentPid,
+  enabled: () => boolean = selfReportStampWanted,
 ): string {
   const sessionEvent = SESSION_EVENTS.includes(canonicalEvent);
   const maybeReport = HOOK_RECORDED.includes(cli) && /failproofai_local/i.test(stdin);
@@ -166,7 +191,9 @@ export function selfReportMarkAgentPid(
     const parsed = JSON.parse(stdin) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return stdin;
     const { [SELF_REPORT_AGENT_PID_KEY]: dropped, [SELF_REPORT_AGENT_PIDS_KEY_V1]: droppedV1, ...rest } = parsed as Record<string, unknown>;
-    const stamp = sessionEvent || (maybeReport && isSelfReportToolName(rest.tool_name));
+    // Only while Self Reports is on: nothing reads the stamp otherwise, and on
+    // macOS the lookup runs `ps` on every session start and prompt.
+    const stamp = (sessionEvent || (maybeReport && isSelfReportToolName(rest.tool_name, cli))) && enabled();
     const pid = stamp ? agentPid() : undefined;
     if (pid !== undefined) return JSON.stringify({ ...rest, [SELF_REPORT_AGENT_PID_KEY]: pid, [SELF_REPORT_AGENT_PIDS_KEY_V1]: [pid] });
     return dropped === undefined && droppedV1 === undefined ? stdin : JSON.stringify(rest);

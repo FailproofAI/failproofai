@@ -35,13 +35,13 @@
  * PostToolUse answer never reached the transcript in probes, and Antigravity
  * and Goose discard it (src/hooks/enforcement-capability.ts).
  */
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { failproofaiHome } from "./fp-home";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, selfReportInstructions } from "./self-report";
-import { isSelfReportToolName, SELF_REPORT_SERVER_NAME, selfReportAntigravityWrappedArgs } from "./self-report-names";
+import { isAnySelfReportToolName, SELF_REPORT_SERVER_NAME, selfReportAntigravityWrappedArgs } from "./self-report-names";
 import type { IntegrationType } from "./types";
 
 export const SELF_REPORT_FAILURE_HINT = `If this blocks you and you can't fix it, call ${SELF_REPORT_SERVER_NAME}'s \`report\` tool once.`;
@@ -220,6 +220,54 @@ function hintDir(): string {
   return join(failproofaiHome(), "cache", "self-report-hints");
 }
 
+/** A hint file untouched this long belongs to a session that is over. */
+const HINT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** The directory is scanned at most this often, across hook processes. */
+const HINT_PRUNE_EVERY_MS = 60 * 60 * 1000;
+/** Its mtime is when the directory was last scanned. */
+const HINT_PRUNE_STAMP = ".pruned";
+/** When this process last looked at the stamp: one hook process scans once. */
+let hintPrunedAt = 0;
+
+/** Tests: forget this process's last scan, as a new hook process would. */
+export function _resetSelfReportHintPruneForTest(): void {
+  hintPrunedAt = 0;
+}
+
+/**
+ * Remove hint files older than 7 days (each session leaves one or two).
+ * Called only after a write, so a machine with no failures never scans; and
+ * at most once an hour, kept in a stamp file because each hook is its own
+ * short-lived process. Best effort: anything that fails is left as it is.
+ */
+function pruneHintDir(now: number = Date.now()): void {
+  if (now - hintPrunedAt < HINT_PRUNE_EVERY_MS) return;
+  hintPrunedAt = now;
+  const dir = hintDir();
+  const stamp = join(dir, HINT_PRUNE_STAMP);
+  try {
+    if (now - statSync(stamp).mtimeMs < HINT_PRUNE_EVERY_MS) return;
+  } catch {
+    // no stamp yet: scan
+  }
+  try {
+    writeFileSync(stamp, "", { mode: 0o600 });
+    utimesSync(stamp, now / 1000, now / 1000);
+    for (const name of readdirSync(dir)) {
+      if (name === HINT_PRUNE_STAMP) continue;
+      const path = join(dir, name);
+      try {
+        const st = lstatSync(path);
+        if (st.isFile() && now - st.mtimeMs > HINT_MAX_AGE_MS) unlinkSync(path);
+      } catch {
+        // gone already, or not ours to remove
+      }
+    }
+  } catch {
+    // unreadable directory: try again in another process
+  }
+}
+
 function sessionDigest(cli: string, sessionId: string): string {
   return createHash("sha256").update(`${cli}\0${sessionId}`).digest("hex").slice(0, 32);
 }
@@ -242,6 +290,7 @@ function failedBefore(cli: string, sessionId: string, key: string): boolean {
   try {
     mkdirSync(hintDir(), { recursive: true, mode: 0o700 });
     writeFileSync(file, `${[...seen.slice(-49), digest].join("\n")}\n`, { mode: 0o600 });
+    pruneHintDir();
   } catch {
     // no record: the next failure counts as a first one again
   }
@@ -283,6 +332,7 @@ function claimOnce(cli: string, sessionId: string): boolean {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     closeSync(openSync(join(dir, sessionDigest(cli, sessionId)), "wx", 0o600));
+    pruneHintDir();
     return true;
   } catch {
     return false;
@@ -310,7 +360,7 @@ export function selfReportFailureHint(input: SelfReportHintInput): { exitCode: n
   if (!channel || !input.sessionId) return null;
   const { payload } = input;
   const tool = payload.tool_name;
-  if (isSelfReportToolName(tool) || selfReportAntigravityWrappedArgs(tool, payload.tool_input)) return null;
+  if (isAnySelfReportToolName(tool) || selfReportAntigravityWrappedArgs(tool, payload.tool_input)) return null;
   if (typeof tool === "string" && /(^|[^a-z])report$/i.test(tool) && String(payload.mcp_server_name ?? "").toLowerCase() === SELF_REPORT_SERVER_NAME) return null;
   if (!selfReportToolFailed(input.eventType, payload)) return null;
   if (blockedByFailproofai(payload)) return null;

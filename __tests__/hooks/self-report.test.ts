@@ -15,6 +15,7 @@ import {
   describe as describeTool,
   inputSchema,
   isSelfReportToolName,
+  isAnySelfReportToolName,
   readEffectiveSelfReport,
   resolveSelfReport,
   selfReportArgs,
@@ -107,14 +108,23 @@ describe("tool text and schema (contract §3)", () => {
 });
 
 describe("tool-name matching (contract §1)", () => {
-  it.each(["mcp__failproofai_local__report", "failproofai_local__report", "failproofai_local.report", "failproofai_local/report", "MCP__FAILPROOFAI_LOCAL__REPORT"])(
-    "matches %s",
-    (name) => expect(isSelfReportToolName(name)).toBe(true),
-  );
+  it.each([
+    ["claude", "mcp__failproofai_local__report"],
+    ["claude", "MCP__FAILPROOFAI_LOCAL__REPORT"],
+    ["goose", "failproofai_local__report"],
+    ["copilot", "failproofai_local/report"],
+  ])("matches %s's %s", (cli, name) => expect(isSelfReportToolName(name, cli)).toBe(true));
   it.each(["report", "mcp__other__report", "mcp__failproofai__report", "failproofai__report", "mcp__failproofai_local__report2", "xfailproofai_report", "failproofai_report", "FAILPROOFAI_REPORT", "Bash", "", undefined, 7])(
     "does not match %s",
-    (name) => expect(isSelfReportToolName(name)).toBe(false),
+    (name) => expect(isAnySelfReportToolName(name)).toBe(false),
   );
+  it.each([
+    ["claude", "failproofai_local__report"],
+    ["opencode", "mcp_failproofai_local_report"],
+    ["hermes", "failproofai_local_report"],
+    ["cursor", "mcp__failproofai_local__report"],
+    ["claude", "failproofai_local.report"],
+  ])("does not match on %s another agent's spelling %s", (cli, name) => expect(isSelfReportToolName(name, cli)).toBe(false));
   it("lists the server-recorded integrations from the contract", () => {
     expect(SELF_REPORT_SERVER_RECORDS).toEqual([
       "openclaw", "pi", "devin", "hermes", "goose", "factory", "antigravity", "copilot", "opencode", "cursor",

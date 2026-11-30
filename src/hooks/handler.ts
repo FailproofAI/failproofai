@@ -780,12 +780,21 @@ function recordSelfReportCall(
  * failproofai's own. Loaded on demand: only a call to the report tool asks.
  * Any failure is "not ours", so the call is evaluated like any other.
  */
-async function selfReportRegistrationIsOurs(cli: IntegrationType, cwd: string | undefined): Promise<boolean> {
+async function selfReportRegistrationIsOurs(cli: IntegrationType, cwd: string | undefined, toolName: string | undefined): Promise<boolean> {
   try {
-    const { selfReportRegistrationOwned } = await import("./self-report-install");
+    const { selfReportNameCollides, selfReportRegistrationOwned } = await import("./self-report-install");
     const owned = selfReportRegistrationOwned(cli, cwd);
-    if (!owned) hookLogWarn(`cli=${cli} report tool: failproofai_local is not failproofai's registration here; evaluated by policies`);
-    return owned;
+    if (!owned) {
+      hookLogWarn(`cli=${cli} report tool: failproofai_local is not failproofai's registration here; evaluated by policies`);
+      return false;
+    }
+    // A name from the hook (not Cursor's or Antigravity's server-named call)
+    // must not be one another server registered here could also produce.
+    if (toolName !== undefined && selfReportNameCollides(cli, cwd, toolName)) {
+      hookLogWarn(`cli=${cli} report tool: another server here could be named ${toolName}; evaluated by policies`);
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -877,18 +886,22 @@ export async function evaluateHookEvent(
     }
     // Antigravity's lazy MCP path wraps the call in `call_mcp_tool`; unwrap it
     // only when the wrapper names server `failproofai_local` and tool `report`.
+    let antigravityWrappedSelfReport = false;
     if (cli === "antigravity") {
       const wrapped = selfReportAntigravityWrappedArgs(parsed.tool_name, parsed.tool_input);
       if (wrapped) {
         parsed.tool_name = SELF_REPORT_MCP_TOOL_NAME;
         parsed.tool_input = wrapped.args;
+        antigravityWrappedSelfReport = true;
       }
     }
     const rawToolName = parsed.tool_name as string | undefined;
-    const canonicalToolName =
-      cli === "cursor" && !cursorSelfReport && isSelfReportToolName(rawToolName)
-        ? rawToolName
-        : canonicalizeToolName(rawToolName, cli);
+    // The report tool only under THIS agent's own spelling (or a call that
+    // names our server outright): another agent's spelling is, here, some
+    // other server's tool. `canonicalizeToolName` maps only that spelling.
+    const serverNamedSelfReport = cursorSelfReport || antigravityWrappedSelfReport;
+    const ownSpellingSelfReport = !serverNamedSelfReport && isSelfReportToolName(rawToolName, cli);
+    const canonicalToolName = serverNamedSelfReport ? SELF_REPORT_MCP_TOOL_NAME : canonicalizeToolName(rawToolName, cli);
     if (canonicalToolName !== rawToolName) {
       parsed.tool_name = canonicalToolName;
     }
@@ -951,12 +964,12 @@ export async function evaluateHookEvent(
     // scope definition of the name). Anything else, including anything that
     // cannot be read, takes the ordinary path and the policies decide.
     if (
-      (cli === "cursor" ? cursorSelfReport : isSelfReportToolName(parsed.tool_name)) &&
+      (serverNamedSelfReport || ownSpellingSelfReport) &&
       (canonicalEventType === "PreToolUse" ||
         (cli === "cursor" && eventType === "beforeMCPExecution") ||
         canonicalEventType === "PermissionRequest" ||
         canonicalEventType === "PostToolUse") &&
-      (await selfReportRegistrationIsOurs(cli, session.cwd))
+      (await selfReportRegistrationIsOurs(cli, session.cwd, ownSpellingSelfReport ? rawToolName : undefined))
     ) {
       const outcome = recordSelfReportCall(
         canonicalEventType === "PostToolUse" || canonicalEventType === "PermissionRequest" ? canonicalEventType : "PreToolUse",

@@ -2,6 +2,10 @@
 
 ## 1.0.18-beta.0 — 2026-11-30
 
+### Fixes
+
+- Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
+
 ### Docs
 
 - The keys and settings docs explain personal and organization keys, the rule that an organization key can no longer be created or edited with permission to manage people, keys or settings (an older key that has one keeps working and is marked **too broad**), the **keys may live for** limit with its 15-day expiry reminder, extending a working key without changing its secret and renewing an expired one, and that the allowed sign-ins list also governs AI tool connections, the Slack app and personal keys (FailproofAI/agenteye#1882, #1065, from #1064)

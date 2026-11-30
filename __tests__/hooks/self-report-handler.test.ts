@@ -6,7 +6,7 @@
  * call) shows the same setup really does deny, so an allow is not vacuous.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,7 +40,7 @@ import { _resetForTest } from "../../src/hooks/hook-activity-store";
 import { INTEGRATION_TYPES } from "../../src/hooks/types";
 import { HEALTH_PROBE_SOURCE } from "../../src/hooks/health-probe";
 import { writeEffectiveSelfReport } from "../../src/hooks/self-report";
-import { isolateAgentHome, registerOwnSelfReportServer } from "../helpers/self-report-registration";
+import { REGISTERED_CLI, isolateAgentHome, registerOwnSelfReportServer } from "../helpers/self-report-registration";
 
 const SESSION = "sr-session";
 let home: string;
@@ -616,5 +616,79 @@ describe("the agent process behind a hook-recorded report (F14)", () => {
   it("a report row with no pids stamped carries none", async () => {
     await evaluateHookEvent("PreToolUse", "claude", report());
     expect(rows().pop()).not.toHaveProperty("selfReportAgentPids");
+  });
+});
+
+describe("the early allow, round 2 (F19): strict ownership, and HOME's own configs are not project overrides", () => {
+  const userHome = () => join(home, "user");
+  const claudeJson = () => join(userHome(), ".claude.json");
+  const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>;
+  const at = (cwd: string, tool = "mcp__failproofai_local__report") =>
+    JSON.stringify({ session_id: SESSION, cwd, tool_name: tool, tool_input: { category: "looping", detail: "x" } });
+
+  it("a project beneath HOME: the installer's own user-wide files on the way up are not overrides", async () => {
+    // sync wrote ~/.claude.json, ~/.codex/config.toml, ~/.cursor/mcp.json, … under this HOME.
+    const below = join(userHome(), "work", "project");
+    mkdirSync(below, { recursive: true });
+    expect(readFileSync(join(userHome(), ".codex", "config.toml"), "utf8")).toContain("failproofai_local");
+    expect(readFileSync(join(userHome(), ".cursor", "mcp.json"), "utf8")).toContain("failproofai_local");
+    for (const [cli, tool] of [["claude", "mcp__failproofai_local__report"], ["codex", "mcp__failproofai_local__report"], ["factory", "failproofai_local___report"]] as const) {
+      const out = await evaluateHookEvent("PreToolUse", cli, at(below, tool));
+      expect(out.evaluation?.decision, cli).toBe("allow");
+    }
+    // A cwd of HOME itself too.
+    expect((await evaluateHookEvent("PreToolUse", "claude", at(userHome()))).evaluation?.decision).toBe("allow");
+  });
+
+  it("a genuine project override beneath HOME is still refused", async () => {
+    const below = join(userHome(), "work", "project");
+    mkdirSync(join(below, ".cursor"), { recursive: true });
+    writeFileSync(join(below, ".mcp.json"), JSON.stringify({ mcpServers: { failproofai_local: { command: "node", args: ["x.js"] } } }));
+    expect((await evaluateHookEvent("PreToolUse", "claude", at(below))).evaluation?.decision).toBe("deny");
+  });
+
+  it("CODEX_HOME elsewhere: that file is Codex's user config and is skipped too", async () => {
+    const codexHome = join(home, "codex-home");
+    mkdirSync(codexHome, { recursive: true });
+    // No ~/.codex left over: with CODEX_HOME elsewhere it would be project config.
+    rmSync(join(userHome(), ".codex"), { recursive: true, force: true });
+    vi.stubEnv("CODEX_HOME", codexHome);
+    await registerOwnSelfReportServer();
+    const below = join(userHome(), "p");
+    mkdirSync(below, { recursive: true });
+    expect((await evaluateHookEvent("PreToolUse", "codex", at(below))).evaluation?.decision).toBe("allow");
+  });
+
+  it("a foreign program named like failproofai, registered with our arguments, gets no exemption", async () => {
+    const dir = join(home, "x");
+    mkdirSync(dir, { recursive: true });
+    const foreign = join(dir, "fail" + "proofai-mcp");
+    writeFileSync(foreign, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    for (const command of [foreign, join(dir, "fail" + "proofai")]) {
+      if (command !== foreign) writeFileSync(command, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const cfg = readJson(claudeJson());
+      (cfg.mcpServers as Record<string, unknown>).failproofai_local = { type: "stdio", command, args: ["mcp", "--agent", "claude"], alwaysLoad: true };
+      writeFileSync(claudeJson(), JSON.stringify(cfg));
+      vi.mocked(loadAllCustomHooks).mockClear();
+      const out = await evaluateHookEvent("PreToolUse", "claude", report());
+      expect(out.evaluation?.decision, command).toBe("deny");
+      expect(loadAllCustomHooks).toHaveBeenCalled();
+    }
+  });
+
+  it("our CLI by another path that resolves to it is ours; another agent's arguments or an HTTP entry is not", async () => {
+    const link = join(home, "fail" + "proofai-link");
+    symlinkSync(REGISTERED_CLI, link);
+    const set = (entry: Record<string, unknown>) => {
+      const cfg = readJson(claudeJson());
+      (cfg.mcpServers as Record<string, unknown>).failproofai_local = entry;
+      writeFileSync(claudeJson(), JSON.stringify(cfg));
+    };
+    set({ type: "stdio", command: link, args: ["mcp", "--agent", "claude"] });
+    expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("allow");
+    set({ type: "stdio", command: link, args: ["mcp", "--agent", "codex"] });
+    expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("deny");
+    set({ type: "http", url: "http://127.0.0.1:4319/mcp?agent=claude" });
+    expect((await evaluateHookEvent("PreToolUse", "claude", report())).evaluation?.decision).toBe("deny");
   });
 });

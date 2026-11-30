@@ -5,6 +5,7 @@
  * of the early allow needs a HOME like this one. Never the developer's real
  * agent configs: HOME and every agent-home override point into `home`.
  */
+import { resolve } from "node:path";
 import { vi } from "vitest";
 import { syncSelfReportMcp } from "../../src/hooks/self-report-install";
 
@@ -20,8 +21,11 @@ export function isolateAgentHome(home: string): void {
   for (const k of AGENT_HOME_ENV) vi.stubEnv(k, "");
 }
 
-/** The stdio command the registrations name (never run by these tests). */
-export const REGISTERED_CLI = "/usr/local/bin/" + "fail" + "proofai";
+/**
+ * The stdio command the registrations name: this checkout's own CLI entry
+ * point, which the report exemption requires (never run by these tests).
+ */
+export const REGISTERED_CLI = resolve(__dirname, "..", "..", "bin", "fail" + "proofai.mjs");
 
 /** Write failproofai's own `failproofai_local` entry for every agent under the isolated HOME. */
 export async function registerOwnSelfReportServer(): Promise<void> {

@@ -93,6 +93,7 @@ import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSy
 import { execSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser/lib/esm/main.js";
 import { isMap, type Document } from "yaml";
@@ -1110,10 +1111,47 @@ function definesServer(doc: unknown): boolean {
   });
 }
 
+/** `path` with symlinks resolved when it exists, else as given (absolute). */
+function realOrResolved(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * Every agent's USER-scope config file, as the installer writes them (each
+ * honours its own override: `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME`,
+ * `PI_CODING_AGENT_DIR`, the Hermes/OpenClaw profiles, …). A walk up from a
+ * project beneath HOME meets several of them (`~/.codex/config.toml`,
+ * `~/.cursor/mcp.json`); they hold our own user-wide registration, not a
+ * project override, so the project scan skips them.
+ */
+function userScopeConfigPaths(): Set<string> {
+  const out = new Set<string>();
+  for (const agent of INTEGRATION_TYPES) {
+    const target = SELF_REPORT_MCP_TARGETS[agent];
+    if (!target) continue;
+    try {
+      for (const p of target.paths()) out.add(realOrResolved(p));
+    } catch {
+      // A profile list that cannot be read adds nothing: the scan stays strict.
+    }
+  }
+  // OpenCode's user config may be either spelling.
+  const opencodeDir = resolve(homedir(), ".config", "opencode");
+  out.add(realOrResolved(resolve(opencodeDir, "opencode.json")));
+  out.add(realOrResolved(resolve(opencodeDir, "opencode.jsonc")));
+  return out;
+}
+
 /**
  * Whether any project-scope config at or above `cwd` defines a server named
  * `failproofai_local` (or names it in a way that cannot be read). Claude
  * Code's local scope (`projects[<dir>].mcpServers` in `.claude.json`) counts.
+ * Agents' user-scope files met on the way up are not project config and are
+ * skipped (`userScopeConfigPaths`).
  */
 function projectDefinesSelfReportServer(cwd: string): boolean {
   const want = SELF_REPORT_SERVER_NAME.toLowerCase();
@@ -1122,10 +1160,12 @@ function projectDefinesSelfReportServer(cwd: string): boolean {
     dirs.push(d);
     if (dirname(d) === d) break;
   }
+  const userFiles = userScopeConfigPaths();
   for (const dir of dirs) {
     for (const rel of PROJECT_MCP_FILES) {
       const path = resolve(dir, rel);
       if (!existsSync(path)) continue;
+      if (userFiles.has(realOrResolved(path))) continue;
       let text: string;
       try {
         text = readFileSync(path, "utf8");
@@ -1174,13 +1214,85 @@ function projectDefinesSelfReportServer(cwd: string): boolean {
 }
 
 /**
+ * The real paths of this failproofai's own CLI entry points: the package's
+ * `bin/failproofai.mjs` (what npm's and bun's global `failproofai` link to,
+ * and what the installer writes as the stdio command) and its bundled
+ * `dist/cli.mjs`. The package is `FAILPROOFAI_PACKAGE_ROOT` (set by the CLI
+ * and the daemon's worker), else found by walking up from this module.
+ */
+function selfReportOwnCliEntries(): Set<string> {
+  const out = new Set<string>();
+  const roots: string[] = [];
+  const fromEnv = process.env.FAILPROOFAI_PACKAGE_ROOT?.trim();
+  if (fromEnv) roots.push(fromEnv);
+  try {
+    let dir = dirname(fileURLToPath(import.meta.url));
+    for (let i = 0; i < 8; i++) {
+      if (existsSync(resolve(dir, "bin", "failproofai.mjs")) && existsSync(resolve(dir, "package.json"))) {
+        roots.push(dir);
+        break;
+      }
+      const up = dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  } catch {
+    // No module URL (a CJS bundle): the environment is the only source.
+  }
+  for (const root of roots) {
+    for (const rel of [["bin", "failproofai.mjs"], ["dist", "cli.mjs"]]) {
+      try {
+        out.add(realpathSync(resolve(root, ...rel)));
+      } catch {
+        // not in this layout
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The strict test the report exemption uses (stricter than `isOurMcpEntry`,
+ * which install and uninstall use and which trusts any command whose name
+ * contains `failproofai`): a stdio entry whose command, followed through every
+ * symlink, IS this failproofai's own CLI entry point, run as `mcp --agent
+ * <agent>` and nothing else. A loopback HTTP entry is not accepted: sync
+ * writes none any more, and the hook cannot cheaply prove which process
+ * answers that port, so it takes the policy path until sync moves it to stdio.
+ */
+export function selfReportEntryStrictlyOurs(entry: unknown, agent: IntegrationType, ownEntries: Set<string> = selfReportOwnCliEntries()): boolean {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const e = entry as Record<string, unknown>;
+  if (["url", "serverUrl", "uri"].some((k) => e[k] !== undefined)) return false;
+  let command: unknown;
+  let args: unknown;
+  if (Array.isArray(e.command)) {
+    command = e.command[0];
+    args = e.command.slice(1);
+  } else {
+    command = typeof e.command === "string" ? e.command : e.cmd;
+    args = e.args;
+  }
+  if (typeof command !== "string" || !command.startsWith("/")) return false;
+  if (!Array.isArray(args) || args.length !== 3 || args[0] !== "mcp" || args[1] !== "--agent" || args[2] !== agent) return false;
+  let real: string;
+  try {
+    real = realpathSync(command);
+  } catch {
+    return false;
+  }
+  return ownEntries.has(real);
+}
+
+/**
  * Whether the `failproofai_local` server `agent` would talk to from `cwd` is
  * failproofai's, so its `report` tool may skip the policies (the hook's early
  * allow). Fails closed: anything that cannot be shown to be ours is not.
  *
- * - The user-scope entry must pass the installer's own ownership test
- *   (`isOurMcpEntry`: our stdio command `… mcp --agent X` or our loopback URL),
- *   in every file the agent reads (one per Hermes/OpenClaw profile).
+ * - The user-scope entry must be strictly ours (`selfReportEntryStrictlyOurs`:
+ *   a stdio command that resolves to this failproofai's own CLI entry point,
+ *   `mcp --agent <agent>`), in every file the agent reads (one per
+ *   Hermes/OpenClaw profile). A foreign program merely named like ours is not.
  * - For an agent whose tool comes from failproofai's own plugin (Pi, Hermes,
  *   OpenClaw), there must be no foreign entry of that name: one would collide
  *   with our tool's name.
@@ -1195,11 +1307,15 @@ export function selfReportRegistrationOwned(agent: IntegrationType, cwd: string 
   if (projectScoped && (typeof cwd !== "string" || cwd.trim() === "")) return false;
   try {
     let ours = false;
+    const ownEntries = selfReportOwnCliEntries();
     for (const path of target.paths()) {
       if (!existsSync(path)) continue;
-      const state = opsFor(target, path).current().state;
-      if (state === "foreign") return false;
-      if (state === "ours") ours = true;
+      const cur = opsFor(target, path).current();
+      if (cur.state === "foreign") return false;
+      if (cur.state === "ours") {
+        if (!selfReportEntryStrictlyOurs(cur.entry, agent, ownEntries)) return false;
+        ours = true;
+      }
     }
     if (!ours && !target.extension) return false;
     return !projectScoped || !projectDefinesSelfReportServer(cwd as string);

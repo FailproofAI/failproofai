@@ -8,7 +8,7 @@
  * - setup's finish step: one spinner, then only what needs the user.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
@@ -117,10 +117,10 @@ describe("selfReportLog over the daemon socket", () => {
   it("sends one framed selfReportLog with the whole (bounded) detail, for the daemon to scrub before it cuts", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
-      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x".repeat(2500) });
+      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x".repeat(70_000) });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       expect(frames[0]).toMatchObject({ type: "selfReportLog", protocolVersion: 2, event: { event: "tools/call", agent: "hermes", outcome: "recorded" } });
-      expect(((frames[0].event as Record<string, string>).preview).length).toBe(2000);
+      expect(((frames[0].event as Record<string, string>).preview).length).toBe(64 * 1024);
     } finally {
       server.close();
     }
@@ -147,11 +147,11 @@ describe("selfReportLog over the daemon socket", () => {
   it("bounds the preview on a character boundary, never through a surrogate pair", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
-      // 1999 ASCII then emoji: the 2000th code point is whole, nothing after it.
-      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(1999)}😀😀 environment` });
+      // 65535 ASCII then emoji: the 65536th code point is whole, nothing after it.
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(64 * 1024 - 1)}😀😀 environment` });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       const preview = (frames[0].event as Record<string, string>).preview;
-      expect(preview).toBe(`${"a".repeat(1999)}😀`);
+      expect(preview).toBe(`${"a".repeat(64 * 1024 - 1)}😀`);
       expect(preview).not.toContain("�");
     } finally {
       server.close();
@@ -213,6 +213,32 @@ describe("selfReportLog over the daemon socket", () => {
       expect(events[6]).toMatchObject({ outcome: "skipped", reason: "no --agent" });
       // Two reports were written, as before.
       expect(readdirSync(join(home, "custom-agents", "events")).filter((f) => f.endsWith(".jsonl"))).toHaveLength(2);
+    } finally {
+      server.close();
+    }
+  });
+
+  // F18 round 2: a JWT that starts in the preview and runs past the
+  // 2,000-character report cut. The report is cut there, but the log frame
+  // carries the detail as sent, so the daemon's scrubber sees the whole token
+  // (crates/failproofaid/tests/self_report_e2e.rs checks the daemon's half).
+  it("the stdio server sends the log the detail as sent, not the 2000-character report cut", async () => {
+    const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
+    try {
+      writeEffectiveSelfReport({ enabled: true });
+      const jwt = `eyJhbGciOiJIUzI1NiJ9.eyJ${"a".repeat(2500)}.${"b".repeat(43)}`;
+      const detail = `token ${jwt} rejected`;
+      await handleSelfReportRpc(
+        { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report", arguments: { category: "looping", detail } } },
+        { agent: "copilot", cwd: home },
+      );
+      await flushSelfReportLogs(1000);
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      expect((frames[0].event as Record<string, string>).preview).toBe(detail);
+      // The report itself is still cut at 2000.
+      const [file] = readdirSync(join(home, "custom-agents", "events")).filter((f) => f.endsWith(".jsonl"));
+      const event = JSON.parse(readFileSync(join(home, "custom-agents", "events", file), "utf8"));
+      expect([...event.detail]).toHaveLength(2000);
     } finally {
       server.close();
     }

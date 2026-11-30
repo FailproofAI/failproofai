@@ -105,7 +105,7 @@ older daemon carries them, and from an older client they are simply absent.
     "knownCategory": true,           // false: the category sent is not listed, and `category` was resolved from it
     "rawCategory": "",               // only when knownCategory is false: what was sent (maybe empty), ≤ 2000 chars; logged only when shaped like a name
     "session": "…",
-    "preview": "the detail, ≤ 2000 chars; the daemon scrubs secrets from all of it, then logs ≤ 40",
+    "preview": "the detail as the agent sent it (before the 2000-char report cut), ≤ 65,536 chars; the daemon scrubs secrets from all of it, then logs ≤ 40",
     "summary": "added claude (stdio); failed codex (…)" // sync only
   }
 }

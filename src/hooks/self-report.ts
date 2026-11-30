@@ -37,7 +37,7 @@ export {
   selfReportAntigravityWrappedArgs,
   selfReportClip,
 } from "./self-report-names";
-import { SELF_REPORT_DEFAULT_PORT, selfReportClip } from "./self-report-names";
+import { SELF_REPORT_DEFAULT_PORT, SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
 
 // ── Categories (contract §2) ────────────────────────────────────────────────
 
@@ -206,7 +206,7 @@ export const SELF_REPORT_RESULT_TEXT = "Recorded.";
  * (`{arguments: {...}}`, `{args: {...}}`, or either as a JSON string), because
  * agents differ in how they hand an MCP call to their hooks.
  */
-export function selfReportArgs(input: unknown): { category: string; detail: string } {
+export function selfReportArgs(input: unknown, max: number = SELF_REPORT_DETAIL_MAX): { category: string; detail: string } {
   let args: unknown = input;
   if (typeof args === "string") args = selfReportParseJson(args);
   if (args && typeof args === "object" && !Array.isArray(args)) {
@@ -226,8 +226,8 @@ export function selfReportArgs(input: unknown): { category: string; detail: stri
   const category = selfReportArg(rec, "category", SELF_REPORT_ARG_ALIASES.category);
   const detail = selfReportArg(rec, "detail", SELF_REPORT_ARG_ALIASES.detail);
   return {
-    category: selfReportClip(category),
-    detail: selfReportClip(detail),
+    category: selfReportClip(category, max),
+    detail: selfReportClip(detail, max),
   };
 }
 

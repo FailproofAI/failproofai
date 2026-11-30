@@ -44,7 +44,7 @@ import {
   selfReportInstructions,
   selfReportSettingsState,
 } from "./self-report";
-import { flushSelfReportLogs, sendSelfReportLog } from "./self-report-log";
+import { SELF_REPORT_LOG_PREVIEW_CHARS, flushSelfReportLogs, sendSelfReportLog } from "./self-report-log";
 import { selfReportAgentPidOf, selfReportServerAgentPid } from "./self-report-ancestry";
 
 /**
@@ -492,7 +492,11 @@ export async function handleSelfReportRpc(
       }
       const agent = opts.agent;
       const { category: rawCategory, detail } = selfReportArgs(params.arguments ?? {});
-      const call = { event: "tools/call" as const, category: rawCategory, preview: detail };
+      // The log gets the detail as sent (bounded), scrubbed whole by the
+      // daemon before its cut; the 2000-character report cut could split a
+      // credential so the scrubber no longer recognises it.
+      const asSent = selfReportArgs(params.arguments ?? {}, SELF_REPORT_LOG_PREVIEW_CHARS).detail;
+      const call = { event: "tools/call" as const, category: rawCategory, preview: asSent };
       const settings = readEnabledSelfReport();
       if (!agent) {
         log({ ...call, outcome: "skipped", reason: "no --agent" });

@@ -951,7 +951,8 @@ impl Server {
             category: Some(&raw_category),
             ..Default::default()
         };
-        let detail = report.detail.clone();
+        // The log line gets the detail as sent, scrubbed whole before its cut.
+        let detail = Report::log_detail(args);
         log.detail = Some(&detail);
         let Some(agent) = caller
             .agent
@@ -1195,19 +1196,31 @@ pub struct Report {
 
 impl Report {
     pub fn from_args(args: &Value) -> Self {
-        let text = |key: &str, aliases: &[&str]| {
-            std::iter::once(key)
-                .chain(aliases.iter().copied())
-                .filter_map(|k| args.get(k).and_then(Value::as_str))
-                .find(|v| !v.is_empty())
-                .unwrap_or_default()
-                .to_string()
-        };
         Report {
-            category: text("category", CATEGORY_ALIASES),
-            detail: truncate_chars(&text("detail", DETAIL_ALIASES), MAX_DETAIL_CHARS),
+            category: arg_text(args, "category", CATEGORY_ALIASES),
+            detail: truncate_chars(&arg_text(args, "detail", DETAIL_ALIASES), MAX_DETAIL_CHARS),
         }
     }
+
+    /// The detail exactly as sent, for the log line only: [`log_preview`]
+    /// scrubs secrets from the whole of it before it cuts. Cutting to
+    /// [`MAX_DETAIL_CHARS`] first could split a credential that straddles the
+    /// cut (a JWT whose second segment runs past it) into something the
+    /// scrubber no longer recognises, and its start was logged (F18). Bounded
+    /// by the transport: the HTTP body is at most [`MAX_BODY_BYTES`].
+    pub fn log_detail(args: &Value) -> String {
+        truncate_chars(&arg_text(args, "detail", DETAIL_ALIASES), MAX_BODY_BYTES)
+    }
+}
+
+/// The first non-empty string among `key` and its aliases.
+fn arg_text(args: &Value, key: &str, aliases: &[&str]) -> String {
+    std::iter::once(key)
+        .chain(aliases.iter().copied())
+        .filter_map(|k| args.get(k).and_then(Value::as_str))
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Keyword rules for a category the model did not name (or named wrongly), in
@@ -1602,6 +1615,28 @@ mod tests {
         let preview = log_preview(&format!("token {jwt} rejected"));
         assert!(!preview.contains("eyJhbGci"), "{preview}");
         assert!(preview.contains("[redacted:"), "{preview}");
+    }
+
+    /// F18 round 2: a JWT that starts in the preview and runs past the
+    /// 2,000-character report cut. Cut first, it has two segments and the
+    /// scrubber passes it; the log gets the detail as sent.
+    #[test]
+    fn a_jwt_straddling_the_report_cut_is_scrubbed_from_the_log_preview() {
+        let jwt = format!(
+            "eyJhbGciOiJIUzI1NiJ9.eyJ{}.{}",
+            "a".repeat(2500),
+            "b".repeat(43)
+        );
+        let args = json!({"category": "looping", "detail": format!("token {jwt} rejected")});
+        let clipped = Report::from_args(&args).detail;
+        assert_eq!(clipped.chars().count(), MAX_DETAIL_CHARS);
+        let raw = Report::log_detail(&args);
+        assert!(raw.ends_with(" rejected"));
+        let preview = log_preview(&raw);
+        assert!(!preview.contains("eyJhbGci"), "{preview}");
+        assert!(preview.contains("[redacted:"), "{preview}");
+        // The aliases resolve as for the report itself.
+        assert_eq!(Report::log_detail(&json!({"summary": "s"})), "s");
     }
 
     #[test]

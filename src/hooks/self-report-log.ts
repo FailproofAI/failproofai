@@ -10,9 +10,9 @@
  * it is dropped. No daemon, a slow one, or any error: dropped too, inside
  * `SELF_REPORT_LOG_BUDGET_MS`. Nothing here ever throws or holds up an agent.
  *
- * A report's whole detail is sent (it is already bounded at 2000 code points):
- * the daemon scrubs secrets from the whole text and only then cuts it for the
- * log line. Cutting it here first cut long credentials (a JWT past 200
+ * A report's detail is sent as the agent sent it, before the 2000-code-point
+ * report cut, bounded at 64 KiB: the daemon scrubs secrets from the whole text
+ * and only then cuts it for the log line. Cutting it here first cut long credentials (a JWT past 200
  * characters) into pieces the scrubber no longer recognised (F18). The model's
  * category is sent whole too, and the daemon shows it only when it is shaped
  * like a category name (F20).
@@ -24,10 +24,16 @@ import { createConnection } from "node:net";
 import { daemonSocket } from "./fp-home";
 import { SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
 
+
 /** The whole budget for one event, connect to close. */
 export const SELF_REPORT_LOG_BUDGET_MS = 250;
-/** How much detail is sent: all of it, so the daemon scrubs before it cuts (it logs at most 40 characters). */
-export const SELF_REPORT_LOG_PREVIEW_CHARS = SELF_REPORT_DETAIL_MAX;
+/**
+ * How much detail is sent: the detail AS SENT, not the 2,000-character report
+ * (a credential straddling that cut was split into something the daemon's
+ * scrubber no longer recognised, F18), bounded like the daemon's own HTTP
+ * body (64 KiB). The daemon scrubs all of it, then logs at most 40 characters.
+ */
+export const SELF_REPORT_LOG_PREVIEW_CHARS = 64 * 1024;
 /** How much of an inferred report's raw category is sent: all of it, for the same reason. */
 export const SELF_REPORT_LOG_RAW_CATEGORY_CHARS = SELF_REPORT_DETAIL_MAX;
 const SELF_REPORT_LOG_PROTOCOL_VERSION = 2;

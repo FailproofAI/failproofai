@@ -351,3 +351,86 @@ fn self_report_mcp_events_reach_the_daemon_log() {
     assert!(!log.contains(secret), "the key reached the log:\n{log}");
     assert!(!log.contains("everything after this point"), "{log}");
 }
+
+/// F18 round 2: a JWT that starts inside the 40-character preview and runs
+/// past the 2,000-character report cut is scrubbed from the daemon log over
+/// both transports (HTTP: the daemon's own server; stdio: the frame the stdio
+/// server now sends with the detail as sent).
+#[test]
+fn a_jwt_straddling_the_report_cut_never_reaches_the_daemon_log() {
+    let port = free_port();
+    let daemon = spawn(port);
+    fpai_collect::self_report::write_settings(
+        &daemon.home.join("self-report.json"),
+        &fpai_collect::self_report::Settings {
+            version: 1,
+            enabled: true,
+            source: "local".into(),
+            categories: fpai_collect::self_report::default_categories(),
+            guidance: None,
+            mcp: fpai_collect::self_report::McpEndpoint::on_port(port),
+            updated_at: "2026-11-25T10:00:00Z".into(),
+            enrolment: None,
+        },
+    )
+    .unwrap();
+    wait("the MCP endpoint", || initialize(port).is_some());
+    wait("the socket", || {
+        daemon.home.join("run/failproofaid.sock").exists()
+    });
+    let jwt = format!(
+        "eyJhbGciOiJIUzI1NiJ9.eyJ{}.{}",
+        "a".repeat(2500),
+        "b".repeat(43)
+    );
+    let detail = format!("token {jwt} rejected");
+    let call = serde_json::json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "report", "arguments": {"category": "looping", "detail": detail}}
+    });
+    let reply = reqwest::blocking::Client::new()
+        .post(format!("http://127.0.0.1:{port}/mcp?agent=copilot"))
+        .header("Content-Type", "application/json")
+        .body(call.to_string())
+        .send()
+        .unwrap();
+    assert!(reply.status().is_success());
+    wait("the HTTP tools/call line", || {
+        daemon
+            .log
+            .lock()
+            .unwrap()
+            .contains("Self Reports MCP tools/call over http agent=copilot outcome=recorded")
+    });
+    let mut stream = UnixStream::connect(daemon.home.join("run/failproofaid.sock")).unwrap();
+    write_message(
+        &mut stream,
+        &ClientMessage::SelfReportLog {
+            protocol_version: PROTOCOL_VERSION,
+            event: fpai_ipc::SelfReportLogEvent {
+                event: "tools/call".into(),
+                agent: Some("claude".into()),
+                transport: Some("stdio".into()),
+                outcome: Some("recorded".into()),
+                category: Some("looping".into()),
+                known_category: Some(true),
+                preview: Some(detail.clone()),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    wait("the stdio tools/call line", || {
+        daemon
+            .log
+            .lock()
+            .unwrap()
+            .contains("Self Reports MCP tools/call over stdio agent=claude outcome=recorded")
+    });
+    let log = daemon.log.lock().unwrap().clone();
+    assert!(
+        !log.contains("eyJhbGci"),
+        "a JWT prefix reached the log:\n{log}"
+    );
+    assert!(log.matches("[redacted:").count() >= 2, "{log}");
+}

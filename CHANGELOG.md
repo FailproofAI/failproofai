@@ -15,6 +15,10 @@
 
 ## 1.0.18-beta.0 — 2026-11-24
 
+### Features
+
+- CI: the contributor-welcome workflow now greets only external contributors (not owners, org members, collaborators or bots, so Dependabot PRs no longer get a thank-you comment), pages the team in Slack's #oss-contributor channel through the `SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL` secret, and tells the contributor that @NiveditJain has been paged, with his X and the team Discord to follow up on
+
 ### Fixes
 
 - Retire the hook-sync agent and stop publishing its image: `docker-hook-sync/`, its prompt and `build-image.yml` (which pushed `ghcr.io/failproofai/hook-sync` publicly every day) are removed. The agent ran Claude Code with permission checks skipped, a GitHub write token and a Claude token in its environment and no failproofai hooks, after reading a third-party npm README. Nothing had run it since July (FailproofAI/agenteye#1797, #1055)

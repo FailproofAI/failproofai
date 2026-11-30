@@ -68,6 +68,7 @@ import {
 import { selfReportClip } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
+import { SELF_REPORT_AGENT_PIDS_KEY, selfReportAgentPids, selfReportMarkAgentPids } from "./self-report-ancestry";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -710,6 +711,9 @@ function recordSelfReportCall(
   const resolved = report && enabled
     ? resolveSelfReportCategory(report.category, report.detail, enabled.categories.map((c) => c.name))
     : null;
+  // The agent process the call came from, when the hook CLI could read it:
+  // the stdio server suppresses its own copy only for a row from its agent.
+  const agentPids = report && resolved ? selfReportAgentPids(parsed[SELF_REPORT_AGENT_PIDS_KEY]) : undefined;
   try {
     persistHookActivity({
       timestamp: writtenAt,
@@ -729,6 +733,7 @@ function recordSelfReportCall(
       permissionMode: session.permissionMode,
       hookEventName: session.hookEventName,
       ...(report && resolved ? { selfReport: { category: resolved.category, detail: report.detail, source: "mcp" as const } } : {}),
+      ...(agentPids ? { selfReportAgentPids: agentPids } : {}),
     });
   } catch {
     hookLogWarn("activity persistence failed");
@@ -1656,8 +1661,10 @@ export async function handleHookEvent(
     });
   }
 
+  // The agent process above this hook, for a Claude Code / Codex report call
+  // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, stdinRead.payload,
+    eventType, cli, selfReportMarkAgentPids(cli, stdinRead.payload),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

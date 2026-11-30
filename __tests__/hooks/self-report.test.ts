@@ -581,15 +581,35 @@ describe("failproofai mcp (stdio, spawned)", () => {
   it("writes no event for a hook-recorded agent (claude) whose hook recorded the call", async () => {
     writeEffectiveSelfReport({ enabled: true });
     mkdirSync(join(home, "hook-activity"), { recursive: true });
+    // The server is this test process's child, so this process is its agent:
+    // a hook row from the same agent has this pid among its ancestors.
     writeFileSync(
       join(home, "hook-activity", "current.jsonl"),
       JSON.stringify({
         timestamp: Date.now() - 500, eventType: "PreToolUse", integration: "claude", sessionId: "c1", decision: "allow",
         cwd: home, toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
+        selfReportAgentPids: [77777, process.pid],
       }) + "\n",
     );
     await runMcp(["--agent", "claude"], [INIT, CALL], home);
     expect(() => readdirSync(join(home, "custom-agents", "events"))).toThrow();
+  }, 30_000);
+
+  // F14: the same report from another session (another agent process) in the
+  // same directory is a distinct call, and that session's hooks did not run.
+  it("records a report that another session's hook row in the same directory would have matched", async () => {
+    writeEffectiveSelfReport({ enabled: true });
+    mkdirSync(join(home, "hook-activity"), { recursive: true });
+    writeFileSync(
+      join(home, "hook-activity", "current.jsonl"),
+      JSON.stringify({
+        timestamp: Date.now() - 500, eventType: "PreToolUse", integration: "claude", sessionId: "other", decision: "allow",
+        cwd: home, toolName: "mcp__failproofai_local__report", selfReport: { ...CALL_ARGS, source: "mcp" },
+        selfReportAgentPids: [77777, 77776],
+      }) + "\n",
+    );
+    await runMcp(["--agent", "claude"], [INIT, CALL], home);
+    expect(readdirSync(join(home, "custom-agents", "events"))).toHaveLength(1);
   }, 30_000);
 
   // ...and records it when the hook did not (an untrusted Codex runs no hook):
@@ -1030,6 +1050,9 @@ describe("failproofai self-report enable | disable | status", () => {
     const r = await runSelfReportCommand(["test", "--agent", "claude"], { ...deps, cliCommand: ["bun", BINARY], cwd: home });
     expect(r.exitCode).toBe(0);
     const rows = readFileSync(join(home, "hook-activity", "current.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    expect(rows.pop()).toMatchObject({ toolName: "mcp__failproofai_local__report", decision: "allow", selfReport: { source: "mcp" } });
+    const last = rows.pop();
+    expect(last).toMatchObject({ toolName: "mcp__failproofai_local__report", decision: "allow", selfReport: { source: "mcp" } });
+    // The real hook process stamped the agent above it: this test process started it.
+    if (process.platform === "linux" || process.platform === "darwin") expect(last.selfReportAgentPids).toContain(process.pid);
   }, 30_000);
 });

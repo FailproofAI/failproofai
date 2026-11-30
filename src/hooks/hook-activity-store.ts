@@ -26,6 +26,7 @@ import type { IntegrationType } from "./types";
 import { hookActivityDir } from "./fp-home";
 import { sanitizeJevActivity, type JevCheckRecord } from "./jev-activity";
 import { selfReportClip } from "./self-report-names";
+import { selfReportAgentPids } from "./self-report-ancestry";
 
 export const PAGE_SIZE = 25;
 
@@ -190,6 +191,12 @@ export interface HookActivityEntry {
    * `self_report` event. `detail` is at most 2000 characters.
    */
   selfReport?: { category: string; detail: string; source: "mcp" };
+  /**
+   * With `selfReport` only: the pids above the hook process that recorded it
+   * (its agent among them). Local only, never shipped: the stdio server lets
+   * a row stand for its own call only when its parent is one of them.
+   */
+  selfReportAgentPids?: number[];
 }
 
 export interface HookActivityFilters {
@@ -290,11 +297,16 @@ export function persistHookActivity(input: HookActivityEntry): void {
  * machine by the collector, so it is checked at this one door.
  */
 function sanitizeSelfReportActivity(entry: HookActivityEntry): HookActivityEntry {
-  if (entry.selfReport === undefined) return entry;
+  if (entry.selfReport === undefined && entry.selfReportAgentPids === undefined) return entry;
   const sr = entry.selfReport as unknown;
   const out = { ...entry };
+  const pids = selfReportAgentPids(entry.selfReportAgentPids);
+  if (pids && sr !== undefined) out.selfReportAgentPids = pids;
+  else delete out.selfReportAgentPids;
+  if (sr === undefined) return out;
   if (!sr || typeof sr !== "object" || Array.isArray(sr)) {
     delete out.selfReport;
+    delete out.selfReportAgentPids;
     return out;
   }
   const rec = sr as Record<string, unknown>;

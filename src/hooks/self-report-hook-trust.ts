@@ -39,6 +39,7 @@ import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, resolveSelfReportCategory, selfReportArgs } from "./self-report";
 import { selfReportClip } from "./self-report-names";
+import { selfReportAgentPids } from "./self-report-ancestry";
 import { failproofaiHome } from "./fp-home";
 
 /** The agents whose hook, when it runs, is the recorder. */
@@ -196,11 +197,17 @@ export const SELF_REPORT_HOOK_DEDUPE_MS = 2 * 60 * 1000;
  *
  * A hook row matches when it is a PreToolUse row from that integration,
  * written in the last two minutes, in the same working directory as this
- * server (`cwd`; a row or a server without one never matches), carrying a
- * `selfReport` with the same category (as sent, or as resolved against the
- * list) and detail as the hook would have clipped them. Matching on the report's text alone suppressed distinct calls:
+ * server (`cwd`; a row or a server without one never matches), recorded by a
+ * hook running under this server's own agent process (`agentPid`, the
+ * server's parent, is among the row's `selfReportAgentPids`; a row without
+ * them never matches), carrying a `selfReport` with the same category (as
+ * sent, or as resolved against the list) and detail as the hook would have
+ * clipped them. Matching on the report's text alone suppressed distinct calls:
  * a report the hook recorded in project A made an identical report in project
- * B answer `Recorded.` with no event.
+ * B answer `Recorded.` with no event; and matching on text and directory
+ * alone let a session whose hooks did not run take the row another session's
+ * hook wrote in the same directory (F14). Each agent process is one session's
+ * (or one process's sessions'), so another session's row never matches.
  *
  * Each row is consumed by the first call it matches: a receipt named after the
  * row (its integration, session, tool call id and timestamp) is created with
@@ -218,8 +225,9 @@ export function selfReportHookRecordedRecently(
   args: unknown,
   now: number = Date.now(),
   cwd?: string,
+  agentPid: number = process.ppid,
 ): boolean {
-  if (!cwd) return false;
+  if (!cwd || !Number.isSafeInteger(agentPid) || agentPid <= 1) return false;
   const { category, detail } = selfReportArgs(args ?? {});
   const want = { category: selfReportClip(category), detail: selfReportClip(detail) };
   // The hook row holds the category as it was resolved against the list
@@ -239,6 +247,7 @@ export function selfReportHookRecordedRecently(
     const ts = typeof row.timestamp === "number" ? row.timestamp : NaN;
     if (!Number.isFinite(ts) || now - ts > SELF_REPORT_HOOK_DEDUPE_MS || ts - now > 60_000) return false;
     if (typeof row.cwd !== "string" || !row.cwd || sameDir(row.cwd) !== here) return false;
+    if (!selfReportAgentPids(row.selfReportAgentPids)?.includes(agentPid)) return false;
     const sr = row.selfReport as { category?: unknown; detail?: unknown } | undefined;
     return !!sr && (sr.category === want.category || sr.category === resolved) && sr.detail === want.detail;
   });

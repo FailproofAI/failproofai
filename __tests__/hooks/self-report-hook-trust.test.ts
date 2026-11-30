@@ -219,11 +219,17 @@ describe("the server records what the hook did not, once", () => {
       return [];
     }
   };
+  // A hook row records the pids above its hook process; this test process's
+  // parent stands for "this server's agent" (the server's own default).
+  const AGENT = process.ppid;
   const hookRow = (over: Record<string, unknown>) => {
     mkdirSync(join(home, ".failproofai", "hook-activity"), { recursive: true });
     writeFileSync(
       join(home, ".failproofai", "hook-activity", "current.jsonl"),
-      JSON.stringify({ timestamp: Date.now() - 1000, eventType: "PreToolUse", integration: "codex", sessionId: "s", decision: "allow", ...over }) + "\n",
+      JSON.stringify({
+        timestamp: Date.now() - 1000, eventType: "PreToolUse", integration: "codex", sessionId: "s", decision: "allow",
+        selfReportAgentPids: [4242, AGENT], ...over,
+      }) + "\n",
     );
   };
 
@@ -233,7 +239,10 @@ describe("the server records what the hook did not, once", () => {
     mkdirSync(join(home, ".failproofai", "hook-activity"), { recursive: true });
     writeFileSync(
       join(home, ".failproofai", "hook-activity", "current.jsonl"),
-      rows.map((over) => JSON.stringify({ timestamp: Date.now() - 1000, eventType: "PreToolUse", integration: "codex", sessionId: "s", decision: "allow", ...over })).join("\n") + "\n",
+      rows.map((over) => JSON.stringify({
+        timestamp: Date.now() - 1000, eventType: "PreToolUse", integration: "codex", sessionId: "s", decision: "allow",
+        selfReportAgentPids: [4242, AGENT], ...over,
+      })).join("\n") + "\n",
     );
   };
 
@@ -274,17 +283,56 @@ describe("the server records what the hook did not, once", () => {
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
   });
 
-  it("lets each hook row vouch for one call only (repeated text, concurrent sessions)", () => {
+  it("lets each hook row vouch for one call only (repeated text in one session)", () => {
     const args = { category: "looping", detail: "same words" };
-    // Two sessions in one directory, each with its own hook row.
     hookRows(
       { cwd: projA, sessionId: "s1", toolCallId: "t1", selfReport: { ...args, source: "mcp" } },
-      { cwd: projA, sessionId: "s2", toolCallId: "t2", selfReport: { ...args, source: "mcp" } },
+      { cwd: projA, sessionId: "s1", toolCallId: "t2", selfReport: { ...args, source: "mcp" } },
     );
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(true);
     // A third identical call has no hook row of its own: recorded by the server.
     expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
+  });
+
+  // F14: matching on text and directory let session B (its hooks did not run)
+  // take session A's row, so B's report answered "Recorded." with no event,
+  // and A's own call then found no row and was recorded under the wrong session.
+  it("never lets another session's hook row stand for a call (concurrent sessions in one directory)", () => {
+    const args = { category: "invalid_tool_or_credential", detail: "token expired" };
+    const A = 31001;
+    const B = 31002;
+    // Session A's hook recorded its report; session B's hooks did not run.
+    hookRows({ cwd: projA, sessionId: "sA", toolCallId: "tA", selfReport: { ...args, source: "mcp" }, selfReportAgentPids: [31000, A, 1000] });
+    // B's identical report arrives first: not A's row, so B's server records it.
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, B)).toBe(false);
+    // A's call still finds its own row, which B did not consume.
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, A)).toBe(true);
+    // A shared ancestor above both agents (the shell, pid 1000) is not the agent:
+    // the server's PARENT must be among the row's pids, and B's parent is B.
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, B)).toBe(false);
+  });
+
+  it("each of two sessions in one directory claims only its own row", () => {
+    const args = { category: "looping", detail: "same words" };
+    hookRows(
+      { cwd: projA, sessionId: "s1", toolCallId: "t1", selfReport: { ...args, source: "mcp" }, selfReportAgentPids: [51001] },
+      { cwd: projA, sessionId: "s2", toolCallId: "t2", selfReport: { ...args, source: "mcp" }, selfReportAgentPids: [51002] },
+    );
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51002)).toBe(true);
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51002)).toBe(false);
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 51001)).toBe(true);
+  });
+
+  it("a row that does not say which agent process wrote it never vouches for a call: the report is recorded", () => {
+    const args = { category: "looping", detail: "same words" };
+    hookRows({ cwd: projA, selfReport: { ...args, source: "mcp" }, selfReportAgentPids: undefined });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
+    hookRows({ cwd: projA, selfReport: { ...args, source: "mcp" }, selfReportAgentPids: ["x", 1] });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA)).toBe(false);
+    // A server whose parent is gone (reparented to init) cannot be matched either.
+    hookRows({ cwd: projA, selfReport: { ...args, source: "mcp" }, selfReportAgentPids: [1] });
+    expect(selfReportHookRecordedRecently("codex", args, Date.now(), projA, 1)).toBe(false);
   });
 
   it("an untrusted Codex's report lands once, on the session Codex's own rollout names", async () => {

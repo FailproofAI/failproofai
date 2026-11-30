@@ -2,6 +2,12 @@
 
 ## 1.0.18 — 2026-11-30
 
+### Features
+
+- Self Reports: every agent failproofai supports gets a `report` tool (MCP server `failproofai_local`) and calls it once, with a category and a one-sentence reason, when it is stuck on something it cannot fix (a missing or expired key, a 401, a command that keeps failing, missing information, a request it cannot do). Each call is a `self_report` event on its session in FailproofAI Cloud, for alerts, audits and patterns. On unless turned off in Cloud (or `self-report disable` off-Cloud); `self-report status` shows everything. Each CLI gets the tool and the instruction through a channel it always loads (Claude Code `alwaysLoad`, Codex `AGENTS.md`, Copilot instructions file, Antigravity rules plugin and `eager`, Factory SessionStart, OpenClaw per-turn context, the Pi, Hermes and OpenClaw plugins). Python and TypeScript SDK tools for custom agents. Tested on all 12 CLIs with real models: 40 of 40 stuck runs reported, 0 false reports in 27 normal runs, and no change in agent behaviour with the tool on vs off (#1062)
+- Agents can no longer edit any agent's settings or hook files to switch failproofai off, through file tools or the shell; `config --status` flags a Claude Code `disableAllHooks` that would (#1053)
+- CI: the contributor-welcome workflow now greets only external contributors (not owners, org members, collaborators or bots, so Dependabot PRs no longer get a thank-you comment), pages the team in Slack's #oss-contributor channel through the `SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL` secret, and tells the contributor that @NiveditJain has been paged, with his X and the team Discord to follow up on (#1066)
+
 ### Fixes
 
 - Harden Codex and Copilot tool input handling: text sent to a running shell (Copilot `write_bash` and `write_powershell`, Codex `write_stdin`) is checked by the shell policies as the command lines it runs where the agent reports it, input that cannot be read as whole command lines is refused, and a Codex command that opens an interactive shell or REPL is refused (#1058)

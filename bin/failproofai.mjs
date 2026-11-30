@@ -201,11 +201,17 @@ if (hookIdx >= 0) {
       // And this process's PATH (the agent's, unlike the daemon worker's), for
       // the guard that asks where a bare `grep` really resolves (agent-path.ts).
       const { markAgentPath } = await import("../src/hooks/agent-path");
+      // And where this agent keeps its configs (its CODEX_HOME, HOME, …), for
+      // the Self Reports exemption, which must read the agent's registration,
+      // not the one the daemon's environment points at (agent-env.ts).
+      const { markAgentEnv } = await import("../src/hooks/agent-env");
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,
         cli,
-        stdin: markAgentPath(
-          selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
+        stdin: markAgentEnv(
+          markAgentPath(
+            selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
+          ),
         ),
         // The client's own cwd IS the originating CLI session's cwd — this
         // process is spawned fresh, at that location, by the calling agent

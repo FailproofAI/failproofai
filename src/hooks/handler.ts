@@ -84,7 +84,9 @@ import { selfReportLogCategoryText } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { SELF_REPORT_AGENT_PID_KEY, selfReportAgentPidOf, selfReportMarkAgentPid } from "./self-report-ancestry";
+import { dirname, isAbsolute } from "node:path";
 import { markAgentPath } from "./agent-path";
+import { AGENT_ENV_KEY, agentEnvOf, markAgentEnv, withAgentEnv } from "./agent-env";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -254,6 +256,13 @@ export interface EvaluateHookEventOptions {
   fallbackCwd?: string;
   /** Config selected by the hook process (may differ from the worker's env). */
   agentSettingsPath?: string;
+  /**
+   * Set by the daemon's warm worker: this process's environment is the
+   * daemon's, not the agent's, so whatever depends on where the agent keeps
+   * its configs (the Self Reports exemption) is read only from what the
+   * request carried, and refused without it.
+   */
+  inWorker?: boolean;
   /**
    * The warm worker's hook into its request queue. Called at most once, and
    * only on the two-tier path, at the point this evaluation stops reading the
@@ -776,25 +785,73 @@ function recordSelfReportCall(
 }
 
 /**
- * Whether `cli`'s `failproofai_local` registration, as seen from `cwd`, is
- * failproofai's own. Loaded on demand: only a call to the report tool asks.
- * Any failure is "not ours", so the call is evaluated like any other.
+ * Where the calling agent's configs are, for the report exemption: the
+ * environment its hook CLI carried (agent-env.ts), else, in the daemon's
+ * worker, what can be read from the request alone, else nothing (null: no
+ * exemption). The one-shot hook process IS the agent's child, so there its
+ * own environment is the agent's.
  */
-async function selfReportRegistrationIsOurs(cli: IntegrationType, cwd: string | undefined, toolName: string | undefined): Promise<boolean> {
+function selfReportOriginEnv(
+  cli: IntegrationType,
+  carried: Record<string, string> | undefined,
+  inWorker: boolean,
+  agentSettingsPath: string | undefined,
+): Record<string, string> | "process" | null {
+  if (carried) return carried;
+  if (!inWorker) return "process";
+  // The Hermes and OpenClaw plugins call the daemon directly with no payload
+  // key, but name the profile config they run under: the only config their
+  // exemption reads (both are user-scope only).
+  const settings = agentSettingsPath?.trim();
+  if (settings && isAbsolute(settings)) {
+    const base: Record<string, string> = {};
+    for (const name of ["HOME", "USERPROFILE"]) {
+      const v = process.env[name];
+      if (v) base[name] = v;
+    }
+    if (cli === "hermes") return { ...base, HERMES_HOME: dirname(settings) };
+    if (cli === "openclaw") return { ...base, OPENCLAW_CONFIG_PATH: settings };
+  }
+  return null;
+}
+
+/**
+ * Whether `cli`'s `failproofai_local` registration, as the CALLING agent sees
+ * it from `cwd`, is failproofai's own. Loaded on demand: only a call to the
+ * report tool asks. Read under the agent's environment, never the daemon
+ * worker's (bot review of #1105: a foreign server under the agent's own
+ * CODEX_HOME was judged by the daemon's genuine one). Any failure, or an
+ * agent environment that cannot be established, is "not ours", so the call
+ * is evaluated like any other.
+ */
+async function selfReportRegistrationIsOurs(
+  cli: IntegrationType,
+  cwd: string | undefined,
+  toolName: string | undefined,
+  originEnv: Record<string, string> | "process" | null,
+): Promise<boolean> {
+  if (originEnv === null) {
+    hookLogWarn(`cli=${cli} report tool: the agent's config locations are unknown here; evaluated by policies`);
+    return false;
+  }
   try {
     const { selfReportNameCollides, selfReportRegistrationOwned } = await import("./self-report-install");
-    const owned = selfReportRegistrationOwned(cli, cwd);
-    if (!owned) {
+    // Synchronous from here: nothing else in the worker runs while the
+    // agent's variables stand in for the daemon's.
+    const check = (): "not-ours" | "collides" | "ours" => {
+      if (!selfReportRegistrationOwned(cli, cwd)) return "not-ours";
+      // A name from the hook (not Cursor's or Antigravity's server-named call)
+      // must not be one another server registered here could also produce.
+      if (toolName !== undefined && selfReportNameCollides(cli, cwd, toolName)) return "collides";
+      return "ours";
+    };
+    const verdict = originEnv === "process" ? check() : withAgentEnv(originEnv, check);
+    if (verdict === "not-ours") {
       hookLogWarn(`cli=${cli} report tool: failproofai_local is not failproofai's registration here; evaluated by policies`);
-      return false;
-    }
-    // A name from the hook (not Cursor's or Antigravity's server-named call)
-    // must not be one another server registered here could also produce.
-    if (toolName !== undefined && selfReportNameCollides(cli, cwd, toolName)) {
+    } else if (verdict === "collides") {
       hookLogWarn(`cli=${cli} report tool: another server here could be named ${toolName}; evaluated by policies`);
-      return false;
     }
-    return true;
+    return verdict === "ours";
   } catch {
     return false;
   }
@@ -862,6 +919,11 @@ export async function evaluateHookEvent(
     }
 
     normalizeCliPayload(cli, parsed);
+
+    // The agent's config-locating environment, as its hook CLI carried it
+    // (agent-env.ts). Read once and kept out of everything downstream.
+    const carriedAgentEnv = agentEnvOf(parsed);
+    delete parsed[AGENT_ENV_KEY];
 
     // Canonicalize event name (Codex sends snake_case; internals expect PascalCase)
     const canonicalEventType = canonicalizeEventType(eventType, cli);
@@ -969,7 +1031,12 @@ export async function evaluateHookEvent(
         (cli === "cursor" && eventType === "beforeMCPExecution") ||
         canonicalEventType === "PermissionRequest" ||
         canonicalEventType === "PostToolUse") &&
-      (await selfReportRegistrationIsOurs(cli, session.cwd, ownSpellingSelfReport ? rawToolName : undefined))
+      (await selfReportRegistrationIsOurs(
+        cli,
+        session.cwd,
+        ownSpellingSelfReport ? rawToolName : undefined,
+        selfReportOriginEnv(cli, carriedAgentEnv, opts?.inWorker === true, opts?.agentSettingsPath),
+      ))
     ) {
       const outcome = recordSelfReportCall(
         canonicalEventType === "PostToolUse" || canonicalEventType === "PermissionRequest" ? canonicalEventType : "PreToolUse",
@@ -1736,7 +1803,7 @@ export async function handleHookEvent(
   // The agent process above this hook, for a Claude Code / Codex report call
   // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, markAgentPath(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)),
+    eventType, cli, markAgentEnv(markAgentPath(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload))),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

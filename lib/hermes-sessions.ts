@@ -42,6 +42,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isRepresentableEpochMs } from "./format-date";
 
 /** One Hermes state.db, tagged with the profile that owns it. */
 export interface HermesDb {
@@ -69,7 +70,8 @@ export function hermesDbPaths(): HermesDb[] {
  *  `started_at`/`ended_at`/`timestamp` as REAL epoch seconds. */
 export function epochToMs(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
-    if (value > 1e12) return value; // already ms
+    // Beyond MAX_DATE_MS (e.g. a corrupt REAL `1e20`) is no date at all.
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : Date.now(); // already ms
     if (value > 1e9) return value * 1000; // seconds
   }
   return Date.now();

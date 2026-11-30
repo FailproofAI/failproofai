@@ -45,6 +45,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isRepresentableEpochMs } from "./format-date";
 
 /** Goose session IDs are date-prefixed counters, e.g. `20260714_3`. */
 export const GOOSE_SESSION_ID_RE = /^\d{8}_\d+$/;
@@ -67,7 +68,8 @@ export function gooseDbPath(): string {
  *  `CURRENT_TIMESTAMP` strings ("YYYY-MM-DD HH:MM:SS", UTC). */
 export function gooseTimestampToMs(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
-    if (value > 1e12) return value; // already ms
+    // Beyond MAX_DATE_MS (e.g. a nanosecond epoch) is no date at all.
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : Date.now(); // already ms
     if (value > 1e9) return value * 1000; // seconds
   }
   if (typeof value === "string" && value.length > 0) {

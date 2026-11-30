@@ -40,6 +40,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isRepresentableEpochMs } from "./format-date";
 
 /** Devin session IDs are word-slug style (e.g. `estimated-seeker`). */
 export const DEVIN_SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
@@ -58,7 +59,8 @@ export function devinDbPath(): string {
  *  `created_at`/`last_activity_at` as INTEGER epoch seconds. */
 export function devinEpochToMs(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
-    if (value > 1e12) return value; // already ms
+    // Beyond MAX_DATE_MS (e.g. a nanosecond epoch) is no date at all.
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : Date.now(); // already ms
     if (value > 1e9) return value * 1000; // seconds
   }
   return Date.now();

@@ -149,7 +149,11 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
     socket.on("error", done);
     socket.on("close", done);
     socket.on("connect", () => {
-      socket.end(frame, done);
+      // Half-close and wait for the daemon to close its side (`close` above),
+      // not just for our write to finish: on macOS a connection the daemon has
+      // not accepted yet is dropped, data and all, when the client destroys it,
+      // so tearing down on `finish` lost every line after the first.
+      socket.end(frame);
     });
   });
 }

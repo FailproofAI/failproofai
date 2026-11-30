@@ -149,7 +149,7 @@ describe("lib/telemetry", () => {
       expect(mockCapture).toHaveBeenCalledWith({
         distinctId: "test-instance-id",
         event: "app_started",
-        properties: { $lib: "failproofai", failproofai_version: expect.any(String), product: "failproofai-oss" },
+        properties: { $lib: "failproofai", $lib_version: expect.any(String), failproofai_version: expect.any(String), product: "failproofai-oss" },
       });
     });
   });

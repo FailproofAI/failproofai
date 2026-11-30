@@ -62,6 +62,7 @@
 
 ### Docs
 
+- Self Reports docs: Pi has MCP from 0.99, but its MCP tools default to `codemode`; failproofai keeps giving Pi the report tool through its extension, verified on Pi 0.85.1 and 1.7.0 (#1062)
 - Self Reports docs: Cloud has no Self Reports page; a report shows on the agent's session timeline and on the event itself, and the Cloud audit agent always sees it in transcripts. Settings and alerts stay. Also covers the tighter failure hint, the quieter output and Devin running Claude Code's hooks (#1062)
 
 ## 1.0.18-beta.3 — 2026-11-27

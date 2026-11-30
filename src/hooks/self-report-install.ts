@@ -62,7 +62,7 @@
  * | copilot     | tools direct; server instructions only for the built-in `mcpRegistryServerInstructionAllowlist` (github-mcp-server, bluebird, computer-use in 1.0.83), no setting extends it | marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (any `*.instructions.md` under `$HOME/.copilot/instructions` is a documented source) |
  * | cursor      | no                                            | nothing; reported unprompted |
  * | opencode    | no (`defer_loading` only inside the AI SDK, never set by OpenCode) | nothing; reported unprompted |
- * | pi          | no MCP before 0.99                            | Pi extension registers the tool |
+ * | pi          | no MCP before 0.99; from 0.99 MCP tools default to codemode (1.7.0) | Pi extension registers the tool (same name on every version; it also carries the hooks, so no MCP entry is written) |
  * | hermes      | yes: MCP and plugin tools, unless named in `toolsets._HERMES_CORE_TOOLS` (0.20.0 and 0.21.3 `is_deferrable_tool_name`); no per-server option | Hermes plugin registers it natively and adds it to that list; verified against both sources: deferrable before, direct after |
  * | openclaw    | yes, Tool Search on by default (2026.10.5); no per-server option | plugin tool with `catalogMode: "direct-only"` (tool-search catalog skips it); instructions as `before_prompt_build` `appendSystemContext` AND per-turn `appendContext` (system context alone: 0/3 stuck runs reported; both: 3/3, 0/2 false reports) |
  * | factory     | yes: every MCP server whose name lacks `github`/`agentbrowser` (droid `McpToolSearch`, default on); no setting | the instructions as SessionStart `additionalContext` |

@@ -65,6 +65,23 @@ describe("session transcript recovery", () => {
     expect(userMessages(await parse(transcript))).toEqual(["before", "after"]);
   });
 
+  const datedJsonlParsers = jsonlParsers.filter(({ name }) => name !== "Claude");
+
+  it.each(datedJsonlParsers)("$name preserves valid messages around malformed timestamp fields", async ({ name, parse, createRow }) => {
+    const createDatedRow = (value: string, at: unknown) => name === "Cursor"
+      ? { type: "user.message", timestamp: at, data: { content: value } }
+      : { ...createRow(value), timestamp: at };
+
+    const entries = await parse(jsonl(
+      createDatedRow("before", timestamp),
+      createDatedRow("malformed object", { toString: null }),
+      createDatedRow("missing date", undefined),
+      createDatedRow("invalid date", "not-a-date"),
+      createDatedRow("after", epoch + 1),
+    ));
+    expect(userMessages(entries)).toEqual(["before", "after"]);
+  });
+
   it("returns only objects from the raw JSONL parser", () => {
     expect(parseRawLines('null\n42\n[]\n{"type":"user"}')).toEqual([{ type: "user" }]);
   });
@@ -78,6 +95,19 @@ describe("session transcript recovery", () => {
     expect(userMessages(result)).toEqual(["before", "after"]);
     const assistant = result.find((entry) => entry.type === "assistant");
     expect(assistant?.message.content).toEqual([text("good block")]);
+  });
+
+  it("keeps valid Claude assistant text and thinking beside malformed blocks", async () => {
+    const assistant = (content: unknown[]) => ({ type: "assistant", timestamp, message: { content } });
+    const result = await parseLogContent(jsonl(
+      assistant([text("first"), { type: "text", text: {} }, { type: "thinking", thinking: null },
+        { type: "thinking", thinking: "reasoning" }, text("")]),
+      assistant([{ type: "text" }, { type: "thinking", thinking: 42 }]),
+      claude("after"),
+    ));
+    const assistantBlocks = result.flatMap((entry) => entry.type === "assistant" ? [entry.message.content] : []);
+    expect(assistantBlocks).toEqual([[text("first"), { type: "thinking", thinking: "reasoning" }, text("")]]);
+    expect(userMessages(result)).toEqual(["after"]);
   });
 
   it("keeps Claude messages written with legacy numeric timestamps", async () => {
@@ -108,6 +138,45 @@ describe("session transcript recovery", () => {
       cursor([text("before")]), cursor("unexpected compact content"), cursor([text("after")]),
     ));
     expect(userMessages(entries)).toEqual(["before", "after"]);
+  });
+
+  const antigravityCall = (at: number, value: string) => ({
+    type: "PLANNER_RESPONSE", created_at: at, tool_calls: [{ name: "read", args: { value } }],
+  });
+  const antigravityResult = (at: number, content: string) => ({ type: "READ", created_at: at, content });
+
+  it("keeps Antigravity tool results aligned after a malformed result", () => {
+    const entries = antigravityLinesToLogEntries([
+      antigravityCall(epoch, "first"),
+      antigravityCall(epoch + 1, "second"),
+      { type: "USER_INPUT", created_at: outsideDateRange, content: "not a result" },
+      antigravityResult(outsideDateRange, "invalid result"),
+      antigravityResult(epoch + 3, "second result"),
+    ]);
+    expect(entries).toMatchObject([
+      { type: "assistant", message: { content: [{ type: "tool_use", input: { value: "first" } }] } },
+      { type: "assistant", message: { content: [{
+        type: "tool_use", input: { value: "second" }, result: { content: "second result", durationMs: 2 },
+      }] } },
+    ]);
+    const first = entries[0];
+    expect(first.type === "assistant" && first.message.content[0]).not.toHaveProperty("result");
+  });
+
+  it("keeps Antigravity tool results aligned after a malformed planner response", () => {
+    const entries = antigravityLinesToLogEntries([
+      antigravityCall(outsideDateRange, "dropped"),
+      antigravityCall(epoch, "kept"),
+      antigravityResult(epoch + 1, "dropped result"),
+      antigravityResult(epoch + 3, "kept result"),
+      antigravityResult(epoch + 4, "unpaired"),
+    ]);
+    expect(entries).toMatchObject([
+      { type: "assistant", message: { content: [{
+        type: "tool_use", input: { value: "kept" }, result: { content: "kept result", durationMs: 3 },
+      }] } },
+      { type: "system", timestampMs: epoch + 4 },
+    ]);
   });
 
   type DatedRow = [timestamp: number, content: string];

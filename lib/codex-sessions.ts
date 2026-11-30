@@ -24,6 +24,7 @@ import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
   isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -128,7 +129,7 @@ export function findCodexTranscript(sessionId: string): string | null {
 // ── Parser ──
 
 interface CodexRecord {
-  timestamp?: string;
+  timestamp?: string | number;
   type?: string;
   payload?: Record<string, unknown>;
 }
@@ -197,10 +198,9 @@ export async function parseCodexLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestamp = raw.timestamp;
-    if (!timestamp) continue;
-    const date = new Date(timestamp);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
+    const timestamp = typeof raw.timestamp === "string" ? raw.timestamp : date.toISOString();
 
     const recType = raw.type;
     const payload = raw.payload ?? {};

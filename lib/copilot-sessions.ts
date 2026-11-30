@@ -38,6 +38,7 @@ import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
   isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -191,10 +192,8 @@ export async function parseCopilotLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestampStr = raw.timestamp;
-    if (!timestampStr) continue;
-    const date = new Date(timestampStr);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
     const timestamp = date.toISOString();
 
     const recType = raw.type;

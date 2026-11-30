@@ -137,6 +137,13 @@ export function isLogRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** A missing or unreadable transcript timestamp should only discard its own record. */
+export function parseSessionTimestamp(value: unknown): Date | undefined {
+  if (!value || (typeof value !== "string" && typeof value !== "number")) return;
+  const date = new Date(value);
+  if (!Number.isNaN(date.getTime())) return date;
+}
+
 function extractToolResultContent(
   block: Record<string, unknown>
 ): { text?: string; images?: ToolResultImage[] } {
@@ -231,11 +238,10 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
 
     const type = raw.type as string | undefined;
     const rawTimestamp = raw.timestamp;
-    if (!rawTimestamp || (typeof rawTimestamp !== "string" && typeof rawTimestamp !== "number")) continue;
+    const date = parseSessionTimestamp(rawTimestamp);
+    if (!date) continue;
 
-    const date = new Date(rawTimestamp);
     const timestampMs = date.getTime();
-    if (Number.isNaN(timestampMs)) continue;
     const timestamp = typeof rawTimestamp === "string" ? rawTimestamp : date.toISOString();
 
     if (type === "user") {
@@ -279,36 +285,33 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
 
     if (type === "assistant") {
       const message = raw.message as Record<string, unknown> | undefined;
-      let content: ContentBlock[] = [];
+      const content: ContentBlock[] = [];
 
       if (Array.isArray(message?.content)) {
-        content = message.content.filter(isLogRecord)
-          .filter((block) =>
-            ["text", "tool_use", "thinking"].includes(block.type as string)
-          )
-          .map((block) => {
-            if (block.type === "text") {
-              return { type: "text" as const, text: block.text as string };
-            }
-            if (block.type === "tool_use") {
-              const input = block.input as Record<string, unknown> | undefined;
-              return {
-                type: "tool_use" as const,
-                id: block.id as string,
-                name: block.name as string,
-                input: (block.input as Record<string, unknown>) ?? {},
-                ...(block.name === "Task" && input ? {
-                  subagentType: input.subagent_type as string | undefined,
-                  subagentDescription: input.description as string | undefined,
-                } : {}),
-              };
-            }
-            return {
-              type: "thinking" as const,
-              thinking: block.thinking as string,
-              signature: block.signature as string | undefined,
-            };
-          });
+        for (const block of message.content) {
+          if (!isLogRecord(block)) continue;
+          if (block.type === "text" && typeof block.text === "string") {
+            content.push({ type: "text", text: block.text });
+          } else if (block.type === "thinking" && typeof block.thinking === "string") {
+            content.push({
+              type: "thinking",
+              thinking: block.thinking,
+              signature: typeof block.signature === "string" ? block.signature : undefined,
+            });
+          } else if (block.type === "tool_use") {
+            const input = block.input as Record<string, unknown> | undefined;
+            content.push({
+              type: "tool_use",
+              id: block.id as string,
+              name: block.name as string,
+              input: input ?? {},
+              ...(block.name === "Task" && input ? {
+                subagentType: input.subagent_type as string | undefined,
+                subagentDescription: input.description as string | undefined,
+              } : {}),
+            });
+          }
+        }
       }
 
       if (content.length === 0) continue;

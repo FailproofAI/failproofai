@@ -430,7 +430,7 @@ async function runCli() {
       ["", "hermes, openclaw, factory, devin, antigravity, goose"],
       ["--scope <scope>", "user, project, local (default user); all when removing"],
       ["--beta", "Include beta policies"],
-      ["--no-color", "Plain output; same as NO_COLOR=1; works with every command"],
+      ["--no-color", "Plain output, same as NO_COLOR=1, for any command"],
       ["-c, --custom <file>", "With --install, add a custom policy file (repeatable)"],
       ["", "--uninstall -c removes every custom policy file"],
       ["--releases", "With show: list its releases, and which one is here"],

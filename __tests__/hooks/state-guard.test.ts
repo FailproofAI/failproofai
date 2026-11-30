@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
+import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,8 +23,17 @@ vi.mock("node:child_process", () => ({
   execFileSync: vi.fn(),
 }));
 
+// The payload carries the agent's PATH, as the hook CLI puts it there
+// (agent-path.ts); this process's PATH stands for the agent's, read at call
+// time so a test's vi.stubEnv("PATH", …) is what the "agent" has.
 function makeCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
-  return { eventType: "PreToolUse", payload: {}, toolName: undefined, toolInput: undefined, ...overrides };
+  return {
+    eventType: "PreToolUse",
+    payload: { [AGENT_PATH_KEY]: process.env.PATH },
+    toolName: undefined,
+    toolInput: undefined,
+    ...overrides,
+  };
 }
 
 const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;

@@ -197,10 +197,13 @@ if (hookIdx >= 0) {
       // from, so its stdio server can tell this call's row from another
       // session's (self-report-ancestry.ts).
       const { selfReportMarkAgentPids } = await import("../src/hooks/self-report-ancestry");
+      // And this process's PATH (the agent's, unlike the daemon worker's), for
+      // the guard that asks where a bare `grep` really resolves (agent-path.ts).
+      const { markAgentPath } = await import("../src/hooks/agent-path");
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,
         cli,
-        stdin: selfReportMarkAgentPids(cli, selfReportMarkDevinOrigin(cli, stdinRead.payload)),
+        stdin: markAgentPath(selfReportMarkAgentPids(cli, selfReportMarkDevinOrigin(cli, stdinRead.payload))),
         // The client's own cwd IS the originating CLI session's cwd — this
         // process is spawned fresh, at that location, by the calling agent
         // CLI's own hook mechanism. See daemon-client.ts / PROTOCOL.md.

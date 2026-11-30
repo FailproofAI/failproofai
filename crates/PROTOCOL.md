@@ -66,6 +66,22 @@ Tagged JSON, `"type"` as the discriminant, camelCase field names.
 }
 ```
 
+`stdin` is the agent's payload with top-level keys added by the hook client,
+because only the process the agent started can know them (the daemon's
+worker has the daemon's PATH and parent). The client overwrites or removes
+each one, so none is ever taken from the payload the agent sent, and the
+daemon relays `stdin` untouched, so neither side needs a version bump: an
+older daemon carries them, and from an older client they are simply absent.
+
+- `failproofai_agent_path` (string, at most 16,384 characters): the client's
+  `PATH`, set only on a payload that names `grep`, `rg`, `jq`, `cat` or `tee`.
+  `block-failproofai-commands` decides whether a bare command word is the
+  standard tool from this PATH alone; without it (an older client, or the
+  Hermes and OpenClaw plugins, which call the daemon directly) nothing is
+  exempt.
+- `failproofai_via_devin` (true): a Claude-path Self Reports call made under
+  Devin.
+
 ```jsonc
 // One Self Reports MCP event from outside the daemon — the stdio server
 // `failproofai mcp` (a child of each agent) or a CLI `self-report sync` —

@@ -69,6 +69,7 @@ import { selfReportLogCategoryText } from "./self-report-names";
 import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { SELF_REPORT_AGENT_PIDS_KEY, selfReportAgentPids, selfReportMarkAgentPids } from "./self-report-ancestry";
+import { markAgentPath } from "./agent-path";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -1664,7 +1665,7 @@ export async function handleHookEvent(
   // The agent process above this hook, for a Claude Code / Codex report call
   // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, selfReportMarkAgentPids(cli, stdinRead.payload),
+    eventType, cli, markAgentPath(selfReportMarkAgentPids(cli, stdinRead.payload)),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

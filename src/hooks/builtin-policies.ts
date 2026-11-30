@@ -2,6 +2,7 @@
  * Built-in security policies for Claude Code hooks.
  */
 import { resolve, join } from "node:path";
+import { agentPathOf } from "./agent-path";
 import { accessSync, constants as fsConstants, lstatSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
@@ -2900,15 +2901,20 @@ const SYSTEM_TOOL_DIRS = new Set(["/usr/bin", "/bin"]);
 
 /**
  * The name of the tool a command word runs, when it is known to be that
- * standard tool, else undefined. A bare name (`grep`) is the tool PATH finds,
- * unless PATH has a relative entry (`.`, an empty one), which can find a
- * program in the project instead. A path (`./grep`, `/tmp/x/grep`) is the
- * tool only in `/usr/bin` or `/bin`: anywhere else it is whatever program was
- * put there, which may run its arguments.
+ * standard tool, else undefined. A bare name (`grep`) is the tool the AGENT's
+ * PATH (`agentPath`, carried in the payload by the hook CLI: agent-path.ts)
+ * finds, and only when that is in `/usr/bin` or `/bin` and PATH has no
+ * relative entry (`.`, an empty one), which can find a program in the
+ * project instead. Never this process's own PATH: in the daemon's worker that
+ * is the service's. With no agent PATH, a bare name is not known to be the
+ * tool. A path (`./grep`, `/tmp/x/grep`) is the tool only in `/usr/bin` or
+ * `/bin`: anywhere else it is whatever program was put there, which may run
+ * its arguments.
  */
-function standardToolName(word: string): string | undefined {
+function standardToolName(word: string, agentPath: string | undefined): string | undefined {
   if (!word.includes("/")) {
-    const entries = (process.env.PATH ?? "").split(":");
+    if (agentPath === undefined) return undefined;
+    const entries = agentPath.split(":");
     if (entries.some((e) => !e.startsWith("/"))) return undefined;
     // The program PATH finds first must itself be in a system directory: a
     // user-writable PATH entry (~/.local/bin, a package manager's bin) earlier
@@ -2930,7 +2936,7 @@ function standardToolName(word: string): string | undefined {
 }
 
 /** `cmd` with its inert pieces taken out (see above), or `cmd` unchanged. */
-function withoutInertArguments(cmd: string): string {
+function withoutInertArguments(cmd: string, agentPath: string | undefined): string {
   const scanned = scanShellCommands(cmd);
   if (redefinesCommandWords(cmd, scanned)) return cmd;
   if (!scanned) return cmd;
@@ -2946,7 +2952,7 @@ function withoutInertArguments(cmd: string): string {
     if (!head) return;
     // Only the standard tool's arguments are inert: a project's own `./grep`
     // can `eval "$1"`.
-    const base = standardToolName(head.word.value);
+    const base = standardToolName(head.word.value, agentPath);
     if (base === undefined) return;
     const args = simple.words.slice(head.at + 1);
     // rg runs a preprocessor named by `--pre`.
@@ -3002,7 +3008,7 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
     return allow();
   }
   if (ctx.toolName !== "Bash") return allow();
-  return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx)));
+  return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx), agentPathOf(ctx.payload)));
 }
 
 function judgeFailproofaiCommand(cmd: string): PolicyResult {

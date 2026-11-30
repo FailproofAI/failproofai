@@ -2095,10 +2095,12 @@ const PATH_LOOKUP_RUNNERS = new Set([
  * what a command word runs (a function, an alias, a PATH assignment).
  */
 function settingsReaderTrust(cmd: string, agentPath: string | undefined): (word: string, rawSimple: string) => boolean {
-  const redefined = redefinesCommandWords(cmd, scanShellCommands(cmd));
+  // Scanned on first use: most commands never reach a reader exemption, and
+  // the scan is a second full pass over a command that may be very long.
+  let redefined: boolean | undefined;
   const known = new Map<string, boolean>();
   return (word, rawSimple) => {
-    if (redefined) return false;
+    if ((redefined ??= redefinesCommandWords(cmd, scanShellCommands(cmd)))) return false;
     const bare = bareToken(word);
     if (!bare.includes("/") && SHELL_BUILTIN_READ_HEADS.has(bare)) {
       const tokens = rawSimple === "" ? [] : shellSplit(rawSimple.trim()).map(bareToken);
@@ -9112,12 +9114,17 @@ function withoutInertArguments(cmd: string, agentPath: string | undefined): stri
     const base = h.word.value.slice(h.word.value.lastIndexOf("/") + 1);
     return CODE_RUNNING_HEADS.has(base) || h.word.value.includes("/") || PYTHON_HEAD_RE.test(base);
   });
+  // One lookup per distinct head: with the agent's PATH known, each is a
+  // filesystem probe per PATH entry, and `echo ${${…` scans as 50,000 heads.
+  const toolNames = new Map<string, string | undefined>();
   scanned.forEach((simple, n) => {
     const head = heads[n];
     if (!head) return;
     // Only the standard tool's arguments are inert: a project's own `./grep`
     // can `eval "$1"`.
-    const base = standardToolName(head.word.value, agentPath);
+    const word = head.word.value;
+    if (!toolNames.has(word)) toolNames.set(word, standardToolName(word, agentPath));
+    const base = toolNames.get(word);
     if (base === undefined) return;
     const args = simple.words.slice(head.at + 1);
     // rg runs a preprocessor named by `--pre`.

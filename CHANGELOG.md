@@ -10,6 +10,9 @@
 
 ### Fixes
 
+- The settings guard treats a reader (`cat`, `jq`, `grep`, `head`, …) that names an agent settings file as read-only only when it is the real system tool: a project's own `./cat`, a copy found earlier on the agent's PATH, or a reader redefined on the same line no longer gets the exemption (#1105)
+- The state and settings guards keep judging the lines after a heredoc fed to `cat` or `tee`; before, a command placed after the heredoc's closing line was not checked (#1105)
+- Self Reports: when the daemon evaluates a hook, the report tool's exemption is judged against the configuration the calling agent uses (its `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like, sent by the hook), not the daemon's; with none sent, there is no exemption (#1105)
 - The settings guard reads a Codex command's `workdir`, and when Codex reports none it assumes the command may run in Codex's own config directory, so a relative write to Codex's `config.toml` or `hooks.json` is refused; ordinary relative writes elsewhere stay allowed (#1105)
 - The Codex interactive-session guard also refuses a pass-through pipe into a shell (`cat | bash`), a shell started through `script -c` or `su -c`, and an interpreter reading its program from typed input (`node -`, `ruby -`, `perl -`, `/dev/stdin`) (#1105)
 - The settings guard also covers OpenCode's `opencode.json(c)` in any directory and `.vscode/settings.json` (its `chat.hookFilesLocations` decides which hook files VS Code agent mode loads) (#1105)

@@ -285,16 +285,20 @@ export const COPILOT_TOOL_MAP: Record<string, string> = {
   // The subagent launcher and web search (#690). Unmapped names pass through
   // raw, so without these a policy matching `Task` or `WebSearch` silently
   // never fires on Copilot. Copilot reports each tool under one of two names:
-  //   - the runtime ID (`task`, `web_search`) on the camelCase
-  //     `permissionRequest` payload and from older CLIs;
   //   - the Claude name on the PascalCase `PreToolUse`/`PostToolUse` payloads
-  //     failproofai registers. GitHub's hooks reference maps `task` to `Agent`
-  //     there (`web_search` becomes `WebSearch`, already canonical), so `Agent`
-  //     needs an entry of its own. That mapping is from the reference, not yet
-  //     from a live capture.
-  //     Ref: https://docs.github.com/en/copilot/reference/hooks-reference
-  // `ask_user` is deliberately unmapped: it has no filesystem or shell reach,
-  // so no builtin policy targets it.
+  //     failproofai registers. For the subagent tool that is `Agent`, not
+  //     `Task` (verified live against Copilot CLI 1.0.117, matching the table
+  //     in https://docs.github.com/en/copilot/reference/hooks-reference), so
+  //     `Agent` needs an entry of its own. `web_search` arrives as `WebSearch`,
+  //     already canonical, per the same table.
+  //   - the runtime ID (`task`, `web_search`) in camelCase hook payloads and in
+  //     Copilot's own session log (`tool.execution_start` in events.jsonl),
+  //     which the audit replay reads. `permissionRequest` also carries runtime
+  //     IDs, but on 1.0.117 it does not fire for `task`.
+  // `web_search` was not offered to the account used for that verification,
+  // so its two entries rest on the reference alone. `ask_user` is deliberately
+  // unmapped: it has no filesystem or shell reach, so no builtin policy
+  // targets it.
   task: "Task",
   Agent: "Task",
   web_search: "WebSearch",

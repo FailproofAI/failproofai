@@ -250,29 +250,6 @@ describe("hooks/handler", () => {
     );
   });
 
-  it("canonicalizes the lowercase `task` ID a Copilot permissionRequest carries (#690)", async () => {
-    // permissionRequest is where Copilot still sends runtime IDs. Without the
-    // `task` entry a PermissionRequest policy matching `Task` never fires.
-    mockStdin(
-      JSON.stringify({
-        hookName: "permissionRequest",
-        sessionId: "e5740815-966c-4c4e-8c51-153a8f1fa466",
-        timestamp: 1784186747245,
-        cwd: "/home/user/project",
-        toolName: "task",
-        toolInput: { description: "Explore the repo", prompt: "List the hooks" },
-        permissionSuggestions: [],
-      }),
-    );
-    const { persistHookActivity } = await import("../../src/hooks/hook-activity-store");
-
-    await handleHookEvent("PermissionRequest", "copilot");
-
-    expect(persistHookActivity).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: "PermissionRequest", integration: "copilot", toolName: "Task" }),
-    );
-  });
-
   it("flushes pending telemetry before returning, even on the allow path", async () => {
     // The allow path fires no awaited event, so without an explicit flush the
     // caller's process.exit() would drop un-awaited (`void`) load/error events.

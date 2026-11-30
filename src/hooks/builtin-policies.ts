@@ -2152,53 +2152,172 @@ function quoteAwareSegments(command: string): Array<string[]> {
  * `block-sudo`. Redirections are shell syntax even when glued to a word
  * (`cat>file`), while quoted or escaped `>` characters are data.
  */
-function heredocDelimitersInLine(line: string): Array<{ delimiter: string; stripTabs: boolean }> {
-  const delimiters: Array<{ delimiter: string; stripTabs: boolean }> = [];
-  for (const segment of lexShellSegments(line)) {
-    for (let index = 0; index < segment.length; index++) {
-      const token = segment[index];
-      for (let operatorPosition = 0; operatorPosition < token.redirectOperators.length; operatorPosition++) {
-        const operatorIndex = token.redirectOperators[operatorPosition];
-        if (token.text[operatorIndex] !== "<" || token.text[operatorIndex + 1] !== "<") continue;
-        if (
-          operatorIndex > 0 &&
-          token.text[operatorIndex - 1] === "<" &&
-          token.redirectOperators[operatorPosition - 1] === operatorIndex - 1
-        ) {
-          continue;
-        }
+interface HeredocDelimiter {
+  delimiter: string;
+  stripTabs: boolean;
+  quoted: boolean;
+  line: number;
+}
 
-        let delimiterStart = operatorIndex + 2;
-        if (token.text[delimiterStart] === "<") continue; // `<<<` is a here-string, not a heredoc.
-        const stripTabs = token.text[delimiterStart] === "-";
-        if (stripTabs) delimiterStart++;
-        const boundary = token.redirectOperators.find((position) => position >= delimiterStart);
-        let delimiter = token.text.slice(delimiterStart, boundary ?? token.text.length);
-        if (!delimiter && index + 1 < segment.length) {
-          const nextToken = segment[index + 1];
-          delimiter = nextToken.text.slice(0, nextToken.redirectOperators[0] ?? nextToken.text.length);
+function parseHeredocDelimiter(
+  command: string,
+  start: number,
+  line: number,
+): (HeredocDelimiter & { end: number }) | null {
+  let index = start;
+  const stripTabs = command[index] === "-";
+  if (stripTabs) index++;
+  while (command[index] === " " || command[index] === "\t") index++;
+
+  let delimiter = "";
+  let quoted = false;
+  let quote: '"' | "'" | null = null;
+  while (index < command.length) {
+    const c = command[index];
+    if (quote) {
+      if (c === quote) quote = null;
+      else delimiter += c;
+      index++;
+      continue;
+    }
+    if (c === "\\" && index + 1 < command.length) {
+      quoted = true;
+      delimiter += command[index + 1];
+      index += 2;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quoted = true;
+      quote = c;
+      index++;
+      continue;
+    }
+    if (/\s/.test(c) || /[;&|<>(){}`]/.test(c)) break;
+    delimiter += c;
+    index++;
+  }
+  return delimiter ? { delimiter, stripTabs, quoted, line, end: index } : null;
+}
+
+/**
+ * Find heredoc declarations in one pass over the whole command. Tracking quote
+ * and comment state here matters because both can span physical lines, and a
+ * `<<` inside either one is data rather than a redirection operator.
+ */
+function heredocDeclarations(command: string): HeredocDelimiter[] {
+  const declarations: HeredocDelimiter[] = [];
+  let quote: '"' | "'" | null = null;
+  let comment = false;
+  let word = false;
+  let line = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (c === "\n") {
+      line++;
+      comment = false;
+      word = false;
+      continue;
+    }
+    if (comment) continue;
+    if (quote) {
+      if (c === "\\" && quote === '"' && i + 1 < command.length) i++;
+      else if (c === quote) quote = null;
+      word = true;
+      continue;
+    }
+    if (c === "\\" && i + 1 < command.length) {
+      word = true;
+      i++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      word = true;
+      continue;
+    }
+    if (c === "#" && !word) {
+      comment = true;
+      continue;
+    }
+    if (/\s/.test(c) || /[;&|<>(){}`]/.test(c)) {
+      if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
+        const declaration = parseHeredocDelimiter(command, i + 2, line);
+        if (declaration) {
+          declarations.push(declaration);
+          i = Math.max(i, declaration.end - 1);
         }
-        if (delimiter) delimiters.push({ delimiter, stripTabs });
       }
+      word = false;
+      continue;
+    }
+    word = true;
+  }
+  return declarations;
+}
+
+function commandSubstitutions(text: string): string[] {
+  const substitutions: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (text[i] === "$" && text[i + 1] === "(") {
+      const start = i + 2;
+      let depth = 1;
+      let end = start;
+      while (end < text.length && depth) {
+        if (text[end] === "\\") end++;
+        else if (text[end] === "(") depth++;
+        else if (text[end] === ")") depth--;
+        end++;
+      }
+      if (!depth) substitutions.push(text.slice(start, end - 1));
+      i = end;
+      continue;
+    }
+    if (text[i] === "`") {
+      const start = i + 1;
+      let end = start;
+      while (end < text.length && text[end] !== "`") {
+        if (text[end] === "\\") end++;
+        end++;
+      }
+      if (end < text.length) substitutions.push(text.slice(start, end));
+      i = end;
     }
   }
-  return delimiters;
+  return substitutions;
 }
 
 function stripHeredocBodies(command: string): string {
+  const declarationsByLine = new Map<number, HeredocDelimiter[]>();
+  for (const declaration of heredocDeclarations(command)) {
+    const declarations = declarationsByLine.get(declaration.line) ?? [];
+    declarations.push(declaration);
+    declarationsByLine.set(declaration.line, declarations);
+  }
+
   const keptLines: string[] = [];
-  const pending: Array<{ delimiter: string; stripTabs: boolean }> = [];
-  for (const line of command.split("\n")) {
-    if (pending.length) {
-      const terminator = pending.findIndex(({ delimiter, stripTabs }) =>
-        (stripTabs ? line.replace(/^\t+/, "") : line) === delimiter,
-      );
-      if (terminator >= 0) pending.splice(terminator, 1);
-      continue;
+  const pending: Array<HeredocDelimiter & { body: string }> = [];
+  let current: (HeredocDelimiter & { body: string }) | null = null;
+  command.split("\n").forEach((line, lineNumber) => {
+    if (!current && pending.length) current = pending.shift() ?? null;
+    if (current) {
+      const terminator = current.stripTabs ? line.replace(/^\t+/, "") : line;
+      if (terminator === current.delimiter) {
+        if (!current.quoted) keptLines.push(...commandSubstitutions(current.body));
+        current = null;
+      } else {
+        current.body += `${line}\n`;
+      }
+      return;
     }
     keptLines.push(line);
-    pending.push(...heredocDelimitersInLine(line));
-  }
+    for (const declaration of declarationsByLine.get(lineNumber) ?? []) {
+      pending.push({ ...declaration, body: "" });
+    }
+  });
   return keptLines.join("\n");
 }
 
@@ -2233,7 +2352,13 @@ function outputRedirectTargets(command: string): string[] {
         if (duplicatesDescriptor) targetStart++;
 
         const boundary = token.redirectOperators.find((position) => position >= targetStart);
-        let target = token.text.slice(targetStart, boundary ?? token.text.length);
+        // `&>` begins at its ampersand. Without backing the boundary up by
+        // one, a glued target such as `file&>/dev/null` keeps that operator's
+        // leading `&` in the filename and misses the write to `file`.
+        const targetEnd = boundary !== undefined && boundary > targetStart && token.text[boundary - 1] === "&"
+          ? boundary - 1
+          : (boundary ?? token.text.length);
+        let target = token.text.slice(targetStart, targetEnd);
         if (!target && index + 1 < segment.length) {
           const nextToken = segment[index + 1];
           target = nextToken.text.slice(0, nextToken.redirectOperators[0] ?? nextToken.text.length);
@@ -2275,11 +2400,33 @@ const EVAL_FLAG_RE = /^-{1,2}c$/;
  * because static inspection of one command string cannot follow them. Closing
  * that properly needs enforcement below the shell, not a better matcher.
  */
+function shellRedirectOperatorEnd(token: string): number {
+  let index = 0;
+  while (/\d/.test(token[index] ?? "")) index++;
+  if (token.startsWith("&>", index)) return index + 2;
+  if (token[index] !== "<" && token[index] !== ">") return -1;
+  index++;
+  while (["<", ">", "|", "&", "-"].includes(token[index] ?? "")) index++;
+  return index;
+}
+
 function namesElevation(command: string, depth = 0): boolean {
   for (const tokens of quoteAwareSegments(command)) {
     let i = 0;
+    let skipRedirectOperand = false;
     while (i < tokens.length) {
       const token = tokens[i];
+      if (skipRedirectOperand) {
+        skipRedirectOperand = false;
+        i++;
+        continue;
+      }
+      const redirectEnd = shellRedirectOperatorEnd(token);
+      if (redirectEnd >= 0) {
+        if (redirectEnd === token.length) skipRedirectOperand = true;
+        i++;
+        continue;
+      }
       const base = token.slice(token.lastIndexOf("/") + 1);
       // `sudo`/`doas` are themselves in COMMAND_PREFIX_TOKENS (they legitimately
       // stand in front of another binary), so they must be tested BEFORE the

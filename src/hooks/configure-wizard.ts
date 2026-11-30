@@ -1897,9 +1897,18 @@ export function doneLines(
       lines.push(kit.ok(`Policies are enforcing on ${on}.`));
     }
   }
-  // No trust notice here: an untrusted Codex is left out of the count above,
-  // its reports are still recorded (by the MCP server), and `config --status`
-  // says how to trust the hooks.
+  // Setup prints only what needs the user, and this does: an untrusted Codex
+  // runs none of the hooks (it is left out of the count above), and on a
+  // Codex-only machine "Done" would otherwise be all setup says. One line,
+  // with both fixes.
+  if (codexSkips) {
+    lines.push(
+      kit.caution(
+        `Codex won't run failproofai's hooks until you trust them: open ${kit.cmd("codex")} once and approve them, ` +
+          `or re-run ${kit.cmd("failproofai config")} with sudo.`,
+      ),
+    );
+  }
   if (!state.connected) lines.push(`  Connect to cloud any time:  ${kit.cmd("failproofai config")}`);
   for (const warning of describeCustomPolicies(state.cwd).warnings) {
     lines.push(kit.caution(warning.replace(/^! /, "")));

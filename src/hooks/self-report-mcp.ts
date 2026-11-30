@@ -538,6 +538,26 @@ export async function handleSelfReportRpc(
 }
 
 /**
+ * `handleSelfReportRpc`, never throwing: a request (one with an id) whose
+ * handler throws is answered with a JSON-RPC internal error, so the agent is
+ * not left waiting for its timeout; a notification gets nothing, as always.
+ */
+async function answerSelfReportRpc(
+  message: unknown,
+  opts: { agent?: string; cwd?: string; now?: () => number },
+): Promise<SelfReportRpcResponse> {
+  try {
+    return await handleSelfReportRpc(message, opts);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[failproofai mcp] ${why}\n`);
+    const id = message && typeof message === "object" && !Array.isArray(message) ? (message as { id?: unknown }).id : undefined;
+    if (id === undefined || id === null) return null;
+    return { jsonrpc: "2.0", id, error: { code: -32603, message: `Internal error: ${why}` } };
+  }
+}
+
+/**
  * Run the server until stdin closes. Requests are answered in arrival order.
  * Resolves when the input ends and every reply has been written.
  */
@@ -567,12 +587,12 @@ export function runSelfReportMcpServer(opts: SelfReportMcpOptions = {}): Promise
         }
         try {
           if (Array.isArray(parsed)) {
-            const replies = (await Promise.all(parsed.map((m) => handleSelfReportRpc(m, handlerOpts)))).filter(
+            const replies = (await Promise.all(parsed.map((m) => answerSelfReportRpc(m, handlerOpts)))).filter(
               (r) => r !== null,
             );
             if (replies.length > 0) send(replies);
           } else {
-            const reply = await handleSelfReportRpc(parsed, handlerOpts);
+            const reply = await answerSelfReportRpc(parsed, handlerOpts);
             if (reply) send(reply);
           }
         } catch (err) {

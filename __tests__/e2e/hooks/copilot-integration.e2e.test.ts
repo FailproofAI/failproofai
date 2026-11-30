@@ -343,3 +343,56 @@ describe("E2E: Copilot integration — install/uninstall", () => {
     }
   });
 });
+
+// #690: Copilot reports its subagent tool as `Agent` on the PascalCase hooks
+// failproofai registers. Payloads below are captured from Copilot CLI 1.0.117.
+describe("E2E: Copilot subagent tool reaches a Task policy (#690)", () => {
+  function writeTaskPolicy(cwd: string): void {
+    const policyPath = resolve(cwd, "no-subagents.mjs");
+    writeFileSync(
+      policyPath,
+      `import { customPolicies, deny } from "failproofai";
+customPolicies.add({
+  name: "no-subagents",
+  description: "Deny every subagent launch",
+  match: { events: ["PreToolUse"], toolNames: ["Task"] },
+  fn: async () => deny("subagents are not allowed here"),
+});
+`,
+    );
+    writeFileSync(
+      resolve(cwd, ".failproofai", "policies-config.json"),
+      JSON.stringify({ enabledPolicies: [], customPoliciesPath: policyPath }, null, 2),
+    );
+  }
+
+  it("a policy matching Task denies the task tool's PreToolUse (tool_name: Agent)", () => {
+    const env = createCopilotEnv();
+    try {
+      writeTaskPolicy(env.cwd);
+      const result = runHook("PreToolUse", CopilotPayloads.preToolUse.agent(env.cwd), {
+        homeDir: env.home,
+        cli: "copilot",
+      });
+      assertPreToolUseDeny(result);
+      const output = result.parsed?.hookSpecificOutput as Record<string, unknown>;
+      expect(String(output.permissionDecisionReason)).toContain("subagents are not allowed here");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("the same policy leaves the subagent's own Bash call alone", () => {
+    const env = createCopilotEnv();
+    try {
+      writeTaskPolicy(env.cwd);
+      const result = runHook("PreToolUse", CopilotPayloads.preToolUse.subagentBash(env.cwd), {
+        homeDir: env.home,
+        cli: "copilot",
+      });
+      assertAllow(result);
+    } finally {
+      env.cleanup();
+    }
+  });
+});

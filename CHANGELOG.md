@@ -1,10 +1,42 @@
 # Changelog
 
-## 1.0.18-beta.0 — 2026-11-24
+## 1.0.18-beta.0 — 2026-11-30
 
 ### Fixes
 
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
+- Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
+- The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)
+- Drop the `skills` submodule and its daily Dependabot `gitsubmodule` entry. Nothing in this repo read it, nor did the npm package or any workflow, and the job in `FailproofAI/skills` that kept it current failed on every merge once the version-bot App was gone. The skills reach users through `npx skills add FailproofAI/skills`, which this pin never fed (#1075)
+- Delete `sync-fp-cloud-cli-skill.yml` and `sync-failproofai-sdk-skill.yml`, red on every run since August because the `SKILLS_SYNC_PAT` they pushed to `FailproofAI/skills` with was never created; that repo now pulls both skills from this public one with its own token, so nothing here holds a credential that writes to it. The fp-cloud-cli skill's description is cut from 1118 to 995 characters, under the 1024 that the skills repo's validator enforces and past which Copilot drops a skill (#1068)
+- The audit's `sleep-polling-loop` detector now counts the explicit-seconds form `sleep 30s`, which its regex used to drop, and checks every `sleep` in a command rather than only the first, so `sleep 1; sleep 60` counts too; cached transcripts are re-scanned once on the next audit, so those already in history are counted too (#1100, from #588, #845, fixes #522)
+- Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
+- CI: the contributor-welcome workflow no longer tries to approve Dependabot pull requests. GitHub refuses a workflow approval while "Allow GitHub Actions to create and approve pull requests" is off, so every Dependabot PR got a failed run, and with it on the approval would count as the one review `main` requires. Dependency updates are reviewed by a person; the workflow drops `pull-requests: write` (#1049)
+
+### Docs
+
+- The keys and settings docs explain personal and organization keys, the rule that an organization key can no longer be created or edited with permission to manage people, keys or settings (an older key that has one keeps working and is marked **too broad**), the **keys may live for** limit with its 15-day expiry reminder, extending a working key without changing its secret and renewing an expired one, and that the allowed sign-ins list also governs AI tool connections, the Slack app and personal keys (FailproofAI/agenteye#1882, #1065, from #1064)
+- The MCP server docs say a client that can't show the approval prompt can't make changes (its writes are refused), and that an insight's fix context reaches your own agent marked as data, not instructions (FailproofAI/agenteye#1968, #1065, from #1063)
+- Drop the harness list from the English and Hindi docs landing-page descriptions (#1065, from #871)
+- The policy editor docs say what changes when a policy is cloud-managed: authority comes from the deployment assignment, not the source, publishing refuses a source that names the Jev-only authority fields anywhere in the file, and a cloud policy sees only the policy context (#1065, from #849)
+- Fix the Cloud CLI fleet deployment example so its line continuations work when copied into a shell (#1065, from #925)
+- Clarify bulk history scoring for code, Jev, and LLM judges, explicit model-cost approval, condition skips, fresh previews, large-scan refusals, fair shared capacity, and enqueue-failure retries for hosted and customer workers (#1065, from #930)
+- The failproof agent docs say the agent, audits and other generated analysis use the model assigned to the organization's plan, with no model picker to configure (#1065, from #996)
+- The evaluation test page says LLM judges cannot be tested before they are deployed, and that testing a Jev evaluation spends model budget (#1065, from #846)
+
+### Dependencies
+
+- `fpai-collect`: update `notify` from 8.2.2 to 9.0.0 and `rusqlite` from 0.42.0 to 0.43.0 (#1049)
+- Update `posthog-node` from 5.73.0 to 6.0.5. The dashboard server's events now go to PostHog's Capture V1 endpoint (`/i/v1/analytics/events`) and keep the `$lib` they set, so they report `$lib: failproofai` with a `$lib_version` instead of `posthog-node`; the real delivery test checks the new endpoint, its bearer token, per-event acknowledgements and retries (#1043)
+
+## 1.0.18-beta.0 — 2026-11-24
+
+### Features
+
+- CI: the contributor-welcome workflow now greets only external contributors (not owners, org members, collaborators or bots, so Dependabot PRs no longer get a thank-you comment), pages the team in Slack's #oss-contributor channel through the `SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL` secret, and tells the contributor that @NiveditJain has been paged, with his X and the team Discord to follow up on (#1066)
+
+### Fixes
+
 - Retire the hook-sync agent and stop publishing its image: `docker-hook-sync/`, its prompt and `build-image.yml` (which pushed `ghcr.io/failproofai/hook-sync` publicly every day) are removed. The agent ran Claude Code with permission checks skipped, a GitHub write token and a Claude token in its environment and no failproofai hooks, after reading a third-party npm README. Nothing had run it since July (FailproofAI/agenteye#1797, #1055)
 - `fp`, the dashboard's api-server client, and the collector's uploader and OTLP relay refuse a plain `http://` URL for any host but `localhost` and loopback addresses, so `FP_DASHBOARD_URL`, `FAILPROOF_API_URL` or `FAILPROOFAI_INGEST_URL` can no longer put a session, a token, a sign-in code or the ingest key on the network in clear, and the api-server client no longer follows redirects; `fp logout` still clears a session saved against such a URL, without sending it (#1057)
 - A dashboard bound off loopback (`FAILPROOFAI_DASHBOARD_HOST`) requires a per-launch access token on every request: the launch screen and `failproofai audit` print the address with `?token=` (audit no longer hands it to a browser opener, whose command line other local users can read), and the browser trades it for an HttpOnly cookie. Before, any machine on the network could set `Host` and `Origin` itself and read transcripts, change policies, or install a policy pack, which runs its code (#1057)

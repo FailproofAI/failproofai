@@ -585,6 +585,11 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+    it("does not treat a parameter-length hash as a comment", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "echo ${#PATH}; sudo id" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
     it("allows non-sudo commands", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "ls -la" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -1373,6 +1378,55 @@ describe("hooks/builtin-policies", () => {
 
     it("preserves an escaped ampersand in a redirect target", async () => {
       const command = "printf token >./credentials.json\\&>/dev/null";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+
+    it("does not let a parameter-length expansion hide a redirect", async () => {
+      const command = "echo ${#x} > ~/.ssh/id_rsa";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("does not treat a here-string as a heredoc", async () => {
+      const command = "grep a <<< \"$x\"\nprintf token > ./credentials.json";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("keeps a continued heredoc header until its logical line ends", async () => {
+      const command = "cat <<EOF \\\n> credentials.json\nbody\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("inspects lines after arithmetic shift text that looks like a heredoc", async () => {
+      const command = "echo $((1 << 2))\nprintf token > ./credentials.json";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("inspects an unterminated heredoc body", async () => {
+      const command = "cat <<EOF\n$(printf token > ./credentials.json)";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks a nested substitution inside double quotes", async () => {
+      const command = "cat <<EOF\n$(printf '%s' \"$(printf '%s' ')'; printf token > ./credentials.json)\")\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks a dollar substitution after a backtick substitution", async () => {
+      const command = "cat <<EOF\n`printf ok`$(printf token > ./credentials.json)\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("allows literal redirect text between backtick substitutions", async () => {
+      const command = "cat <<EOF\n`printf ok` Example: cat > credentials.json `printf ok`\nEOF";
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });

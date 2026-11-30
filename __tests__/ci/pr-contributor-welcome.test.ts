@@ -27,10 +27,10 @@ async function run(
   pr: { login: string; type?: string; association: string; title?: string },
   { webhook = WEBHOOK, responses = [{ ok: true, status: 200 }] as Response[] } = {},
 ) {
-  const createComment = vi.fn(async () => ({}));
+  const createComment = vi.fn(async (_params: Record<string, unknown>) => ({}));
   const core = { info: vi.fn(), warning: vi.fn(), setFailed: vi.fn() };
   const queue = [...responses];
-  const fetch = vi.fn(async () => {
+  const fetch = vi.fn(async (_url: string, _init: { body: string }) => {
     const next = queue.shift() ?? { ok: true, status: 200 };
     if (next instanceof Error) throw next;
     return next;
@@ -56,7 +56,7 @@ async function run(
     fetch,
     (cb: () => void) => cb(),
   );
-  const slackText = () => fetch.mock.calls.map((c: any[]) => JSON.parse(c[1].body).text as string);
+  const slackText = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body).text as string);
   return { createComment, core, fetch, slackText };
 }
 

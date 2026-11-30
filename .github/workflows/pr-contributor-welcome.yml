@@ -1,4 +1,4 @@
-name: Welcome contributors and approve Dependabot PRs
+name: Welcome external contributors and approve Dependabot PRs
 
 on:
   pull_request_target:
@@ -11,25 +11,90 @@ permissions:
 
 jobs:
   welcome:
-    name: Thank and welcome contributor
+    name: Welcome external contributor and page the team
     runs-on: ubuntu-latest
     steps:
-      - name: Post welcome message
-        uses: actions/github-script@v9
+      - name: Page the team on Slack and welcome the contributor
+        # Pinned to a commit, never a tag. `pull_request_target` runs this for
+        # every fork PR with a token that can write pull requests and issues,
+        # and whoever can move a tag decides what code holds that token.
+        # Dependabot's github-actions updates move the SHA and the comment.
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # An incoming webhook for the #oss-contributor channel. Unset, the
+          # contributor is still welcomed and the run warns that Slack was
+          # not paged.
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL }}
         with:
+          # No `${{ }}` in here: the PR title and author are chosen by whoever
+          # opened the PR, so they are read from `context` as data, never
+          # pasted into the script's source.
           script: |
-            const author = context.payload.pull_request.user.login;
-            const isDependabot = author === 'dependabot[bot]';
-            const body = isDependabot
-              ? `Thanks @${author} for keeping our dependencies current! 🙌`
-              : `Thanks @${author} for your contribution to Failproof AI! 🙌\n\nWe'd love to discuss your PR and welcome you to our community.\n\nDiscord: https://discord.befailproof.ai/\nReddit: https://www.reddit.com/r/failproofai/`;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
 
+            // Only people outside the team. GitHub classifies the author
+            // against this repository: owners, org members and invited
+            // collaborators are the team, and a bot (Dependabot) is not a
+            // contributor to welcome.
+            const TEAM = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            if (pr.user.type === 'Bot' || TEAM.includes(pr.author_association)) {
+              core.info(`@${author} (${pr.user.type}, ${pr.author_association}) is not an external contributor; nothing to do.`);
+              return;
+            }
+
+            // Page the team first, so the comment below is true when it says so.
+            let slackError = null;
+            const webhook = process.env.SLACK_WEBHOOK_URL;
+            if (!webhook) {
+              core.warning('SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL is not set, so the team was not paged on Slack.');
+            } else {
+              // Slack reads `<...>` as a link or a mention (`<!channel>`), so
+              // the title a stranger chose is escaped before it goes in.
+              const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              const who = pr.author_association.toLowerCase().replace(/_/g, ' ');
+              const text =
+                `🆕 *External PR* on ${context.repo.owner}/${context.repo.repo} from ` +
+                `<${pr.user.html_url}|@${esc(author)}> (${who}): ` +
+                `<${pr.html_url}|#${pr.number} ${esc(pr.title)}>`;
+              for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                  const res = await fetch(webhook, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text }),
+                    signal: AbortSignal.timeout(30000),
+                  });
+                  slackError = res.ok ? null : `HTTP ${res.status}`;
+                } catch (e) {
+                  slackError = e.message;
+                }
+                if (!slackError) {
+                  core.info('Paged the team on Slack.');
+                  break;
+                }
+                core.warning(`Slack webhook attempt ${attempt} failed: ${slackError}`);
+                if (attempt < 3) await new Promise((r) => setTimeout(r, 5000));
+              }
+            }
+
+            const body = [
+              `Thanks @${author} for your PR! 🙌`,
+              '',
+              "We've paged the team, and @NiveditJain will help you get this reviewed and merged.",
+              '',
+              'You can also ping him on X at https://x.com/NiveditJain, or reach the team on Discord at https://discord.befailproof.ai/',
+            ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: pr.number,
               body,
             });
+
+            // The contributor is welcomed either way; a webhook Slack refuses
+            // turns the run red so a broken page does not go unnoticed.
+            if (slackError) core.setFailed(`Could not page the team on Slack: ${slackError}`);
 
   approve-dependabot:
     name: Approve Dependabot PR
@@ -37,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Approve pull request
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             await github.rest.pulls.createReview({

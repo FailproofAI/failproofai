@@ -23,6 +23,7 @@ vi.mock("@/lib/telemetry-id", () => ({
 }));
 
 import { initTelemetry, trackEvent, shutdownTelemetry } from "@/lib/telemetry";
+import { version } from "../../package.json";
 import { trackHookEvent, flushHookTelemetry } from "@/src/hooks/hook-telemetry";
 
 interface CapturedRequest {
@@ -166,8 +167,10 @@ describe("lib/telemetry delivery (real posthog-node)", () => {
       failproofai_version: expect.any(String),
     });
 
-    // Capture V1 preserves the application-provided $lib attribution.
-    expect((event!.properties as Record<string, unknown>).$lib).toBe("failproofai");
+    // posthog-node 6 keeps the `$lib` an event sets, where 5 overwrote it with
+    // "posthog-node". It does not fill `$lib_version` for another library's
+    // name, so trackEvent sends both, as the daemon does for its own `$lib`.
+    expect(event!.properties).toMatchObject({ $lib: "failproofai", $lib_version: version });
   }, 15_000);
 
   it("does not log a flush error when delivery succeeds", async () => {

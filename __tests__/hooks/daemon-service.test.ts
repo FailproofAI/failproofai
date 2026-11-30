@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { binDir } from "../../src/hooks/fp-home";
+import { SYSTEM_BIN_DIRS, sudoPath } from "../../src/hooks/system-command";
+import { standInSystemCommand } from "../helpers/system-command-stand-in";
 import { startedAtFromMonotonic, waitForDaemonRunning } from "../../src/hooks/daemon-service";
 import * as svc from "../../src/hooks/daemon-service";
 import { version as pkgVersion } from "../../package.json";
@@ -240,13 +243,22 @@ describe("hooks/daemon-service", () => {
       // first's daemon (UserName, ExecStart under their ~/.failproofai/bin,
       // their log paths) and their uninstall deleted it.
       setPlatform("darwin");
-      const { daemonServiceFilePath, daemonStatusCommand } = await import("../../src/hooks/daemon-service");
-      const user = userInfo().username;
-
-      expect(daemonServiceFilePath()).toBe(
-        `/Library/LaunchDaemons/ai.failproof.failproofaid.${user}.plist`,
+      // The status hint names launchctl by absolute path, and a Linux runner
+      // has none: stand one in.
+      vi.doMock("../../src/hooks/system-command", async (importOriginal) =>
+        standInSystemCommand(await importOriginal<typeof import("../../src/hooks/system-command")>()),
       );
-      expect(daemonStatusCommand()).toContain(`system/ai.failproof.failproofaid.${user}`);
+      try {
+        const { daemonServiceFilePath, daemonStatusCommand } = await import("../../src/hooks/daemon-service");
+        const user = userInfo().username;
+
+        expect(daemonServiceFilePath()).toBe(
+          `/Library/LaunchDaemons/ai.failproof.failproofaid.${user}.plist`,
+        );
+        expect(daemonStatusCommand()).toContain(`system/ai.failproof.failproofaid.${user}`);
+      } finally {
+        vi.doUnmock("../../src/hooks/system-command");
+      }
     });
 
     it("writes a unit that runs as the user, starts at boot, and knows where HOME is", async () => {
@@ -278,15 +290,16 @@ describe("hooks/daemon-service", () => {
       setPlatform("linux");
       const { resolveWorkerCommand, systemdUnitContents } = await import("../../src/hooks/daemon-service");
 
+      const { stableExecPath } = await import("../../src/hooks/daemon-service");
       const workerCmd = resolveWorkerCommand();
       if (workerCmd) {
-        expect(workerCmd).toContain(process.execPath);
+        expect(workerCmd).toContain(stableExecPath());
         expect(workerCmd).not.toMatch(/^node /);
         // Shell-quoted, because the daemon runs this through `sh -c`: an
         // unquoted `/Users/First Last/...` splits on its space and the worker
         // never starts. Ordinary on macOS, and more likely since execPath
         // (home-derived) replaced a bare `node`.
-        expect(workerCmd).toBe(`'${process.execPath}' '${resolve(process.env.FAILPROOFAI_PACKAGE_ROOT!, "dist", "worker.mjs")}'`);
+        expect(workerCmd).toBe(`'${stableExecPath()}' '${resolve(process.env.FAILPROOFAI_PACKAGE_ROOT!, "dist", "worker.mjs")}'`);
         // Environment= values containing a space must be quoted or systemd
         // rejects the unit — and this value always contains one.
         expect(systemdUnitContents("/opt/failproofaid", workerCmd)).toContain(
@@ -314,7 +327,7 @@ describe("hooks/daemon-service", () => {
       if (!cliCmd) return;
 
       expect(cliCmd).toBe(
-        `'${process.execPath}' '${resolve(process.env.FAILPROOFAI_PACKAGE_ROOT, "dist", "cli.mjs")}'`,
+        `'${svc.stableExecPath()}' '${resolve(process.env.FAILPROOFAI_PACKAGE_ROOT, "dist", "cli.mjs")}'`,
       );
       expect(cliCmd).not.toMatch(/^node /);
       // Through `sh -c`, exactly as the daemon will invoke it — which is also
@@ -411,10 +424,16 @@ describe("hooks/daemon-service", () => {
         // Every privileged command fails the way a machine without
         // passwordless sudo fails. Nothing may be written, and the reason
         // has to be actionable rather than an errno.
+        // sudo and the programs it runs are looked up on this machine; any it
+        // lacks (systemctl on a Mac) gets a stand-in path. None of them runs.
+        vi.doMock("../../src/hooks/system-command", async (importOriginal) =>
+          standInSystemCommand(await importOriginal<typeof import("../../src/hooks/system-command")>()),
+        );
         vi.doMock("node:child_process", async (importOriginal) => ({
           ...(await importOriginal<typeof import("node:child_process")>()),
           execFileSync: (cmd: string) => {
-            if (cmd === "sudo") throw new Error("sudo: a password is required");
+            // By absolute path now (system-command.ts), never a bare `sudo`.
+            if (basename(cmd) === "sudo") throw new Error("sudo: a password is required");
             throw new Error(`nothing else should run before elevation succeeds, but got: ${cmd}`);
           },
         }));
@@ -435,6 +454,7 @@ describe("hooks/daemon-service", () => {
               existsSync(resolve(process.env.FAILPROOFAI_SYSTEMD_DIR!, `failproofaid@${userInfo().username}.service`)),
             ).toBe(false);
         } finally {
+          vi.doUnmock("../../src/hooks/system-command");
           vi.doUnmock("node:child_process");
           vi.resetModules();
         }
@@ -462,10 +482,17 @@ describe("hooks/daemon-service", () => {
       // read the same as root or not.
       async function runUninstall(opts: { failOn?: string } = {}): Promise<{ ran: string[]; root: string; unit: string }> {
         const ran: string[] = [];
+        // The install names sudo and each program by absolute path, looked up
+        // on this machine; none of them runs here, so any the machine lacks
+        // gets a stand-in path rather than failing the lookup.
+        vi.doMock("../../src/hooks/system-command", async (importOriginal) =>
+          standInSystemCommand(await importOriginal<typeof import("../../src/hooks/system-command")>()),
+        );
         vi.doMock("node:child_process", async (importOriginal) => ({
           ...(await importOriginal<typeof import("node:child_process")>()),
           execFileSync: (cmd: string, args: string[] = []) => {
-            const line = (cmd === "sudo" ? args.slice(1) : [cmd, ...args]).join(" ");
+            const [program, ...rest] = basename(cmd) === "sudo" ? args.slice(1) : [cmd, ...args];
+            const line = [basename(program), ...rest].join(" ");
             ran.push(line);
             if (opts.failOn && line.startsWith(opts.failOn)) throw new Error("sudo: a password is required");
             return "";
@@ -479,6 +506,7 @@ describe("hooks/daemon-service", () => {
           await uninstallDaemonService();
           return { ran, root: daemonSystemBinaryDir()!, unit: daemonServiceFilePath()! };
         } finally {
+          vi.doUnmock("../../src/hooks/system-command");
           vi.doUnmock("node:child_process");
           vi.resetModules();
         }
@@ -589,10 +617,16 @@ describe("hooks/daemon-service", () => {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, "#!/bin/sh\n", { mode: 0o755 });
         setPlatform("linux");
+        // sudo and the programs it runs are looked up on this machine; any it
+        // lacks (systemctl on a Mac) gets a stand-in path. None of them runs.
+        vi.doMock("../../src/hooks/system-command", async (importOriginal) =>
+          standInSystemCommand(await importOriginal<typeof import("../../src/hooks/system-command")>()),
+        );
         vi.doMock("node:child_process", async (importOriginal) => ({
           ...(await importOriginal<typeof import("node:child_process")>()),
           execFileSync: (cmd: string) => {
-            if (cmd === "sudo") throw new Error("sudo: a password is required");
+            // By absolute path now (system-command.ts), never a bare `sudo`.
+            if (basename(cmd) === "sudo") throw new Error("sudo: a password is required");
             throw new Error(`nothing else should run before elevation succeeds, but got: ${cmd}`);
           },
         }));
@@ -601,15 +635,24 @@ describe("hooks/daemon-service", () => {
           const { installDaemonService, systemBinaryTarget, daemonSystemBinaryDir } = await import(
             "../../src/hooks/daemon-service"
           );
+          // The same lookups the install used (stand-ins included).
+          const sys = await import("../../src/hooks/system-command");
           const target = systemBinaryTarget(path)!;
           const result = await installDaemonService();
 
           expect(result.installed).toBe(false);
           expect(path).toContain(" ");
-          expect(result.reason).toContain(`sudo install -d -m 0755 '${dirname(target)}'`);
-          expect(result.reason).toContain(`sudo install -m 0755 '${path}' '${target}'`);
-          expect(result.reason).toContain(`sudo restorecon -R '${daemonSystemBinaryDir()}'`);
+          expect(result.reason).toContain(sys.sudoCommandLine("install", "-d", "-m", "0755", `'${dirname(target)}'`)!);
+          // The binary reaches root on stdin, from a `<` the user's own shell
+          // opens, with the digest root checks it against.
+          const digest = createHash("sha256").update("#!/bin/sh\n").digest("hex");
+          expect(result.reason).toContain(`failproofai_install '${target}' ${digest} 0755 < '${path}'`);
+          // Only where root's own directories have restorecon (every SELinux system).
+          if (sys.systemCommandPath("restorecon")) {
+            expect(result.reason).toContain(sys.sudoCommandLine("restorecon", "-R", `'${daemonSystemBinaryDir()}'`)!);
+          }
         } finally {
+          vi.doUnmock("../../src/hooks/system-command");
           vi.doUnmock("node:child_process");
           vi.resetModules();
         }
@@ -646,6 +689,91 @@ describe("hooks/daemon-service", () => {
       );
       expect(daemonServiceNeedsUpgrade()).toBe(false);
       await expect(ensureDaemonServiceCurrent()).resolves.toEqual({ outcome: "current" });
+    });
+
+    it("needs a rewrite when the runtime or package its worker command names is gone", async () => {
+      // A Node upgrade deletes the runtime the unit names: the daemon stays up,
+      // its worker cannot start, and every hook is denied. `failproofai update`
+      // only repairs a definition this reports as needing it.
+      useScratchHome();
+      setPlatform("linux");
+      const unitDir = mkdtempSync(resolve(tmpdir(), "fpai-unit-dir-"));
+      const prevDir = process.env.FAILPROOFAI_SYSTEMD_DIR;
+      process.env.FAILPROOFAI_SYSTEMD_DIR = unitDir;
+      try {
+        const { daemonServiceNeedsUpgrade, systemdUnitContents } = await import("../../src/hooks/daemon-service");
+        const { userInfo } = await import("node:os");
+        const runtime = resolve(unitDir, "node");
+        const script = resolve(unitDir, "dist", "worker.mjs");
+        mkdirSync(dirname(script), { recursive: true });
+        writeFileSync(runtime, "");
+        writeFileSync(script, "");
+        const unit = resolve(unitDir, `failproofaid@${userInfo().username}.service`);
+        const write = (worker: string) =>
+          writeFileSync(unit, systemdUnitContents("/opt/failproofaid", worker, `'${runtime}' '${script}'`));
+
+        write(`'${runtime}' '${script}'`);
+        expect(daemonServiceNeedsUpgrade()).toBe(false);
+        write(`'${resolve(unitDir, "gone", "node")}' '${script}'`);
+        expect(daemonServiceNeedsUpgrade()).toBe(true);
+        // An operator's own command is never second-guessed, quoted or not.
+        write("node dist/worker.mjs");
+        expect(daemonServiceNeedsUpgrade()).toBe(false);
+        write(`'${resolve(unitDir, "gone", "node")}' '/opt/team/wrapper.mjs'`);
+        expect(daemonServiceNeedsUpgrade()).toBe(false);
+      } finally {
+        if (prevDir === undefined) delete process.env.FAILPROOFAI_SYSTEMD_DIR;
+        else process.env.FAILPROOFAI_SYSTEMD_DIR = prevDir;
+        rmSync(unitDir, { recursive: true, force: true });
+      }
+    });
+
+    it("writes a literal % in a command as %% so systemd does not expand it", async () => {
+      setPlatform("linux");
+      const { systemdUnitContents } = await import("../../src/hooks/daemon-service");
+      const unit = systemdUnitContents("/opt/failproofaid", "'/home/a/bin%n/node' '/pkg/dist/worker.mjs'");
+      expect(unit).toContain(`Environment="FAILPROOFAI_WORKER_CMD='/home/a/bin%%n/node' '/pkg/dist/worker.mjs'"`);
+    });
+
+    it("writes an operator's own command as saved, specifiers and all, and does not gate on our worker", async () => {
+      useScratchHome();
+      setPlatform("linux");
+      process.env.FAILPROOFAI_PACKAGE_ROOT = resolve(__dirname, "..", "..");
+      const { systemdUnitContents, workerScriptPath } = await import("../../src/hooks/daemon-service");
+      const unit = systemdUnitContents("/opt/failproofaid", "/opt/team/%i/worker-wrapper");
+      expect(unit).toContain(`Environment="FAILPROOFAI_WORKER_CMD=/opt/team/%i/worker-wrapper"`);
+      const script = workerScriptPath();
+      if (script) expect(unit).not.toContain(`ConditionPathExists=${script}`);
+    });
+
+    it("saves a stable link to the runtime when PATH has one, not a versioned path", async () => {
+      // Homebrew's execPath is .../Cellar/node/<version>/bin/node, which
+      // `brew upgrade node` deletes; /opt/homebrew/bin/node survives it.
+      const { stableExecPath } = await import("../../src/hooks/daemon-service");
+      const { symlinkSync } = await import("node:fs");
+      const root = mkdtempSync(resolve(tmpdir(), "fpai-runtime-"));
+      try {
+        const cellar = resolve(root, "Cellar", "node", "26.1.0", "bin");
+        const stable = resolve(root, "bin");
+        mkdirSync(cellar, { recursive: true });
+        mkdirSync(stable, { recursive: true });
+        writeFileSync(resolve(cellar, "node"), "");
+        symlinkSync(resolve(cellar, "node"), resolve(stable, "node"));
+
+        const allowed = [stable];
+        expect(stableExecPath(resolve(cellar, "node"), `/usr/bin:${stable}`, allowed)).toBe(resolve(stable, "node"));
+        // No link on PATH: execPath, as before.
+        expect(stableExecPath(resolve(cellar, "node"), "/usr/bin", allowed)).toBe(resolve(cellar, "node"));
+        // A link in a directory that is not a system bin dir (a temporary one
+        // could vanish after setup) is never saved.
+        expect(stableExecPath(resolve(cellar, "node"), stable, [])).toBe(resolve(cellar, "node"));
+        // A different file of the same name is not the same runtime.
+        rmSync(resolve(stable, "node"));
+        writeFileSync(resolve(stable, "node"), "");
+        expect(stableExecPath(resolve(cellar, "node"), stable, allowed)).toBe(resolve(cellar, "node"));
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
 
     it("turns a systemd unit WITHOUT the variable into one WITH it, changing nothing else", async () => {
@@ -1253,6 +1381,8 @@ describe("refreshDaemonToCliVersion", () => {
     let primed = false;
     const result = await svc.refreshDaemonToCliVersion({
       status: () => "running",
+      // This machine's own service definition must not decide the test.
+      needsUpgrade: () => false,
       install: async () => {
         installed = true;
         return { installed: true };
@@ -1279,6 +1409,28 @@ describe("refreshDaemonToCliVersion", () => {
     let installed = false;
     await svc.refreshDaemonToCliVersion({
       status: () => "stopped",
+      install: async () => {
+        installed = true;
+        return { installed: true };
+      },
+      interactive: () => false,
+    });
+    expect(installed).toBe(true);
+  });
+
+  it("still reinstalls a current, running daemon whose saved runtime is gone", async () => {
+    // A Node upgrade left the version right and the worker dead: "nothing to
+    // update" would leave every hook denied.
+    const { writeVersionFile } = await import("../../src/hooks/fp-config");
+    const { version } = await import("../../package.json");
+    const { installedBinaryPath } = await import("../../src/hooks/daemon-download");
+    writeVersionFile({ daemon: version });
+    mkdirSync(dirname(installedBinaryPath(version)), { recursive: true });
+    writeFileSync(installedBinaryPath(version), "#!/bin/sh\n");
+    let installed = false;
+    await svc.refreshDaemonToCliVersion({
+      status: () => "running",
+      needsUpgrade: () => true,
       install: async () => {
         installed = true;
         return { installed: true };
@@ -1413,7 +1565,9 @@ describe("refreshDaemonToCliVersion", () => {
 
     expect(result.lines).toEqual([
       `✕ failproofaid ${version} was not installed: root privileges are required. The previous daemon is untouched.`,
-      "  Run `sudo -v` and then `failproofai update` again.",
+      sudoPath()
+        ? `  Run \`${sudoPath()} -v\` and then \`failproofai update\` again.`
+        : `  No sudo was found in ${SYSTEM_BIN_DIRS.join(", ")}, so failproofai cannot install its service here.`,
     ]);
     expect(result.lines.join("\n")).not.toMatch(/failproofai config|\[Unit\]|sudo tee/);
   });

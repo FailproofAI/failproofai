@@ -16,7 +16,7 @@ import { tmpdir } from "os";
 import { resolve, dirname, relative, join } from "path";
 import { pathToFileURL } from "url";
 import { createHash } from "crypto";
-import { Script } from "node:vm";
+import { Script } from "vm";
 import { shimsDir } from "./fp-home";
 import { hookLogWarn } from "./hook-logger";
 
@@ -81,24 +81,53 @@ export async function sweepStaleTmpArtifacts(dir: string, now = Date.now()): Pro
   return removed;
 }
 
+/**
+ * Whether a policy source is CommonJS, decided the way Node decides an
+ * ambiguous `.js` file: compile it as a CommonJS module body. Module syntax
+ * (an `import` / `export` statement wherever it sits on a line, `import.meta`,
+ * top-level `await`) does not compile there, so the source stays an ES module.
+ * The engine parses it, so text inside strings, template literals and
+ * comments never decides it either way. Nothing is run.
+ *
+ * Its temporary copy must be `.cjs` when this is true. Node gives an ES module
+ * no `require`, `module` or `exports`, so a CommonJS policy written as `.mjs`
+ * threw "require is not defined in ES module scope" at load, was skipped, and
+ * every call it was meant to check was allowed. Bun, which the test suite runs
+ * under, defines `require` in ES modules too, which is why nothing caught it.
+ *
+ * A source with none of those three names has nothing CommonJS would give it
+ * and stays an ES module, as every policy did before. One that does not
+ * compile at all stays one too, so its error is the one it always reported.
+ */
+export function isCommonJsSource(code: string): boolean {
+  if (!/\b(?:require|module|exports)\b/.test(code)) return false;
+  // A leading hashbang is legal in a file and not inside a function body.
+  const body = code.startsWith("#!") ? code.replace(/^#![^\n]*/, "") : code;
+  try {
+    new Script(`(function (exports, require, module, __filename, __dirname) {${body}\n})`, {
+      filename: "failproofai-policy-syntax-check.cjs",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The suffix a CommonJS source's temporary copy gets in place of `tmpSuffix`. */
+export function commonJsTmpSuffix(tmpSuffix: string): string {
+  return tmpSuffix.replace(/\.mjs$/, ".cjs");
+}
+
+/** Where a source's temporary copy is written: beside it, `.cjs` for CommonJS. */
+export function tmpPathFor(filePath: string, tmpSuffix: string, commonJs: boolean): string {
+  return filePath + (commonJs ? commonJsTmpSuffix(tmpSuffix) : tmpSuffix);
+}
+
 /** Regex to find local relative import specifiers (ESM). */
 const LOCAL_IMPORT_RE = /(?:import\s+(?:[\s\S]*?\s+from\s+)?|export\s+(?:[\s\S]*?\s+from\s+))(['"])(\.\.?\/[^'"]+)\1/g;
 
 /** Regex to find local relative require specifiers (CJS). */
 const LOCAL_REQUIRE_RE = /require\s*\(\s*(['"])(\.\.?\/[^'"]+)\1\s*\)/g;
-
-/** Parse without executing; CommonJS copies need native require/module/exports. */
-function isCommonJs(filePath: string, code: string): boolean {
-  if (filePath.endsWith(".cjs")) return true;
-  if (filePath.endsWith(".mjs")) return false;
-  try {
-    new Script(`(function (exports, require, module, __filename, __dirname) {\n${code.replace(/^#![^\n]*/, "")}\n})`);
-    return true;
-  } catch {
-    // Static imports, exports and top-level await need an ESM copy.
-    return false;
-  }
-}
 
 export async function fileExists(path: string): Promise<boolean> {
   try {
@@ -269,40 +298,30 @@ export async function rewriteFileTree(
    * Only the entry is content-addressed; transitive local imports are not.
    */
   entrySha256?: string | null,
+  /**
+   * The source files to write as `.cjs`: only the ones Node refused to load as
+   * ES modules for being CommonJS (custom-hooks-loader.ts, `loadSingleFile`),
+   * and only when they compile as CommonJS (`isCommonJsSource`). Empty for the
+   * first load of a policy, which is always all ES modules, so a file Node
+   * loaded as an ES module is never reinterpreted.
+   */
+  commonJsFiles: ReadonlySet<string> = new Set(),
 ): Promise<string[]> {
   const queue: string[] = [entryPath];
   const visited = new Set<string>();
   const tmpFiles: string[] = [];
-  const sourceCode = new Map<string, string>();
-  const temporaryPaths = new Map<string, string>();
-
-  async function readSource(filePath: string): Promise<string> {
-    const cached = sourceCode.get(filePath);
-    if (cached !== undefined) return cached;
-    // Verify the same raw bytes used to choose the module format and rewrite
-    // imports. Dependencies can be inspected before their turn in the queue.
-    const buf = await readFile(filePath);
-    if (entrySha256 && filePath === entryPath) {
-      const actual = createHash("sha256").update(buf).digest("hex");
-      if (actual !== entrySha256) {
-        throw new Error(
-          `cloud-managed policy failed integrity re-verification at load: expected ${entrySha256}, got ${actual}`,
-        );
-      }
+  // Each file's module kind, read once: it names the file's own copy and every
+  // specifier that points at it.
+  const commonJs = new Map<string, boolean>();
+  const isCommonJsFile = async (path: string): Promise<boolean> => {
+    let kind = commonJs.get(path);
+    if (kind === undefined) {
+      kind =
+        commonJsFiles.has(path) && isCommonJsSource(await readFile(path, "utf-8").catch(() => ""));
+      commonJs.set(path, kind);
     }
-    const code = buf.toString("utf-8");
-    sourceCode.set(filePath, code);
-    return code;
-  }
-
-  async function temporaryPath(filePath: string): Promise<string> {
-    const cached = temporaryPaths.get(filePath);
-    if (cached) return cached;
-    const extension = isCommonJs(filePath, await readSource(filePath)) ? ".cjs" : "";
-    const path = filePath + tmpSuffix + extension;
-    temporaryPaths.set(filePath, path);
-    return path;
-  }
+    return kind;
+  };
 
   let esmShimUrl: string | null = null;
   if (distIndex && distUrl) {
@@ -316,7 +335,24 @@ export async function rewriteFileTree(
     if (visited.has(filePath)) continue;
     visited.add(filePath);
 
-    let code = await readSource(filePath);
+    let code: string;
+    if (entrySha256 && filePath === entryPath) {
+      // Read the raw bytes, verify the pin against THEM, then decode and rewrite
+      // that same in-memory content — filePath is never read again, so the bytes
+      // imported below are exactly the bytes verified here.
+      const buf = await readFile(filePath);
+      const actual = createHash("sha256").update(buf).digest("hex");
+      if (actual !== entrySha256) {
+        throw new Error(
+          `cloud-managed policy failed integrity re-verification at load: expected ${entrySha256}, got ${actual}`,
+        );
+      }
+      code = buf.toString("utf-8");
+    } else {
+      code = await readFile(filePath, "utf-8");
+    }
+    // From the source as read (the entry's verified bytes), before any rewrite.
+    if (!commonJs.has(filePath)) commonJs.set(filePath, commonJsFiles.has(filePath) && isCommonJsSource(code));
 
     // Rewrite 'failproofai' or legacy 'claudeye' imports to the ESM shim (or direct CJS for require)
     if (esmShimUrl) {
@@ -346,7 +382,9 @@ export async function rewriteFileTree(
         if (!visited.has(resolved) && !queue.includes(resolved)) {
           queue.push(resolved);
         }
-        let relPath = relative(dir, await temporaryPath(resolved)).split("\\").join("/");
+        let relPath = relative(dir, tmpPathFor(resolved, tmpSuffix, await isCommonJsFile(resolved)))
+          .split("\\")
+          .join("/");
         if (!relPath.startsWith(".")) relPath = "./" + relPath;
         rewrites.set(specifier, relPath);
       }
@@ -361,7 +399,7 @@ export async function rewriteFileTree(
       code = code.replace(new RegExp(`"${escaped}"`, "g"), `"${replacement}"`);
     }
 
-    const tmpPath = await temporaryPath(filePath);
+    const tmpPath = tmpPathFor(filePath, tmpSuffix, commonJs.get(filePath) === true);
     await writeFile(tmpPath, code, "utf-8");
     tmpFiles.push(tmpPath);
   }

@@ -8,24 +8,44 @@
  * relationship it already has with `manager.ts`'s `installHooks()`.
  */
 import { HEALTH_PROBE_SOURCE } from "./health-probe";
+import { createHash } from "node:crypto";
 import {
+  closeSync,
+  constants as fsConstants,
   existsSync,
+  fstatSync,
   mkdirSync,
-  mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
-  writeFileSync,
   unlinkSync,
-  rmSync,
 } from "node:fs";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { hookLogWarn } from "./hook-logger";
-import { downloadFailproofaidBinary, installFromNpmPackage, installedBinaryPath } from "./daemon-download";
+import {
+  binaryDigestMismatch,
+  downloadFailproofaidBinary,
+  expectedNpmBinaryDigest,
+  installFromNpmPackage,
+  installedBinaryMismatch,
+  installedBinaryPath,
+} from "./daemon-download";
 import { logsDir } from "./fp-home";
-import { shellQuote } from "./shell-quote";
+import { shellQuote, shellQuotedWords } from "./shell-quote";
+import {
+  NO_PRINTED_COMMAND_REASON,
+  SYSTEM_BIN_DIRS,
+  SYSTEM_PATH,
+  privilegedEnv,
+  requireSystemCommand,
+  sudoCommandLine,
+  sudoPath,
+  systemCommandPath,
+} from "./system-command";
 import { version } from "../../package.json";
 import { readVersionFile, updateConfig, writeVersionFile } from "./fp-config";
 
@@ -194,12 +214,22 @@ export function resolveFailproofaidBinaryPath(): string | null {
  *   2. The GitHub Release asset for this exact version, checksum-verified.
  *      Covers installs that skipped optional dependencies, older tarballs, and
  *      anyone installing the daemon standalone.
+ *
+ * A copy already installed for this version is reused only while it matches
+ * the digest this build recorded; one that does not is reinstalled through the
+ * channels above, which are held to the same digest. It is the one candidate
+ * with an identity to check: `FAILPROOFAI_DAEMON_BINARY` and a source
+ * checkout's `target/` build are someone's explicit choice, and no recorded
+ * digest describes either.
  */
 export async function ensureFailproofaidBinary(): Promise<{ path?: string; reason?: string }> {
-  const existing = resolveFailproofaidBinaryPath();
-  if (existing) return { path: existing };
-
   const key = platformKey();
+  const existing = resolveFailproofaidBinaryPath();
+  const refused =
+    existing && key && existing === installedBinaryPath() ? installedBinaryMismatch(key) : null;
+  if (existing && !refused) return { path: existing };
+  if (refused) hookLogWarn(`not reusing the installed failproofaid binary: ${refused}`);
+
   if (!key) {
     return { reason: `failproofaid has no prebuilt binary for ${process.platform}/${process.arch}` };
   }
@@ -211,11 +241,10 @@ export async function ensureFailproofaidBinary(): Promise<{ path?: string; reaso
   if (result.path) return { path: result.path };
   // Both channels are worth reporting: "not installed" alone reads as a broken
   // package, and the download error alone hides that npm could have supplied it.
-  return {
-    reason: result.error
-      ? `${result.error} (${fromNpm.error})`
-      : "failproofaid binary could not be installed",
-  };
+  const reason = result.error
+    ? `${result.error} (${fromNpm.error})`
+    : "failproofaid binary could not be installed";
+  return { reason: refused ? `${reason}; the installed copy was not reused: ${refused}` : reason };
 }
 
 /**
@@ -258,7 +287,78 @@ export function resolveWorkerCommand(): string | null {
   // silently, on exactly the machines least likely to notice. execPath is
   // whatever runtime is executing this CLI right now (node for the published
   // bin, bun in a source checkout), absolute either way.
-  return `${shellQuote(process.execPath)} ${shellQuote(workerScript)}`;
+  return `${shellQuote(stableExecPath())} ${shellQuote(workerScript)}`;
+}
+
+/**
+ * `process.execPath`, or a stable link to the same binary when one is on PATH.
+ *
+ * execPath is the RESOLVED path, and some installers version it: Homebrew's is
+ * `/opt/homebrew/Cellar/node/<version>/bin/node`, which `brew upgrade node`
+ * deletes, while `/opt/homebrew/bin/node` and the global packages under
+ * `/opt/homebrew/lib/node_modules` survive. A service saved with the Cellar
+ * path then ran nothing after the upgrade — the daemon stayed up, its worker
+ * could not start, and every hook was denied. A PATH entry that resolves to
+ * the same file is the same runtime today and still names one tomorrow.
+ *
+ * nvm has no such link (its global packages live inside each version), so
+ * execPath is kept there; `failproofai update` repairs a service whose saved
+ * path is gone (see {@link daemonServiceNeedsUpgrade}).
+ */
+export function stableExecPath(
+  execPath: string = process.execPath,
+  pathEnv: string = process.env.PATH ?? "",
+  stableDirs: readonly string[] = STABLE_BIN_DIRS,
+): string {
+  let real: string;
+  try {
+    real = realpathSync(execPath);
+  } catch {
+    return execPath;
+  }
+  const name = execPath.split("/").pop() ?? "";
+  for (const dir of pathEnv.split(":")) {
+    // Only a system bin directory a package manager owns: any PATH entry would
+    // let a temporary one (a dev shell, a CI step) be saved into the service
+    // and vanish after setup, taking the worker's runtime with it.
+    if (!dir.startsWith("/") || !stableDirs.includes(dir.replace(/\/+$/, ""))) continue;
+    const candidate = resolve(dir, name);
+    if (candidate === execPath) return execPath;
+    try {
+      if (realpathSync(candidate) === real) return candidate;
+    } catch {
+      // Not there: try the next entry.
+    }
+  }
+  return execPath;
+}
+
+/** Where Homebrew, Linuxbrew and the distributions keep a stable `node` link. */
+const STABLE_BIN_DIRS: readonly string[] = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/home/linuxbrew/.linuxbrew/bin",
+];
+
+/**
+ * Whether a saved `FAILPROOFAI_WORKER_CMD` / `FAILPROOFAI_CLI_CMD` is one this
+ * package generated: `'<runtime>' '<package>/dist/worker.mjs'` (or `cli.mjs`).
+ * Quoting alone does not say so, since an operator can quote their own.
+ */
+function isPackageCommand(command: string | null): boolean {
+  const words = command ? shellQuotedWords(command) : null;
+  const script = words?.at(-1);
+  return words?.length === 2 && script !== undefined && /\/dist\/(worker|cli)\.mjs$/.test(script);
+}
+
+/**
+ * Whether a saved command this package generated names a file that no longer
+ * exists. An operator's own command is never second-guessed.
+ */
+function savedCommandIsGone(command: string | null): boolean {
+  if (!isPackageCommand(command)) return false;
+  return shellQuotedWords(command!)!.some((word) => !existsSync(word));
 }
 
 /**
@@ -288,7 +388,7 @@ export function resolveCliCommand(): string | null {
   if (!packageRoot) return null;
   const cliScript = resolve(packageRoot, "dist", "cli.mjs");
   if (!existsSync(cliScript)) return null;
-  return `${shellQuote(process.execPath)} ${shellQuote(cliScript)}`;
+  return `${shellQuote(stableExecPath())} ${shellQuote(cliScript)}`;
 }
 
 
@@ -347,6 +447,11 @@ export function workerScriptPath(): string | null {
  * for systemd's grammar is a larger surface than the problem.
  */
 const UNIT_UNSAFE_RE = /["\\\r\n]/;
+
+/** A literal `%` in a unit value, written so systemd does not expand it. */
+function escapeUnitPercent(value: string): string {
+  return value.replace(/%/g, "%%");
+}
 
 /** Throws when a value cannot be safely interpolated into a unit file. */
 function assertUnitSafe(value: string, field: string): string {
@@ -487,31 +592,28 @@ function selinuxEnabled(): boolean {
  * unit should start. Privileged; throws when the copy fails, which the caller
  * reports as a failed install before any unit is written.
  *
- * Staged under a temp name and renamed into place, so a reinstall of the same
- * version never writes into the file a running daemon was started from.
+ * The bytes are read here, as the user, and handed to root on stdin by
+ * {@link writePrivilegedFile}; root is never given the binary's path, which is
+ * in a directory the user owns. Root installs exactly the bytes read here, and
+ * reading them as the user reaches nothing the user could not read anyway.
+ * O_NOFOLLOW refuses a link outright: the managed binary is a regular file
+ * failproofai wrote itself.
+ *
+ * Staged under a temp name and renamed into place by the privileged write, so
+ * a reinstall of the same version never writes into the file a running daemon
+ * was started from.
  *
  * `restorecon` afterwards, because a new file inherits the label of the
  * directory it is created in, not the one the policy assigns to its path: the
  * directories `install -d` creates under `/opt` (`usr_t`) come out `usr_t`
  * too, never the `bin_t` the policy names for them.
  */
-function stageSystemBinary(binaryPath: string): string {
+function stageSystemBinary(binaryPath: string, bytes?: Buffer): string {
   const target = systemBinaryTarget(binaryPath);
   if (!target) return binaryPath;
-  const dir = systemBinaryDir();
-  const staging = `${target}.${process.pid}.tmp`;
-  runPrivileged("install", ["-d", "-m", "0755", dir]);
-  try {
-    runPrivileged("install", ["-m", "0755", binaryPath, staging]);
-    runPrivileged("mv", ["-f", staging, target]);
-  } catch (err) {
-    try {
-      runPrivileged("rm", ["-f", staging]);
-    } catch {
-      /* best-effort */
-    }
-    throw err;
-  }
+  const data = bytes ?? readDaemonBinaryForRoot(binaryPath);
+  runPrivileged("install", ["-d", "-m", "0755", systemBinaryDir()]);
+  writePrivilegedFile(target, data, "0755");
   if (selinuxEnabled()) {
     const root = systemBinaryRoot();
     try {
@@ -568,8 +670,17 @@ function launchdLabel(user: string = serviceUser()): string {
   return `ai.failproof.failproofaid.${user}`;
 }
 
+/**
+ * `/Library/LaunchDaemons`, redirectable for tests ONLY, like the systemd unit
+ * directory: it lets a Linux runner drive the macOS install end to end against
+ * a scratch directory, with launchctl stubbed, instead of not at all.
+ */
+function launchdDaemonDir(): string {
+  return process.env.FAILPROOFAI_LAUNCHD_DIR || "/Library/LaunchDaemons";
+}
+
 function launchdPlistPath(user: string = serviceUser()): string {
-  return `/Library/LaunchDaemons/${launchdLabel(user)}.plist`;
+  return resolve(launchdDaemonDir(), `${launchdLabel(user)}.plist`);
 }
 
 /** The pre-1.0.0-beta.1 LaunchAgent. */
@@ -583,7 +694,7 @@ function legacyLaunchAgentPlistPath(): string {
  * leaving it would leave two daemons racing for one socket.
  */
 function legacySharedLaunchDaemonPath(): string {
-  return "/Library/LaunchDaemons/ai.failproof.failproofaid.plist";
+  return resolve(launchdDaemonDir(), "ai.failproof.failproofaid.plist");
 }
 
 /**
@@ -606,7 +717,7 @@ export function daemonStatusCommand(): string | null {
   if (!isDaemonSupportedPlatform()) return null;
   return process.platform === "linux"
     ? `systemctl status ${systemdUnitName()}`
-    : `sudo launchctl print system/${launchdLabel()}`;
+    : sudoCommandLine("launchctl", "print", `system/${launchdLabel()}`);
 }
 
 /**
@@ -621,8 +732,8 @@ export function daemonStatusCommand(): string | null {
 export function daemonRestartCommand(): string | null {
   if (!isDaemonSupportedPlatform()) return null;
   return process.platform === "linux"
-    ? `sudo systemctl restart ${systemdUnitName()}`
-    : `sudo launchctl kickstart -k system/${launchdLabel()}`;
+    ? sudoCommandLine("systemctl", "restart", systemdUnitName())
+    : sudoCommandLine("launchctl", "kickstart", "-k", `system/${launchdLabel()}`);
 }
 
 /**
@@ -642,12 +753,20 @@ export function daemonRestartCommand(): string | null {
  *
  * `stdio: "inherit"` so the prompt and the typed password go straight to the
  * real terminal. The timeout is generous because a human is typing.
+ *
+ * sudo by absolute path, like every privileged command here (see
+ * `system-command.ts`): this is where the user types their password, so it is
+ * the system's own sudo, whatever PATH says.
  */
 export function primeElevation(): boolean {
   if (typeof process.getuid === "function" && process.getuid() === 0) return true;
   if (canElevate()) return true; // NOPASSWD, or already primed
   try {
-    execFileSync("sudo", ["-v"], { stdio: "inherit", timeout: SUDO_PROMPT_TIMEOUT_MS });
+    execFileSync(requireSystemCommand("sudo"), ["-v"], {
+      stdio: "inherit",
+      timeout: SUDO_PROMPT_TIMEOUT_MS,
+      env: privilegedEnv(),
+    });
     return canElevate();
   } catch {
     // Wrong password, no sudo rights, or the user pressed ctrl-C. All of them
@@ -668,11 +787,27 @@ export function primeElevation(): boolean {
 export function canElevate(): boolean {
   if (typeof process.getuid === "function" && process.getuid() === 0) return true;
   try {
-    execFileSync("sudo", ["-n", "true"], { stdio: "ignore", timeout: SERVICE_CMD_TIMEOUT_MS });
+    execFileSync(requireSystemCommand("sudo"), ["-n", requireSystemCommand("true")], {
+      stdio: "ignore",
+      timeout: SERVICE_CMD_TIMEOUT_MS,
+      env: privilegedEnv(),
+    });
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * The command and arguments that run `command args` as root: the program
+ * itself when this process already is root, through `sudo -n` otherwise. Both
+ * by absolute path from root's own directories, never through PATH (see
+ * `system-command.ts`). Throws when either cannot be found there.
+ */
+function elevatedCommand(command: string, args: string[]): [string, string[]] {
+  const program = command.startsWith("/") ? command : requireSystemCommand(command);
+  if (typeof process.getuid === "function" && process.getuid() === 0) return [program, args];
+  return [requireSystemCommand("sudo"), ["-n", program, ...args]];
 }
 
 /**
@@ -684,30 +819,150 @@ export function canElevate(): boolean {
  * instead — it keeps working exactly as it did, on the in-process path.
  */
 export function runPrivileged(command: string, args: string[]): void {
-  const root = typeof process.getuid === "function" && process.getuid() === 0;
-  const [cmd, argv] = root ? [command, args] : ["sudo", ["-n", command, ...args]];
-  execFileSync(cmd, argv, { stdio: "ignore", timeout: SERVICE_CMD_TIMEOUT_MS });
+  const [cmd, argv] = elevatedCommand(command, args);
+  execFileSync(cmd, argv, { stdio: "ignore", timeout: SERVICE_CMD_TIMEOUT_MS, env: privilegedEnv() });
+}
+
+/** The shell root runs the install script with. Absolute: no PATH lookup picks it. */
+const SYSTEM_SH = "/bin/sh";
+
+/**
+ * How long one privileged write may take. Bounded like every other privileged
+ * call, but well above SERVICE_CMD_TIMEOUT_MS: the daemon binary is tens of
+ * megabytes, streamed through sudo.
+ */
+const PRIVILEGED_WRITE_TIMEOUT_MS = 60_000;
+
+/**
+ * What root runs to put a file in place:
+ * `sh -c SCRIPT failproofai-install <destination> <sha256> <mode>`, with the
+ * file's bytes on stdin. Exported so tests can run it.
+ *
+ * The rules it exists for: root installs only bytes it has verified, and never
+ * opens a path the user can write. The bytes arrive on stdin, not as a file
+ * staged where the user could reach it. A pipe is not a private channel either,
+ * so root hashes what it received, in a file only root can reach, against the
+ * digest on its own command line, and only then sets the mode and renames the
+ * file over the destination.
+ *
+ * - PATH is fixed, like every privileged command's (see `system-command.ts`):
+ *   the programs root runs here are root's own.
+ * - The temp file comes from `mktemp`, which creates it exclusively and never
+ *   through an existing link, beside the destination in a directory only root
+ *   can write, so the rename that publishes it is atomic. It is hidden, so a
+ *   leftover is never read as a unit by systemd or as a job by launchd.
+ * - The digest tool is whichever the OS has: coreutils `sha256sum` on Linux,
+ *   `shasum -a 256` on macOS, `openssl` as a last resort.
+ * - There is no single quote in it, so the manual recipe quotes it verbatim.
+ */
+export const PRIVILEGED_INSTALL_SCRIPT = [
+  "set -eu",
+  `PATH=${SYSTEM_PATH}`,
+  "export PATH",
+  "umask 077",
+  "dest=$1 want=$2 mode=$3 tmp=",
+  'cleanup() { [ -z "$tmp" ] || rm -f "$tmp"; }',
+  "trap cleanup EXIT",
+  'trap "exit 1" HUP INT TERM',
+  'tmp=$(mktemp "${dest%/*}/.${dest##*/}.XXXXXX")',
+  'cat >"$tmp"',
+  'if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum <"$tmp")',
+  'elif command -v shasum >/dev/null 2>&1; then got=$(shasum -a 256 <"$tmp")',
+  'else got=$(openssl dgst -sha256 -r <"$tmp")',
+  "fi",
+  'if [ "${got%% *}" != "$want" ]; then',
+  '  echo "refusing to install $dest: the bytes received do not match sha256 $want" >&2',
+  "  exit 1",
+  "fi",
+  'chmod "$mode" "$tmp"',
+  'mv -f "$tmp" "$dest"',
+  "tmp=",
+  "",
+].join("\n");
+
+function sha256Hex(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /**
- * Installs a file into a root-owned location via a temp file, because the
- * caller is not root and cannot write there directly. `install -m` sets the
- * mode in the same step, so the file is never briefly world-writable.
+ * Installs a file into a root-owned location with `mode`, because the caller
+ * is not root and cannot write there directly. The bytes go to root on stdin
+ * and are checked against their digest before they land; see
+ * {@link PRIVILEGED_INSTALL_SCRIPT}. The file is renamed over `destination`
+ * only once its mode is set, so it is never briefly world-writable and never
+ * half-written: a failed write leaves the previous file in place.
  */
-export function writePrivilegedFile(destination: string, contents: string, mode = "0644"): void {
-  // mkdtempSync, not a name built from pid + timestamp in the shared tmpdir.
-  // That name is guessable, and `writeFileSync` follows a symlink already
-  // sitting at the path — so on a multi-user box another local user could
-  // pre-create it and have `install` copy content they control into
-  // /etc/systemd/system as root. mkdtemp gives a 0700 directory with a name
-  // they cannot predict, so there is nothing to pre-create.
-  const stagingDir = mkdtempSync(resolve(tmpdir(), "failproofaid-stage-"));
-  const staging = resolve(stagingDir, "service-definition");
+export function writePrivilegedFile(destination: string, contents: string | Buffer, mode = "0644"): void {
+  // Both are command-line words for root, never shell text, but a relative
+  // path would land somewhere unintended and chmod also takes symbolic modes.
+  if (!destination.startsWith("/")) throw new Error(`refusing to write a relative path as root: ${destination}`);
+  if (!/^[0-7]{3,4}$/.test(mode)) throw new Error(`refusing to write ${destination} with mode ${JSON.stringify(mode)}`);
+  const bytes = typeof contents === "string" ? Buffer.from(contents, "utf8") : contents;
+  const args = ["-c", PRIVILEGED_INSTALL_SCRIPT, "failproofai-install", destination, sha256Hex(bytes), mode];
   try {
-    writeFileSync(staging, contents, "utf8");
-    runPrivileged("install", ["-m", mode, staging, destination]);
+    const [cmd, argv] = elevatedCommand(SYSTEM_SH, args);
+    execFileSync(cmd, argv, {
+      input: bytes,
+      stdio: ["pipe", "ignore", "pipe"],
+      timeout: PRIVILEGED_WRITE_TIMEOUT_MS,
+      env: privilegedEnv(),
+    });
+  } catch (err) {
+    // The script's own refusal, or sudo's, is on stderr. The error's message
+    // would otherwise lead with the whole script.
+    const e = err as { stderr?: Buffer | string; code?: string; status?: number | null };
+    const why =
+      e.stderr?.toString().trim() ||
+      e.code ||
+      (typeof e.status === "number" ? `exit status ${e.status}` : err instanceof Error ? err.message : String(err));
+    throw new Error(`could not write ${destination} as root: ${why}`);
+  }
+}
+
+/**
+ * The daemon binary's bytes as root will install them: read once, and held to
+ * the digest this build recorded for the managed copy when it carries one
+ * (`expectedNpmBinaryDigest`). `ensureFailproofaidBinary` checks the file
+ * before the install starts, but what reaches root is this read, so the check
+ * is made again on these very bytes.
+ */
+function readDaemonBinaryForRoot(binaryPath: string): Buffer {
+  const bytes = readRegularFileNoFollow(binaryPath);
+  const key = platformKey();
+  if (key && binaryPath === installedBinaryPath()) {
+    const mismatch = binaryDigestMismatch(expectedNpmBinaryDigest(key), bytes, binaryPath);
+    if (mismatch) throw new Error(mismatch);
+  }
+  return bytes;
+}
+
+/**
+ * Reads a regular file, refusing a symbolic link or anything else in its
+ * place. Used for the one file whose bytes go to root: what root installs is
+ * then exactly what this process read, as the user.
+ */
+function readRegularFileNoFollow(path: string): Buffer {
+  let fd: number;
+  try {
+    // O_NONBLOCK so that a FIFO in its place is opened and refused below,
+    // rather than blocking this process until something writes to it.
+    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // ELOOP is how O_NOFOLLOW reports a link (EMLINK on FreeBSD).
+    if (code === "ELOOP" || code === "EMLINK") {
+      throw new Error(
+        `refusing to copy ${path}: it is a symbolic link. To run a binary of your own, ` +
+          "set FAILPROOFAI_DAEMON_BINARY to its real path",
+      );
+    }
+    throw err;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`refusing to copy ${path}: it is not a regular file`);
+    return readFileSync(fd);
   } finally {
-    rmSync(stagingDir, { recursive: true, force: true });
+    closeSync(fd);
   }
 }
 
@@ -777,7 +1032,14 @@ export function systemdUnitContents(
   // Quoted because every value here contains a space or a path — systemd's
   // Environment= requires quoting whenever the value does.
   const envLines = serviceEnvironment(workerCmd, cliCmd)
-    .map(([key, value]) => `Environment="${key}=${assertUnitSafe(value, key)}"\n`)
+    // `%` is a specifier inside a unit (`%n` is the unit name, `%h` a home),
+    // so in a command this package generated a literal one is written `%%`, or
+    // the path silently changes. An operator's own command is written as they
+    // saved it: its specifiers (`%i`, say) are meant.
+    .map(([key, value]) => {
+      const safe = assertUnitSafe(value, key);
+      return `Environment="${key}=${isPackageCommand(safe) ? escapeUnitPercent(safe) : safe}"\n`;
+    })
     .join("");
   const user = assertUnitSafe(serviceUser(), "User");
   assertUnitSafe(binaryPath, "ExecStart");
@@ -823,11 +1085,15 @@ export function systemdUnitContents(
   // a command-with-arguments is not. Same rule the worker script already
   // follows — never gate on a path that is not there, or the freshly installed
   // unit skips on its very first start.
-  const conditionPaths = [binaryPath, workerScriptPath()].filter(
+  // The package's worker script only when the unit runs it: an operator's own
+  // worker command does not need it, and gating on it skipped a service whose
+  // wrapper was intact once the unused script was removed.
+  const workerScript = workerCmd === null || isPackageCommand(workerCmd) ? workerScriptPath() : null;
+  const conditionPaths = [binaryPath, workerScript].filter(
     (p): p is string => typeof p === "string" && existsSync(p),
   );
   const conditionLines = conditionPaths
-    .map((p) => `ConditionPathExists=${assertUnitSafe(p, "ConditionPathExists")}\n`)
+    .map((p) => `ConditionPathExists=${escapeUnitPercent(assertUnitSafe(p, "ConditionPathExists"))}\n`)
     .join("");
 
   return `[Unit]
@@ -915,45 +1181,111 @@ export interface DaemonInstallResult {
   reason?: string;
 }
 
+/** The shell function the manual recipe defines once and sends every root write through. */
+const RECIPE_WRITE_FN = "failproofai_install";
+
 /**
- * The privileged commands an install performs — returned verbatim so a
- * machine that cannot elevate can be told exactly what to run rather than
- * just that something failed.
+ * The recipe step that writes `contents` to `destination` as root, carried
+ * inline and checked against its digest by the same script the automatic
+ * install runs.
+ *
+ * A single-quoted `printf`, not a here-document: an interactive shell expands
+ * history (`!`) in a here-document's body (zsh, the macOS default, does) but
+ * never inside single quotes, and the plist's `<!DOCTYPE` would otherwise turn
+ * the pasted recipe into "event not found". `printf '%s'` also hands over the
+ * bytes exactly, final newline or not.
  */
-function daemonInstallCommands(
-  binaryPath: string,
-  workerCmd: string | null,
-  cliCmd: string | null,
-): string[] {
+function recipeWriteInline(destination: string, contents: string, mode: string): string {
+  const digest = sha256Hex(Buffer.from(contents, "utf8"));
+  return `printf '%s' ${shellQuote(contents)} | ${RECIPE_WRITE_FN} ${shellQuote(destination)} ${digest} ${mode}`;
+}
+
+/**
+ * The recipe as text to paste: the write function, then every step chained
+ * with `&&`, so the first failure (a digest that does not match, say) stops it
+ * before any service is started.
+ */
+function renderRecipe(steps: string[]): string {
+  const sudo = sudoPath();
+  if (!sudo) throw new Error(NO_PRINTED_COMMAND_REASON);
+  const define = `${RECIPE_WRITE_FN}() { ${sudo} ${SYSTEM_SH} -c ${shellQuote(PRIVILEGED_INSTALL_SCRIPT)} failproofai-install "$@"; }`;
+  return [define, steps.join(" &&\n")].join("\n");
+}
+
+/**
+ * One privileged step of the recipe. Throws where root's directories lack sudo
+ * or the program: the recipe is then not printed at all, rather than printed
+ * with a name that whoever pastes it would look up through their own PATH.
+ */
+function recipeCommand(command: string, ...args: string[]): string {
+  const line = sudoCommandLine(command, ...args);
+  if (!line) throw new Error(NO_PRINTED_COMMAND_REASON);
+  return line;
+}
+
+/**
+ * The privileged steps an install performs, as a recipe to paste, so a
+ * machine that cannot elevate can be told exactly what to run rather than just
+ * that something failed.
+ *
+ * It keeps the rules the automatic install keeps: every file reaches root on
+ * stdin through the same script and the same digest check, the daemon binary
+ * through a `<` that the user's own shell opens as the user, and sudo and
+ * every program it runs are named by absolute path (`sudoCommandLine`). The
+ * digest is taken now, from the bytes this process read; root installs
+ * nothing else, however long the recipe waits to be pasted.
+ */
+function daemonInstallRecipe(binaryPath: string, workerCmd: string | null, cliCmd: string | null): string {
   if (process.platform === "linux") {
     const target = systemBinaryTarget(binaryPath);
-    const dir = systemBinaryDir();
-    const stage = target
-      ? [
-          // Quoted: a home directory may hold a space, and an unquoted path
-          // splits into words that stop this `&&`-joined recipe before the
-          // unit is ever written.
-          `sudo install -d -m 0755 ${shellQuote(dir)}`,
-          `sudo install -m 0755 ${shellQuote(binaryPath)} ${shellQuote(target)}`,
-          `{ sudo restorecon -R ${shellQuote(systemBinaryRoot())} 2>/dev/null || true; }`,
-        ]
-      : [];
-    return [
-      ...stage,
-      `sudo tee ${systemdUnitPath()} <<'EOF'\n${systemdUnitContents(target ?? binaryPath, workerCmd, cliCmd)}EOF`,
-      "sudo systemctl daemon-reload",
-      `sudo systemctl enable ${systemdUnitName()}`,
+    const steps: string[] = [];
+    if (target) {
+      const digest = sha256Hex(readDaemonBinaryForRoot(binaryPath));
+      steps.push(
+        // Quoted: a home directory may hold a space, and an unquoted path
+        // splits into words that stop this `&&`-chained recipe before the
+        // unit is ever written.
+        recipeCommand("install", "-d", "-m", "0755", shellQuote(systemBinaryDir())),
+        `${RECIPE_WRITE_FN} ${shellQuote(target)} ${digest} 0755 < ${shellQuote(binaryPath)}`,
+      );
+      // Only where root's directories have it: SELinux systems always do, and a
+      // bare name would leave sudo to find one.
+      if (systemCommandPath("restorecon")) {
+        steps.push(`{ ${recipeCommand("restorecon", "-R", shellQuote(systemBinaryRoot()))} 2>/dev/null || true; }`);
+      }
+    }
+    steps.push(
+      recipeWriteInline(systemdUnitPath(), systemdUnitContents(target ?? binaryPath, workerCmd, cliCmd), "0644"),
+      recipeCommand("systemctl", "daemon-reload"),
+      recipeCommand("systemctl", "enable", systemdUnitName()),
       // `restart`, not `enable --now`, for the reason the install path gives:
       // `--now` does nothing to an already-active unit, and these commands are
       // handed to someone whose daemon may well be running — an upgrade is the
       // most likely reason they are reading them.
-      `sudo systemctl restart ${systemdUnitName()}`,
-    ];
+      recipeCommand("systemctl", "restart", systemdUnitName()),
+    );
+    return renderRecipe(steps);
   }
-  return [
-    `sudo tee ${launchdPlistPath()} < the plist failproofai config would write`,
-    `sudo launchctl load -w ${launchdPlistPath()}`,
-  ];
+  // The same order as the install: the log directory the plist names, the
+  // plist, then unload and load, since a plain `load` of a label launchd
+  // already has is a no-op.
+  const plistPath = launchdPlistPath();
+  const logDir = logsDir();
+  return renderRecipe([
+    `mkdir -p ${shellQuote(logDir)}`,
+    recipeWriteInline(plistPath, launchdPlistContents(binaryPath, logDir, workerCmd, cliCmd), "0644"),
+    `{ ${recipeCommand("launchctl", "unload", shellQuote(plistPath))} 2>/dev/null || true; }`,
+    recipeCommand("launchctl", "load", "-w", shellQuote(plistPath)),
+  ]);
+}
+
+/** The manual-install half of the needs-root reason. Never throws. */
+function manualInstallSteps(binaryPath: string, workerCmd: string | null, cliCmd: string | null): string {
+  try {
+    return `To install by hand, run:\n${daemonInstallRecipe(binaryPath, workerCmd, cliCmd)}`;
+  } catch (err) {
+    return `No manual steps could be prepared: ${err instanceof Error ? err.message : String(err)}.`;
+  }
 }
 
 /**
@@ -985,12 +1317,23 @@ export async function installDaemonService(): Promise<DaemonInstallResult> {
   // and threading it through as an absolute path in the service's
   // environment is what makes a *service-managed* daemon actually find its
   // worker regardless of what cwd the service manager starts it from.
-  const workerCmd = resolveWorkerCommand();
+  // An operator's own worker command saved in the service survives a
+  // reinstall (one an expired audit path forces, say) when the shell running
+  // it no longer exports FAILPROOFAI_WORKER_CMD; only a generated one is
+  // re-resolved.
+  const savedWorker = process.env.FAILPROOFAI_WORKER_CMD
+    ? null
+    : installedEnvValue(readInstalledServiceDefinition() ?? "", "FAILPROOFAI_WORKER_CMD");
+  const workerCmd = savedWorker && !isPackageCommand(savedWorker) ? savedWorker : resolveWorkerCommand();
+  // And the operator's own audit command, the same way.
+  const savedCli = process.env.FAILPROOFAI_CLI_CMD
+    ? null
+    : installedEnvValue(readInstalledServiceDefinition() ?? "", "FAILPROOFAI_CLI_CMD");
   // Same best-effort footing as the worker command, and null is survivable in
   // the same way — the daemon just has no way to run an audit. Unlike the
   // worker, there is no relative-path fallback to degrade to, which is exactly
   // why it is resolved here where FAILPROOFAI_PACKAGE_ROOT is reliably set.
-  const cliCmd = resolveCliCommand();
+  const cliCmd = savedCli && !isPackageCommand(savedCli) ? savedCli : resolveCliCommand();
 
   // The service is installed system-wide, which needs root. Check before
   // writing anything, so a machine that cannot elevate gets the exact
@@ -1001,9 +1344,23 @@ export async function installDaemonService(): Promise<DaemonInstallResult> {
       reason:
         "root privileges are required to install the failproofaid system service, and sudo credentials were not available. " +
         "Re-run `failproofai config` and approve the sudo prompt — do NOT run the CLI itself under sudo, which would " +
-        "configure root's account instead of yours. To install by hand: " +
-        daemonInstallCommands(binaryPath, workerCmd, cliCmd).join(" && "),
+        "configure root's account instead of yours. " +
+        manualInstallSteps(binaryPath, workerCmd, cliCmd),
     };
+  }
+
+  // The bytes root will install under /opt, read and checked BEFORE anything
+  // is torn down below: a binary that is refused must leave whatever daemon
+  // runs now still running.
+  let stagedBytes: Buffer | undefined;
+  if (process.platform === "linux" && systemBinaryTarget(binaryPath)) {
+    try {
+      stagedBytes = readDaemonBinaryForRoot(binaryPath);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      hookLogWarn(`daemon service install failed: ${msg}`);
+      return { installed: false, reason: msg };
+    }
   }
 
   // A daemon left over from a pre-1.0.0-beta.1 install holds the same
@@ -1017,7 +1374,7 @@ export async function installDaemonService(): Promise<DaemonInstallResult> {
     if (process.platform === "linux") {
       // Before the unit is written, so a copy that fails leaves the previous
       // unit and the daemon it runs untouched. See `systemBinaryDir()`.
-      execPath = stageSystemBinary(binaryPath);
+      execPath = stageSystemBinary(binaryPath, stagedBytes);
       writePrivilegedFile(systemdUnitPath(), systemdUnitContents(execPath, workerCmd, cliCmd));
       runPrivileged("systemctl", ["daemon-reload"]);
       // `enable` for boot persistence, then `restart` — NOT `enable --now`.
@@ -1049,15 +1406,19 @@ export async function installDaemonService(): Promise<DaemonInstallResult> {
       const plistPath = launchdPlistPath();
       const logDir = logsDir();
       mkdirSync(logDir, { recursive: true });
-      // Unload any previously-loaded copy first — reloading with a changed
-      // binary path (e.g. after an upgrade) is a no-op under plain `load`
-      // if launchd thinks the label is already loaded.
+      // Written BEFORE the unload: a write that fails then leaves the running
+      // daemon loaded and untouched, where unloading first left a healthy
+      // machine with no daemon (every hook denied) over a failed rewrite.
+      // `unload` finds the job by its label, which the new plist keeps.
+      writePrivilegedFile(plistPath, launchdPlistContents(binaryPath, logDir, workerCmd, cliCmd));
+      // Unload any previously-loaded copy — reloading with a changed binary
+      // path (e.g. after an upgrade) is a no-op under plain `load` if launchd
+      // thinks the label is already loaded.
       try {
         runPrivileged("launchctl", ["unload", plistPath]);
       } catch {
         // Wasn't loaded — fine, this is the common case on a fresh install.
       }
-      writePrivilegedFile(plistPath, launchdPlistContents(binaryPath, logDir, workerCmd, cliCmd));
       runPrivileged("launchctl", ["load", "-w", plistPath]);
     }
   } catch (err) {
@@ -1346,7 +1707,7 @@ function readInstalledServiceDefinition(): string | null {
 function installedEnvValue(definition: string, name: string): string | null {
   if (process.platform === "linux") {
     const m = new RegExp(`^Environment="${name}=(.*)"$`, "m").exec(definition);
-    return m ? m[1] : null;
+    return m ? m[1].replace(/%%/g, "%") : null;
   }
   const m = new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(definition);
   return m ? unescapeXml(m[1]) : null;
@@ -1388,7 +1749,13 @@ function installedExecStart(definition: string): string | null {
 export function daemonServiceNeedsUpgrade(): boolean {
   const definition = readInstalledServiceDefinition();
   if (definition === null) return false;
-  return !definition.includes("FAILPROOFAI_CLI_CMD");
+  if (!definition.includes("FAILPROOFAI_CLI_CMD")) return true;
+  // A Node upgrade deleted the runtime (or package) the definition names: the
+  // daemon runs, its worker cannot start, and every hook is denied.
+  return (
+    savedCommandIsGone(installedEnvValue(definition, "FAILPROOFAI_WORKER_CMD")) ||
+    savedCommandIsGone(installedEnvValue(definition, "FAILPROOFAI_CLI_CMD"))
+  );
 }
 
 /**
@@ -1412,7 +1779,13 @@ export function upgradedServiceDefinition(
 ): string | null {
   const binaryPath = installedExecStart(definition);
   if (!binaryPath) return null;
-  const workerCmd = resolveWorkerCommand() ?? installedEnvValue(definition, "FAILPROOFAI_WORKER_CMD");
+  const saved = installedEnvValue(definition, "FAILPROOFAI_WORKER_CMD");
+  // An operator's own saved command is carried over, never replaced by the
+  // package default (only a generated one is re-resolved).
+  const workerCmd =
+    !process.env.FAILPROOFAI_WORKER_CMD && saved && !isPackageCommand(saved)
+      ? saved
+      : (resolveWorkerCommand() ?? saved);
   try {
     return process.platform === "linux"
       ? systemdUnitContents(binaryPath, workerCmd, cliCmd)
@@ -1566,11 +1939,15 @@ async function refreshFailed(message: string, previous: string | null): Promise<
  */
 export async function ensureDaemonServiceCurrent(): Promise<DaemonUpgradeResult> {
   const definition = readInstalledServiceDefinition();
-  if (definition === null || definition.includes("FAILPROOFAI_CLI_CMD")) {
+  // The same test `update` uses: a definition carrying FAILPROOFAI_CLI_CMD is
+  // still stale when a generated command in it names a file that is gone.
+  if (definition === null || !daemonServiceNeedsUpgrade()) {
     return { outcome: "current" };
   }
 
-  const cliCmd = resolveCliCommand();
+  const savedCli = installedEnvValue(definition, "FAILPROOFAI_CLI_CMD");
+  const cliCmd =
+    !process.env.FAILPROOFAI_CLI_CMD && savedCli && !isPackageCommand(savedCli) ? savedCli : resolveCliCommand();
   if (!cliCmd) {
     return {
       outcome: "failed",
@@ -1582,6 +1959,22 @@ export async function ensureDaemonServiceCurrent(): Promise<DaemonUpgradeResult>
 
   const logDir = logsDir();
   const upgraded = upgradedServiceDefinition(definition, cliCmd, logDir);
+  // A rewrite that would still name a missing file repairs nothing, and then
+  // reported "rewritten" while the next check flagged the same path. The
+  // install it would point at is incomplete; say that instead.
+  if (
+    upgraded &&
+    (savedCommandIsGone(installedEnvValue(upgraded, "FAILPROOFAI_WORKER_CMD")) ||
+      savedCommandIsGone(installedEnvValue(upgraded, "FAILPROOFAI_CLI_CMD")))
+  ) {
+    return {
+      outcome: "failed",
+      reason:
+        "the failproofai install the service would run is incomplete (its Node.js or dist/ files are missing). " +
+        "Reinstall the package, then run `failproofai update`.",
+      daemonRunning: daemonServiceStatus() === "running",
+    };
+  }
   if (!upgraded) {
     return {
       outcome: "failed",
@@ -1609,9 +2002,9 @@ export async function ensureDaemonServiceCurrent(): Promise<DaemonUpgradeResult>
 
   // What to put back if this goes wrong, and from which point. Set BEFORE the
   // step that can leave the machine changed, not after it succeeds: on Linux
-  // `writePrivilegedFile` is an `install` copy straight onto the unit path, so
-  // a failure part-way through leaves a truncated unit behind, and on macOS
-  // the unload has already stopped the daemon before anything is written.
+  // the new unit is in place the moment `writePrivilegedFile` renames it there,
+  // whatever happens to the reload after it, and on macOS the unload has
+  // already stopped the daemon before anything is written.
   let previous: string | null = null;
 
   try {
@@ -1702,8 +2095,10 @@ export async function refreshDaemonToCliVersion(
     install?: () => Promise<DaemonInstallResult>;
     prime?: () => boolean;
     interactive?: () => boolean;
+    needsUpgrade?: () => boolean;
   } = {},
 ): Promise<{ ok: boolean; lines: string[] }> {
+  const needsUpgrade = deps.needsUpgrade ?? daemonServiceNeedsUpgrade;
   const status = deps.status ?? daemonServiceStatus;
   const install = deps.install ?? installDaemonService;
   const prime = deps.prime ?? primeElevation;
@@ -1722,7 +2117,12 @@ export async function refreshDaemonToCliVersion(
   // `VERSION.daemon` is written only after an install succeeds, and the binary
   // it names must still be on disk.
   const recorded = readVersionFile()?.daemon;
-  if (current === "running" && recorded === version && existsSync(installedBinaryPath(version))) {
+  if (
+    current === "running" &&
+    recorded === version &&
+    existsSync(installedBinaryPath(version)) &&
+    !needsUpgrade()
+  ) {
     return { ok: true, lines: [`failproofaid ${version} is already installed and running; nothing to update.`] };
   }
 
@@ -1776,12 +2176,17 @@ export async function refreshDaemonToCliVersion(
     // and names this command: get sudo, then run it again. Never "run the CLI
     // under sudo" — that would configure root's account instead of this one.
     const needsRoot = /root privileges are required/.test(result.reason ?? "");
+    // Only a sudo from root's own directories is named; with none there, a
+    // bare `sudo` would be whatever the user's PATH finds first.
+    const sudo = sudoPath();
     return {
       ok: false,
       lines: needsRoot
         ? [
             `✕ failproofaid ${version} was not installed: root privileges are required. The previous daemon is untouched.`,
-            "  Run `sudo -v` and then `failproofai update` again.",
+            sudo
+              ? `  Run \`${sudo} -v\` and then \`failproofai update\` again.`
+              : `  No sudo was found in ${SYSTEM_BIN_DIRS.join(", ")}, so failproofai cannot install its service here.`,
           ]
         : [
             `✕ failproofaid ${version} could not be installed: ${(result.reason ?? "unknown reason").replace(/\.$/, "")}. ` +
@@ -2001,16 +2406,12 @@ export function daemonServiceStatus(): DaemonServiceStatus {
     // running daemon read as dead, and the wizard then demanded a password to
     // unload and reload a service that was fine.
     if (!root && !canElevate()) return "unknown";
-    const args = ["print", `system/${launchdLabel()}`];
-    const out = root
-      ? execFileSync("launchctl", args, {
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: SERVICE_CMD_TIMEOUT_MS,
-        }).toString()
-      : execFileSync("sudo", ["-n", "launchctl", ...args], {
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: SERVICE_CMD_TIMEOUT_MS,
-        }).toString();
+    const [cmd, argv] = elevatedCommand("launchctl", ["print", `system/${launchdLabel()}`]);
+    const out = execFileSync(cmd, argv, {
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: SERVICE_CMD_TIMEOUT_MS,
+      env: privilegedEnv(),
+    }).toString();
     // `state = running` is launchd's own wording; a loaded-but-dead job
     // prints `state = not running` and must not read as healthy.
     return /state\s*=\s*running/.test(out) ? "running" : "stopped";

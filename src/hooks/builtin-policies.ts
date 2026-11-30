@@ -2076,18 +2076,24 @@ interface ShellLexedToken {
   text: string;
   /** Indexes of unquoted, unescaped `<` and `>` characters in `text`. */
   redirectOperators: number[];
+  /** Indexes of unquoted, unescaped `&` characters that form `>&` or `&>`. */
+  redirectAmpersands: number[];
 }
 
 function lexShellSegments(command: string): ShellLexedToken[][] {
   const segments: ShellLexedToken[][] = [];
   let tokens: ShellLexedToken[] = [];
   let token = "";
+  let tokenStarted = false;
   let redirectOperators: number[] = [];
+  let redirectAmpersands: number[] = [];
   let quote: '"' | "'" | null = null;
   const endToken = () => {
-    if (token) tokens.push({ text: token, redirectOperators });
+    if (tokenStarted) tokens.push({ text: token, redirectOperators, redirectAmpersands });
     token = "";
+    tokenStarted = false;
     redirectOperators = [];
+    redirectAmpersands = [];
   };
   const endSegment = () => {
     endToken();
@@ -2099,6 +2105,7 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
     if (quote) {
       // Inside single quotes a backslash is literal; inside double quotes it escapes.
       if (c === "\\" && quote === '"' && i + 1 < command.length) {
+        tokenStarted = true;
         token += command[++i];
         continue;
       }
@@ -2106,21 +2113,30 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
         quote = null;
         continue;
       }
+      tokenStarted = true;
       token += c;
       continue;
     }
     if (c === "\\" && i + 1 < command.length) {
       // An escaped character is literal — `\sudo` is still sudo, and `\|` is a
       // pipe CHARACTER rather than a separator.
+      tokenStarted = true;
       token += command[++i];
       continue;
     }
     if (c === '"' || c === "'") {
+      tokenStarted = true;
       quote = c;
       continue;
     }
     if (/\s/.test(c)) {
       endToken();
+      continue;
+    }
+    // `#` starts a comment only where it starts a word. Quoted and escaped
+    // hashes never reach this branch, and `foo#bar` has already started one.
+    if (c === "#" && !tokenStarted) {
+      while (i + 1 < command.length && command[i + 1] !== "\n" && command[i + 1] !== "\r") i++;
       continue;
     }
     // `>|`, `>&`, and `&>` are redirection operators rather than a redirect
@@ -2136,15 +2152,13 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
       endSegment();
       continue;
     }
+    if (redirectAmpersand) redirectAmpersands.push(token.length);
     if (c === "<" || c === ">") redirectOperators.push(token.length);
+    tokenStarted = true;
     token += c;
   }
   endSegment();
   return segments;
-}
-
-function quoteAwareSegments(command: string): Array<string[]> {
-  return lexShellSegments(command).map((segment) => segment.map((token) => token.text));
 }
 
 /**
@@ -2170,6 +2184,7 @@ function parseHeredocDelimiter(
   while (command[index] === " " || command[index] === "\t") index++;
 
   let delimiter = "";
+  let consumed = false;
   let quoted = false;
   let quote: '"' | "'" | null = null;
   while (index < command.length) {
@@ -2181,78 +2196,104 @@ function parseHeredocDelimiter(
       continue;
     }
     if (c === "\\" && index + 1 < command.length) {
+      consumed = true;
       quoted = true;
       delimiter += command[index + 1];
       index += 2;
       continue;
     }
     if (c === '"' || c === "'") {
+      consumed = true;
       quoted = true;
       quote = c;
       index++;
       continue;
     }
     if (/\s/.test(c) || /[;&|<>(){}`]/.test(c)) break;
+    consumed = true;
     delimiter += c;
     index++;
   }
-  return delimiter ? { delimiter, stripTabs, quoted, line, end: index } : null;
+  return consumed ? { delimiter, stripTabs, quoted, line, end: index } : null;
+}
+
+interface ShellSyntaxScanState {
+  quote: '"' | "'" | null;
+  word: boolean;
 }
 
 /**
- * Find heredoc declarations in one pass over the whole command. Tracking quote
- * and comment state here matters because both can span physical lines, and a
- * `<<` inside either one is data rather than a redirection operator.
+ * Scan one physical line of shell syntax for heredoc declarations. The caller
+ * invokes this only outside heredoc bodies, so quotes inside those literal
+ * bodies cannot corrupt the quote state used for later shell syntax.
  */
-function heredocDeclarations(command: string): HeredocDelimiter[] {
+function heredocDeclarationsInLine(
+  lineText: string,
+  line: number,
+  state: ShellSyntaxScanState,
+): HeredocDelimiter[] {
   const declarations: HeredocDelimiter[] = [];
-  let quote: '"' | "'" | null = null;
-  let comment = false;
-  let word = false;
-  let line = 0;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (c === "\n") {
-      line++;
-      comment = false;
-      word = false;
+  for (let i = 0; i < lineText.length; i++) {
+    const c = lineText[i];
+    if (state.quote) {
+      if (c === "\\" && state.quote === '"' && i + 1 < lineText.length) i++;
+      else if (c === state.quote) state.quote = null;
+      state.word = true;
       continue;
     }
-    if (comment) continue;
-    if (quote) {
-      if (c === "\\" && quote === '"' && i + 1 < command.length) i++;
-      else if (c === quote) quote = null;
-      word = true;
-      continue;
-    }
-    if (c === "\\" && i + 1 < command.length) {
-      word = true;
+    if (c === "\\" && i + 1 < lineText.length) {
+      state.word = true;
       i++;
       continue;
     }
     if (c === '"' || c === "'") {
-      quote = c;
-      word = true;
+      state.quote = c;
+      state.word = true;
       continue;
     }
-    if (c === "#" && !word) {
-      comment = true;
-      continue;
-    }
+    if (c === "#" && !state.word) break;
     if (/\s/.test(c) || /[;&|<>(){}`]/.test(c)) {
-      if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
-        const declaration = parseHeredocDelimiter(command, i + 2, line);
+      if (c === "<" && lineText[i + 1] === "<" && lineText[i + 2] !== "<") {
+        const declaration = parseHeredocDelimiter(lineText, i + 2, line);
         if (declaration) {
           declarations.push(declaration);
           i = Math.max(i, declaration.end - 1);
         }
       }
-      word = false;
+      state.word = false;
       continue;
     }
-    word = true;
+    state.word = true;
   }
+  if (!state.quote) state.word = false;
   return declarations;
+}
+
+function parenthesizedSubstitutionEnd(text: string, start: number): number {
+  let depth = 1;
+  let quote: '"' | "'" | null = null;
+  for (let index = start; index < text.length; index++) {
+    const c = text[index];
+    if (quote) {
+      if (c === "\\" && quote === '"' && index + 1 < text.length) index++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "\\" && index + 1 < text.length) {
+      index++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === "(") depth++;
+    else if (c === ")") {
+      depth--;
+      if (!depth) return index + 1;
+    }
+  }
+  return -1;
 }
 
 function commandSubstitutions(text: string): string[] {
@@ -2264,16 +2305,9 @@ function commandSubstitutions(text: string): string[] {
     }
     if (text[i] === "$" && text[i + 1] === "(") {
       const start = i + 2;
-      let depth = 1;
-      let end = start;
-      while (end < text.length && depth) {
-        if (text[end] === "\\") end++;
-        else if (text[end] === "(") depth++;
-        else if (text[end] === ")") depth--;
-        end++;
-      }
-      if (!depth) substitutions.push(text.slice(start, end - 1));
-      i = end;
+      const end = parenthesizedSubstitutionEnd(text, start);
+      if (end >= 0) substitutions.push(text.slice(start, end - 1));
+      i = (end >= 0 ? end : text.length) - 1;
       continue;
     }
     if (text[i] === "`") {
@@ -2284,23 +2318,18 @@ function commandSubstitutions(text: string): string[] {
         end++;
       }
       if (end < text.length) substitutions.push(text.slice(start, end));
-      i = end;
+      i = end - 1;
     }
   }
   return substitutions;
 }
 
 function stripHeredocBodies(command: string): string {
-  const declarationsByLine = new Map<number, HeredocDelimiter[]>();
-  for (const declaration of heredocDeclarations(command)) {
-    const declarations = declarationsByLine.get(declaration.line) ?? [];
-    declarations.push(declaration);
-    declarationsByLine.set(declaration.line, declarations);
-  }
-
   const keptLines: string[] = [];
   const pending: Array<HeredocDelimiter & { body: string }> = [];
   let current: (HeredocDelimiter & { body: string }) | null = null;
+  const scanState: ShellSyntaxScanState = { quote: null, word: false };
+
   command.split("\n").forEach((line, lineNumber) => {
     if (!current && pending.length) current = pending.shift() ?? null;
     if (current) {
@@ -2313,8 +2342,9 @@ function stripHeredocBodies(command: string): string {
       }
       return;
     }
+
     keptLines.push(line);
-    for (const declaration of declarationsByLine.get(lineNumber) ?? []) {
+    for (const declaration of heredocDeclarationsInLine(line, lineNumber, scanState)) {
       pending.push({ ...declaration, body: "" });
     }
   });
@@ -2355,13 +2385,19 @@ function outputRedirectTargets(command: string): string[] {
         // `&>` begins at its ampersand. Without backing the boundary up by
         // one, a glued target such as `file&>/dev/null` keeps that operator's
         // leading `&` in the filename and misses the write to `file`.
-        const targetEnd = boundary !== undefined && boundary > targetStart && token.text[boundary - 1] === "&"
-          ? boundary - 1
-          : (boundary ?? token.text.length);
+        const targetEnd =
+          boundary !== undefined && boundary > targetStart && token.redirectAmpersands.includes(boundary - 1)
+            ? boundary - 1
+            : (boundary ?? token.text.length);
         let target = token.text.slice(targetStart, targetEnd);
         if (!target && index + 1 < segment.length) {
           const nextToken = segment[index + 1];
-          target = nextToken.text.slice(0, nextToken.redirectOperators[0] ?? nextToken.text.length);
+          const firstOperator = nextToken.redirectOperators[0];
+          const nextTargetEnd =
+            firstOperator !== undefined && nextToken.redirectAmpersands.includes(firstOperator - 1)
+              ? firstOperator - 1
+              : (firstOperator ?? nextToken.text.length);
+          target = nextToken.text.slice(0, nextTargetEnd);
         }
         // `>&1` duplicates a descriptor and `>&-` closes it; neither opens a
         // file. A non-numeric word after `>&` is a combined-output filename.
@@ -2400,28 +2436,55 @@ const EVAL_FLAG_RE = /^-{1,2}c$/;
  * because static inspection of one command string cannot follow them. Closing
  * that properly needs enforcement below the shell, not a better matcher.
  */
-function shellRedirectOperatorEnd(token: string): number {
+function shellRedirectOperatorEnd(token: ShellLexedToken): number {
   let index = 0;
-  while (/\d/.test(token[index] ?? "")) index++;
-  if (token.startsWith("&>", index)) return index + 2;
-  if (token[index] !== "<" && token[index] !== ">") return -1;
-  index++;
-  while (["<", ">", "|", "&", "-"].includes(token[index] ?? "")) index++;
-  return index;
+  while (/\d/.test(token.text[index] ?? "")) index++;
+
+  if (
+    token.text[index] === "&" &&
+    token.redirectAmpersands.includes(index) &&
+    token.text[index + 1] === ">" &&
+    token.redirectOperators.includes(index + 1)
+  ) {
+    let end = index + 2;
+    if (token.text[end] === ">" && token.redirectOperators.includes(end)) end++;
+    return end;
+  }
+
+  const operator = token.text[index];
+  if ((operator !== "<" && operator !== ">") || !token.redirectOperators.includes(index)) return -1;
+  let end = index + 1;
+  if (operator === "<") {
+    if (token.text[end] === "<" && token.redirectOperators.includes(end)) {
+      end++;
+      if (token.text[end] === "<" && token.redirectOperators.includes(end)) end++;
+      else if (token.text[end] === "-") end++;
+    } else if (token.text[end] === ">" && token.redirectOperators.includes(end)) {
+      end++;
+    } else if (token.text[end] === "&" && token.redirectAmpersands.includes(end)) {
+      end++;
+    }
+  } else {
+    if (token.text[end] === ">" && token.redirectOperators.includes(end)) end++;
+    else if (token.text[end] === "|") end++;
+    else if (token.text[end] === "&" && token.redirectAmpersands.includes(end)) end++;
+  }
+  return end;
 }
 
 function namesElevation(command: string, depth = 0): boolean {
-  for (const tokens of quoteAwareSegments(command)) {
+  for (const tokens of lexShellSegments(command)) {
     let i = 0;
     let skipRedirectOperand = false;
     while (i < tokens.length) {
-      const token = tokens[i];
+      const lexedToken = tokens[i];
+      const token = lexedToken.text;
       if (skipRedirectOperand) {
         skipRedirectOperand = false;
         i++;
         continue;
       }
-      const redirectEnd = shellRedirectOperatorEnd(token);
+      const redirectEnd = shellRedirectOperatorEnd(lexedToken);
       if (redirectEnd >= 0) {
         if (redirectEnd === token.length) skipRedirectOperand = true;
         i++;
@@ -2443,7 +2506,7 @@ function namesElevation(command: string, depth = 0): boolean {
       // `sh -c "…"` / `bash -c "…"`: the next token is a COMMAND. Bounded
       // recursion so a nested `bash -c "bash -c …"` cannot spin.
       if (EVAL_FLAG_RE.test(token) && depth < 3 && i + 1 < tokens.length) {
-        if (namesElevation(tokens[i + 1], depth + 1)) return true;
+        if (namesElevation(tokens[i + 1].text, depth + 1)) return true;
       }
       i++;
     }

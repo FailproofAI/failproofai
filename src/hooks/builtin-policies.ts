@@ -2706,6 +2706,7 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
   let inputRedirected = false;
   let optionsEnded = false;
   let stdinForced = false;
+  let positionalSeen = false;
   let i = 0;
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
@@ -2715,6 +2716,10 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
       continue;
     }
     const text = args[i].text;
+    if (stdinForced && positionalSeen) {
+      i++;
+      continue;
+    }
     if (isCurlEvalFlag(text) && !optionsEnded) return false;
     // The first bare `-` or `--` ends option parsing. A later one is already
     // past that terminator and is a script operand, not a stdin request.
@@ -2730,12 +2735,13 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
       i++;
       continue;
     }
-    if (stdinForced) {
-      i++;
-      continue;
-    }
     if (!optionsEnded && text.startsWith("-")) {
       i += text === "-o" ? 2 : 1;
+      continue;
+    }
+    if (stdinForced) {
+      positionalSeen = true;
+      i++;
       continue;
     }
     return false;

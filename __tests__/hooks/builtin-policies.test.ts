@@ -1226,6 +1226,10 @@ describe("hooks/builtin-policies", () => {
       ["operator glued to its target", "cat >~/.ssh/id_ecdsa <<EOF"],
       ["numbered descriptor", "printf key 2>/home/user/.netrc"],
       ["combined stdout and stderr", "printf key &>./credentials.json"],
+      ["combined stdout and stderr after the output operator", "printf key >&./credentials.json"],
+      ["read-write target", "printf token 1<>./credentials.json"],
+      ["append target before an input redirect", "printf token >>./credentials.json</dev/null"],
+      ["separate target before an input redirect", "printf token > ./credentials.json</dev/null"],
       ["quoted target", 'cat > "~/x/.npmrc" <<EOF'],
       ["noclobber override", "printf key >|./credentials.json"],
     ])("blocks a Bash output redirect using %s", async (_label, command) => {
@@ -1259,6 +1263,18 @@ describe("hooks/builtin-policies", () => {
     it("allows a Bash redirect to a non-secret file", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "cat ~/.ssh/id_rsa > ./backup.txt" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("does not treat heredoc body lines as redirects", async () => {
+      const command = "cat > README.md <<'EOF'\nExample: cat > ~/.ssh/id_rsa\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("still checks redirects after a heredoc body", async () => {
+      const command = "cat > README.md <<'EOF'\ntext\nEOF\ncat > ~/.ssh/id_rsa";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
     it("does not treat a quoted greater-than sign as a redirect", async () => {

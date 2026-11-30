@@ -11,6 +11,7 @@
 - Fix the Cloud CLI fleet deployment example so its line continuations work when copied into a shell (#1065, from #925)
 - Clarify bulk history scoring for code, Jev, and LLM judges, explicit model-cost approval, condition skips, fresh previews, large-scan refusals, fair shared capacity, and enqueue-failure retries for hosted and customer workers (#1065, from #930)
 - The failproof agent docs say the agent, audits and other generated analysis use the model assigned to the organization's plan, with no model picker to configure (#1065, from #996)
+- The evaluation test page says LLM judges cannot be tested before they are deployed, and that testing a Jev evaluation spends model budget (#1065, from #846)
 
 ## 1.0.18-beta.0 — 2026-11-24
 

@@ -191,16 +191,15 @@ export const POLICY_CATALOG: PolicyCatalogEntry[] = [
   },
   {
     name: "block-curl-pipe-sh",
-    displayTitle: "Tried to pipe a downloaded script straight to a shell",
-    impact: "`curl ... | sh` runs unverified remote code on your machine.",
-    description: "Block piping downloads to shell",
+    displayTitle: "Tried to execute a downloaded script",
+    impact: "`curl ... | sh`, `sh -c \"$(curl ...)\"`, and `bash <(curl ...)` run unverified remote code on your machine.",
+    description: "Block downloaded scripts reaching a shell or interpreter",
     match: { events: ["PreToolUse"], toolNames: ["Bash"] },
     // Hard, for the same reason as `block-sudo` above: the `remote-code-execution` pairing is
     // sound, but the check is overridable by an explicit request and this policy is on by
-    // default, so reviewable would mean "piping a download to a shell is blocked unless you
-    // asked for it". The substring false positive it has — `grep -rn "curl x | sh"` is
-    // denied — is real and is the argument for pairing it; it is also rare enough not to
-    // pay for weakening the default.
+    // default, so reviewable would mean "executing a downloaded script is blocked unless you
+    // asked for it". The matcher is quote-aware, so a mention inside an argument — the old
+    // `grep -rn "curl x | sh"` false positive — stays text rather than becoming shell syntax.
     authority: "hard",
     defaultEnabled: true,
     category: "Dangerous Commands",

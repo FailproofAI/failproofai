@@ -61,6 +61,15 @@ async function run(
 }
 
 describe("pr-contributor-welcome workflow", () => {
+  // A workflow approval counts as the one review main requires, and with
+  // "Allow GitHub Actions to create and approve pull requests" off GitHub
+  // refuses it, which turned every Dependabot PR's run red (#1049).
+  it("only comments: one job, no pull-request permission, nothing that approves", () => {
+    expect(Object.keys(WORKFLOW.jobs)).toEqual(["welcome"]);
+    expect(WORKFLOW.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(SCRIPT).not.toMatch(/createReview|APPROVE/);
+  });
+
   it("reads the Slack webhook from a secret, and nothing the PR author chose is spliced into the script", () => {
     expect(STEP.env.SLACK_WEBHOOK_URL).toBe("${{ secrets.SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL }}");
     expect(SCRIPT).not.toContain("${{");

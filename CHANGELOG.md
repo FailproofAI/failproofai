@@ -5,6 +5,7 @@
 ### Fixes
 
 - Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
+- CI: the contributor-welcome workflow no longer tries to approve Dependabot pull requests. GitHub refuses a workflow approval while "Allow GitHub Actions to create and approve pull requests" is off, so every Dependabot PR got a failed run, and with it on the approval would count as the one review `main` requires. Dependency updates are reviewed by a person; the workflow drops `pull-requests: write` (#1049)
 
 ### Docs
 
@@ -16,6 +17,10 @@
 - Clarify bulk history scoring for code, Jev, and LLM judges, explicit model-cost approval, condition skips, fresh previews, large-scan refusals, fair shared capacity, and enqueue-failure retries for hosted and customer workers (#1065, from #930)
 - The failproof agent docs say the agent, audits and other generated analysis use the model assigned to the organization's plan, with no model picker to configure (#1065, from #996)
 - The evaluation test page says LLM judges cannot be tested before they are deployed, and that testing a Jev evaluation spends model budget (#1065, from #846)
+
+### Dependencies
+
+- `fpai-collect`: update `notify` from 8.2.2 to 9.0.0 and `rusqlite` from 0.42.0 to 0.43.0 (#1049)
 
 ## 1.0.18-beta.0 — 2026-11-24
 

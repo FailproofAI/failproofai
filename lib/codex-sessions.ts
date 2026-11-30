@@ -15,11 +15,12 @@
  * parser produces (`lib/log-entries.ts`) so the existing log viewer renders
  * Codex sessions without any UI-side branching.
  */
-import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, statSync, renameSync, unlinkSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
   formatTimestamp,
@@ -49,24 +50,15 @@ function readCache(): Record<string, string> {
 }
 
 function writeCacheEntry(sessionId: string, path: string): void {
-  // Atomic write: dump to a per-process temp file in the same directory, then
-  // rename over the cache. rename(2) is atomic on POSIX/NTFS, so a reader can
-  // never see a torn JSON payload, and two concurrent writers leave the
-  // last-complete file behind instead of an interleaved one.
-  const tmp = `${CACHE_PATH}.${process.pid}.tmp`;
   try {
-    mkdirSync(dirname(CACHE_PATH), { recursive: true });
     const cache = readCache();
     cache[sessionId] = path;
-    writeFileSync(tmp, JSON.stringify(cache), "utf-8");
-    renameSync(tmp, CACHE_PATH);
+    // Temp file beside the cache, then rename over it: a write that dies
+    // halfway leaves the previous cache whole, instead of a torn JSON file
+    // that readCache() would discard along with every entry in it (#689).
+    writeJsonAtomically(CACHE_PATH, cache);
   } catch {
-    // Cache is best-effort; don't leave a partial temp file behind.
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // temp file already gone
-    }
+    // Cache is best-effort
   }
 }
 

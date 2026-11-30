@@ -2104,6 +2104,10 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
     const c = command[i];
     if (quote) {
       // Inside single quotes a backslash is literal; inside double quotes it escapes.
+      if (c === "\\" && quote === '"' && command[i + 1] === "\n") {
+        i++;
+        continue;
+      }
       if (c === "\\" && quote === '"' && i + 1 < command.length) {
         tokenStarted = true;
         token += command[++i];
@@ -2115,6 +2119,10 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
       }
       tokenStarted = true;
       token += c;
+      continue;
+    }
+    if (c === "\\" && command[i + 1] === "\n") {
+      i++;
       continue;
     }
     if (c === "\\" && i + 1 < command.length) {
@@ -2135,7 +2143,8 @@ function lexShellSegments(command: string): ShellLexedToken[][] {
     }
     // `#` starts a comment only where it starts a word. Quoted and escaped
     // hashes never reach this branch, and `foo#bar` has already started one.
-    if (c === "#" && !tokenStarted) {
+    const parameterLength = command[i - 1] === "{" && command[i - 2] === "$";
+    if (c === "#" && !tokenStarted && !parameterLength) {
       while (i + 1 < command.length && command[i + 1] !== "\n" && command[i + 1] !== "\r") i++;
       continue;
     }
@@ -2227,12 +2236,19 @@ interface ShellSyntaxScanState {
  * invokes this only outside heredoc bodies, so quotes inside those literal
  * bodies cannot corrupt the quote state used for later shell syntax.
  */
+interface HeredocLineScan {
+  declarations: HeredocDelimiter[];
+  /** Whether shell syntax from this logical line continues on the next physical line. */
+  continues: boolean;
+}
+
 function heredocDeclarationsInLine(
   lineText: string,
   line: number,
   state: ShellSyntaxScanState,
-): HeredocDelimiter[] {
+): HeredocLineScan {
   const declarations: HeredocDelimiter[] = [];
+  let escapedNewline = false;
   for (let i = 0; i < lineText.length; i++) {
     const c = lineText[i];
     if (state.quote) {
@@ -2246,14 +2262,22 @@ function heredocDeclarationsInLine(
       i++;
       continue;
     }
+    if (c === "\\" && i + 1 === lineText.length) {
+      escapedNewline = true;
+      continue;
+    }
     if (c === '"' || c === "'") {
       state.quote = c;
       state.word = true;
       continue;
     }
-    if (c === "#" && !state.word) break;
+    const parameterLength = lineText[i - 1] === "{" && lineText[i - 2] === "$";
+    if (c === "#" && !state.word && !parameterLength) break;
     if (/\s/.test(c) || /[;&|<>(){}`]/.test(c)) {
-      if (c === "<" && lineText[i + 1] === "<" && lineText[i + 2] !== "<") {
+      if (c === "<" && lineText[i + 1] === "<" && lineText[i + 2] === "<") {
+        // Here-string: not a heredoc. Consume the whole operator.
+        i += 2;
+      } else if (c === "<" && lineText[i + 1] === "<") {
         const declaration = parseHeredocDelimiter(lineText, i + 2, line);
         if (declaration) {
           declarations.push(declaration);
@@ -2265,8 +2289,9 @@ function heredocDeclarationsInLine(
     }
     state.word = true;
   }
-  if (!state.quote) state.word = false;
-  return declarations;
+  const continues = state.quote !== null || escapedNewline;
+  if (!continues) state.word = false;
+  return { declarations, continues };
 }
 
 function parenthesizedSubstitutionEnd(text: string, start: number): number {
@@ -2296,6 +2321,54 @@ function parenthesizedSubstitutionEnd(text: string, start: number): number {
   return -1;
 }
 
+function nestedCommandSubstitutions(text: string): string[] {
+  const substitutions: string[] = [];
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      continue;
+    }
+    if (c === "\\" && i + 1 < text.length) {
+      i++;
+      continue;
+    }
+    if (c === quote) {
+      quote = null;
+      continue;
+    }
+    if ((c === '"' || c === "'") && !quote) {
+      quote = c;
+      continue;
+    }
+    if (c === "$" && text[i + 1] === "(") {
+      const start = i + 2;
+      const end = parenthesizedSubstitutionEnd(text, start);
+      if (end >= 0) {
+        const inner = text.slice(start, end - 1);
+        substitutions.push(inner, ...nestedCommandSubstitutions(inner));
+      }
+      i = (end >= 0 ? end : text.length) - 1;
+      continue;
+    }
+    if (c === "`") {
+      const start = i + 1;
+      let end = start;
+      while (end < text.length && text[end] !== "`") {
+        if (text[end] === "\\") end++;
+        end++;
+      }
+      if (end < text.length) {
+        const inner = text.slice(start, end);
+        substitutions.push(inner, ...nestedCommandSubstitutions(inner));
+      }
+      i = end;
+    }
+  }
+  return substitutions;
+}
+
 function commandSubstitutions(text: string): string[] {
   const substitutions: string[] = [];
   for (let i = 0; i < text.length; i++) {
@@ -2306,7 +2379,10 @@ function commandSubstitutions(text: string): string[] {
     if (text[i] === "$" && text[i + 1] === "(") {
       const start = i + 2;
       const end = parenthesizedSubstitutionEnd(text, start);
-      if (end >= 0) substitutions.push(text.slice(start, end - 1));
+      if (end >= 0) {
+        const inner = text.slice(start, end - 1);
+        substitutions.push(inner, ...nestedCommandSubstitutions(inner));
+      }
       i = (end >= 0 ? end : text.length) - 1;
       continue;
     }
@@ -2317,8 +2393,11 @@ function commandSubstitutions(text: string): string[] {
         if (text[end] === "\\") end++;
         end++;
       }
-      if (end < text.length) substitutions.push(text.slice(start, end));
-      i = end - 1;
+      if (end < text.length) {
+        const inner = text.slice(start, end);
+        substitutions.push(inner, ...nestedCommandSubstitutions(inner));
+      }
+      i = end;
     }
   }
   return substitutions;
@@ -2327,6 +2406,7 @@ function commandSubstitutions(text: string): string[] {
 function stripHeredocBodies(command: string): string {
   const keptLines: string[] = [];
   const pending: Array<HeredocDelimiter & { body: string }> = [];
+  const logicalLineDeclarations: HeredocDelimiter[] = [];
   let current: (HeredocDelimiter & { body: string }) | null = null;
   const scanState: ShellSyntaxScanState = { quote: null, word: false };
 
@@ -2344,10 +2424,17 @@ function stripHeredocBodies(command: string): string {
     }
 
     keptLines.push(line);
-    for (const declaration of heredocDeclarationsInLine(line, lineNumber, scanState)) {
-      pending.push({ ...declaration, body: "" });
+    const scan = heredocDeclarationsInLine(line, lineNumber, scanState);
+    logicalLineDeclarations.push(...scan.declarations);
+    if (!scan.continues) {
+      for (const declaration of logicalLineDeclarations.splice(0)) {
+        pending.push({ ...declaration, body: "" });
+      }
     }
   });
+  // Fail closed: an unterminated "heredoc" may be arithmetic `<<` or a
+  // malformed heredoc whose command substitutions the shell still performs.
+  if (current) keptLines.push((current as HeredocDelimiter & { body: string }).body);
   return keptLines.join("\n");
 }
 

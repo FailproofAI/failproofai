@@ -79,6 +79,7 @@ Run `failproofai` without arguments to open the local policy dashboard.
 | `failproofai --version` | Print the installed package version |
 | `failproofai --help` | Show commands and global usage |
 | `failproofai help <command>` | Show one command's options and examples, same as `failproofai <command> --help` |
+| `failproofai <command> --no-color` | Print without color, the same as `NO_COLOR=1`; goes before or after any command |
 
 ## Configuration flags
 
@@ -174,7 +175,7 @@ Use configuration files for persistent machine behavior. Environment variables a
 | `FAILPROOFAI_NO_DOWNLOAD=1` | Refuse to fetch packs and daemon binaries; what is installed keeps enforcing |
 | `FAILPROOFAI_PACK_BASE_URL` | Fetch packs from a mirror instead of `github.com` |
 | `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Replace configured extra capture paths for one harness |
-| `NO_COLOR` | Disable colored terminal output |
+| `NO_COLOR` | Disable colored terminal output; `--no-color` does the same for one command |
 
 Agent-specific home variables such as `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, and `OPENCLAW_HOME` override where Failproof AI discovers local sessions for that harness.
 

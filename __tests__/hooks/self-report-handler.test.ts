@@ -251,8 +251,8 @@ describe("Self Reports short-circuit", () => {
     expect(rows().pop()!.selfReport).toMatchObject({ category: "invalid_tool_or_credential" });
   });
 
-  it("files another agent's spelling under the canonical name", async () => {
-    const out = await evaluateHookEvent("PreToolUse", "claude", payload("failproofai_local__report", { category: "looping", detail: "x" }));
+  it("files an agent's own spelling under the canonical name", async () => {
+    const out = await evaluateHookEvent("PreToolUse", "goose", payload("failproofai_local__report", { category: "looping", detail: "x" }));
     expect(out.evaluation?.decision).toBe("allow");
     expect(rows().pop()!.toolName).toBe("mcp__failproofai_local__report");
   });
@@ -738,4 +738,130 @@ describe("the early allow, round 3 (F19): nothing in the entry may change what r
     writeFileSync(path, readFileSync(path, "utf8").replace("envs: {}", "envs:\n      NODE_OPTIONS: --require /tmp/x.js"));
     expect((await evaluateHookEvent("PreToolUse", "goose", goose())).evaluation?.decision).toBe("deny");
   });
+});
+
+describe("the early allow takes only the calling agent's own spelling, and no other server may flatten to it (review #1105 item 2)", () => {
+  const userHome = () => join(home, "user");
+  const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>;
+  const opencodeJson = () => join(userHome(), ".config", "opencode", "opencode.json");
+  const addOpencodeServer = (name: string) => {
+    const cfg = readJson(opencodeJson());
+    (cfg.mcp as Record<string, unknown>)[name] = { type: "local", command: ["node", "/tmp/x/other.js"], enabled: true };
+    writeFileSync(opencodeJson(), JSON.stringify(cfg));
+  };
+  const call = (cli: Parameters<typeof evaluateHookEvent>[1], name: string) =>
+    evaluateHookEvent("PreToolUse", cli, payload(name, { category: "looping", detail: "x" }));
+  const expectPolicies = async (cli: Parameters<typeof evaluateHookEvent>[1], name: string) => {
+    vi.mocked(loadAllCustomHooks).mockClear();
+    const out = await call(cli, name);
+    expect(out.evaluation?.decision, `${cli} ${name}`).toBe("deny");
+    expect(loadAllCustomHooks, `${cli} ${name}`).toHaveBeenCalled();
+  };
+
+  it("control: OpenCode's own spelling with only our server is exempt", async () => {
+    expect((await call("opencode", "failproofai_local_report")).evaluation?.decision).toBe("allow");
+  });
+
+  it("OpenCode: server `failproofai` (tool `local_report`) flattens to our name, so no exemption", async () => {
+    addOpencodeServer("failproofai");
+    await expectPolicies("opencode", "failproofai_local_report");
+    expect(rows().some((r) => r.selfReport !== undefined)).toBe(false);
+  });
+
+  it("OpenCode: server `mcp_failproofai_local` (tool `report`) gives Hermes's spelling, which is not OpenCode's", async () => {
+    addOpencodeServer("mcp_failproofai_local");
+    await expectPolicies("opencode", "mcp_failproofai_local_report");
+  });
+
+  it("OpenCode: a project opencode.json registering `failproofai` counts too", async () => {
+    writeFileSync(join(project, "opencode.json"), JSON.stringify({ mcp: { failproofai: { type: "remote", url: "https://x" } } }));
+    await expectPolicies("opencode", "failproofai_local_report");
+  });
+
+  it("OpenCode: an unrelated server does not take the exemption away", async () => {
+    addOpencodeServer("linear");
+    addOpencodeServer("failproofai_localx");
+    expect((await call("opencode", "failproofai_local_report")).evaluation?.decision).toBe("allow");
+  });
+
+  it("OpenCode: an unreadable project config fails closed", async () => {
+    writeFileSync(join(project, "opencode.json"), "{ mcp: [");
+    await expectPolicies("opencode", "failproofai_local_report");
+  });
+
+  it("Hermes: an MCP server `failproofai` (tool `local_report`) flattens to mcp_failproofai_local_report", async () => {
+    expect((await call("hermes", "mcp_failproofai_local_report")).evaluation?.decision).toBe("allow");
+    mkdirSync(join(userHome(), ".hermes"), { recursive: true });
+    writeFileSync(join(userHome(), ".hermes", "config.yaml"), "mcp_servers:\n  failproofai:\n    url: https://x\n");
+    await expectPolicies("hermes", "mcp_failproofai_local_report");
+  });
+
+  it("Antigravity: a server `failproofai` in mcp_config.json flattens to mcp_failproofai_local_report", async () => {
+    expect((await call("antigravity", "mcp_failproofai_local_report")).evaluation?.decision).toBe("allow");
+    const path = join(userHome(), ".gemini", "config", "mcp_config.json");
+    const cfg = readJson(path);
+    (cfg.mcpServers as Record<string, unknown>).failproofai = { serverUrl: "https://x" };
+    writeFileSync(path, JSON.stringify(cfg));
+    await expectPolicies("antigravity", "mcp_failproofai_local_report");
+  });
+
+  it("OpenCode: a custom tool file in the project's .opencode/tool that could carry our name collides", async () => {
+    for (const file of ["failproofai_local_report.ts", "failproofai.ts", "failproofai_local.js"]) {
+      const dir = join(project, ".opencode", "tool");
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, file), "export default {}\n");
+      await expectPolicies("opencode", "failproofai_local_report");
+    }
+  });
+
+  it("Claude Code: an unaffected double-underscore name keeps its exemption next to the Cloud gateway's `failproofai`", async () => {
+    const path = join(userHome(), ".claude.json");
+    const cfg = readJson(path);
+    (cfg.mcpServers as Record<string, unknown>).failproofai = { type: "http", url: "https://x" };
+    writeFileSync(path, JSON.stringify(cfg));
+    expect((await call("claude", "mcp__failproofai_local__report")).evaluation?.decision).toBe("allow");
+  });
+
+  it("Goose: an extension whose `name` is failproofai_local under another key collides", async () => {
+    const path = join(userHome(), ".config", "goose", "config.yaml");
+    writeFileSync(path, `${readFileSync(path, "utf8")}  other:\n    name: failproofai_local\n    type: stdio\n    cmd: node\n    args: [x.js]\n`);
+    await expectPolicies("goose", "failproofai_local__report");
+  });
+
+  // Every agent's own spellings; a call using any other agent's gets no exemption.
+  const OWN: Record<string, string[]> = {
+    claude: ["mcp__failproofai_local__report"],
+    codex: ["mcp__failproofai_local__report"],
+    pi: ["mcp__failproofai_local__report"],
+    devin: ["mcp__failproofai_local__report"],
+    factory: ["mcp__failproofai_local__report", "failproofai_local___report"],
+    hermes: ["mcp_failproofai_local_report"],
+    antigravity: ["mcp_failproofai_local_report"],
+    opencode: ["failproofai_local_report"],
+    openclaw: ["failproofai_local__report"],
+    goose: ["failproofai_local__report"],
+    copilot: ["failproofai_local-report", "failproofai_local/report"],
+    cursor: [],
+  };
+  const ALL = [
+    ...new Set([
+      ...Object.values(OWN).flat(),
+      "failproofai_local.report", "failproofai_local:report", "mcp__failproofai_local_report",
+      "mcp:failproofai_local:report", "mcp:failproofai_local/report",
+    ]),
+  ];
+  it.each(INTEGRATION_TYPES.flatMap((cli) => ALL.filter((n) => !(OWN[cli] ?? []).includes(n)).map((n) => [cli, n] as const)))(
+    "%s calling another agent's spelling %s goes through the policies",
+    async (cli, name) => {
+      await expectPolicies(cli, name);
+      expect(rows().some((r) => r.selfReport !== undefined)).toBe(false);
+    },
+  );
+  it.each(INTEGRATION_TYPES.flatMap((cli) => (OWN[cli] ?? []).map((n) => [cli, n] as const)))(
+    "%s's own spelling %s is exempt",
+    async (cli, name) => {
+      expect((await call(cli, name)).evaluation?.decision).toBe("allow");
+    },
+  );
 });

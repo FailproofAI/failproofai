@@ -8,6 +8,7 @@
  * drift apart between them. Change a golden file only together with every
  * implementation.
  */
+import { INTEGRATION_TYPES } from "../../src/hooks/types";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,6 +27,8 @@ import {
   describeSelfReportTool,
   isSelfReportCursorCall,
   isSelfReportToolName,
+  isAnySelfReportToolName,
+  selfReportToolSpellings,
   selfReportInputSchema,
   selfReportInstructions,
 } from "../../src/hooks/self-report";
@@ -139,15 +142,21 @@ describe("Self Reports golden files (CLI)", () => {
     // The golden list is the SDKs' and includes their own `failproofai_report`,
     // which the hook path must never match: it is also OpenCode's name for
     // tool `report` on a server called `failproofai`.
-    for (const name of lines("tool-names.golden.txt")) {
-      const want = name !== "failproofai_report";
-      expect(isSelfReportToolName(name), name).toBe(want);
-      expect(isSelfReportToolName(name.toUpperCase()), name).toBe(want);
+    // The hook takes each agent's own spellings only (review #1105), a subset
+    // of the SDKs' golden list.
+    const golden = new Set(lines("tool-names.golden.txt"));
+    for (const cli of INTEGRATION_TYPES) {
+      for (const name of selfReportToolSpellings(cli)) {
+        expect(golden.has(name), name).toBe(true);
+        expect(isSelfReportToolName(name, cli), `${cli} ${name}`).toBe(true);
+        expect(isSelfReportToolName(name.toUpperCase(), cli), `${cli} ${name}`).toBe(true);
+      }
     }
+    expect(isAnySelfReportToolName("failproofai_report")).toBe(false);
     // The Cloud gateway's server is `failproofai`; its tools are never ours.
     const gateway = ["mcp__failproofai__report", "failproofai__report", "failproofai___report", "mcp_failproofai_report", "failproofai-report", "failproofai/report"];
     for (const name of ["report", "MCP:report", "mcp__other__report", "failproofai_report_x", "xfailproofai_local__report", "failproofai", "failproofai_local", ...gateway]) {
-      expect(isSelfReportToolName(name), name).toBe(false);
+      expect(isAnySelfReportToolName(name), name).toBe(false);
     }
   });
 

@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe("OpenClaw Self Reports tool", () => {
   it("is named with a spelling the hook lets past every policy", () => {
-    expect(isSelfReportToolName(SELF_REPORT_OPENCLAW_TOOL)).toBe(true);
+    expect(isSelfReportToolName(SELF_REPORT_OPENCLAW_TOOL, "openclaw")).toBe(true);
     const manifest = JSON.parse(readFileSync(resolve(__dirname, "../../openclaw-plugin/openclaw.plugin.json"), "utf8"));
     expect(manifest.contracts.tools).toEqual([SELF_REPORT_OPENCLAW_TOOL]);
   });

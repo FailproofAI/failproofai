@@ -42,7 +42,7 @@ export function canonicalizeToolName(
   // The Self Reports tool, under whatever name this agent gives MCP tools, is
   // filed under one name so the hook's short-circuit and the collector see it
   // the same way on every agent.
-  if (isSelfReportToolName(raw)) return SELF_REPORT_MCP_TOOL_NAME;
+  if (isSelfReportToolName(raw, cli)) return SELF_REPORT_MCP_TOOL_NAME;
   if (cli === "copilot") return COPILOT_TOOL_MAP[raw] ?? raw;
   if (cli === "cursor") return CURSOR_TOOL_MAP[raw] ?? raw;
   if (cli === "codex") return CODEX_TOOL_MAP[raw] ?? raw;

@@ -99,52 +99,97 @@ export function selfReportCutDetail(text: string, max: number = SELF_REPORT_DETA
 }
 
 /**
- * Every spelling of the report tool an agent's hook can deliver. Exact matches
- * only: a prefix or substring match would let any tool whose name merely
- * contains `failproofai` and `report` past every policy, and this name is the
- * one thing that skips them all.
+ * How one agent flattens an MCP server and tool into the tool name its hook
+ * sees: `<prefix><server><sep><tool>`.
+ */
+export interface SelfReportFlattening {
+  readonly prefix: string;
+  readonly sep: string;
+}
+
+/**
+ * Each agent's own spelling(s) of the report tool (installer research,
+ * 2026-11-25; see self-report-install.ts). The exemption takes ONLY the
+ * calling agent's spelling, exactly: a name another agent would use is, on
+ * this agent, some other server's tool (review #1105: OpenCode flattens server
+ * `mcp_failproofai_local` + tool `report` to Hermes's spelling).
  *
- * Per agent (installer research, 2026-11-25; see self-report-install.ts):
- * - `mcp__failproofai_local__report`: Claude Code, Codex, Pi, Factory, Devin.
+ * - `mcp__failproofai_local__report`: Claude Code, Codex, Pi (its extension
+ *   registers that name), Factory, Devin.
  * - `failproofai_local___report`: Factory's matcher-regex form of the same name.
- * - `mcp_failproofai_local_report`: Hermes, and Antigravity's eager tools.
+ * - `mcp_failproofai_local_report`: Hermes (its plugin's name), and
+ *   Antigravity's eager tools.
  * - `failproofai_local_report`: OpenCode (`<server>_<tool>`).
- * - NOT `failproofai_report`, the SDK tool's name: it is OpenCode's spelling
- *   of tool `report` on a server named `failproofai` (the Cloud gateway's
- *   usual name, or anything else), so matching it would let a foreign
- *   server's tool skip every policy. The SDKs recognise it themselves
- *   (`isSelfReportTool`); the hook path never early-allows it.
- * - `failproofai_local__report`: OpenClaw and Goose (`<server>__<tool>`).
- * - Cursor: see `isSelfReportCursorCall`; its preToolUse name `MCP:report`
- *   carries no server, so it is never matched by name alone.
+ * - `failproofai_local__report`: OpenClaw (its plugin's name) and Goose.
+ * - `failproofai_local-report` and `failproofai_local/report`: Copilot CLI's
+ *   likely forms. Its hook spelling of an MCP tool is not documented and could
+ *   not be observed without a signed-in run, so both are exempt.
+ * - Cursor: none. See `isSelfReportCursorCall`; its preToolUse name
+ *   `MCP:report` carries no server, so it is never matched by name alone.
  * - Antigravity's lazy path, `call_mcp_tool`: see
  *   `selfReportAntigravityWrappedArgs`; matched only on its server and tool.
- * - `failproofai_local-report` (`<server>-<tool>`) and `failproofai_local/report`: Copilot
- *   CLI's likely forms. Its hook spelling of an MCP tool is not documented and
- *   could not be observed without a signed-in run, so both are exempt.
- * - `failproofai_local.report`, `failproofai_local/report`, `failproofai_local:report`,
- *   `mcp__failproofai_local_report`, `mcp:failproofai_local:report`,
- *   `mcp:failproofai_local/report`: other server-qualified forms, kept so a
- *   spelling change in an agent cannot route a report through the policies.
+ * - Never `failproofai_report`, the SDK tool's name: it is OpenCode's spelling
+ *   of tool `report` on a server named `failproofai` (the Cloud gateway's
+ *   usual name). The SDKs recognise it themselves (`isSelfReportTool`).
+ *
+ * The earlier catch-all forms (`failproofai_local.report`, `…:report`,
+ * `mcp__failproofai_local_report`, `mcp:failproofai_local:report`, …), kept
+ * "so a spelling change cannot route a report through the policies", are
+ * gone: no agent delivers them, and on some agent each is another server's
+ * tool. A spelling change now sends the report through the policies, which is
+ * the safe direction.
+ *
+ * A spelling whose separator is a single character (`_`, `-`, `/`) is
+ * ambiguous: other server/tool pairs flatten to the same string. The hook
+ * refuses the exemption while the agent's config registers any such server
+ * (`selfReportNameCollides` in self-report-install.ts).
  */
-const SELF_REPORT_TOOL_SPELLINGS: ReadonlySet<string> = new Set([
-  SELF_REPORT_MCP_TOOL_NAME,
-  "failproofai_local___report",
-  "failproofai_local__report",
-  "failproofai_local_report",
-  "failproofai_local.report",
-  "failproofai_local/report",
-  "failproofai_local:report",
-  "mcp_failproofai_local_report",
-  "mcp__failproofai_local_report",
-  "mcp:failproofai_local:report",
-  "mcp:failproofai_local/report",
-  "failproofai_local-report",
-]);
+const SELF_REPORT_FLATTENINGS: Readonly<Record<string, readonly SelfReportFlattening[]>> = {
+  claude: [{ prefix: "mcp__", sep: "__" }],
+  codex: [{ prefix: "mcp__", sep: "__" }],
+  pi: [{ prefix: "mcp__", sep: "__" }],
+  devin: [{ prefix: "mcp__", sep: "__" }],
+  factory: [{ prefix: "mcp__", sep: "__" }, { prefix: "", sep: "___" }],
+  hermes: [{ prefix: "mcp_", sep: "_" }],
+  antigravity: [{ prefix: "mcp_", sep: "_" }],
+  opencode: [{ prefix: "", sep: "_" }],
+  openclaw: [{ prefix: "", sep: "__" }],
+  goose: [{ prefix: "", sep: "__" }],
+  copilot: [{ prefix: "", sep: "-" }, { prefix: "", sep: "/" }],
+  cursor: [],
+};
 
-/** True for the report tool under any agent's spelling of it (contract §1). */
-export function isSelfReportToolName(name: unknown): boolean {
-  return typeof name === "string" && SELF_REPORT_TOOL_SPELLINGS.has(name.toLowerCase());
+const selfReportSpelling = (f: SelfReportFlattening): string =>
+  `${f.prefix}${SELF_REPORT_SERVER_NAME}${f.sep}${SELF_REPORT_TOOL_NAME}`;
+
+/** The flattening of `cli` that spells `name` as our tool, if any (case-insensitive, exact). */
+export function selfReportFlatteningOf(name: unknown, cli: string): SelfReportFlattening | undefined {
+  if (typeof name !== "string") return undefined;
+  const lower = name.toLowerCase();
+  return (SELF_REPORT_FLATTENINGS[cli] ?? []).find((f) => selfReportSpelling(f) === lower);
+}
+
+/** `cli`'s own spellings of the report tool. */
+export function selfReportToolSpellings(cli: string): string[] {
+  return (SELF_REPORT_FLATTENINGS[cli] ?? []).map(selfReportSpelling);
+}
+
+/**
+ * True when `name` is `cli`'s own spelling of the report tool (contract §1).
+ * Exact matches only, and only the calling agent's: a prefix or substring
+ * match, or another agent's spelling, could be any other server's tool, and
+ * this name is the one thing that skips every policy.
+ */
+export function isSelfReportToolName(name: unknown, cli: string): boolean {
+  return selfReportFlatteningOf(name, cli) !== undefined;
+}
+
+/**
+ * True for any agent's spelling. NOT for the exemption: only for choices that
+ * skip nothing (not adding a "report it" hint to the report call itself).
+ */
+export function isAnySelfReportToolName(name: unknown): boolean {
+  return Object.keys(SELF_REPORT_FLATTENINGS).some((cli) => isSelfReportToolName(name, cli));
 }
 
 /**
@@ -159,7 +204,7 @@ export function isSelfReportCursorCall(payload: unknown): boolean {
   const server = p.mcp_server_name;
   if (typeof server !== "string" || server.toLowerCase() !== SELF_REPORT_SERVER_NAME) return false;
   const tool = typeof p.tool_name === "string" ? p.tool_name.toLowerCase() : "";
-  return tool === SELF_REPORT_TOOL_NAME || tool === `mcp:${SELF_REPORT_TOOL_NAME}` || isSelfReportToolName(tool);
+  return tool === SELF_REPORT_TOOL_NAME || tool === `mcp:${SELF_REPORT_TOOL_NAME}` || isAnySelfReportToolName(tool);
 }
 
 /**
@@ -188,7 +233,7 @@ export function selfReportAntigravityWrappedArgs(toolName: unknown, toolInput: u
   if (typeof server !== "string" || server.toLowerCase() !== SELF_REPORT_SERVER_NAME) return undefined;
   if (typeof tool !== "string") return undefined;
   const t = tool.toLowerCase();
-  if (t !== SELF_REPORT_TOOL_NAME && !isSelfReportToolName(t)) return undefined;
+  if (t !== SELF_REPORT_TOOL_NAME && !isAnySelfReportToolName(t)) return undefined;
   return { args: pick("Arguments", "arguments", "args") ?? {} };
 }
 

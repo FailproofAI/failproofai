@@ -41,7 +41,7 @@ import { join } from "node:path";
 import { failproofaiHome } from "./fp-home";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, selfReportInstructions } from "./self-report";
-import { isSelfReportToolName, SELF_REPORT_SERVER_NAME, selfReportAntigravityWrappedArgs } from "./self-report-names";
+import { isAnySelfReportToolName, SELF_REPORT_SERVER_NAME, selfReportAntigravityWrappedArgs } from "./self-report-names";
 import type { IntegrationType } from "./types";
 
 export const SELF_REPORT_FAILURE_HINT = `If this blocks you and you can't fix it, call ${SELF_REPORT_SERVER_NAME}'s \`report\` tool once.`;
@@ -310,7 +310,7 @@ export function selfReportFailureHint(input: SelfReportHintInput): { exitCode: n
   if (!channel || !input.sessionId) return null;
   const { payload } = input;
   const tool = payload.tool_name;
-  if (isSelfReportToolName(tool) || selfReportAntigravityWrappedArgs(tool, payload.tool_input)) return null;
+  if (isAnySelfReportToolName(tool) || selfReportAntigravityWrappedArgs(tool, payload.tool_input)) return null;
   if (typeof tool === "string" && /(^|[^a-z])report$/i.test(tool) && String(payload.mcp_server_name ?? "").toLowerCase() === SELF_REPORT_SERVER_NAME) return null;
   if (!selfReportToolFailed(input.eventType, payload)) return null;
   if (blockedByFailproofai(payload)) return null;

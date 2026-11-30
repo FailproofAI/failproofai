@@ -89,14 +89,14 @@
  * as a conflict. An entry named `failproofai` (the Cloud MCP gateway, or
  * anything else) is not ours by name and is never read, changed or reported.
  */
-import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser/lib/esm/main.js";
-import { isMap, type Document } from "yaml";
+import { isMap, parse as parseYaml, type Document } from "yaml";
 import { writeConfigFileAtomic } from "./safe-config-write";
 import { codexHome } from "./codex-system-hooks";
 import { claudeConfigDir, getIntegration, readYamlDoc, writeYamlDoc, UnreadableAgentConfigError } from "./integrations";
@@ -112,6 +112,8 @@ import {
   SELF_REPORT_DEFAULT_CATEGORIES,
   SELF_REPORT_SERVER_NAME,
   SELF_REPORT_SERVER_RECORDS,
+  SELF_REPORT_TOOL_NAME,
+  selfReportFlatteningOf,
 } from "./self-report";
 import { listHermesProfiles } from "../../lib/hermes-profiles";
 import { listOpenClawProfiles } from "../../lib/openclaw-profiles";
@@ -1403,6 +1405,156 @@ export function selfReportRegistrationOwned(agent: IntegrationType, cwd: string 
     return !projectScoped || !projectDefinesSelfReportServer(cwd as string);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Project files each agent reads MCP servers from, where that is known to be
+ * narrower than every file in `PROJECT_MCP_FILES` (the default).
+ */
+const PROJECT_MCP_FILES_BY_AGENT: Partial<Record<IntegrationType, readonly string[]>> = {
+  opencode: ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"],
+  antigravity: [".gemini/settings.json", ".gemini/config/mcp_config.json"],
+};
+
+/** User-scope files `agent` may also read servers or tools from, beside the ones sync writes. */
+function extraUserServerFiles(agent: IntegrationType): string[] {
+  if (agent === "opencode") {
+    const dirs = [resolve(homedir(), ".config", "opencode")];
+    const xdg = process.env.XDG_CONFIG_HOME?.trim();
+    if (xdg) dirs.push(resolve(xdg, "opencode"));
+    const out = dirs.flatMap((d) => ["opencode.json", "opencode.jsonc", "config.json"].map((f) => resolve(d, f)));
+    const explicit = process.env.OPENCODE_CONFIG?.trim();
+    if (explicit) out.push(resolve(explicit));
+    return out;
+  }
+  if (agent === "antigravity") return [resolve(homedir(), ".gemini", "settings.json")];
+  return [];
+}
+
+/**
+ * Directories of OpenCode custom tools: a file there defines a tool named
+ * after it (`<file>`, or `<file>_<export>` for each further export), so it
+ * flattens like a server does.
+ */
+function opencodeToolDirs(projectDirs: readonly string[]): string[] {
+  const roots = [resolve(homedir(), ".config", "opencode")];
+  const xdg = process.env.XDG_CONFIG_HOME?.trim();
+  if (xdg) roots.push(resolve(xdg, "opencode"));
+  for (const d of projectDirs) roots.push(resolve(d, ".opencode"));
+  return roots.flatMap((r) => [resolve(r, "tool"), resolve(r, "tools")]);
+}
+
+/**
+ * Every server name in one config file: the keys of each server map, and any
+ * entry's own `name` (Goose names an extension by it). `ours` marks the entry
+ * under our own key, whose names are our registration's. Throws when unreadable.
+ */
+function serverNamesIn(path: string, extraContainers: readonly string[][] = []): ServerName[] {
+  const text = readFileSync(path, "utf8");
+  let doc: unknown;
+  if (path.endsWith(".toml")) {
+    doc = parseToml(text);
+  } else if (path.endsWith(".yaml") || path.endsWith(".yml")) {
+    doc = parseYaml(text);
+  } else {
+    const errors: ParseError[] = [];
+    doc = parseJsonc(text, errors, { allowTrailingComma: true });
+    if (errors.length > 0) throw new UnreadableAgentConfigError(path, "it is not valid JSON");
+  }
+  return serverNamesInDoc(doc, extraContainers);
+}
+
+interface ServerName {
+  name: string;
+  ours: boolean;
+}
+
+function serverNamesInDoc(doc: unknown, extraContainers: readonly string[][] = []): ServerName[] {
+  const out: ServerName[] = [];
+  for (const container of [...PROJECT_MCP_CONTAINERS, ...extraContainers]) {
+    const holder = getIn(doc, container);
+    if (!holder || typeof holder !== "object" || Array.isArray(holder)) continue;
+    for (const [key, value] of Object.entries(holder as Record<string, unknown>)) {
+      const ours = key === SELF_REPORT_SERVER_NAME;
+      out.push({ name: key, ours });
+      const name = value && typeof value === "object" ? (value as Record<string, unknown>).name : undefined;
+      if (typeof name === "string") out.push({ name, ours: ours && name === SELF_REPORT_SERVER_NAME });
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether some OTHER server or tool `agent` can see could be the one the hook
+ * names `toolName`, so the name alone cannot say the call is our report tool
+ * (review #1105). An agent that joins server and tool with a single character
+ * makes that possible: on OpenCode server `failproofai` + tool `local_report`
+ * is `failproofai_local_report`, our tool's name there, and on Hermes and
+ * Antigravity server `failproofai` + tool `local_report` is
+ * `mcp_failproofai_local_report`. Any server whose name (as written, or with
+ * every character outside `[a-z0-9_]` read as `_`, the way agents sanitise
+ * names) followed by the separator starts our name counts: its tool list is
+ * not ours to read, so it could hold the rest.
+ *
+ * Reads the agent's user files and every project file at or above `cwd` it
+ * may read. True (no exemption) for a name that is not `agent`'s own spelling,
+ * and whenever a file cannot be read or parsed.
+ */
+export function selfReportNameCollides(agent: IntegrationType, cwd: string | undefined, toolName: unknown): boolean {
+  const f = selfReportFlatteningOf(toolName, agent);
+  if (!f) return true;
+  const want = `${f.prefix}${SELF_REPORT_SERVER_NAME}${f.sep}${SELF_REPORT_TOOL_NAME}`;
+  const collides = (server: string | ServerName): boolean => {
+    if (typeof server !== "string") return !server.ours && collides(server.name);
+    const lower = server.toLowerCase();
+    return [lower, lower.replace(/[^a-z0-9_]/g, "_")].some((s) => {
+      const head = `${f.prefix}${s}${f.sep}`;
+      return s !== "" && want.length > head.length && want.startsWith(head);
+    });
+  };
+  try {
+    const target = SELF_REPORT_MCP_TARGETS[agent];
+    if (!target) return true;
+    const dirs: string[] = [];
+    if (!USER_SCOPE_ONLY.includes(agent)) {
+      if (typeof cwd !== "string" || cwd.trim() === "") return true;
+      for (let d = resolve(cwd); ; d = dirname(d)) {
+        dirs.push(d);
+        if (dirname(d) === d) break;
+      }
+    }
+    const files = [...target.paths(), ...extraUserServerFiles(agent)];
+    const rels = PROJECT_MCP_FILES_BY_AGENT[agent] ?? PROJECT_MCP_FILES;
+    for (const dir of dirs) for (const rel of rels) files.push(resolve(dir, rel));
+    for (const path of files) {
+      if (!existsSync(path)) continue;
+      if (serverNamesIn(path).some(collides)) return true;
+    }
+    if (agent === "claude") {
+      const claudeJson = claudeUserConfigPath();
+      if (existsSync(claudeJson)) {
+        const errors: ParseError[] = [];
+        const doc = parseJsonc(readFileSync(claudeJson, "utf8"), errors, { allowTrailingComma: true }) as Record<string, unknown> | undefined;
+        if (errors.length > 0 || !doc || typeof doc !== "object") return true;
+        const projects = doc.projects as Record<string, unknown> | undefined;
+        for (const dir of dirs) {
+          if (projects && typeof projects === "object" && serverNamesInDoc(projects[dir]).some(collides)) return true;
+        }
+      }
+    }
+    if (agent === "opencode") {
+      for (const toolDir of opencodeToolDirs(dirs)) {
+        if (!existsSync(toolDir)) continue;
+        for (const file of readdirSync(toolDir)) {
+          const stem = file.replace(/\.[^.]*$/, "");
+          if (stem.toLowerCase() === want || collides(stem)) return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return true;
   }
 }
 

@@ -166,7 +166,7 @@ export function selfReportMarkAgentPid(
     const parsed = JSON.parse(stdin) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return stdin;
     const { [SELF_REPORT_AGENT_PID_KEY]: dropped, [SELF_REPORT_AGENT_PIDS_KEY_V1]: droppedV1, ...rest } = parsed as Record<string, unknown>;
-    const stamp = sessionEvent || (maybeReport && isSelfReportToolName(rest.tool_name));
+    const stamp = sessionEvent || (maybeReport && isSelfReportToolName(rest.tool_name, cli));
     const pid = stamp ? agentPid() : undefined;
     if (pid !== undefined) return JSON.stringify({ ...rest, [SELF_REPORT_AGENT_PID_KEY]: pid, [SELF_REPORT_AGENT_PIDS_KEY_V1]: [pid] });
     return dropped === undefined && droppedV1 === undefined ? stdin : JSON.stringify(rest);

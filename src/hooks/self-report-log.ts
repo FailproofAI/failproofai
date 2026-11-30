@@ -22,7 +22,7 @@
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { daemonSocket } from "./fp-home";
-import { SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
+import { SELF_REPORT_DETAIL_MAX, selfReportClip, selfReportCutDetail } from "./self-report-names";
 
 
 /** The whole budget for one event, connect to close. */
@@ -103,7 +103,9 @@ function selfReportLogSend(event: SelfReportLogEvent): Promise<void> {
           protocolVersion: SELF_REPORT_LOG_PROTOCOL_VERSION,
           event: {
             ...event,
-            ...(event.preview !== undefined ? { preview: selfReportClip(event.preview, SELF_REPORT_LOG_PREVIEW_CHARS) } : {}),
+            // Bounded without leaving part of a token at the cut (F18): a
+            // fragment is what the daemon's scrubber cannot recognise.
+            ...(event.preview !== undefined ? { preview: selfReportCutDetail(event.preview, SELF_REPORT_LOG_PREVIEW_CHARS) } : {}),
             ...(event.rawCategory !== undefined ? { rawCategory: selfReportClip(event.rawCategory, SELF_REPORT_LOG_RAW_CATEGORY_CHARS) } : {}),
           },
         }),

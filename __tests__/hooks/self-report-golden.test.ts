@@ -21,6 +21,8 @@ import {
   SELF_REPORT_SERVER_RECORDS,
   selfReportArgs,
   selfReportClip,
+  selfReportCutDetail,
+  SELF_REPORT_DETAIL_CUT_MARKER,
   describeSelfReportTool,
   isSelfReportCursorCall,
   isSelfReportToolName,
@@ -50,7 +52,7 @@ describe("Self Reports golden files (CLI)", () => {
     expect(golden("instructions.golden.txt").length).toBeLessThan(600);
   });
 
-  it("cuts detail in code points, as the shared truncation cases say", () => {
+  it("cuts text in code points, as the shared truncation cases say", () => {
     const fixture = JSON.parse(golden("truncation.golden.json")) as {
       max: number;
       cases: { pad_char: string; pad: number; tail: string; expected_tail: string }[];
@@ -60,12 +62,35 @@ describe("Self Reports golden files (CLI)", () => {
       const want = c.pad_char.repeat(c.pad) + c.expected_tail;
       const label = `${c.pad} x ${JSON.stringify(c.pad_char)} + ${JSON.stringify(c.tail)}`;
       expect(selfReportClip(input, fixture.max), label).toBe(want);
-      expect(selfReportArgs({ category: "looping", detail: input }).detail, label).toBe(want);
     }
     // A lone surrogate (which no golden JSON can carry) becomes U+FFFD, never an unpaired escape.
     expect(selfReportClip("a\ud83d")).toBe("a\ufffd");
     expect(selfReportClip("\ude00b")).toBe("\ufffdb");
     expect(JSON.stringify(selfReportArgs({ detail: "x\ud83d" }))).not.toMatch(/\\ud83d/);
+  });
+
+  // Round 3: a credential running past the 2000 cut was kept as a fragment no
+  // scrubber recognised, and uploaded raw. The detail cut never leaves part of
+  // a token at the end, the same way in every implementation.
+  it("cuts a report's detail without leaving part of a token, as the shared detail_cut cases say", () => {
+    const fixture = JSON.parse(golden("truncation.golden.json")) as {
+      max: number;
+      detail_cut: { marker: string; whitespace: string; cases: { name: string; input: [string, number][]; expected: [string, number][] }[] };
+    };
+    const join = (parts: [string, number][]) => parts.map(([t, n]) => t.repeat(n)).join("");
+    expect(SELF_REPORT_DETAIL_CUT_MARKER).toBe(fixture.detail_cut.marker);
+    expect(fixture.detail_cut.cases.length).toBeGreaterThan(5);
+    for (const c of fixture.detail_cut.cases) {
+      const input = join(c.input);
+      const want = join(c.expected);
+      expect(selfReportCutDetail(input, fixture.max), c.name).toBe(want);
+      expect(selfReportArgs({ category: "looping", detail: input }).detail, c.name).toBe(want);
+    }
+    // Every whitespace character in the list splits a token; nothing else does.
+    for (const ws of fixture.detail_cut.whitespace) {
+      expect(selfReportCutDetail(`ok${ws}${"t".repeat(2100)}`, fixture.max), JSON.stringify(ws)).toBe("ok");
+    }
+    expect(selfReportCutDetail(`ok\u00a0${"t".repeat(2100)}`, fixture.max)).toBe(SELF_REPORT_DETAIL_CUT_MARKER);
   });
 
   it("resolves a report's category by the shared rules and runs every shared case", () => {

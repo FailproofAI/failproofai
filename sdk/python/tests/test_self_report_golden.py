@@ -120,5 +120,25 @@ def test_truncation_counts_code_points_like_every_recorder():
         pad = case["pad_char"] * case["pad"]
         text, want = pad + case["tail"], pad + case["expected_tail"]
         assert clip_report_text(text) == want, case
+
+
+def test_detail_cut_never_leaves_part_of_a_token_like_every_recorder():
+    """Round 3: a credential running past the cut was uploaded as a fragment."""
+    from failproofai_sdk._events import DETAIL_CUT_MARKER, cut_report_detail
+
+    fixture = json.loads(golden("truncation.golden.json"))
+    spec = fixture["detail_cut"]
+    assert spec["marker"] == DETAIL_CUT_MARKER
+    assert len(spec["cases"]) > 5
+
+    def join(parts):
+        return "".join(text * n for text, n in parts)
+
+    for case in spec["cases"]:
+        text, want = join(case["input"]), join(case["expected"])
+        assert cut_report_detail(text, fixture["max"]) == want, case["name"]
         # Arguments that are not JSON are kept whole as the detail, cut the same way.
-        assert _self_report.parse_arguments(text) == ("", want), case
+        assert _self_report.parse_arguments(text) == ("", want), case["name"]
+    for ws in spec["whitespace"]:
+        assert cut_report_detail("ok" + ws + "t" * 2100) == "ok", repr(ws)
+    assert cut_report_detail("ok\u00a0" + "t" * 2100) == DETAIL_CUT_MARKER

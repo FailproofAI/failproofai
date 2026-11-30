@@ -36,8 +36,10 @@ export {
   isSelfReportCursorCall,
   selfReportAntigravityWrappedArgs,
   selfReportClip,
+  selfReportCutDetail,
+  SELF_REPORT_DETAIL_CUT_MARKER,
 } from "./self-report-names";
-import { SELF_REPORT_DEFAULT_PORT, SELF_REPORT_DETAIL_MAX, selfReportClip } from "./self-report-names";
+import { SELF_REPORT_DEFAULT_PORT, SELF_REPORT_DETAIL_MAX, selfReportClip, selfReportCutDetail } from "./self-report-names";
 
 // ── Categories (contract §2) ────────────────────────────────────────────────
 
@@ -227,7 +229,7 @@ export function selfReportArgs(input: unknown, max: number = SELF_REPORT_DETAIL_
   const detail = selfReportArg(rec, "detail", SELF_REPORT_ARG_ALIASES.detail);
   return {
     category: selfReportClip(category, max),
-    detail: selfReportClip(detail, max),
+    detail: selfReportCutDetail(detail, max),
   };
 }
 

@@ -38,7 +38,7 @@ import {
 import { claudeConfigDir, getIntegration } from "./integrations";
 import { getHookActivityEntriesSince } from "./hook-activity-store";
 import { readEnabledSelfReport, resolveSelfReportCategory, selfReportArgs } from "./self-report";
-import { selfReportClip } from "./self-report-names";
+import { selfReportClip, selfReportCutDetail } from "./self-report-names";
 import { selfReportRowAgentPid, selfReportServerAgentPid } from "./self-report-ancestry";
 import { failproofaiHome } from "./fp-home";
 
@@ -230,7 +230,7 @@ export function selfReportHookRecordedRecently(
 ): boolean {
   if (!cwd || agentPid === undefined || !Number.isSafeInteger(agentPid) || agentPid <= 1) return false;
   const { category, detail } = selfReportArgs(args ?? {});
-  const want = { category: selfReportClip(category), detail: selfReportClip(detail) };
+  const want = { category: selfReportClip(category), detail: selfReportCutDetail(detail) };
   // The hook row holds the category as it was resolved against the list
   // (resolveSelfReportCategory), so a call whose category was missing or
   // misspelt matches it by that name; the name as sent still matches too.

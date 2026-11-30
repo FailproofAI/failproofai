@@ -351,9 +351,31 @@ export function clipReportText(text: string, max: number = SELF_REPORT_DETAIL_LI
   return out;
 }
 
-/** `detail` cut to `SELF_REPORT_DETAIL_LIMIT` code points, never through a surrogate pair. */
-export function clipDetail(detail: string): string {
-  return clipReportText(detail);
+/** What a detail cut down to nothing reads as (truncation.golden.json `detail_cut`). */
+export const DETAIL_CUT_MARKER = "[detail cut]";
+
+/** The whitespace the detail cut splits on: ASCII only, so every implementation agrees. */
+const CUT_WHITESPACE = new Set([" ", "\t", "\n", "\r", "\f", "\v"]);
+
+/**
+ * `detail` cut to `max` code points (never through a surrogate pair) without
+ * leaving part of a token at the end. A credential running past the cut (a
+ * long JWT or key) would otherwise be kept as a fragment that no secret
+ * scrubber recognises, and be uploaded as such. When the code point right
+ * after the cut is not whitespace, the trailing run of non-whitespace is
+ * dropped; then trailing whitespace; an empty result is `DETAIL_CUT_MARKER`.
+ * The CLI, the daemon and the Python SDK do the same;
+ * `test-fixtures/self-report/truncation.golden.json` `detail_cut` holds the cases.
+ */
+export function clipDetail(detail: string, max: number = SELF_REPORT_DETAIL_LIMIT): string {
+  const points = [...clipReportText(detail, Infinity)];
+  if (points.length <= max) return points.join("");
+  const head = points.slice(0, max);
+  if (!CUT_WHITESPACE.has(points[max]!)) {
+    while (head.length > 0 && !CUT_WHITESPACE.has(head[head.length - 1]!)) head.pop();
+  }
+  while (head.length > 0 && CUT_WHITESPACE.has(head[head.length - 1]!)) head.pop();
+  return head.length > 0 ? head.join("") : DETAIL_CUT_MARKER;
 }
 
 /**

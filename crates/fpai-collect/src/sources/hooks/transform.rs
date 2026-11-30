@@ -1002,7 +1002,7 @@ fn self_report_event(row: &HookRow, session_id: &str, environment: &str) -> Opti
     );
     m.insert(
         "detail".into(),
-        json!(crate::self_report::truncate_chars(
+        json!(crate::self_report::cut_detail(
             report.detail.as_deref().unwrap_or_default(),
             crate::self_report::MAX_DETAIL_CHARS
         )),

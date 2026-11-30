@@ -97,7 +97,9 @@ describe("tool text and schema (contract §3)", () => {
 
   it("selfReportArgs keeps unknown categories, defaults detail to empty, cuts at 2000, and unwraps arguments", () => {
     expect(selfReportArgs({ category: "nope" })).toEqual({ category: "nope", detail: "" });
-    expect(selfReportArgs({ category: "looping", detail: "z".repeat(3000) }).detail).toHaveLength(2000);
+    // Cut at 2000 code points, never leaving part of a token at the end.
+    expect(selfReportArgs({ category: "looping", detail: "z ".repeat(1500) }).detail).toBe("z ".repeat(1000).trimEnd());
+    expect(selfReportArgs({ category: "looping", detail: "z".repeat(3000) }).detail).toBe("[detail cut]");
     expect(selfReportArgs({ arguments: { category: "looping", detail: "d" } })).toEqual({ category: "looping", detail: "d" });
     expect(selfReportArgs({ arguments: '{"category":"looping","detail":"s"}' })).toEqual({ category: "looping", detail: "s" });
     expect(selfReportArgs(undefined)).toEqual({ category: "", detail: "" });

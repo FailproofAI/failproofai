@@ -40,6 +40,7 @@ import {
   resolveSelfReportCategory,
   selfReportArgs,
   selfReportClip,
+  selfReportCutDetail,
   selfReportInputSchema,
   selfReportInstructions,
   selfReportSettingsState,
@@ -295,7 +296,7 @@ export async function writeSelfReportEvent(input: SelfReportEventInput): Promise
     agent_id: selfReportAgentId(input.integration, match?.cwd ?? input.cwd),
     type: "self_report",
     category: selfReportClip(input.category),
-    detail: selfReportClip(input.detail),
+    detail: selfReportCutDetail(input.detail),
     source: "mcp",
     // Wire order as the SDK writers build it: environment after the event's own fields.
     environment: await selfReportEnvironment(),

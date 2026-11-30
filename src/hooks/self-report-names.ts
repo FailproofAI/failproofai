@@ -69,6 +69,35 @@ export function selfReportLogCategoryText(raw: string): string {
   return `(${n} characters, not shown)`;
 }
 
+/** What a detail cut down to nothing reads as (test-fixtures/self-report/truncation.golden.json `detail_cut`). */
+export const SELF_REPORT_DETAIL_CUT_MARKER = "[detail cut]";
+
+/** The whitespace the detail cut splits on: ASCII only, so every implementation agrees. */
+const SELF_REPORT_CUT_WHITESPACE = new Set([" ", "\t", "\n", "\r", "\f", "\v"]);
+
+/**
+ * A report's detail cut to `max` code points without leaving part of a token
+ * at the end. A credential that runs past the cut (a JWT, a long key) would
+ * otherwise be kept as a fragment that no secret scrubber recognises any more,
+ * and be uploaded and logged as such (review round 3). So when the cut lands
+ * inside a run of non-whitespace, that whole trailing run is dropped; trailing
+ * whitespace goes too; and if nothing is left the detail is
+ * `SELF_REPORT_DETAIL_CUT_MARKER`. Text that fits is returned whole (with
+ * lone surrogates replaced, as `selfReportClip` does). The same rule runs in
+ * the daemon (`cut_detail`) and both SDKs; truncation.golden.json `detail_cut`
+ * holds the cases.
+ */
+export function selfReportCutDetail(text: string, max: number = SELF_REPORT_DETAIL_MAX): string {
+  const points = [...selfReportClip(text, Number.MAX_SAFE_INTEGER)];
+  if (points.length <= max) return points.join("");
+  const head = points.slice(0, max);
+  if (!SELF_REPORT_CUT_WHITESPACE.has(points[max])) {
+    while (head.length > 0 && !SELF_REPORT_CUT_WHITESPACE.has(head[head.length - 1])) head.pop();
+  }
+  while (head.length > 0 && SELF_REPORT_CUT_WHITESPACE.has(head[head.length - 1])) head.pop();
+  return head.length > 0 ? head.join("") : SELF_REPORT_DETAIL_CUT_MARKER;
+}
+
 /**
  * Every spelling of the report tool an agent's hook can deliver. Exact matches
  * only: a prefix or substring match would let any tool whose name merely

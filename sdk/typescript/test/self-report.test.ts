@@ -20,7 +20,7 @@ import { setLogger } from "../src/logger.js";
 import { runtime } from "../src/runtime.js";
 import * as schema from "../src/schema.js";
 import { agent, session, toolCall } from "../src/scopes.js";
-import { DEFAULT_SELF_REPORT_CATEGORIES, clipDetail } from "../src/self-report-spec.js";
+import { DEFAULT_SELF_REPORT_CATEGORIES, DETAIL_CUT_MARKER, clipDetail, clipReportText } from "../src/self-report-spec.js";
 import { flushed, useSpool } from "./helpers.js";
 import type { Spool } from "./helpers.js";
 
@@ -154,12 +154,13 @@ describe("event.selfReport and selfReport()", () => {
   it("records an unknown category as-is, a missing detail as empty, and cuts detail at 2000", async () => {
     await session({ sessionId: "s1" }, () => {
       failproofai.selfReport("not_a_category");
-      failproofai.event.selfReport("looping", "x".repeat(2500));
+      failproofai.event.selfReport("looping", "x ".repeat(1250));
       failproofai.selfReport("looping", `${"y".repeat(1999)}😀`);
     });
     const [unknown, long, surrogate] = await reports();
     expect(unknown).toMatchObject({ category: "not_a_category", detail: "" });
-    expect((long!.detail as string).length).toBe(2000);
+    // Cut at 2000 code points, never leaving part of a token (the trailing space goes too).
+    expect(long!.detail).toBe("x ".repeat(1000).trimEnd());
     // 2000 code points, as the daemon and the Python SDK count: the emoji is the 2000th.
     expect(surrogate!.detail).toBe(`${"y".repeat(1999)}😀`);
   });
@@ -174,11 +175,34 @@ describe("event.selfReport and selfReport()", () => {
       failproofai.selfReport("lo\ud83dping", "x\ud83d");
     });
     const recorded = await reports();
-    fixture.cases.forEach((c, i) => {
-      expect(recorded[i]!.detail, JSON.stringify(c.tail)).toBe(c.pad_char.repeat(c.pad) + c.expected_tail);
-      expect(clipDetail(c.pad_char.repeat(c.pad) + c.tail)).toBe(c.pad_char.repeat(c.pad) + c.expected_tail);
+    // The plain code-point cut (categories, any text) follows `cases`; a
+    // report's detail follows `detail_cut` (below).
+    fixture.cases.forEach((c) => {
+      expect(clipReportText(c.pad_char.repeat(c.pad) + c.tail, fixture.max)).toBe(c.pad_char.repeat(c.pad) + c.expected_tail);
     });
     expect(recorded.at(-1)).toMatchObject({ category: "lo\ufffdping", detail: "x\ufffd" });
+  });
+
+  // Round 3: a credential running past the 2000 cut was uploaded as a fragment
+  // no scrubber recognised. Every implementation cuts the same way.
+  it("cuts a detail without leaving part of a token, as the shared detail_cut cases say", async () => {
+    const fixture = JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "test-fixtures", "self-report", "truncation.golden.json"), "utf8")) as {
+      max: number;
+      detail_cut: { marker: string; whitespace: string; cases: { name: string; input: [string, number][]; expected: [string, number][] }[] };
+    };
+    const joinParts = (parts: [string, number][]) => parts.map(([t, n]) => t.repeat(n)).join("");
+    expect(DETAIL_CUT_MARKER).toBe(fixture.detail_cut.marker);
+    expect(fixture.detail_cut.cases.length).toBeGreaterThan(5);
+    await session({ sessionId: "cut" }, () => {
+      for (const c of fixture.detail_cut.cases) failproofai.selfReport("looping", joinParts(c.input));
+    });
+    const recorded = await reports();
+    fixture.detail_cut.cases.forEach((c, i) => {
+      expect(clipDetail(joinParts(c.input), fixture.max), c.name).toBe(joinParts(c.expected));
+      expect(recorded[i]!.detail, c.name).toBe(joinParts(c.expected));
+    });
+    for (const ws of fixture.detail_cut.whitespace) expect(clipDetail(`ok${ws}${"t".repeat(2100)}`), JSON.stringify(ws)).toBe("ok");
+    expect(clipDetail(`ok\u00a0${"t".repeat(2100)}`)).toBe(DETAIL_CUT_MARKER);
   });
 
   it("takes an explicit session, agent, tool call id and custom fields", async () => {

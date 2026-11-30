@@ -895,12 +895,13 @@ fn a_self_report_row_also_emits_a_self_report_event() {
 #[test]
 fn a_self_report_with_missing_fields_is_still_recorded() {
     let mut v: Value = serde_json::from_str(&self_report_row(1785740912184)).unwrap();
-    v["selfReport"] = serde_json::json!({"category": "made_up", "detail": "x".repeat(2500)});
+    v["selfReport"] = serde_json::json!({"category": "made_up", "detail": "x ".repeat(1250)});
     v.as_object_mut().unwrap().remove("toolCallId");
     let events = transform::to_events(&parse(&v.to_string()), 0, "local");
     let report = &events[2];
     assert_eq!(report["category"], "made_up", "unknown categories are kept");
-    assert_eq!(report["detail"].as_str().unwrap().chars().count(), 2000);
+    // Cut at 2000 chars, never leaving part of a token (the trailing space goes too).
+    assert_eq!(report["detail"].as_str().unwrap().chars().count(), 1999);
     assert_eq!(report["source"], "mcp");
     assert!(report.get("tool_call_id").is_none());
 

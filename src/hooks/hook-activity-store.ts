@@ -25,7 +25,7 @@ import { join } from "node:path";
 import type { IntegrationType } from "./types";
 import { hookActivityDir } from "./fp-home";
 import { sanitizeJevActivity, type JevCheckRecord } from "./jev-activity";
-import { selfReportClip } from "./self-report-names";
+import { selfReportClip, selfReportCutDetail } from "./self-report-names";
 import { selfReportAgentPidOf } from "./self-report-ancestry";
 
 export const PAGE_SIZE = 25;
@@ -313,7 +313,7 @@ function sanitizeSelfReportActivity(entry: HookActivityEntry): HookActivityEntry
   const rec = sr as Record<string, unknown>;
   out.selfReport = {
     category: typeof rec.category === "string" ? selfReportClip(rec.category) : "",
-    detail: typeof rec.detail === "string" ? selfReportClip(rec.detail) : "",
+    detail: typeof rec.detail === "string" ? selfReportCutDetail(rec.detail) : "",
     source: "mcp",
   };
   return out;

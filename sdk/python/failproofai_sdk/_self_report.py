@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from failproofai_sdk import _runtime
-from failproofai_sdk._events import clip_report_text
+from failproofai_sdk._events import clip_report_text, cut_report_detail
 from failproofai_sdk._resolver import failproofai_home
 
 logger = logging.getLogger(__name__)
@@ -432,11 +432,11 @@ def parse_arguments(arguments: Any) -> tuple[str, str]:
             try:
                 arguments = json.loads(text)
             except ValueError:
-                return "", clip_report_text(text)
+                return "", cut_report_detail(text)
     if arguments is None:
         arguments = {}
     if not isinstance(arguments, dict):
-        return "", clip_report_text(_coerce_text(arguments))
+        return "", cut_report_detail(_coerce_text(arguments))
     return _first_text(arguments, "category"), _first_text(arguments, "detail")
 
 

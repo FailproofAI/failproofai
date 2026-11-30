@@ -29,7 +29,10 @@ see `scripts/changelog-section.py`.
   open in several sessions is never resolved by the tool name instead, and with
   an explicit session the call id is taken only from the one open report call of
   that session and agent. `detail` is cut to 2000 code points with no lone
-  surrogate, as the daemon cuts it. `openai_responses_tool()` sets
+  surrogate, as the daemon cuts it, and never with part of a token left at the
+  end: a credential running past the cut is dropped whole, so upload redaction
+  still recognises what is kept (a detail that is one long token reads
+  `[detail cut]`). `openai_responses_tool()` sets
   `strict: True`. `uninstrument("pydantic_ai")` leaves runs of a hand-attached
   `FailproofAI()` to finish. The CrewAI tool is never cached and runs in the
   caller's context on CrewAI's async path. Still no runtime dependencies.

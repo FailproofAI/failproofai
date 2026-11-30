@@ -85,6 +85,42 @@ def clip_report_text(text: str, limit: "int | None" = SELF_REPORT_DETAIL_LIMIT) 
     return text if limit is None else text[:limit]
 
 
+#: What a detail cut down to nothing reads as (truncation.golden.json `detail_cut`).
+DETAIL_CUT_MARKER = "[detail cut]"
+
+#: The whitespace the detail cut splits on: ASCII only, so every implementation
+#: agrees (`str.isspace` is wider).
+_CUT_WHITESPACE = frozenset(" \t\n\r\f\v")
+
+
+def cut_report_detail(text: str, limit: int = SELF_REPORT_DETAIL_LIMIT) -> str:
+    """A report's detail cut to `limit` code points without leaving part of a token.
+
+    A credential running past the cut (a long JWT or key) would otherwise be
+    kept as a fragment that no secret scrubber recognises, and be uploaded as
+    such. When the code point right after the cut is not whitespace, the
+    trailing run of non-whitespace is dropped; then trailing whitespace; an
+    empty result is `DETAIL_CUT_MARKER`. Text that fits is kept whole (with
+    lone surrogates replaced, as `clip_report_text` does). The CLI, the daemon
+    and the TypeScript SDK do the same; truncation.golden.json `detail_cut`
+    holds the cases.
+    """
+    text = clip_report_text(text, None)
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if text[limit] not in _CUT_WHITESPACE:
+        end = len(head)
+        while end > 0 and head[end - 1] not in _CUT_WHITESPACE:
+            end -= 1
+        head = head[:end]
+    end = len(head)
+    while end > 0 and head[end - 1] in _CUT_WHITESPACE:
+        end -= 1
+    head = head[:end]
+    return head if head else DETAIL_CUT_MARKER
+
+
 #: The session a `self_report` is filed under when nothing else identifies one —
 #: the same value the MCP server fallback uses.
 UNATTRIBUTED_SESSION = "unattributed"
@@ -962,7 +998,7 @@ class EventNamespace:
                 session_id=session_id,
                 agent_id=agent_id,
                 category=clip_report_text(category, None),
-                detail=clip_report_text(detail),
+                detail=cut_report_detail(detail),
                 tool_call_id=tool_call_id,
                 extra_fields=fields,
             ).to_dict()

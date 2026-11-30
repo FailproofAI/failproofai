@@ -117,10 +117,11 @@ describe("selfReportLog over the daemon socket", () => {
   it("sends one framed selfReportLog with the whole (bounded) detail, for the daemon to scrub before it cuts", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
-      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x".repeat(70_000) });
+      await sendSelfReportLog({ event: "tools/call", agent: "hermes", transport: "stdio", outcome: "recorded", preview: "x ".repeat(35_000) });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       expect(frames[0]).toMatchObject({ type: "selfReportLog", protocolVersion: 2, event: { event: "tools/call", agent: "hermes", outcome: "recorded" } });
-      expect(((frames[0].event as Record<string, string>).preview).length).toBe(64 * 1024);
+      // Bounded at 64 KiB, at a word boundary (the trailing space goes too).
+      expect(((frames[0].event as Record<string, string>).preview).length).toBe(64 * 1024 - 1);
     } finally {
       server.close();
     }
@@ -144,11 +145,32 @@ describe("selfReportLog over the daemon socket", () => {
     }
   });
 
+  // F18 round 3: a JWT straddling the 64 KiB bound was cut into a fragment the
+  // daemon's scrubber no longer recognised, and its start reached the log.
+  it("never sends part of a token at the 64 KiB bound", async () => {
+    const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
+    try {
+      const jwt = `eyJhbGciOiJIUzI1NiJ9.eyJ${"a".repeat(70_000)}.sig`;
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `token ${jwt} rejected` });
+      await handleSelfReportRpc(
+        { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report", arguments: { category: "looping", detail: jwt } } },
+        { agent: "copilot", cwd: home },
+      );
+      await flushSelfReportLogs(1000);
+      await vi.waitFor(() => expect(frames.length).toBeGreaterThanOrEqual(2));
+      const previews = frames.map((f) => (f.event as Record<string, string>).preview);
+      expect(previews[0]).toBe("token");
+      expect(previews.some((p) => p?.includes("eyJ"))).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
   it("bounds the preview on a character boundary, never through a surrogate pair", async () => {
     const { server, frames } = await fakeDaemon(process.env.FAILPROOFAI_DAEMON_SOCKET!);
     try {
       // 65535 ASCII then emoji: the 65536th code point is whole, nothing after it.
-      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(64 * 1024 - 1)}😀😀 environment` });
+      await sendSelfReportLog({ event: "tools/call", transport: "stdio", preview: `${"a".repeat(64 * 1024 - 1)}😀 environment` });
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       const preview = (frames[0].event as Record<string, string>).preview;
       expect(preview).toBe(`${"a".repeat(64 * 1024 - 1)}😀`);
@@ -254,10 +276,10 @@ describe("selfReportLog over the daemon socket", () => {
       await flushSelfReportLogs(1000);
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       expect((frames[0].event as Record<string, string>).preview).toBe(detail);
-      // The report itself is still cut at 2000.
+      // The report itself is cut at 2000, without the part of the token before the cut.
       const [file] = readdirSync(join(home, "custom-agents", "events")).filter((f) => f.endsWith(".jsonl"));
       const event = JSON.parse(readFileSync(join(home, "custom-agents", "events", file), "utf8"));
-      expect([...event.detail]).toHaveLength(2000);
+      expect(event.detail).toBe("token");
     } finally {
       server.close();
     }

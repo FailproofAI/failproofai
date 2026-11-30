@@ -254,10 +254,13 @@ def test_written_to_the_spool_by_the_real_writer(tmp_path):
 
 
 def test_detail_is_truncated_and_none_becomes_empty(recorded):
-    fp.self_report("looping", "x" * 5000, session_id="s")
+    fp.self_report("looping", "x " * 2500, session_id="s")
     fp.self_report("looping", None, session_id="s")
-    assert len(recorded[0]["detail"]) == 2000
+    fp.self_report("looping", "token " + "eyJ" + "a" * 3000, session_id="s")
+    # Cut at 2000 code points, never leaving part of a token at the end.
+    assert recorded[0]["detail"] == ("x " * 1000).rstrip()
     assert recorded[1]["detail"] == ""
+    assert recorded[2]["detail"] == "token"
 
 
 def test_unknown_category_is_recorded_as_is(recorded):

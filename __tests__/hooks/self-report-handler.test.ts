@@ -282,8 +282,11 @@ describe("Self Reports short-circuit", () => {
   it("records an unknown category as the listed one it resolves to, a missing detail as empty, and cuts detail at 2000", async () => {
     await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "made_up" }));
     expect(rows().pop()!.selfReport).toEqual({ category: "task_failure", detail: "", source: "mcp" });
-    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "looping", detail: "y".repeat(5000) }));
-    expect((rows().pop()!.selfReport as { detail: string }).detail).toHaveLength(2000);
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "looping", detail: "y ".repeat(2500) }));
+    expect((rows().pop()!.selfReport as { detail: string }).detail).toBe("y ".repeat(1000).trimEnd());
+    // A token running past the cut is never kept in part (round 3).
+    await evaluateHookEvent("PreToolUse", "claude", payload("mcp__failproofai_local__report", { category: "looping", detail: `token eyJ${"a".repeat(3000)}` }));
+    expect((rows().pop()!.selfReport as { detail: string }).detail).toBe("token");
   });
 
   it("infers the category of a call that left it out (the live case), and resolves a near-miss spelling", async () => {

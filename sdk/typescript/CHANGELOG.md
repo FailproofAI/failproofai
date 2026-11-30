@@ -25,7 +25,10 @@ section is missing or empty is refused before anything is built.
   several sessions is never resolved by the tool name instead; with an explicit
   `sessionId` the call id is taken only from the one open report call of that
   session and agent. `detail` is cut to 2000 code points (as the daemon and the
-  Python SDK count) with no lone surrogate. `openaiResponsesTool()` sets
+  Python SDK count) with no lone surrogate, and never with part
+  of a token left at the end: a credential running past the cut is dropped whole,
+  so upload redaction still recognises what is kept (a detail that is one long
+  token reads `[detail cut]`). `openaiResponsesTool()` sets
   `strict: true`, as openai's `FunctionTool` type requires. The `/langchain` tool
   also reads the call id from `configurable.tool_call_id`. The `/ai` tool carries both
   schema keys for a `module` passed in, and the Edge `/langchain` tool builds a

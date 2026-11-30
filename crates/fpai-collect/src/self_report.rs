@@ -189,6 +189,40 @@ pub fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
+/// What a detail cut down to nothing reads as
+/// (test-fixtures/self-report/truncation.golden.json `detail_cut`).
+pub const DETAIL_CUT_MARKER: &str = "[detail cut]";
+
+/// The whitespace [`cut_detail`] splits on: ASCII only, so every
+/// implementation agrees (Rust's `char::is_whitespace` is wider).
+fn is_cut_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{0c}' | '\u{0b}')
+}
+
+/// A report's detail cut to `max` chars without leaving part of a token at
+/// the end. A credential running past the cut (a long JWT or key) would
+/// otherwise be kept as a fragment no secret scrubber recognises, and be
+/// uploaded and logged as such. When the char right after the cut is not
+/// whitespace, the trailing run of non-whitespace is dropped; then trailing
+/// whitespace; an empty result is [`DETAIL_CUT_MARKER`]. Text that fits is
+/// kept whole. The CLI (`selfReportCutDetail`) and both SDKs do the same;
+/// truncation.golden.json `detail_cut` holds the cases.
+pub fn cut_detail(s: &str, max: usize) -> String {
+    let Some((at, next)) = s.char_indices().nth(max) else {
+        return s.to_string();
+    };
+    let mut head = &s[..at];
+    if !is_cut_whitespace(next) {
+        head = head.trim_end_matches(|c: char| !is_cut_whitespace(c));
+    }
+    let head = head.trim_end_matches(is_cut_whitespace);
+    if head.is_empty() {
+        DETAIL_CUT_MARKER.to_string()
+    } else {
+        head.to_string()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpEndpoint {
     pub port: u16,
@@ -1198,7 +1232,7 @@ impl Report {
     pub fn from_args(args: &Value) -> Self {
         Report {
             category: arg_text(args, "category", CATEGORY_ALIASES),
-            detail: truncate_chars(&arg_text(args, "detail", DETAIL_ALIASES), MAX_DETAIL_CHARS),
+            detail: cut_detail(&arg_text(args, "detail", DETAIL_ALIASES), MAX_DETAIL_CHARS),
         }
     }
 
@@ -1209,7 +1243,8 @@ impl Report {
     /// scrubber no longer recognises, and its start was logged (F18). Bounded
     /// by the transport: the HTTP body is at most [`MAX_BODY_BYTES`].
     pub fn log_detail(args: &Value) -> String {
-        truncate_chars(&arg_text(args, "detail", DETAIL_ALIASES), MAX_BODY_BYTES)
+        // Bounded without leaving part of a token at the bound either.
+        cut_detail(&arg_text(args, "detail", DETAIL_ALIASES), MAX_BODY_BYTES)
     }
 }
 
@@ -1628,8 +1663,9 @@ mod tests {
             "b".repeat(43)
         );
         let args = json!({"category": "looping", "detail": format!("token {jwt} rejected")});
+        // The report itself keeps no part of the token (round 3).
         let clipped = Report::from_args(&args).detail;
-        assert_eq!(clipped.chars().count(), MAX_DETAIL_CHARS);
+        assert_eq!(clipped, "token");
         let raw = Report::log_detail(&args);
         assert!(raw.ends_with(" rejected"));
         let preview = log_preview(&raw);
@@ -2140,9 +2176,12 @@ mod tests {
 
     #[test]
     fn report_arguments_are_kept_as_given() {
-        let r = Report::from_args(&json!({"category": "made_up", "detail": "x".repeat(3000)}));
+        let r = Report::from_args(&json!({"category": "made_up", "detail": "x ".repeat(1500)}));
         assert_eq!(r.category, "made_up");
-        assert_eq!(r.detail.chars().count(), 2000);
+        // Cut at 2000 chars without part of a token (the trailing space goes too).
+        assert_eq!(r.detail.chars().count(), 1999);
+        let r = Report::from_args(&json!({"detail": "x".repeat(3000)}));
+        assert_eq!(r.detail, DETAIL_CUT_MARKER);
         let r = Report::from_args(&json!({}));
         assert_eq!(
             r,
@@ -2687,12 +2726,55 @@ mod tests {
             let input = format!("{pad}{}", case["tail"].as_str().unwrap());
             let want = format!("{pad}{}", case["expected_tail"].as_str().unwrap());
             assert_eq!(truncate_chars(&input, max), want, "{case}");
+        }
+    }
+
+    #[test]
+    fn golden_detail_cut_never_leaves_part_of_a_token() {
+        let fixture: Value = serde_json::from_str(&golden("truncation.golden.json")).unwrap();
+        let max = fixture["max"].as_u64().unwrap() as usize;
+        let spec = &fixture["detail_cut"];
+        assert_eq!(spec["marker"].as_str().unwrap(), DETAIL_CUT_MARKER);
+        let join = |parts: &Value| -> String {
+            parts
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    p[0].as_str()
+                        .unwrap()
+                        .repeat(p[1].as_u64().unwrap() as usize)
+                })
+                .collect()
+        };
+        let cases = spec["cases"].as_array().unwrap();
+        assert!(cases.len() > 5);
+        for case in cases {
+            let input = join(&case["input"]);
+            let want = join(&case["expected"]);
+            assert_eq!(cut_detail(&input, max), want, "{}", case["name"]);
             assert_eq!(
                 Report::from_args(&json!({"category": "looping", "detail": input})).detail,
                 want,
-                "{case}"
+                "{}",
+                case["name"]
             );
         }
+        for ws in spec["whitespace"].as_str().unwrap().chars() {
+            let text = format!("ok{ws}{}", "t".repeat(2100));
+            assert_eq!(cut_detail(&text, max), "ok", "{ws:?}");
+        }
+        let nbsp = format!("ok\u{a0}{}", "t".repeat(2100));
+        assert_eq!(cut_detail(&nbsp, max), DETAIL_CUT_MARKER);
+    }
+
+    /// F18 round 3: the HTTP log bound (the 64 KiB body) never leaves part of
+    /// a token either.
+    #[test]
+    fn the_log_detail_bound_never_leaves_part_of_a_token() {
+        let jwt = format!("eyJhbGciOiJIUzI1NiJ9.eyJ{}.sig", "a".repeat(70_000));
+        let args = json!({"detail": format!("token {jwt} rejected")});
+        assert_eq!(Report::log_detail(&args), "token");
     }
 
     #[test]

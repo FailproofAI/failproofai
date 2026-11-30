@@ -23,7 +23,7 @@ Written when an agent calls the [Self Reports](/self-reports) tool. Besides the 
 | Field | Value |
 | --- | --- |
 | `category` | The category the agent chose, recorded as given even when it is not on the list |
-| `detail` | The agent's one-sentence description of what blocks it, at most 2,000 characters; `""` when it gave none |
+| `detail` | The agent's one-sentence description of what blocks it, at most 2,000 characters, cut between words (a single longer word reads `[detail cut]`); `""` when it gave none |
 | `source` | `mcp` from a coding agent (its hook or failproofai's MCP server), `sdk` from the Python or TypeScript SDK |
 | `tool_call_id` | The model's id for the call, when known |
 | `integration` | The coding agent it came from, such as `claude` or `hermes` (not set by the SDKs) |

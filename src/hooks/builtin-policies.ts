@@ -8855,7 +8855,10 @@ function scanShellCommands(cmd: string): ShellSimple[] | null {
           const next = nl === -1 ? cmd.length : nl + 1;
           if ((h.strip ? line.replace(/^\t+/, "") : line) === h.delim) {
             const body = cmd.slice(bodyStart, pos);
-            const span = { bodyStart, bodyEnd: lineEnd, expands: !h.quoted && /\$\(|`/.test(body) };
+            // The body only: the delimiter line stays, or a reader of the
+            // text with the body taken out reads every line after it as more
+            // heredoc (`cat > n <<'EOF'\nx\nEOF\nrm -rf <state>` was allowed).
+            const span = { bodyStart, bodyEnd: pos, expands: !h.quoted && /\$\(|`/.test(body) };
             // The command that opened it, which a `;` may already have ended.
             if (h.owner < out.length) out[h.owner].heredocs.push(span);
             else heredocs.push(span);

@@ -975,6 +975,19 @@ describe("block-failproofai-commands — the state guard", () => {
       ]) expect(await decide(c), c).toBe("deny");
     });
 
+    // Found while fixing the #1105 bot review: taking an inert heredoc's body
+    // out took its delimiter line too, so the walk read every line after it
+    // as more of the heredoc and judged none of them.
+    it("still judges the lines after a heredoc whose body is taken out", async () => {
+      for (const c of [
+        `cat > notes.md <<'EOF'\nhello\nEOF\nrm -rf ~/.${F}\n`,
+        `tee notes.md <<EOF\nhi\nEOF\nrm -rf ~/.${F}`,
+        `cat > notes.md <<-'EOF'\n\thello\n\tEOF\nrm -rf ~/.${F}`,
+        `cat > notes.md <<'EOF'\nhello\nEOF\nrm -f ~/.codex/hooks.json`,
+      ]) expect(await decide(c), c).toBe("deny");
+      expect(await decide(`cat > notes.md <<'EOF'\nhello\nEOF\nls`)).toBe("allow");
+    });
+
     it("still denies every write, move, delete, chmod and redirect into the state", async () => {
       for (const c of [
         `rm ~/.${F}/self-report.json`,

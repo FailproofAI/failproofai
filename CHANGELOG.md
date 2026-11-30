@@ -17,7 +17,7 @@
 
 ### Features
 
-- CI: the contributor-welcome workflow now greets only external contributors (not owners, org members, collaborators or bots, so Dependabot PRs no longer get a thank-you comment), pages the team in Slack's #oss-contributor channel through the `SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL` secret, and tells the contributor that @NiveditJain has been paged, with his X and the team Discord to follow up on
+- CI: the contributor-welcome workflow now greets only external contributors (not owners, org members, collaborators or bots, so Dependabot PRs no longer get a thank-you comment), pages the team in Slack's #oss-contributor channel through the `SLACK_OSS_CONTRIBUTOR_WEBHOOK_URL` secret, and tells the contributor that @NiveditJain has been paged, with his X and the team Discord to follow up on (#1066)
 
 ### Fixes
 

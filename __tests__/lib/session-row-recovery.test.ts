@@ -110,6 +110,56 @@ describe("session transcript recovery", () => {
     expect(userMessages(result)).toEqual(["after"]);
   });
 
+  it("skips malformed Claude tool names and keeps valid tool results", async () => {
+    const result = await parseLogContent(jsonl(
+      { type: "assistant", timestamp, message: { content: [
+        text("before tool"),
+        { type: "tool_use", id: "invalid", name: {}, input: {} },
+        { type: "tool_use", id: "valid", name: "Read", input: { file_path: "example.txt" } },
+        { type: "tool_use", id: "missing", input: {} },
+        text("after tool"),
+      ] } },
+      claude([{ type: "tool_result", tool_use_id: "valid", content: "kept result" }]),
+    ));
+    const assistant = result.find((entry) => entry.type === "assistant");
+    expect(assistant?.message.content).toMatchObject([
+      text("before tool"),
+      { type: "tool_use", id: "valid", name: "Read", input: { file_path: "example.txt" }, result: { content: "kept result" } },
+      text("after tool"),
+    ]);
+  });
+
+  it("keeps only string Claude Task metadata while preserving the tool input", async () => {
+    const invalidType = { invalid: true };
+    const invalidDescription = { invalid: true };
+    const result = await parseLogContent(jsonl(
+      { type: "assistant", timestamp, message: { content: [
+        { type: "tool_use", id: "one", name: "Task", input: { subagent_type: invalidType, description: "valid description" } },
+        { type: "tool_use", id: "two", name: "Task", input: { subagent_type: "explore", description: invalidDescription } },
+      ] } },
+    ));
+    const assistant = result.find((entry) => entry.type === "assistant");
+    expect(assistant?.message.content).toMatchObject([
+      { id: "one", name: "Task", input: { subagent_type: invalidType }, subagentDescription: "valid description" },
+      { id: "two", name: "Task", input: { description: invalidDescription }, subagentType: "explore" },
+    ]);
+    expect(assistant?.message.content[0]).not.toHaveProperty("subagentType");
+    expect(assistant?.message.content[1]).not.toHaveProperty("subagentDescription");
+  });
+
+  it("keeps Claude assistant messages when the optional model is not a string", async () => {
+    const assistant = (model: unknown, value: string) => ({
+      type: "assistant", timestamp, message: { model, content: [text(value)] },
+    });
+    const result = await parseLogContent(jsonl(
+      assistant({ name: "unexpected" }, "first"), assistant("claude-model", "second"),
+    ));
+    expect(result).toMatchObject([
+      { type: "assistant", message: { content: [text("first")], model: undefined } },
+      { type: "assistant", message: { content: [text("second")], model: "claude-model" } },
+    ]);
+  });
+
   it("keeps Claude messages written with legacy numeric timestamps", async () => {
     const result = await parseLogContent(jsonl(claude("legacy", epoch)));
     expect(userMessages(result)).toEqual(["legacy"]);

@@ -298,18 +298,19 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
               thinking: block.thinking,
               signature: typeof block.signature === "string" ? block.signature : undefined,
             });
-          } else if (block.type === "tool_use") {
+          } else if (block.type === "tool_use" && typeof block.name === "string") {
             const input = block.input as Record<string, unknown> | undefined;
-            content.push({
+            const tool: ToolUseBlock = {
               type: "tool_use",
               id: block.id as string,
-              name: block.name as string,
+              name: block.name,
               input: input ?? {},
-              ...(block.name === "Task" && input ? {
-                subagentType: input.subagent_type as string | undefined,
-                subagentDescription: input.description as string | undefined,
-              } : {}),
-            });
+            };
+            if (tool.name === "Task") {
+              if (typeof input?.subagent_type === "string") tool.subagentType = input.subagent_type;
+              if (typeof input?.description === "string") tool.subagentDescription = input.description;
+            }
+            content.push(tool);
           }
         }
       }
@@ -319,7 +320,11 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
       entries.push({
         type: "assistant",
         ...baseEntry(raw, timestamp, date, source),
-        message: { role: "assistant", content, model: message?.model as string | undefined },
+        message: {
+          role: "assistant",
+          content,
+          model: typeof message?.model === "string" ? message.model : undefined,
+        },
       });
       continue;
     }

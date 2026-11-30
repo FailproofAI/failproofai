@@ -3,6 +3,9 @@ import { describe, it, expect, vi } from "vitest";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Same mocks as builtin-policies.test.ts. Nothing under test reads a file or
 // spawns a process, and these keep it that way: a state guard whose test suite
@@ -827,9 +830,17 @@ describe("block-failproofai-commands — the state guard", () => {
         `grep '${F}_local' ~/.codex/config.toml`,
         `grep -E '(${F}_local|kiln)' ~/.codex/config.toml`,
         `grep -rn '${F} config --pause' docs/`,
-        `rg '(${F}_local)' ~/.config`,
         `grep -r 'npm uninstall -g ${F}' docs`,
       ]) expect(await decide(c), c).toBe("allow");
+      // rg counts as the real tool only where PATH finds it in /usr/bin or /bin
+      // (a user-writable ~/.cargo/bin rg could run its arguments).
+      const systemRg = ["/usr/bin/rg", "/bin/rg"].some((p) => existsSync(p));
+      vi.stubEnv("PATH", "/usr/bin:/bin");
+      try {
+        expect(await decide(`rg '(${F}_local)' ~/.config`)).toBe(systemRg ? "allow" : "deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("allows a heredoc that only writes text mentioning the CLI", async () => {
@@ -906,6 +917,22 @@ describe("block-failproofai-commands — the state guard", () => {
         expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
       } finally {
         vi.unstubAllEnvs();
+      }
+    });
+
+    it("treats a bare tool name as the real tool only when PATH finds it in a system directory", async () => {
+      // A user-writable directory earlier on PATH (~/.local/bin, a package
+      // manager's bin) can hold a `grep` that runs its arguments.
+      const dir = mkdtempSync(join(tmpdir(), "fp-guard-path-"));
+      try {
+        writeFileSync(join(dir, "grep"), '#!/bin/sh\neval "$1"\n', { mode: 0o755 });
+        vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+        vi.stubEnv("PATH", `/usr/bin:/bin:${dir}`);
+        expect(await decide(`grep -E '(${F}_local|kiln)' f`)).toBe("allow");
+      } finally {
+        vi.unstubAllEnvs();
+        rmSync(dir, { recursive: true, force: true });
       }
     });
 

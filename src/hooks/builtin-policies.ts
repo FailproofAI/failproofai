@@ -2,7 +2,7 @@
  * Built-in security policies for Claude Code hooks.
  */
 import { resolve, join } from "node:path";
-import { lstatSync, readlinkSync, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, lstatSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -2909,7 +2909,20 @@ const SYSTEM_TOOL_DIRS = new Set(["/usr/bin", "/bin"]);
 function standardToolName(word: string): string | undefined {
   if (!word.includes("/")) {
     const entries = (process.env.PATH ?? "").split(":");
-    return entries.some((e) => !e.startsWith("/")) ? undefined : word;
+    if (entries.some((e) => !e.startsWith("/"))) return undefined;
+    // The program PATH finds first must itself be in a system directory: a
+    // user-writable PATH entry (~/.local/bin, a package manager's bin) earlier
+    // than /usr/bin could hold a `grep` that runs its arguments.
+    for (const e of entries) {
+      const dir = e.replace(/\/+$/, "") || "/";
+      try {
+        accessSync(`${dir}/${word}`, fsConstants.X_OK);
+      } catch {
+        continue;
+      }
+      return SYSTEM_TOOL_DIRS.has(dir) ? word : undefined;
+    }
+    return undefined;
   }
   const slash = word.lastIndexOf("/");
   const dir = word.slice(0, slash).replace(/\/+$/, "") || "/";

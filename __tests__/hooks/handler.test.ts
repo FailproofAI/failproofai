@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleHookEvent, evaluateHookEvent } from "../../src/hooks/handler";
+import { COPILOT_TOOL_MAP } from "../../src/hooks/types";
 
 vi.mock("../../src/hooks/hooks-config", () => ({
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: ["block-sudo"] })),
@@ -469,7 +470,12 @@ describe("hooks/handler", () => {
         ["rg", "Grep"],
         ["ls", "LS"],
         ["web_fetch", "WebFetch"],
+        ["task", "Task"],
+        ["Agent", "Task"],
+        ["web_search", "WebSearch"],
       ];
+      // Keeps the test name true: a map entry with no case here fails.
+      expect(cases.map(([raw]) => raw).sort()).toEqual(Object.keys(COPILOT_TOOL_MAP).sort());
       for (const [raw, canonical] of cases) {
         vi.mocked(evaluatePolicies).mockResolvedValueOnce({
           exitCode: 0, stdout: "", stderr: "", policyName: null, reason: null, decision: "allow",

@@ -69,7 +69,7 @@ const SELF_REPORT_DEFAULT_CATEGORIES: readonly SelfReportCategory[] = Object.fre
   },
   {
     name: "task_failure",
-    description: "You genuinely tried and could not complete the task. Not for refusals or policy blocks.",
+    description: "You genuinely tried and could not complete the task, or something else blocks you that no other category describes. Not for refusals or policy blocks.",
   },
 ].map((c) => Object.freeze(c)));
 

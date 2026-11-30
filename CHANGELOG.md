@@ -3,6 +3,7 @@
 ## 1.0.18-beta.4 — 2026-11-29
 
 ### Features
+- Self Reports: `task_failure` now also covers anything else that blocks the agent and no other category describes, so a report never has to be forced into the wrong category (#1062)
 
 - Self Reports: the `report` tool is a direct tool on Hermes and OpenClaw, which defer MCP tools behind their tool search with no per-server switch (so the model saw only a name and never reported). failproofai's Hermes plugin registers it natively and puts it on Hermes' never-deferred list, and the OpenClaw plugin registers a `catalogMode: "direct-only"` tool; both put the server's instructions in the prompt (`pre_llm_call`, `before_prompt_build`) and hand each call to failproofaid's own Self Reports server, so the text, attribution, dedup and logs are the MCP path's. Sync writes no Hermes or OpenClaw MCP entry and removes the old ones (#1062)
 - Self Reports: Claude Code's entry sets `alwaysLoad: true` (its tools are never deferred behind tool search), Antigravity's sets `eager: true` (direct tools rather than `call_mcp_tool`), Copilot gets the instructions in a marked `~/.copilot/instructions/failproofai-self-reports.instructions.md` (Copilot shows server instructions only for its built-in allowlist), and Factory droid, which defers every other MCP server, gets them as SessionStart context (#1062)

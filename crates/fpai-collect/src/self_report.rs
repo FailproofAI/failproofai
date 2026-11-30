@@ -126,7 +126,7 @@ pub fn default_categories() -> Vec<Category> {
         ),
         (
             "task_failure",
-            "You genuinely tried and could not complete the task. Not for refusals or policy blocks.",
+            "You genuinely tried and could not complete the task, or something else blocks you that no other category describes. Not for refusals or policy blocks.",
         ),
     ]
     .into_iter()

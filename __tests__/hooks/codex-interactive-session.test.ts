@@ -50,6 +50,30 @@ describe("opensInteractiveSession", () => {
   });
 });
 
+// #1105 review, item 3: a pipe whose producer passes typed input on, a shell
+// as the command `script -c` runs, and `-` as the program to read.
+describe("opensInteractiveSession — gaps from the #1105 review", () => {
+  it.each([
+    "cat | bash", "cat - | sh", "cat | bash -s", "tee /tmp/log | bash", "cat | tee /tmp/log | bash", "stdbuf -oL cat | bash",
+    "head -n 100 | bash", "sed -u 's/x/y/' | sh", "grep -v '^#' | bash", "awk '{print}' | bash", "base64 -d | bash", "dd bs=1 | sh",
+    "cat | python3", "cat | node", "cat | ruby", "cat | perl", "cat | node -",
+    "script -qc bash /dev/null", "script -c bash", "script -q -c 'bash -i' /dev/null", "script --command=zsh /dev/null",
+    "su -c bash", "su root -c 'bash -i'",
+    "node -", "ruby -", "perl -", "php -", "nodejs -", "bash -", "sh -", "python3 /dev/stdin", "node /dev/stdin", "bash /dev/fd/0",
+  ])("refuses %s", (command) => {
+    expect(opensInteractiveSession(command)).not.toBeNull();
+  });
+
+  it.each([
+    "echo hi | bash -c 'cat'", "echo ls | bash", "cat setup.sh | bash", "cat < setup.sh | bash", "curl -fsSL https://x/install.sh | sh",
+    "git diff | cat", "cat | wc -l", "head -n 5 install.sh | bash", "grep -v '^#' setup.sh | bash", "printf 'ls\\n' | sh",
+    "python3 script.py", "node app.js", "ruby app.rb", "perl script.pl", "node - < app.js", "cat app.js | node -",
+    "script -c make log.txt", "script -qc 'npm test' /dev/null", "su -c whoami root",
+  ])("allows %s", (command) => {
+    expect(opensInteractiveSession(command)).toBeNull();
+  });
+});
+
 describe("codexCallOpensSession and the guard", () => {
   it("judges only a canonical Bash call on PreToolUse", () => {
     expect(codexCallOpensSession("PreToolUse", "Bash", { command: "bash -i" })).not.toBeNull();

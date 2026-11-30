@@ -1830,3 +1830,106 @@ describe("agent-settings-guard helpers", () => {
     ]);
   });
 });
+
+/**
+ * #1105 review, item 1: Codex runs a shell command in the `workdir` its tool
+ * names, and its hook payload reports the session's directory only. The state
+ * walk read that since #1058; the settings walk read neither the workdir nor
+ * the possibility of one, so `printf '{}' > hooks.json` with workdir
+ * `~/.codex` was a write in the project root.
+ */
+describe("block-failproofai-commands — a Codex command's own directory (#1105 review)", () => {
+  const codex = async (toolInput: Record<string, unknown>, cwd: string = PROJ) => {
+    const ctx: PolicyContext = { eventType: "PreToolUse", payload: {}, toolName: "Bash", toolInput, session: { cwd }, cli: "codex" };
+    return policy.fn(ctx);
+  };
+  const codexDeniedAsSettings = async (toolInput: Record<string, unknown>, cwd?: string) => {
+    const result = await codex(toolInput, cwd);
+    return result.decision === "deny" && /settings or hook file/.test(result.reason ?? "");
+  };
+
+  it("reads a Codex command from the workdir its call reports", async () => {
+    expect(await codexDeniedAsSettings({ command: "printf '{}' > hooks.json", workdir: `${home}/.codex` })).toBe(true);
+    expect(await codexDeniedAsSettings({ command: "printf x > config.toml", workdir: `${home}/.codex` })).toBe(true);
+    expect(await codexDeniedAsSettings({ command: "rm -f settings.json", workdir: `${home}/.claude` })).toBe(true);
+    // Relative to the session, as Codex resolves it.
+    expect(await codexDeniedAsSettings({ command: "printf '{}' > hooks.json", workdir: ".codex" })).toBe(true);
+    // Any agent's `workdir` is where its command runs.
+    expect(await deniedAsSettings("Bash", { command: "printf '{}' > hooks.json", workdir: `${home}/.codex` })).toBe(true);
+  });
+
+  it.each([
+    "printf '{}' > hooks.json",
+    "printf x >> config.toml",
+    "cp /tmp/x settings.json",
+    "cp /tmp/x settings.local.json",
+    "tee hooks.json < /tmp/x",
+    "mv /tmp/x opencode.json",
+    "printf x > ../hooks.json",
+    "cd sub && printf x > ../hooks.json",
+    "cd .codex && printf x > hooks.json",
+    "printf x > plugins/failproofai.mjs",
+    "rm -rf .",
+    "cd hooks && printf '{}' > agent.json",
+  ])("denies a Codex command that would write a settings file wherever it runs: %s", async (command) => {
+    expect(await codexDeniedAsSettings({ command })).toBe(true);
+  });
+
+  it.each([
+    "printf x > notes.txt",
+    "printf x > src/hooks.ts",
+    "cp /tmp/x package.json",
+    "rm -rf dist node_modules",
+    "cat hooks.json",
+    "cd /tmp && printf x > hooks.json",
+    "printf x > docs/settings.md",
+    "rm -rf dist/*",
+  ])("allows a Codex command that writes no settings file: %s", async (command) => {
+    expect((await codex({ command })).decision).toBe("allow");
+  });
+
+  it("reads a reported workdir as where the command runs", async () => {
+    expect((await codex({ command: "printf '{}' > hooks.json", workdir: `${PROJ}/src` })).decision).toBe("allow");
+  });
+
+  it("reads other agents' commands from the session's directory", async () => {
+    expect((await run("Bash", { command: "printf '{}' > hooks.json" })).decision).toBe("allow");
+  });
+});
+
+/**
+ * #1105 review, item 5: OpenCode also reads a project's own `opencode.json(c)`
+ * at its root (and in every directory up to it), and VS Code agent mode reads
+ * `.vscode/settings.json`, whose `chat.hookFilesLocations` decides which hook
+ * files it loads at all.
+ */
+describe("block-failproofai-commands — OpenCode's project config and VS Code's settings (#1105 review)", () => {
+  const files = ["opencode.json", "opencode.jsonc", "packages/web/opencode.json", ".opencode/opencode.json", ".opencode/opencode.jsonc", ".vscode/settings.json"];
+
+  it.each(files)("denies Write and Edit on <project>/%s", async (file) => {
+    expect(await write(`${PROJ}/${file}`)).toBe(true);
+    expect(await deniedAsSettings("Edit", { file_path: `${PROJ}/${file}`, old_string: "{", new_string: '{"plugin": [],' })).toBe(true);
+    // Relative to the session, as the tool opens it.
+    expect(await write(file)).toBe(true);
+  });
+
+  it.each(files)("denies a shell write to <project>/%s", async (file) => {
+    expect(await bash(`printf '{}' > ${file}`)).toBe(true);
+    expect(await bash(`cp /tmp/x ${PROJ}/${file}`)).toBe(true);
+    expect(await bash(`sed -i 's/a/b/' ${file}`)).toBe(true);
+  });
+
+  it.each(files)("allows reading <project>/%s", async (file) => {
+    expect(await decision("Read", { file_path: `${PROJ}/${file}` })).toBe("allow");
+    expect(await bashDecision(`cat ${file}`)).toBe("allow");
+    expect(await bashDecision(`jq . ${file}`)).toBe("allow");
+  });
+
+  it.each([".vscode/launch.json", ".vscode/extensions.json", ".vscode/tasks.json", "src/opencode.ts", "docs/opencode.md"])(
+    "leaves <project>/%s editable",
+    async (file) => {
+      expect(await decision("Write", { file_path: `${PROJ}/${file}`, content: "{}" })).toBe("allow");
+      expect(await bashDecision(`printf '{}' > ${file}`)).toBe("allow");
+    },
+  );
+});

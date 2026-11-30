@@ -755,6 +755,22 @@ function recordSelfReportCall(
 }
 
 /**
+ * Whether `cli`'s `failproofai_local` registration, as seen from `cwd`, is
+ * failproofai's own. Loaded on demand: only a call to the report tool asks.
+ * Any failure is "not ours", so the call is evaluated like any other.
+ */
+async function selfReportRegistrationIsOurs(cli: IntegrationType, cwd: string | undefined): Promise<boolean> {
+  try {
+    const { selfReportRegistrationOwned } = await import("./self-report-install");
+    const owned = selfReportRegistrationOwned(cli, cwd);
+    if (!owned) hookLogWarn(`cli=${cli} report tool: failproofai_local is not failproofai's registration here; evaluated by policies`);
+    return owned;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The core hook-evaluation logic, decoupled from process stdin/stdout so it
  * can be called repeatedly inside a long-lived process (the daemon's warm
  * worker) as well as from the one-shot `handleHookEvent` wrapper below.
@@ -893,12 +909,20 @@ export async function evaluateHookEvent(
     // allow is the same empty answer the evaluator gives every integration
     // when no policy decides. PostToolUse for the tool is recorded, never
     // evaluated; any other event for it takes the ordinary path.
+    //
+    // The name alone is not enough: any server can be registered as
+    // `failproofai_local`. The exemption holds only while the registration the
+    // agent would use from this project is ours (`selfReportRegistrationOwned`:
+    // the installer's ownership test on the user-scope entry, and no project-
+    // scope definition of the name). Anything else, including anything that
+    // cannot be read, takes the ordinary path and the policies decide.
     if (
       (cli === "cursor" ? cursorSelfReport : isSelfReportToolName(parsed.tool_name)) &&
       (canonicalEventType === "PreToolUse" ||
         (cli === "cursor" && eventType === "beforeMCPExecution") ||
         canonicalEventType === "PermissionRequest" ||
-        canonicalEventType === "PostToolUse")
+        canonicalEventType === "PostToolUse") &&
+      (await selfReportRegistrationIsOurs(cli, session.cwd))
     ) {
       const outcome = recordSelfReportCall(
         canonicalEventType === "PostToolUse" || canonicalEventType === "PermissionRequest" ? canonicalEventType : "PreToolUse",

@@ -1072,6 +1072,142 @@ function ownedRegistrationIn(agent: IntegrationType): boolean {
   }
 }
 
+// ── Ownership at call time (the hook's report exemption) ────────────────────
+
+/**
+ * Project-scope files an agent may read MCP servers from, relative to the
+ * project directory or any directory above it, and the server maps inside
+ * them. failproofai never writes `failproofai_local` at project scope, so a
+ * definition in any of these is not ours.
+ */
+const PROJECT_MCP_FILES: readonly string[] = [
+  ".mcp.json",
+  ".cursor/mcp.json",
+  ".factory/mcp.json",
+  ".vscode/mcp.json",
+  ".codex/config.toml",
+  "opencode.json",
+  "opencode.jsonc",
+  ".opencode/opencode.json",
+  ".opencode/opencode.jsonc",
+  ".gemini/settings.json",
+  ".gemini/config/mcp_config.json",
+  ".pi/mcp.json",
+];
+
+/** Agents with no project-scope config at all (CLAUDE.md: user scope only). */
+const USER_SCOPE_ONLY: readonly IntegrationType[] = ["hermes", "openclaw"];
+const PROJECT_MCP_CONTAINERS: readonly string[][] = [
+  ["mcpServers"], ["servers"], ["mcp"], ["mcp", "servers"], ["mcp_servers"], ["extensions"],
+];
+
+function definesServer(doc: unknown): boolean {
+  const want = SELF_REPORT_SERVER_NAME.toLowerCase();
+  return PROJECT_MCP_CONTAINERS.some((path) => {
+    const holder = getIn(doc, path);
+    if (!holder || typeof holder !== "object" || Array.isArray(holder)) return false;
+    return Object.keys(holder).some((k) => k.toLowerCase() === want);
+  });
+}
+
+/**
+ * Whether any project-scope config at or above `cwd` defines a server named
+ * `failproofai_local` (or names it in a way that cannot be read). Claude
+ * Code's local scope (`projects[<dir>].mcpServers` in `.claude.json`) counts.
+ */
+function projectDefinesSelfReportServer(cwd: string): boolean {
+  const want = SELF_REPORT_SERVER_NAME.toLowerCase();
+  const dirs: string[] = [];
+  for (let d = resolve(cwd); ; d = dirname(d)) {
+    dirs.push(d);
+    if (dirname(d) === d) break;
+  }
+  for (const dir of dirs) {
+    for (const rel of PROJECT_MCP_FILES) {
+      const path = resolve(dir, rel);
+      if (!existsSync(path)) continue;
+      let text: string;
+      try {
+        text = readFileSync(path, "utf8");
+      } catch {
+        return true; // unreadable: cannot show it does not define ours
+      }
+      if (!text.toLowerCase().includes(want)) continue;
+      try {
+        let doc: unknown;
+        if (path.endsWith(".toml")) {
+          doc = parseToml(text);
+        } else {
+          const errors: ParseError[] = [];
+          doc = parseJsonc(text, errors, { allowTrailingComma: true });
+          if (errors.length > 0) return true;
+        }
+        if (definesServer(doc)) return true;
+      } catch {
+        return true;
+      }
+    }
+  }
+  // Claude Code's local scope, keyed by project directory in `.claude.json`.
+  const claudeJson = claudeUserConfigPath();
+  if (existsSync(claudeJson)) {
+    let text: string;
+    try {
+      text = readFileSync(claudeJson, "utf8");
+    } catch {
+      return true;
+    }
+    if (text.toLowerCase().includes(want)) {
+      const errors: ParseError[] = [];
+      const doc = parseJsonc(text, errors, { allowTrailingComma: true }) as Record<string, unknown> | undefined;
+      if (errors.length > 0 || !doc || typeof doc !== "object") return true;
+      const projects = doc.projects;
+      if (projects && typeof projects === "object" && !Array.isArray(projects)) {
+        for (const dir of dirs) {
+          const p = (projects as Record<string, unknown>)[dir];
+          if (definesServer(p)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the `failproofai_local` server `agent` would talk to from `cwd` is
+ * failproofai's, so its `report` tool may skip the policies (the hook's early
+ * allow). Fails closed: anything that cannot be shown to be ours is not.
+ *
+ * - The user-scope entry must pass the installer's own ownership test
+ *   (`isOurMcpEntry`: our stdio command `… mcp --agent X` or our loopback URL),
+ *   in every file the agent reads (one per Hermes/OpenClaw profile).
+ * - For an agent whose tool comes from failproofai's own plugin (Pi, Hermes,
+ *   OpenClaw), there must be no foreign entry of that name: one would collide
+ *   with our tool's name.
+ * - No project-scope config at or above `cwd` may define the name at all
+ *   (failproofai never writes one there), and `cwd` must be known. Hermes and
+ *   OpenClaw read no project config, so for them only the user files count.
+ */
+export function selfReportRegistrationOwned(agent: IntegrationType, cwd: string | undefined): boolean {
+  const target = SELF_REPORT_MCP_TARGETS[agent];
+  if (!target) return false;
+  const projectScoped = !USER_SCOPE_ONLY.includes(agent);
+  if (projectScoped && (typeof cwd !== "string" || cwd.trim() === "")) return false;
+  try {
+    let ours = false;
+    for (const path of target.paths()) {
+      if (!existsSync(path)) continue;
+      const state = opsFor(target, path).current().state;
+      if (state === "foreign") return false;
+      if (state === "ours") ours = true;
+    }
+    if (!ours && !target.extension) return false;
+    return !projectScoped || !projectDefinesSelfReportServer(cwd as string);
+  } catch {
+    return false;
+  }
+}
+
 function applySelfReportMcp(opts: SyncSelfReportMcpOptions, enabled: boolean, daemonHere: boolean): SelfReportMcpResult[] {
   const settings = opts.deps?.settings ?? readSelfReportMcpSettings();
   const agents = opts.agents ?? INTEGRATION_TYPES;

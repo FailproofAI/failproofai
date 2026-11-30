@@ -4,7 +4,7 @@
  * the stdio MCP server spawned for real (`failproofai mcp`), and the
  * `self-report status | enable | disable` commands.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,6 +36,7 @@ import {
   selfReportFindSessionMatch,
 } from "../../src/hooks/self-report-mcp";
 import { runSelfReportCommand } from "../../src/hooks/self-report-cli";
+import { isolateAgentHome, registerOwnSelfReportServer } from "../helpers/self-report-registration";
 
 const BINARY = resolve(__dirname, "..", "..", "bin", "failproofai.mjs");
 
@@ -63,6 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -1022,6 +1024,9 @@ describe("failproofai self-report enable | disable | status", () => {
 
   it("test --agent claude goes through --hook and lands in hook activity", async () => {
     writeEffectiveSelfReport({ enabled: true });
+    // The hook early-allows the report only while Claude's failproofai_local entry is ours.
+    isolateAgentHome(join(home, "user"));
+    await registerOwnSelfReportServer();
     const r = await runSelfReportCommand(["test", "--agent", "claude"], { ...deps, cliCommand: ["bun", BINARY], cwd: home });
     expect(r.exitCode).toBe(0);
     const rows = readFileSync(join(home, "hook-activity", "current.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));

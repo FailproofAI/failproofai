@@ -2652,7 +2652,10 @@ function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
 // the command is rewritten so only those inert pieces disappear:
 //
 // - a quoted argument of a command that never executes its arguments (the
-//   grep family, jq, yq), unless it names the state or holds a substitution;
+//   grep family, jq, yq), unless it names the state or holds a substitution,
+//   and only when the command word is that standard tool: a bare name with no
+//   relative PATH entry, or a path in /usr/bin or /bin (`standardToolName`) —
+//   a project's own `./grep` may `eval "$1"`;
 // - the body of a heredoc fed to a command that only writes it out (`cat`,
 //   `tee`, `:`), when nothing in the same command could run what it wrote;
 //
@@ -2879,10 +2882,44 @@ function scannedHead(words: ShellWord[]): { word: ShellWord; at: number } | unde
 const COMMAND_REDEFINITION_RE =
   /(?:^|[\s;&|(){}])(?:function\s+[\w.:-]+|[\w.:-]+\s*\(\s*\)|alias\b|unalias\b|shopt\b|enable\b|hash\b|(?:export\s+|declare\s+[-\w\s]*|typeset\s+[-\w\s]*|readonly\s+)?PATH\+?=|BASH_ENV=|ENV=)/;
 
+/** A scanned word, quotes removed, that assigns a variable which changes what a command word runs. */
+const COMMAND_REDEFINING_ASSIGNMENT_RE = /^(?:PATH|BASH_ENV|ENV)\+?=/;
+
+/**
+ * Whether the command could change what a later command word runs. Checked
+ * on the raw text, on its shell-unescaped form (`PA""TH=/tmp/x grep …` is a
+ * PATH assignment once the shell drops the quotes), and on every scanned word.
+ */
+function redefinesCommandWords(cmd: string, scanned: ShellSimple[] | null): boolean {
+  if (COMMAND_REDEFINITION_RE.test(cmd) || COMMAND_REDEFINITION_RE.test(stripShellQuoting(cmd))) return true;
+  return !!scanned && scanned.some((simple) => simple.words.some((w) => COMMAND_REDEFINING_ASSIGNMENT_RE.test(w.value)));
+}
+
+/** Directories whose programs only root can replace: a path command word there is the real tool. */
+const SYSTEM_TOOL_DIRS = new Set(["/usr/bin", "/bin"]);
+
+/**
+ * The name of the tool a command word runs, when it is known to be that
+ * standard tool, else undefined. A bare name (`grep`) is the tool PATH finds,
+ * unless PATH has a relative entry (`.`, an empty one), which can find a
+ * program in the project instead. A path (`./grep`, `/tmp/x/grep`) is the
+ * tool only in `/usr/bin` or `/bin`: anywhere else it is whatever program was
+ * put there, which may run its arguments.
+ */
+function standardToolName(word: string): string | undefined {
+  if (!word.includes("/")) {
+    const entries = (process.env.PATH ?? "").split(":");
+    return entries.some((e) => !e.startsWith("/")) ? undefined : word;
+  }
+  const slash = word.lastIndexOf("/");
+  const dir = word.slice(0, slash).replace(/\/+$/, "") || "/";
+  return SYSTEM_TOOL_DIRS.has(dir) ? word.slice(slash + 1) : undefined;
+}
+
 /** `cmd` with its inert pieces taken out (see above), or `cmd` unchanged. */
 function withoutInertArguments(cmd: string): string {
-  if (COMMAND_REDEFINITION_RE.test(cmd)) return cmd;
   const scanned = scanShellCommands(cmd);
+  if (redefinesCommandWords(cmd, scanned)) return cmd;
   if (!scanned) return cmd;
   const cuts: Array<{ start: number; end: number; text: string }> = [];
   const heads = scanned.map((s) => scannedHead(s.words));
@@ -2894,7 +2931,10 @@ function withoutInertArguments(cmd: string): string {
   scanned.forEach((simple, n) => {
     const head = heads[n];
     if (!head) return;
-    const base = head.word.value.slice(head.word.value.lastIndexOf("/") + 1);
+    // Only the standard tool's arguments are inert: a project's own `./grep`
+    // can `eval "$1"`.
+    const base = standardToolName(head.word.value);
+    if (base === undefined) return;
     const args = simple.words.slice(head.at + 1);
     // rg runs a preprocessor named by `--pre`.
     if (INERT_ARGUMENT_HEADS.has(base) && !(base === "rg" && args.some((w) => w.value.startsWith("--pre")))) {

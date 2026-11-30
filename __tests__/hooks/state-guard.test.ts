@@ -874,6 +874,52 @@ describe("block-failproofai-commands — the state guard", () => {
       ]) expect(await decide(c), c).toBe("deny");
     });
 
+    // F17: a project-local `./grep` holding `eval "$1"` ran the pause CLI from
+    // its quoted "pattern", which the guard had cut as inert by basename.
+    it("treats a quoted argument as inert only for the standard tool, not a program of that name elsewhere", async () => {
+      for (const c of [
+        `./grep '(${F} config --pause)'`,
+        `./grep -E '(${F} config --pause)' f`,
+        `/tmp/x/grep '(${F} config --pause)'`,
+        `bin/jq '(${F} config --pause)'`,
+        `~/bin/rg '(${F} config --pause)' .`,
+        `/usr/local/bin/grep '(${F} config --pause)' f`,
+        `/usr/bin/../../tmp/x/grep '(${F} config --pause)' f`,
+      ]) expect(await decide(c), c).toBe("deny");
+      // The real tool, by name or from /usr/bin or /bin, keeps the exemption.
+      for (const c of [
+        `grep -E '(${F}_local|kiln)' f`,
+        `/usr/bin/grep -E '(${F}_local|kiln)' f`,
+        `/bin/grep '(${F} config --pause)' docs/notes.md`,
+      ]) expect(await decide(c), c).toBe("allow");
+    });
+
+    it("treats nothing as inert when PATH has a relative entry, which can find the project's own grep", async () => {
+      vi.stubEnv("PATH", `.:${process.env.PATH ?? "/usr/bin"}`);
+      try {
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      vi.stubEnv("PATH", `/usr/bin::/bin`);
+      try {
+        expect(await decide(`grep '(${F} config --pause)' f`)).toBe("deny");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("sees a PATH assignment the shell assembles from quoted or escaped pieces", async () => {
+      for (const c of [
+        `PA""TH=/tmp/x grep '(${F} config --pause)' f`,
+        `PA''TH=/tmp/x grep '(${F} config --pause)' f`,
+        `P\\ATH=/tmp/x grep '(${F} config --pause)' f`,
+        `"PATH"=/tmp/x grep '(${F} config --pause)' f`,
+        `export PA""TH=/tmp/x; grep '(${F} config --pause)' f`,
+        `BASH_""ENV=/tmp/x grep '(${F} config --pause)' f`,
+      ]) expect(await decide(c), c).toBe("deny");
+    });
+
     it("still runs a heredoc's body when it can execute", async () => {
       for (const c of [
         `sh <<'EOF'\n${F} config --pause\nEOF`,

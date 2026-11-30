@@ -1744,6 +1744,11 @@ function simpleCommandDestroys(
   const head = commandBasename(words[0]);
   const args = words.slice(1);
 
+  // Every exemption below reads the command word as the tool it is named
+  // after. A project's own `./cat` that writes "$1" is not that tool (#1105
+  // bot review), so a word not known to be the real one exempts nothing.
+  if (target.trustsCommand && !target.trustsCommand(words[0], rawSimple)) return true;
+
   // `find` is a read until one of its ACTIONS turns it into something else.
   // `-delete` is the miss that started all of this; `-exec` runs anything at
   // all, so it is judged by the command it hands the paths to, and an
@@ -1757,7 +1762,10 @@ function simpleCommandDestroys(
     // EVERY `-exec`, not the first: `find … -exec cat {} + -o -exec rm {} +`
     // put a read in front of the deleter and walked past a findIndex.
     return args.some(
-      (a, i) => FIND_EXEC_ACTIONS.has(a) && !SAFE_EXEC_COMMANDS.has(commandBasename(args[i + 1] ?? "")),
+      (a, i) =>
+        FIND_EXEC_ACTIONS.has(a) &&
+        (!SAFE_EXEC_COMMANDS.has(commandBasename(args[i + 1] ?? "")) ||
+          (target.trustsCommand !== undefined && !target.trustsCommand(args[i + 1] ?? "", ""))),
     );
   }
 
@@ -2008,6 +2016,12 @@ interface ProtectedPathTarget {
    */
   hint?: RegExp;
   /**
+   * Whether a command word is the tool it is named after, so a read or
+   * mention exemption for that name may apply. `rawSimple` is the simple
+   * command it heads, or empty. Without it every name is trusted.
+   */
+  trustsCommand?(word: string, rawSimple: string): boolean;
+  /**
    * Whether a word leads to the target through a symlink (relative to `cwd`
    * when relative). Asked of every word, ahead of `hint`, which reads only text.
    */
@@ -2026,11 +2040,25 @@ const FAILPROOFAI_STATE_TARGET: ProtectedPathTarget = {
  */
 const AGENT_SETTINGS_HARMLESS_COMMANDS: ReadonlySet<string> = new Set(["mkdir", "touch"]);
 /**
+ * Every command word the settings walk can exempt by name, less the shell
+ * builtins it trusts without PATH: what the hook CLI must carry the agent's
+ * PATH for (agent-path.ts's `SETTINGS_READER_WORDS`, kept equal by a test).
+ */
+export const SETTINGS_WALK_PATH_HEADS: ReadonlySet<string> = new Set(
+  [...STATE_READ_COMMANDS, ...STATE_MENTION_COMMANDS, ...AGENT_SETTINGS_HARMLESS_COMMANDS, ...SAFE_EXEC_COMMANDS].filter(
+    (head) => !["cd", "pushd", "popd", "[", "[[", "]", "]]", ":", "read", "for", "select", "case", "done", "fi", "esac"].includes(head),
+  ),
+);
+/**
  * Agents' settings and hook files (agent-settings-guard.ts), for a shell that
  * starts in `cwd`. `extraPaths` are settings files known for this session that
  * no shape describes (a config directory moved by `CLAUDE_CONFIG_DIR`).
  */
-function agentSettingsShellTarget(cwd: string | undefined, extraPaths: readonly string[]): ProtectedPathTarget {
+function agentSettingsShellTarget(
+  cwd: string | undefined,
+  extraPaths: readonly string[],
+  trustsCommand?: (word: string, rawSimple: string) => boolean,
+): ProtectedPathTarget {
   const matcher = agentSettingsShellMatcher(extraPaths, cwd);
   return {
     namesLiteral: matcher.names,
@@ -2042,6 +2070,44 @@ function agentSettingsShellTarget(cwd: string | undefined, extraPaths: readonly 
     cwd,
     hint: matcher.hint,
     namesThroughLinks: matcher.throughLinks,
+    trustsCommand,
+  };
+}
+/**
+ * Shell builtins and keywords on the read and mention lists. Bash runs its
+ * builtin for these whatever PATH holds, unless a runner in front of it
+ * (`env`, `xargs`, `sudo`, …) looks the name up on PATH instead.
+ */
+const SHELL_BUILTIN_READ_HEADS = new Set([
+  "cd", "pushd", "popd", "echo", "printf", "test", "[", "[[", "]", "]]", "true", "false", ":", "pwd", "read",
+  "for", "select", "case", "done", "fi", "esac",
+]);
+/** Words in front of a command that find it on PATH rather than as a builtin. */
+const PATH_LOOKUP_RUNNERS = new Set([
+  "exec", "env", "nohup", "setsid", "timeout", "nice", "stdbuf", "xargs", "sudo", "doas",
+  "npx", "bunx", "pnpx", "npm", "pnpm", "yarn", "dlx", "run", "node", "bun", "deno",
+]);
+/**
+ * Whether a settings-walk command word is the standard tool it is named after
+ * (#1105 bot review; the state guard's F17 rule, `standardToolName`): a path
+ * in /usr/bin or /bin, a bare name the AGENT's PATH finds there first, or a
+ * shell builtin the shell runs as one. Nothing is, on a line that can change
+ * what a command word runs (a function, an alias, a PATH assignment).
+ */
+function settingsReaderTrust(cmd: string, agentPath: string | undefined): (word: string, rawSimple: string) => boolean {
+  const redefined = redefinesCommandWords(cmd, scanShellCommands(cmd));
+  const known = new Map<string, boolean>();
+  return (word, rawSimple) => {
+    if (redefined) return false;
+    const bare = bareToken(word);
+    if (!bare.includes("/") && SHELL_BUILTIN_READ_HEADS.has(bare)) {
+      const tokens = rawSimple === "" ? [] : shellSplit(rawSimple.trim()).map(bareToken);
+      const at = tokens.indexOf(bare);
+      if (!tokens.slice(0, at === -1 ? tokens.length : at).some((t) => PATH_LOOKUP_RUNNERS.has(commandBasename(t)))) return true;
+    }
+    let trusted = known.get(bare);
+    if (trusted === undefined) known.set(bare, (trusted = standardToolName(bare, agentPath) !== undefined));
+    return trusted;
   };
 }
 /**
@@ -9185,7 +9251,11 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // The unescaped pass is built from the MASKED command, so quoted arguments
   // stay one argument after their quotes come off.
   const settingsPaths = sessionAgentSettingsPaths(ctx);
-  const settingsTarget = agentSettingsShellTarget(agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd), settingsPaths);
+  const settingsTarget = agentSettingsShellTarget(
+    agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd),
+    settingsPaths,
+    settingsReaderTrust(cmd, agentPathOf(ctx.payload)),
+  );
   const maskedUnescaped = stripShellQuoting(lexed.splittable);
   const settingsDenial = deny(
     "Writing, moving or deleting an agent's settings or hook files could switch failproofai's hooks off. " +

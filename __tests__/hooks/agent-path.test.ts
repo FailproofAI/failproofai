@@ -29,7 +29,7 @@ vi.mock("../../src/hooks/pack-manifest", () => ({
   hasInstalledRegexPacks: vi.fn(() => false),
 }));
 
-import { AGENT_PATH_KEY, AGENT_PATH_MAX, agentPathOf, markAgentPath } from "../../src/hooks/agent-path";
+import { AGENT_PATH_KEY, AGENT_PATH_MAX, SETTINGS_READER_WORDS, agentPathOf, markAgentPath } from "../../src/hooks/agent-path";
 import { evaluateHookEvent } from "../../src/hooks/handler";
 import { _resetForTest } from "../../src/hooks/hook-activity-store";
 
@@ -54,6 +54,25 @@ describe("markAgentPath (the hook CLI side)", () => {
     expect(JSON.parse(markAgentPath(spoofed, ""))).not.toHaveProperty(AGENT_PATH_KEY);
     expect(JSON.parse(markAgentPath(spoofed, "/x".repeat(AGENT_PATH_MAX)))).not.toHaveProperty(AGENT_PATH_KEY);
     expect(markAgentPath("{not json grep", "/usr/bin")).toBe("{not json grep");
+  });
+});
+
+// #1105 bot review: the settings walk exempts a reader of an agent's
+// settings only as the real tool, so the PATH rides along for those too.
+describe("markAgentPath for the settings walk's readers", () => {
+  it("lists exactly the command words the settings walk exempts by name", async () => {
+    const { SETTINGS_WALK_PATH_HEADS } = await import("../../src/hooks/builtin-policies");
+    expect([...SETTINGS_READER_WORDS].sort()).toEqual([...SETTINGS_WALK_PATH_HEADS].sort());
+  });
+
+  it.each(SETTINGS_READER_WORDS)("carries the PATH for %s beside an agent settings path", (head) => {
+    const out = JSON.parse(markAgentPath(bash(`${head} ~/.claude/settings.json`), "/usr/bin:/bin"));
+    expect(out[AGENT_PATH_KEY]).toBe("/usr/bin:/bin");
+  });
+
+  it("leaves a reader that names no agent settings word untouched", () => {
+    const ls = bash("ls -la src");
+    expect(markAgentPath(ls, "/usr/bin")).toBe(ls);
   });
 });
 

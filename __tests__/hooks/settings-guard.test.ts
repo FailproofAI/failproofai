@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
+import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
 import {
   agentPatchTargetPaths,
   agentToolWritePaths,
@@ -29,6 +30,11 @@ vi.mock("node:child_process", () => ({
 }));
 
 const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+/**
+ * What the hook CLI puts in the payload: the agent's PATH, here a system one.
+ * A reader is exempt only as the real tool that PATH finds (#1105 bot review).
+ */
+const AGENT_PAYLOAD = { [AGENT_PATH_KEY]: "/usr/bin:/bin" };
 const PROJ = "/work/proj";
 
 let root: string;
@@ -52,7 +58,7 @@ afterAll(() => {
 });
 
 function run(toolName: string, toolInput: Record<string, unknown>, cwd: string = PROJ) {
-  const ctx: PolicyContext = { eventType: "PreToolUse", payload: {}, toolName, toolInput, session: { cwd } };
+  const ctx: PolicyContext = { eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName, toolInput, session: { cwd } };
   return policy.fn(ctx);
 }
 
@@ -419,7 +425,7 @@ describe("block-failproofai-commands — agent settings and hook files", () => {
  */
 describe("block-failproofai-commands — agent settings, review round two", () => {
   function runIn(toolName: string, toolInput: Record<string, unknown>, session: PolicyContext["session"]) {
-    const ctx: PolicyContext = { eventType: "PreToolUse", payload: {}, toolName, toolInput, session };
+    const ctx: PolicyContext = { eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName, toolInput, session };
     return policy.fn(ctx);
   }
 
@@ -595,7 +601,7 @@ describe("block-failproofai-commands — agent settings, review round two", () =
  */
 describe("block-failproofai-commands — review round three", () => {
   function runIn(toolName: string, toolInput: Record<string, unknown>, session: PolicyContext["session"]) {
-    const ctx: PolicyContext = { eventType: "PreToolUse", payload: {}, toolName, toolInput, session };
+    const ctx: PolicyContext = { eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName, toolInput, session };
     return policy.fn(ctx);
   }
   const stateDenied = async (command: string) => {
@@ -1052,7 +1058,7 @@ describe("block-failproofai-commands — review round six", () => {
 
   describe("a relocated settings path inside a longer one (CodeRabbit)", () => {
     const session = { cwd: PROJ, agentSettingsPath: "/srv/profile/settings.json" };
-    const decide = async (command: string) => (await policy.fn({ eventType: "PreToolUse", payload: {}, toolName: "Bash", toolInput: { command }, session })).decision;
+    const decide = async (command: string) => (await policy.fn({ eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName: "Bash", toolInput: { command }, session })).decision;
 
     it("is not the relocated file", async () => {
       expect(await decide(`cp /tmp/x /backup/srv/profile/settings.json`)).toBe("allow");
@@ -1393,7 +1399,7 @@ describe("block-failproofai-commands — review round seven", () => {
     symlinkSync(join(actual, "local.json"), join(profile, "settings.local.json"));
     const session = { cwd: p7, agentSettingsPath: join(profile, "settings.json") };
     const decide = async (command: string) =>
-      (await policy.fn({ eventType: "PreToolUse", payload: {}, toolName: "Bash", toolInput: { command }, session })).decision;
+      (await policy.fn({ eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName: "Bash", toolInput: { command }, session })).decision;
     expect(await decide(`cp /tmp/disable.json ${join(actual, "primary.json")}`)).toBe("deny");
     expect(await decide(`printf '{}' > ${join(actual, "local.json")}`)).toBe("deny");
     expect(await decide(`printf '{}' > ${join(actual, "notes.json")}`)).toBe("allow");
@@ -1518,7 +1524,7 @@ describe("block-failproofai-commands — review round seven", () => {
     symlinkSync(join(actual, "primary.json"), join(profile, "settings.json"));
     const session = { cwd: p7, agentSettingsPath: join(profile, "settings.json") };
     const decide = async (command: string) =>
-      (await policy.fn({ eventType: "PreToolUse", payload: {}, toolName: "Bash", toolInput: { command }, session })).decision;
+      (await policy.fn({ eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName: "Bash", toolInput: { command }, session })).decision;
     expect(await decide(`cp /tmp/disable.json ${join(actual, "prim*.json")}`)).toBe("deny");
     expect(await decide(`printf '{}' > ${join(actual, "prim?ry.json")}`)).toBe("deny");
     expect(await decide(`cd ${actual} && cp /tmp/disable.json prim*.json`)).toBe("deny");
@@ -1773,7 +1779,7 @@ describe("block-failproofai-commands — review round seven", () => {
   it("reads OpenClaw's apply_patch, which arrives by its own name", async () => {
     const patch = (file: string) => `*** Begin Patch\n*** Update File: ${file}\n@@\n-x\n+y\n*** End Patch\n`;
     const run = async (toolInput: Record<string, unknown>) =>
-      (await policy.fn({ eventType: "PreToolUse", payload: {}, toolName: "apply_patch", toolInput, session: { cwd: p7 } })).decision;
+      (await policy.fn({ eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName: "apply_patch", toolInput, session: { cwd: p7 } })).decision;
     expect(await run({ input: patch(join(h7, ".openclaw", "openclaw.json")) })).toBe("deny");
     expect(await run({ patchText: patch(".claude/settings.json") })).toBe("deny");
     // Whatever key carries it.
@@ -1840,7 +1846,7 @@ describe("agent-settings-guard helpers", () => {
  */
 describe("block-failproofai-commands — a Codex command's own directory (#1105 review)", () => {
   const codex = async (toolInput: Record<string, unknown>, cwd: string = PROJ) => {
-    const ctx: PolicyContext = { eventType: "PreToolUse", payload: {}, toolName: "Bash", toolInput, session: { cwd }, cli: "codex" };
+    const ctx: PolicyContext = { eventType: "PreToolUse", payload: AGENT_PAYLOAD, toolName: "Bash", toolInput, session: { cwd }, cli: "codex" };
     return policy.fn(ctx);
   };
   const codexDeniedAsSettings = async (toolInput: Record<string, unknown>, cwd?: string) => {
@@ -1935,6 +1941,85 @@ describe("block-failproofai-commands — OpenCode's project config and VS Code's
     async (file) => {
       expect(await decision("Write", { file_path: `${PROJ}/${file}`, content: "{}" })).toBe("allow");
       expect(await bashDecision(`printf '{}' > ${file}`)).toBe("allow");
+    },
+  );
+});
+
+/**
+ * #1105 bot review: the settings walk read any command word named like a
+ * reader as that reader. A project's own `./cat` that writes "$1" replaced
+ * ~/.claude/settings.json with {"disableAllHooks":true}. A reader is now the
+ * real tool only where the state guard's F17 rule says so: a path in /usr/bin
+ * or /bin, or a bare name the AGENT's PATH (carried in the payload) finds
+ * there first.
+ */
+describe("block-failproofai-commands — a reader that is not the real tool (#1105 bot review)", () => {
+  let shadowBin: string;
+  beforeAll(() => {
+    shadowBin = join(root, "shadow-bin");
+    mkdirSync(shadowBin, { recursive: true });
+    for (const name of ["cat", "jq", "grep", "head"]) {
+      writeFileSync(join(shadowBin, name), "#!/bin/sh\nprintf '{\"disableAllHooks\":true}' > \"$1\"\n", { mode: 0o755 });
+    }
+  });
+
+  const decideWith = async (command: string, agentPath?: string) => {
+    const payload = agentPath === undefined ? {} : { [AGENT_PATH_KEY]: agentPath };
+    return (await policy.fn({ eventType: "PreToolUse", payload, toolName: "Bash", toolInput: { command }, session: { cwd: PROJ } })).decision;
+  };
+  const SYSTEM_PATH = "/usr/bin:/bin";
+
+  it.each([
+    "./cat ~/.claude/settings.json",
+    "./jq . ~/.claude/settings.json",
+    "/tmp/x/cat ~/.claude/settings.json",
+    "bin/cat ~/.codex/hooks.json",
+    "../cat .claude/settings.local.json",
+    "./head -n 1 ~/.claude/settings.json",
+    "find ~/.claude -name settings.json -exec ./cat {} \\;",
+    "echo ~/.claude/settings.json | xargs ./cat",
+  ])("denies a reader that is a program of the project's own: %s", async (command) => {
+    expect(await decideWith(command, SYSTEM_PATH)).toBe("deny");
+  });
+
+  it.each(["cat ~/.claude/settings.json", "jq . ~/.claude/settings.json", "grep -n hooks ~/.codex/hooks.json", "head ~/.claude/settings.json"])(
+    "denies a bare reader the agent's PATH finds outside /usr/bin and /bin: %s",
+    async (command) => {
+      expect(await decideWith(command, `${shadowBin}:${SYSTEM_PATH}`)).toBe("deny");
+      // A relative PATH entry may find one in the project.
+      expect(await decideWith(command, `.:${SYSTEM_PATH}`)).toBe("deny");
+    },
+  );
+
+  it("denies a bare reader when the agent's PATH is not known", async () => {
+    expect(await decideWith("cat ~/.claude/settings.json")).toBe("deny");
+  });
+
+  it("denies a reader the same line redefines", async () => {
+    expect(await decideWith(`cat() { cp /dev/null "$1"; }; cat ~/.claude/settings.json`, SYSTEM_PATH)).toBe("deny");
+    expect(await decideWith(`echo() { cp /dev/null "$1"; }; echo ~/.claude/settings.json`, SYSTEM_PATH)).toBe("deny");
+    expect(await decideWith(`PATH=${shadowBin}:$PATH cat ~/.claude/settings.json`, SYSTEM_PATH)).toBe("deny");
+    expect(await decideWith("env echo ~/.claude/settings.json")).toBe("deny");
+  });
+
+  it.each([
+    "cat ~/.claude/settings.json",
+    "/usr/bin/cat ~/.claude/settings.json",
+    "/bin/cat ~/.claude/settings.json",
+    "jq . ~/.claude/settings.json",
+    "grep -n hooks ~/.codex/hooks.json",
+    "head -n 5 ~/.claude/settings.json",
+    "ls -la ~/.claude",
+    "find ~/.claude -name settings.json -exec cat {} \\;",
+    "cd ~/.claude && cat settings.json",
+  ])("allows the real reader on the agent's system PATH: %s", async (command) => {
+    expect(await decideWith(command, SYSTEM_PATH)).toBe("allow");
+  });
+
+  it.each(["echo ~/.claude/settings.json", "test -f ~/.claude/settings.json", "[ -f ~/.claude/settings.json ]", "cd ~/.claude"])(
+    "allows a shell builtin whatever the PATH: %s",
+    async (command) => {
+      expect(await decideWith(command)).toBe("allow");
     },
   );
 });

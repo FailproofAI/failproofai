@@ -30,13 +30,39 @@ export const AGENT_PATH_MAX = 16_384;
 const PATH_SENSITIVE_RE = /(?:e|f)?grep|\brg\b|\bjq\b|\bcat\b|\btee\b/;
 
 /**
+ * The commands the settings walk reads as reads or mentions of an agent's
+ * settings file (`block-failproofai-commands`): each is exempt only as the
+ * real tool the agent's PATH finds (#1105 bot review), so a payload that
+ * names one beside an agent settings word carries the PATH too. A test keeps
+ * this list equal to the walk's own (`SETTINGS_WALK_PATH_HEADS`).
+ */
+export const SETTINGS_READER_WORDS: readonly string[] = [
+  "cat", "bat", "less", "more", "head", "tail", "nl", "strings", "xxd", "od", "jq", "yq", "diff", "cmp", "wc",
+  "sort", "uniq", "column", "awk", "cut", "tr", "tac", "rev", "fold", "fmt", "expand", "unexpand", "paste",
+  "comm", "join", "ls", "dir", "tree", "stat", "file", "du", "df", "readlink", "realpath", "basename",
+  "dirname", "find", "grep", "egrep", "fgrep", "rg", "ag", "ack", "md5sum", "sha1sum", "sha256sum", "shasum",
+  "cksum", "cp", "rsync", "install", "tee", "sed", "git", "gh", "glab", "curl", "code", "open", "mkdir", "touch",
+  // Builtins as well, for a runner (`env echo`) that finds them on PATH.
+  "echo", "printf", "test", "true", "false", "pwd",
+];
+const SETTINGS_READER_RE = new RegExp(`(?<![\\w.-])(?:${SETTINGS_READER_WORDS.join("|")})(?![\\w.-])`);
+/** Text every agent settings path or directory contains (agent-settings-guard.ts's hint). */
+const SETTINGS_WORD_RE =
+  /claude|codex|cursor|copilot|github|opencode|\.pi\b|gemini|agents|factory|devin|goose|hermes|openclaw|vscode|settings|hooks|config|plugins|extensions/i;
+
+/** Whether the guard's answer for this payload may depend on the agent's PATH. */
+function pathSensitive(stdin: string): boolean {
+  return PATH_SENSITIVE_RE.test(stdin) || (SETTINGS_WORD_RE.test(stdin) && SETTINGS_READER_RE.test(stdin));
+}
+
+/**
  * In the hook process: `stdin` with `AGENT_PATH_KEY` set to `path` when the
  * payload mentions a PATH-sensitive command word, and with any value it
  * already carried removed otherwise. Never throws; an unparseable payload is
  * returned as it was.
  */
 export function markAgentPath(stdin: string, path: string | undefined = process.env.PATH): string {
-  const sensitive = PATH_SENSITIVE_RE.test(stdin);
+  const sensitive = pathSensitive(stdin);
   const carried = stdin.includes(AGENT_PATH_KEY);
   if (!sensitive && !carried) return stdin;
   try {

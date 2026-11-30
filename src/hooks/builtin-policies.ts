@@ -460,6 +460,7 @@ const SECRET_FILE_CREDENTIALS_RE = /credentials/;
 // blockWorkOnMain
 const GIT_HISTORY_SUBCOMMANDS = new Set(["commit", "merge", "rebase", "cherry-pick"]);
 const GIT_BACK_OUT_FLAGS = new Set(["--abort", "--quit"]);
+const GIT_BACK_OUT_SUBCOMMANDS = new Set(["merge", "rebase", "cherry-pick"]);
 
 // blockFailproofaiCommands
 /**
@@ -2233,27 +2234,82 @@ interface GitInvocation {
   retargeted: boolean;
 }
 
+/** Shells whose `-c` argument is a command line of its own. */
+const SHELL_NAMES = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "ash"]);
+
+/** A shell's command-string flag, alone or bundled: `-c`, `-lc`, `-ec`, `-xec`. */
+const SHELL_COMMAND_FLAG_RE = /^-[A-Za-z]*c[A-Za-z]*$/;
+
+/** How deep `bash -c 'sh -c "…"'` and `eval` bodies are followed. */
+const MAX_WRAPPED_COMMAND_DEPTH = 3;
+
+/**
+ * True when the token after a runner's option may be that option's value
+ * (`env -u NAME`, `sudo -u root`, `timeout -s KILL`). It never swallows `git`,
+ * another runner or an assignment, so `sudo -E git commit` and `env -i bash -c …`
+ * still reach the command; at worst an option that takes no value hides one
+ * plain word, which only ever makes the guard see a command it would otherwise
+ * have skipped past.
+ */
+function mayBeOptionValue(option: string, next: string | undefined): boolean {
+  if (next === undefined || option.includes("=") || option === "--") return false;
+  if (next.startsWith("-") || ENV_ASSIGNMENT_RE.test(next)) return false;
+  const base = commandBasename(next);
+  return base !== "git" && !COMMAND_PREFIX_TOKENS.has(base);
+}
+
 /**
  * Every `git` invocation the shell would run, read in command position only.
  *
  * Built on `quoteAwareSegments`, so `grep -rn "git commit" CONTRIBUTING.md` (git
  * inside a quoted argument) is not an invocation, and the subcommand is compared
- * as a whole token, so `git merge-base` is not `git merge`.
+ * as a whole token, so `git merge-base` is not `git merge`. A quoted argument
+ * that IS a command line — `bash -c 'git commit'`, `eval "git commit"` — is
+ * parsed as one. A backslash-newline is removed first, as the shell removes it,
+ * so `git \<newline>commit` reads as `git commit`.
  */
-function gitInvocations(cmd: string): GitInvocation[] {
+function gitInvocations(cmd: string, depth = 0): GitInvocation[] {
   const invocations: GitInvocation[] = [];
-  for (const tokens of quoteAwareSegments(cmd)) {
+  for (const tokens of quoteAwareSegments(cmd.replace(/\\\r?\n/g, ""))) {
     let i = 0;
+    let wrapped: string | null = null;
     while (i < tokens.length) {
       const token = tokens[i];
+      const base = commandBasename(token);
+      if (base === "git") break;
+      if (depth < MAX_WRAPPED_COMMAND_DEPTH && base === "eval") {
+        wrapped = tokens.slice(i + 1).join(" ");
+        break;
+      }
+      if (depth < MAX_WRAPPED_COMMAND_DEPTH && SHELL_NAMES.has(base)) {
+        // `bash -o pipefail -c 'body'`: walk the shell's options; the body
+        // follows the command-string flag. Without one, the first operand is a
+        // script file, which is not ours to read.
+        let j = i + 1;
+        while (j < tokens.length && /^[-+]/.test(tokens[j])) {
+          if (SHELL_COMMAND_FLAG_RE.test(tokens[j])) {
+            if (j + 1 < tokens.length) wrapped = tokens[j + 1];
+            break;
+          }
+          j += /^[-+][oO]$/.test(tokens[j]) ? 2 : 1;
+        }
+        break;
+      }
+      if (token.startsWith("-")) {
+        i += mayBeOptionValue(token, tokens[i + 1]) ? 2 : 1;
+        continue;
+      }
       const skippable =
         ENV_ASSIGNMENT_RE.test(token) ||
-        token.startsWith("-") ||
         RUNNER_OPERAND_RE.test(token) ||
         SHELL_KEYWORD_PREFIXES.has(token) ||
-        COMMAND_PREFIX_TOKENS.has(commandBasename(token));
+        COMMAND_PREFIX_TOKENS.has(base);
       if (!skippable) break;
       i++;
+    }
+    if (wrapped !== null) {
+      invocations.push(...gitInvocations(wrapped, depth + 1));
+      continue;
     }
     if (i >= tokens.length || commandBasename(tokens[i]) !== "git") continue;
     i++;
@@ -2266,6 +2322,33 @@ function gitInvocations(cmd: string): GitInvocation[] {
     invocations.push({ subcommand: tokens[i], args: tokens.slice(i + 1), retargeted });
   }
   return invocations;
+}
+
+/** `git push` options whose value is the NEXT token, not a refspec. */
+const GIT_PUSH_OPTS_WITH_VALUE = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+
+/**
+ * The refspecs of a `git push`, per git-push(1): `git push [options]
+ * [<repository> [<refspec>...]]`. The repository and option values are not
+ * destinations. With `--repo`, every operand is a refspec.
+ */
+function pushRefspecs(args: string[]): string[] {
+  const operands: string[] = [];
+  let repoGiven = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") {
+      operands.push(...args.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith("-")) {
+      if (arg === "--repo" || arg.startsWith("--repo=")) repoGiven = true;
+      if (GIT_PUSH_OPTS_WITH_VALUE.has(arg)) i++;
+      continue;
+    }
+    operands.push(arg);
+  }
+  return repoGiven ? operands : operands.slice(1);
 }
 
 /**
@@ -2286,12 +2369,10 @@ function blockPushMaster(ctx: PolicyContext): PolicyResult {
   const protectedSet = new Set(protectedBranches.map(pushDestinationBranch));
   for (const { subcommand, args } of gitInvocations(getCommand(ctx))) {
     if (subcommand !== "push") continue;
-    // Each positional is compared by its destination, with exact equality, so
-    // `feature/main-menu` is not `main`. The remote is compared too: it is never
-    // named after a protected branch in practice, and a lone `git push main`
-    // stays denied.
-    const positionals = args.filter((a) => !a.startsWith("-"));
-    if (positionals.some((a) => protectedSet.has(pushDestinationBranch(a)))) {
+    // Each refspec is compared by its destination, with exact equality, so
+    // `feature/main-menu` is not `main`, and a remote or a `-o` value that
+    // happens to be called `main` is not a destination at all.
+    if (pushRefspecs(args).some((a) => protectedSet.has(pushDestinationBranch(a)))) {
       return deny(`Pushing to ${protectedBranches.join("/")} is blocked`);
     }
   }
@@ -2667,15 +2748,19 @@ function blockReadOutsideCwd(ctx: PolicyContext): PolicyResult {
 
 function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
-  // `--abort` and `--quit` only back out of an operation, and are how a user
-  // who hit a conflict on main gets out of it. `--continue` and `--skip` still
-  // finish the operation on main, so they stay blocked. An invocation aimed at
-  // another repository (`git -C ../other commit`) is not about this cwd's branch.
+  // `git merge|rebase|cherry-pick --abort|--quit` only backs out of an
+  // operation, and is how a user who hit a conflict on main gets out of it. Git
+  // takes the flag alone, so it is recognised only as the sole argument: in
+  // `git commit -m --abort` it is a message, not a back-out. `--continue` and
+  // `--skip` still finish the operation on main, so they stay blocked. An
+  // invocation aimed at another repository (`git -C ../other commit`) is not
+  // about this cwd's branch.
+  const backsOut = (inv: GitInvocation) =>
+    GIT_BACK_OUT_SUBCOMMANDS.has(inv.subcommand) &&
+    inv.args.length === 1 &&
+    GIT_BACK_OUT_FLAGS.has(inv.args[0]);
   const offending = gitInvocations(getCommand(ctx)).find(
-    (inv) =>
-      !inv.retargeted &&
-      GIT_HISTORY_SUBCOMMANDS.has(inv.subcommand) &&
-      !inv.args.some((a) => GIT_BACK_OUT_FLAGS.has(a)),
+    (inv) => !inv.retargeted && GIT_HISTORY_SUBCOMMANDS.has(inv.subcommand) && !backsOut(inv),
   );
   if (!offending) return allow();
 

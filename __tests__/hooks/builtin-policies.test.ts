@@ -824,6 +824,12 @@ describe("hooks/builtin-policies", () => {
       "git push origin chore/update-main.go",
       "git push origin main:feature/x",
       "git push origin",
+      // The repository and option values are not destinations.
+      "git push main feature/x",
+      "git push main",
+      "git push -o main origin feature/x",
+      "git push --push-option main origin feature/x",
+      "git push --repo origin feature/x",
     ])("allows a push whose destination is not protected: %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -840,6 +846,14 @@ describe("hooks/builtin-policies", () => {
       "git -C ../repo push origin main",
       'git push origin "main"',
       "(cd repo && git push origin main)",
+      "git push -o ci.skip origin main",
+      "git push --repo origin main",
+      "git push origin -- main",
+      "env -u GIT_DIR git push origin main",
+      "sudo -u deploy git push origin main",
+      "bash -c 'git push origin main'",
+      'sh -lc "cd repo && git push origin main"',
+      "git push \\\n  origin main",
     ])("blocks a push whose destination is protected: %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -1316,6 +1330,12 @@ describe("hooks/builtin-policies", () => {
       'grep -rn "git commit" CONTRIBUTING.md',
       "echo git merge feature",
       "git -C ../other-repo commit -m fix",
+      "git merge --quit",
+      "git cherry-pick --quit",
+      "bash -c 'git merge --abort'",
+      "bash scripts/commit.sh",
+      "bash -c 'git log --oneline'",
+      'sudo -E echo "git commit"',
     ])("allows a command that does not change main's history: %s", async (command) => {
       vi.mocked(execSync).mockReturnValue("main\n");
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
@@ -1329,6 +1349,25 @@ describe("hooks/builtin-policies", () => {
       ["GIT_AUTHOR_NAME=x git commit -m fix", "commit"],
       ["git merge --abort && git commit -m fix", "commit"],
       ["/usr/bin/git commit -m fix", "commit"],
+      // A back-out flag counts only as the sole argument of merge/rebase/cherry-pick.
+      ["git commit -m --abort", "commit"],
+      ["git commit -m --quit", "commit"],
+      ["git merge feature --abort", "merge"],
+      ["git commit -- --abort", "commit"],
+      // A runner's option value does not hide the git that follows it.
+      ["env -u UNUSED git commit -m fix", "commit"],
+      ["sudo -u root git commit -m fix", "commit"],
+      ["timeout -s KILL 30 git commit -m fix", "commit"],
+      ["sudo -E git commit -m fix", "commit"],
+      // A shell's -c body and an eval body are command lines of their own.
+      ["bash -c 'git commit -m fix'", "commit"],
+      ["sh -ec 'git merge feature'", "merge"],
+      ["bash -o pipefail -c 'git commit -m fix'", "commit"],
+      ['env -i bash -c "git rebase feature"', "rebase"],
+      ['eval "git commit -m fix"', "commit"],
+      ["bash -c \"sh -c 'git commit -m fix'\"", "commit"],
+      // A backslash-newline is removed by the shell before it runs anything.
+      ["git \\\ncommit -m fix", "commit"],
     ])("still blocks %s on main", async (command, subcommand) => {
       vi.mocked(execSync).mockReturnValue("main\n");
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });

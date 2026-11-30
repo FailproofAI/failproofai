@@ -1,17 +1,15 @@
 ---
 name: fp-cloud-cli
 description: |-
-  The way to answer "how are my production AI agents doing?" and to run the team's agent-observability deployment — reach for it even on casual phrasing that names no tool.
+  The way to answer "how are my production AI agents doing?" and to run the team's agent-observability deployment on FailproofAI Cloud with `fp` — reach for it even on casual phrasing that names no tool.
 
   Trigger when the user wants to:
-  • inspect agent telemetry — did agents error/fail/go flaky; sessions, events, latency, token usage, slowest models, sentiment; eval/quality scores and whether quality dropped;
-  • operate the deployment — triage issues and audits; manage alerts, access, keys, settings, dashboards, and queries;
-  • manage Cloud enforcement — compose/test/backtest/publish policy versions (regex, Jev or both), deploy them to fleet machines or single agents, inspect guardrails, promote, or roll back;
-  • author, dry-run, deploy and backfill hosted code, LLM-judge or Jev evaluators (`fp evaluators`).
+  • inspect agent telemetry — did agents error/fail/go flaky; sessions, events, latency, token usage, slowest models, sentiment; eval scores and quality drops;
+  • operate the deployment — triage issues and audits; manage alerts, access, keys, settings, dashboards, queries;
+  • manage Cloud enforcement — compose/test/backtest/publish regex or Jev policy versions, deploy them to machines or agents, inspect guardrails, promote, or roll back;
+  • author, dry-run, deploy and backfill hosted code, LLM-judge or Jev evaluators.
 
-  Served by the `fp` CLI against FailproofAI Cloud.
-
-  NOT for publishing reusable GitHub policy packs (`failproofai-policy-publish`), deciding what to evaluate (`failproofai-eval-brainstorm`), designing an evaluation's logic (`failproofai-eval-author`), instrumenting an app (`failproofai-sdk`), or debugging the local collector/daemon.
+  NOT for publishing policy packs (`failproofai-policy-publish`), deciding what to evaluate (`failproofai-eval-brainstorm`) or how (`failproofai-eval-author`), instrumenting an app (`failproofai-sdk`), or debugging the local collector/daemon.
 ---
 
 # FailproofAI Cloud CLI

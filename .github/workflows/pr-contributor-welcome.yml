@@ -1,12 +1,16 @@
-name: Welcome external contributors and approve Dependabot PRs
+name: Welcome external contributors
 
 on:
   pull_request_target:
     types: [opened]
 
+# Comments only. Nothing here approves a pull request: a workflow approval
+# would count as the one review `main` requires, and with "Allow GitHub
+# Actions to create and approve pull requests" off (CLAUDE.md, "How a
+# post-release bump reaches `main`") GitHub refuses it and the run goes red.
+# `issues: write` is enough to comment on a pull request.
 permissions:
   contents: read
-  pull-requests: write
   issues: write
 
 jobs:
@@ -95,20 +99,3 @@ jobs:
             // The contributor is welcomed either way; a webhook Slack refuses
             // turns the run red so a broken page does not go unnoticed.
             if (slackError) core.setFailed(`Could not page the team on Slack: ${slackError}`);
-
-  approve-dependabot:
-    name: Approve Dependabot PR
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Approve pull request
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            await github.rest.pulls.createReview({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-              event: 'APPROVE',
-              body: 'Automated approval for Dependabot dependency update.',
-            });

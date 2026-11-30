@@ -1,7 +1,7 @@
 /**
  * Built-in security policies for Claude Code hooks.
  */
-import { resolve, join } from "node:path";
+import { isAbsolute, resolve, join } from "node:path";
 import { lstatSync, readlinkSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execSync, execFileSync } from "node:child_process";
@@ -456,9 +456,6 @@ const SAFE_FORCE_PREFIXES = ["--force-with-lease", "--force-if-includes"] as con
 const SECRET_FILE_RE = /\.(?:pem|key)$/;
 const SECRET_FILE_ID_RSA_RE = /id_rsa/;
 const SECRET_FILE_CREDENTIALS_RE = /credentials/;
-
-// blockWorkOnMain
-const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
 
 // blockFailproofaiCommands
 /**
@@ -2209,21 +2206,156 @@ function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
   return allow();
 }
 
-function extractGitPushArgs(cmd: string): string[] {
-  return cmd
-    .split(/&&|\|\||[|;\n]/)
-    .map((s) => s.trim())
-    .filter((s) => /^git\s+push\s/.test(s))
-    .map((s) => s.replace(/^git\s+push\s+/, ""));
+interface GitInvocation {
+  cwd: string | null;
+  subcommand: string;
+  args: string[];
+}
+
+const GIT_COMMAND_PREFIXES = new Set([
+  "command", "env", "exec", "nohup", "setsid", "time", "timeout", "nice", "stdbuf", "sudo", "doas",
+]);
+const SHELL_COMMAND_PREFIXES = new Set(["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "ash"]);
+const ENV_PREFIX_VALUE_FLAGS = new Set(["-u", "--unset", "-S", "--split-string"]);
+const SUDO_PREFIX_VALUE_FLAGS = new Set([
+  "-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt",
+  "-C", "--close-from", "-r", "--role", "-t", "--type", "-U", "--other-user",
+]);
+const EXEC_PREFIX_VALUE_FLAGS = new Set(["-a"]);
+const GIT_GLOBAL_VALUE_OPTIONS = new Set([
+  "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--exec-path", "--attr-source",
+]);
+const GIT_PUSH_VALUE_OPTIONS = new Set(["--repo", "--push-option", "-o", "--receive-pack", "--exec"]);
+const RUNNER_NUMBER_RE = /^\d+(?:\.\d+)?[a-z]*$/i;
+
+function prefixFlagTakesValue(prefix: string, flag: string): boolean {
+  if (flag.includes("=")) return false;
+  if (prefix === "env") return ENV_PREFIX_VALUE_FLAGS.has(flag);
+  if (prefix === "sudo" || prefix === "doas") return SUDO_PREFIX_VALUE_FLAGS.has(flag);
+  if (prefix === "exec") return EXEC_PREFIX_VALUE_FLAGS.has(flag);
+  return false;
+}
+
+function changedGitCwd(current: string | null, next: string): string | null {
+  if (current) return resolve(current, next);
+  return isAbsolute(next) ? next : null;
+}
+
+function gitInvocationFromTokens(tokens: string[], cwd: string | null): GitInvocation | null {
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (ENV_ASSIGNMENT_RE.test(token)) {
+      i++;
+      continue;
+    }
+    const base = commandBasename(token);
+    if (base === "git") break;
+    if (SHELL_COMMAND_PREFIXES.has(base)) {
+      const evalAt = tokens.findIndex((candidate, index) =>
+        index > i && /^-[a-z]*c[a-z]*$/i.test(candidate) && index + 1 < tokens.length
+      );
+      return evalAt === -1 ? null : parseGitCommands(tokens[evalAt + 1], cwd)[0] ?? null;
+    }
+    if (!GIT_COMMAND_PREFIXES.has(base)) return null;
+    i++;
+    while (i < tokens.length) {
+      const option = tokens[i];
+      if (ENV_ASSIGNMENT_RE.test(option) || RUNNER_NUMBER_RE.test(option)) {
+        i++;
+        continue;
+      }
+      if (option.startsWith("-")) {
+        i += prefixFlagTakesValue(base, option) ? 2 : 1;
+        continue;
+      }
+      break;
+    }
+  }
+  if (i >= tokens.length || commandBasename(tokens[i]) !== "git") return null;
+
+  i++;
+  while (i < tokens.length && tokens[i].startsWith("-")) {
+    const option = tokens[i];
+    if (option === "--") {
+      i++;
+      break;
+    }
+    if (option === "-C" || option === "-c") {
+      if (i + 1 >= tokens.length) return null;
+      if (option === "-C") cwd = changedGitCwd(cwd, tokens[i + 1]);
+      i += 2;
+      continue;
+    }
+    if (option.startsWith("-C") && option.length > 2) {
+      cwd = changedGitCwd(cwd, option.slice(2));
+      i++;
+      continue;
+    }
+    const optionName = option.split("=", 1)[0];
+    i += GIT_GLOBAL_VALUE_OPTIONS.has(optionName) && !option.includes("=") ? 2 : 1;
+  }
+  if (i >= tokens.length) return null;
+  return { cwd, subcommand: tokens[i], args: tokens.slice(i + 1) };
+}
+
+function parseGitCommands(command: string, cwd: string | null): GitInvocation[] {
+  const joined = command.replace(/\\\r?\n/g, "");
+  return quoteAwareSegments(joined)
+    .map((tokens) => gitInvocationFromTokens(tokens, cwd))
+    .filter((invocation): invocation is GitInvocation => invocation !== null);
+}
+
+function gitPositionals(args: string[], valueOptions: ReadonlySet<string>): string[] {
+  const positionals: string[] = [];
+  let afterSeparator = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!afterSeparator && arg === "--") {
+      afterSeparator = true;
+      continue;
+    }
+    if (!afterSeparator && arg.startsWith("-")) {
+      if (valueOptions.has(arg) && !arg.includes("=")) i++;
+      continue;
+    }
+    positionals.push(arg);
+  }
+  return positionals;
+}
+
+function pushedRefDestination(refspec: string): string {
+  const withoutForce = refspec.startsWith("+") ? refspec.slice(1) : refspec;
+  const destination = withoutForce.includes(":")
+    ? withoutForce.slice(withoutForce.lastIndexOf(":") + 1)
+    : withoutForce;
+  return destination.replace(/^refs\/heads\//, "");
+}
+
+function pushTargetsProtectedBranch(invocation: GitInvocation, protectedBranches: ReadonlySet<string>): boolean {
+  const args = invocation.args;
+  if (args.some((arg) => arg === "--all" || arg === "--mirror" || arg === "--branches")) {
+    return protectedBranches.size > 0;
+  }
+  const positionals = gitPositionals(args, GIT_PUSH_VALUE_OPTIONS);
+  const repositoryWasAnOption = args.some((arg) => arg === "--repo" || arg.startsWith("--repo="));
+  const refspecs = positionals.slice(repositoryWasAnOption ? 0 : 1);
+  if (refspecs.length === 0 || refspecs.every((refspec) => pushedRefDestination(refspec) === "HEAD")) {
+    const branch = invocation.cwd ? getCurrentBranch(invocation.cwd) : null;
+    return branch !== null && protectedBranches.has(branch);
+  }
+  return refspecs.some((refspec) => protectedBranches.has(pushedRefDestination(refspec)));
 }
 
 function blockPushMaster(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
   const protectedBranches = ((ctx.params?.protectedBranches ?? ["main", "master"]) as string[]);
   if (protectedBranches.length === 0) return allow();
-  const args = extractGitPushArgs(getCommand(ctx));
-  const branchPattern = new RegExp(`\\b(?:${protectedBranches.map((b) => b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`);
-  if (args.some((a) => branchPattern.test(a))) {
+  const protectedSet = new Set(protectedBranches.map((branch) => branch.replace(/^refs\/heads\//, "")));
+  const invocations = parseGitCommands(getCommand(ctx), ctx.session?.cwd ?? null);
+  if (invocations.some((invocation) =>
+    invocation.subcommand === "push" && pushTargetsProtectedBranch(invocation, protectedSet)
+  )) {
     return deny(`Pushing to ${protectedBranches.join("/")} is blocked`);
   }
   return allow();
@@ -2418,15 +2550,16 @@ function blockRmRf(ctx: PolicyContext): PolicyResult {
 
 function blockForcePush(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
-  for (const segment of extractGitPushArgs(getCommand(ctx))) {
+  const invocations = parseGitCommands(getCommand(ctx), ctx.session?.cwd ?? null);
+  for (const invocation of invocations.filter((candidate) => candidate.subcommand === "push")) {
     let sawEndOfOptions = false;
-    for (const token of segment.split(/\s+/)) {
+    for (const token of invocation.args) {
       if (token === "--") {
         sawEndOfOptions = true;
         continue;
       }
       if (sawEndOfOptions) continue;
-      if (isForcePushFlag(token)) {
+      if (isForcePushFlag(token) || (token.startsWith("+") && token.length > 1)) {
         return deny("Force-pushing is blocked");
       }
     }
@@ -2598,21 +2731,17 @@ function blockReadOutsideCwd(ctx: PolicyContext): PolicyResult {
 
 function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
   if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  const match = cmd.match(GIT_COMMIT_MERGE_RE);
-  if (!match) return allow();
-
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow();
-
-  const branch = getCurrentBranch(cwd);
-  if (!branch) return allow();
-
   const protectedBranches = ((ctx.params?.protectedBranches ?? ["main", "master"]) as string[]);
-  if (protectedBranches.includes(branch)) {
-    return deny(
-      `Git ${match[1]} on ${branch} is blocked. Create a feature branch first.`,
-    );
+  const protectedSet = new Set(protectedBranches);
+  const mutatingSubcommands = new Set(["commit", "merge", "rebase", "cherry-pick", "pull", "am", "revert"]);
+  for (const invocation of parseGitCommands(getCommand(ctx), ctx.session?.cwd ?? null)) {
+    if (!mutatingSubcommands.has(invocation.subcommand) || !invocation.cwd) continue;
+    const branch = getCurrentBranch(invocation.cwd);
+    if (branch && protectedSet.has(branch)) {
+      return deny(
+        `Git ${invocation.subcommand} on ${branch} is blocked. Create a feature branch first.`,
+      );
+    }
   }
   return allow();
 }

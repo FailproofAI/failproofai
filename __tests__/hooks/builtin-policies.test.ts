@@ -788,6 +788,11 @@ describe("hooks/builtin-policies", () => {
   describe("block-push-master", () => {
     const policy = BUILTIN_POLICIES.find((p) => p.name === "block-push-master")!;
 
+    afterEach(() => {
+      vi.mocked(execSync).mockReset();
+      clearGitBranchCache();
+    });
+
     it("blocks git push to main", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "git push origin main" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -816,6 +821,54 @@ describe("hooks/builtin-policies", () => {
     it("blocks git push to main after && chain", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "echo done && git push origin main" } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("blocks git push through global options and an absolute executable", async () => {
+      for (const command of [
+        "git -C /repo push origin main",
+        "git -c push.default=current push origin master",
+        "/usr/bin/git push origin main",
+        "command git push origin main",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
+
+    it("blocks git push with an environment prefix or a line continuation", async () => {
+      for (const command of [
+        "GIT_SSH_COMMAND='ssh -i key' git push origin main",
+        "git push \\\n origin main",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
+
+    it("blocks bare push and push of HEAD while main is checked out", async () => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      for (const command of ["git push", "git push origin HEAD"]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
+
+    it("blocks push --all because it includes protected branches", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "git push --all origin" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("blocks a protected ref when the remote is given with --repo", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "git push --repo origin main" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("allows a git push mentioned inside a quoted argument", async () => {
+      const ctx = makeCtx({
+        toolName: "Bash",
+        toolInput: { command: 'grep -rn "git push origin main" README.md' },
+      });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
     });
   });
 
@@ -1049,6 +1102,26 @@ describe("hooks/builtin-policies", () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: 'gh pr create --body "blocks --force and -f flags"' } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
+
+    it("blocks force through git global options and line continuations", async () => {
+      for (const command of [
+        "git -C repo push -f origin feature",
+        "git push \\\n --force origin feature",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
+
+    it("blocks force refspecs written with a leading plus", async () => {
+      for (const command of [
+        "git push origin +feature",
+        "git push origin +HEAD:feature",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
   });
 
   describe("Windows/PowerShell patterns", () => {
@@ -1259,6 +1332,44 @@ describe("hooks/builtin-policies", () => {
       const result = await policy.fn(ctx);
       expect(result.decision).toBe("deny");
       expect(result.reason).toContain("cherry-pick");
+    });
+
+    it("resolves the branch in the directory selected by git -C", async () => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      const ctx = makeCtx({
+        toolName: "Bash",
+        toolInput: { command: "git -C /repo commit -m x" },
+        session: { cwd: "/base" },
+      });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+      expect(execSync).toHaveBeenCalledWith(
+        "git rev-parse --abbrev-ref HEAD",
+        expect.objectContaining({ cwd: "/repo" }),
+      );
+    });
+
+    it("blocks git through config options, environment prefixes and line continuations", async () => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      for (const command of [
+        "git -c user.name=bot commit -m x",
+        "GIT_AUTHOR_NAME=bot git commit -m x",
+        "git \\\n commit -m x",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
+    });
+
+    it("blocks the other branch-mutating git subcommands", async () => {
+      vi.mocked(execSync).mockReturnValue("main\n");
+      for (const command of [
+        "git pull --no-rebase origin feature",
+        "git am < patch.mbox",
+        "git revert HEAD --no-edit",
+      ]) {
+        const ctx = makeCtx({ toolName: "Bash", toolInput: { command }, session: { cwd: "/repo" } });
+        expect((await policy.fn(ctx)).decision).toBe("deny");
+      }
     });
 
     it("names the offending subcommand on chained checkout && commit", async () => {

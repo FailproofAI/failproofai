@@ -354,6 +354,31 @@ describe("block-push-master", () => {
     const result = runHook("PreToolUse", Payloads.preToolUse.bash("git push origin feat/my-feature", env.cwd), { homeDir: env.home });
     assertAllow(result);
   });
+
+  it("blocks global options and environment-prefixed git invocations", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-push-master"] });
+    for (const command of [
+      "git -C /repo push origin main",
+      'GIT_SSH_COMMAND="ssh -i key" git push origin main',
+      "git push --all origin",
+    ]) {
+      assertPreToolUseDeny(
+        runHook("PreToolUse", Payloads.preToolUse.bash(command, env.cwd), { homeDir: env.home }),
+      );
+    }
+  });
+
+  it("allows the same text inside a quoted argument", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-push-master"] });
+    const result = runHook(
+      "PreToolUse",
+      Payloads.preToolUse.bash('grep -rn "git push origin main" README.md', env.cwd),
+      { homeDir: env.home },
+    );
+    assertAllow(result);
+  });
 });
 
 describe("block-force-push", () => {
@@ -369,6 +394,19 @@ describe("block-force-push", () => {
     env.writeConfig({ enabledPolicies: ["block-force-push"] });
     const result = runHook("PreToolUse", Payloads.preToolUse.bash("git push origin feat/x", env.cwd), { homeDir: env.home });
     assertAllow(result);
+  });
+
+  it("blocks force refspecs and global git options", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({ enabledPolicies: ["block-force-push"] });
+    for (const command of [
+      "git push origin +feature",
+      "git -C repo push -f origin feature",
+    ]) {
+      assertPreToolUseDeny(
+        runHook("PreToolUse", Payloads.preToolUse.bash(command, env.cwd), { homeDir: env.home }),
+      );
+    }
   });
 });
 

@@ -43,6 +43,13 @@ describe("shouldOfferFirstRun", () => {
     expect(shouldOfferFirstRun(["policy", "add", "block-sudo"])).toBe(false);
   });
 
+  it("never interrupts the daemon's unattended Self Reports sync, but still the commands a person types", () => {
+    expect(shouldOfferFirstRun(["self-report", "sync", "--quiet"])).toBe(false);
+    expect(shouldOfferFirstRun(["self-report", "sync"])).toBe(false);
+    expect(shouldOfferFirstRun(["self-report", "status"])).toBe(true);
+    expect(shouldOfferFirstRun(["self-report"])).toBe(true);
+  });
+
   it("only exempts a configuration word in the SUBCOMMAND position", () => {
     // `failproofai audit --project policies` must still onboard — "policies"
     // here is an argument, not the command.

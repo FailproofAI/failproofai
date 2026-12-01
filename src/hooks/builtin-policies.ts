@@ -2213,6 +2213,10 @@ type CurlShellToken = {
 type CurlShellSegment = {
   tokens: CurlShellToken[];
   operatorBefore: string | null;
+  /** Segments whose stdout feeds this command's stdin, directly or through pass-through pipeline commands. */
+  inputSources: number[];
+  /** Leaf commands in a just-closed group when this segment carries that group's trailing redirections. */
+  groupOutputSources?: number[];
 };
 
 function readCurlParenSubstitution(command: string, openIndex: number): { body: string; end: number } | null {
@@ -2344,6 +2348,7 @@ function curlHeredocLogicalLine(lines: string[], start: number): { text: string;
     for (let i = content.length - 1; i >= 0 && content[i] === "\\"; i--) trailingBackslashes++;
     if (trailingBackslashes % 2 === 0 || !/\r?\n$/.test(original)) return { text, end };
     text = text.slice(0, -1);
+    if (end + 1 >= lines.length) return { text, end };
     end++;
   }
   return { text, end };
@@ -2485,6 +2490,9 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
   let token: CurlShellToken | null = null;
   let quote: '"' | "'" | null = null;
   let operatorBefore: string | null = null;
+  let nextInputSources: number[] = [];
+  let currentOutputSources: number[] = [];
+  const groupStack: Array<{ close: string; inputSources: number[]; outputSources: number[] }> = [];
 
   const ensureToken = (): CurlShellToken => {
     if (!token) {
@@ -2499,13 +2507,27 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
     if (token && (token.text || token.quoted)) tokens.push(token);
     token = null;
   };
-  const endSegment = (operator: string | null) => {
+  const endSegment = (operator: string | null): number | null => {
     endToken();
+    let segmentIndex: number | null = null;
     if (tokens.length) {
-      segments.push({ tokens, operatorBefore });
+      segmentIndex = segments.length;
+      segments.push({
+        tokens,
+        operatorBefore,
+        inputSources: [...nextInputSources],
+        groupOutputSources: operatorBefore === ")" || operatorBefore === "}" ? [...currentOutputSources] : undefined,
+      });
       tokens = [];
+      currentOutputSources = [segmentIndex];
+      groupStack[groupStack.length - 1]?.outputSources.push(segmentIndex);
     }
     operatorBefore = operator;
+    return segmentIndex;
+  };
+  const resetListInput = () => {
+    const group = groupStack[groupStack.length - 1];
+    nextInputSources = group ? [...group.inputSources] : [];
   };
   const pushRedirection = (at: number): number | null => {
     const first = command[at];
@@ -2657,8 +2679,9 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
       if (c === "\n" || c === "\r") {
         // Newline after a pipe continues that pipeline (`curl … |\nsh` still
         // feeds the download to `sh`); anywhere else it ends the command list.
-        if (tokens.length === 0 && (operatorBefore === "|" || operatorBefore === "|&")) continue;
+        if ((token as CurlShellToken | null) === null && tokens.length === 0 && (operatorBefore === "|" || operatorBefore === "|&")) continue;
         endSegment(c);
+        resetListInput();
       } else endToken();
       continue;
     }
@@ -2668,10 +2691,35 @@ function lexCurlShellCommand(command: string): CurlShellSegment[] {
         operator += command[++i];
       }
       endSegment(operator);
+      if (operator === "|" || operator === "|&") nextInputSources = [...currentOutputSources];
+      else resetListInput();
+      continue;
+    }
+    if (c === "(" || c === "{") {
+      endSegment(c);
+      const inputSources = [...nextInputSources];
+      groupStack.push({ close: c === "(" ? ")" : "}", inputSources, outputSources: [] });
+      nextInputSources = [...inputSources];
+      continue;
+    }
+    if ((c === ")" || c === "}") && groupStack[groupStack.length - 1]?.close === c) {
+      endSegment(c);
+      const group = groupStack.pop();
+      const outputSources = [...new Set(group?.outputSources ?? [])];
+      currentOutputSources = outputSources;
+      const parent = groupStack[groupStack.length - 1];
+      if (parent) parent.outputSources.push(...outputSources);
+      resetListInput();
+      continue;
+    }
+    if (c === ";") {
+      endSegment(c);
+      resetListInput();
       continue;
     }
     if (/[;(){}]/.test(c)) {
       endSegment(c);
+      resetListInput();
       continue;
     }
     append(c);
@@ -2687,6 +2735,11 @@ function curlShellBasename(token: string): string {
 function skipCurlWrapperOptions(tokens: CurlShellToken[], start: number, valueOptions: Set<string>): number {
   let i = start;
   while (i < tokens.length) {
+    const redirectWidth = curlRedirectWidth(tokens, i);
+    if (redirectWidth) {
+      i += redirectWidth;
+      continue;
+    }
     const text = tokens[i].text;
     if (ENV_ASSIGNMENT_RE.test(text)) {
       i++;
@@ -2694,7 +2747,8 @@ function skipCurlWrapperOptions(tokens: CurlShellToken[], start: number, valueOp
     }
     if (text === "--") return i + 1;
     if (!text.startsWith("-")) break;
-    i += valueOptions.has(text) ? 2 : 1;
+    if (valueOptions.has(text)) i = curlShellOptionValueEnd(tokens, i + 1);
+    else i++;
   }
   return i;
 }
@@ -2785,11 +2839,28 @@ function curlShellOptionValueEnd(args: CurlShellToken[], start: number): number 
   return i;
 }
 
-function curlShellReadsStdin(args: CurlShellToken[]): boolean {
-  const inputRedirected = args.some((token) => token.kind === "redirect" && token.redirectInput);
+type CurlShellEvalArgument = {
+  text: string;
+  token: CurlShellToken;
+};
+
+type CurlShellInvocation = {
+  evalArgument: CurlShellEvalArgument | null;
+  scriptOperand: CurlShellToken | null;
+  readsStdin: boolean;
+};
+
+/**
+ * Parse shell invocation options closely enough for stdin/script/`-c` mode.
+ * Redirections are shell syntax rather than argv entries, and clustered `o`/`O`
+ * options each consume the next non-redirection word as their value. `-c` is a
+ * mode flag: after all options are parsed, the first operand is its program.
+ */
+function parseCurlShellInvocation(args: CurlShellToken[], inputRedirected: boolean): CurlShellInvocation {
   let optionsEnded = false;
+  let commandMode = false;
   let stdinForced = false;
-  let positionalSeen = false;
+  let firstOperand: CurlShellToken | null = null;
   let i = 0;
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
@@ -2798,41 +2869,48 @@ function curlShellReadsStdin(args: CurlShellToken[]): boolean {
       continue;
     }
     const text = args[i].text;
-    if (stdinForced && positionalSeen) {
-      i++;
-      continue;
+    if (!optionsEnded) {
+      if (text === "-" || text === "--") {
+        optionsEnded = true;
+        i++;
+        continue;
+      }
+      if (text.startsWith("--") && text.length > 2) {
+        if (text === "--c") commandMode = true;
+        if (CURL_SHELL_VALUE_OPTIONS.has(text)) {
+          i = curlShellOptionValueEnd(args, i + 1);
+        } else {
+          i++;
+        }
+        continue;
+      }
+      if ((text.startsWith("-") || text.startsWith("+")) && text.length > 1) {
+        const minus = text.startsWith("-");
+        let next = i + 1;
+        for (const option of text.slice(1)) {
+          if (minus && option === "c") commandMode = true;
+          else if (minus && option === "s") stdinForced = true;
+          else if (option === "o" || option === "O") next = curlShellOptionValueEnd(args, next);
+        }
+        i = next;
+        continue;
+      }
     }
-    if (isCurlEvalFlag(text) && !optionsEnded) return false;
-    // The first bare `-` or `--` ends option parsing. A later one is already
-    // past that terminator and is a script operand, not a stdin request.
-    if ((text === "-" || text === "--") && !optionsEnded) {
-      optionsEnded = true;
-      i++;
-      continue;
-    }
-    if (!optionsEnded && !stdinForced && /^-[a-z]*s[a-z]*$/i.test(text)) {
-      // `-s` makes remaining words positional parameters rather than a script
-      // operand; the shell still reads its program from stdin.
-      stdinForced = true;
-      i++;
-      continue;
-    }
-    if (!optionsEnded && CURL_SHELL_VALUE_OPTIONS.has(text)) {
-      i = curlShellOptionValueEnd(args, i + 1);
-      continue;
-    }
-    if (!optionsEnded && (text.startsWith("-") || text.startsWith("+"))) {
-      i++;
-      continue;
-    }
-    if (stdinForced) {
-      positionalSeen = true;
-      i++;
-      continue;
-    }
-    return false;
+    firstOperand = args[i];
+    break;
   }
-  return !inputRedirected;
+
+  const evalArgument = commandMode && firstOperand?.kind === "word" ? { text: firstOperand.text, token: firstOperand } : null;
+  const scriptOperand = !commandMode && !stdinForced && firstOperand?.kind === "word" ? firstOperand : null;
+  return {
+    evalArgument,
+    scriptOperand,
+    readsStdin: !commandMode && (stdinForced || scriptOperand === null) && !inputRedirected,
+  };
+}
+
+function curlShellReadsStdin(args: CurlShellToken[], inputRedirected = args.some((token) => token.kind === "redirect" && token.redirectInput)): boolean {
+  return parseCurlShellInvocation(args, inputRedirected).readsStdin;
 }
 
 const CURL_INTERPRETER_CODE_OPTIONS = new Set([
@@ -2840,15 +2918,13 @@ const CURL_INTERPRETER_CODE_OPTIONS = new Set([
   "-command", "--command", "-file", "--file",
 ]);
 
-function curlInterpreterReadsStdin(args: CurlShellToken[]): boolean {
-  let inputRedirected = false;
+function curlInterpreterReadsStdin(args: CurlShellToken[], inputRedirected = args.some((token) => token.kind === "redirect" && token.redirectInput)): boolean {
   let optionsEnded = false;
   let explicitStdin = false;
   let i = 0;
   while (i < args.length) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
-      inputRedirected ||= args[i].redirectInput;
       i += redirectWidth;
       continue;
     }
@@ -2881,15 +2957,30 @@ function curlInterpreterReadsStdin(args: CurlShellToken[]): boolean {
 function curlCommandReadsStdin(segment: CurlShellSegment): boolean {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved) return false;
-  if (CURL_SHELL_COMMANDS.has(resolved.base)) return curlShellReadsStdin(resolved.args);
-  if (CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return curlInterpreterReadsStdin(resolved.args);
+  const inputRedirected = segment.tokens.some((token) => token.kind === "redirect" && token.redirectInput);
+  if (CURL_SHELL_COMMANDS.has(resolved.base)) return curlShellReadsStdin(resolved.args, inputRedirected);
+  if (CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return curlInterpreterReadsStdin(resolved.args, inputRedirected);
   return false;
+}
+
+function curlSegmentInputInvokesDownload(segments: CurlShellSegment[], index: number, seen = new Set<number>()): boolean {
+  if (seen.has(index)) return false;
+  seen.add(index);
+  const segment = segments[index];
+  if (!segment) return false;
+  if (isCurlDownloadCommand(segment)) return true;
+  return segment.inputSources.some((source) => curlSegmentInputInvokesDownload(segments, source, seen));
 }
 
 function curlPipelineExecutesDownload(segments: CurlShellSegment[]): boolean {
   for (let sinkIndex = 0; sinkIndex < segments.length; sinkIndex++) {
     const sink = segments[sinkIndex];
-    if (!CURL_PIPE_OPERATOR.has(sink.operatorBefore ?? "") || !curlCommandReadsStdin(sink)) continue;
+    if (!curlCommandReadsStdin(sink)) continue;
+    if (sink.inputSources.some((source) => curlSegmentInputInvokesDownload(segments, source))) return true;
+    if (!CURL_PIPE_OPERATOR.has(sink.operatorBefore ?? "")) continue;
+    // Group output is represented conservatively by leaf commands, so keep the
+    // operator-chain scan as a fallback for malformed or incomplete group
+    // nesting where no input edge could be recorded.
     for (let producerIndex = sinkIndex - 1; producerIndex >= 0; producerIndex--) {
       if (isCurlDownloadCommand(segments[producerIndex])) return true;
       if (!CURL_PIPE_OPERATOR.has(segments[producerIndex].operatorBefore ?? "")) break;
@@ -2898,47 +2989,18 @@ function curlPipelineExecutesDownload(segments: CurlShellSegment[]): boolean {
   return false;
 }
 
-type CurlShellEvalArgument = {
-  text: string;
-  token: CurlShellToken;
-};
-
 function curlShellEvalArgument(segment: CurlShellSegment): CurlShellEvalArgument | null {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved || !CURL_SHELL_COMMANDS.has(resolved.base)) return null;
-  for (let i = 0; i < resolved.args.length; i++) {
-    const redirectWidth = curlRedirectWidth(resolved.args, i);
-    if (redirectWidth) {
-      i += redirectWidth - 1;
-      continue;
-    }
-    const text = resolved.args[i].text;
-    if (isCurlEvalFlag(text)) {
-      let programIndex = i + 1;
-      while (programIndex < resolved.args.length) {
-        const redirectWidth = curlRedirectWidth(resolved.args, programIndex);
-        if (!redirectWidth) break;
-        programIndex += redirectWidth;
-      }
-      const token = resolved.args[programIndex];
-      return token?.kind === "word" ? { text: token.text, token } : null;
-    }
-    if (text === "--") break;
-    if (CURL_SHELL_VALUE_OPTIONS.has(text)) {
-      i = curlShellOptionValueEnd(resolved.args, i + 1) - 1;
-      continue;
-    }
-    if (text.startsWith("-") || text.startsWith("+")) {
-      continue;
-    }
-    // Once the script operand is reached, later words belong to that script;
-    // they are not invocation flags for the shell itself.
-    break;
-  }
-  return null;
+  const inputRedirected = segment.tokens.some((token) => token.kind === "redirect" && token.redirectInput);
+  return parseCurlShellInvocation(resolved.args, inputRedirected).evalArgument;
 }
 
 function firstCurlScriptOperand(args: CurlShellToken[], shellInvocation = false): CurlShellToken | null {
+  if (shellInvocation) {
+    const inputRedirected = args.some((token) => token.kind === "redirect" && token.redirectInput);
+    return parseCurlShellInvocation(args, inputRedirected).scriptOperand;
+  }
   for (let i = 0; i < args.length; i++) {
     const redirectWidth = curlRedirectWidth(args, i);
     if (redirectWidth) {
@@ -2947,7 +3009,15 @@ function firstCurlScriptOperand(args: CurlShellToken[], shellInvocation = false)
     }
     const text = args[i].text;
     if (isCurlEvalFlag(text) || CURL_INTERPRETER_CODE_OPTIONS.has(text.toLowerCase())) return null;
-    if (text === "--") return args[i + 1] ?? null;
+    if (text === "--") {
+      let operandIndex = i + 1;
+      while (operandIndex < args.length) {
+        const redirectWidth = curlRedirectWidth(args, operandIndex);
+        if (!redirectWidth) break;
+        operandIndex += redirectWidth;
+      }
+      return args[operandIndex]?.kind === "word" ? args[operandIndex] : null;
+    }
     if (shellInvocation && CURL_SHELL_VALUE_OPTIONS.has(text)) {
       i = curlShellOptionValueEnd(args, i + 1) - 1;
       continue;
@@ -2963,7 +3033,7 @@ function firstCurlScriptOperand(args: CurlShellToken[], shellInvocation = false)
 function curlProcessSubstitutionTarget(segment: CurlShellSegment): CurlShellToken | null {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved) return null;
-  if (resolved.base === "source" || resolved.base === ".") return resolved.args[0] ?? null;
+  if (resolved.base === "source" || resolved.base === ".") return curlCommandWords(resolved.args)[0] ?? null;
   if (!CURL_SHELL_COMMANDS.has(resolved.base)) return null;
   return firstCurlScriptOperand(resolved.args, true);
 }
@@ -2990,6 +3060,19 @@ function curlTokenSubstitutionInvokesDownloader(token: CurlShellToken, depth: nu
   return token.commandSubstitutions.some((body) => curlCommandInvokesDownloader(body, depth + 1));
 }
 
+function curlCommandWords(args: CurlShellToken[]): CurlShellToken[] {
+  const words: CurlShellToken[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const redirectWidth = curlRedirectWidth(args, i);
+    if (redirectWidth) {
+      i += redirectWidth - 1;
+      continue;
+    }
+    if (args[i].kind === "word") words.push(args[i]);
+  }
+  return words;
+}
+
 /** True when substitution output is positioned where a shell turns it into code. */
 function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolean {
   assertCurlScanDepth(depth);
@@ -3001,7 +3084,7 @@ function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolea
     if (commandToken && curlTokenSubstitutionInvokesDownloader(commandToken, depth)) return true;
     if (!resolved) continue;
 
-    const words = resolved.args.filter((token) => token.kind === "word");
+    const words = curlCommandWords(resolved.args);
     // `eval` concatenates its operands and parses them again, so even a
     // substitution in an operand supplies shell syntax rather than data.
     if (resolved.base === "eval") {
@@ -3036,12 +3119,31 @@ const CURL_DATA_VALUE_OPTIONS = new Set([
   "-d", "--data", "--data-ascii", "--data-binary", "--data-raw", "--data-urlencode",
 ]);
 const WGET_DATA_VALUE_OPTIONS = new Set(["--post-data", "--post-file"]);
+// Short options that consume the rest of their cluster (or the next word) as
+// a value. Parsing past one would mistake that value for more option letters.
+const CURL_SHORT_VALUE_OPTIONS = new Set([
+  "A", "b", "c", "C", "d", "D", "e", "E", "F", "H", "K", "m", "o", "P", "Q", "r",
+  "t", "T", "u", "U", "w", "x", "X", "y", "Y", "z",
+]);
+const WGET_SHORT_VALUE_OPTIONS = new Set([
+  "a", "A", "B", "D", "e", "I", "i", "l", "O", "o", "P", "R", "T", "t", "U", "w", "X",
+]);
+
+function clusteredOutputOption(text: string, outputLetter: string, valueOptions: Set<string>): { attached: string | null } | null {
+  if (!text.startsWith("-") || text.startsWith("--") || text.length <= 2) return null;
+  for (let index = 1; index < text.length; index++) {
+    const option = text[index];
+    if (option === outputLetter) return { attached: text.slice(index + 1) || null };
+    if (valueOptions.has(option)) return null;
+  }
+  return null;
+}
 
 function curlDownloadOutputs(segment: CurlShellSegment): string[] {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved || !CURL_DOWNLOAD_COMMANDS.has(resolved.base)) return [];
   const outputs: string[] = [];
-  const words = resolved.args.filter((token) => token.kind === "word").map((token) => token.text);
+  const words = curlCommandWords(resolved.args).map((token) => token.text);
   for (let i = 0; i < words.length; i++) {
     const text = words[i];
     const next = words[i + 1];
@@ -3050,25 +3152,45 @@ function curlDownloadOutputs(segment: CurlShellSegment): string[] {
         i++;
         continue;
       }
-      if ((text === "-o" || text === "--output") && next) outputs.push(next);
-      else if (text.startsWith("--output=")) outputs.push(text.slice("--output=".length));
+      if ((text === "-o" || text === "--output") && next) {
+        outputs.push(next);
+        i++;
+      } else if (text.startsWith("--output=")) outputs.push(text.slice("--output=".length));
       else if (text.startsWith("-o") && text.length > 2) outputs.push(text.slice(2));
+      else {
+        const clustered = clusteredOutputOption(text, "o", CURL_SHORT_VALUE_OPTIONS);
+        if (clustered?.attached) outputs.push(clustered.attached);
+        else if (clustered && next) {
+          outputs.push(next);
+          i++;
+        }
+      }
     } else {
       if (WGET_DATA_VALUE_OPTIONS.has(text)) {
         i++;
         continue;
       }
-      if ((text === "-O" || text === "--output-document") && next) outputs.push(next);
-      else if (text.startsWith("--output-document=")) outputs.push(text.slice("--output-document=".length));
+      if ((text === "-O" || text === "--output-document") && next) {
+        outputs.push(next);
+        i++;
+      } else if (text.startsWith("--output-document=")) outputs.push(text.slice("--output-document=".length));
       else if (text.startsWith("-O") && text.length > 2) outputs.push(text.slice(2));
+      else {
+        const clustered = clusteredOutputOption(text, "O", WGET_SHORT_VALUE_OPTIONS);
+        if (clustered?.attached) outputs.push(clustered.attached);
+        else if (clustered && next) {
+          outputs.push(next);
+          i++;
+        }
+      }
     }
   }
   // Only stdout (or bash's combined `&>`) is downloaded content. `2>` is
   // stderr and must not turn an error log into a script in this analysis.
-  for (let i = 0; i < resolved.args.length; i++) {
-    const token = resolved.args[i];
-    if (token.kind === "redirect" && token.redirectStdout && resolved.args[i + 1]?.kind === "word") {
-      outputs.push(resolved.args[i + 1].text);
+  for (let i = 0; i < segment.tokens.length; i++) {
+    const token = segment.tokens[i];
+    if (token.kind === "redirect" && token.redirectStdout && segment.tokens[i + 1]?.kind === "word") {
+      outputs.push(segment.tokens[i + 1].text);
     }
   }
   return outputs.filter((output) => output && !output.startsWith("-"));
@@ -3078,16 +3200,30 @@ function curlExecutesScriptFile(segment: CurlShellSegment, path: string): boolea
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved) return false;
   if (resolved.base === "source" || resolved.base === ".") {
-    return resolved.args[0]?.text === path;
+    return curlCommandWords(resolved.args)[0]?.text === path;
   }
   const shellInvocation = CURL_SHELL_COMMANDS.has(resolved.base);
   if (!shellInvocation && !CURL_STDIN_INTERPRETER_RE.test(resolved.base)) return false;
   return firstCurlScriptOperand(resolved.args, shellInvocation)?.text === path;
 }
 
+function curlGroupRedirectOutputs(segments: CurlShellSegment[], producerIndex: number): string[] {
+  const outputs: string[] = [];
+  for (const segment of segments) {
+    if (!segment.groupOutputSources?.includes(producerIndex)) continue;
+    for (let i = 0; i < segment.tokens.length; i++) {
+      const token = segment.tokens[i];
+      if (token.kind === "redirect" && token.redirectStdout && segment.tokens[i + 1]?.kind === "word") {
+        outputs.push(segment.tokens[i + 1].text);
+      }
+    }
+  }
+  return outputs;
+}
+
 function curlDownloadThenRunExecutesDownload(segments: CurlShellSegment[]): boolean {
   for (let producerIndex = 0; producerIndex < segments.length; producerIndex++) {
-    const outputs = curlDownloadOutputs(segments[producerIndex]);
+    const outputs = [...curlDownloadOutputs(segments[producerIndex]), ...curlGroupRedirectOutputs(segments, producerIndex)];
     if (outputs.length === 0) continue;
     for (let consumerIndex = producerIndex + 1; consumerIndex < segments.length; consumerIndex++) {
       if (CURL_PIPE_OPERATOR.has(segments[consumerIndex].operatorBefore ?? "")) continue;

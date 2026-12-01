@@ -65,11 +65,13 @@ export function gooseDbPath(): string {
 
 /** Coerce a Goose timestamp to epoch ms. `messages.created_timestamp` is an
  *  INTEGER epoch (seconds or ms); `sessions.created_at`/`updated_at` are SQLite
- *  `CURRENT_TIMESTAMP` strings ("YYYY-MM-DD HH:MM:SS", UTC). */
+ *  `CURRENT_TIMESTAMP` strings ("YYYY-MM-DD HH:MM:SS", UTC). NaN when there is
+ *  no readable time (see `epochToMs` in hermes-sessions); `toDate` below
+ *  already falls back on NaN. */
 export function gooseTimestampToMs(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
     // Beyond MAX_DATE_MS (e.g. a nanosecond epoch) is no date at all.
-    if (value > 1e12) return isRepresentableEpochMs(value) ? value : Date.now(); // already ms
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : NaN; // already ms
     if (value > 1e9) return value * 1000; // seconds
   }
   if (typeof value === "string" && value.length > 0) {
@@ -81,7 +83,7 @@ export function gooseTimestampToMs(value: unknown): number {
     const ms = Date.parse(iso);
     if (!Number.isNaN(ms)) return ms;
   }
-  return Date.now();
+  return NaN;
 }
 
 // ── Parsing helpers ──

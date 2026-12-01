@@ -67,14 +67,16 @@ export function hermesDbPaths(): HermesDb[] {
 }
 
 /** Coerce a Hermes epoch value (seconds or ms) to epoch ms. Hermes stores
- *  `started_at`/`ended_at`/`timestamp` as REAL epoch seconds. */
+ *  `started_at`/`ended_at`/`timestamp` as REAL epoch seconds. NaN when there
+ *  is no readable time — never "now", which made a broken session look like
+ *  the newest one on every refresh. */
 export function epochToMs(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
     // Beyond MAX_DATE_MS (e.g. a corrupt REAL `1e20`) is no date at all.
-    if (value > 1e12) return isRepresentableEpochMs(value) ? value : Date.now(); // already ms
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : NaN; // already ms
     if (value > 1e9) return value * 1000; // seconds
   }
-  return Date.now();
+  return NaN;
 }
 
 // ── Parsing helpers ──

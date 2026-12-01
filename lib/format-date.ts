@@ -10,6 +10,20 @@ export function isRepresentableEpochMs(ms: number): boolean {
 }
 
 /**
+ * Newest-first order for epoch-ms values, with an unknown time (NaN, from a
+ * session whose timestamp could not be read) last. A plain `b - a` is NaN for
+ * an unknown, which `sort` reads as "equal", so that row landed anywhere.
+ * Also answers "is `a` newer than `b`": `newestFirst(a, b) < 0`, which is
+ * false for an unknown `a`, so an unknown never replaces a real time.
+ */
+export function newestFirst(a: number, b: number): number {
+  const aKnown = Number.isFinite(a);
+  const bKnown = Number.isFinite(b);
+  if (aKnown && bKnown) return b - a;
+  return aKnown ? -1 : bKnown ? 1 : 0;
+}
+
+/**
  * Formats a date to a readable string format (e.g., "Jan 15, 2024, 3:45 PM").
  *
  * Creates a new Intl.DateTimeFormat on each call intentionally — this runs

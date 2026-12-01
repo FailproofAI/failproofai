@@ -18,7 +18,7 @@ import { notFound } from "next/navigation";
 import { existsSync } from "fs";
 import { stat } from "fs/promises";
 import Link from "next/link";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, newestFirst } from "@/lib/format-date";
 import SessionsList from "@/app/components/sessions-list";
 
 export const dynamic = "force-dynamic";
@@ -113,8 +113,8 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
   const newestExternal = [codexSessions[0], copilotSessions[0], cursorSessions[0], opencodeSessions[0], piSessions[0], hermesSessions[0], openclawSessions[0], factorySessions[0], devinSessions[0], antigravitySessions[0], gooseSessions[0]]
     .filter((s): s is SessionFile => !!s)
     .map((s) => s.lastModified)
-    .reduce<Date | null>((acc, d) => (!acc || d.getTime() > acc.getTime() ? d : acc), null);
-  if (newestExternal && (!lastModified || newestExternal.getTime() > lastModified.getTime())) {
+    .reduce<Date | null>((acc, d) => (!acc || newestFirst(d.getTime(), acc.getTime()) < 0 ? d : acc), null);
+  if (newestExternal && (!lastModified || newestFirst(newestExternal.getTime(), lastModified.getTime()) < 0)) {
     lastModified = newestExternal;
     lastModifiedFormatted = formatDate(newestExternal);
   }
@@ -132,7 +132,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     ...devinSessions,
     ...antigravitySessions,
     ...gooseSessions,
-  ].sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  ].sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
 
   // Path line: prefer the Claude storage dir if present (matches existing UX);
   // otherwise show the canonical cwd recovered from the first external store.

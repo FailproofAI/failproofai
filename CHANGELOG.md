@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- Dashboard: one session with a timestamp that is not a representable date no longer empties an agent's project list. `formatDate` returns an empty string for an Invalid Date instead of throwing, the Hermes, Devin, Goose and Antigravity epoch normalisers reject values past the `Date` range, and the `node:sqlite` reader reads INTEGERs above 2^53 instead of failing the whole query (#1111, fixes #1086)
+- Dashboard: one session with a timestamp that is not a representable date no longer empties an agent's project list. `formatDate` returns an empty string for an Invalid Date instead of throwing, the Hermes, Devin, Goose and Antigravity epoch normalisers reject values past the `Date` range, and the `node:sqlite` reader reads INTEGERs above 2^53 instead of failing the whole query. A session whose time cannot be read shows no date and sorts last instead of passing for the newest one (#1111, fixes #1086)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

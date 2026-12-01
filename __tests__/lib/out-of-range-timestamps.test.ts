@@ -5,12 +5,16 @@
 // normalisers unchanged and `formatDate` threw `Invalid time value`, and under
 // Node an INTEGER above 2^53 made `node:sqlite` throw ERR_OUT_OF_RANGE for the
 // whole query. Every other session must still list.
+//
+// A session with no readable time shows no date and sorts last. It used to
+// fall back to "now", which made it look like the newest session on every
+// refresh and let it replace a healthy session's date in its project.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import initSqlJs from "sql.js/dist/sql-asm.js";
-import { formatDate, isRepresentableEpochMs, MAX_DATE_MS } from "@/lib/format-date";
+import { formatDate, isRepresentableEpochMs, MAX_DATE_MS, newestFirst } from "@/lib/format-date";
 import { epochToMs } from "@/lib/hermes-sessions";
 import { devinEpochToMs } from "@/lib/devin-sessions";
 import { gooseTimestampToMs } from "@/lib/goose-sessions";
@@ -18,6 +22,9 @@ import { openSqliteReadonly } from "@/lib/sqlite-reader";
 
 const GOOD_ID = "20260709_102452_good";
 const BAD_ID = "20260709_102453_bad";
+// Shares GOOD_ID's project, so it must not replace GOOD_ID's date there.
+const BAD_SLACK_ID = "20260709_102454_bad_slack";
+const GOOD_MS = 1_752_000_001_000;
 // 2^62: a nanosecond-scale epoch, well past Number.MAX_SAFE_INTEGER.
 const HUGE_INTEGER = "4611686018427387904";
 
@@ -45,6 +52,10 @@ beforeAll(async () => {
   ]);
   hermes.run("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)", [1, GOOD_ID, "user", "hi", null, null, null, 1_752_000_001]);
   hermes.run("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)", [2, BAD_ID, "user", "hi", null, null, null, 1e20]);
+  hermes.run("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)", [
+    BAD_SLACK_ID, "slack", null, "bad", "U1", "C1", "dm", 1e20, 1e20, 1,
+  ]);
+  hermes.run("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)", [3, BAD_SLACK_ID, "user", "hi", null, null, null, 1e20]);
   writeFileSync(join(root, "state.db"), Buffer.from(hermes.export()));
   hermes.close();
 
@@ -95,9 +106,9 @@ describe.each([
   ["devinEpochToMs", devinEpochToMs],
   ["gooseTimestampToMs", gooseTimestampToMs],
 ])("%s", (_name, toMs) => {
-  it("never returns a value a Date cannot hold", () => {
-    for (const value of [1e20, 4.611686018427388e18, Number.MAX_VALUE]) {
-      expect(isRepresentableEpochMs(toMs(value))).toBe(true);
+  it("gives no time (NaN), never now, for a value a Date cannot hold", () => {
+    for (const value of [1e20, 4.611686018427388e18, Number.MAX_VALUE, -1e20, null, "garbage"]) {
+      expect(toMs(value)).toBeNaN();
     }
   });
 
@@ -130,17 +141,40 @@ describe("openSqliteReadonly with an INTEGER above 2^53", () => {
   });
 });
 
-describe("Hermes project list with one out-of-range session", () => {
-  it("still lists every project, each with a formatted date", async () => {
+describe("newestFirst", () => {
+  it("sorts newest first with unknown times last", () => {
+    expect([NaN, 1, 3, NaN, 2].sort(newestFirst)).toEqual([3, 2, 1, NaN, NaN]);
+  });
+
+  it("never treats an unknown time as newer than a real one", () => {
+    expect(newestFirst(NaN, 5)).toBeGreaterThan(0);
+    expect(newestFirst(5, NaN)).toBeLessThan(0);
+    expect(newestFirst(NaN, NaN)).toBe(0);
+  });
+});
+
+describe("Hermes project list with out-of-range sessions", () => {
+  it("lists every project; a broken one shows no date and sorts last", async () => {
     const { getHermesProjects } = await import("@/lib/hermes-projects");
     const projects = await getHermesProjects();
-    expect(projects.map((p) => p.name).sort()).toEqual([
+    expect(projects.map((p) => p.name)).toEqual([
       "hermes-default-slack",
       "hermes-default-telegram",
     ]);
-    for (const project of projects) {
-      expect(Number.isFinite(project.lastModified.getTime())).toBe(true);
-      expect(project.lastModifiedFormatted).not.toBe("");
-    }
+    const [slack, telegram] = projects;
+    // The broken slack session does not replace the healthy one's date.
+    expect(slack.lastModified.getTime()).toBe(GOOD_MS);
+    expect(slack.lastModifiedFormatted).not.toBe("");
+    // A project with no readable time is shown without one, not as "now".
+    expect(Number.isNaN(telegram.lastModified.getTime())).toBe(true);
+    expect(telegram.lastModifiedFormatted).toBe("");
+  });
+
+  it("lists a broken session after the healthy one, without a date", async () => {
+    const { getHermesSessionsByEncodedName } = await import("@/lib/hermes-projects");
+    const { sessions } = await getHermesSessionsByEncodedName("hermes-default-slack");
+    expect(sessions.map((s) => s.sessionId)).toEqual([GOOD_ID, BAD_SLACK_ID]);
+    expect(sessions[1].lastModifiedFormatted).toBe("");
   });
 });
+

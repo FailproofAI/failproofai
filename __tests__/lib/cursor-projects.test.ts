@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -82,6 +83,21 @@ describe("lib/cursor-projects", () => {
     const result = await getCursorProjects();
     expect(result).toEqual([]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "skips a FIFO meta.json instead of hanging the scan",
+    async () => {
+      writeSession("11111111-1111-1111-1111-111111111111", "/home/u/proj-a", { events: "{}\n" });
+      const dir = join(fakeHome, ".cursor", "agent-sessions", "99999999-9999-9999-9999-999999999999");
+      mkdirSync(dir, { recursive: true });
+      execFileSync("mkfifo", [join(dir, "meta.json")]);
+      writeFileSync(join(dir, "events.jsonl"), "{}\n");
+
+      const result = await getCursorProjects();
+      expect(result.map((p) => p.path)).toEqual(["/home/u/proj-a"]);
+    },
+    5000,
+  );
 
   it("groups sessions by cwd into one ProjectFolder each", async () => {
     writeSession("11111111-1111-1111-1111-111111111111", "/home/u/proj-a", { events: "{}\n" });

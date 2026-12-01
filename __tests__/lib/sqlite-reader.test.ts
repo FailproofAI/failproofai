@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,4 +107,18 @@ describe("portable SQLite reader", () => {
       reader?.close();
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "returns null for a FIFO at the database path instead of blocking",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
+      temporaryDirectories.push(directory);
+      const path = join(directory, "agent.sqlite");
+      execFileSync("mkfifo", [path]);
+
+      expect(await openSqliteReadonly(path)).toBeNull();
+      expect(await openSqliteReadonly(path, { forcePortable: true })).toBeNull();
+    },
+    5000,
+  );
 });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -73,6 +74,20 @@ describe("lib/copilot-projects", () => {
     const result = await getCopilotProjects();
     expect(result).toEqual([]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "skips a FIFO workspace.yaml instead of hanging the scan",
+    async () => {
+      writeSession("11111111-1111-1111-1111-111111111111", "/home/u/proj-a", { events: "{}\n" });
+      const dir = join(fakeHome, ".copilot", "session-state", "99999999-9999-9999-9999-999999999999");
+      mkdirSync(dir, { recursive: true });
+      execFileSync("mkfifo", [join(dir, "workspace.yaml")]);
+
+      const result = await getCopilotProjects();
+      expect(result.map((p) => p.path)).toEqual(["/home/u/proj-a"]);
+    },
+    5000,
+  );
 
   it("groups sessions by cwd into one ProjectFolder each", async () => {
     writeSession("11111111-1111-1111-1111-111111111111", "/home/u/proj-a", { events: "{}\n" });

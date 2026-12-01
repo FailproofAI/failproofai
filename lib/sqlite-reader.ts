@@ -17,7 +17,7 @@
  * NOTE: opencode and every CLI that already ships keep their existing CLI
  * shell-out — this layer is only for new SQLite integrations.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import initSqlJs, { type SqlJsStatic } from "sql.js/dist/sql-asm.js";
 
 export interface SqliteReader {
@@ -259,6 +259,15 @@ async function trySqlJs(dbPath: string): Promise<SqliteReader | null> {
   }
 }
 
+/** A FIFO or device at the database path would block the open forever. */
+function isRegularFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Open a SQLite database file READ-ONLY. Prefers a WAL-aware `node:sqlite`
  * connection (live data), falls back to a `sql.js` snapshot. Returns `null` on
@@ -268,7 +277,7 @@ export async function openSqliteReadonly(
   dbPath: string,
   options: SqliteReaderOptions = {},
 ): Promise<SqliteReader | null> {
-  if (!existsSync(dbPath)) return null;
+  if (!isRegularFile(dbPath)) return null;
   if (!options.forcePortable) {
     const native = await tryNodeSqlite(dbPath);
     if (native) return native;

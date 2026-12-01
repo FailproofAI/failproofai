@@ -7,6 +7,7 @@
 // v2026.7.1), and names sessions from the human-readable `origin.label`.
 // OPENCLAW_HOME fixture.
 import { describe, it, expect, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,6 +160,22 @@ describe("getOpenClawSessions", () => {
     expect(cli.channel).toBe("local"); // no channel metadata → local
     expect(cli.label).toBeUndefined();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "ignores a FIFO sessions.json instead of blocking the event loop",
+    async () => {
+      home = mkdtempSync(join(tmpdir(), "openclaw-fifo-proj-"));
+      const sessions = join(home, "agents", "main", "sessions");
+      mkdirSync(sessions, { recursive: true });
+      writeSession(sessions, UUID_CLI);
+      execFileSync("mkfifo", [join(sessions, "sessions.json")]);
+      process.env.OPENCLAW_HOME = home;
+
+      const result = await getOpenClawSessions();
+      expect(result.map((s) => s.sessionId)).toEqual([UUID_CLI]);
+    },
+    5000,
+  );
 
   it("discovers SQLite-only agents, defaults their channel, and keeps profiles separate", async () => {
     home = mkdtempSync(join(tmpdir(), "openclaw-sqlite-proj-"));

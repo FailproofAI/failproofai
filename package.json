@@ -114,6 +114,7 @@
     "sql.js": "1.17.0"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
     "nanoid": "3.3.18",
     "postcss": "8.5.26",
     "eslint-plugin-react-hooks": "7.0.1",

@@ -505,6 +505,14 @@ export async function runScheduledAudit(): Promise<number> {
       `failproofai: audit complete — ${num(result.eventsScanned)} tool calls across ` +
         `${num(result.transcripts.scanned)} sessions, ${num(result.totals.hits)} hits\n`,
     );
+    // Without the pinned policy pack only the guard and the audit-only
+    // detectors ran, so "0 hits" here does not mean a clean history. stderr: on
+    // a scheduled run the journal is the only reader.
+    if (result.policyPack?.kind === "unavailable") {
+      process.stderr.write(
+        `failproofai: policies were not checked: the policy pack could not be fetched (${result.policyPack.reason})\n`,
+      );
+    }
 
     // Report harmful findings upstream, if the user switched emailed reports on.
     //

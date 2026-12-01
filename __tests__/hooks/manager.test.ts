@@ -365,11 +365,11 @@ describe("hooks/manager", () => {
         // `block-sudo` is in no installed pack, so the classifier passes it on;
         // `block-rm-rf` is carried from the saved config, and acme/guards
         // carries it, so this step tries to switch it on there and fails.
-        await installHooks(["block-sudo"]);
+        // Thrown after the hooks are written, so both CLI callers exit non-zero.
+        await expect(installHooks(["block-sudo"])).rejects.toThrow(/policy pack was not installed/);
         const out = log.mock.calls.map((c) => String(c[0])).join("\n");
         expect(out).toMatch(/Couldn't turn on block-rm-rf in acme\/guards \(installed\.json is unreadable\)/);
         expect(out).not.toMatch(/Enabled \d+ polic/);
-        expect(process.exitCode).toBe(1);
       } finally {
         log.mockRestore();
         process.exitCode = savedExit;
@@ -416,11 +416,11 @@ describe("hooks/manager", () => {
       const savedExit = process.exitCode;
       try {
         const { installHooks } = await import("../../src/hooks/manager");
-        await installHooks(["block-sudo"]);
+        // Thrown after the hooks are written, so both CLI callers exit non-zero.
+        await expect(installHooks(["block-sudo"])).rejects.toThrow(/policy pack was not installed/);
         const out = log.mock.calls.map((c) => String(c[0])).join("\n");
         expect(out).toMatch(/Couldn't fetch the policy pack \(getaddrinfo ENOTFOUND github\.com\), so this policy is not enforced/);
         expect(out).not.toMatch(/Enabled 1 policy/);
-        expect(process.exitCode).toBe(1);
       } finally {
         log.mockRestore();
         process.exitCode = savedExit;

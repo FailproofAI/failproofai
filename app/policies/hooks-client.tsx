@@ -1377,8 +1377,9 @@ function PoliciesTab({ onHooksInstallChange }: { onHooksInstallChange?: (install
     startTransition(async () => {
       try {
         setActionError(null);
-        if (toInstall.length > 0) await installHooksWebAction("user", toInstall);
+        const installed = toInstall.length > 0 ? await installHooksWebAction("user", toInstall) : {};
         if (toRemove.length > 0) await removeHooksWebAction("user", toRemove);
+        if (installed?.error) fireActionError("cli_apply", installed.error);
       } catch (e) {
         fireActionError("cli_apply", e instanceof Error ? e.message : "Failed to apply changes.");
       } finally {
@@ -1400,7 +1401,8 @@ function PoliciesTab({ onHooksInstallChange }: { onHooksInstallChange?: (install
     startTransition(async () => {
       try {
         setActionError(null);
-        await installHooksWebAction("user", targets);
+        const installed = await installHooksWebAction("user", targets);
+        if (installed?.error) fireActionError("cli_reinstall", installed.error);
       } catch (e) {
         fireActionError("cli_reinstall", e instanceof Error ? e.message : "Failed to reinstall.");
       } finally {

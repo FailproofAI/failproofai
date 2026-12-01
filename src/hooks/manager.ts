@@ -830,9 +830,8 @@ async function installHooksImpl(
       if (!pack) continue;
       const result = setPackPolicyEnabled(pack.id, name, true);
       if (!result.ok) {
-        // Same as a failed fetch: not enforced, not announced, non-zero exit.
+        // Same as a failed fetch: not enforced, not announced, and an error at the end.
         packFetchFailed = true;
-        process.exitCode = 1;
         console.log(screenKit(optsFor(process.stdout)).caution(`Couldn't turn on ${name} in ${pack.id} (${result.reason}), so it is not enforced.`));
       }
     }
@@ -840,13 +839,12 @@ async function installHooksImpl(
       // Fetched, not unpacked from this package: there is no copy in here any
       // more, and nothing enforces a name in config without a pack behind it.
       // So a failed fetch is a failure: say the policies are not enforced, do
-      // not announce them as enabled, and exit non-zero. Hooks are still
-      // installed below — they carry the always-on guard, which needs no pack.
+      // not announce them as enabled, and throw once hooks are written (end of
+      // this function) — they carry the always-on guard, which needs no pack.
       try {
         await addPack(CORE_SOURCE, { only: missing });
       } catch (err) {
         packFetchFailed = true;
-        process.exitCode = 1;
         console.log(
           screenKit(optsFor(process.stdout)).caution(
             `Couldn't fetch the policy pack (${err instanceof Error ? err.message : String(err)}), so ` +
@@ -1036,6 +1034,17 @@ async function installHooksImpl(
   if (syncAgentSelection) {
     const note = keepAgentSelectionTrue("installed", writtenSettingsPaths.map((written) => written.cli));
     if (note) console.log(note);
+  }
+
+  // Thrown, not `process.exitCode`: both CLI callers end in `process.exit(0)`
+  // and the dashboard action returned normally, so a failed pack install read
+  // as success everywhere. Last, so the hooks — and the always-on guard they
+  // carry — are already written; what failed is only the pack.
+  if (packFetchFailed) {
+    throw new CliError(
+      "The policy pack was not installed, so the policies above are not enforced. " +
+        "Hooks are installed and the self-protection guard is active.",
+    );
   }
 }
 

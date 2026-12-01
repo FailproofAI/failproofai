@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInChild, REPO_ROOT } from "../helpers/fifo-child";
 import initSqlJs from "sql.js/dist/sql-asm.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { openSqliteReadonly } from "../../lib/sqlite-reader";
@@ -109,16 +110,20 @@ describe("portable SQLite reader", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "returns null for a FIFO at the database path instead of blocking",
-    async () => {
+    "returns null for a FIFO at the database path instead of blocking (bounded child process)",
+    () => {
       const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
       temporaryDirectories.push(directory);
       const path = join(directory, "agent.sqlite");
       execFileSync("mkfifo", [path]);
 
-      expect(await openSqliteReadonly(path)).toBeNull();
-      expect(await openSqliteReadonly(path, { forcePortable: true })).toBeNull();
+      const out = runInChild(
+        `const { openSqliteReadonly } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "sqlite-reader.ts"))});
+         return [await openSqliteReadonly(${JSON.stringify(path)}), await openSqliteReadonly(${JSON.stringify(path)}, { forcePortable: true })];`,
+        { env: {}, timeout: 10_000 },
+      );
+      expect(out).toEqual([null, null]);
     },
-    5000,
+    20_000,
   );
 });

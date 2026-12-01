@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInChild, REPO_ROOT } from "../helpers/fifo-child";
 import initSqlJs from "sql.js/dist/sql-asm.js";
 import {
   getOpenClawSessions,
@@ -162,19 +163,22 @@ describe("getOpenClawSessions", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "ignores a FIFO sessions.json instead of blocking the event loop",
-    async () => {
+    "ignores a FIFO sessions.json instead of blocking the event loop (bounded child process)",
+    () => {
       home = mkdtempSync(join(tmpdir(), "openclaw-fifo-proj-"));
       const sessions = join(home, "agents", "main", "sessions");
       mkdirSync(sessions, { recursive: true });
       writeSession(sessions, UUID_CLI);
       execFileSync("mkfifo", [join(sessions, "sessions.json")]);
-      process.env.OPENCLAW_HOME = home;
 
-      const result = await getOpenClawSessions();
-      expect(result.map((s) => s.sessionId)).toEqual([UUID_CLI]);
+      const out = runInChild(
+        `const { getOpenClawSessions } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "openclaw-projects.ts"))});
+         return (await getOpenClawSessions()).map((s) => s.sessionId);`,
+        { env: { OPENCLAW_HOME: home }, timeout: 10_000 },
+      );
+      expect(out).toEqual([UUID_CLI]);
     },
-    5000,
+    20_000,
   );
 
   it("discovers SQLite-only agents, defaults their channel, and keeps profiles separate", async () => {

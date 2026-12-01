@@ -110,8 +110,10 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       logWarn(`Failed to get stats for project ${decodedName}:`, error);
     }
   }
-  const newestExternal = [codexSessions[0], copilotSessions[0], cursorSessions[0], opencodeSessions[0], piSessions[0], hermesSessions[0], openclawSessions[0], factorySessions[0], devinSessions[0], antigravitySessions[0], gooseSessions[0]]
-    .filter((s): s is SessionFile => !!s)
+  // Every session, not each provider's first: OpenCode orders by its raw
+  // time, so an unreadable one can head its list ahead of readable ones.
+  const newestExternal = [codexSessions, copilotSessions, cursorSessions, opencodeSessions, piSessions, hermesSessions, openclawSessions, factorySessions, devinSessions, antigravitySessions, gooseSessions]
+    .flat()
     .map((s) => s.lastModified)
     .reduce<Date | null>((acc, d) => (!acc || newestFirst(d.getTime(), acc.getTime()) < 0 ? d : acc), null);
   if (newestExternal && (!lastModified || newestFirst(newestExternal.getTime(), lastModified.getTime()) < 0)) {

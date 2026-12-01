@@ -206,7 +206,13 @@ describe("OpenCode session with out-of-range times", () => {
     expect(times).toHaveLength(3);
     const good = new Date(GOOD_MS).toISOString();
     expect(times).toEqual([good, good, good]);
-    const tool = log!.entries[1] as unknown as { message: { content: { type: string; result?: { timestamp: string } }[] } };
-    expect(tool.message.content.find((b) => b.type === "tool_use")?.result?.timestamp).toBe(good);
+    const tool = log!.entries[1] as unknown as {
+      message: { content: { type: string; result?: { timestamp: string; durationMs: number; durationFormatted: string } }[] };
+    };
+    const result = tool.message.content.find((b) => b.type === "tool_use")?.result;
+    expect(result?.timestamp).toBe(good);
+    // An end time of 1e20 gives no duration, not trillions of hours.
+    expect(result?.durationMs).toBe(0);
+    expect(result?.durationFormatted).toBe("");
   });
 });

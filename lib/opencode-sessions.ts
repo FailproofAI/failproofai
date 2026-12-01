@@ -32,6 +32,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isRepresentableEpochMs } from "./format-date";
 
 interface OpenCodeSessionRow {
   id: string;
@@ -170,14 +171,17 @@ function translateMessage(
         const time = isPlainObject(state.time) ? state.time : {};
         const startMs = typeof time.start === "number" ? time.start : p.time_created;
         const endMs = typeof time.end === "number" ? time.end : p.time_updated;
-        const durationMs = Math.max(0, endMs - startMs);
+        // No duration from a time that cannot be read: it came out as
+        // trillions of hours. Empty renders as nothing.
+        const timed = isRepresentableEpochMs(startMs) && isRepresentableEpochMs(endMs);
+        const durationMs = timed ? Math.max(0, endMs - startMs) : 0;
         const resultDate = toDate(endMs, date.getTime());
         block.result = {
           timestamp: resultDate.toISOString(),
           timestampFormatted: formatTimestamp(resultDate),
           content: contentText,
           durationMs,
-          durationFormatted: formatDuration(durationMs),
+          durationFormatted: timed ? formatDuration(durationMs) : "",
         };
       }
       content.push(block);

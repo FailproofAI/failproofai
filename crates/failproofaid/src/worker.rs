@@ -127,7 +127,15 @@ impl WorkerCommand {
         };
         command
             .env("FAILPROOFAI_WORKER_SOCKET", worker_socket)
-            .stdin(Stdio::null())
+            // The worker lives in its own process group, so nothing else ties it
+            // to this daemon: a SIGKILLed daemon left it running, and the next
+            // daemon started a second one. The write end of this pipe stays in
+            // the `Child` we hold. When the daemon dies the kernel closes it,
+            // and a worker that reads EOF on stdin exits. Portable, unlike
+            // `PR_SET_PDEATHSIG`, which is Linux-only and fires when the spawning
+            // THREAD exits, and requests spawn the worker from short-lived threads.
+            .env("FAILPROOFAI_WORKER_EXIT_ON_STDIN_EOF", "1")
+            .stdin(Stdio::piped())
             // Piped, not inherited: an inherited stdout/stderr hands the
             // worker its own copy of this process's fds, and if this
             // process's own stdout is itself part of a pipeline (a test
@@ -837,5 +845,56 @@ mod tests {
                 .unwrap_or_else(|e| e.into_inner())
                 .is_none()
         );
+    }
+
+    /// A fake worker that exits when its stdin reaches EOF, as the real one
+    /// does when `FAILPROOFAI_WORKER_EXIT_ON_STDIN_EOF` is set. It binds the
+    /// socket and writes its pid.
+    fn parent_watching_worker_script(pid_file: &Path) -> String {
+        format!(
+            "import os, socket, sys, threading, time\n\
+             s = socket.socket(socket.AF_UNIX)\n\
+             s.bind(os.environ['FAILPROOFAI_WORKER_SOCKET'])\n\
+             s.listen(8)\n\
+             open('{}', 'w').write(str(os.getpid()))\n\
+             def watch():\n    sys.stdin.read()\n    os._exit(0)\n\
+             if os.environ.get('FAILPROOFAI_WORKER_EXIT_ON_STDIN_EOF') == '1':\n    \
+             threading.Thread(target=watch, daemon=True).start()\n\
+             while True:\n    time.sleep(1)\n",
+            pid_file.display()
+        )
+    }
+
+    /// The daemon being SIGKILLed cannot run `Drop`, so nothing kills the
+    /// worker. Releasing the daemon's handle without killing is what the
+    /// kernel does for it: it closes the handle's pipe.
+    #[test]
+    fn a_worker_exits_when_the_daemon_that_started_it_is_gone() {
+        let socket_path = temp_socket_path("orphaned");
+        let pid_file = temp_socket_path("orphaned-pid");
+        let script = temp_socket_path("orphaned-py");
+        std::fs::write(&script, parent_watching_worker_script(&pid_file)).unwrap();
+        let worker = Worker::new(
+            socket_path.clone(),
+            WorkerCommand::shell(format!("python3 {}", script.display())),
+        );
+        worker.ensure_started().expect("the fake worker starts");
+        let pid = read_pid(&pid_file);
+
+        drop(worker.child.lock().unwrap().take());
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let survived = alive(pid);
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        assert!(!survived, "a worker must not outlive its daemon");
+
+        for p in [&pid_file, &script, &socket_path] {
+            std::fs::remove_file(p).ok();
+        }
     }
 }

@@ -11,6 +11,7 @@
 
 ### Fixes
 
+- The warm worker exits when the daemon that started it dies, even on SIGKILL, so a restarted daemon no longer ends up beside an orphaned second worker (#1124)
 - The Codex interactive-session guard reads a `<` redirection's target the way the shell does: `bash < '/dev/stdin'`, `"/dev/stdin"`, `\/dev/stdin`, `/dev//tty` and a target only known at run time (`$IN`) count as the terminal, while `bash < setup.sh` and here-docs stay allowed (#1105)
 - The Codex interactive-session guard exempts only each program's own informational flags: `bash -h` (command hashing, the shell keeps running) and `psql -h host` are no longer read as help, while `bash --version`, `python3 -h` and `perl -v` still pass (#1105)
 - Self Reports: `policies --install` checks the CLI it hands to the MCP registration like the resolver does, so an older `failproofai` earlier on PATH is no longer registered (#1105)

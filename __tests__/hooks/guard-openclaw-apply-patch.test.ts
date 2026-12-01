@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from "vitest";
-import { registerBuiltinPolicies } from "../../src/hooks/builtin-policies";
+import { registerSelfProtectionGuard } from "../../src/hooks/self-protection-guard";
 import { evaluatePolicies } from "../../src/hooks/policy-evaluator";
 import { clearPolicies } from "../../src/hooks/policy-registry";
 
@@ -15,7 +15,7 @@ import { clearPolicies } from "../../src/hooks/policy-registry";
 describe("block-failproofai-commands — OpenClaw's native apply_patch", () => {
   beforeEach(() => {
     clearPolicies();
-    registerBuiltinPolicies([]);
+    registerSelfProtectionGuard();
   });
 
   const patchOf = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch", ""].join("\n");

@@ -61,7 +61,7 @@ describe("markAgentPath (the hook CLI side)", () => {
 // settings only as the real tool, so the PATH rides along for those too.
 describe("markAgentPath for the settings walk's readers", () => {
   it("lists exactly the command words the settings walk exempts by name", async () => {
-    const { SETTINGS_WALK_PATH_HEADS } = await import("../../src/hooks/builtin-policies");
+    const { SETTINGS_WALK_PATH_HEADS } = await import("../../src/hooks/self-protection-guard");
     expect([...SETTINGS_READER_WORDS].sort()).toEqual([...SETTINGS_WALK_PATH_HEADS].sort());
   });
 

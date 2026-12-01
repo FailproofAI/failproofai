@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
 import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
@@ -29,7 +29,7 @@ vi.mock("node:child_process", () => ({
   execFileSync: vi.fn(),
 }));
 
-const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+const policy = SELF_PROTECTION_POLICY;
 /**
  * What the hook CLI puts in the payload: the agent's PATH, here a system one.
  * A reader is exempt only as the real tool that PATH finds (#1105 bot review).

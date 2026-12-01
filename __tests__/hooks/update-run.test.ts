@@ -20,6 +20,10 @@ const gateways = vi.hoisted(() => ({
   restartOpenClawGateways: vi.fn(() => [] as unknown[]),
   openclawRestartLines: vi.fn((r: unknown[]) => (r.length > 0 ? ["OpenClaw:", "  openclaw/default  gateway restarting"] : [])),
 }));
+const corePack = vi.hoisted(() => ({
+  installCorePackIfMissing: vi.fn(async (): Promise<{ status: string; lines: string[] }> => ({ status: "not-needed", lines: [] })),
+}));
+vi.mock("../../src/hooks/core-pack-migration", () => corePack);
 const codexHooks = vi.hoisted(() => ({
   refreshCodexSystemHooks: vi.fn(
     (): {
@@ -326,5 +330,40 @@ describe("a setup that plugs in a profile created after the version's first setu
     });
     expect(restarts).toEqual([]);
     expect(restartHermes).not.toHaveBeenCalled();
+  });
+});
+
+// Policies left the npm package: a machine that enabled them under an older build
+// enforces nothing but the guard until the pack is installed, and update does it.
+describe("the policy pack step", () => {
+  it("reports the pack it installed", async () => {
+    hermesWith("untouched");
+    corePack.installCorePackIfMissing.mockResolvedValueOnce({
+      status: "installed",
+      lines: ["Installed FailproofAI/policies@3.0.0 with your 2 enabled policies."],
+    });
+    const run = await runUpdateSteps({ layout: false, daemon: false, restart: false });
+    expect(run.ok).toBe(true);
+    expect(run.changed).toBe(true);
+    expect(run.lines).toContain("Installed FailproofAI/policies@3.0.0 with your 2 enabled policies.");
+  });
+
+  it("fails the update when the pack could not be installed", async () => {
+    hermesWith("untouched");
+    corePack.installCorePackIfMissing.mockResolvedValueOnce({
+      status: "failed",
+      lines: ["✕ Your 2 enabled policies are NOT enforced: the policy pack could not be installed (offline)."],
+    });
+    const run = await runUpdateSteps({ layout: false, daemon: false, restart: false });
+    expect(run.ok).toBe(false);
+    expect(run.lines.join("\n")).toContain("NOT enforced");
+  });
+
+  it("fails the update, rather than passing silently, when the step itself throws", async () => {
+    hermesWith("untouched");
+    corePack.installCorePackIfMissing.mockRejectedValueOnce(new Error("boom"));
+    const run = await runUpdateSteps({ layout: false, daemon: false, restart: false });
+    expect(run.ok).toBe(false);
+    expect(run.lines.join("\n")).toContain("boom");
   });
 });

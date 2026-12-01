@@ -788,22 +788,18 @@ mod tests {
             "expected {worker_script:?} to exist"
         );
 
-        // A real project dir with block-sudo enabled, so the response
-        // proves real policy evaluation ran, not just that SOME response
-        // came back.
+        // A command the always-on self-protection guard denies, so the
+        // response proves real policy evaluation ran, not just that SOME
+        // response came back. The guard is the one policy compiled into the
+        // CLI (every other one ships in a pack), so it needs no pack, no
+        // config and no network.
+        const GUARDED: &str = "failproofai config --pause";
         let project_dir = std::env::temp_dir().join(format!(
             "failproofaid-e2e-project-{}-{}",
             std::process::id(),
             fastrand_ish()
         ));
-        std::fs::create_dir_all(project_dir.join(".failproofai")).unwrap();
-        std::fs::write(
-            project_dir
-                .join(".failproofai")
-                .join("policies-config.json"),
-            r#"{"enabledPolicies":["block-sudo"]}"#,
-        )
-        .unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
 
         let no_deployment = temp_socket_path("no-deployment-real");
         let _env = CloudPolicyDir::set(&no_deployment);
@@ -814,7 +810,7 @@ mod tests {
         let stdin = serde_json::json!({
             "cwd": project_dir.to_string_lossy(),
             "tool_name": "Bash",
-            "tool_input": { "command": "sudo rm -rf /" },
+            "tool_input": { "command": GUARDED },
         })
         .to_string();
 
@@ -845,7 +841,7 @@ mod tests {
                 assert_eq!(exit_code, 0);
                 assert!(
                     stdout.contains("\"permissionDecision\":\"deny\""),
-                    "expected a real deny from block-sudo, got stdout: {stdout}"
+                    "expected a real deny from the self-protection guard, got stdout: {stdout}"
                 );
             }
             other => panic!("expected HookResult, got {other:?}"),
@@ -864,7 +860,7 @@ mod tests {
                 payload: serde_json::json!({
                     "cwd": project_dir.to_string_lossy(),
                     "tool_name": "terminal",
-                    "tool_input": { "command": "sudo rm -rf /" }
+                    "tool_input": { "command": GUARDED }
                 }),
                 cwd: Some(project_dir.to_string_lossy().to_string()),
                 agent_settings_path: None,
@@ -883,7 +879,7 @@ mod tests {
                 assert!(
                     policy_names
                         .iter()
-                        .any(|name| name.ends_with("/block-sudo"))
+                        .any(|name| name.ends_with("/block-failproofai-commands"))
                 );
                 assert_eq!(tool_name.as_deref(), Some("Bash"));
             }
@@ -906,7 +902,7 @@ mod tests {
                 payload: serde_json::json!({
                     "cwd": project_dir.to_string_lossy(),
                     "tool_name": "terminal",
-                    "tool_input": { "command": "sudo rm -rf /" }
+                    "tool_input": { "command": GUARDED }
                 }),
                 cwd: Some(project_dir.to_string_lossy().to_string()),
                 agent_settings_path: None,
@@ -926,7 +922,7 @@ mod tests {
                 assert!(
                     policy_names
                         .iter()
-                        .any(|name| name.ends_with("/block-sudo"))
+                        .any(|name| name.ends_with("/block-failproofai-commands"))
                 );
             }
             other => panic!("expected a v1 PolicyResult, got {other:?}"),

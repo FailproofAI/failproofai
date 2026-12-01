@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
 import type { PolicyContext } from "../../src/hooks/policy-types";
 
 // Same mocks as state-guard.test.ts. The symlink cases below use the real
@@ -24,7 +24,7 @@ function makeCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
   return { eventType: "PreToolUse", payload: {}, toolName: undefined, toolInput: undefined, ...overrides };
 }
 
-const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+const policy = SELF_PROTECTION_POLICY;
 
 const bash = async (command: string) =>
   (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;

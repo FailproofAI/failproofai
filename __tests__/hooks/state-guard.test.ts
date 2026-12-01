@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
 import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
@@ -36,7 +36,7 @@ function makeCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
   };
 }
 
-const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+const policy = SELF_PROTECTION_POLICY;
 
 const decide = async (command: string) =>
   (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;

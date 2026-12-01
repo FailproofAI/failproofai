@@ -42,8 +42,7 @@
     "translate:dry-run": "bun scripts/translate-docs/cli.ts --dry-run",
     "translate:validate": "bun scripts/translate-docs/cli.ts --validate",
     "validate:mdx": "bun scripts/validate-mdx.ts",
-    "docs:audit": "bun scripts/docs-audit.ts",
-    "build:pack": "bun scripts/build-policy-pack.mjs"
+    "docs:audit": "bun scripts/docs-audit.ts"
   },
   "keywords": [
     "agent-observability",
@@ -125,6 +124,7 @@
     "sharp": "0.35.5",
     "source-map-js": "1.2.2",
     "browserslist": "4.28.8",
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.3",
+    "cross-spawn": "7.1.0"
   }
 }

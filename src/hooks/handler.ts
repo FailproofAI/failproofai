@@ -29,7 +29,8 @@ import { canonicalizeToolName, canonicalizeToolInput } from "./tool-name-canonic
 import { normalizeCliPayload } from "./normalize-cli-payload";
 import type { PolicyFunction, PolicyResult, HooksConfig } from "./policy-types";
 import { readMergedHooksConfig } from "./hooks-config";
-import { registerBuiltinPolicies } from "./builtin-policies";
+import { registerSelfProtectionGuard } from "./self-protection-guard";
+import { legacyUnenforcedMessage, unenforcedLegacyPolicies } from "./legacy-policies";
 import {
   ANTIGRAVITY_PATH_GUARD_DESCRIPTION,
   ANTIGRAVITY_PATH_GUARD_MATCH,
@@ -116,7 +117,7 @@ import {
   writeCloudPolicyErrors,
   recordCloudLoadChecked,
 } from "./cloud-policy-errors";
-import { hasInstalledRegexPacks, readInstalledPacks, type PackError, type ResolvedPack } from "./pack-manifest";
+import { readInstalledPacks, type PackError, type ResolvedPack } from "./pack-manifest";
 import { missingGuards, packFailureReason, combinedGuardMatch, guardsCover } from "./pack-failclosed";
 import { readActivePause, type ActivePause } from "./session-pause";
 import { jevConfigFile } from "./fp-home";
@@ -126,8 +127,13 @@ import { isHealthProbe } from "./health-probe";
 import { readRuntimeAgentIdentity, runtimeAgentSettingsPath } from "./agent-roster";
 import type { AgentIdentity } from "./agent-targets";
 
-/** Set once the legacy-shim warning has been logged in this process. */
-let legacyShimWarned = false;
+/** Set once the "enabled but not enforced" warning has been logged in this process. */
+let legacyUnenforcedWarned = false;
+
+/** Test-only: let the once-per-process warning fire again. */
+export function resetLegacyUnenforcedWarningForTest(): void {
+  legacyUnenforcedWarned = false;
+}
 
 /**
  * The agent's own id for the tool call a hook payload is about: Claude, Devin,
@@ -1104,39 +1110,25 @@ export async function evaluateHookEvent(
       // already exempts them: a locally-issued command that could switch off a
       // centrally assigned policy would make cloud enforcement decorative.
       activePause = readActivePause(session.sessionId);
-      // Enforcement comes from PACKS now. What still registers from this build is
-      // the always-on self-protection guard, and nothing else: a pack may not
-      // declare `alwaysOn` — a downloaded file that no local command can switch
-      // off is the thing that guard exists to prevent — so it cannot travel the
-      // pack lane and has to ship compiled in.
-      //
-      // The second argument is the migration shim, not a feature. A machine that
-      // upgraded into this build has `enabledPolicies` and no pack installed
-      // yet, and it must not lose enforcement in the gap before `failproofai
-      // update` runs. It disappears for that machine the moment a pack is
-      // installed, and never fires for a machine set up by this version.
-      // Only a pack with regex policies retires the shim: a Jev-only pack
-      // (FailproofAI/jev-policies) replaces none of them.
-      const packsInstalledHere = hasInstalledRegexPacks();
-      const legacyNames =
-        activePause || packsInstalledHere ? [] : config.enabledPolicies;
-      // `alwaysOn` policies bypass the enabled set inside `registerBuiltinPolicies`,
-      // so an empty list still registers the guard — which is exactly what this
-      // build should contribute once packs carry everything else.
-      registerBuiltinPolicies(activePause ? [] : legacyNames);
-      // Once per process: the warm worker evaluates every hook on the machine,
-      // and repeating this on each one buried the daemon log.
-      if (legacyNames.length > 0 && !legacyShimWarned) {
-        legacyShimWarned = true;
-        hookLogWarn(
-          `enforcing ${legacyNames.length} policies from this build because no pack is installed — ` +
-            `run \`failproofai policies add FailproofAI/policies\` to move them into a real pack`,
-        );
+      // Enforcement comes from PACKS. The one policy this build still registers is
+      // the always-on self-protection guard: a pack may not declare `alwaysOn` —
+      // a downloaded file that no local command can switch off is the thing that
+      // guard exists to prevent — so it ships compiled in, and registers under a
+      // pause too.
+      registerSelfProtectionGuard();
+      // A machine that upgraded from a build which still shipped the policies has
+      // them named in `enabledPolicies` and possibly no pack yet. Nothing here
+      // enforces those names any more, and a machine that silently stops
+      // enforcing is the failure this must not be: say so, once per process (the
+      // warm worker sees every hook on the machine), until a pack is installed.
+      // `failproofai update` installs it; see `installCorePackIfMissing`.
+      if (!activePause && !legacyUnenforcedWarned) {
+        const unenforced = unenforcedLegacyPolicies(config.enabledPolicies);
+        if (unenforced.length > 0) {
+          legacyUnenforcedWarned = true;
+          hookLogWarn(legacyUnenforcedMessage(unenforced.length));
+        }
       }
-      // What actually registered, for the pack-duplicate check below. A paused
-      // session registers none, and then a pack twin is not a duplicate of
-      // anything — but a pause already skips every local policy, pack included.
-      const enabledBuiltinNames = new Set(legacyNames);
 
       // Cloud-managed policies are daemon-reconciled artifacts, but they use
       // the same public JS policy API as local custom policies. Verify and add
@@ -1297,24 +1289,6 @@ export async function evaluateHookEvent(
         // taken only some of it. `enabled: null` means the whole pack, which is
         // what `policies add` writes when no selection was made.
         if (pack?.enabled && !pack.enabled.includes(hook.name)) continue;
-        // A pack policy whose name is an ENABLED BUILTIN is the same guard
-        // twice. The two register under different keys — `failproofai/block-sudo`
-        // and `pack/<id>@<version>/block-sudo` — so nothing deduped them, and
-        // the core pack carries the builtins under exactly these names.
-        //
-        // A deny hides it (the first verdict short-circuits) but an INSTRUCT does
-        // not: instructions accumulate and are joined, so the agent received the
-        // identical paragraph twice. Every duplicate also ran its policy function
-        // a second time, inside its own 10s timeout race, against a 150ms daemon
-        // budget.
-        //
-        // The builtin wins, because a bare name means the builtin everywhere else
-        // — `policies --uninstall block-sudo` disables the compiled one, and a
-        // machine that wants the pack's copy instead turns the builtin off.
-        // A pack policy whose name matches one the MIGRATION SHIM registered.
-        // Only reachable on a machine that has not migrated yet and somehow has
-        // a pack too; once the shim stops, nothing else registers by name.
-        if (pack && enabledBuiltinNames.has(hook.name)) continue;
         if (pack) {
           // Recorded against EVERY pack behind these bytes, not just the id the
           // collapse kept. A shared artifact loads once and every hook carries
@@ -1450,7 +1424,7 @@ export async function evaluateHookEvent(
       // Fail closed on enforcement this machine was told it had and does not.
       //
       // Additive, and deliberately NOT a clearPolicies() the way the
-      // daemon-unreachable branch is: `registerBuiltinPolicies` registers the
+      // daemon-unreachable branch is: `registerSelfProtectionGuard` registers the
       // alwaysOn self-protection guard unconditionally, and clearing here would
       // let a corrupt third-party download switch off the one policy nothing may
       // disable.

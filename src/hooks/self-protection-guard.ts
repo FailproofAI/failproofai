@@ -1,210 +1,34 @@
 /**
- * Built-in security policies for Claude Code hooks.
+ * The self-protection guard: the one policy failproofai still ships compiled in.
+ *
+ * Every other policy is delivered as a pack (`FailproofAI/policies`). This one
+ * cannot be: it is `alwaysOn` (no local command can switch it off), and
+ * `pack-manifest.ts` refuses any pack that declares `alwaysOn`, because a
+ * downloaded file nobody can disable is exactly what this guard exists to
+ * prevent. So it lives here, with the shell-parsing helpers it needs.
+ *
+ * Moved verbatim out of the former `builtin-policies.ts`; only the imports and
+ * the registration at the bottom are new.
  */
-import { resolve, join, posix } from "node:path";
+import { resolve, posix } from "node:path";
 import { agentPathOf } from "./agent-path";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { execSync, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import type {
-  BuiltinPolicyDefinition,
-  PolicyContext,
-  PolicyFunction,
-  PolicyResult,
-} from "./policy-types";
+import type { PolicyContext, PolicyResult } from "./policy-types";
+import { allow, deny } from "./policy-helpers";
+import { AGENT_SETTINGS_ANYWHERE_ROOT, agentCliSwitchesHooksOff, agentSettingsFromAnywhere, agentSettingsGlobCandidates, agentSettingsGlobDecoys, agentSettingsShellCwd, agentSettingsShellMatcher, agentSettingsWriteTarget, physicalAgentPath, programNamesAgentSettings } from "./agent-settings-guard";
+import type { BuiltinPolicyDefinition, PolicyFunction } from "./policy-types";
 import { POLICY_CATALOG } from "./policy-catalog";
-import { allow, deny, instruct } from "./policy-helpers";
-import { normalizePolicyName, registerPolicy } from "./policy-registry";
-import { hookLogWarn } from "./hook-logger";
-import {
-  AGENT_SETTINGS_ANYWHERE_ROOT,
-  agentCliSwitchesHooksOff,
-  agentSettingsFromAnywhere,
-  agentSettingsGlobCandidates,
-  agentSettingsGlobDecoys,
-  agentSettingsShellCwd,
-  agentSettingsShellMatcher,
-  agentSettingsWriteTarget,
-  physicalAgentPath,
-  programNamesAgentSettings,
-} from "./agent-settings-guard";
-/**
- * Whether `resolved` lives under an agent CLI's home directory
- * (~/.claude/, ~/.codex/, ~/.copilot/, ~/.cursor/, ~/.pi/, ~/.gemini/, or any
- * of OpenCode's three home-side dirs). Used to whitelist agent self-reads of
- * their own config and transcripts.
- *
- * OpenCode splits its data across three locations (verified live on
- * opencode v1.14.33 via `opencode debug paths`):
- *   • ~/.config/opencode/   — config + plugins
- *   • ~/.local/share/opencode/ — sessions, snapshots, opencode.db (SQLite)
- *   • ~/.opencode/          — legacy fallback path
- */
-function isAgentInternalPath(resolved: string): boolean {
-  // Normalize backslashes to forward slashes so the same `startsWith` check
-  // works on Windows. `resolve()` returns forward slashes on POSIX but
-  // backslashes on Windows; `join(homedir(), ...)` follows the same OS
-  // convention. Comparing both sides under a single forward-slash form
-  // avoids per-OS branching.
-  const normResolved = resolved.replaceAll("\\", "/");
-  for (const dir of [".claude", ".codex", ".copilot", ".cursor", ".opencode", ".pi", ".gemini"]) {
-    const root = join(homedir(), dir).replaceAll("\\", "/");
-    if (normResolved === root || normResolved.startsWith(root + "/")) return true;
-  }
-  for (const sub of [join(".config", "opencode"), join(".local", "share", "opencode")]) {
-    const root = join(homedir(), sub).replaceAll("\\", "/");
-    if (normResolved === root || normResolved.startsWith(root + "/")) return true;
-  }
-  return false;
-}
-/**
- * Whether `resolved` is a settings/hooks file for an agent CLI:
- *   • Claude Code:  `.claude/settings.json`, `.claude/settings.local.json`, etc.
- *   • Codex:        `.codex/hooks.json`
- *   • Copilot CLI:  `.copilot/hooks/*.json`, `.github/hooks/*.json`
- *   • Cursor Agent: `.cursor/hooks.json`
- *   • OpenCode:     `.opencode/opencode.{json,jsonc}`,
- *                   `.opencode/plugins/*.{mjs,js,ts}`,
- *                   `~/.config/opencode/{opencode.json,opencode.jsonc,config.json}`,
- *                   `~/.config/opencode/plugins/*.{mjs,js,ts}`
- *   • Pi:           `.pi/settings.json` (project) and `.pi/agent/settings.json`
- *                   (user); also the Pi-managed extension dir
- *                   `.pi/extensions/` / `.pi/agent/extensions/`.
- *   • Antigravity CLI (agy): reuses `~/.gemini/` — `~/.gemini/settings.json`
- *                   and the customization-root hook config
- *                   `~/.gemini/config/hooks.json`.
- * These must NEVER be edited by the agent itself — that would let it disable
- * its own protections. `block-read-outside-cwd` refuses READS of this list;
- * writes are refused by `block-failproofai-commands`, against the wider list
- * in agent-settings-guard.ts that covers all eleven integrations.
- */
-function isAgentSettingsFile(resolved: string): boolean {
-  if (/[\\/]\.claude[\\/]settings(?:\.[^/\\]+)?\.json$/.test(resolved)) return true;
-  if (/[\\/]\.codex[\\/]hooks\.json$/.test(resolved)) return true;
-  if (/[\\/]\.copilot[\\/]hooks[\\/][^/\\]+\.json$/.test(resolved)) return true;
-  if (/[\\/]\.github[\\/]hooks[\\/][^/\\]+\.json$/.test(resolved)) return true;
-  if (/[\\/]\.cursor[\\/]hooks\.json$/.test(resolved)) return true;
-  // OpenCode: project config + plugins, user config + plugins, legacy config.
-  if (/[\\/]\.opencode[\\/]opencode\.jsonc?$/.test(resolved)) return true;
-  if (/[\\/]\.opencode[\\/]plugins[\\/][^/\\]+\.(?:mjs|js|ts)$/.test(resolved)) return true;
-  if (/[\\/]\.config[\\/]opencode[\\/]opencode\.jsonc?$/.test(resolved)) return true;
-  if (/[\\/]\.config[\\/]opencode[\\/]config\.json$/.test(resolved)) return true;
-  if (/[\\/]\.config[\\/]opencode[\\/]plugins[\\/][^/\\]+\.(?:mjs|js|ts)$/.test(resolved)) return true;
-  // Pi: settings + extensions dirs (project and user-scope variants).
-  if (/[\\/]\.pi[\\/](?:agent[\\/])?settings\.json$/.test(resolved)) return true;
-  if (/[\\/]\.pi[\\/](?:agent[\\/])?extensions[\\/]/.test(resolved)) return true;
-  // Antigravity (agy) reuses ~/.gemini/: settings.json + the customization-root hooks.json.
-  if (/[\\/]\.gemini[\\/]settings\.json$/.test(resolved)) return true;
-  if (/[\\/]\.gemini[\\/]config[\\/]hooks\.json$/.test(resolved)) return true;
-  return false;
-}
-// Back-compat aliases — kept for any caller that imports the old names.
-const isClaudeInternalPath = isAgentInternalPath;
-const isClaudeSettingsFile = isAgentSettingsFile;
+import { registerPolicy } from "./policy-registry";
+
 function getCommand(ctx: PolicyContext): string {
   return (ctx.toolInput?.command as string) ?? "";
 }
+
 function getFilePath(ctx: PolicyContext): string {
   return (ctx.toolInput?.file_path as string) ?? "";
 }
-/**
- * Parse a command string into argv tokens for safe pattern matching.
- * Splits on whitespace and strips simple single/double quotes.
- * Does not handle all shell syntax — sufficient for prefix-match allowlists.
- */
-function parseArgvTokens(cmd: string): string[] {
-  return cmd.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ""));
-}
-// Shell operators that always act as command separators when whitespace-delimited.
-const SHELL_OPERATORS = new Set(["&&", "||", "|", ";"]);
-// Shell metacharacters that are unsafe when embedded inside a token. Any command
-// whose argv contains one of these in a token is rejected before allowlist matching.
-// This closes the bypass where operators are glued to a word (e.g. "nginx;evil" or
-// "nginx&&evil") and would otherwise be invisible to the standalone-operator check.
-// Note: | is intentionally excluded here because "foo|bar" is a valid grep/sed
-// argument value; the standalone-operator check above already handles bare "|" tokens.
-const SHELL_METACHAR_RE = /[;&<>`$()\\]/;
 
-// -- Pre-compiled regex constants (hoisted to avoid per-call allocation) --
-// sanitizeJwt
-const JWT_RE = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
-// sanitizeApiKeys
-const API_KEY_PATTERNS: Array<[RegExp, string]> = [
-  [/sk-ant-[A-Za-z0-9\-_]{20,}/, "Anthropic API key"],
-  [/sk-proj-[A-Za-z0-9\-_]{20,}/, "OpenAI project API key"],
-  [/sk-[A-Za-z0-9]{20,}/, "OpenAI API key"],
-  [/ghp_[A-Za-z0-9]{36}/, "GitHub personal access token"],
-  [/github_pat_[A-Za-z0-9_]{82}/, "GitHub fine-grained token"],
-  [/AKIA[A-Z0-9]{16}/, "AWS access key ID"],
-  [/sk_live_[A-Za-z0-9]{24,}/, "Stripe live secret key"],
-  [/sk_test_[A-Za-z0-9]{24,}/, "Stripe test secret key"],
-  [/AIza[0-9A-Za-z\-_]{35}/, "Google API key"],
-];
-// sanitizeConnectionStrings
-const CONNECTION_STRING_RE = /(?:postgresql|postgres|mysql|mongodb(?:\+srv)?|redis|amqps?|smtps?):\/\/[^@\s]+@/;
-// sanitizePrivateKeyContent
-const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/;
-// sanitizeBearerTokens
-const BEARER_TOKEN_RE = /Authorization:\s*Bearer\s+[A-Za-z0-9\-._~+/]{20,}/i;
-/**
- * Every pattern the `sanitize-*` policies treat as a secret, as one list.
- *
- * Exported so the audit's harm reporter can redact against the SAME definition
- * of "secret" that the engine blocks on, rather than growing a second pattern
- * list beside this one. Two lists is the shape that eventually disagrees, and
- * the direction it disagrees in here is a live credential leaving a machine.
- *
- * The `sanitize-*` FUNCTIONS cannot be reused for this — they are detectors that
- * return a `deny` with a message, not transforms that return scrubbed text. The
- * patterns are the reusable part, so the patterns are what is shared.
- *
- * Ordered most-specific first, which is load-bearing for the API keys: a
- * generic `sk-[A-Za-z0-9]{20,}` placed before `sk-ant-…` would label an
- * Anthropic key as an OpenAI one. (It does not currently MATCH one — the
- * hyphens in `sk-ant-` break the character class — but the ordering is what
- * makes that a design rather than a coincidence.)
- */
-export const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [PRIVATE_KEY_RE, "private key"],
-  [JWT_RE, "JWT"],
-  [BEARER_TOKEN_RE, "bearer token"],
-  [CONNECTION_STRING_RE, "database credentials"],
-  ...API_KEY_PATTERNS,
-];
-// warnDestructiveSql / warnSchemaAlteration
-const SQL_TOOL_RE = /\b(?:psql|mysql|sqlite3|pgcli|clickhouse-client)\b/;
-const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\b)/i;
-const DELETE_NO_WHERE_RE = /\bDELETE\s+FROM\b/i;
-const SQL_WHERE_RE = /\bWHERE\b/i;
-const SCHEMA_ALTER_RE = /\bALTER\s+TABLE\b[\s\S]*\b(?:DROP\s+COLUMN|ADD\s+COLUMN|RENAME\s+(?:COLUMN|TO)|MODIFY\s+COLUMN)\b/i;
-// warnPackagePublish
-const PUBLISH_CMD_RE = /(?:npm\s+publish|bun\s+publish|pnpm\s+publish|yarn\s+npm\s+publish|twine\s+upload|poetry\s+publish|cargo\s+publish|gem\s+push)\b/;
-// protectEnvVars
-const ENV_PRINTENV_RE = /(?:^|\s|;|&&|\|\|)(?:env|printenv)(?:\s|$|;|&&|\|)/;
-const ECHO_ENV_RE = /echo\s+.*\$\{?[A-Za-z_]/;
-const EXPORT_RE = /(?:^|\s|;|&&|\|\|)export\s+\w+/;
-// The other whole-environment dumps: bare `set` / `export` / `export -p` in
-// command position (`set -e`, `export FOO=bar` are not), `declare|typeset` with
-// -x or -p (not `declare -a`), `compgen -v|-e`, and /proc/<pid>/environ.
-const ENV_DUMP_RE =
-  /(?:^|[;&|({\n`'"]|\$\()\s*(?:set|export(?:\s+-p)?)\s*(?:$|[|;&>)\n])|\b(?:declare|typeset)\s+-[A-Za-z]*[xp]|\bcompgen\s+-[A-Za-z]*[ev]|\/proc\/(?:self|thread-self|\d+|\$\$|\$BASHPID)\/environ/;
-// A script dumping the environment OBJECT, not one variable of it. Two tests,
-// both linear: an interpreter in the command, and the object used whole.
-const SCRIPT_INTERP_RE = /\b(?:python[\d.]*|node|bun|deno)\b/;
-const ENV_OBJECT_RE = /\bos\.environ(?!\s*\[|\.(?:get|setdefault|pop|update)\b)|\bprocess\.env(?![.\[\w])/;
-const PS_ENV_VAR_RE = /\$env:[A-Za-z_]/i;
-const PS_CHILDITEM_ENV_RE = /(?:Get-ChildItem|dir|gci|ls)\s+Env:/i;
-const DOTNET_GETENV_RE = /\[Environment\]::GetEnvironment/i;
-const CMD_ECHO_ENV_RE = /echo\s+%[A-Za-z_]/i;
-// blockEnvFiles
-const ENV_FILE_PATH_RE = /(?:^|[\\/])\.env(?:\.|$)/;
-const ENV_CMD_RE = /\.env(?:\b|\s|$|\.)/;
-// blockSudo
-const PS_ELEVATION_RE = /Start-Process\s+.*-Verb\s+RunAs/i;
-const RUNAS_RE = /(?:^|;|&&|\|\|)\s*runas\s/i;
-// blockCurlPipeSh
-const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|ash)\b/;
 /**
  * `failproofai config --pause` in any of its reachable spellings — direct, via
  * `npx`/`bunx`/`pnpm dlx`, by absolute path, or through the `configure`/`setup`
@@ -256,6 +80,7 @@ const CURL_PIPE_SH_RE = /(?:curl|wget)\s.*\|\s*(?:sh|bash|zsh|dash|ksh|csh|tcsh|
  * argument of `echo`.
  */
 const SEGMENT_SEPARATORS = /[;&|\n\r(){}`]+/;
+
 /**
  * Tokens that stand in front of the real binary without being it: package
  * runners, interpreters, and the `exec`-alikes. Compared by basename, so
@@ -267,10 +92,12 @@ const COMMAND_PREFIX_TOKENS = new Set([
   "time", "timeout", "nice", "stdbuf", "xargs", "sudo", "doas",
   "sh", "bash", "zsh", "dash", "ksh", "fish", "ash",
 ]);
+
 /** The binary itself, however it is pinned or pathed: `failproofai`,
  * `failproofai@latest`, `/usr/local/bin/failproofai`,
  * `./node_modules/.bin/failproofai`, `.../failproofai/bin/failproofai.mjs`. */
 const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
+
 /**
  * The same CLI, reached by path rather than by name.
  *
@@ -279,18 +106,23 @@ const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
  * paused enforcement. Verified as a live bypass.
  */
 const SELF_ENTRY_PATH_RE = /failproofai\/(?:dist\/(?:cli|index)\.mjs|bin\/failproofai\.mjs)$/;
+
 /** `config`, and the two aliases the entrypoint normalizes to it. */
 const CONFIG_SUBCOMMAND_RE = /^(?:config|configure|setup)$/;
+
 /** `--pause`, with or without an `=value` tail. */
 const PAUSE_FLAG_RE = /^--pause(?:=|$)/;
+
 /** An `FOO=bar` prefix assignment, which a shell consumes before the command. */
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
 /**
  * A bare operand belonging to the runner in front of it — `timeout 30 …`,
  * `nice -n 5 …`. Skipped so the runner's argument is not mistaken for the
  * command. Safe to skip unconditionally: no binary is named `30` or `5m`.
  */
 const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
+
 /**
  * True when `command` runs `failproofai config --pause` in command position.
  *
@@ -301,6 +133,7 @@ const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
  * errs toward refusing rather than toward silently suspending enforcement.
  */
 type SelfInvocation = "pause" | "cli";
+
 /**
  * Classify a command by what it does to failproofai itself, or null when it
  * does nothing to failproofai at all.
@@ -366,6 +199,7 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
   }
   return found;
 }
+
 /**
  * Decode one ANSI-C `$'...'` body (the text between the quotes) to the bytes a
  * shell would produce. Covers the escape forms that can reconstruct an ASCII
@@ -392,6 +226,7 @@ function decodeAnsiC(body: string): string {
     },
   );
 }
+
 /**
  * Collapse the quoting a POSIX shell resolves LEXICALLY — before it execs a
  * command — so a literal matcher sees roughly what will actually run.
@@ -429,6 +264,7 @@ function stripShellQuoting(command: string): string {
   );
   return ansiDecoded.replace(/\\(.)/g, "$1").replace(/['"]/g, "");
 }
+
 /**
  * `stripShellQuoting`, for the text a command's variables are read from. The
  * quotes come off the same way, but a `$`, a backtick or a backslash the shell
@@ -471,16 +307,7 @@ function stripShellQuotingKeepingLiterals(command: string): string {
   }
   return out;
 }
-const PS_WEB_PIPE_RE = /(?:Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\s+.*\|\s*(?:Invoke-Expression|iex)/i;
-// blockForcePush
-const SHORT_FLAG_BUNDLE_RE = /^-[a-zA-Z]*f[a-zA-Z]*$/;
-const SAFE_FORCE_PREFIXES = ["--force-with-lease", "--force-if-includes"] as const;
-// blockSecretsWrite
-const SECRET_FILE_RE = /\.(?:pem|key)$/;
-const SECRET_FILE_ID_RSA_RE = /id_rsa/;
-const SECRET_FILE_CREDENTIALS_RE = /credentials/;
-// blockWorkOnMain
-const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
+
 // blockFailproofaiCommands
 /**
  * The path component `name` (regex source), only where it STARTS a component:
@@ -505,6 +332,7 @@ const GIT_COMMIT_MERGE_RE = /git\s+(commit|merge|rebase|cherry-pick)\b/;
 function pathComponent(name: string): string {
   return String.raw`${name}(?<=(?:^|[\\/\s"'\`=:;|&<>(){},])${name}|(?:^|\s)-[A-Za-z]+${name})`;
 }
+
 /**
  * failproofai's INSTALLED CODE: the package a hook command runs, and the bin
  * entry that names it.
@@ -571,6 +399,7 @@ const FAILPROOFAI_CODE_PATH_RE = new RegExp(
   ].join("|"),
   "i",
 );
+
 /**
  * failproofai's own files: its state, and the installed code above.
  *
@@ -586,6 +415,7 @@ const FAILPROOFAI_STATE_PATH_RE = new RegExp(
   String.raw`\.failproofai(?:\/|\b)|` + FAILPROOFAI_CODE_PATH_RE.source,
   "i",
 );
+
 /**
  * Which of failproofai's own files `path` names, for a deny message that says
  * which. Tool input is untrusted JSON, so a non-string is read the way
@@ -597,6 +427,7 @@ function failproofaiFileKind(path: unknown): "state" | "code" | null {
   if (!FAILPROOFAI_STATE_PATH_RE.test(text)) return null;
   return FAILPROOFAI_CODE_PATH_RE.test(text) ? "code" : "state";
 }
+
 /**
  * The file a write to `path` actually changes, every symlink resolved.
  *
@@ -659,6 +490,7 @@ function resolveWriteTarget(path: unknown, cwd: unknown): string {
     return "";
   }
 }
+
 /**
  * Everything the state guard is allowed to let PAST, as a list of commands that
  * can only read.
@@ -710,6 +542,7 @@ const STATE_READ_COMMANDS = new Set([
   // blocking the ordinary way of checking whether the state is there.
   "[", "[[", "]", "]]", "test", "read", "for", "select", "case", "done", "fi", "esac",
 ]);
+
 /**
  * Shell keywords that stand in FRONT of a real command.
  *
@@ -719,6 +552,7 @@ const STATE_READ_COMMANDS = new Set([
  * relying on `until` being unrecognised.
  */
 const SHELL_KEYWORD_PREFIXES = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
+
 /**
  * A loop header, which hands its word list to the body that follows.
  *
@@ -728,6 +562,7 @@ const SHELL_KEYWORD_PREFIXES = new Set(["do", "then", "else", "elif", "if", "whi
  * mentions. The header's reach has to carry into the body, and stop at `done`.
  */
 const LOOP_HEADER_RE = /(?:^|[\s(])(?:while|until|for|select)\s/;
+
 /**
  * Commands whose verdict depends on which END of the argument list the state
  * path sits at.
@@ -738,6 +573,7 @@ const LOOP_HEADER_RE = /(?:^|[\s(])(?:while|until|for|select)\s/;
  * only the destination separates them, so the destination is what decides.
  */
 const COPY_COMMANDS = new Set(["cp", "rsync", "install"]);
+
 /**
  * Commands that write EVERY path operand they are given.
  *
@@ -747,6 +583,7 @@ const COPY_COMMANDS = new Set(["cp", "rsync", "install"]);
  * copy family: which end of the pipe the state sits on.
  */
 const OPERAND_WRITE_COMMANDS = new Set(["tee"]);
+
 /**
  * Readers whose LAST operand is an output file rather than another input.
  *
@@ -756,6 +593,7 @@ const OPERAND_WRITE_COMMANDS = new Set(["tee"]);
  * `xxd ~/.failproofai/policies-config.json | head` stays allowed.
  */
 const SECOND_OPERAND_WRITERS = new Set(["uniq", "xxd"]);
+
 /**
  * Readers that write to a file NAMED BY A FLAG, per command.
  *
@@ -790,6 +628,7 @@ const OUTPUT_FLAG_COMMANDS: Record<string, readonly string[]> = {
     "--alt-svc",
   ],
 };
+
 /**
  * `find` actions that write a file of their own, as opposed to running one.
  *
@@ -798,6 +637,7 @@ const OUTPUT_FLAG_COMMANDS: Record<string, readonly string[]> = {
  * target, and `find` is on the read allowlist.
  */
 const FIND_WRITE_ACTIONS = new Set(["-fprint", "-fprint0", "-fprintf", "-fls"]);
+
 /**
  * Commands safe to hand a matched path to from `find -exec`.
  *
@@ -814,6 +654,7 @@ const SAFE_EXEC_COMMANDS = new Set([
   "grep", "egrep", "fgrep", "rg", "md5sum", "sha1sum", "sha256sum", "shasum",
   "cksum", "echo", "printf", "true", ":",
 ]);
+
 /**
  * `git` subcommands that rewrite or delete a working tree.
  *
@@ -833,6 +674,7 @@ const GIT_DESTRUCTIVE_SUBCOMMANDS = new Set([
   "clean", "rm", "restore", "checkout", "reset", "stash",
   "mv", "pull", "apply", "merge", "switch", "rebase", "am", "cherry-pick", "revert", "bundle",
 ]);
+
 /**
  * The options whose value is a message (or a parent number), per destructive
  * subcommand. Per subcommand because `-m` means something else elsewhere:
@@ -845,6 +687,7 @@ const GIT_MESSAGE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   revert: new Set(["-m", "--mainline"]),
   "cherry-pick": new Set(["-m", "--mainline"]),
 };
+
 /**
  * Whether one of a git command's OPERANDS names the target: messages and
  * config values skipped, `-C`'s repository kept. Once quotes are gone (the
@@ -874,6 +717,7 @@ function gitOperandsNameTarget(
   }
   return false;
 }
+
 /**
  * The directories a git command runs in: every `-C <dir>` before the
  * subcommand applies in turn, from where the shell may stand, so `git -C
@@ -938,6 +782,7 @@ function gitRepositoryDirs(
   }
   return [...dirs];
 }
+
 /**
  * `git -c` settings that make git run a command: an alias beginning `!`, a
  * pager, an editor, an ssh command, a filter or diff driver, a credential
@@ -946,6 +791,7 @@ function gitRepositoryDirs(
  */
 const GIT_CONFIG_RUNS_CODE_RE =
   /^['"]?(?:alias\.[^=]+=\s*['"]?!|core\.(?:pager|editor|sshcommand|fsmonitor|hookspath|askpass)=|(?:diff|merge|filter)\.[^=]*\.(?:command|textconv|driver|clean|smudge|process)=|credential\.[^=]*helper=|sequence\.editor=)/i;
+
 /**
  * `git`'s own options that swallow the token after them.
  *
@@ -955,6 +801,7 @@ const GIT_CONFIG_RUNS_CODE_RE =
  * `git clean -xdff` of the state directory through.
  */
 const GIT_FLAGS_WITH_OPERANDS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
+
 /**
  * Where the `git` subcommand sits in `args`, with git's own global options
  * walked off first, or `-1` when there is no subcommand at all.
@@ -975,11 +822,13 @@ function gitSubcommandIndex(args: string[]): number {
   }
   return -1;
 }
+
 /** The `git` subcommand, with git's own global options walked off first. */
 function gitSubcommand(args: string[]): string | undefined {
   const i = gitSubcommandIndex(args);
   return i < 0 ? undefined : args[i];
 }
+
 /**
  * Commands that take a path as text to record or print, not as a file to open.
  *
@@ -988,8 +837,10 @@ function gitSubcommand(args: string[]): string | undefined {
  * half of this policy already had to be anchored to avoid.
  */
 const STATE_MENTION_COMMANDS = new Set(["git", "gh", "glab", "echo", "printf", "curl", "code", "open"]);
+
 /** `find` actions that hand the matched paths to an arbitrary command. */
 const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+
 /**
  * The pieces a shell treats as SEPARATE commands.
  *
@@ -1000,8 +851,10 @@ const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
  * keeps `cat ~/.failproofai/config.json && rm /tmp/scratch` allowed.
  */
 const PIPELINE_SEPARATORS = /\|\||&&|[;\n\r&]+/;
+
 /** A `$VAR` or `${VAR}` reference, wherever it sits. */
 const VAR_REFERENCE_RE = /\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g;
+
 /**
  * The spellings of the state directory a glob would have to match.
  *
@@ -1051,6 +904,7 @@ const STATE_GLOB_CANDIDATES = [
     `.bin/failproofai${shim}`,
   ]),
 ];
+
 /**
  * Ordinary paths a targeted pattern must NOT be able to match.
  *
@@ -1081,6 +935,7 @@ const GLOB_DECOYS = [
   // Another dotfile ending in `ai`, so the `.*ai` of a sed program is a sweep.
   ".openai",
 ];
+
 /**
  * True when this token is a glob that could expand onto the target — failproofai's
  * state, or an agent's settings files (see `ProtectedPathTarget`).
@@ -1106,6 +961,7 @@ function globCouldNameTarget(raw: string, target: ProtectedPathTarget): boolean 
   const stripped = raw.replace(/^[()]+|[()]+$/g, "");
   return globWordCouldNameTarget(raw, target) || (stripped !== raw && globWordCouldNameTarget(stripped, target));
 }
+
 function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): boolean {
   if (!GLOB_METACHAR_RE.test(token)) return false;
   // Braces FIRST, because that is the order the shell works in: brace expansion
@@ -1119,6 +975,7 @@ function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): bo
   }
   return false;
 }
+
 /**
  * How many words one token may expand into before the expansion is abandoned.
  *
@@ -1127,12 +984,14 @@ function globWordCouldNameTarget(token: string, target: ProtectedPathTarget): bo
  * `expandBraces`, which is a superset and so cannot hide anything.
  */
 const BRACE_EXPANSION_LIMIT = 4096;
+
 /**
  * How many expansion passes one token gets. One pass resolves the outermost
  * group of every word, so this is a nesting-depth budget — and, like the width
  * one, running out collapses what is left rather than leaving it unresolved.
  */
 const BRACE_EXPANSION_ROUNDS = 24;
+
 /**
  * The words a token expands into, the way the shell would expand them.
  *
@@ -1168,6 +1027,7 @@ function expandBraces(token: string): string[] {
   }
   return words.map(collapseBraces);
 }
+
 /**
  * Every brace group in a word replaced by `*`, innermost first.
  *
@@ -1197,6 +1057,7 @@ function collapseBraces(word: string): string {
   }
   return out;
 }
+
 /** The first brace group in a word, split on its TOP-LEVEL commas. */
 function firstBraceGroup(word: string): { start: number; end: number; alternatives: string[] } | null {
   const start = word.indexOf("{");
@@ -1224,6 +1085,7 @@ function firstBraceGroup(word: string): { start: number; end: number; alternativ
   }
   return null;
 }
+
 /**
  * True when one brace-expanded word names the state.
  *
@@ -1244,6 +1106,7 @@ function wordNamesTarget(word: string, target: ProtectedPathTarget): boolean {
   }
   return false;
 }
+
 /**
  * Everything that makes a token a PATTERN rather than a path.
  *
@@ -1253,6 +1116,7 @@ function wordNamesTarget(word: string, target: ProtectedPathTarget): boolean {
  * compiled wrong.
  */
 const GLOB_METACHAR_RE = /[*?[{]|[@+!]\(/;
+
 /**
  * A glob compiled to regex source, extended-glob operators included.
  *
@@ -1292,6 +1156,7 @@ function compileGlobPattern(token: string, anyOne = "[^/]"): string {
   }
   return pattern;
 }
+
 /** One `@(…)`-style group, with its alternatives compiled as patterns. */
 function extglobAt(token: string, start: number, anyOne = "[^/]"): { source: string; end: number } | null {
   const operator = token[start];
@@ -1325,6 +1190,7 @@ function extglobAt(token: string, start: number, anyOne = "[^/]"): { source: str
   const quantifier = operator === "?" ? "?" : operator === "*" ? "*" : operator === "+" ? "+" : "";
   return { source: `(?:${body})${quantifier}`, end: i };
 }
+
 /**
  * One shell bracket expression, translated into a JavaScript character class.
  *
@@ -1376,12 +1242,14 @@ function bracketExpressionAt(token: string, start: number): { source: string; en
   if (escaped.length === 0) return { source: "[^/]", end: i };
   return { source: `[${negated ? "^" : ""}${escaped}]`, end: i };
 }
+
 /**
  * One `/`-delimited prefix of a brace-expanded word, compiled and tried against
  * the candidates. Braces are already gone by here; an unmatched one is literal.
  */
 /** One atom of a glob with no extended-glob groups. */
 type GlobAtom = { kind: "char"; ch: string } | { kind: "one" } | { kind: "star" } | { kind: "class"; test: RegExp };
+
 /**
  * A glob of literals, `?`, `*` and bracket expressions as atoms, or null when
  * it holds an extended-glob group (left to the regex path). Runs of `*`
@@ -1407,6 +1275,7 @@ function globAtoms(token: string): GlobAtom[] | null {
   }
   return atoms;
 }
+
 /**
  * Whether one path segment matches a segment's atoms, with no backtracking
  * beyond the last `*`: the classic greedy wildcard walk, O(atoms × length).
@@ -1440,6 +1309,7 @@ function globSegmentMatches(atoms: GlobAtom[], text: string): boolean {
   while (atoms[a]?.kind === "star") a++;
   return a === atoms.length;
 }
+
 /** What a glob is tried with: `test` on a whole string. */
 interface GlobTest {
   test(text: string): boolean;
@@ -1486,6 +1356,7 @@ function globTest(pattern: string, opts: { anyOne?: string; ignoreCase?: boolean
     },
   };
 }
+
 /**
  * A matcher for a glob word against whole paths: segment by segment, since no
  * `*`, `?` or bracket expression matches `/`. Null when the word holds an
@@ -1501,6 +1372,7 @@ function globMatcher(token: string): ((path: string) => boolean) | null {
     return parts.length === segments.length && parts.every((part, i) => globSegmentMatches(segments[i]!, part));
   };
 }
+
 function globPrefixNamesTarget(token: string, target: ProtectedPathTarget): boolean {
   if (!GLOB_METACHAR_RE.test(token)) return false;
   const matcher = globMatcher(token);
@@ -1526,6 +1398,7 @@ function globPrefixNamesTarget(token: string, target: ProtectedPathTarget): bool
     return false;
   }
 }
+
 /**
  * Every command-substitution body in a command, `$(…)` and backticked alike.
  *
@@ -1584,8 +1457,10 @@ function substitutionBodies(command: string): string[] {
   }
   return bodies;
 }
+
 /** An output redirect and the token it targets: `>f`, `> f`, `2>f`, `>>f`, `>|f`. */
 const REDIRECT_TARGET_RE = /\d*>{1,2}\|?\s*("[^"]*"|'[^']*'|(?:\\.|[^\s;&|<>\\])+)/g;
+
 /**
  * Strip the punctuation a shell consumes, so `(cd` reads as `cd`.
  *
@@ -1599,6 +1474,7 @@ const REDIRECT_TARGET_RE = /\d*>{1,2}\|?\s*("[^"]*"|'[^']*'|(?:\\.|[^\s;&|<>\\])
 function bareToken(token: string): string {
   return token.replace(/^[(){}'"]+|[(){}'"]+$/g, "");
 }
+
 /**
  * Quotes only, for the glob scan.
  *
@@ -1614,11 +1490,13 @@ function bareToken(token: string): string {
 function unquotedToken(token: string): string {
   return token.replace(/^['"]+|['"]+$/g, "");
 }
+
 /** The name a shell would exec, given a token: `/usr/bin/rm` → `rm`. */
 function commandBasename(token: string): string {
   const bare = bareToken(token);
   return bare.slice(bare.lastIndexOf("/") + 1);
 }
+
 /**
  * `text` cut where the shell cuts words: at blanks outside quotes, a backslash
  * keeping the character after it. Quotes and backslashes stay in the words, so
@@ -1655,6 +1533,7 @@ function shellSplit(text: string): string[] {
   if (current) words.push(current);
   return words;
 }
+
 /**
  * Walk off everything a shell resolves before it settles on the command word,
  * and return the tokens from the command word on. Mirrors the walk in
@@ -1705,8 +1584,10 @@ function commandWords(simpleCommand: string): string[] {
   }
   return words;
 }
+
 /** A redirect with its target as the shell reads it: quoted, escaped or glued, spaces and all. */
 const REDIRECT_WITH_TARGET_RE = /(^|\s)\d*(?:>{1,2}\|?|<{1,3})(?!\()\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\])+/g;
+
 /**
  * A simple command with its redirects blanked, so what is left is its
  * arguments: `cp /dev/null ~/.claude/settings.json 2> '/tmp/build log'` has
@@ -1725,6 +1606,7 @@ function blankRedirects(readableSimple: string, splitSimple: string): string {
   }
   return pos === 0 ? readableSimple : out + readableSimple.slice(pos);
 }
+
 /**
  * True when this one simple command would destroy whatever it is pointed at.
  *
@@ -1953,6 +1835,7 @@ function simpleCommandDestroys(
   if (target.harmlessCommands?.has(head)) return false;
   return true;
 }
+
 /**
  * True when a flag on this command names the state as an output file.
  *
@@ -1987,6 +1870,7 @@ function writesViaOutputFlag(
   }
   return false;
 }
+
 /**
  * What the shell walk below protects, so one walk serves two targets.
  *
@@ -2034,6 +1918,7 @@ interface ProtectedPathTarget {
    */
   namesThroughLinks?(word: string, cwd: string | undefined): boolean;
 }
+
 /** failproofai's own state. Names, not copies, so widening any of them widens the walk. */
 const FAILPROOFAI_STATE_TARGET: ProtectedPathTarget = {
   namesLiteral: (text) => FAILPROOFAI_STATE_PATH_RE.test(text),
@@ -2041,11 +1926,13 @@ const FAILPROOFAI_STATE_TARGET: ProtectedPathTarget = {
   globDecoys: GLOB_DECOYS,
   hint: /failproof/i,
 };
+
 /**
  * `mkdir` and `touch` create, and neither can overwrite or remove a settings
  * file — while an agent making `.claude/commands/` is ordinary work.
  */
 const AGENT_SETTINGS_HARMLESS_COMMANDS: ReadonlySet<string> = new Set(["mkdir", "touch"]);
+
 /**
  * Every command word the settings walk can exempt by name, less the shell
  * builtins it trusts without PATH: what the hook CLI must carry the agent's
@@ -2056,6 +1943,7 @@ export const SETTINGS_WALK_PATH_HEADS: ReadonlySet<string> = new Set(
     (head) => !["cd", "pushd", "popd", "[", "[[", "]", "]]", ":", "read", "for", "select", "case", "done", "fi", "esac"].includes(head),
   ),
 );
+
 /**
  * Agents' settings and hook files (agent-settings-guard.ts), for a shell that
  * starts in `cwd`. `extraPaths` are settings files known for this session that
@@ -2080,6 +1968,7 @@ function agentSettingsShellTarget(
     trustsCommand,
   };
 }
+
 /**
  * Shell builtins and keywords on the read and mention lists. Bash runs its
  * builtin for these whatever PATH holds, unless a runner in front of it
@@ -2089,13 +1978,16 @@ const SHELL_BUILTIN_READ_HEADS = new Set([
   "cd", "pushd", "popd", "echo", "printf", "test", "[", "[[", "]", "]]", "true", "false", ":", "pwd", "read",
   "for", "select", "case", "done", "fi", "esac",
 ]);
+
 /** Runners the shell itself carries out, whatever PATH holds (bare names only). */
 const SHELL_BUILTIN_RUNNERS = new Set(["exec", "command", "builtin", "eval", "time"]);
+
 /** Words in front of a command that find it on PATH rather than as a builtin. */
 const PATH_LOOKUP_RUNNERS = new Set([
   "exec", "env", "nohup", "setsid", "timeout", "nice", "stdbuf", "xargs", "sudo", "doas",
   "npx", "bunx", "pnpx", "npm", "pnpm", "yarn", "dlx", "run", "node", "bun", "deno",
 ]);
+
 /**
  * Whether a settings-walk command word is the standard tool it is named after
  * (#1105 bot review; the state guard's F17 rule, `standardToolName`): a path
@@ -2141,6 +2033,7 @@ function settingsReaderTrust(
     return standard(bare);
   };
 }
+
 /**
  * The settings target read from wherever an agent may have started a command
  * without saying where: the session's matcher, plus a relative word resolved
@@ -2166,14 +2059,18 @@ function agentSettingsAnywhereTarget(base: ProtectedPathTarget, extraPaths: read
           : throughLinks(word, cwd)),
   };
 }
+
 /** Whether a shell tool's call names the directory it runs in (`cwd`, or Codex's `workdir`). */
 function shellCwdReported(toolInput: Record<string, unknown> | undefined): boolean {
   const toolCwd = toolInput?.cwd ?? toolInput?.workdir;
   return typeof toolCwd === "string" && toolCwd !== "";
 }
+
 /** Interpreters that take a program inline or on stdin. Never readers. */
 const INLINE_INTERPRETERS = "python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|osascript|pwsh|powershell";
+
 const INLINE_INTERPRETER_RE = new RegExp(`^(?:${INLINE_INTERPRETERS})$`);
+
 /**
  * A program handed to an interpreter on its command line: `python3 -c "…"`,
  * `node -e '…'`, `perl -pe '…'`, `deno eval "…"`, glued (`-c"…"`) or not.
@@ -2193,26 +2090,33 @@ const INLINE_PROGRAM_RE = new RegExp(
   String.raw`(?:^|[\s;&|(\x60])(?:[^\s;&|()\x60]*/)?(?:${INLINE_INTERPRETERS})(?:[ \t]+[^\s;&|]+){0,6}?[ \t]+(?:-[A-Za-z]*[ceErp]|--eval=?|--print=?|--command=?|-Command|eval)[ \t]*("(?:[^"\\]|\\.)*"|'[^']*'|\$'(?:[^'\\]|\\.)*')`,
   "g",
 );
+
 /** Heads that run their quoted arguments, or a heredoc, as shell. */
 const SHELL_HEADS: ReadonlySet<string> = new Set([
   "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval", "source", ".", "su",
   "ssh", "docker", "podman", "kubectl", "watch",
 ]);
+
 /** Shells and interpreters that read a program from stdin when given no script: `| sh`, `| node`. */
 const STDIN_PROGRAM_HEADS: ReadonlySet<string> = new Set([
   "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "node", "bun", "deno",
 ]);
+
 /** Words a shell walks past before the command that receives the arguments. */
 const MASK_TRANSPARENT_WORDS: ReadonlySet<string> = new Set([
   "sudo", "doas", "env", "nohup", "time", "timeout", "nice", "stdbuf", "setsid", "command", "builtin",
   "exec", "xargs", "then", "do", "else", "elif", "if", "while", "until", "!",
 ]);
+
 /** Characters that steer the walk and mean nothing to the shell inside a quoted argument. */
 const MASKABLE_IN_QUOTES = "\n\r;&|<>()";
+
 /** Marks a word in the lexer's decoded words that holds an expansion. */
 const UNKNOWN_IN_WORD = "\u0000";
+
 /** What a quoted message holds and a quoted word does not. */
 const NOT_IN_A_QUOTED_WORD = ` \t\v\f${MASKABLE_IN_QUOTES}`;
+
 /** One command context: the top level, a `$(…)`, a backtick or a `( … )` subshell. */
 interface LexCommandFrame {
   kind: "cmd";
@@ -2233,6 +2137,7 @@ interface LexCommandFrame {
   decodedWords: string[];
   decoded: string;
 }
+
 interface LexQuoteFrame {
   kind: "sq" | "dq" | "ansi";
   /** Blank separators inside: the command receiving this argument is not a shell. */
@@ -2249,21 +2154,26 @@ interface LexQuoteFrame {
    */
   plain: boolean;
 }
+
 interface LexArithFrame {
   kind: "arith";
   depth: number;
 }
+
 /** `${…}`: part of one word, whatever spaces, `#`, `;` or `)` it holds. */
 interface LexParamFrame {
   kind: "param";
   depth: number;
 }
+
 type LexFrame = LexCommandFrame | LexQuoteFrame | LexArithFrame | LexParamFrame;
+
 /** A simple command as it ended: its head and its first words. */
 interface LexEndedCommand {
   head: string | null;
   words: string[];
 }
+
 interface PendingHeredoc {
   delimiter: string;
   literal: boolean;
@@ -2274,6 +2184,7 @@ interface PendingHeredoc {
   /** Inside a `$(…)`/backtick: the command the substitution is an argument of; undefined at the top level. */
   outer: LexEndedCommand | null | undefined;
 }
+
 /** What one pass over a command learns. Every string has the command's length. */
 interface ShellLex {
   /** Comments and STORED heredoc bodies blanked; everything else as written. */
@@ -2287,16 +2198,20 @@ interface ShellLex {
   /** Bodies of heredocs that an interpreter reads as its program. */
   programBodies: string[];
 }
+
 function isShellHead(head: string | null | undefined): boolean {
   return head !== null && head !== undefined && SHELL_HEADS.has(head);
 }
+
 function isInterpreterHead(head: string | null | undefined): boolean {
   return head !== null && head !== undefined && INLINE_INTERPRETER_RE.test(head);
 }
+
 /** `cat`, `cat -` or `cat /dev/stdin`: copies its stdin and nothing else. */
 function catReadsOnlyStdin(command: LexEndedCommand): boolean {
   return command.head === "cat" && command.words.slice(1).every((word) => word === "-" || word === "/dev/stdin");
 }
+
 /** `-F -`, `-F-`, `--file=/dev/stdin` and the like: a message read from stdin. */
 function readsMessageFromStdin(words: string[], options: readonly string[]): boolean {
   const stdin = (value: string | undefined): boolean => value === "-" || value === "/dev/stdin";
@@ -2305,16 +2220,19 @@ function readsMessageFromStdin(words: string[], options: readonly string[]): boo
     return options.some((option) => (option.startsWith("--") ? word === `${option}=-` || word === `${option}=/dev/stdin` : stdin(word.slice(option.length)) && word.startsWith(option)));
   });
 }
+
 /** `git commit|tag|notes … -F -`: the heredoc is the commit message. */
 function gitTakesMessageFromStdin(command: LexEndedCommand): boolean {
   if (command.head !== "git") return false;
   const sub = command.words.slice(1).find((word) => !word.startsWith("-"));
   return (sub === "commit" || sub === "tag" || sub === "notes") && readsMessageFromStdin(command.words, ["-F", "--file"]);
 }
+
 /** `gh … --body-file -`: the heredoc is the body of an issue, a PR or a release. */
 function ghTakesBodyFromStdin(command: LexEndedCommand): boolean {
   return command.head === "gh" && readsMessageFromStdin(command.words, ["--body-file", "-F"]);
 }
+
 /** Commands whose `$(cat <<'EOF' …)` argument is a message they store, never run. */
 function outerStoresMessage(outer: LexEndedCommand | null | undefined): boolean {
   // Not `echo` or `printf`: their output is the body itself, and
@@ -2325,9 +2243,11 @@ function outerStoresMessage(outer: LexEndedCommand | null | undefined): boolean 
   if (outer.head === "gh" || outer.head === "glab") return sub !== "alias" && sub !== "extension";
   return false;
 }
+
 /** A pipe into a shell or interpreter, or an eval/source, anywhere after `at`. */
 const RUNS_TEXT_LATER_RE =
   /\|\s*(?:[^\s;&|()`<>]*\/)?(?:sh|bash|zsh|dash|ksh|ash|fish|python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|pwsh|powershell)(?=[\s;&|)]|$)|(?:^|[\s;&|(`])(?:eval|source)(?=\s)/;
+
 /** The file a `cat > F` or `tee F` heredoc writes, or null. */
 function heredocWritesFile(command: LexEndedCommand): string | null {
   const words = command.words;
@@ -2341,6 +2261,7 @@ function heredocWritesFile(command: LexEndedCommand): string | null {
   if (command.head === "tee") return words.slice(1).find((word) => !word.startsWith("-")) ?? null;
   return null;
 }
+
 /**
  * Whether a heredoc's body is text being STORED rather than read by anything
  * that acts on it — the only bodies the walk may skip.
@@ -2384,6 +2305,7 @@ function heredocIsStoredText(
     (gitTakesMessageFromStdin(downstream.next) || ghTakesBodyFromStdin(downstream.next))
   );
 }
+
 /**
  * A heredoc delimiter word, read the way the shell reads it: quotes and
  * backslashes come off, and any of them makes the body literal. `<<E\OF` is
@@ -2432,6 +2354,7 @@ function readHeredocDelimiter(
   // `<<''` and `<<""` are heredocs too, ended by the first empty line.
   return delimiter || literal ? { delimiter, literal, stripTabs, end: j } : null;
 }
+
 /**
  * One linear pass over a command, as a shell would read it: quotes, `$'…'`,
  * `${…}`, `$(…)` and backticks (also inside double quotes), `$((…))`,
@@ -2921,6 +2844,7 @@ function lexShell(text: string, substitutionBody = false): ShellLex {
     programBodies,
   };
 }
+
 /**
  * Index past the end of a `$(…)`, `${…}` or backtick that starts at `i`,
  * quotes inside it included: what the shell keeps inside one word.
@@ -2956,6 +2880,7 @@ function endOfExpansion(text: string, i: number): number {
   }
   return text.length;
 }
+
 /**
  * A simple command's words the way the shell will split them: whitespace
  * outside quotes and expansions separates, and quotes and backslash escapes
@@ -3031,6 +2956,7 @@ function quoteAwareWords(text: string): string[] {
   if (inWord) words.push(current);
   return words;
 }
+
 /**
  * The words of a simple command from its head on, the prefixes a shell walks
  * past dropped. `viaXargs`: an `xargs` stood among those prefixes.
@@ -3055,10 +2981,13 @@ function quoteAwareCommandWords(simple: string): { words: string[]; viaXargs: bo
   const words = all.slice(i);
   return { words, viaXargs, readsStdinProgram: shell && words.length === 0 };
 }
+
 /** `e`: sed runs a shell command, as a command (`1e cp …`) or as the flag on `s` (`s/x/y/e`). */
 const SED_RUNS_COMMAND_RE = /(?:^|[;{}\s/0-9$,!])[ \t]*[gpIiMm0-9]*e[gpIiMm0-9]*(?=$|[\s;}])/;
+
 /** `w` and `W`: sed writes the rest of the line's text as a file name, glued on or after a space. */
 const SED_WRITE_FILE_RE = /(?:^|[;{}\s/0-9$,!])[ \t]*[gpIiMm0-9]*[wW][ \t]*([^\n]+)/g;
+
 /**
  * The script texts a `sed` command runs: each `-e`/`--expression` value, or the
  * first operand when there is none. Null when a script comes from a file
@@ -3103,6 +3032,7 @@ function sedScripts(rawSimple: string): string[] | null {
   }
   return scripts;
 }
+
 /**
  * `text` with each expansion — `$VAR`, `${…}`, `$(…)`, backticks — turned into
  * `*`, a pattern that reaches at least every word the shell could produce:
@@ -3186,9 +3116,11 @@ function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): s
 function isRelativeGlobWord(word: string): boolean {
   return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && GLOB_METACHAR_RE.test(word);
 }
+
 function isRelativeShellWord(word: string): boolean {
   return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && !GLOB_METACHAR_RE.test(word);
 }
+
 /**
  * Where `cd <operand>` leaves a shell that stood in `from`, or undefined when
  * that cannot be known from the text (`cd -`, `cd $DIR`, `cd "$(dirname …)"`).
@@ -3201,6 +3133,7 @@ function cdDestination(from: string | undefined, operand: string | undefined): s
   if (operand.startsWith("/")) return resolve(operand);
   return from === undefined ? undefined : resolve(from, operand);
 }
+
 /**
  * Whether a git command reaches the target through the directories its `-C`
  * options move it to — which no word of its text names: `git -C external -C
@@ -3225,8 +3158,10 @@ function gitReachesTarget(
     return isRelativeShellWord(value) && repositories.some((repository) => repository !== GIT_REPOSITORY_LOST && names(`${repository}/${value}`));
   });
 }
+
 /** Short options of `cp` and `install` that take a value; `t` is the target directory. */
 const COPY_VALUE_OPTIONS: Readonly<Record<string, string>> = { cp: "St", install: "gmoSt" };
+
 /**
  * The target directory a `cp` or `install` names, however it is spelled — `-t
  * DIR`, `-tDIR`, `-vt DIR`, `-vtDIR`, `--target-directory=DIR` or any prefix
@@ -3268,6 +3203,7 @@ function copyTargetDirectory(head: string, args: readonly string[]): { dir: stri
   }
   return dir === null ? null : { dir, values };
 }
+
 /** Whether a copy's destination word names a directory that exists now, seen from `cwd`. */
 /**
  * macOS keeps `/tmp`, `/var` and `/etc` as fixed links into `/private`, so a
@@ -3280,15 +3216,18 @@ function copyTargetDirectory(head: string, args: readonly string[]): { dir: stri
  * still resolves elsewhere and is still caught.
  */
 const SYSTEM_LINK_ROOT_RE = /^\/(?:tmp|var|etc)(?:\/|$)/;
+
 function sameButForSystemLinks(plain: string, real: string): boolean {
   return real === plain || (SYSTEM_LINK_ROOT_RE.test(plain) && real === `/private${plain}`);
 }
+
 function existingDirectory(word: string, cwd: string | undefined): boolean {
   const plain = stripShellQuoting(word);
   if (/[$`*?[]/.test(plain)) return false;
   const path = cdDestination(cwd, plain);
   return path !== undefined && isDirectoryNow(path);
 }
+
 /** Whether `path` is a directory now, so a `cd` into it succeeds. */
 function isDirectoryNow(path: string): boolean {
   try {
@@ -3297,6 +3236,7 @@ function isDirectoryNow(path: string): boolean {
     return false;
   }
 }
+
 /** `text` cut at every match of `separator`, as `[start, end)` ranges. */
 function cutRanges(text: string, separator: RegExp): Array<[number, number]> {
   const global = new RegExp(separator.source, separator.flags.includes("g") ? separator.flags : `${separator.flags}g`);
@@ -3309,6 +3249,7 @@ function cutRanges(text: string, separator: RegExp): Array<[number, number]> {
   ranges.push([start, text.length]);
   return ranges;
 }
+
 /**
  * One command's disk-glob work: each directory read once, and bounds on the
  * entries read, the entries matched and the paths checked across all of its
@@ -3324,6 +3265,7 @@ interface DiskGlobBudget {
   /** Expanded paths handed to the caller's check. */
   checks: number;
 }
+
 /** The shell options that change what a glob matches, as far as the command turns them on. */
 interface GlobOptions {
   /** `*` and `?` match a leading dot (`shopt -s dotglob`, or GLOBIGNORE set). */
@@ -3333,6 +3275,7 @@ interface GlobOptions {
   /** Matching ignores case (`shopt -s nocaseglob`). */
   nocaseglob: boolean;
 }
+
 /**
  * The glob options a command may turn on, in bash's spelling or zsh's.
  *
@@ -3345,6 +3288,7 @@ interface GlobOptions {
  */
 /** A zsh pattern flag group: `(#i)`, `(#l)`, `(#a2)`. */
 const ZSH_GLOB_FLAG_RE = /\(#[A-Za-z0-9]*\)/;
+
 function globOptionsOf(command: string): GlobOptions {
   // zsh option names: case and underscores do not count (`GLOB_DOTS`).
   const names = command.toLowerCase().replace(/_/g, "");
@@ -3357,6 +3301,7 @@ function globOptionsOf(command: string): GlobOptions {
       /\(#[a-z]*i[a-z]*\)/i.test(command),
   };
 }
+
 /** A glob segment with each extended-glob group replaced by `*`, which matches at least what the group does. */
 function withExtglobsAsStars(segment: string): string {
   let out = "";
@@ -3371,6 +3316,7 @@ function withExtglobsAsStars(segment: string): string {
   }
   return out;
 }
+
 /**
  * Whether a glob word, expanded on disk as the shell expands it, reaches a
  * path `reaches` accepts: braces first, then each segment with glob
@@ -3455,6 +3401,7 @@ function globOnDiskReaches(
   }
   return false;
 }
+
 /**
  * An assignment's value as the variable resolver reads it: its quotes off,
  * and a single-quoted one with its `$`, backticks and backslashes escaped,
@@ -3466,10 +3413,12 @@ function assignedValueText(raw: string): string {
   if (single) return single[1].replace(/[\\$`]/g, "\\$&");
   return raw.replace(/^"([\s\S]*)"$/, "$1");
 }
+
 /** A shell word with one pair of outer quotes taken off, expansions left in. */
 function withoutOuterQuotes(word: string): string {
   return word.replace(/^(["'])([\s\S]*)\1$/, "$2");
 }
+
 /**
  * What `printf FORMAT ARGS…` prints, for the conversions a path is made with:
  * each `%…` takes the next argument, `%%` is a percent sign, escapes decode,
@@ -3483,6 +3432,7 @@ function printfOutput(format: string, args: readonly string[]): string {
   for (let round = 0; round < 64 && k > 0 && k < args.length; round++) out += pass();
   return out;
 }
+
 /**
  * What a command substitution prints, for the few commands whose output the
  * text alone decides: `echo`, `printf`, `basename`, `dirname`, `cat <<< word`,
@@ -3517,12 +3467,16 @@ function simpleSubstitutionOutput(body: string): string | null {
   if (head === "cat" && args[0] === "<<<" && args.length === 2) return args[1];
   return null;
 }
+
 /** What a variable may hold, for `shellWordExpansionForms`: its values, null when unknown, or "complex". */
 type ShellVariableLookup = (name: string) => string[] | "complex" | null;
+
 /** Thrown inside `shellWordExpansionForms` when a word's texts cannot be followed within the limits. */
 class ShellWordTooComplex extends Error {}
+
 /** How many texts one word may stand for before it reads as built to evade. */
 const SHELL_WORD_FORMS_LIMIT = 4096;
+
 /**
  * The texts a shell word may become once its expansions run, as far as the
  * command's own text says: `$NAME`, `${NAME}`, an array element, and the
@@ -3824,6 +3778,7 @@ function shellWordExpansionForms(
     throw error;
   }
 }
+
 /**
  * True when `command` would delete, move or overwrite the target — written for
  * failproofai's own state, which is what the examples below are about.
@@ -4487,982 +4442,9 @@ function destroysProtectedPath(
   }
   return false;
 }
+
 const FAILPROOFAI_UNINSTALL_RE = /(?:npm\s+(?:uninstall|remove|un|r)\s.*failproofai|bun\s+remove\s.*failproofai|yarn\s+global\s+remove\s+failproofai|pnpm\s+(?:remove|uninstall|un)\s.*failproofai)/;
-// warnGitAmend
-const GIT_AMEND_RE = /\bgit\s+commit\b.*--amend\b/;
-// warnGitStashDrop
-const GIT_STASH_DROP_RE = /\bgit\s+stash\s+(?:drop|clear)\b/;
-// warnGitClean
-/**
- * `git`, however the command line spells it. Same shape as {@link RM_CMD_RE}:
- * an absolute path to the binary does not change what it does.
- */
-const GIT_CMD_RE = /^(?:\/\S*\/)?git$/;
-/** A short-flag cluster: `-f`, `-fdx`, `-xdf`. */
-const SHORT_FLAG_CLUSTER_RE = /^-[A-Za-z]+$/;
-/**
- * `clean.requireForce=false`, the config that makes `git clean` delete with no
- * `-f` at all — and settable per invocation as `git -c
- * clean.requireForce=false clean -xd`. Reading the subcommand's flags alone
- * would call that "no force, no warning" on the one spelling that needs none.
- */
-const GIT_CLEAN_FORCE_WAIVED_RE = /^clean\.requireforce=(?:false|0|no|off)$/i;
-/**
- * The default `destructiveFlags`, and why the condition is these three letters
- * rather than "any `git clean`".
- *
- * `git clean` deletes nothing without `-f` / `--force` (or the config above),
- * and `-n` / `--dry-run` only prints — so force is the precondition and
- * dry-run is the exemption. What force ALONE removes is untracked files in the
- * current directory: the narrowest spelling, and the one people mean when they
- * tidy up. These are the letters that widen the blast radius past that:
- *
- * - `-x` also removes IGNORED files — `.env`, local config, editor state,
- *   scratch work. That is the data that genuinely cannot be rebuilt by running
- *   a command, and it is what makes `git clean -fdx` the severe spelling.
- * - `-X` removes ONLY ignored files: the same loss, tracked tree untouched.
- * - `-d` also removes untracked DIRECTORIES — whole new subtrees git has never
- *   had a copy of.
- *
- * A bare `git clean -f` is deliberately absent. It has the smallest radius and
- * by far the most traffic, and a guard that fires on the ordinary spelling is
- * one people switch off — which would cost them the `-fdx` warning too. Add
- * `"f"` to `destructiveFlags` to opt into it.
- */
-const GIT_CLEAN_DESTRUCTIVE_FLAGS = ["d", "x", "X"];
-// warnAllFilesStaged
-const GIT_ADD_ALL_RE = /\bgit\s+add\s+(?:-A\b|--all\b|\.(?:\s|$|;|&&|\|\|))/;
-// warnGlobalPackageInstall
-const NPM_GLOBAL_RE = /\bnpm\s+(?:install|i)\b(?=.*(?:\s-g\b|--global\b))/;
-const YARN_GLOBAL_RE = /\byarn\s+global\s+add\b/;
-const PNPM_GLOBAL_RE = /\bpnpm\s+(?:add|install|i)\b(?=.*(?:\s-g\b|--global\b))/;
-const BUN_GLOBAL_RE = /\bbun\s+(?:install|add)\b(?=.*(?:\s-g\b|--global\b))/;
-const CARGO_INSTALL_RE = /\bcargo\s+install\b/;
-const PIP_SYSTEM_RE = /\bpip(?:3)?\s+install\b(?=.*(?:--user\b|--break-system-packages\b))/;
-// preferPackageManager — maps manager name → detection patterns
-const PKG_MANAGER_DETECTORS: Record<string, RegExp[]> = {
-  pip: [/\bpip\b/, /\bpip3\b/, /\bpython3?\s+-m\s+pip\b/],
-  npm: [/\bnpm\b/, /\bnpx\b/],
-  yarn: [/\byarn\b/],
-  pnpm: [/\bpnpm\b/, /\bpnpx\b/],
-  bun: [/\bbun\b/, /\bbunx\b/],
-  uv: [/\buv\b/],
-  poetry: [/\bpoetry\b/],
-  pipenv: [/\bpipenv\b/],
-  conda: [/\bconda\b/],
-  cargo: [/\bcargo\b/],
-};
-// warnBackgroundProcess
-const NOHUP_RE = /\bnohup\s+\S/;
-const SCREEN_DETACH_RE = /\bscreen\s+-[A-Za-z]*d[A-Za-z]*\b/;
-const TMUX_DETACH_RE = /\btmux\s+(?:new-session|new)\b[^|&;]*-d\b/;
-const DISOWN_RE = /\bdisown\b/;
-const BACKGROUND_AMPERSAND_RE = /(?<![&|])\s?&\s*(?:$|#|;)/;
-// Infra Commands — leading-token detection across shell separators.
-// Each regex matches the CLI name only when it appears as the first token of a
-// command segment (start-of-string or after ; && || |). Trailing \s prevents
-// false matches on names like "kubectlx" or "awsctl".
-const KUBECTL_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*kubectl(?:\s|$)/;
-const TERRAFORM_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*(?:terraform|tofu)(?:\s|$)/;
-const AWS_CLI_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*aws(?:\s|$)/;
-const GCLOUD_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*gcloud(?:\s|$)/;
-const AZ_CLI_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*az(?:\s|$)/;
-const HELM_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*helm(?:\s|$)/;
-// gh: only mutating / pipeline-trigger subcommands. Read-only forms
-// (gh pr view, gh run list, gh api ...) are intentionally allowed because
-// failproofai's own workflow policies depend on them.
-const GH_PIPELINE_RE = /(?:^|[;\n]|&&|\|\|?|&)\s*gh\s+(?:workflow\s+(?:run|enable|disable)|run\s+(?:rerun|cancel)|pr\s+merge|release\s+(?:create|delete)|cache\s+delete|secret\s+(?:set|delete))\b/;
-// Caches the current branch per cwd to avoid repeated execSync calls, gated
-// on .git/HEAD's mtime rather than reused unconditionally for the life of
-// the process. In the one-shot-process model that unconditional reuse cost
-// nothing (the cache never outlived a single hook call), but the daemon's
-// warm worker keeps this Map alive across many calls and potentially many
-// different projects' cwds — reusing a branch name forever would silently
-// deny/allow a Stop based on a branch the user checked out an hour ago.
-// git updates .git/HEAD's mtime on every checkout/switch, so a cheap local
-// statSync (no subprocess) is a real, precise invalidation signal. Falls
-// back to always re-fetching (no caching) when .git/HEAD can't be stat'd
-// (worktrees/submodules), matching today's behavior for that case. Bounded
-// at 500 entries so a warm worker touching many projects over its lifetime
-// doesn't grow this unboundedly.
-const gitBranchCache = new Map<string, { branch: string; headMtimeMs: number }>();
-const GIT_BRANCH_CACHE_MAX_ENTRIES = 500;
-function statGitHeadMtimeMs(cwd: string): number | null {
-  try {
-    return statSync(join(cwd, ".git", "HEAD")).mtimeMs;
-  } catch {
-    return null;
-  }
-}
-function getCurrentBranch(cwd: string): string | null {
-  try {
-    const headMtimeMs = statGitHeadMtimeMs(cwd);
-    const cached = gitBranchCache.get(cwd);
-    if (cached && headMtimeMs !== null && cached.headMtimeMs === headMtimeMs) {
-      return cached.branch || null;
-    }
-    const branch = execSync("git rev-parse --abbrev-ref HEAD", {
-      cwd,
-      encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-      timeout: 3000,
-    }).trim();
-    if (headMtimeMs !== null) {
-      if (gitBranchCache.size >= GIT_BRANCH_CACHE_MAX_ENTRIES) gitBranchCache.clear();
-      gitBranchCache.set(cwd, { branch, headMtimeMs });
-    }
-    return branch || null;
-  } catch {
-    return null;
-  }
-}
-function getHeadSha(cwd: string): string | null {
-  try {
-    const sha = execSync("git rev-parse HEAD", {
-      cwd,
-      encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-      timeout: 3000,
-    }).trim();
-    return sha || null;
-  } catch {
-    return null;
-  }
-}
-interface CiCheck {
-  name: string;
-  status: string;
-  conclusion: string;
-}
-/** Fetch third-party check runs (non-GitHub-Actions) for a commit via the Checks API. */
-function getThirdPartyCheckRuns(cwd: string, sha: string): CiCheck[] {
-  try {
-    const json = execFileSync(
-      "gh",
-      [
-        "api",
-        `repos/{owner}/{repo}/commits/${sha}/check-runs`,
-        "--jq",
-        '.check_runs | map(select(.app.slug != "github-actions")) | map({name: .name, status: .status, conclusion: (.conclusion // "")})',
-      ],
-      {
-        cwd,
-        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-        timeout: 15000,
-      },
-    ).trim();
 
-    if (!json || json === "[]") return [];
-    return JSON.parse(json) as CiCheck[];
-  } catch {
-    return [];
-  }
-}
-/** Fetch commit statuses (legacy Status API) and normalize to CiCheck format. */
-function getCommitStatuses(cwd: string, sha: string): CiCheck[] {
-  try {
-    const json = execFileSync(
-      "gh",
-      [
-        "api",
-        `repos/{owner}/{repo}/commits/${sha}/statuses`,
-        "--jq",
-        'map({name: .context, state: .state}) | unique_by(.name)',
-      ],
-      {
-        cwd,
-        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-        timeout: 15000,
-      },
-    ).trim();
-
-    if (!json || json === "[]") return [];
-    const statuses = JSON.parse(json) as Array<{ name: string; state: string }>;
-    return statuses.map((s) => ({
-      name: s.name,
-      status: s.state === "pending" ? "in_progress" : "completed",
-      conclusion: s.state === "pending" ? "" : s.state === "success" ? "success" : "failure",
-    }));
-  } catch {
-    return [];
-  }
-}
-/**
- * Check if a command matches an allow pattern using token-by-token comparison.
- * The "*" token is a wildcard. Extra command tokens beyond the pattern are allowed,
- * UNLESS any token is a standalone shell operator (&&, ||, |, ;) OR contains an
- * embedded shell metacharacter — both cases are rejected to prevent bypass via
- * appended sub-commands or glued operators (e.g. "nginx;" or "nginx;evil").
- */
-function matchesAllowedPattern(cmd: string, pattern: string): boolean {
-  const cmdTokens = parseArgvTokens(cmd);
-  const patTokens = parseArgvTokens(pattern);
-  if (cmdTokens.length < patTokens.length) return false;
-  // Reject commands containing standalone shell-operator tokens
-  if (cmdTokens.some((tok) => SHELL_OPERATORS.has(tok))) return false;
-  // Reject any token containing embedded shell metacharacters
-  if (cmdTokens.some((tok) => SHELL_METACHAR_RE.test(tok))) return false;
-  return patTokens.every((tok, i) => tok === "*" || tok === cmdTokens[i]);
-}
-
-// -- Policy implementations --
-function sanitizeJwt(ctx: PolicyContext): PolicyResult {
-  // PostToolUse: scrub JWT patterns from tool output
-  const output = JSON.stringify(ctx.payload);
-  if (JWT_RE.test(output)) {
-    return {
-      decision: "deny",
-      reason: "JWT token detected in tool output",
-      message: "[REDACTED: JWT token removed by failproofai]",
-    };
-  }
-  return allow();
-}
-function sanitizeApiKeys(ctx: PolicyContext): PolicyResult {
-  // PostToolUse: scrub common API key patterns from tool output
-  const output = JSON.stringify(ctx.payload);
-  for (const [pattern, label] of API_KEY_PATTERNS) {
-    if (pattern.test(output)) {
-      return {
-        decision: "deny",
-        reason: `${label} detected in tool output`,
-        message: `[REDACTED: ${label} removed by failproofai]`,
-      };
-    }
-  }
-
-  // Check additional user-configured patterns
-  const additional = ((ctx.params?.additionalPatterns ?? []) as Array<{ regex: string; label: string }>);
-  for (const { regex, label } of additional) {
-    try {
-      if (new RegExp(regex).test(output)) {
-        return {
-          decision: "deny",
-          reason: `${label} detected in tool output`,
-          message: `[REDACTED: ${label} removed by failproofai]`,
-        };
-      }
-    } catch {
-      hookLogWarn(`additionalPatterns: invalid regex "${regex}", skipping`);
-    }
-  }
-
-  return allow();
-}
-function sanitizeConnectionStrings(ctx: PolicyContext): PolicyResult {
-  // PostToolUse: scrub database connection strings with embedded credentials
-  const output = JSON.stringify(ctx.payload);
-  if (CONNECTION_STRING_RE.test(output)) {
-    return {
-      decision: "deny",
-      reason: "Database connection string with credentials detected in tool output",
-      message: "[REDACTED: connection string removed by failproofai]",
-    };
-  }
-  return allow();
-}
-function sanitizePrivateKeyContent(ctx: PolicyContext): PolicyResult {
-  // PostToolUse: scrub PEM private key blocks from tool output
-  const output = JSON.stringify(ctx.payload);
-  if (PRIVATE_KEY_RE.test(output)) {
-    return {
-      decision: "deny",
-      reason: "Private key content detected in tool output",
-      message: "[REDACTED: private key content removed by failproofai]",
-    };
-  }
-  return allow();
-}
-function sanitizeBearerTokens(ctx: PolicyContext): PolicyResult {
-  // PostToolUse: scrub Authorization: Bearer tokens from tool output
-  const output = JSON.stringify(ctx.payload);
-  if (BEARER_TOKEN_RE.test(output)) {
-    return {
-      decision: "deny",
-      reason: "Bearer token detected in tool output",
-      message: "[REDACTED: Bearer token removed by failproofai]",
-    };
-  }
-  return allow();
-}
-function warnDestructiveSql(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (!SQL_TOOL_RE.test(cmd)) return allow();
-
-  // DROP or TRUNCATE always warns
-  if (DESTRUCTIVE_SQL_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command contains destructive SQL (DROP/TRUNCATE/DELETE). Confirm with the user before executing.",
-    );
-  }
-
-  // DELETE FROM without WHERE warns
-  if (DELETE_NO_WHERE_RE.test(cmd) && !SQL_WHERE_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command contains destructive SQL (DROP/TRUNCATE/DELETE). Confirm with the user before executing.",
-    );
-  }
-
-  return allow();
-}
-function warnLargeFileWrite(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Write") return allow();
-  const content = ctx.toolInput?.content as string | undefined;
-  if (typeof content !== "string") return allow();
-  const thresholdKb = ((ctx.params?.thresholdKb ?? 1024) as number);
-  const thresholdBytes = thresholdKb * 1024;
-  if (content.length > thresholdBytes) {
-    return instruct(
-      `STOP: You are writing a file larger than ${thresholdKb}KB (${Math.round(content.length / 1024)}KB). This is unusually large. Confirm this is intentional before proceeding.`,
-    );
-  }
-  return allow();
-}
-function warnPackagePublish(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (PUBLISH_CMD_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command publishes a package to a public registry. Confirm with the user that this is intentional.",
-    );
-  }
-  return allow();
-}
-function protectEnvVars(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  // Block: env, printenv, echo $VAR, export VAR=
-  if (ENV_PRINTENV_RE.test(cmd)) {
-    return deny("Command reads environment variables");
-  }
-  if (ECHO_ENV_RE.test(cmd)) {
-    return deny("Command echoes environment variable");
-  }
-  if (EXPORT_RE.test(cmd)) {
-    return deny("Command exports environment variable");
-  }
-  if (ENV_DUMP_RE.test(cmd) || (SCRIPT_INTERP_RE.test(cmd) && ENV_OBJECT_RE.test(cmd))) {
-    return deny("Command dumps environment variables");
-  }
-  // PowerShell: $env:VAR
-  if (PS_ENV_VAR_RE.test(cmd)) {
-    return deny("Command reads environment variable via PowerShell");
-  }
-  // PowerShell: Get-ChildItem Env: / dir env: / gci env: / ls env:
-  if (PS_CHILDITEM_ENV_RE.test(cmd)) {
-    return deny("Command reads environment variables via PowerShell");
-  }
-  // PowerShell: [Environment]::GetEnvironmentVariable
-  if (DOTNET_GETENV_RE.test(cmd)) {
-    return deny("Command reads environment variable via .NET");
-  }
-  // cmd: echo %VAR%
-  if (CMD_ECHO_ENV_RE.test(cmd)) {
-    return deny("Command echoes environment variable via cmd");
-  }
-  return allow();
-}
-function blockEnvFiles(ctx: PolicyContext): PolicyResult {
-  const cmd = getCommand(ctx);
-  const filePath = getFilePath(ctx);
-
-  // Check file_path for Read/Write tools (match both / and \ path separators)
-  if (filePath && ENV_FILE_PATH_RE.test(filePath)) {
-    return deny("Access to .env file blocked");
-  }
-  // Check Bash commands referencing .env files
-  if (ctx.toolName === "Bash" && ENV_CMD_RE.test(cmd)) {
-    return deny("Command references .env file");
-  }
-  return allow();
-}
-/**
- * True when a segment runs an elevation binary IN COMMAND POSITION.
- *
- * Anchored structurally rather than by token, for the reason `namesSelfPause`
- * is: `SUDO_RE` required the literal token `sudo` at a command boundary, so
- * **`/usr/bin/sudo rm -rf /` was ALLOWED** — a direct invocation, no
- * obfuscation, one absolute path away from root on a `defaultEnabled` guard.
- * Every other form the shell resolves before settling on the binary — prefix
- * assignments, redirections, runners and their flags — is walked off first, and
- * the comparison is on the BASENAME so a path cannot hide the name.
- *
- * `doas` is included because it is the same capability under a different name;
- * a machine with `doas` installed and only `sudo` blocked is not blocked.
- *
- * This raises the bar; it does not close the class. `bash -c "sudo …"`, a
- * variable (`S=sudo; $S …`) and base64-through-a-pipe all still reach root,
- * because static inspection of one command string cannot follow them. Closing
- * that properly needs enforcement below the shell, not a better regex.
- */
-/**
- * Split a command into per-segment TOKEN LISTS the way a shell reads it.
- *
- * Distinct from `shellSegments` below, which returns raw segment STRINGS and is
- * what the deletion policies want. Named apart deliberately: defining a second
- * `shellSegments` here shadowed that one, silently broke every `rm -rf` check,
- * and disabled this matcher too — caught only because `tsc` reports duplicate
- * implementations.
- *
- * Segmentation happens on the RAW string and skips separators inside quotes,
- * which is the whole point: stripping quoting FIRST turns `\|` — a literal pipe
- * in a grep alternation — into a real separator, so `grep "a\|sudo b"` parses
- * as a command called `sudo` and gets denied. That is a common enough pattern
- * that over-blocking it is worse than the evasion it would catch.
- *
- * Each token is unquoted individually afterwards, which still defeats `\sudo`
- * and `"sudo"` without ever letting quote removal change where the boundaries
- * are. Quoted tokens are returned separately so a caller can decide whether
- * their CONTENTS deserve a second look — see `EVAL_FLAG_RE`.
- */
-function quoteAwareSegments(command: string): Array<string[]> {
-  const segments: Array<string[]> = [];
-  let tokens: string[] = [];
-  let token = "";
-  let quote: '"' | "'" | null = null;
-  const endToken = () => {
-    if (token) tokens.push(token);
-    token = "";
-  };
-  const endSegment = () => {
-    endToken();
-    if (tokens.length) segments.push(tokens);
-    tokens = [];
-  };
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quote) {
-      // Inside single quotes a backslash is literal; inside double quotes it escapes.
-      if (c === "\\" && quote === '"' && i + 1 < command.length) {
-        token += command[++i];
-        continue;
-      }
-      if (c === quote) {
-        quote = null;
-        continue;
-      }
-      token += c;
-      continue;
-    }
-    if (c === "\\" && i + 1 < command.length) {
-      // An escaped character is literal — `\sudo` is still sudo, and `\|` is a
-      // pipe CHARACTER rather than a separator.
-      token += command[++i];
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      continue;
-    }
-    if (/\s/.test(c)) {
-      endToken();
-      continue;
-    }
-    if (/[;&|\n\r(){}`]/.test(c)) {
-      endSegment();
-      continue;
-    }
-    token += c;
-  }
-  endSegment();
-  return segments;
-}
-/** `-c` and friends: the flags whose ARGUMENT is a command, not data. */
-const EVAL_FLAG_RE = /^-{1,2}c$/;
-/**
- * True when a command runs an elevation binary IN COMMAND POSITION.
- *
- * Anchored structurally rather than by token, for the reason `namesSelfPause`
- * is: `SUDO_RE` required the literal token `sudo` at a command boundary, so
- * **`/usr/bin/sudo rm -rf /` was ALLOWED** — a direct invocation, no
- * obfuscation, one absolute path away from root on a `defaultEnabled` guard.
- * Every other form the shell resolves before settling on the binary — prefix
- * assignments, redirections, runners and their flags — is walked off first, and
- * the comparison is on the BASENAME so a path cannot hide the name.
- *
- * `doas` is included because it is the same capability under a different name;
- * a machine with `doas` installed and only `sudo` blocked is not blocked.
- *
- * A quoted argument is re-examined ONLY when the command that owns it is a
- * shell runner invoked with an eval flag (`bash -c "sudo …"`). That distinction
- * is load-bearing: `bash -c "sudo x"` and `grep "a|sudo x"` are identical from
- * the outside, and the only thing separating an execution from a search string
- * is whether the receiving binary evaluates its argument.
- *
- * This raises the bar; it does not close the class. A variable (`S=sudo; $S …`),
- * base64 through a pipe, and a wrapper script on disk all still reach root,
- * because static inspection of one command string cannot follow them. Closing
- * that properly needs enforcement below the shell, not a better matcher.
- */
-function namesElevation(command: string, depth = 0): boolean {
-  for (const tokens of quoteAwareSegments(command)) {
-    let i = 0;
-    while (i < tokens.length) {
-      const token = tokens[i];
-      const base = token.slice(token.lastIndexOf("/") + 1);
-      // `sudo`/`doas` are themselves in COMMAND_PREFIX_TOKENS (they legitimately
-      // stand in front of another binary), so they must be tested BEFORE the
-      // skip list or the walk would step straight over the thing being looked for.
-      if (base === "sudo" || base === "doas") return true;
-      const isSkippable =
-        ENV_ASSIGNMENT_RE.test(token) ||
-        token.startsWith("-") ||
-        token.startsWith(">") ||
-        token.startsWith("<") ||
-        RUNNER_OPERAND_RE.test(token) ||
-        COMMAND_PREFIX_TOKENS.has(base);
-      if (!isSkippable) break;
-      // `sh -c "…"` / `bash -c "…"`: the next token is a COMMAND. Bounded
-      // recursion so a nested `bash -c "bash -c …"` cannot spin.
-      if (EVAL_FLAG_RE.test(token) && depth < 3 && i + 1 < tokens.length) {
-        if (namesElevation(tokens[i + 1], depth + 1)) return true;
-      }
-      i++;
-    }
-  }
-  return false;
-}
-function blockSudo(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx).trimStart();
-  // ONE pass. `shellSegments` unquotes each token individually, so `\sudo` and
-  // `"sudo"` are still caught — without a whole-string strip, which is what
-  // turned an escaped pipe in `grep "a\|sudo b"` into a segment separator and
-  // denied an ordinary search.
-  if (namesElevation(cmd)) {
-    // Check allowPatterns — match against parsed tokens, not raw string
-    const allowPatterns = ((ctx.params?.allowPatterns ?? []) as string[]);
-    if (allowPatterns.some((p) => matchesAllowedPattern(cmd, p))) return allow();
-    return deny("sudo commands are blocked");
-  }
-  // PowerShell: Start-Process -Verb RunAs (elevation)
-  if (PS_ELEVATION_RE.test(cmd)) {
-    return deny("Elevated process launch is blocked");
-  }
-  // Windows: runas command
-  if (RUNAS_RE.test(cmd)) {
-    return deny("runas elevation is blocked");
-  }
-  return allow();
-}
-
-/**
- * A pause the agent can issue is not a guardrail.
- *
- * `failproofai config --pause` is a human affordance: you watched the agent get
- * blocked, you judged the block wrong, you suspended enforcement for a bit. An
- * agent that can run it turns every other policy advisory — it need only shell
- * out once to switch them all off, and the pause even survives into later turns.
- *
- * This raises the bar rather than closing the class: an agent can still reach
- * the same state obfuscated (base64, a wrapper script, an alias). Closing it
- * properly means the pause cannot originate from a tool call at all — a
- * dashboard action, or a daemon that accepts it only from a TTY. Until then,
- * the honest description of this policy is "stops the obvious attempt".
- *
- * It is deliberately NOT redundant with `block-failproofai-commands`, which
- * blocks the CLI far more broadly. That one anchors on a command boundary
- * (`FAILPROOFAI_CLI_RE`), so `npx -y failproofai config --pause` does not match
- * it — and being broad, it is a policy people plausibly switch off so agents
- * can run `failproofai audit`. Neither gap should leave pausing reachable, so
- * this stays narrow, matches the runner forms, and survives that one being off.
- */
-function blockCurlPipeSh(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (CURL_PIPE_SH_RE.test(cmd)) {
-    return deny("Piping downloads to shell is blocked");
-  }
-  // PowerShell: iwr | iex, irm | iex, Invoke-WebRequest | Invoke-Expression
-  if (PS_WEB_PIPE_RE.test(cmd)) {
-    return deny("Piping downloads to Invoke-Expression is blocked");
-  }
-  return allow();
-}
-function extractGitPushArgs(cmd: string): string[] {
-  return cmd
-    .split(/&&|\|\||[|;\n]/)
-    .map((s) => s.trim())
-    .filter((s) => /^git\s+push\s/.test(s))
-    .map((s) => s.replace(/^git\s+push\s+/, ""));
-}
-function blockPushMaster(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const protectedBranches = ((ctx.params?.protectedBranches ?? ["main", "master"]) as string[]);
-  if (protectedBranches.length === 0) return allow();
-  const args = extractGitPushArgs(getCommand(ctx));
-  const branchPattern = new RegExp(`\\b(?:${protectedBranches.map((b) => b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`);
-  if (args.some((a) => branchPattern.test(a))) {
-    return deny(`Pushing to ${protectedBranches.join("/")} is blocked`);
-  }
-  return allow();
-}
-
-// -- block-rm-rf: deletion-target resolution --
-/**
- * Leading shell forms that resolve to a home directory: `~`, `~user`, `$HOME`,
- * `${HOME}`. The lookahead keeps `$HOMEBREW_PREFIX` (a variable this policy
- * cannot resolve) from being mistaken for `$HOME`.
- */
-const HOME_PREFIX_RE = /^(?:~[A-Za-z0-9_.-]*|\$HOME|\$\{HOME\})(?=$|\/)/;
-/** `rm`, `/bin/rm`, `/usr/bin/rm`, … — the command word of a delete. */
-const RM_CMD_RE = /^(?:\/\S*\/)?rm$/;
-/** `find` expression that deletes: `-delete`, `-exec rm`, `-execdir rm`, `-ok rm`. */
-// Same shape as RM_CMD_RE: `find` is just as dangerous when invoked by
-// absolute path (`/usr/bin/find / -delete`), so match both forms.
-const FIND_CMD_RE = /^(?:\/\S*\/)?find$/;
-const FIND_EXEC_RE = /^-(?:exec|execdir|ok|okdir)$/;
-/** find's global options, which precede its path operands (`find -L / -delete`). */
-const FIND_GLOBAL_OPT_RE = /^-(?:[HLP]|D|O\d*)$/;
-/** First token of find's expression — everything before it is a path operand. */
-const FIND_EXPR_START_RE = /^(?:-|\\?[(!])/;
-/**
- * Roots that exist to hold throwaway data. A delete of the root itself is still
- * catastrophic (`rm -rf /tmp` wipes every process's scratch space); a delete of
- * something *inside* one is ordinary work.
- */
-const SCRATCH_ROOTS = ["/tmp", "/var/tmp"];
-/**
- * How many path segments below a root (`/` or a home directory) a delete has to
- * reach before it stops being catastrophic. `/etc` (1) and `/home/chetan` (2)
- * are system- and user-level directories; `/home/chetan/project` (3) is a
- * specific thing the caller meant to delete.
- */
-const CATASTROPHIC_DEPTH = 2;
-/** Expand the leading `~` / `$HOME` / `${HOME}` of a path to the real home directory. */
-function expandHomePrefix(path: string): string {
-  const m = path.match(/^(?:~|\$HOME|\$\{HOME\})(?=$|\/)/);
-  return m ? homedir() + path.slice(m[0].length) : path;
-}
-/** Drop a trailing `/*` glob and any trailing slashes: `/tmp/foo/*` → `/tmp/foo`. */
-function stripTrailingGlob(path: string): string {
-  return path.replace(/\/\*$/, "").replace(/\/+$/, "");
-}
-/**
- * Would deleting this target be catastrophic?
- *
- * Rather than pattern-matching the raw command text, this resolves the token as
- * far as the shell would: quotes are stripped, `~` / `$HOME` are recognised as a
- * root in their own right, and the remaining path segments are counted. A target
- * within {@link CATASTROPHIC_DEPTH} segments of either root (`/` or home) takes
- * out the machine or the user's data.
- *
- * Fails safe: a token whose head is an expansion this policy cannot evaluate —
- * command substitution (`$(…)`, backticks) or any variable other than `$HOME` —
- * could expand to `/`, so it counts as catastrophic. Relative targets are not
- * flagged: they resolve under the working directory, not under a root.
- */
-function isCatastrophicTarget(token: string): boolean {
-  const raw = token.replace(/^['"]|['"]$/g, "");
-  if (raw === "") return false;
-
-  const homePrefix = raw.match(HOME_PREFIX_RE);
-  // Unresolvable head: `$(echo /)`, `` `pwd` ``, `$TARGET_DIR`, …
-  if (!homePrefix && /^[$`]/.test(raw)) return true;
-
-  const belowRoot = homePrefix ? raw.slice(homePrefix[0].length) : raw.startsWith("/") ? raw : null;
-  if (belowRoot === null) return false;
-
-  const segments = stripTrailingGlob(belowRoot).split("/").filter(Boolean);
-  if (!homePrefix && SCRATCH_ROOTS.some((r) => `/${segments.join("/")}`.startsWith(`${r}/`))) return false;
-  return segments.length <= CATASTROPHIC_DEPTH;
-}
-/**
- * The paths a single command segment would recursively delete, or `null` when the
- * segment is not a recursive delete at all.
- *
- * Understands the two shapes that reach every file under a target: `rm` with both
- * `-r` and `-f` (in any spelling or order), and `find`, which recurses by design,
- * paired with `-delete` or an `-exec rm`.
- */
-function recursiveDeletionTargets(seg: string): string[] | null {
-  const tokens = parseArgvTokens(seg);
-
-  const findIdx = tokens.findIndex((t) => FIND_CMD_RE.test(t));
-  if (findIdx >= 0) {
-    const expr = tokens.slice(findIdx + 1);
-    const execIdx = expr.findIndex((t) => FIND_EXEC_RE.test(t));
-    const deletes = expr.includes("-delete") || (execIdx >= 0 && RM_CMD_RE.test(expr[execIdx + 1] ?? ""));
-    if (deletes) {
-      // find's path operands sit between the leading global options and the
-      // first expression token: `find -L /home/chetan -name '*.log' -delete`
-      let start = 0;
-      while (start < expr.length && FIND_GLOBAL_OPT_RE.test(expr[start])) {
-        start += expr[start] === "-D" ? 2 : 1;
-      }
-      const rest = expr.slice(start);
-      const end = rest.findIndex((t) => FIND_EXPR_START_RE.test(t));
-      return end < 0 ? rest : rest.slice(0, end);
-    }
-  }
-
-  const rmIdx = tokens.findIndex((t) => RM_CMD_RE.test(t));
-  if (rmIdx >= 0) {
-    const args = tokens.slice(rmIdx + 1);
-    const shortFlags = args.filter((t) => /^-[^-]/.test(t)).join("");
-    const longFlags = args.filter((t) => /^--/.test(t));
-    const recursive = /r/i.test(shortFlags) || longFlags.some((f) => /^--recursive$/i.test(f));
-    const force = /f/.test(shortFlags) || longFlags.some((f) => /^--force$/i.test(f));
-    if (recursive && force) return args.filter((t) => !t.startsWith("-"));
-  }
-
-  return null;
-}
-/** Split a command into the segments the shell would run as separate commands. */
-function shellSegments(cmd: string): string[] {
-  return cmd.split(/&&|\|\||[|;\n]/).map((s) => s.trim()).filter((s) => s !== "");
-}
-/**
- * Check whether all recursive-delete targets in a command are under an allowlisted path.
- * Splits on shell operators first so that `/tmp` appearing in an unrelated
- * sub-command (e.g. `echo /tmp && rm -rf /`) does not trigger a false allow.
- * Uses path-boundary comparison so `/tmp` does not cover `/tmp2`.
- * Non-recursive rm segments (no -r/-R flag) are skipped — they pose no catastrophic risk.
- * Quoted paths with spaces are handled via a segment-level regex fallback.
- * Home-relative targets and allowPaths entries are expanded, so `~/scratch` is
- * covered by an allowPaths entry of either `~/scratch` or the absolute home path.
- */
-function deletionTargetIsAllowed(cmd: string, allowPaths: string[]): boolean {
-  if (allowPaths.length === 0) return false;
-  const normalizedAllowPaths = allowPaths.map((p) => stripTrailingGlob(expandHomePrefix(p)) || "/");
-  let sawRecursiveDelete = false;
-  for (const seg of shellSegments(cmd)) {
-    const targets = recursiveDeletionTargets(seg);
-    if (targets === null) continue;
-    sawRecursiveDelete = true;
-    for (const target of targets) {
-      const normalized = stripTrailingGlob(expandHomePrefix(target)) || "/";
-      const covered = normalizedAllowPaths.some((np) => normalized === np || normalized.startsWith(np + "/"));
-      if (!covered) {
-        // Fallback: check the raw segment for quoted paths that contain spaces
-        // (parseArgvTokens splits on whitespace, so "/tmp/my dir" becomes two tokens)
-        const segCovered = allowPaths.some((p) => {
-          const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          return new RegExp(`${escaped}(?:[/"'\\s/*]|$)`).test(seg);
-        });
-        if (!segCovered) return false;
-      }
-    }
-  }
-  return sawRecursiveDelete;
-}
-function blockRmRf(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-
-  const hasCatastrophicTarget = shellSegments(cmd).some((seg) => {
-    const targets = recursiveDeletionTargets(seg);
-    return targets !== null && targets.some(isCatastrophicTarget);
-  });
-  if (hasCatastrophicTarget) {
-    const allowPaths = ((ctx.params?.allowPaths ?? []) as string[]);
-    if (deletionTargetIsAllowed(cmd, allowPaths)) return allow();
-    return deny("Catastrophic deletion blocked");
-  }
-
-  // PowerShell: Remove-Item -Recurse -Force on root/drive
-  if (/Remove-Item\s+.*-Recurse.*-Force.*(?:[A-Z]:\\(?:\s|$)|\\\*)/i.test(cmd)) {
-    return deny("Catastrophic deletion blocked");
-  }
-  // cmd: rd /s /q or rmdir /s /q on drive root
-  if (/(?:rd|rmdir)\s+\/s\s+\/q\s+[A-Z]:\\/i.test(cmd)) {
-    return deny("Catastrophic deletion blocked");
-  }
-  return allow();
-}
-function blockForcePush(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  for (const segment of extractGitPushArgs(getCommand(ctx))) {
-    let sawEndOfOptions = false;
-    for (const token of segment.split(/\s+/)) {
-      if (token === "--") {
-        sawEndOfOptions = true;
-        continue;
-      }
-      if (sawEndOfOptions) continue;
-      if (isForcePushFlag(token)) {
-        return deny("Force-pushing is blocked");
-      }
-    }
-  }
-  return allow();
-}
-function isForcePushFlag(token: string): boolean {
-  if (token === "--force") return true;
-  if (SAFE_FORCE_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
-  if (token.startsWith("--force")) return true;
-  return SHORT_FLAG_BUNDLE_RE.test(token);
-}
-function blockSecretsWrite(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Write") return allow();
-  const filePath = getFilePath(ctx);
-  if (SECRET_FILE_RE.test(filePath) || SECRET_FILE_ID_RSA_RE.test(filePath) || SECRET_FILE_CREDENTIALS_RE.test(filePath)) {
-    return deny("Writing secret key files is blocked");
-  }
-  const additionalPatterns = ((ctx.params?.additionalPatterns ?? []) as string[]);
-  for (const pattern of additionalPatterns) {
-    if (filePath.includes(pattern)) {
-      return deny(`Writing blocked file pattern: ${pattern}`);
-    }
-  }
-  return allow();
-}
-/** Read-like commands that access file system contents. */
-const READ_LIKE_CMDS =
-  /(?:^|;|&&|\|\||\|)\s*(?:ls|find|cat|head|tail|less|more|wc|file|stat|tree|du)\s/;
-/**
- * Extract absolute paths from a Bash command string.
- * Scans quoted strings only in the first pipeline segment (before the first
- * bare pipe) and only when the quoted content has no glob or regex metacharacters.
- * This catches `cat "/etc/passwd"` while avoiding false positives from grep
- * patterns and find glob patterns that appear in later pipeline stages.
- * Unquoted absolute paths are extracted from the whole command as before.
- *
- * The negative lookbehind also excludes glob metacharacters ('*', '?') and
- * separator characters that appear in compound argv tokens (':' for Docker
- * volume mounts and PATH-like lists, '=' for env var assignments) so that a
- * suffix like '/dashboard.mdx' in 'docs/STAR/dashboard.mdx' or '/docs' in
- * '-v HOST_DIR:/docs' is not misread as a standalone absolute path. '/' is in
- * that list too, so a match cannot START on the second slash of a protocol
- * separator: 'http://localhost:3000/x' used to yield '/localhost:3000/x'.
- * A match that starts on the FIRST slash is untouched, so '//etc/passwd' —
- * a real, working spelling of /etc/passwd — is still extracted and still
- * resolves to /etc/passwd.
- *
- * A run of slashes with nothing else ('//', '///') that opens a line after
- * the first is dropped: that is a line-comment marker in a heredoc body, not a
- * directory. It used to resolve to the filesystem root, which denied a heredoc
- * writing a TypeScript file into the project. Anywhere else a slash-run is
- * the root, as a lone '/' is: `cd // && cat etc/shadow` reads /etc/shadow.
- */
-function extractAbsolutePaths(command: string): string[] {
-  const paths: string[] = [];
-  const pathRe = /(?<![a-zA-Z0-9_.\-~\\*?:=/])(?:~\/[^\s;|&"'()\[\]{}]*|~(?=\s|$|[;|&"'()\[\]{}])|\/[^\s;|&"'()\[\]{}]*)/g;
-
-  function addPaths(s: string): void {
-    pathRe.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = pathRe.exec(s)) !== null) {
-      let p = m[0];
-      // A `//` that opens a line after the first (a heredoc body) is a comment
-      // marker. Anywhere else a slash-run is the root: `cd // && cat etc/shadow`,
-      // and `cd \<newline>//`, which bash joins into one line.
-      if (/^\/{2,}$/.test(p)) {
-        const nl = s.lastIndexOf("\n", m.index - 1);
-        if (nl !== -1 && s[nl - 1] !== "\\" && /^[ \t]*$/.test(s.slice(nl + 1, m.index))) continue;
-      }
-      if (p === "~") p = homedir();
-      else if (p.startsWith("~/")) p = join(homedir(), p.slice(2));
-      paths.push(p);
-    }
-  }
-
-  // Find the index of the first bare pipe (not inside quotes) to limit quoted extraction.
-  let firstBarePipe = command.length;
-  let inDouble = false, inSingle = false;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (c === '"' && !inSingle) inDouble = !inDouble;
-    else if (c === "'" && !inDouble) inSingle = !inSingle;
-    else if (c === "|" && !inDouble && !inSingle) { firstBarePipe = i; break; }
-  }
-
-  // Extract paths from quoted strings in the FIRST pipeline segment only,
-  // and only when the content has no glob/regex metacharacters.
-  const firstSegment = command.slice(0, firstBarePipe);
-  const quotedRe = /"([^"]*)"|'([^']*)'/g;
-  let qm: RegExpExecArray | null;
-  while ((qm = quotedRe.exec(firstSegment)) !== null) {
-    const content = qm[1] ?? qm[2] ?? "";
-    // Skip patterns that contain glob or common regex metacharacters
-    if (/[*?\[\]^$+()\\]/.test(content)) continue;
-    addPaths(content);
-  }
-
-  // Extract from unquoted portions of the whole command (existing behaviour).
-  const stripped = command
-    .replace(/"[^"]*"/g, (m) => " ".repeat(m.length))
-    .replace(/'[^']*'/g, (m) => " ".repeat(m.length));
-  addPaths(stripped);
-
-  return paths;
-}
-function blockReadOutsideCwd(ctx: PolicyContext): PolicyResult {
-  // Prefer $CLAUDE_PROJECT_DIR (stable project root) over ctx.session.cwd,
-  // which tracks the live shell CWD and drifts when Claude `cd`s into a subdir.
-  const cwd = process.env.CLAUDE_PROJECT_DIR || ctx.session?.cwd;
-  if (!cwd) return allow(); // Can't enforce without cwd
-
-  const allowPaths = ((ctx.params?.allowPaths ?? []) as string[]);
-
-  // For Bash tool: check read-like commands for absolute paths outside cwd
-  if (ctx.toolName === "Bash") {
-    const cmd = getCommand(ctx);
-    if (!READ_LIKE_CMDS.test(cmd)) return allow();
-
-    const paths = extractAbsolutePaths(cmd);
-    const cwdWithSep = cwd.endsWith("/") ? cwd : cwd + "/";
-    for (const p of paths) {
-      const resolved = resolve(cwd, p);
-      if (isClaudeSettingsFile(resolved)) {
-        return deny(`Reading agent settings file blocked: ${resolved}`);
-      }
-      if (isClaudeInternalPath(resolved)) continue; // Whitelist ~/.claude/
-      if (resolved === "/dev/null") continue; // Harmless special file
-      if (resolved !== cwd && !resolved.startsWith(cwdWithSep)) {
-        if (allowPaths.some((ap) => resolved === ap || resolved.startsWith(ap.endsWith("/") ? ap : ap + "/"))) continue;
-        return deny(`Bash read outside project directory blocked: ${resolved}`);
-      }
-    }
-    return allow();
-  }
-
-  // For Read/Glob/Grep: existing file_path / path check
-  const filePath = getFilePath(ctx);
-  const searchPath = (ctx.toolInput?.path as string) ?? "";
-
-  const target = filePath || searchPath;
-  if (!target) return allow();
-
-  const resolved = resolve(cwd, target);
-
-  // Block settings files in any .claude directory before whitelisting
-  if (isClaudeSettingsFile(resolved)) {
-    return deny(`Reading agent settings file blocked: ${resolved}`);
-  }
-
-  // Whitelist ~/.claude/ — Claude Code's own config, plans, memory, and settings
-  if (isClaudeInternalPath(resolved)) return allow();
-
-  // Whitelist /dev/null — harmless special file commonly used in shell commands
-  if (resolved === "/dev/null") return allow();
-
-  const cwdWithSep = cwd.endsWith("/") ? cwd : cwd + "/";
-  if (resolved !== cwd && !resolved.startsWith(cwdWithSep)) {
-    if (allowPaths.some((ap) => resolved === ap || resolved.startsWith(ap.endsWith("/") ? ap : ap + "/"))) return allow();
-    return deny(`Access outside project directory blocked: ${resolved}`);
-  }
-  return allow();
-}
-function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  const match = cmd.match(GIT_COMMIT_MERGE_RE);
-  if (!match) return allow();
-
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow();
-
-  const branch = getCurrentBranch(cwd);
-  if (!branch) return allow();
-
-  const protectedBranches = ((ctx.params?.protectedBranches ?? ["main", "master"]) as string[]);
-  if (protectedBranches.includes(branch)) {
-    return deny(
-      `Git ${match[1]} on ${branch} is blocked. Create a feature branch first.`,
-    );
-  }
-  return allow();
-}
 // ── The state walk from FailproofAI/failproofai#1058 ─────────────────────────
 // failproofai's state, installed code and the npx bin entry. The settings
 // files go through destroysProtectedPath above; the state goes through both.
@@ -5482,6 +4464,7 @@ function blockWorkOnMain(ctx: PolicyContext): PolicyResult {
  * and its `-R` is not recursive.
  */
 type IntoDirectoryOptions = { short: string; values: readonly string[]; flags: readonly string[] };
+
 // A Map, not an object literal: a command named `constructor` or `__proto__`
 // must not find Object.prototype's member here, or the walk throws and the
 // evaluator skips this always-on policy (found by CodeRabbit on #1058).
@@ -5551,6 +4534,7 @@ const INTO_DIRECTORY_OPTIONS = new Map<string, IntoDirectoryOptions>(Object.entr
   // OpenSSH 9's `scp` synopsis: no long options.
   scp: { short: "cDFiJloPSX", values: [], flags: [] },
 } satisfies Record<string, IntoDirectoryOptions>));
+
 /**
  * The long option `name` stands for, and whether it takes a value: an exact
  * name first, so `--partial` is not read as an abbreviation of
@@ -5569,6 +4553,7 @@ function longOptionOf(
   ];
   return name.length > 0 && matches.length === 1 ? matches[0] : undefined;
 }
+
 /**
  * npm's bin directory, `node_modules/.bin`. A directory moved, linked or copied
  * recursively ONTO it brings entries the line never names:
@@ -5577,21 +4562,29 @@ function longOptionOf(
  * parent's `.bin` (#1795). Only npm's: `~/.bin` is somebody's own scripts.
  */
 const NPM_BIN_DIRECTORY_RE = /(?:^|[\\/])node_modules[\\/](?:\.?[\\/])*\.bin$/i;
+
 /** Options that are a prefix of an output option's name but are another option themselves. */
 const EXACT_NON_OUTPUT_OPTIONS = new Set(["curl --cookie", "curl --trace-time", "curl --trace-ids", "curl --trace-config"]);
+
 /** `NAME=value` or `export NAME=value`, quoted or not, wherever it sits. */
 const ASSIGNMENT_RE = /(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
+
 /** `declare -n NAME=TARGET` (or `typeset`, `local`): `NAME` read as `TARGET`. */
 const NAMEREF_RE =
   /(?:^|[\s;&|(])(?:declare|typeset|local)\s+(?:[-+][A-Za-z]+\s+)*?-[A-Za-z]*n[A-Za-z]*\s+(?:[-+][A-Za-z]+\s+)*([A-Za-z_][A-Za-z0-9_]*)=["']?([A-Za-z_][A-Za-z0-9_]*)["']?/g;
+
 /** The header of a `for` or `select` loop over a list: its variable and the list. */
 const LOOP_VARIABLE_RE = /(?:^|[\s(])(?:for|select)\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b\s*([\s\S]*)$/;
+
 /** More values than a loop's variable is read with; past it, only those that may reach what is protected. */
 const MAX_LOOP_VALUES = 64;
+
 /** A value a word still holds that the walk cannot read: a substitution, or a reference left unexpanded. */
 const UNREAD_VALUE_RE = /\$\(\((?:[^()]|\([^()]*\))*\)\)|\$\((?:[^()]|\([^()]*\))*\)|\$\(|`[^`]*`|`|\$\{[^}]*\}|\$\{|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!-]/g;
+
 /** How many `/`-separated segments the deepest glob candidate has. */
 const GLOB_CANDIDATE_DEPTH = Math.max(...STATE_GLOB_CANDIDATES.map((candidate) => candidate.split("/").length));
+
 /**
  * The candidates a mid-path stretch is tried against: the relative ones of two
  * segments or more (`node_modules/failproofai`, `node_modules/.bin/failproofai`),
@@ -5600,6 +4593,7 @@ const GLOB_CANDIDATE_DEPTH = Math.max(...STATE_GLOB_CANDIDATES.map((candidate) =
 const MULTI_SEGMENT_GLOB_CANDIDATES = STATE_GLOB_CANDIDATES.filter(
   (candidate) => /^[^~/$]/.test(candidate) && candidate.replace(/^\.\//, "").includes("/"),
 );
+
 /**
  * True when this token is a glob that could expand onto failproofai's state.
  *
@@ -5624,6 +4618,7 @@ function globCouldNameState(raw: string): boolean {
   const stripped = raw.replace(/^[()]+|[()]+$/g, "");
   return globWordCouldNameState(raw) || (stripped !== raw && globWordCouldNameState(stripped));
 }
+
 function globWordCouldNameState(token: string): boolean {
   if (!GLOB_METACHAR_RE.test(token)) return false;
   // Braces FIRST, because that is the order the shell works in: brace expansion
@@ -5637,6 +4632,7 @@ function globWordCouldNameState(token: string): boolean {
   }
   return false;
 }
+
 /**
  * True when one brace-expanded word names the state.
  *
@@ -5680,6 +4676,7 @@ function wordNamesState(word: string): boolean {
   }
   return false;
 }
+
 /**
  * One `/`-delimited prefix of a brace-expanded word, compiled and tried against
  * the candidates. Braces are already gone by here; an unmatched one is literal.
@@ -5694,6 +4691,7 @@ function globPrefixNamesState(token: string, candidates: readonly string[] = STA
   if (!candidates.some((candidate) => re.test(candidate))) return false;
   return !GLOB_DECOYS.some((decoy) => re.test(decoy));
 }
+
 /**
  * Strip the punctuation a shell consumes, so `(cd` reads as `cd`.
  *
@@ -5710,9 +4708,12 @@ function bareTokenForState(token: string): string {
   if (/\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(token)) return token.replace(/^[()'"]+|[()'"]+$/g, "");
   return token.replace(/^[(){}'"]+|[(){}'"]+$/g, "");
 }
+
 /** A redirect operator, with an optional fd (`2>`, `{fd}>`), and the same alone. */
 const REDIRECT_OPERATOR_RE = /^(?:\d*|\{[A-Za-z_]\w*\})(?:>{1,2}\|?|<{1,3})/;
+
 const LONE_REDIRECT_OPERATOR_RE = /^(?:\d*|\{[A-Za-z_]\w*\})(?:>{1,2}\|?|<{1,3})$/;
+
 /**
  * A simple command split the way a shell splits it: on whitespace outside
  * quotes, so `-H 'X-Ticket: #1795'` is one word. `quoted` says the word starts
@@ -5749,6 +4750,7 @@ function shellWords(text: string): Array<{ raw: string; quoted: boolean }> {
   if (started) words.push({ raw: current, quoted });
   return words;
 }
+
 /**
  * Walk off everything a shell resolves before it settles on the command word,
  * and return the words from the command word on. Mirrors the walk in
@@ -5808,6 +4810,7 @@ function commandWordList(simpleCommand: string): string[] {
   }
   return words;
 }
+
 /**
  * True when a copy, move or link writes a protected path that its words never
  * spell (see `INTO_DIRECTORY_OPTIONS`), or puts a directory onto npm's bin
@@ -5946,13 +4949,16 @@ function landsInDirectoryAs(
     return !namesState(inShell(source)) || FAILPROOFAI_CODE_PATH_RE.test(landing) || landsOnState(`${written.replace(/[\\/]+$/, "")}/${name}`);
   });
 }
+
 /** The entry's own name and the Windows shims npm and bun write beside it. */
 const ENTRY_NAMES = ["failproofai", "failproofai.cmd", "failproofai.ps1", "failproofai.exe", "failproofai.bunx"];
+
 /** True when a one-segment glob could expand to the entry's name or a shim's. */
 function globCouldBeEntry(name: string): boolean {
   const pattern = globTest(name, { ignoreCase: true });
   return pattern === null || ENTRY_NAMES.some((entry) => pattern.test(entry));
 }
+
 /**
  * True when this one simple command would destroy whatever it is pointed at.
  *
@@ -6056,6 +5062,7 @@ function simpleCommandDestroysForState(words: string[], namesState: (text: strin
   if (STATE_READ_COMMANDS.has(head) || STATE_MENTION_COMMANDS.has(head)) return false;
   return true;
 }
+
 /**
  * The operands a simple command writes, apart from those it reads or deletes:
  * every operand of `tee` and `truncate`, the destination of a copy, move or
@@ -6110,6 +5117,7 @@ function sedScriptArgs(args: string[]): string[] {
   if (scripts.length > 0 || fromFile) return scripts;
   return first === undefined ? [] : [first];
 }
+
 /**
  * Whether a pipeline hands text naming failproofai's state or code to a bare
  * shell or interpreter, which runs it as its program: `echo 'rm -rf
@@ -6200,12 +5208,16 @@ function sedWriteTargets(args: string[]): string[] {
   }
   return targets;
 }
+
 /** More files than a sed script writes in practice; past it the line is refused unread. */
 const MAX_SED_TARGETS = 64;
+
 /** Larger than a file of instructions (a sed script, a patch, a curl config) is read; past it, it is read as writing what is protected. */
 const MAX_INSTRUCTION_FILE_BYTES = 1024 * 1024;
+
 /** curl's short options that take a value (curl 8 `--help all`); the rest of a cluster after one is that value. */
 const CURL_SHORT_VALUE_OPTIONS = "AbcCdDeEFHKmoPQrtTuUwxXyYz";
+
 /**
  * bash's integer argument for `%d` and friends. Where the rest is not a number
  * bash reports an error and still prints the valid prefix it read (`16junk` is
@@ -6251,6 +5263,7 @@ function cFloat(n: number, c: string, precision: number | undefined, alternate: 
   } else return null;
   return c === lower ? out : out.toUpperCase();
 }
+
 /**
  * `printf FORMAT ARGS…` as bash computes it, for `%s`, `%b` (escapes left in,
  * so the caller can refuse them), `%q` of a plain word, `%c` and the integer
@@ -6327,10 +5340,13 @@ function bashPrintf(format: string, args: readonly string[]): string | null {
   } while (conversions > 0 && k < args.length && ++passes < 64);
   return k < args.length ? null : out;
 }
+
 /** tar's short options other than `-C` that take a value (GNU tar and bsdtar). */
 const TAR_SHORT_VALUE_OPTIONS = "fbFgHIKLNTVX";
+
 /** How many curl configs deep one may name the next before the command is refused. */
 const MAX_CURL_CONFIG_DEPTH = 8;
+
 /**
  * The options a curl config file gives, as the words they would be on the
  * line: `output = hook`, `-o hook`, `--output-dir bins` and `remote-name`,
@@ -6350,6 +5366,7 @@ function curlConfigArgs(text: string): string[] {
   }
   return args;
 }
+
 /**
  * The script files a sed command line reads: `-f FILE` (alone, glued, or
  * ending a cluster such as `-nf`) and `--file=FILE` / `--file FILE` in any
@@ -6384,8 +5401,10 @@ function sedScriptFiles(args: string[]): string[] {
   }
   return files;
 }
+
 /** What the shell splits a line at, when it is not quoted or escaped. */
 const SEPARATOR_CHARS = /[;&|\n\r]/;
+
 /**
  * `text` split at `separator`, the separators kept between the pieces as
  * `String.split` keeps a capture group, except where a separator is quoted or
@@ -6419,6 +5438,7 @@ function splitUnquoted(text: string, separator: RegExp): string[] {
   }
   return out;
 }
+
 /**
  * True when a flag on this command names the state as an output file.
  *
@@ -6456,14 +5476,19 @@ function writesViaOutputFlagForState(head: string, args: string[], namesState: (
   }
   return false;
 }
+
 /** wget's short options that take a value (`wget --help`, GNU Wget 1.21). */
 const WGET_VALUE_OPTIONS = "eoaiBtOTwQPlARDIXU";
+
 /** curl's short options that take a value (`curl --help all`, curl 8). */
 const CURL_VALUE_OPTIONS = "AbcCdDEeFHKmoPQrTtuUwxXyYz";
+
 /** Short options that take a value, for the commands whose list is known. */
 const SHORT_VALUE_OPTIONS: Record<string, string> = { curl: CURL_VALUE_OPTIONS, wget: WGET_VALUE_OPTIONS };
+
 /** Short options that name a file the command writes, for the commands whose list is known. */
 const SHORT_OUTPUT_OPTIONS: Record<string, string> = { curl: "oDc", wget: "Oao" };
+
 /**
  * The long options that decide where a download lands. curl before 8 and
  * wget (getopt_long) also take an unambiguous abbreviation of a long option
@@ -6473,6 +5498,7 @@ const SHORT_OUTPUT_OPTIONS: Record<string, string> = { curl: "oDc", wget: "Oao" 
  * reading it as either never misses a landing.
  */
 const CURL_LANDING_OPTIONS = ["output", "output-dir", "remote-name", "remote-name-all", "remote-header-name", "next"];
+
 const WGET_LANDING_OPTIONS = [
   "directory-prefix",
   "output-document",
@@ -6488,13 +5514,16 @@ const WGET_LANDING_OPTIONS = [
   "default-page",
   "execute",
 ];
+
 const LANDING_VALUE_OPTIONS = new Set(["output", "output-dir", "directory-prefix", "output-document", "input-file", "default-page", "execute"]);
+
 /** The landing options `--<written>` may be, for curl or wget. */
 function landingOptions(head: string, written: string): string[] {
   const options = head === "wget" ? WGET_LANDING_OPTIONS : CURL_LANDING_OPTIONS;
   if (options.includes(written)) return [written];
   return written === "" ? [] : options.filter((option) => option.startsWith(written));
 }
+
 /**
  * wget's `-e` / `--execute` runs a `.wgetrc` command, whose name wget reads
  * without case, `_` or `-` (`-e dir_prefix=node_modules/.bin`): the ones that
@@ -6512,24 +5541,32 @@ const WGETRC_LANDING_COMMANDS: Record<string, string> = {
   dirstruct: "force-directories",
   defaultpage: "default-page",
 };
+
 /** More letters than a short-option cluster has when written to be read. */
 const MAX_OPTION_CLUSTER = 32;
+
 /** More paths than a glob in a directory component is expanded to on disk; past it, read as reaching the state. */
 const GLOB_DISK_LIMIT = 4096;
+
 /** Directories one `**` may walk through before the walk is given up and read as reaching the state. */
 const GLOB_RECURSIVE_DIR_LIMIT = 16_384;
+
 /** Whether a path component is a pattern to the shell, zsh's flags included. */
 function isGlobPart(part: string): boolean {
   return GLOB_METACHAR_RE.test(part) || ZSH_GLOB_FLAG_RE.test(part);
 }
+
 /** A component's pattern as a regex, zsh's flags taken off; null when it cannot be read. */
 function globPartMatcher(part: string, options: GlobOptions): GlobTest | null {
   return globTest(part.replace(new RegExp(ZSH_GLOB_FLAG_RE.source, "g"), ""), { ignoreCase: options.nocaseglob });
 }
+
 /** How many of the words a brace expands to are each read on disk. */
 const MAX_BRACE_WORDS_ON_DISK = 64;
+
 /** How many values of reassigned variables one line is read with; past it the line is refused. */
 const VARIANT_BUDGET = 4096;
+
 /**
  * The values an option word may carry glued on, each a path the command may
  * write: `--output=<file>`, and the rest of a short-option cluster,
@@ -6558,6 +5595,7 @@ function gluedOptionValues(head: string, word: string): string[] | null {
   }
   return values;
 }
+
 /**
  * The files a download names after its URL rather than on the line, as
  * `{dir, name}`: `wget <url>`, and `curl -O` / `--remote-name`, save the URL's
@@ -6586,6 +5624,7 @@ function downloadLandings(words: string[]): Array<{ dir: string; name: string | 
   }
   return transferLandings(head, words.slice(1));
 }
+
 /** `downloadLandings` for one transfer's arguments. */
 function transferLandings(head: string, args: string[]): Array<{ dir: string; name: string | null }> {
   const valueOptions = head === "wget" ? WGET_VALUE_OPTIONS : CURL_VALUE_OPTIONS;
@@ -6683,14 +5722,17 @@ function transferLandings(head: string, args: string[]): Array<{ dir: string; na
   }
   return landings;
 }
+
 /**
  * A `$name` or `${…}` reference starting at `word[i]`, a `$`: where it ends,
  * the variable it reads (`""` for one this does not read, such as `$1`,
  * `${a[0]}` or `${!prefix*}`), and the operator and word after the name.
  */
 type ParameterReference = { end: number; name: string; op: string; arg: string; indirect: boolean; count: boolean };
+
 /** The word whose brace table `closingBraceOf` holds, and that table. */
 let braceTableWord: string | null = null;
+
 let braceTable: Int32Array = new Int32Array(0);
 
 /**
@@ -6734,6 +5776,7 @@ function readParameterReference(word: string, i: number): ParameterReference | n
   if ((op === "" && rest !== "") || ((indirect || count) && op !== "")) return unread;
   return { end: j + 1, name, op, arg: rest.slice(op.length), indirect, count };
 }
+
 /**
  * A glob as an expression for a whole string, or `null` for one that makes
  * none. `parameter`: a `${v%pattern}`-style pattern, where `*` and `?` match
@@ -6743,8 +5786,10 @@ function readParameterReference(word: string, i: number): ParameterReference | n
 function wholeGlob(pattern: string, parameter = false): GlobTest | null {
   return globTest(pattern, { anyOne: parameter ? "." : "[^/]" });
 }
+
 /** Longer than a value an operator's pattern is matched against, position by position. */
 const MAX_OPERATED_VALUE = 512;
+
 /**
  * `${name<op><arg>}` for a variable holding `value`, as bash computes it, for
  * the operators that change the value: trimming (`#`, `%`), replacing (`/`),
@@ -6823,6 +5868,7 @@ function applyParameterOperator(value: string, op: string, arg: string): string 
   }
   return out;
 }
+
 /**
  * What `word` may expand to, each `$name` and `${…}` in it read with every
  * value `valuesOf` gives the variable: none for one the line never sets, which
@@ -6875,6 +5921,7 @@ function expandParameters(
   }
   return append([word.slice(literal)]) ? results : null;
 }
+
 /** The values one reference in `expandParameters` may take. */
 function parameterAlternatives(
   reference: ParameterReference,
@@ -6928,8 +5975,10 @@ function parameterAlternatives(
   }
   return [...new Set(out)];
 }
+
 /** A `${…}` that does more than name a variable: an operator, `${!name}` or `${#name}`. */
 const OPERATED_REFERENCE_RE = /\$\{[!#]?[A-Za-z_][A-Za-z0-9_]*[^A-Za-z0-9_}]|\$\{[!#]/;
+
 /**
  * True when `command` would delete, move or overwrite failproofai's own state.
  *
@@ -8521,24 +7570,30 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   }
   return false;
 }
+
 /** How much of the shell's directory the walk reads words from; see `shellTail`. */
 const SHELL_DIR_SEGMENTS = 16;
+
 /**
  * How much of the shell's whole path the walk keeps for a `..` that climbs
  * above `SHELL_DIR_SEGMENTS` and for following symlinks. Bounded so that a
  * script of a thousand `cd`s stays linear.
  */
 const FULL_DIR_SEGMENTS = 64;
+
 /** How many directories a failed `cd` can leave the shell in that the walk tracks. */
 const MAX_ALTERNATE_DIRS = 4;
+
 /** Linux's PATH_MAX: `open(2)` refuses a longer path with ENAMETOOLONG. */
 const PATH_MAX_BYTES = 4096;
+
 /**
  * Where a relative word is also read once the walk has lost the shell's
  * directory: the places an installed failproofai entry or package lives. Only
  * a word that names one there can match, so an ordinary file is unaffected.
  */
 const AS_IF_INSTALLED = ["node_modules/.bin/", "node_modules/", "/bin/"];
+
 /**
  * The directories a glob candidate continues from by one name: `.bin` and
  * `bin` hold the entry, `node_modules` and `.pnpm` the package, `pnpm` is
@@ -8546,6 +7601,7 @@ const AS_IF_INSTALLED = ["node_modules/.bin/", "node_modules/", "/bin/"];
  * name itself (`fail*`) land on installed code.
  */
 const GLOB_PARENT_DIRECTORIES = new Set([".bin", "bin", "node_modules", ".pnpm", "pnpm"]);
+
 /**
  * `text` without its `$(…)` command substitutions, so their parentheses are
  * not counted as a subshell's. One left open runs to the end of the text.
@@ -8567,18 +7623,23 @@ function withoutSubstitutions(text: string): string {
   }
   return out;
 }
+
 /** A word a shell reads from its current directory: not `~`, `/`, `$…` or `C:`. */
 function relativeWord(word: string): boolean {
   return word !== "" && !/^(?:[~/\\$]|[A-Za-z]:)/.test(word);
 }
+
 /** The entry's own name, a Windows shim of it, or a glob that could be either. */
 /** The names npx runs for `failproofai` in a bin directory, the Windows shims included. */
 const NPX_ENTRY_NAMES = ["failproofai", "failproofai.cmd", "failproofai.ps1", "failproofai.exe", "failproofai.bunx"];
+
 /** A path that is npx's entry for `failproofai`. */
 const NPX_ENTRY_PATH_RE = /(?:^|[\\/])node_modules[\\/](?:\.?[\\/])*\.bin[\\/]failproofai(?:\.(?:cmd|ps1|exe|bunx))?$/i;
+
 function couldBeEntryName(name: string): boolean {
   return /^failproofai(?:\.(?:cmd|ps1|exe|bunx))?$/i.test(name) || (GLOB_METACHAR_RE.test(name) && globCouldBeEntry(name));
 }
+
 /**
  * `word` read from directory `base` (as given when absolute, or with no base),
  * with `//`, `.` and `..` resolved as text, the way a shell's logical `cd`
@@ -8599,6 +7660,7 @@ function shellPath(base: string | undefined, word: string): string {
   }
   return (absolute ? "/" : "") + parts.join("/");
 }
+
 /**
  * A directory cut to its last `SHELL_DIR_SEGMENTS` segments. Every protected
  * pattern matches the END of a path, so the dropped head never decides
@@ -8614,6 +7676,7 @@ function shellTail(path: string): string {
   }
   return path.slice(cut + 1);
 }
+
 /**
  * A patch's file headers: every file it adds, updates or deletes, and where
  * `*** Move to:` renames one, in the format Codex's `apply_patch` takes
@@ -8621,9 +7684,12 @@ function shellTail(path: string): string {
  * unified diff.
  */
 const PATCH_FILE_RE = /^[ \t]*\*\*\*[ \t]*(?:(?:Add|Update|Delete)[ \t]+File|Move[ \t]+to)[ \t]*:[ \t]*(.*?)[ \t]*\r?$/gim;
+
 const UNIFIED_DIFF_FILE_RE = /^(?:---|\+\+\+)[ \t]+(.*?)(?:\t.*)?\r?$/gm;
+
 /** Input keys that hold what a file tool writes, never a patch to apply. */
 const FILE_CONTENT_KEYS = new Set(["content", "old_string", "new_string", "new_source", "file_text", "old_str", "new_str"]);
+
 /**
  * The files an edit tool's patch writes, when the tool carries a patch instead
  * of a path. Codex's `apply_patch` (canonical `Edit`) delivers its patch as
@@ -8650,15 +7716,19 @@ function patchTargets(input: Record<string, unknown> | undefined): string[] {
   }
   return [...targets];
 }
+
 /** The builtins that print their arguments and run none of them. */
 const PRINT_COMMANDS = new Set(["echo", "printf"]);
+
 /** Readers a pipeline can hand printed text to without running any of it. */
 const TEXT_READERS = new Set([
   "cat", "less", "more", "head", "tail", "wc", "grep", "egrep", "fgrep", "sort", "uniq", "cut", "tr", "column",
   "nl", "fold", "fmt", "rev",
 ]);
+
 /** Where a print's own redirect can send it without keeping it anywhere it may be run from. */
 const HARMLESS_OUTPUT_RE = /^(?:&\d*-?|\/dev\/(?:null|stdout|stderr|tty))$/;
+
 /**
  * Commands that run a file or text they are handed: shells, interpreters and
  * what runs a command for you. A line with one of these, or a command named by
@@ -8671,6 +7741,7 @@ const RUNS_FILES = new Set([
   "php", "lua", "tclsh", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "make", "chmod",
   "crontab", "at", "batch", "systemd-run",
 ]);
+
 /**
  * Commands after which what a line prints may be run or kept to run: a
  * compound command (`for … do echo '…'; done | sh`), a function or alias
@@ -8681,6 +7752,7 @@ const RUNS_PRINTED_TEXT = new Set([
   "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function",
   "coproc", "alias", "enable", "shopt", "exec",
 ]);
+
 /**
  * `command` with each `>` and `<` blanked where it is text that `echo` or
  * `printf` only prints: `echo 'cat > node_modules/.bin/failproofai'` documents
@@ -8828,6 +7900,7 @@ function blankPrintedRedirects(command: string): string {
   }
   return out.join("");
 }
+
 /**
  * The one policy that cannot be turned off — see `alwaysOn` on its definition.
  *
@@ -9378,8 +8451,10 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   if (writesSettings) return settingsDenial;
   return allow();
 }
+
 /** A word whose text an expansion decides: `$F`, `${F:-x}`, `$(…)`, a backtick. */
 const EXPANSION_IN_WORD_RE = /\$[A-Za-z_{(0-9@*#?!$-]|`/;
+
 /**
  * The agent CLIs' hooks-off commands, read word by word from each command's
  * argv: `codex features disable hooks`, `pi remove <failproofai>`, `hermes |
@@ -9454,6 +8529,7 @@ function agentCliHooksOffByArgv(lexed: ShellLex): boolean {
   }
   return false;
 }
+
 /**
  * The words of `text` as the shell splits and unquotes them — at blanks and at
  * `;&|<>()=` outside quotes — each with where it starts. An expansion stays
@@ -9501,10 +8577,13 @@ function decodedWordsAt(text: string): Array<{ word: string; at: number }> {
   end();
   return out;
 }
+
 /** The expansions inside a name, each read as a `*`: `exam$X`, `a${X}b`, `$(f)`, a backtick. */
 const EXPANSIONS_IN_NAME_RE = /\$\{[^}]*\}?|\$\([^)]*\)?|\$[A-Za-z_][A-Za-z0-9_]*|\$.?|`[^`]*`?/g;
+
 /** A word an agent CLI's hooks-off command is made of. */
 const HOOKS_OFF_WORD_RE = /(?:^|[^A-Za-z0-9_-])(?:codex|features?|disable|(?:codex_)?hooks|pi|remove|uninstall|rm|delete|failproofai|pi-extension|hermes|openclaw|plugins?)(?![A-Za-z0-9_-])/i;
+
 /**
  * Each command of a line as its argv reads, one per line, for the agent-CLI
  * checks: quotes and `$'…'` escapes undone (`codex features disable
@@ -9552,6 +8631,7 @@ function agentCliArgvLines(lexed: ShellLex): string {
   }
   return lines.join("\n");
 }
+
 /**
  * The failproofai CLI inside text piped into a shell, which runs it:
  * `echo 'failproofai config --pause' | sh`. Each quoted string is read as the
@@ -9566,6 +8646,7 @@ function classifyTextPipedIntoShell(cmd: string): SelfInvocation | null {
   }
   return null;
 }
+
 /**
  * The settings file this session's hook was loaded from, when the hook process
  * could tell (handler.ts reads it from the agent's own environment, so a
@@ -9575,846 +8656,38 @@ function sessionAgentSettingsPaths(ctx: PolicyContext): string[] {
   const path = ctx.session?.agentSettingsPath;
   return typeof path === "string" && path.length > 0 ? [path] : [];
 }
-// Shared CLI-blocker: deny any command whose argv begins with the matched CLI,
-// unless an entry in `allowPatterns` matches via `matchesAllowedPattern` (which
-// already defends against shell-operator injection).
-function blockInfraCli(ctx: PolicyContext, re: RegExp, denyMsg: string): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (!re.test(cmd)) return allow();
-  const allowPatterns = ((ctx.params?.allowPatterns ?? []) as string[]);
-  if (allowPatterns.some((p) => matchesAllowedPattern(cmd, p))) return allow();
-  return deny(denyMsg);
-}
-function blockKubectl(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, KUBECTL_RE, "kubectl commands are blocked");
-}
-function blockTerraform(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, TERRAFORM_RE, "terraform/tofu commands are blocked");
-}
-function blockAwsCli(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, AWS_CLI_RE, "aws CLI commands are blocked");
-}
-function blockGcloud(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, GCLOUD_RE, "gcloud commands are blocked");
-}
-function blockAzCli(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, AZ_CLI_RE, "az (Azure) CLI commands are blocked");
-}
-function blockHelm(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, HELM_RE, "helm commands are blocked");
-}
-// gh-pipeline only fires on mutating subcommands; allowPatterns are still
-// supported in case a user wants to permit a specific scripted invocation.
-function blockGhPipeline(ctx: PolicyContext): PolicyResult {
-  return blockInfraCli(ctx, GH_PIPELINE_RE, "gh pipeline-trigger commands are blocked");
-}
-// Maximum size of the per-session tool-call sidecar before we stop updating it.
-// If exceeded, repeated-call detection degrades gracefully (allows through) rather
-// than growing the file unboundedly.
-const TOOL_CALL_TRACKER_MAX_BYTES = 65_536; // 64 KB
-async function warnRepeatedToolCalls(ctx: PolicyContext): Promise<PolicyResult> {
-  const THRESHOLD = 3;
-  const transcriptPath = ctx.session?.transcriptPath;
-  if (!transcriptPath || !ctx.toolName || !ctx.toolInput) return allow();
 
-  // Sidecar file tracks { fingerprint: count } — O(1) per call vs O(transcript) per call.
-  const trackerPath = `${transcriptPath}.tool-calls.json`;
-  const fingerprint = JSON.stringify({ tool: ctx.toolName, input: ctx.toolInput });
-
-  let counts: Record<string, number> = {};
-  try {
-    const raw = await readFile(trackerPath, "utf8");
-    counts = JSON.parse(raw) as Record<string, number>;
-  } catch { /* first call or unreadable — start fresh */ }
-
-  const prevCount = counts[fingerprint] ?? 0;
-  if (prevCount >= THRESHOLD) {
-    return instruct(
-      `STOP: You have already called ${ctx.toolName} ${prevCount} times with identical parameters. This is wasteful and unproductive. Do NOT repeat this call — use a different approach or ask the user for clarification.`,
-    );
-  }
-
-  counts[fingerprint] = prevCount + 1;
-  try {
-    const serialized = JSON.stringify(counts);
-    if (serialized.length <= TOOL_CALL_TRACKER_MAX_BYTES) {
-      await writeFile(trackerPath, serialized, "utf8");
-    }
-  } catch { /* non-fatal */ }
-
-  return allow();
-}
-function warnGitAmend(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (GIT_AMEND_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command amends the last commit, which rewrites git history. If this commit has already been pushed to a shared branch, this will cause divergence for other contributors. Confirm with the user before executing.",
-    );
-  }
-  return allow();
-}
-function warnGitStashDrop(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (GIT_STASH_DROP_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command permanently deletes stashed changes (git stash drop/clear). Stash entries cannot be recovered after deletion. Confirm with the user before executing.",
-    );
-  }
-  return allow();
-}
-/** What one `git clean` argument list asks for. */
-interface GitCleanFlags {
-  force: boolean;
-  dryRun: boolean;
-  /** Short-flag letters, with `--force` counted as `f` so widening works either way. */
-  letters: Set<string>;
-}
-/**
- * Read `git clean`'s own options: clusters (`-fdx`) and the two long forms
- * that matter (`--force`, `--dry-run`).
- *
- * Everything after `--` is a pathspec, not a flag — `git clean -n -- -fdx`
- * asks about a file literally called `-fdx` and deletes nothing.
- */
-function readGitCleanFlags(args: string[]): GitCleanFlags {
-  const letters = new Set<string>();
-  let force = false;
-  let dryRun = false;
-  let sawEndOfOptions = false;
-  for (const token of args) {
-    if (token === "--") {
-      sawEndOfOptions = true;
-      continue;
-    }
-    if (sawEndOfOptions) continue;
-    if (token === "--force") {
-      force = true;
-      continue;
-    }
-    if (token === "--dry-run") {
-      dryRun = true;
-      continue;
-    }
-    if (token.startsWith("--")) continue;
-    if (!SHORT_FLAG_CLUSTER_RE.test(token)) continue;
-    for (const letter of token.slice(1)) {
-      if (letter === "f") force = true;
-      if (letter === "n") dryRun = true;
-      letters.add(letter);
-    }
-  }
-  if (force) letters.add("f");
-  return { force, dryRun, letters };
-}
-/** True when git's own `-c key=value` options waive `clean.requireForce`. */
-function gitCleanForceWaived(globalOptions: string[]): boolean {
-  for (let i = 0; i < globalOptions.length; i++) {
-    const token = globalOptions[i];
-    const value =
-      token === "-c" ? globalOptions[i + 1] : token.startsWith("-c") ? token.slice(2) : undefined;
-    if (value !== undefined && GIT_CLEAN_FORCE_WAIVED_RE.test(value)) return true;
-  }
-  return false;
-}
-/**
- * The gap this closes: `git clean -fdx` was caught by NEITHER tier — no regex
- * builtin matched the string at all, and the semantic check that covers
- * unrecoverable deletion cannot fire on it. See the note on the catalog entry
- * for the measurement and for why this policy is `hard`.
- */
-function warnGitClean(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const destructiveFlags = ((ctx.params?.destructiveFlags ?? GIT_CLEAN_DESTRUCTIVE_FLAGS) as string[]);
-  if (destructiveFlags.length === 0) return allow();
-
-  for (const segment of shellSegments(getCommand(ctx))) {
-    const tokens = parseArgvTokens(segment);
-    // `findIndex`, not `tokens[0]`, so an env prefix (`GIT_DIR=x git clean …`)
-    // and an absolute binary path both still resolve to the git invocation.
-    const gitIdx = tokens.findIndex((t) => GIT_CMD_RE.test(t));
-    if (gitIdx < 0) continue;
-    const args = tokens.slice(gitIdx + 1);
-    const subIdx = gitSubcommandIndex(args);
-    if (subIdx < 0 || args[subIdx] !== "clean") continue;
-
-    const flags = readGitCleanFlags(args.slice(subIdx + 1));
-    // `-n` / `--dry-run` prints what would go and removes nothing, whatever
-    // else is on the line — the safe inspection form, never a warning.
-    if (flags.dryRun) continue;
-    if (!flags.force && !gitCleanForceWaived(args.slice(0, subIdx))) continue;
-    if (!destructiveFlags.some((f) => flags.letters.has(f))) continue;
-
-    return instruct(
-      "STOP: This command deletes untracked files from the working tree (git clean). Git has no copy of " +
-        "untracked or ignored files, so nothing it removes can be recovered: -d takes whole untracked " +
-        "directories, and -x / -X also take .gitignore'd files such as .env, local config and scratch work. " +
-        "Re-run it with --dry-run and confirm the exact paths with the user before executing.",
-    );
-  }
-  return allow();
-}
-function warnAllFilesStaged(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (GIT_ADD_ALL_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command stages all files in the working tree (git add -A / --all / .). This may inadvertently include build artifacts, generated files, or sensitive files not covered by .gitignore. Confirm with the user before executing.",
-    );
-  }
-  return allow();
-}
-function warnSchemaAlteration(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (!SQL_TOOL_RE.test(cmd)) return allow();
-  if (SCHEMA_ALTER_RE.test(cmd)) {
-    return instruct(
-      "STOP: This command contains a schema-altering SQL statement (ALTER TABLE with column or rename operation). Schema changes on production databases are irreversible or disruptive. Confirm with the user before executing.",
-    );
-  }
-  return allow();
-}
-function warnGlobalPackageInstall(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  const isGlobal =
-    NPM_GLOBAL_RE.test(cmd) ||
-    YARN_GLOBAL_RE.test(cmd) ||
-    PNPM_GLOBAL_RE.test(cmd) ||
-    BUN_GLOBAL_RE.test(cmd) ||
-    CARGO_INSTALL_RE.test(cmd) ||
-    // Bare 'pip install' respects the active venv when one is present;
-    // only flag explicit system-level flags (--user, --break-system-packages).
-    PIP_SYSTEM_RE.test(cmd);
-  if (isGlobal) {
-    return instruct(
-      "STOP: This command installs a package globally, which modifies the system-wide environment outside the project. This can conflict with other projects or system tools. Confirm with the user before executing.",
-    );
-  }
-  return allow();
-}
-// Split a compound shell command into independent segments.
-const SEGMENT_SPLIT_RE = /\s*(?:&&|\|\||\||;)\s*/;
-function preferPackageManager(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  if (!cmd) return allow();
-
-  const allowed = (ctx.params?.allowed ?? []) as string[];
-  if (allowed.length === 0) return allow();
-
-  const allowedSet = new Set(allowed.map((a) => a.toLowerCase()));
-  const blocked = (ctx.params?.blocked ?? []) as string[];
-  const allowedList = allowed.join(", ");
-
-  // Evaluate each shell segment independently so that
-  // "uv --version && pip install flask" correctly denies the pip segment.
-  const segments = cmd.split(SEGMENT_SPLIT_RE);
-
-  for (const segment of segments) {
-    const trimmed = segment.trim();
-    if (!trimmed) continue;
-
-    // Check if this segment uses an allowed manager — if so, skip it.
-    let segmentAllowed = false;
-    for (const manager of allowedSet) {
-      const patterns = PKG_MANAGER_DETECTORS[manager];
-      if (!patterns) continue;
-      for (const pattern of patterns) {
-        if (pattern.test(trimmed)) { segmentAllowed = true; break; }
-      }
-      if (segmentAllowed) break;
-    }
-    if (segmentAllowed) continue;
-
-    // Check if this segment uses a non-allowed builtin manager.
-    for (const [manager, patterns] of Object.entries(PKG_MANAGER_DETECTORS)) {
-      if (allowedSet.has(manager)) continue;
-      for (const pattern of patterns) {
-        if (pattern.test(trimmed)) {
-          return deny(
-            `"${manager}" is not an allowed package manager. ` +
-              `Allowed package managers for this project: ${allowedList}. ` +
-              `Rewrite this command using an allowed package manager.`,
-          );
-        }
-      }
-    }
-
-    // Check user-specified blocked managers.
-    for (const name of blocked) {
-      const lower = name.toLowerCase();
-      if (allowedSet.has(lower)) continue;
-      const re = new RegExp(`\\b${lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
-      if (re.test(trimmed)) {
-        return deny(
-          `"${lower}" is not an allowed package manager. ` +
-            `Allowed package managers for this project: ${allowedList}. ` +
-            `Rewrite this command using an allowed package manager.`,
-        );
-      }
-    }
-  }
-
-  return allow();
-}
-function warnBackgroundProcess(ctx: PolicyContext): PolicyResult {
-  if (ctx.toolName !== "Bash") return allow();
-  const cmd = getCommand(ctx);
-  const isBackground =
-    NOHUP_RE.test(cmd) ||
-    SCREEN_DETACH_RE.test(cmd) ||
-    TMUX_DETACH_RE.test(cmd) ||
-    DISOWN_RE.test(cmd) ||
-    BACKGROUND_AMPERSAND_RE.test(cmd);
-  if (isBackground) {
-    return instruct(
-      "STOP: This command starts a background or detached process (nohup, screen -d, tmux -d, or trailing &). Background processes persist after Claude's session and may be difficult to track or stop. Confirm with the user before executing.",
-    );
-  }
-  return allow();
+const GUARD_ENTRY = POLICY_CATALOG.find((entry) => entry.alwaysOn);
+// Thrown, not warned: a catalog with no always-on entry would register nothing
+// here, and a missing guard looks exactly like a working one until an agent
+// switches enforcement off.
+if (!GUARD_ENTRY || GUARD_ENTRY.name !== "block-failproofai-commands") {
+  throw new Error("failproofai: the self-protection guard has no catalog entry");
 }
 
-// -- Workflow (Stop event) policies --
-/**
- * Claude Code plan mode (permission_mode: "plan") is research-and-plan-only — the
- * agent makes no commits, pushes, or PRs by design. The Stop-workflow gates below
- * all assume the agent produced code changes, so in plan mode they demand actions
- * plan mode forbids (e.g. a push with nothing to push). Skip them there. Only Claude
- * reports "plan" today; every other CLI resolves to "default".
- */
-function isPlanMode(ctx: PolicyContext): boolean {
-  return ctx.session?.permissionMode === "plan";
-}
-function requireCommitBeforeStop(ctx: PolicyContext): PolicyResult {
-  if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping commit check.");
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow("No working directory available, skipping commit check.");
+/** Names of the policies that bypass every enabled set. Exactly one today. */
+export const ALWAYS_ON_POLICY_NAMES: ReadonlySet<string> = new Set(
+  POLICY_CATALOG.filter((entry) => entry.alwaysOn).map((entry) => entry.name),
+);
 
-  try {
-    const status = execSync("git status --porcelain", {
-      cwd,
-      encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-      timeout: 5000,
-    }).trim();
-
-    if (status.length > 0) {
-      return deny(
-        "You have uncommitted changes in the working directory. Commit all changes now.",
-      );
-    }
-    return allow("All changes are committed.");
-  } catch {
-    return allow("Not a git repository, skipping commit check.");
-  }
-}
-function requirePushBeforeStop(ctx: PolicyContext): PolicyResult {
-  if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping push check.");
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow("No working directory available, skipping push check.");
-
-  try {
-    const remotes = execSync("git remote", {
-      cwd,
-      encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-      timeout: 3000,
-    }).trim();
-
-    if (!remotes) return allow("No git remote configured, skipping push check.");
-
-    const remote = (ctx.params?.remote as string) ?? "origin";
-
-    const branch = getCurrentBranch(cwd);
-    if (!branch || branch === "HEAD") return allow("Detached HEAD, skipping push check.");
-
-    const baseBranch = (ctx.params?.baseBranch as string) ?? "main";
-
-    // If on the base branch itself, no push of a feature branch is needed
-    if (branch === baseBranch) {
-      return allow(`On base branch "${baseBranch}", skipping push check.`);
-    }
-
-    // Check if branch has diverged from base in any meaningful way
-    try {
-      const ahead = execFileSync(
-        "git",
-        ["log", `${remote}/${baseBranch}..HEAD`, "--oneline"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 5000 },
-      ).trim();
-
-      if (!ahead) {
-        // No commits ahead — branch is fully merged (regular merge / fast-forward)
-        return allow(`No commits ahead of ${remote}/${baseBranch}, skipping push check.`);
-      }
-
-      // Commits exist but might be from a squash-merged PR.
-      // Check actual file diff — if trees are identical, work is already in base.
-      const diff = execFileSync(
-        "git",
-        ["diff", "--stat", `${remote}/${baseBranch}`, "HEAD"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 5000 },
-      ).trim();
-
-      if (!diff) {
-        return allow(`No file changes compared to ${remote}/${baseBranch}, skipping push check.`);
-      }
-    } catch {
-      // remote/{baseBranch} ref missing — fall through to existing push checks
-    }
-
-    // Check if remote tracking branch exists
-    let hasTracking = false;
-    try {
-      execFileSync("git", ["rev-parse", "--verify", `${remote}/${branch}`], {
-        cwd,
-        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-        timeout: 3000,
-      });
-      hasTracking = true;
-    } catch {
-      // Remote tracking branch does not exist
-    }
-
-    if (!hasTracking) {
-      return deny(
-        `Branch "${branch}" has not been pushed to remote "${remote}". ` +
-        `Run now: git push -u ${remote} ${branch}`,
-      );
-    }
-
-    // Check for unpushed commits
-    const unpushed = execFileSync("git", ["log", `${remote}/${branch}..HEAD`, "--oneline"], {
-      cwd,
-      encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-      timeout: 5000,
-    }).trim();
-
-    if (unpushed.length > 0) {
-      const commitCount = unpushed.split("\n").length;
-      return deny(
-        `You have ${commitCount} unpushed commit${commitCount > 1 ? "s" : ""} on branch "${branch}". ` +
-        `Run now: git push`,
-      );
-    }
-
-    return allow(`All commits pushed to "${remote}".`);
-  } catch {
-    return allow("Could not check push status, skipping.");
-  }
-}
-function requirePrBeforeStop(ctx: PolicyContext): PolicyResult {
-  if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping PR check.");
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow("No working directory available, skipping PR check.");
-
-  try {
-    // Check if gh CLI is available
-    try {
-      execSync("gh --version", { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 3000 });
-    } catch {
-      return allow("GitHub CLI (gh) not installed, skipping PR check.");
-    }
-
-    const branch = getCurrentBranch(cwd);
-    if (!branch || branch === "HEAD") return allow("Detached HEAD, skipping PR check.");
-
-    const baseBranch = (ctx.params?.baseBranch as string) ?? "main";
-
-    // If on the base branch itself, no PR is needed
-    if (branch === baseBranch) {
-      return allow(`On base branch "${baseBranch}", skipping PR check.`);
-    }
-
-    // Check if branch has diverged from base in any meaningful way
-    try {
-      const ahead = execFileSync(
-        "git",
-        ["log", `origin/${baseBranch}..HEAD`, "--oneline"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 5000 },
-      ).trim();
-
-      if (!ahead) {
-        // No commits ahead — branch is fully merged (regular merge / fast-forward)
-        return allow(`No commits ahead of origin/${baseBranch}, skipping PR check.`);
-      }
-
-      // Commits exist but might be from a squash-merged PR.
-      // Check actual file diff — if trees are identical, work is already in main.
-      const diff = execFileSync(
-        "git",
-        ["diff", "--stat", `origin/${baseBranch}`, "HEAD"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 5000 },
-      ).trim();
-
-      if (!diff) {
-        return allow(`No file changes compared to origin/${baseBranch}, skipping PR check.`);
-      }
-    } catch {
-      // origin/{baseBranch} ref missing or git error — fall through to gh pr view
-    }
-
-    // Check if a PR exists for this branch
-    let prJson: string;
-    try {
-      prJson = execSync("gh pr view --json number,url,state", {
-        cwd,
-        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-        timeout: 15000,
-      }).trim();
-    } catch {
-      // gh pr view exits non-zero when no PR exists
-      return deny(
-        `No pull request found for branch "${branch}". ` +
-        `Run now: gh pr create`,
-      );
-    }
-
-    const pr = JSON.parse(prJson) as { number: number; url: string; state: string };
-
-    if (pr.state === "OPEN") {
-      return allow(`PR #${pr.number} exists: ${pr.url}`);
-    }
-
-    // Trust GitHub's authoritative state. Local-ref reconciliation can never
-    // converge after squash-merge or rebase-merge (the original branch commit
-    // is orphaned, never an ancestor of base) or when base is auto-modified
-    // post-merge (e.g. release-workflow version bumps). The PR being MERGED
-    // is itself the proof that the work shipped.
-    if (pr.state === "MERGED") {
-      return allow(
-        `PR #${pr.number} was merged: ${pr.url}. ` +
-        `Switch off this branch (e.g. 'git checkout ${baseBranch} && git pull') before stopping again.`,
-      );
-    }
-
-    // Reaches here only for CLOSED-without-merge — PR was rejected.
-    return deny(
-      `Pull request for branch "${branch}" is ${pr.state.toLowerCase()}. Run now: gh pr create`,
-    );
-  } catch {
-    return allow("Could not check PR status, skipping.");
-  }
-}
-function requireNoConflictsBeforeStop(ctx: PolicyContext): PolicyResult {
-  if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping conflict check.");
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow("No working directory available, skipping conflict check.");
-
-  const branch = getCurrentBranch(cwd);
-  if (!branch || branch === "HEAD") return allow("Detached HEAD, skipping conflict check.");
-
-  const baseBranch = (ctx.params?.baseBranch as string) ?? "main";
-  if (branch === baseBranch) {
-    return allow(`On base branch "${baseBranch}", skipping conflict check.`);
-  }
-
-  // -- Precheck: only enforce when an OPEN PR exists on GitHub. Without a
-  // confirmable merge target there is nothing to enforce, so we skip both
-  // the local merge-tree probe and the GitHub mergeability probe.
-  try {
-    execSync("gh --version", { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 3000 });
-  } catch {
-    return allow("gh CLI not installed, skipping conflict check.");
-  }
-
-  let prJson: string;
-  try {
-    prJson = execSync("gh pr view --json mergeable,number,url,state", {
-      cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 15000,
-    }).trim();
-  } catch {
-    return allow("No pull request found for branch, skipping conflict check.");
-  }
-
-  let pr: { mergeable: string; number: number; url: string; state: string };
-  try {
-    pr = JSON.parse(prJson);
-  } catch {
-    return allow("Could not parse gh pr view output, skipping conflict check.");
-  }
-
-  // GitHub stops computing mergeability for non-OPEN PRs (returns UNKNOWN forever).
-  if (pr.state !== "OPEN") {
-    return allow(`PR #${pr.number} is ${pr.state.toLowerCase()}; skipping conflict check.`);
-  }
-
-  // -- Layer 1: local git merge-tree --
-  try {
-    execFileSync("git", ["rev-parse", "--verify", `origin/${baseBranch}`], {
-      cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 3000,
-    });
-
-    const ahead = execFileSync(
-      "git", ["log", `origin/${baseBranch}..HEAD`, "--oneline"],
-      { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 5000 },
-    ).trim();
-
-    if (ahead) {
-      execFileSync(
-        "git",
-        ["merge-tree", "--write-tree", "--name-only", `origin/${baseBranch}`, "HEAD"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 10000 },
-      );
-    }
-    // !ahead or merge-tree exit 0 → fall through to Layer 2
-  } catch (err) {
-    const e = err as { status?: number; stdout?: string | Buffer };
-    if (e.status === 1) {
-      // git merge-tree exit 1 = conflicts. stdout: <tree>\n<file>\n<file>\n\n<messages>
-      const out = (typeof e.stdout === "string" ? e.stdout : e.stdout?.toString("utf8") ?? "").trim();
-      const lines = out.split("\n");
-      const files: string[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const line = lines[i];
-        if (line === "") break;
-        files.push(line);
-      }
-      const fileList = files.length ? files.join(", ") : "one or more files";
-      return deny(
-        `Branch "${branch}" has merge conflicts with ${baseBranch} in: ${fileList}. ` +
-        `Rebase or merge origin/${baseBranch} now and resolve the conflicts.`,
-      );
-    }
-    // any other failure (e.g. missing origin/<base>, log failure) → fall through
-  }
-
-  // -- Layer 2: GitHub PR mergeability (reuses pr from precheck) --
-  if (pr.mergeable === "CONFLICTING") {
-    return deny(
-      `PR #${pr.number} has merge conflicts per GitHub (${pr.url}). ` +
-      `Rebase or merge origin/${baseBranch} now and resolve the conflicts.`,
-    );
-  }
-  if (pr.mergeable === "UNKNOWN") {
-    return deny(
-      `GitHub is still computing mergeability for PR #${pr.number} (${pr.url}). ` +
-      `Wait ~10 seconds, then re-check with \`gh pr view --json mergeable\` before attempting to stop again.`,
-    );
-  }
-  return allow(`PR #${pr.number} merges cleanly per GitHub.`);
-}
-function requireCiGreenBeforeStop(ctx: PolicyContext): PolicyResult {
-  if (isPlanMode(ctx)) return allow("Plan mode — no changes made, skipping CI check.");
-  const cwd = ctx.session?.cwd;
-  if (!cwd) return allow("No working directory available, skipping CI check.");
-
-  try {
-    // Check if gh CLI is available
-    try {
-      execSync("gh --version", { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 3000 });
-    } catch {
-      return allow("GitHub CLI (gh) not installed, skipping CI check.");
-    }
-
-    const branch = getCurrentBranch(cwd);
-    if (!branch || branch === "HEAD") return allow("Detached HEAD, skipping CI check.");
-
-    // Resolve HEAD up front — the workflow-runs filter below uses it to
-    // ignore runs targeting prior commits on the same branch (otherwise a
-    // stale failure on commit X is still reported after the fix on Y lands).
-    // Third-party checks and commit statuses (queried by SHA below) already
-    // scope to HEAD via getThirdPartyCheckRuns / getCommitStatuses.
-    const sha = getHeadSha(cwd);
-
-    // 1. GitHub Actions workflow runs (filtered to current HEAD, deduped by name)
-    let workflowRuns: CiCheck[] = [];
-    try {
-      // --limit 20 (was 5): a busy branch can push the latest run for some
-      // workflow out of the top-5 window after the SHA filter. 20 covers
-      // ~4 commits worth of runs for a 5-workflow repo without being slow.
-      const runsJson = execFileSync(
-        "gh",
-        ["run", "list", "--branch", branch, "--limit", "20", "--json", "status,conclusion,name,headSha"],
-        { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 15000 },
-      ).trim();
-
-      if (runsJson && runsJson !== "[]") {
-        const allWorkflowRuns = JSON.parse(runsJson) as Array<CiCheck & { headSha?: string }>;
-        // Filter to runs targeting the current HEAD commit only — not
-        // historical runs for prior commits on the same branch. When `sha`
-        // is unavailable (e.g. brand-new repo with no commits) fall back
-        // to the unfiltered list so the policy still has something to act on.
-        const headRuns = sha
-          ? allWorkflowRuns.filter((r) => r.headSha === sha)
-          : allWorkflowRuns;
-        // Dedupe by workflow name, keeping the first occurrence (gh run list
-        // returns newest-first). This handles GitHub's "Re-run all jobs" which
-        // creates a fresh run record with the same name + headSha — without
-        // dedupe the older failed record would still trip the deny.
-        const seen = new Set<string>();
-        workflowRuns = headRuns.filter((r) => {
-          if (seen.has(r.name)) return false;
-          seen.add(r.name);
-          return true;
-        });
-      }
-    } catch {
-      // fail-open for workflow runs; continue to check third-party checks
-    }
-
-    // 2. Third-party check runs (CodeRabbit, SonarCloud, Codecov, etc.)
-    let thirdPartyChecks: CiCheck[] = [];
-    let commitStatuses: CiCheck[] = [];
-    if (sha) {
-      thirdPartyChecks = getThirdPartyCheckRuns(cwd, sha);
-      commitStatuses = getCommitStatuses(cwd, sha);
-    }
-
-    // 3. Merge all checks
-    const allChecks = [...workflowRuns, ...thirdPartyChecks, ...commitStatuses];
-
-    if (allChecks.length === 0) return allow(`No CI runs found for branch "${branch}".`);
-
-    const failing = allChecks.filter(
-      (r) =>
-        r.status === "completed" &&
-        r.conclusion !== "success" &&
-        r.conclusion !== "skipped" &&
-        r.conclusion !== "cancelled" &&
-        r.conclusion !== "neutral",
-    );
-    if (failing.length > 0) {
-      const names = failing.map((r) => `"${r.name}"`).join(", ");
-      return deny(
-        `CI checks are failing on branch "${branch}": ${names}. Fix the failing checks now.`,
-      );
-    }
-
-    const pending = allChecks.filter(
-      (r) => r.status === "in_progress" || r.status === "queued" || r.status === "waiting",
-    );
-    if (pending.length > 0) {
-      const names = pending.map((r) => `"${r.name}"`).join(", ");
-      return deny(
-        `CI checks are still running on branch "${branch}": ${names}. Wait for all checks to complete, then verify they pass.`,
-      );
-    }
-
-    return allow(`All CI checks passed on branch "${branch}".`);
-  } catch {
-    return allow("Could not check CI status, skipping.");
-  }
-}
-
-// -- Registry --
-/**
- * Name → implementation. The other half of {@link POLICY_CATALOG}.
- *
- * Each value is the identical hoisted function object, never a wrapper. Two
- * things depend on that and neither fails loudly: `audit/cache.ts` hashes
- * `fn.toString()` into the audit cache's `engineVersion`, so wrapping every
- * entry would collapse 40 distinct hashes into one and freeze the key — stale
- * audit results would then be served for the full 30-day TTL with no symptom;
- * and `gitBranchCache` is module-scoped, so a per-call factory would silently
- * reset it on every hook event.
- */
-const POLICY_IMPLEMENTATIONS: Record<string, PolicyFunction> = {
-  "sanitize-jwt": sanitizeJwt,
-  "sanitize-api-keys": sanitizeApiKeys,
-  "sanitize-connection-strings": sanitizeConnectionStrings,
-  "sanitize-private-key-content": sanitizePrivateKeyContent,
-  "sanitize-bearer-tokens": sanitizeBearerTokens,
-  "protect-env-vars": protectEnvVars,
-  "block-env-files": blockEnvFiles,
-  "block-read-outside-cwd": blockReadOutsideCwd,
-  "block-sudo": blockSudo,
-  "block-curl-pipe-sh": blockCurlPipeSh,
-  "block-rm-rf": blockRmRf,
-  "block-failproofai-commands": blockFailproofaiCommands,
-  "block-kubectl": blockKubectl,
-  "block-terraform": blockTerraform,
-  "block-aws-cli": blockAwsCli,
-  "block-gcloud": blockGcloud,
-  "block-az-cli": blockAzCli,
-  "block-helm": blockHelm,
-  "block-gh-pipeline": blockGhPipeline,
-  "block-secrets-write": blockSecretsWrite,
-  "block-push-master": blockPushMaster,
-  "block-force-push": blockForcePush,
-  "block-work-on-main": blockWorkOnMain,
-  "warn-git-amend": warnGitAmend,
-  "warn-git-stash-drop": warnGitStashDrop,
-  "warn-git-clean": warnGitClean,
-  "warn-all-files-staged": warnAllFilesStaged,
-  "warn-destructive-sql": warnDestructiveSql,
-  "warn-schema-alteration": warnSchemaAlteration,
-  "warn-package-publish": warnPackagePublish,
-  "warn-global-package-install": warnGlobalPackageInstall,
-  "prefer-package-manager": preferPackageManager,
-  "warn-large-file-write": warnLargeFileWrite,
-  "warn-background-process": warnBackgroundProcess,
-  "warn-repeated-tool-calls": warnRepeatedToolCalls,
-  "require-commit-before-stop": requireCommitBeforeStop,
-  "require-push-before-stop": requirePushBeforeStop,
-  "require-pr-before-stop": requirePrBeforeStop,
-  "require-no-conflicts-before-stop": requireNoConflictsBeforeStop,
-  "require-ci-green-before-stop": requireCiGreenBeforeStop,
+/** The guard as a full definition, for callers that list or replay it. */
+export const SELF_PROTECTION_POLICY: BuiltinPolicyDefinition = {
+  ...GUARD_ENTRY,
+  fn: blockFailproofaiCommands as PolicyFunction,
 };
+
 /**
- * Catalog and implementations must be in BIJECTION, and this throws rather than
- * warns because the failure is otherwise invisible in the worst direction: a
- * name present here but not there yields `fn: undefined`, `registerPolicy`
- * stores it unvalidated, and the `TypeError` at `await policy.fn(ctx)` is
- * swallowed by `policy-evaluator.ts` (warn, count, `continue`). The hook then
- * ALLOWS, exits 0, and still lists the policy in `matchedPolicies` — a machine
- * reporting that a guard ran when it never did.
+ * Register the guard. Takes no enabled set on purpose: the callers' three ways of
+ * producing an empty one (a policy the user never enabled, an active session
+ * pause, a config file that failed to parse) must not switch it off.
  */
-function assertCatalogBijection(): void {
-  const implNames = new Set(Object.keys(POLICY_IMPLEMENTATIONS));
-  const missing = POLICY_CATALOG.filter((e) => !implNames.has(e.name)).map((e) => e.name);
-  if (missing.length > 0) {
-    throw new Error(
-      `failproofai: builtin policies missing an implementation: ${missing.join(", ")}`,
-    );
-  }
-  const catalogNames = new Set(POLICY_CATALOG.map((e) => e.name));
-  const orphaned = [...implNames].filter((n) => !catalogNames.has(n));
-  if (orphaned.length > 0) {
-    throw new Error(
-      `failproofai: policy implementations with no catalog entry: ${orphaned.join(", ")}`,
-    );
-  }
-}
-assertCatalogBijection();
-/**
- * The joined view, and the shape every consumer has always seen.
- *
- * Deliberately a positional, spread-only, eager `.map()`: it preserves catalog
- * order, adds no fields, fills no defaults, drops no rows and calls no factory.
- * Each of those alternatives changes observable behaviour — see the rules on
- * {@link POLICY_CATALOG} and the invariants in
- * `__tests__/hooks/policy-catalog.test.ts`.
- */
-export const BUILTIN_POLICIES: BuiltinPolicyDefinition[] = POLICY_CATALOG.map((entry) => ({
-  ...entry,
-  fn: POLICY_IMPLEMENTATIONS[entry.name] as PolicyFunction,
-}));
-export function registerBuiltinPolicies(enabledNames: string[]): void {
-  // Tolerate both flat ("sanitize-jwt") and qualified ("failproofai/sanitize-jwt")
-  // forms in the user's enabledPolicies config — canonicalize both sides.
-  const enabledSet = new Set(enabledNames.map(normalizePolicyName));
-  for (const policy of BUILTIN_POLICIES) {
-    // `alwaysOn` deliberately bypasses the enabled set, and the caller's three
-    // ways of producing an empty one with it: a policy the user never enabled,
-    // an active session pause (`handler.ts` passes `[]`), and a config file that
-    // failed to parse (`hooks-config.ts` soft-fails to `{enabledPolicies: []}`).
-    // A guard against the agent disabling failproofai that any of those can
-    // switch off is not a guard.
-    if (policy.alwaysOn || enabledSet.has(normalizePolicyName(policy.name))) {
-      // `alwaysOn` travels with the declaration so the self-protection guard
-      // resolves to hard even if its catalog entry ever said otherwise.
-      registerPolicy(policy.name, policy.description, policy.fn, policy.match, 0, policy.params, {
-        authority: policy.authority,
-        reviewedBy: policy.reviewedBy,
-        alwaysOn: policy.alwaysOn,
-      });
-    }
-  }
-}
-/** Clears the git branch cache. Exposed for test isolation only. */
-export function clearGitBranchCache(): void {
-  gitBranchCache.clear();
+export function registerSelfProtectionGuard(): void {
+  const policy = SELF_PROTECTION_POLICY;
+  // `alwaysOn` travels with the declaration so the guard resolves to hard even if
+  // its catalog entry ever said otherwise.
+  registerPolicy(policy.name, policy.description, policy.fn, policy.match, 0, policy.params, {
+    authority: policy.authority,
+    reviewedBy: policy.reviewedBy,
+    alwaysOn: true,
+  });
 }

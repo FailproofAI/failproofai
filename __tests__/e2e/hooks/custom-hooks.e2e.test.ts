@@ -205,7 +205,11 @@ describe("custom-hooks core mechanics", () => {
     expect(result.stderr).toContain("wrap up before stopping");
   });
 
-  it("builtin fires before custom: builtin deny short-circuits, custom never runs", () => {
+  // Policies ship as a pack now, and the loader takes a user's own policy files
+  // before installed packs (handler.ts `allExplicitPaths`), so the custom deny is
+  // the one reported. The removed migration shim registered the compiled
+  // policies first. Either way the call is denied — what is pinned here.
+  it("a pack policy and a custom policy that both deny: the call is denied", () => {
     const env = createFixtureEnv();
     const hookPath = env.writeHook("custom-deny.mjs", `
       import { customPolicies, deny } from "failproofai";
@@ -218,10 +222,9 @@ describe("custom-hooks core mechanics", () => {
     `);
     env.writeConfig({ enabledPolicies: ["block-sudo"], customPoliciesPath: hookPath });
     const result = runHook("PreToolUse", Payloads.preToolUse.bash("sudo rm /", env.cwd), { homeDir: env.home });
-    // Builtin deny — permissionDecisionReason should mention block-sudo, not custom
     assertPreToolUseDeny(result);
     const output = result.parsed?.hookSpecificOutput as Record<string, unknown> | undefined;
-    expect(output?.permissionDecisionReason).toMatch(/sudo/i);
+    expect(output?.permissionDecisionReason).toMatch(/custom blocked/);
   });
 
   it("custom fires after builtin allow: builtin allows ls, custom denies", () => {

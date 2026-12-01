@@ -10,6 +10,7 @@
  * devin v3000.1.27 — the block overrode `--permission-mode dangerous`). Config
  * uses the standard Claude `"hooks"`-wrapper schema.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -42,17 +43,20 @@ function createDevinEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Devin integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via {decision:'block'} JSON (exit 0)", () => {
     const env = createDevinEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         DevinPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -67,7 +71,7 @@ describe("E2E: Devin integration — hook protocol", () => {
   it("PreToolUse: devin's `exec` tool is canonicalized to Bash", () => {
     const env = createDevinEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       // tool_name: "exec" must map to Bash so block-sudo fires.
       const result = runHook(
         "PreToolUse",
@@ -83,7 +87,7 @@ describe("E2E: Devin integration — hook protocol", () => {
   it("Stop deny emits {decision:'block', reason} with MANDATORY ACTION wording", () => {
     const env = createDevinEnv();
     try {
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       // require-commit-before-stop denies when the cwd has uncommitted changes.
       execSync("git init -q && git config user.email t@t && git config user.name t && touch tracked && git add tracked && git commit -q -m initial && echo dirty > tracked", {
         cwd: env.cwd,
@@ -103,7 +107,7 @@ describe("E2E: Devin integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createDevinEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         DevinPayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -118,7 +122,7 @@ describe("E2E: Devin integration — hook protocol", () => {
   it("activity entry tags decision with integration: devin", () => {
     const env = createDevinEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         DevinPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),

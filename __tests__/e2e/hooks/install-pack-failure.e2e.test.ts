@@ -7,19 +7,31 @@
  * this runs the real binary and reads the real exit status.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { resolve } from "node:path";
 import { runCli } from "../helpers/cli-runner";
 
-let saved: string | undefined;
+const ENV = {
+  // The pack fetch refuses up front: the deterministic stand-in for "offline".
+  FAILPROOFAI_NO_DOWNLOAD: "1",
+  // Installing hooks needs a failproofai binary to point them at. CI has none
+  // on PATH, so the install would stop there, before the pack step this tests;
+  // use this checkout's, as the other install e2e suites do.
+  FAILPROOFAI_BINARY_OVERRIDE: resolve(__dirname, "../../../bin/failproofai.mjs"),
+};
+const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  saved = process.env.FAILPROOFAI_NO_DOWNLOAD;
-  // The pack fetch refuses up front: the deterministic stand-in for "offline".
-  process.env.FAILPROOFAI_NO_DOWNLOAD = "1";
+  for (const [k, v] of Object.entries(ENV)) {
+    saved[k] = process.env[k];
+    process.env[k] = v;
+  }
 });
 
 afterAll(() => {
-  if (saved === undefined) delete process.env.FAILPROOFAI_NO_DOWNLOAD;
-  else process.env.FAILPROOFAI_NO_DOWNLOAD = saved;
+  for (const k of Object.keys(ENV)) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
 });
 
 describe("a policy install whose pack cannot be fetched", () => {

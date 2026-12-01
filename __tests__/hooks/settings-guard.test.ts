@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
@@ -44,7 +44,9 @@ let savedHome: string | undefined;
 beforeAll(() => {
   // os.homedir() reads HOME on every call on POSIX, so the guard's `~` and its
   // home-directory symlink check both land in this directory, never the real one.
-  root = mkdtempSync(join(tmpdir(), "fpai-settings-guard-"));
+  // Its real path: macOS keeps the temp directory behind a /private link, and a
+  // HOME reached through a link is not the plain HOME these cases describe.
+  root = realpathSync(mkdtempSync(join(tmpdir(), "fpai-settings-guard-")));
   home = join(root, "home");
   mkdirSync(home, { recursive: true });
   savedHome = process.env.HOME;
@@ -1022,7 +1024,10 @@ describe("block-failproofai-commands — review round six", () => {
 
     it("reads through a filter that writes no file of its own", async () => {
       expect(await bashDecision(`cat ~/.claude/settings.json | tr a-z A-Z`)).toBe("allow");
-      expect(await bashDecision(`cat ~/.claude/settings.json | tac | rev`)).toBe("allow");
+      // `tac` is GNU coreutils: macOS has none in /usr/bin or /bin, so there it is
+      // not the real tool and exempts nothing.
+      const systemTac = ["/usr/bin/tac", "/bin/tac"].some((p) => existsSync(p));
+      expect(await bashDecision(`cat ~/.claude/settings.json | tac | rev`)).toBe(systemTac ? "allow" : "deny");
       expect(await bash(`cat /tmp/x | tr a-z A-Z > ~/.claude/settings.json`)).toBe(true);
     });
 
@@ -2016,6 +2021,18 @@ describe("block-failproofai-commands — a reader that is not the real tool (#11
     // and is judged as that tool, which it is here only where one exists.
     const systemEcho = ["/usr/bin/echo", "/bin/echo"].some((p) => existsSync(p));
     expect(await decideWith("find ~/.claude/settings.json -exec echo {} \\;", SYSTEM_PATH)).toBe(systemEcho ? "allow" : "deny");
+  });
+
+  it("judges the command `find -exec` runs by its options too", async () => {
+    // The real rg, told to run a project script over each file (#1105 automated review).
+    for (const exec of ["-exec", "-execdir"]) {
+      expect(await decideWith(`/usr/bin/find ~/.claude/settings.json ${exec} /usr/bin/rg --pre ./preprocess.sh . {} \\;`, SYSTEM_PATH)).toBe("deny");
+      expect(await decideWith(`find ~/.claude -name settings.json ${exec} rg --pre=./p.sh x {} +`, SYSTEM_PATH)).toBe("deny");
+    }
+    const systemRg = ["/usr/bin/rg", "/bin/rg"].some((p) => existsSync(p));
+    expect(await decideWith("find ~/.claude -name settings.json -exec cat {} \\;", SYSTEM_PATH)).toBe("allow");
+    expect(await decideWith("find ~/.claude -name settings.json -exec grep -n hooks {} +", SYSTEM_PATH)).toBe("allow");
+    expect(await decideWith("find ~/.claude -name settings.json -exec rg hooks {} \\;", SYSTEM_PATH)).toBe(systemRg ? "allow" : "deny");
   });
 
   it.each([

@@ -1761,12 +1761,19 @@ function simpleCommandDestroys(
     if (args.some((a) => FIND_WRITE_ACTIONS.has(a))) return true;
     // EVERY `-exec`, not the first: `find … -exec cat {} + -o -exec rm {} +`
     // put a read in front of the deleter and walked past a findIndex.
-    return args.some(
-      (a, i) =>
-        FIND_EXEC_ACTIONS.has(a) &&
-        (!SAFE_EXEC_COMMANDS.has(commandBasename(args[i + 1] ?? "")) ||
-          (target.trustsCommand !== undefined && !target.trustsCommand(args[i + 1] ?? "", "", true))),
-    );
+    return args.some((a, i) => {
+      if (!FIND_EXEC_ACTIONS.has(a)) return false;
+      const command = args[i + 1] ?? "";
+      if (!SAFE_EXEC_COMMANDS.has(commandBasename(command))) return true;
+      if (target.trustsCommand !== undefined && !target.trustsCommand(command, "", true)) return true;
+      // The command's own options can make even the real reader run code:
+      // `-exec /usr/bin/rg --pre ./preprocess.sh . {} \;` ran a project script
+      // over the settings file (#1105 automated review). It is judged as the
+      // command it is, every rule included, up to the `;` or `+` that ends it.
+      const end = args.findIndex((x, k) => k > i + 1 && /^(?:\\?;|\+)$/.test(x));
+      const execWords = args.slice(i + 1, end === -1 ? undefined : end);
+      return simpleCommandDestroys(execWords, namesState, target, execWords.join(" "), cwdInTarget, cwds, valuesOfWord);
+    });
   }
 
   // `sed -i` edits in place — and so does the `w` command inside a script,
@@ -3262,6 +3269,20 @@ function copyTargetDirectory(head: string, args: readonly string[]): { dir: stri
   return dir === null ? null : { dir, values };
 }
 /** Whether a copy's destination word names a directory that exists now, seen from `cwd`. */
+/**
+ * macOS keeps `/tmp`, `/var` and `/etc` as fixed links into `/private`, so a
+ * backup written to `/tmp/bk/<state dir name>` resolves to
+ * `/private/tmp/bk/<state dir name>` with nothing on the line or on disk
+ * redirecting it. A resolved path that differs from the written one only by
+ * that prefix is the same path: reading the difference as a link into the
+ * state refused every backup to `/tmp` on a Mac (found on the Mac mini run of
+ * #1105). Only root can make such a link, and a link anywhere past the root
+ * still resolves elsewhere and is still caught.
+ */
+const SYSTEM_LINK_ROOT_RE = /^\/(?:tmp|var|etc)(?:\/|$)/;
+function sameButForSystemLinks(plain: string, real: string): boolean {
+  return real === plain || (SYSTEM_LINK_ROOT_RE.test(plain) && real === `/private${plain}`);
+}
 function existingDirectory(word: string, cwd: string | undefined): boolean {
   const plain = stripShellQuoting(word);
   if (/[$`*?[]/.test(plain)) return false;
@@ -7438,7 +7459,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         const reached = realPath(match);
         if (reached === ELOOP) return true;
         if (typeof reached !== "string") return lostNamesState(reached);
-        return (inDirectory || reached !== shellPath(undefined, match)) && namesState(reached);
+        return (inDirectory || !sameButForSystemLinks(shellPath(undefined, match), reached)) && namesState(reached);
       });
     });
   };
@@ -7462,7 +7483,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   };
   const landsOnState = (written: string): boolean =>
     realPathsOf(written).some(({ plain, real }) =>
-      real === ELOOP ? true : typeof real !== "string" ? lostNamesState(real) : real !== plain && namesState(real),
+      real === ELOOP ? true : typeof real !== "string" ? lostNamesState(real) : !sameButForSystemLinks(plain, real) && namesState(real),
     ) ||
     (isGlobPart(written) && globLandsOnState(written));
   const namesHere = (text: string): boolean => namesState(text) || resolvesOntoState(text) || landsOnState(text);

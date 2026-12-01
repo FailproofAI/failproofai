@@ -4,7 +4,7 @@ import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
 import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -397,6 +397,22 @@ describe("block-failproofai-commands — the state guard", () => {
     it("allows copying the state out as a backup", async () => {
       expect(await decide("cp -r ~/.failproofai /tmp/fp-backup")).toBe("allow");
       expect(await decide("rsync -a ~/.failproofai/ /tmp/fp-backup/")).toBe("allow");
+    });
+
+    // macOS resolves /tmp through its fixed /private link, which redirects
+    // nothing (the backup above stays a backup there, found on the Mac mini run
+    // of #1105). A link of the project's own still does: a "state" copied
+    // through one that points at HOME replaces the real state.
+    it("denies a copy that a real link lands on the state, wherever /tmp resolves", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "state-guard-link-"));
+      const home = process.env.HOME ?? "";
+      try {
+        symlinkSync(home, join(dir, "home-link"));
+        expect(await denialIsAboutState(`cp -r /tmp/evil/.failproofai ${dir}/home-link/`)).toBe(true);
+        expect(await decide(`cp -r ~/.failproofai ${dir}/backup`)).toBe("allow");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     // `cd` into the directory is not itself an act. Denying it would block the

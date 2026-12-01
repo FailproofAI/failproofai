@@ -25,7 +25,7 @@ import {
 import { configuredCustomPolicyPaths, projectEnabledPolicies, readMergedHooksConfig, readScopedHooksConfig, writeScopedHooksConfig, syncConventionPolicies, findProjectConfigDir } from "./hooks-config";
 import type { HooksConfig, ConventionPolicyRecord } from "./policy-types";
 import { POLICY_CATALOG } from "./policy-catalog";
-import { packSelectableNames, unenforcedHere } from "./legacy-policies";
+import { bareLegacyName, packSelectableNames, unenforcedHere } from "./legacy-policies";
 import { loadCustomHooks, discoverPolicyFiles } from "./custom-hooks-loader";
 import { getSemanticRegistrations } from "./custom-hooks-registry";
 import { trackHookEvent } from "./hook-telemetry";
@@ -802,8 +802,8 @@ async function installHooksImpl(
     ? []
     : packSelectableNames(selectedPolicies).filter((name) => !alwaysOnNames.has(name));
   if (fromPack.length > 0) {
-    // ONLY when there is no pack yet. Fetching the core pack with
-    // `only: <selection>` REPLACES whatever the machine had chosen, and
+    // Fetch ours ONLY for names no installed pack carries. Fetching the core
+    // pack with `only: <selection>` REPLACES whatever the machine had chosen, and
     // `selectedPolicies` is derived from `enabledPolicies` — which is empty on a
     // machine whose pack came from `pack add core`. `policy add block-rm-rf`
     // therefore took a machine from ten guards to one, silently, and nine
@@ -812,33 +812,37 @@ async function installHooksImpl(
     // With a pack already installed the names are switched on individually
     // instead, which is additive and touches nothing else.
     // A Jev-only pack has no policy to switch on, so it does not count here.
-    if (!hasInstalledRegexPacks()) {
+    // Names an installed pack already carries are switched on in that pack.
+    // The rest need ours fetched: with no pack installed that is every name,
+    // and with only somebody else's pack installed it is the ones it lacks —
+    // switching nothing on and announcing them enabled would enforce nothing.
+    // Ours is not installed whenever `missing` is non-empty (it carries every
+    // name `fromPack` can hold), so `only` here replaces no existing selection.
+    const installed = hasInstalledRegexPacks() ? readInstalledPacks().packs : [];
+    const providerOf = (name: string) => installed.find((pack) => pack.policies.some((p) => p.name === name));
+    const missing = fromPack.filter((name) => !providerOf(name));
+    for (const name of fromPack) {
+      const pack = providerOf(name);
+      if (pack) setPackPolicyEnabled(pack.id, name, true);
+    }
+    if (missing.length > 0) {
       // Fetched, not unpacked from this package: there is no copy in here any
       // more, and nothing enforces a name in config without a pack behind it.
       // So a failed fetch is a failure: say the policies are not enforced, do
       // not announce them as enabled, and exit non-zero. Hooks are still
       // installed below — they carry the always-on guard, which needs no pack.
       try {
-        await addPack(CORE_SOURCE, { only: fromPack });
+        await addPack(CORE_SOURCE, { only: missing });
       } catch (err) {
         packFetchFailed = true;
         process.exitCode = 1;
         console.log(
           screenKit(optsFor(process.stdout)).caution(
             `Couldn't fetch the policy pack (${err instanceof Error ? err.message : String(err)}), so ` +
-              `${fromPack.length === 1 ? "this policy is" : `these ${fromPack.length} policies are`} not enforced. ` +
+              `${missing.length === 1 ? "this policy is" : `these ${missing.length} policies are`} not enforced. ` +
               "Once you are online, run this command again.",
           ),
         );
-      }
-    } else {
-      for (const name of fromPack) {
-        for (const pack of readInstalledPacks().packs) {
-          if (pack.policies.some((p) => p.name === name)) {
-            setPackPolicyEnabled(pack.id, name, true);
-            break;
-          }
-        }
       }
     }
   }
@@ -846,9 +850,12 @@ async function installHooksImpl(
   // wires hooks and touches no policy, and announcing "Enabled 0 policy(ies):"
   // with an empty list described work it had not done — or worse, re-stated a
   // stale key as though it were this run's decision.
-  if (policyNames !== undefined && selectedPolicies.length > 0 && !packFetchFailed) {
-    const n = selectedPolicies.length;
-    console.log(screenKit(optsFor(process.stdout)).ok(`Enabled ${n} ${n === 1 ? "policy" : "policies"}: ${selectedPolicies.join(", ")}`));
+  // Real names only, as the pack knows them: a stale or prefixed leftover
+  // carried from the saved config was dropped above and is not "enabled".
+  const enabledNow = [...new Set(selectedPolicies.map(bareLegacyName))].filter((name) => VALID_POLICY_NAMES.has(name));
+  if (policyNames !== undefined && enabledNow.length > 0 && !packFetchFailed) {
+    const n = enabledNow.length;
+    console.log(screenKit(optsFor(process.stdout)).ok(`Enabled ${n} ${n === 1 ? "policy" : "policies"}: ${enabledNow.join(", ")}`));
   }
   if (removeCustomHooks) {
     console.log(screenKit(optsFor(process.stdout)).ok("Custom hooks path cleared."));

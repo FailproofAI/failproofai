@@ -276,10 +276,72 @@ describe("hooks/manager", () => {
       const { addPack } = await import("../../src/hooks/pack-store");
       vi.mocked(addPack).mockClear();
 
-      const { installHooks } = await import("../../src/hooks/manager");
-      await installHooks(["block-sudo"]);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo"]);
+        // And the stale `block-sudoo` is not announced as enabled.
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Enabled 2 policies: block-rm-rf, block-sudo/);
+        expect(out).not.toMatch(/block-sudoo|failproofai\/block-rm-rf/);
+      } finally {
+        log.mockRestore();
+      }
 
       expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf", "block-sudo"] });
+    });
+
+    // With only somebody else's pack installed, switching nothing on and
+    // announcing the name enabled would enforce nothing: ours is fetched for
+    // the names that pack lacks, and a name it carries is switched on in it.
+    it("fetches ours for names an installed third-party pack lacks, and switches on the ones it carries", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/guards", policies: [{ name: "block-sudo" }] }],
+        errors: [],
+      } as never);
+      const { addPack, setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: true } as never);
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo", "block-rm-rf"]);
+        expect(setPackPolicyEnabled).toHaveBeenCalledWith("acme/guards", "block-sudo", true);
+        expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf"] });
+      } finally {
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+      }
+    });
+
+    it("fetches nothing when an installed pack carries every requested name", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "FailproofAI/policies", policies: [{ name: "block-sudo" }, { name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { addPack, setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: true } as never);
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-rm-rf"]);
+        expect(addPack).not.toHaveBeenCalled();
+        expect(setPackPolicyEnabled).toHaveBeenCalledWith("FailproofAI/policies", "block-rm-rf", true);
+      } finally {
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+      }
     });
 
     // Nothing enforces a name in config without a pack behind it any more, so a

@@ -16,7 +16,22 @@
  * test installs the pack and shows the same call now does reach Jev, so the
  * silence above is the pack's absence and not something else switching Jev off.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package. This suite probes enforcement with an enabled
+// policy (`enabledPolicies`), which the removed migration shim used to register;
+// these mocks replay that registration from the frozen policy-pack fixture
+// (see __tests__/helpers/policy-pack-fixture.ts).
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Golden } from "./two-tier/corpus";

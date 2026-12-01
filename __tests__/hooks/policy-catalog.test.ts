@@ -3,7 +3,7 @@
  * Invariants for the catalog/implementation split.
  *
  * `builtin-policies.ts` no longer holds the policy metadata — `policy-catalog.ts`
- * does, and the exported `BUILTIN_POLICIES` is a join of the two. Every
+ * does, and the exported `POLICY_CATALOG` is a join of the two. Every
  * assertion below guards a failure of that join that is SILENT: the suite that
  * existed before this split passed against a join that dropped rows, reordered
  * them, filled defaults, or wrapped every implementation in a closure.
@@ -12,10 +12,16 @@
  * move out of the package entirely, "the catalog says 40 and 40 ran" stops being
  * a tautology and becomes the thing worth checking.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { BUILTIN_POLICIES, SECRET_PATTERNS, registerBuiltinPolicies } from "../../src/hooks/builtin-policies";
+import { SECRET_PATTERNS } from "../../src/hooks/secret-patterns";
+import { registerSelfProtectionGuard } from "../../src/hooks/self-protection-guard";
+import { loadPolicyPackFixture, policyPackFixture } from "../helpers/policy-pack-fixture";
+
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import { clearPolicies, getAllPolicies } from "../../src/hooks/policy-registry";
 
@@ -41,45 +47,41 @@ const EXPECTED_ORDER = [
 ];
 
 describe("policy catalog / implementation split", () => {
-  describe("the join", () => {
-    it("keeps catalog and joined view the same length and order", () => {
+  // The catalog is metadata. The implementations ship in the FailproofAI/policies
+  // pack (here: its frozen fixture), every policy but the compiled-in guard. The
+  // CLI lists, selects and installs by this catalog, so it must not drift from
+  // the pack it describes.
+  describe("the catalog and the policy pack", () => {
+    it("keeps the catalog's length and exact positional order", () => {
       expect(POLICY_CATALOG).toHaveLength(40);
-      expect(BUILTIN_POLICIES).toHaveLength(40);
-      expect(BUILTIN_POLICIES.map((p) => p.name)).toEqual(POLICY_CATALOG.map((e) => e.name));
+      expect(POLICY_CATALOG.map((p) => p.name)).toEqual(EXPECTED_ORDER);
     });
 
-    it("pins the exact positional order", () => {
-      // A join that iterated the implementation map, sorted for determinism, or
-      // grouped by category would reorder this and change first-deny attribution.
-      expect(BUILTIN_POLICIES.map((p) => p.name)).toEqual(EXPECTED_ORDER);
+    it("the pack carries every catalog entry but the always-on guard, in catalog order, and nothing else", () => {
+      expect(policyPackFixture().map((p) => p.name)).toEqual(
+        POLICY_CATALOG.filter((e) => !e.alwaysOn).map((e) => e.name),
+      );
     });
 
-    it("gives every catalog entry a real implementation", () => {
-      const holes = BUILTIN_POLICIES.filter((p) => typeof p.fn !== "function").map((p) => p.name);
-      expect(holes).toEqual([]);
+    it("the pack's manifest agrees with the catalog on every field the CLI reads", () => {
+      const drift: string[] = [];
+      for (const entry of POLICY_CATALOG.filter((e) => !e.alwaysOn)) {
+        const packed = policyPackFixture().find((p) => p.name === entry.name)!;
+        for (const key of ["description", "category", "defaultEnabled", "match", "params", "displayTitle", "impact"] as const) {
+          if (JSON.stringify(packed[key]) !== JSON.stringify(entry[key])) drift.push(`${entry.name}.${key}`);
+        }
+      }
+      expect(drift).toEqual([]);
     });
 
-    it("assigns 40 DISTINCT implementations, never a shared wrapper", () => {
-      // The wrapper-collapse guard. `fn: (ctx) => IMPLS[name](ctx)` yields 40
-      // distinct function OBJECTS with near-identical source text, which freezes
-      // audit/cache.ts's engineVersion — it then stops changing when policy logic
-      // changes and stale audit results are served for the full 30-day TTL with
-      // no symptom anywhere.
-      expect(new Set(BUILTIN_POLICIES.map((p) => p.fn.toString())).size).toBe(40);
+    it("gives every pack policy a real, DISTINCT implementation", () => {
+      const fns = policyPackFixture().map((p) => p.fn);
+      expect(fns.every((fn) => typeof fn === "function")).toBe(true);
+      expect(new Set(fns.map((fn) => fn.toString())).size).toBe(fns.length);
     });
 
     it("has unique names", () => {
-      // findBuiltin takes the FIRST match and registerPolicy takes the LAST — a
-      // duplicate silently registers one policy fewer while the audit title comes
-      // from the other copy.
-      expect(new Set(BUILTIN_POLICIES.map((p) => p.name)).size).toBe(40);
-    });
-
-    it("adds no fields the catalog did not have", () => {
-      for (const entry of POLICY_CATALOG) {
-        const joined = BUILTIN_POLICIES.find((p) => p.name === entry.name)!;
-        expect(Object.keys(joined).sort()).toEqual([...Object.keys(entry), "fn"].sort());
-      }
+      expect(new Set(POLICY_CATALOG.map((p) => p.name)).size).toBe(40);
     });
   });
 
@@ -88,17 +90,17 @@ describe("policy catalog / implementation split", () => {
     // (`{beta: false, ...entry}`) would pass a truthiness check and still break
     // builtin-policies.test.ts's `expect(p.beta).toBeUndefined()`.
     it("sets beta on zero entries", () => {
-      expect(BUILTIN_POLICIES.filter((p) => "beta" in p).map((p) => p.name)).toEqual([]);
+      expect(POLICY_CATALOG.filter((p) => "beta" in p).map((p) => p.name)).toEqual([]);
     });
 
     it("sets alwaysOn on exactly the self-protection policy", () => {
-      expect(BUILTIN_POLICIES.filter((p) => "alwaysOn" in p).map((p) => p.name)).toEqual([
+      expect(POLICY_CATALOG.filter((p) => "alwaysOn" in p).map((p) => p.name)).toEqual([
         "block-failproofai-commands",
       ]);
     });
 
     it("sets params on exactly the entries that take them", () => {
-      expect(BUILTIN_POLICIES.filter((p) => "params" in p).map((p) => p.name)).toEqual([
+      expect(POLICY_CATALOG.filter((p) => "params" in p).map((p) => p.name)).toEqual([
         "sanitize-api-keys", "block-read-outside-cwd", "block-sudo", "block-rm-rf",
         "block-kubectl", "block-terraform", "block-aws-cli", "block-gcloud",
         "block-az-cli", "block-helm", "block-gh-pipeline", "block-secrets-write",
@@ -111,7 +113,7 @@ describe("policy catalog / implementation split", () => {
 
   describe("counts and ordering the UI depends on", () => {
     it("has 11 default-enabled policies", () => {
-      expect(BUILTIN_POLICIES.filter((p) => p.defaultEnabled)).toHaveLength(11);
+      expect(POLICY_CATALOG.filter((p) => p.defaultEnabled)).toHaveLength(11);
     });
 
     it("pins the category first-appearance order", () => {
@@ -119,25 +121,16 @@ describe("policy catalog / implementation split", () => {
       // dashboard (hooks-client.tsx). Neither has a test of its own, so a reshuffle
       // ships green.
       const seen: string[] = [];
-      for (const p of BUILTIN_POLICIES) if (!seen.includes(p.category)) seen.push(p.category);
+      for (const p of POLICY_CATALOG) if (!seen.includes(p.category)) seen.push(p.category);
       expect(seen).toEqual([
         "Sanitize", "Environment", "Dangerous Commands", "Infra Commands", "Git",
         "Database", "Packages & System", "AI Behavior", "Workflow",
       ]);
     });
 
-    it("registers in catalog order", () => {
+    it("this build registers ONLY the alwaysOn guard", () => {
       clearPolicies();
-      registerBuiltinPolicies(EXPECTED_ORDER);
-      expect(getAllPolicies().map((r) => r.name)).toEqual(
-        EXPECTED_ORDER.map((n) => `failproofai/${n}`),
-      );
-      clearPolicies();
-    });
-
-    it("registers ONLY the alwaysOn guard for an empty enabled set", () => {
-      clearPolicies();
-      registerBuiltinPolicies([]);
+      registerSelfProtectionGuard();
       expect(getAllPolicies().map((r) => r.name)).toEqual([
         "failproofai/block-failproofai-commands",
       ]);
@@ -165,23 +158,23 @@ describe("policy catalog / implementation split", () => {
       expect(offenders).toEqual([]);
     });
 
-    it("never value-imports from builtin-policies (cycle guard)", () => {
-      // policy-evaluator.ts builds POLICY_PARAMS_MAP from BUILTIN_POLICIES at
-      // MODULE SCOPE. A cycle here is a ReferenceError under ESM and
-      // `.filter of undefined` under the CJS bundle — thrown at import time, on
-      // the hook critical path.
+    it("never value-imports from self-protection-guard (cycle guard)", () => {
+      // The guard reads its own entry out of this catalog at MODULE SCOPE. A
+      // cycle here is a ReferenceError under ESM and `.find of undefined` under
+      // the CJS bundle — thrown at import time, on the hook critical path.
       const src = readFileSync(SRC("hooks/policy-catalog.ts"), "utf8");
       const valueImports = src
         .split("\n")
         .filter((l) => /^import\s/.test(l) && !/^import\s+type\s/.test(l));
-      expect(valueImports.filter((l) => l.includes("builtin-policies"))).toEqual([]);
+      expect(valueImports.filter((l) => l.includes("self-protection-guard"))).toEqual([]);
     });
   });
 
   describe("shared pattern list", () => {
-    it("still exports SECRET_PATTERNS from builtin-policies, intact", () => {
-      // Neither catalog metadata nor an implementation: the five sanitize-* fns
-      // test against it AND audit/redact-example.ts imports it from this path.
+    it("still exports SECRET_PATTERNS, intact, for outbound redaction", () => {
+      // Neither catalog metadata nor an implementation: semantic/redact.ts and
+      // audit/redact-example.ts scrub with it (the sanitize-* policies carry
+      // their own copy in the pack).
       // Its hand-written most-specific-first ORDER is load-bearing — a
       // Bearer-wrapped JWT reports as "JWT" today and as "bearer token" if two
       // entries swap.
@@ -196,7 +189,7 @@ describe("policy catalog / implementation split", () => {
     // back to generic copy AND flips `alreadyEnabled` to false — telling users to
     // enable a policy they already have.
     const findings = readFileSync(SRC("audit/findings.ts"), "utf8");
-    const names = new Set(BUILTIN_POLICIES.map((p) => p.name));
+    const names = new Set(POLICY_CATALOG.map((p) => p.name));
 
     const section = (start: string): string => {
       const i = findings.indexOf(start);

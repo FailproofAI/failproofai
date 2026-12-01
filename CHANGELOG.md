@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.18-beta.0 — 2026-11-30
+## 1.0.18-beta.5 — 2026-12-01
+
+### Features
+
+- Policies no longer ship in the npm package: their source, build and tests move to `FailproofAI/policies`, and the CLI compiles in only the always-on self-protection guard (`block-failproofai-commands`, now in `self-protection-guard.ts`). The migration shim that enforced `enabledPolicies` with no pack installed is gone; `failproofai update` installs the pack for such a machine carrying its selection, and fails loudly with the command to run when it cannot reach GitHub, while hooks, `config --status` and `failproofai policies` report those policies as "not enforced" until a pack is installed. The audit replays one pinned pack release by default (`AUDIT_POLICY_PACK`; `FAILPROOFAI_AUDIT_POLICY_PACK_DIR` replays a local copy instead, and the result names the version it used) plus the guard, says so when the pack cannot be fetched, and rescans its cache once because its engine key now names that release (#1115)
 
 ### Fixes
 
@@ -27,6 +31,7 @@
 
 ### Dependencies
 
+- Pin `cross-spawn` to 7.1.0 (a transitive dev dependency through eslint, in the root and `sdk/typescript`) for GHSA-ghv9-86vm-4v8m, which turned the Supply Chain OSV scan red on `main` (#1115)
 - `fpai-collect`: update `notify` from 8.2.2 to 9.0.0 and `rusqlite` from 0.42.0 to 0.43.0 (#1049)
 - Update `posthog-node` from 5.73.0 to 6.0.5. The dashboard server's events now go to PostHog's Capture V1 endpoint (`/i/v1/analytics/events`) and keep the `$lib` they set, so they report `$lib: failproofai` with a `$lib_version` instead of `posthog-node`; the real delivery test checks the new endpoint, its bearer token, per-event acknowledgements and retries (#1043)
 

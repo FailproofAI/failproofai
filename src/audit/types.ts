@@ -179,6 +179,11 @@ export interface AuditResult {
    *  Lets the dashboard answer "is this policy already on?" for
    *  detector-mapped policies that may not have hit during this audit. */
   enabledBuiltinNames: string[];
+  /** The pinned policy pack this audit replayed, or why none was. Absent on
+   *  results written before policies left the npm package. */
+  policyPack?:
+    | { kind: "loaded"; version: string }
+    | { kind: "unavailable"; reason: string };
 }
 
 /**

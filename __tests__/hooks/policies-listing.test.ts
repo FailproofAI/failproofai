@@ -435,10 +435,10 @@ describe("renderPoliciesScreen", () => {
     cloud: null,
   };
 
-  it("counts the builtins this build enforces itself when no pack is installed, naming none", async () => {
-    // The migration shim: handler.ts registers enabledPolicies when no regex
-    // pack is installed. Without this section the screen showed nothing for a
-    // machine enforcing all of them, while config --status counted them.
+  it("says enabled policies with no pack behind them are not enforced, naming none", async () => {
+    // Policies left the npm package: a machine that enabled them under an older
+    // build has them in enabledPolicies, no pack, and nothing enforcing them.
+    // The screen must say so rather than show nothing.
     const { renderPoliciesScreen } = await import("@/src/hooks/manager");
     const lines = renderPoliciesScreen(
       {
@@ -455,8 +455,29 @@ describe("renderPoliciesScreen", () => {
     expect(lines).toEqual([
       "failproof ai  v1.0.11  ·  Policies",
       "",
-      "BUILT IN  2 on, from before packs",
-      "  Move them into a pack:  failproofai policies add FailproofAI/policies",
+      "NOT ENFORCED  2 enabled, no pack installed",
+      "  Install them:  failproofai policies add FailproofAI/policies",
+    ]);
+  });
+
+  it("names this project's policies the installed pack does not take, and how to turn them on", async () => {
+    // A pack is per user; a project's own selection was never carried into it.
+    const { renderPoliciesScreen } = await import("@/src/hooks/manager");
+    const lines = renderPoliciesScreen(
+      {
+        ...SCREEN,
+        packs: [],
+        attention: null,
+        legacy: [{ name: "block-rm-rf", description: "Block recursive force deletes" }],
+        legacyReason: "not-in-pack",
+      },
+      { version: "1.0.11", cols: 104, color: false },
+    );
+    expect(lines).toEqual([
+      "failproof ai  v1.0.11  ·  Policies",
+      "",
+      "NOT ENFORCED  1 enabled in this project, not in your pack",
+      "  Turn them on:  failproofai policies add block-rm-rf",
     ]);
   });
 

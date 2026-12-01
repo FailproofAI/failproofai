@@ -12,12 +12,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
-import { BUILTIN_POLICIES } from "../hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../hooks/self-protection-guard";
+import { currentReplayPack } from "./replay";
 import { AUDIT_DETECTORS } from "./detectors";
 import type { TranscriptAuditResult, DetectorSessionState } from "./types";
 import { auditCacheDir } from "../hooks/fp-home";
 
 let cachedEngineVersion: string | null = null;
+/** The replay-pack identity `cachedEngineVersion` was computed for. */
+let cachedEngineFor: string | null = null;
 let cachedDetectorVersion: string | null = null;
 
 /**
@@ -44,26 +47,21 @@ let cachedDetectorVersion: string | null = null;
  * whole history each time.
  */
 function getEngineVersion(): string {
-  if (cachedEngineVersion) return cachedEngineVersion;
-  const builtinBlob = BUILTIN_POLICIES
-    .map((p) => `${p.name}|${p.fn.toString()}`)
-    .sort()
-    .join("\n");
-  // Packs are NOT in this key, and that is the whole point of the audit's design
-  // rather than an omission.
+  // What `replay.ts` evaluates: the compiled-in guard, plus the ONE pinned pack
+  // release it loaded (by artifact digest), or the fact that it loaded none — an
+  // audit run without the pack must never reuse results computed with it, and
+  // vice versa.
   //
-  // `replay.ts` evaluates `BUILTIN_POLICIES` and nothing else — it never reads
-  // `readInstalledPacks()`, and third-party pack policies are never replayed. So
-  // an installed pack cannot change an audit result, and folding its identity in
-  // here invalidated every cached transcript on a change that provably produces
-  // the same answers: a full rescan of thousands of transcripts to arrive back
-  // where it started. That was survivable while packs were rare; policies ARE
-  // packs now, so installing or removing one is routine.
-  //
-  // If audit is ever extended to evaluate what a pack would actually have
-  // caught, this key has to carry pack identity again — and that change belongs
-  // in the same commit as the one that makes it true.
-  cachedEngineVersion = createHash("sha1").update(builtinBlob).digest("hex").slice(0, 16);
+  // Installed packs are NOT in this key, and that is the whole point of the
+  // audit's design rather than an omission: replay never reads
+  // `readInstalledPacks()`, so installing or removing one cannot change an audit
+  // result, and folding it in would cold-rescan every transcript for nothing.
+  const pack = currentReplayPack();
+  const packId = pack === null ? "uninitialized" : pack.kind === "loaded" ? `pack:${pack.digest}` : "pack:none";
+  if (cachedEngineVersion && cachedEngineFor === packId) return cachedEngineVersion;
+  const blob = `${SELF_PROTECTION_POLICY.name}|${SELF_PROTECTION_POLICY.fn.toString()}\n${packId}`;
+  cachedEngineVersion = createHash("sha1").update(blob).digest("hex").slice(0, 16);
+  cachedEngineFor = packId;
   return cachedEngineVersion;
 }
 

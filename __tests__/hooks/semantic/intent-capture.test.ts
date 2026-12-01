@@ -38,7 +38,7 @@ import { buildEnvelope, MAX_USER_MESSAGE_CHARS } from "../../../src/hooks/semant
 import { normalizeCliPayload } from "../../../src/hooks/normalize-cli-payload";
 import { canonicalizeEventType } from "../../../src/hooks/handler";
 import { resolveTranscriptPath } from "../../../src/hooks/resolve-transcript-path";
-import { registerBuiltinPolicies } from "../../../src/hooks/builtin-policies";
+import { registerFixturePolicies } from "../../helpers/policy-pack-fixture";
 import { clearPolicies } from "../../../src/hooks/policy-registry";
 import { evaluatePolicies } from "../../../src/hooks/policy-evaluator";
 import {
@@ -1043,7 +1043,8 @@ describe("Cursor: a <user_query> tag inside a prompt is not the prompt", () => {
 
       // The real stop gate, formatted the way Cursor receives it.
       clearPolicies();
-      registerBuiltinPolicies(["require-push-before-stop"]);
+      // The policy ships in the FailproofAI/policies pack; this is its frozen fixture.
+      await registerFixturePolicies(["require-push-before-stop"]);
       const sid = fx.SID.cursor;
       const stop = await evaluatePolicies("Stop", { session_id: sid, hook_event_name: "stop" }, { sessionId: sid, cwd: repo, cli: "cursor" });
       expect(stop.decision).toBe("deny");

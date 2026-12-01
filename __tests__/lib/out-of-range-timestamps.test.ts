@@ -31,6 +31,7 @@ const HUGE_INTEGER = "4611686018427387904";
 let root: string;
 const prevHome = process.env.HERMES_HOME;
 const prevDbPath = process.env.HERMES_DB_PATH;
+const prevOpenCodeDb = process.env.OPENCODE_DB_PATH;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "fpai-out-of-range-"));
@@ -67,8 +68,24 @@ beforeAll(async () => {
   writeFileSync(join(root, "big.sqlite"), Buffer.from(big.export()));
   big.close();
 
+  // An OpenCode session whose second message and tool result carry times a
+  // Date cannot hold: a nanosecond INTEGER and a REAL 1e20.
+  const oc = new SQL.Database();
+  oc.run("CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, slug TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER)");
+  oc.run("CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)");
+  oc.run("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)");
+  oc.run("INSERT INTO session VALUES ('ses_1', 'p1', 's', '/work', 't', ?, ?)", [GOOD_MS, GOOD_MS]);
+  oc.run(`INSERT INTO message VALUES ('m1', 'ses_1', ${GOOD_MS}, ${GOOD_MS}, '{"role":"user"}'), ('m2', 'ses_1', ${HUGE_INTEGER}, ${HUGE_INTEGER}, '{"role":"assistant"}'), ('m3', 'ses_1', 1e20, 1e20, '{"role":"assistant"}')`);
+  oc.run("INSERT INTO part VALUES ('p1', 'm1', 'ses_1', ?, ?, ?)", [GOOD_MS, GOOD_MS, JSON.stringify({ type: "text", text: "hi" })]);
+  oc.run(`INSERT INTO part VALUES ('p2', 'm2', 'ses_1', ${HUGE_INTEGER}, ${HUGE_INTEGER}, ?)`, [
+    JSON.stringify({ type: "tool", tool: "read", state: { status: "completed", input: {}, output: "ok", time: { start: GOOD_MS, end: 1e20 } } }),
+  ]);
+  writeFileSync(join(root, "opencode.db"), Buffer.from(oc.export()));
+  oc.close();
+
   delete process.env.HERMES_DB_PATH;
   process.env.HERMES_HOME = root;
+  process.env.OPENCODE_DB_PATH = join(root, "opencode.db");
 });
 
 afterAll(() => {
@@ -76,6 +93,8 @@ afterAll(() => {
   else process.env.HERMES_HOME = prevHome;
   if (prevDbPath === undefined) delete process.env.HERMES_DB_PATH;
   else process.env.HERMES_DB_PATH = prevDbPath;
+  if (prevOpenCodeDb === undefined) delete process.env.OPENCODE_DB_PATH;
+  else process.env.OPENCODE_DB_PATH = prevOpenCodeDb;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -178,3 +197,16 @@ describe("Hermes project list with out-of-range sessions", () => {
   });
 });
 
+describe("OpenCode session with out-of-range times", () => {
+  it("opens, giving each unreadable time the previous one", async () => {
+    const { getOpenCodeSessionLog } = await import("@/lib/opencode-sessions");
+    const log = await getOpenCodeSessionLog("ses_1");
+    expect(log).not.toBeNull();
+    const times = log!.entries.map((e) => e.timestamp);
+    expect(times).toHaveLength(3);
+    const good = new Date(GOOD_MS).toISOString();
+    expect(times).toEqual([good, good, good]);
+    const tool = log!.entries[1] as unknown as { message: { content: { type: string; result?: { timestamp: string } }[] } };
+    expect(tool.message.content.find((b) => b.type === "tool_use")?.result?.timestamp).toBe(good);
+  });
+});

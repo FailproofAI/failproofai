@@ -1,6 +1,6 @@
 {
   "name": "failproofai",
-  "version": "1.0.18",
+  "version": "1.0.19-beta.0",
   "description": "The reliability layer for AI agents: see every failure, stop it in realtime. Policies hooked into 12 agent harnesses — Claude Code, Codex, Cursor, Hermes, OpenClaw and more — block the tool call before it runs. Local dashboard included, no account needed.",
   "bin": {
     "failproofai": "./dist/cli.mjs",
@@ -124,7 +124,6 @@
     "sharp": "0.35.5",
     "source-map-js": "1.2.2",
     "browserslist": "4.28.8",
-    "minimatch": "11.0.3",
-    "cross-spawn": "7.1.0"
+    "minimatch": "11.0.3"
   }
 }

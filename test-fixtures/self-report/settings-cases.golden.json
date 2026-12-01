@@ -1,0 +1,320 @@
+{
+  "_comment": "Every Self Reports settings reader (the CLI's resolveSelfReport, the daemon's effective_settings and its HTTP settings cache) must reach the same on/off for each case. `file` null means no self-report.json; `text` is a raw file body. `currentEnrolment` is the enrolment id the machine is enrolled as (absent while enrolled: the credential cannot be read); a cloud file decides only when its `enrolment` matches it.",
+  "cases": [
+    {
+      "name": "no file, not enrolled: on by default",
+      "file": null,
+      "enrolled": false,
+      "on": true
+    },
+    {
+      "name": "no file, enrolled: off until the daemon writes the org setting",
+      "file": null,
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "local file on, not enrolled",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "local",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": false,
+      "on": true
+    },
+    {
+      "name": "local file on, enrolled: ignored until the org setting arrives",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "local",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "local file off, not enrolled",
+      "file": {
+        "version": 1,
+        "enabled": false,
+        "source": "local",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": false,
+      "on": false
+    },
+    {
+      "name": "cloud file on, enrolled",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": true,
+      "on": true,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "cloud file on, enrolled as another org: off until this org's setting arrives",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-b"
+    },
+    {
+      "name": "cloud file on with no enrolment (an older daemon), enrolled: off until rewritten",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "cloud file on, enrolled with an unreadable credential: off",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": true,
+      "on": false
+    },
+    {
+      "name": "cloud file off, enrolled",
+      "file": {
+        "version": 1,
+        "enabled": false,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "cloud file on, not enrolled (left from an org; the daemon removes it)",
+      "file": {
+        "version": 1,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": false,
+      "on": true
+    },
+    {
+      "name": "version 2, local, on, not enrolled: unsupported, off",
+      "file": {
+        "version": 2,
+        "enabled": true,
+        "source": "local",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": false,
+      "on": false
+    },
+    {
+      "name": "version 2, cloud, on, enrolled: unsupported, off",
+      "file": {
+        "version": 2,
+        "enabled": true,
+        "source": "cloud",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z",
+        "enrolment": "enrolment-a"
+      },
+      "enrolled": true,
+      "on": false,
+      "currentEnrolment": "enrolment-a"
+    },
+    {
+      "name": "version 0: unsupported, off",
+      "file": {
+        "version": 0,
+        "enabled": true,
+        "source": "local",
+        "categories": [
+          {
+            "name": "looping",
+            "description": "You keep repeating the same or circular steps without making progress."
+          }
+        ],
+        "guidance": null,
+        "mcp": {
+          "port": 4319,
+          "url": "http://127.0.0.1:4319/mcp"
+        },
+        "updatedAt": "2026-11-27T10:00:00Z"
+      },
+      "enrolled": false,
+      "on": false
+    },
+    {
+      "name": "unparsable file: off",
+      "text": "{not json",
+      "enrolled": false,
+      "on": false
+    }
+  ],
+  "enrolmentIds": [
+    {
+      "url": "https://app.example.test",
+      "machineId": "machine-1",
+      "token": "tok-org-a",
+      "id": "6717885485f102770227c9e8b66bd52f"
+    },
+    {
+      "url": "https://app.example.test",
+      "machineId": "machine-1",
+      "token": "tok-org-b",
+      "id": "fad1c08a1a8ea89c571d6f3f942c3400"
+    },
+    {
+      "url": "http://localhost:3000/",
+      "machineId": "m-ü",
+      "token": "t",
+      "id": "9cf9e654c5587423dd7500f1786f16af"
+    }
+  ]
+}

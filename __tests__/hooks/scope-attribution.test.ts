@@ -58,7 +58,7 @@ describe("which scopes actually hold hooks", () => {
     );
     const pluginDir = join(home, ".hermes", "plugins", "failproofai");
     mkdirSync(pluginDir, { recursive: true });
-    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", ".failproofai-managed"]) {
+    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py", ".failproofai-managed"]) {
       writeFileSync(join(pluginDir, file), "", "utf8");
     }
 

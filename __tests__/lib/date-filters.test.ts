@@ -169,4 +169,11 @@ describe("rehydrateDates", () => {
     expect(result[0].lastModified).toBeInstanceOf(Date);
     expect(result[0].lastModified.getTime()).toBe(date.getTime());
   });
+
+  it("keeps an unknown date unknown instead of turning null into 1970", () => {
+    // An Invalid Date reaches the client as null.
+    const items = [{ name: "test", lastModified: null as unknown as Date }];
+    const result = rehydrateDates(items);
+    expect(Number.isNaN(result[0].lastModified.getTime())).toBe(true);
+  });
 });

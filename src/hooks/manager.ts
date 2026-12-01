@@ -818,7 +818,11 @@ async function installHooksImpl(
     // switching nothing on and announcing them enabled would enforce nothing.
     // Ours is not installed whenever `missing` is non-empty (it carries every
     // name `fromPack` can hold), so `only` here replaces no existing selection.
-    const installed = hasInstalledRegexPacks() ? readInstalledPacks().packs : [];
+    // Observe-mode packs log and never decide, so one carrying a name does not
+    // enforce it: only enforcing packs count as its provider.
+    const installed = hasInstalledRegexPacks()
+      ? readInstalledPacks().packs.filter((pack) => pack.effect !== "observe")
+      : [];
     const providerOf = (name: string) => installed.find((pack) => pack.policies.some((p) => p.name === name));
     const missing = fromPack.filter((name) => !providerOf(name));
     for (const name of fromPack) {

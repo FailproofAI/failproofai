@@ -319,6 +319,32 @@ describe("hooks/manager", () => {
       }
     });
 
+    // A name carried from the saved config, which an installed observe-mode pack
+    // declares: observe packs log and never decide, so ours is fetched for it.
+    it("does not count an observe-mode pack as providing a carried name: ours is fetched for it", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: ["block-rm-rf"] });
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/watch", effect: "observe", policies: [{ name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo"]);
+        expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf", "block-sudo"] });
+      } finally {
+        vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: [] });
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+      }
+    });
+
     it("fetches nothing when an installed pack carries every requested name", async () => {
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(readFileSync).mockReturnValue("{}");

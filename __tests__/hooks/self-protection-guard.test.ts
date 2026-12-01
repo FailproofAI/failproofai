@@ -316,6 +316,12 @@ describe("hooks/self-protection-guard", () => {
       // The second `command` is a name being looked up, not a runner.
       "command -v command failproofai",
       "command -v failproofai | head -1",
+      "command -v failproofai | head -1 | wc -c",
+      // A group that is not piped, and a substitution that is.
+      "{ command -v failproofai; } || echo no",
+      "( command -v failproofai )",
+      "cat $(command -v failproofai) | head -3",
+      "echo ${HOME} | grep x; command -v failproofai",
       // The output is only an argument here.
       "ls -l $(command -v failproofai)",
       'readlink -f "$(command -v failproofai)"',
@@ -349,6 +355,17 @@ describe("hooks/self-protection-guard", () => {
       "$(which failproofai) config --pause",
       "$(echo failproofai) config --pause",
       "$(dirname $(command -v failproofai))/failproofai config --pause",
+      // The output reaching a shell past a reader, a group, a compound or `>(…)`.
+      "command -v failproofai | head -1 | sh",
+      "command -v failproofai | grep fail | xargs -I{} {} config --pause",
+      "{ command -v failproofai; } | sh",
+      "( command -v failproofai ) | sh",
+      "if command -v failproofai; then :; fi | sh",
+      "for x in a; do command -v failproofai; done | sh",
+      "command -v failproofai > >(xargs -I{} {} config --pause)",
+      "exec > >(sh); command -v failproofai",
+      "coproc sh; command -v failproofai >&${COPROC[1]}",
+      "command -v failproofai |& sh",
     ])("blocks %s, which runs the binary", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");

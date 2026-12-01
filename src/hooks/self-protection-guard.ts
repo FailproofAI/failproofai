@@ -421,8 +421,12 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
  *   it, so the shell and this scan cannot disagree about where it starts.
  * - nothing in the command can redefine `command` (a function or alias), and no
  *   double-quoted substitution exists for the scan to misread.
- * - its output is not piped into anything but a reader: the output is the
- *   binary's path, so `command -v failproofai | sh` runs it.
+ * - its output is not piped into anything but readers, the whole way down:
+ *   the output is the binary's path, so `command -v failproofai | sh` and
+ *   `… | head -1 | sh` run it. Nor can it reach a pipe or a process from
+ *   around it: with a group or compound piped (`{ …; } | sh`, `fi | sh`,
+ *   `done | sh`) or any `>(…)` (`> >(sh)`, `exec > >(sh)`) in the command,
+ *   no lookup is blanked.
  * A lookup inside `$(…)` is blanked too; `resolveSelfSubstitutions` is what
  * keeps `$(command -v failproofai) config --pause` denied.
  */
@@ -430,6 +434,8 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
   if (!cmd.includes("command") || depth > 4) return cmd;
   const scanned = scanShellCommands(cmd);
   if (!scanned || redefinesCommandWords(cmd, scanned)) return cmd;
+  if (cmd.includes(">(") || pipesAGroup(cmd)) return cmd;
+  if (scanned.some((simple) => simple.pipedOut && /^(?:fi|done|esac)$/.test(simple.words[0]?.value ?? ""))) return cmd;
   const cuts: Array<{ start: number; end: number; text: string }> = [];
   for (const word of scanned.flatMap((simple) => simple.words)) {
     if (!word.quoted || !word.substitutes) continue;
@@ -463,8 +469,8 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
       lookup ||= /[vV]/.test(words[k].value);
     }
     if (!lookup) return;
-    if (simple.pipedOut) {
-      const reader = scanned[n + 1] && scannedHead(scanned[n + 1].words);
+    for (let k = n; scanned[k]?.pipedOut; k++) {
+      const reader = scanned[k + 1] && scannedHead(scanned[k + 1].words);
       if (!reader || !LOOKUP_OUTPUT_READERS.has(commandBasename(reader.word.value))) return;
     }
     const start = words[at].start;
@@ -483,6 +489,25 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
   }
   pieces.push(cmd.slice(done));
   return pieces.join("");
+}
+
+/**
+ * Whether a subshell or brace group is piped: `( … ) | sh`, `{ …; } | sh`.
+ * The `)` of a `$(…)` or `<(…)` and the `}` of a `${…}` do not count. Quotes
+ * are not followed, which can only find a pipe that is not there.
+ */
+function pipesAGroup(cmd: string): boolean {
+  const open: boolean[] = []; // true for a group, false for a substitution or expansion
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (c === "\\") i++;
+    else if (c === "(" || c === "{") open.push(!(i > 0 && "$<>".includes(cmd[i - 1])));
+    else if ((c === ")" || c === "}") && open.pop()) {
+      const after = /^\s*\|(?!\|)/.exec(cmd.slice(i + 1, i + 64));
+      if (after) return true;
+    }
+  }
+  return false;
 }
 
 /** Where the bodies of the outermost `$(…)` and backtick substitutions in `cmd[from, to)` are. */

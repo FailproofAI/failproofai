@@ -34,7 +34,7 @@ if (!socketPath) {
   process.exit(1);
 }
 
-const { startWorkerServer } = await import("../src/hooks/worker-server");
+const { startWorkerServer, hasActiveHooks } = await import("../src/hooks/worker-server");
 const server = startWorkerServer(socketPath, shutdown);
 
 server.on("error", (err) => {
@@ -49,7 +49,12 @@ console.error(`[failproofai-worker] listening on ${socketPath}`);
 const SHUTDOWN_GRACE_MS = 5_000;
 
 function shutdown() {
-  setTimeout(() => process.exit(0), SHUTDOWN_GRACE_MS).unref();
+  // A hook still running is left to finish: its own task deadline bounds it.
+  const exitWhenIdle = () => {
+    if (hasActiveHooks()) setTimeout(exitWhenIdle, 250).unref();
+    else process.exit(0);
+  };
+  setTimeout(exitWhenIdle, SHUTDOWN_GRACE_MS).unref();
   server.close(() => process.exit(0));
 }
 process.on("SIGTERM", shutdown);

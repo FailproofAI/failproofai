@@ -193,6 +193,12 @@ export function runQueuedTask(task: (release: () => void) => Promise<void>, sett
   void task(release).then(finish, finish);
 }
 
+let activeHooks = 0;
+/** True while a hook request is queued or running. Shutdown waits for it, bounded by the task deadlines. */
+export function hasActiveHooks(): boolean {
+  return activeHooks > 0;
+}
+
 let processingChain: Promise<void> = Promise.resolve();
 function enqueue(task: (release: () => void) => Promise<void>): void {
   processingChain = processingChain.then(() => new Promise<void>((settle) => runQueuedTask(task, settle))).catch(() => {});
@@ -274,6 +280,7 @@ function handleConnection(socket: Socket, shutdown: () => void): void {
         })
         .catch(() => {});
 
+      activeHooks++;
       enqueue(async (release) => {
         try {
           const result = await evaluateHookEvent(request.hookEvent, request.cli, request.stdin, {
@@ -299,6 +306,8 @@ function handleConnection(socket: Socket, shutdown: () => void): void {
           const msg = err instanceof Error ? err.message : String(err);
           hookLogWarn(`worker: evaluateHookEvent threw: ${msg}`);
           deliver(encodeFrame({ type: "error", message: msg }));
+        } finally {
+          activeHooks--;
         }
       });
     }

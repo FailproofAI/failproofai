@@ -535,6 +535,12 @@ impl PolicyStore {
         &self.root
     }
 
+    /// The highest deployment the server has offered this process (the
+    /// rollback floor). A response below it is an out-of-order older answer.
+    pub fn server_high_water(&self) -> u64 {
+        self.server_high_water.load(Ordering::Relaxed)
+    }
+
     /// Forgets the highest deployment the server has offered this process.
     ///
     /// The deployment counter is the server's per (org, machine) — a different
@@ -679,10 +685,11 @@ impl PolicyStore {
         if let Some(active) = &previous
             && active.deployment > desired.deployment
         {
-            eprintln!(
-                "[failproofaid] local active deployment {} is ahead of the server's {}; \
+            tracing::warn!(
+                "local active deployment {} is ahead of the server's {}; \
                  taking the server's state (the local pointer is not authority)",
-                active.deployment, desired.deployment
+                active.deployment,
+                desired.deployment
             );
         }
 
@@ -1053,9 +1060,9 @@ pub fn spawn_integrity_monitor(
             match store.repair_active_from_cache() {
                 Ok(0) => {}
                 Ok(repaired) => {
-                    eprintln!("[failproofaid] repaired {repaired} cloud-managed policy artifact(s)")
+                    tracing::info!("repaired {repaired} cloud-managed policy artifact(s)")
                 }
-                Err(err) => eprintln!("[failproofaid] cloud policy integrity error: {err}"),
+                Err(err) => tracing::warn!("cloud policy integrity error: {err}"),
             }
 
             let deadline = Instant::now() + interval;

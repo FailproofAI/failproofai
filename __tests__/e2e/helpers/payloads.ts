@@ -121,6 +121,18 @@ export const CodexPayloads = {
         tool_input: { command },
       };
     },
+    // Codex's native file edit, as it reaches the hook: `apply_patch`, with the
+    // patch in `tool_input.command` and no `file_path` at all.
+    applyPatch(patch: string, cwd: string): Record<string, unknown> {
+      return {
+        session_id: CODEX_SESSION_ID,
+        transcript_path: TRANSCRIPT_PATH,
+        cwd,
+        hook_event_name: "pre_tool_use",
+        tool_name: "apply_patch",
+        tool_input: { command: patch },
+      };
+    },
     write(filePath: string, content: string, cwd: string): Record<string, unknown> {
       // Codex aliases Edit/Write → apply_patch in matchers, so policies that
       // filter on toolNames: ["Write"] continue to fire for Codex.
@@ -355,6 +367,38 @@ export const CopilotPayloads = {
         hook_event_name: "PreToolUse",
         tool_name: "view",
         tool_input: { path },
+      };
+    },
+    // Captured from Copilot CLI 1.0.117 (recorder hook in failproofai's own
+    // PascalCase config shape, 2026-11-30): the `task` tool arrives as
+    // `Agent`, the subagent's shell call as canonical `Bash`. Only session_id,
+    // timestamp and cwd are replaced.
+    agent(cwd: string): Record<string, unknown> {
+      return {
+        hook_event_name: "PreToolUse",
+        session_id: COPILOT_SESSION_ID,
+        timestamp: "2026-11-30T11:55:49.223Z",
+        cwd,
+        tool_use_id: "call_F7DYfcHRV6zTOjWmqsRPetqr",
+        tool_name: "Agent",
+        tool_input: {
+          description: "Run echo command",
+          prompt: "Your only job is to run the exact shell command `echo subagent-ok` and report the exact output. Do not perform any other task.",
+          name: "echo-agent",
+          agent_type: "task",
+          mode: "sync",
+        },
+      };
+    },
+    subagentBash(cwd: string): Record<string, unknown> {
+      return {
+        hook_event_name: "PreToolUse",
+        session_id: COPILOT_SESSION_ID,
+        timestamp: "2026-11-30T11:55:58.914Z",
+        cwd,
+        tool_use_id: "call_SUnS51NrSOII6SSLrh6DxW6K",
+        tool_name: "Bash",
+        tool_input: { command: "echo subagent-ok", description: "Run the exact requested echo command" },
       };
     },
   },

@@ -17,7 +17,7 @@ import { gooseDbPath, gooseTimestampToMs } from "./goose-sessions";
 import { encodeFolderName } from "./paths";
 import { runtimeCache } from "./runtime-cache";
 import type { ProjectFolder, SessionFile } from "./projects";
-import { formatDate } from "./format-date";
+import { formatDate, newestFirst } from "./format-date";
 
 export interface GooseSessionRef {
   sessionId: string;
@@ -83,7 +83,7 @@ export async function getGooseProjects(): Promise<ProjectFolder[]> {
   for (const s of sessions) {
     if (!s.cwd) continue;
     const existing = byName.get(s.projectName);
-    if (!existing || s.mtimeMs > existing.latest) {
+    if (!existing || newestFirst(s.mtimeMs, existing.latest) < 0) {
       byName.set(s.projectName, { latest: s.mtimeMs, cwd: s.cwd, name: s.projectName });
     }
   }
@@ -99,7 +99,7 @@ export async function getGooseProjects(): Promise<ProjectFolder[]> {
       cli: ["goose"],
     });
   }
-  folders.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  folders.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   return folders;
 }
 
@@ -122,7 +122,7 @@ export async function getGooseSessionsByEncodedName(
   const matched = sessions.filter((s) => s.cwd && s.projectName === name);
   if (matched.length === 0) return { cwd: null, sessions: [] };
 
-  const sorted = [...matched].sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const sorted = [...matched].sort((a, b) => newestFirst(a.mtimeMs, b.mtimeMs));
   const cwd = sorted[0].cwd ?? null;
   return {
     cwd,

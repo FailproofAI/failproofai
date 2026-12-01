@@ -15,11 +15,13 @@
 // produce byte-identical output to the canonical spelling. A near-copy that
 // drifts is exactly what having three commands cost in the first place.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { cpSync } from "node:fs";
+import { POLICY_PACK_FIXTURE_DIR } from "../helpers/policy-pack-fixture";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { RETIRED_CORE_ALIASES } from "../../src/hooks/pack-store";
@@ -44,11 +46,9 @@ let coreServer: Server;
 beforeAll(async () => {
   packageRoot = mkdtempSync(join(tmpdir(), "fpai-surface-pkg-"));
   const packDir = join(packageRoot, "policy-pack");
-  execFileSync(
-    "bun",
-    ["scripts/build-policy-pack.mjs", "--out", packDir],
-    { cwd: resolve(__dirname, "../.."), stdio: ["pipe", "pipe", "inherit"] },
-  );
+  // The pack's source moved to FailproofAI/policies; this is the frozen release
+  // bundle of it (see __tests__/helpers/policy-pack-fixture.ts).
+  cpSync(POLICY_PACK_FIXTURE_DIR, packDir, { recursive: true });
 
   // `core` is FETCHED now — the package carries no copy. Served locally so
   // these tests do not depend on github.com being reachable, and so a CI run

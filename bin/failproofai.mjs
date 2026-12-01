@@ -6,6 +6,7 @@
  *   --hook <event>        Hook event from Claude Code (minimal startup latency)
  *   --version / -v        Print version and exit
  *   --help / -h           Show usage and exit
+ *   --no-color            Suppress ANSI color output
  *   policies              Manage policies (list / install / uninstall)
  *   (default)             Launch production dashboard
  */
@@ -33,6 +34,15 @@ if (!process.env.FAILPROOFAI_DIST_PATH) {
 }
 
 const args = process.argv.slice(2);
+
+// Global presentation flag: consume it before aliases, help routing, and
+// subcommand validation so it works in any position without loading the TUI.
+if (args.includes("--no-color")) {
+  process.env.NO_COLOR = "1";
+  for (let i = args.length - 1; i >= 0; i--) {
+    if (args[i] === "--no-color") args.splice(i, 1);
+  }
+}
 
 // ── one noun for policies ──────────────────────────────────────────────────
 // `policies`, `policy` and `pack` were three commands for one idea, two of them
@@ -179,10 +189,30 @@ if (hookIdx >= 0) {
       const { evaluateHookEvent } = await import("../src/hooks/handler");
       const stdinRead = await readStdinPayload();
 
+      // Devin runs Claude Code's hooks too. Whether Devin is the agent above
+      // this process can only be read here (the worker's parent is the daemon),
+      // so a Claude-path report call made under Devin is marked for the worker.
+      const { selfReportMarkDevinOrigin } = await import("../src/hooks/self-report-devin");
+      // Likewise which agent process a Claude Code / Codex report call came
+      // from, so its stdio server can tell this call's row from another
+      // session's (self-report-ancestry.ts).
+      const { selfReportMarkAgentPid } = await import("../src/hooks/self-report-ancestry");
+      const { canonicalizeEventType } = await import("../src/hooks/handler");
+      // And this process's PATH (the agent's, unlike the daemon worker's), for
+      // the guard that asks where a bare `grep` really resolves (agent-path.ts).
+      const { markAgentPath } = await import("../src/hooks/agent-path");
+      // And where this agent keeps its configs (its CODEX_HOME, HOME, …), for
+      // the Self Reports exemption, which must read the agent's registration,
+      // not the one the daemon's environment points at (agent-env.ts).
+      const { markAgentEnv } = await import("../src/hooks/agent-env");
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,
         cli,
-        stdin: stdinRead.payload,
+        stdin: markAgentEnv(
+          markAgentPath(
+            selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
+          ),
+        ),
         // The client's own cwd IS the originating CLI session's cwd — this
         // process is spawned fresh, at that location, by the calling agent
         // CLI's own hook mechanism. See daemon-client.ts / PROTOCOL.md.
@@ -314,6 +344,43 @@ if (hookIdx >= 0) {
   }
 }
 
+// mcp [--agent <integration>] — the Self Reports MCP server over stdio, spawned
+// by an agent that registered it. Outside runCli() like --hook: stdout is the
+// JSON-RPC stream, so nothing else (layout notices, onboarding, the install
+// report) may run or print first, and it must work with no daemon.
+const SELF_REPORT_MCP_HELP = {
+  name: "mcp",
+  usage: [["failproofai mcp [--agent <agent>]", "Serve the Self Reports tool over stdio MCP"]],
+  options: [
+    ["--agent <agent>", "The agent this server was registered for"],
+    ["", "claude, codex, copilot, cursor, opencode, pi,"],
+    ["", "hermes, openclaw, factory, devin, antigravity, goose"],
+  ],
+};
+if (args[0] === "mcp") {
+  if (args.includes("--help") || args.includes("-h")) {
+    await printHelp(SELF_REPORT_MCP_HELP);
+    await exitAfterFlush(0);
+  }
+  const agentIdx = args.indexOf("--agent");
+  const agentArg = agentIdx >= 0 ? args[agentIdx + 1] : undefined;
+  const stray = args.slice(1).find((a, i) => a !== "--agent" && args[i] !== "--agent");
+  if ((agentIdx >= 0 && (!agentArg || agentArg.startsWith("-"))) || stray) {
+    process.stderr.write(
+      `✕ ${stray ? `Unexpected argument: ${stray}.` : "Missing agent name after --agent."}\n  Run  failproofai help mcp  for usage.\n`,
+    );
+    await exitAfterFlush(1);
+  }
+  try {
+    const { runSelfReportMcpServer } = await import("../src/hooks/self-report-mcp");
+    await runSelfReportMcpServer({ agent: agentArg });
+    await exitAfterFlush(0);
+  } catch (err) {
+    process.stderr.write(`✕ failproofai mcp: ${err instanceof Error ? err.message : String(err)}\n`);
+    await exitAfterFlush(1);
+  }
+}
+
 /**
  * Centralised error handler for all CLI subcommands.
  * CliError  → clean message, no stack trace, exit exitCode (1 or 2)
@@ -420,6 +487,7 @@ async function runCli() {
       ["", "hermes, openclaw, factory, devin, antigravity, goose"],
       ["--scope <scope>", "user, project, local (default user); all when removing"],
       ["--beta", "Include beta policies"],
+      ["--no-color", "Plain output, same as NO_COLOR=1, for any command"],
       ["-c, --custom <file>", "With --install, add a custom policy file (repeatable)"],
       ["", "--uninstall -c removes every custom policy file"],
       ["--releases", "With show: list its releases, and which one is here"],
@@ -469,7 +537,7 @@ async function runCli() {
   // at all, only the paragraph in the top-level dump that this rewrite moved.
   // `help` and `publish` are new. `policy` and `pack` are canonicalized to
   // `policies` above and never reach this list.
-  const SUBCOMMANDS = ["policies", "audit", "config", "uninstall", "backfill", "flush", "harness", "otel", "jev", "publish", "update", "migrate", "help"];
+  const SUBCOMMANDS = ["policies", "audit", "config", "uninstall", "backfill", "flush", "harness", "otel", "jev", "self-report", "publish", "update", "migrate", "help"];
   // ── help ─────────────────────────────────────────────────────────────────
   //
   // The index and the reference manual used to be the same document: 152 lines,
@@ -498,6 +566,12 @@ async function runCli() {
         ],
       });
       process.exit(0);
+      process.exit(0);
+    }
+    // `mcp` is machine-facing too (an agent spawns it), so like --hook it is a
+    // help topic rather than a row on the index.
+    if (helpTopic === "mcp") {
+      await printHelp(SELF_REPORT_MCP_HELP);
       process.exit(0);
     }
     // Canonicalize the topic the same way a typed command is canonicalized, so
@@ -568,6 +642,7 @@ async function runCli() {
           ["(no args)", "Open the policy dashboard on localhost:8020"],
           ["audit", "Scan your agents' history for risky and wasteful patterns"],
           ["otel", "Opt in to OpenTelemetry from agents and apps"],
+          ["self-report", "Let agents report to you when they are stuck (on by default)"],
         ]),
         ...section("Less often", [
           ["harness", "Collect sessions from extra locations per agent"],
@@ -584,7 +659,7 @@ async function runCli() {
         ]),
         "",
         `Run ${kit.cmd("failproofai help <command>")} for its options, ${kit.cmd("failproofai -v")} for the version.`,
-        "docs.befailproof.ai  ·  discord.befailproof.ai",
+        "docs.befailproof.ai  ·  discord.befailproof.ai  ·  --no-color: plain output",
       ]);
     }
     process.exit(0);
@@ -644,7 +719,14 @@ async function runCli() {
   {
     const isHelpOrVersion =
       args.includes("--help") || args.includes("-h") || args.includes("--version") || args.includes("-v");
-    if (args[0] === "audit" && args.includes("--scheduled")) {
+    // `self-report sync` takes it too: failproofaid runs it (`--quiet`) at
+    // startup and after every settings change, unattended, exactly like a
+    // scheduled audit. A person running it by hand on a stale home is told to
+    // run `failproofai config`, which migrates visibly.
+    const unattended =
+      (args[0] === "audit" && args.includes("--scheduled")) ||
+      (args[0] === "self-report" && args[1] === "sync" && !isHelpOrVersion);
+    if (unattended) {
       // NOT `layoutWarningForHook` — that one answers the hook's question
       // ("are policies unenforced?") and deliberately stays quiet when the
       // global config is readable. This gate is about the LAYOUT, and must
@@ -669,7 +751,13 @@ async function runCli() {
       // test on a seeded layout-2 home, not by a unit test: nothing below the CLI
       // entry point can see this ordering.
       const { checkLayoutForCli } = await import("../src/hooks/fp-reset");
-      const check = await checkLayoutForCli();
+      // Setup brings the daemon to this version itself, so it is not told to
+      // run `update` first; its other modes (--status, --pause, …) still are.
+      const setupRun =
+        args[0] === "config" &&
+        !["--status", "--pause", "--resume", "--connect", "--disconnect"].some((f) => args.includes(f)) &&
+        !(args.includes("--machine-label") && !["--token", "--oss", "--agents"].some((f) => args.includes(f)));
+      const check = await checkLayoutForCli({ daemonUpdatedByCommand: setupRun });
       // Written rather than `console.error`, which Bun paints red on a terminal.
       if (check.lines.length > 0) process.stderr.write(`${check.lines.join("\n")}\n`);
       if (check.fatal) await exitAfterFlush(1);
@@ -737,6 +825,52 @@ async function runCli() {
   // over. Every precondition a person can get wrong is still checked HERE,
   // synchronously, because reporting success and leaving the real failure in the
   // journal is what already cost twenty minutes on a live machine.
+  // `failproofai self-report sync [--quiet]`: add or remove failproofai's
+  // Self Reports MCP server in every agent with failproofai hooks, from
+  // ~/.failproofai/self-report.json. The daemon runs it with --quiet whenever
+  // that file's `enabled` (or port) changes; it is idempotent.
+  // Dispatched ahead of the status|enable|disable|test branch below, which
+  // lists it on the `self-report --help` page.
+  if (args[0] === "self-report" && args[1] === "sync") {
+    const subArgs = args.slice(2);
+    if (subArgs.includes("--help") || subArgs.includes("-h")) {
+      await printHelp({
+        name: "self-report sync",
+        usage: [["failproofai self-report sync [--quiet]", "Register or remove the Self Reports MCP server (failproofai_local) in each hooked agent"]],
+        options: [["--quiet", "Print nothing; the exit code says whether every agent succeeded"]],
+        optionsCol: 12,
+      });
+      process.exit(0);
+    }
+    const unknown = subArgs.find((a) => a !== "--quiet");
+    if (unknown) {
+      throw new CliError(`Unexpected argument: ${unknown}.\nRun  \`failproofai self-report sync --help\`  for usage.`);
+    }
+    lastSubcommand = "self-report";
+    const { syncSelfReportMcp, selfReportSyncLines } = await import("../src/hooks/self-report-install");
+    const results = await syncSelfReportMcp({ quiet: true });
+    const failed = results.some((r) => r.status === "error");
+    if (!subArgs.includes("--quiet")) {
+      const lines = selfReportSyncLines(results);
+      await printLines(lines.length > 0 ? lines : ["Self Reports MCP registration is already up to date."], !failed);
+    } else {
+      // The daemon runs this with --quiet and logs our stdout and stderr: what
+      // changed (one line), and each agent that failed, so "exit 1" is never
+      // all its journal says.
+      if (process.env.FAILPROOFAI_SELF_REPORT_SYNC_LOG === "stdout") {
+        const { selfReportSyncLogLine } = await import("../src/hooks/self-report-install");
+        const changed = selfReportSyncLogLine(results.filter((x) => x.status !== "error" && x.status !== "conflict"));
+        if (changed) process.stdout.write(`${changed}\n`);
+      }
+      for (const r of results.filter((x) => x.status === "error")) {
+        process.stderr.write(`${r.agent}: not updated in ${r.path || "its config"}: ${r.detail ?? "error"}\n`);
+      }
+    }
+    lastSubcommand = null;
+    await exitAfterFlush(failed ? 1 : 0);
+    return;
+  }
+
   if (args[0] === "flush") {
     const subArgs = args.slice(1);
     if (subArgs.includes("--help") || subArgs.includes("-h")) {
@@ -977,6 +1111,55 @@ async function runCli() {
     return;
   }
 
+  // self-report status | enable | disable | test
+  //
+  // Self Reports: the `report` tool agents call when they are stuck. On by
+  // default. On a machine managed by FailproofAI Cloud the setting comes from
+  // Cloud and enable/disable refuse; otherwise they write config.json's
+  // `selfReport` and ~/.failproofai/self-report.json, then update the agents'
+  // MCP entries (disable removes them and stops recording).
+  if (args[0] === "self-report") {
+    const subArgs = args.slice(1);
+    if (subArgs.length === 0 || subArgs.includes("--help") || subArgs.includes("-h")) {
+      await printHelp({
+        name: "self-report",
+        usage: [
+          ["failproofai self-report status [--json]", "Whether it is on, the agents it serves, and any that need a fix"],
+          ["failproofai self-report enable [options]", "Turn it back on for this machine, or change its categories"],
+          ["failproofai self-report disable", "Turn it off: removes the MCP entries and stops recording"],
+          ["failproofai self-report test --agent <agent>", "Send one test report end to end"],
+          ["failproofai self-report sync [--quiet]", "Update each hooked agent's failproofai_local MCP entry (the daemon runs this)"],
+        ],
+        options: [
+          ["--categories-file <f>", "JSON list of {name, description}; replaces the defaults"],
+          ["--guidance <text>", "Extra instructions appended to the tool description"],
+          ["--agent <agent>", "With test: the agent to send it as"],
+          ["--verbose", "With status: paths, endpoints, categories and each agent's transport"],
+          ["--json", "With status: everything, as JSON"],
+        ],
+        examples: [
+          "failproofai self-report status",
+          "failproofai self-report disable",
+          "failproofai self-report test --agent claude",
+        ],
+      });
+      process.exit(0);
+    }
+    lastSubcommand = "self-report";
+    const { runSelfReportCommand } = await import("../src/hooks/self-report-cli");
+    const result = await runSelfReportCommand(subArgs);
+    if (result.json !== undefined) process.stdout.write(`${JSON.stringify(result.json, null, 2)}\n`);
+    else await printReport(`self-report ${subArgs[0]}`, result.lines, { ok: result.exitCode === 0 });
+    await track("cli_self_report", {
+      ok: result.exitCode === 0,
+      // The subcommand only — never a category, guidance text or a path.
+      sub: ["status", "enable", "disable", "test", "sync"].includes(subArgs[0]) ? subArgs[0] : "unknown",
+    });
+    lastSubcommand = null;
+    await exitAfterFlush(result.exitCode);
+    return;
+  }
+
   // jev --url <url> | jev setup | status | test | remove
   //
   // The customer's own Jev endpoint and key (BYOK), the only opt-in to the
@@ -1143,13 +1326,16 @@ async function runCli() {
       await printHelp({
         name: "update",
         usage: [["npm i -g failproofai@latest && failproofai update"]],
-        options: [["--no-daemon", "Migrate everything but leave the daemon as is"]],
+        options: [
+          ["--no-daemon", "Migrate everything but leave the daemon as is"],
+          ["--no-restart", "Leave running Hermes and OpenClaw gateways as they are"],
+        ],
         optionsCol: 20,
       });
       process.exit(0);
     }
 
-    const KNOWN = new Set(["--no-daemon"]);
+    const KNOWN = new Set(["--no-daemon", "--no-restart"]);
     const unknown = subArgs.find((a) => a.startsWith("-") && !KNOWN.has(a));
     if (unknown) {
       throw new CliError(
@@ -1162,107 +1348,43 @@ async function runCli() {
     // this file, which this command is exempt from. Reading the ledger and
     // inferring "the top-level check must have done it" was the first version, and
     // it is the kind of indirection that reads fine and reports the wrong thing
-    // the moment either half moves.
-    const { detectLayout } = await import("../src/hooks/fp-config");
-    const { LAYOUT_VERSION } = await import("../src/hooks/fp-home");
-    const { runMigrations } = await import("../src/hooks/migrations");
-    const state = detectLayout();
+    // the moment either half moves. The steps are shared with `config`, which
+    // runs them after the first setup on a new version (src/hooks/update-run.ts).
+    const { runUpdateSteps, markUpdated } = await import("../src/hooks/update-run");
+    const noDaemon = subArgs.includes("--no-daemon");
+    const run = await runUpdateSteps({
+      layout: true,
+      daemon: !noDaemon,
+      // A daemon left as it is may not serve the new plugin, so --no-daemon
+      // leaves the gateways alone too.
+      restart: !noDaemon && !subArgs.includes("--no-restart"),
+      noteSkippedDaemon: noDaemon,
+    });
 
-    if (state.kind === "future") {
+    if (run.futureLayout) {
       await printReport("update", [
         `This machine's failproofai directory was written by a NEWER version ` +
-          `(layout ${state.found}; this build speaks ${LAYOUT_VERSION}). This CLI is the stale half:`,
+          `(layout ${run.futureLayout.found}; this build speaks ${run.futureLayout.speaks}). This CLI is the stale half:`,
         "",
         "  npm install -g failproofai@latest",
-      ], { ok: false, meta: `layout ${state.found}` });
+      ], { ok: false, meta: `layout ${run.futureLayout.found}` });
       await track("cli_update", { ok: false, reason: "future_layout" });
       lastSubcommand = null;
       await exitAfterFlush(1);
       return;
     }
 
-    // Collected rather than printed as it goes, so `update` closes with ONE
-    // report — heading, then both halves of the upgrade under it — instead of
-    // a run of bare sentences at column zero.
-    const report = [];
-    let migrationsRan = 0;
-    let migrationFailed = false;
-    if (state.kind === "stale") {
-      const run = runMigrations(state.found);
-      migrationsRan = run.steps.length;
-      migrationFailed = Boolean(run.failed);
-      for (const step of run.steps) {
-        report.push(`  ${step.ok ? "migrated" : "FAILED  "} layout ${step.from} → ${step.to}`);
-      }
-      if (run.backedUp.length > 0) report.push("", `Saved first: ${run.backedUp.join(", ")}`);
-      // Each failing half marks its own line (the daemon's lines arrive with
-      // their ✕ already): the report opens on whatever ran first, often a
-      // success, and printReport's guess would put the ✕ there.
-      if (run.failed) {
-        report.push(
-          "",
-          `✕ Step ${run.failed.from} → ${run.failed.to} did not finish: ${run.failed.error}`,
-          `  The home is still marked layout ${state.found} and will be retried.`,
-        );
-      }
-    } else {
-      report.push(`Home is at layout ${LAYOUT_VERSION}; no migration was needed.`);
-    }
-
-    // The daemon is refreshed even when a step failed, and deliberately: the
-    // binary and the layout are independent halves, and leaving a version-skewed
-    // daemon behind on top of a failed migration is strictly worse than fixing
-    // the half that can be fixed. The exit code still reports the failure.
-    let daemonOk = true;
-    if (subArgs.includes("--no-daemon")) {
-      report.push("", "Skipped the daemon (--no-daemon). Its version may not match this CLI.");
-    } else {
-      const svc = await import("../src/hooks/daemon-service");
-      if (!svc.isDaemonSupportedPlatform()) {
-        report.push("", `failproofaid does not run on ${process.platform}; nothing to update.`);
-      } else {
-        // `refreshDaemonToCliVersion` answers "is there a service at all" itself,
-        // so there is no separate installed check to get out of step with it.
-        const result = await svc.refreshDaemonToCliVersion();
-        report.push("", ...result.lines);
-        daemonOk = result.ok;
-      }
-    }
-
-    // Hermes is migrated AFTER the daemon, and gated on what the daemon that is
-    // now running can do: the native plugin needs `policyEvaluation`, which
-    // ≤1.0.5 daemons lack, so when the swap above could not happen (a sudo
-    // system service with no sudo) the shell hooks stay and this fails loudly.
-    let hermesOk = true;
-    let hermesMigrated = 0;
-    try {
-      const { runHermesUpdateMigration } = await import("../src/hooks/hermes-update");
-      const svc = await import("../src/hooks/daemon-service");
-      const hermesResult = await runHermesUpdateMigration({
-        daemonSupportsPolicyEvaluation: () => svc.probeDaemonPolicyEvaluation(),
-      });
-      if (hermesResult.lines.length > 0) {
-        // Its lines open on a "Hermes:" heading over one row per profile; on a
-        // failure the heading carries the ✕ and the rows say which profile.
-        const [heading, ...rest] = hermesResult.lines;
-        report.push("", hermesResult.ok ? heading : `✕ ${heading}`, ...rest);
-      }
-      hermesOk = hermesResult.ok;
-      hermesMigrated = hermesResult.profiles.filter((p) => p.status === "migrated").length;
-    } catch (err) {
-      report.push("", `✕ Hermes migration failed: ${err instanceof Error ? err.message : String(err)}`);
-      hermesOk = false;
-    }
-
-    const updateOk = daemonOk && !migrationFailed && hermesOk;
+    const report = run.lines;
+    const updateOk = run.ok;
+    if (updateOk && !noDaemon) markUpdated(version);
     // No `v${version}` meta: the header already names the version.
     await printReport("update", report, { ok: updateOk });
     await track("cli_update", {
       ok: updateOk,
-      migrations: migrationsRan,
-      migration_failed: migrationFailed,
-      hermes_ok: hermesOk,
-      hermes_migrated: hermesMigrated,
+      migrations: run.migrationsRan,
+      migration_failed: run.migrationFailed,
+      hermes_ok: run.hermesOk,
+      hermes_migrated: run.hermesMigrated,
     });
     lastSubcommand = null;
     await exitAfterFlush(updateOk ? 0 : 1);
@@ -2074,6 +2196,8 @@ async function runCli() {
       if (refusal) throw new CliError(refusal);
     }
     const { runConfigureWizard } = await import("../src/hooks/configure-wizard");
+    const { pluggedProfiles } = await import("../src/hooks/update-run");
+    const pluggedBefore = await pluggedProfiles().catch(() => []);
     const result = await runConfigureWizard(
       {},
       {
@@ -2097,6 +2221,18 @@ async function runCli() {
         labelExit = renamed.exitCode;
       }
     }
+    // The first setup on a new version finishes the upgrade too: without this a
+    // running Hermes or OpenClaw gateway kept the plugin it loaded before (or
+    // none) until someone thought to run `update`. Setup has already brought
+    // the daemon to this version and the entry check migrated the home.
+    // Then Self Reports: every hooked agent's MCP entry brought in line with
+    // self-report.json. Both behind one spinner line, which leaves the Self
+    // Reports line and only what needs the user (src/hooks/setup-finish.ts).
+    let updateExit = 0;
+    if (result.applied) {
+      const { finishSetup } = await import("../src/hooks/setup-finish");
+      updateExit = await finishSetup({ version, pluggedBefore });
+    }
     await warnTokenOnArgv();
     await track("cli_configure_invoked", {
       applied: result.applied,
@@ -2115,7 +2251,7 @@ async function runCli() {
     // regardless discarded it: a fleet script could not tell "the user pressed
     // Esc" from "this machine could not install the required daemon and is
     // unconfigured". Cancelling is not a failure; the other two are.
-    await exitAfterFlush(!result.applied && result.abort && result.abort !== "cancelled" ? 1 : labelExit);
+    await exitAfterFlush(!result.applied && result.abort && result.abort !== "cancelled" ? 1 : labelExit || updateExit);
     return;
   }
 

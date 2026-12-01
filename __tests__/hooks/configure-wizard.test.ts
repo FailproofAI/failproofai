@@ -33,6 +33,7 @@ vi.mock("../../src/hooks/manager", () => ({
   installHooks: vi.fn(async () => {}),
   notEnforcingReason: vi.fn(() => "no-policies"),
   enforcingPolicyCount: vi.fn(() => ({ count: 0, custom: false })),
+  cloudDashboardUrl: vi.fn(() => undefined),
 }));
 // The apply path resolves project-scoped config from `process.cwd()` — this
 // repository, under test. A run that wrote there once committed custom policies
@@ -525,6 +526,20 @@ describe("doneLines", () => {
     expect(lines).toContain("  Connect to cloud any time:  failproofai config");
   });
 
+  it("points a Cloud-managed machine at Cloud, not at installing a pack", () => {
+    const lines = doneLines(kit, {
+      elapsedMs: 1,
+      done: [],
+      cwd: "/tmp/x",
+      agents: 1,
+      connected: true,
+      cloudDashboard: "https://app.example",
+    });
+    expect(lines).toContain("▲ Policies are not enforcing yet.");
+    expect(lines).toContain("  Deploy from Cloud:  https://app.example");
+    expect(lines.join("\n")).not.toContain("policies add");
+  });
+
   it("counts what enforces, on how many agents", () => {
     vi.mocked(notEnforcingReason).mockReturnValue(null);
     vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 10, custom: false });
@@ -564,26 +579,36 @@ describe("doneLines", () => {
 
 describe("doneLines — Codex trust", () => {
   const untrusted = { kind: "untrusted", path: "/h/.codex/hooks.json", untrusted: 10, total: 10 } as const;
-  const WARNING = [
-    "▲ Codex won't run failproofai's hooks until they're trusted.",
-    "  Re-run  failproofai config  and allow sudo, or open  codex  once and approve the hooks.",
-  ];
 
-  it("does not count Codex as enforcing while its hooks are untrusted, and says how to fix it", () => {
+  // One line, with the fix: the user has to act or Codex runs none of the hooks.
+  const WARNING =
+    "▲ Codex won't run failproofai's hooks until you trust them: open codex once and approve them, or re-run failproofai config with sudo.";
+
+  it("does not count Codex as enforcing while its hooks are untrusted, and says how to fix it in one line", () => {
     vi.mocked(notEnforcingReason).mockReturnValue(null);
     vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
     const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 2, connected: true, codexTrust: untrusted });
     expect(lines).toContain("✓ 1 policy is enforcing on 1 agent.");
-    const at = lines.indexOf(WARNING[0]);
-    expect(lines.slice(at, at + 2)).toEqual(WARNING);
+    expect(lines.filter((l) => l.includes("trust"))).toEqual([WARNING]);
   });
 
-  it("claims nothing enforces when Codex was the only agent", () => {
+  it("claims nothing enforces when Codex was the only agent, and the Done section is not all it says", () => {
     vi.mocked(notEnforcingReason).mockReturnValue(null);
     vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
     const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 1, connected: true, codexTrust: untrusted });
     expect(lines.join("\n")).not.toMatch(/enforcing on/);
-    expect(lines).toContain(WARNING[0]);
+    expect(lines).toContain(WARNING);
+  });
+
+  it.each([
+    ["trusted", { kind: "trusted", path: "/h/.codex/hooks.json" }],
+    ["ungated", { kind: "ungated", path: "/h/.codex/hooks.json", version: "0.120.0" }],
+    ["none", { kind: "none" }],
+  ] as const)("prints no trust warning when Codex's hooks are %s", (_k, codexTrust) => {
+    vi.mocked(notEnforcingReason).mockReturnValue(null);
+    vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
+    const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 1, connected: true, codexTrust });
+    expect(lines.join("\n")).not.toContain("trust");
   });
 
   it("counts Codex when its hooks are in the system config", () => {

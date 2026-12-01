@@ -30,6 +30,7 @@ let packDir: string;
 let origProjects: string | undefined;
 let origHome: string | undefined;
 let origCwd: string;
+let origDist: string | undefined;
 
 /** Tool calls that trip several default builtins. */
 function transcript(): string {
@@ -145,10 +146,16 @@ beforeEach(() => {
   // silently supplies an "already protected" set that has nothing to do with
   // the test. It read 13 protected on a machine with nothing installed.
   process.chdir(root);
+  // Out of the repo, the loader cannot find `failproofai` for the replayed pack
+  // (it looks in <cwd>/dist); point it at this checkout's.
+  origDist = process.env.FAILPROOFAI_DIST_PATH;
+  process.env.FAILPROOFAI_DIST_PATH = join(origCwd, "dist");
 });
 
 afterEach(() => {
   process.chdir(origCwd);
+  if (origDist === undefined) delete process.env.FAILPROOFAI_DIST_PATH;
+  else process.env.FAILPROOFAI_DIST_PATH = origDist;
   if (origProjects === undefined) delete process.env.CLAUDE_PROJECTS_PATH;
   else process.env.CLAUDE_PROJECTS_PATH = origProjects;
   if (origHome === undefined) delete process.env.FAILPROOFAI_HOME;
@@ -190,16 +197,17 @@ describe("what the audit calls already protected", () => {
     expect(whole.protectedCount).toBeGreaterThan(partial.protectedCount);
   });
 
-  it("still honours the pre-packs key, for a machine on the shim", async () => {
-    // `policies add <name>` writes `enabledPolicies` to this day, and a machine
-    // running the migration shim has only that. Reading packs must not replace
-    // it.
+  it("does not call enabledPolicies with no pack behind them protected", async () => {
+    // Policies left the npm package and the migration shim with them: a name in
+    // the pre-packs key with no pack installed is enforced by NOTHING, and
+    // reporting it "already protected" is the one false thing that matters most.
     writeFileSync(
       join(home, "policies-config.json"),
       JSON.stringify({ enabledPolicies: ["block-sudo"] }),
       "utf8",
     );
     const s = await split();
-    expect(s.protectedCount).toBeGreaterThan(0);
+    expect(s.protectedCount).toBe(0);
+    expect(s.slipping).toBeGreaterThan(0);
   });
 });

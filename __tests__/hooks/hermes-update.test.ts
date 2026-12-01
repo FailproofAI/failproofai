@@ -36,7 +36,7 @@ import { runHermesUpdateMigration } from "../../src/hooks/hermes-update";
 import { FAILPROOFAI_HOOK_MARKER } from "../../src/hooks/types";
 
 const ORIG_CWD = process.cwd();
-const PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py"];
+const PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"];
 
 let tempDir: string;
 let packageRoot: string;
@@ -158,7 +158,7 @@ describe("linked Hermes plugin install", () => {
     // plugin.yaml says name: failproofai. Neither is proof of ownership.
     const lookalike = resolve(tempDir, "vendor", "hermes-plugin");
     mkdirSync(lookalike, { recursive: true });
-    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       writeFileSync(resolve(lookalike, f), f === "plugin.yaml" ? "name: failproofai\n" : "# not ours\n");
     }
     mkdirSync(resolve(home(), "plugins"), { recursive: true });
@@ -174,7 +174,7 @@ describe("linked Hermes plugin install", () => {
     const pkg = resolve(tempDir, "prefix", "lib", "node_modules", "failproofai");
     mkdirSync(resolve(pkg, "hermes-plugin"), { recursive: true });
     writeFileSync(resolve(pkg, "package.json"), JSON.stringify({ name: "failproofai", version: "1.0.9-beta.1" }));
-    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       writeFileSync(resolve(pkg, "hermes-plugin", f), f === "plugin.yaml" ? "name: failproofai\n" : "#\n");
     }
     mkdirSync(resolve(home(), "plugins"), { recursive: true });
@@ -289,6 +289,27 @@ describe("failproofai update → Hermes migration", () => {
     expect(hermesProfileHealth()[0]).toMatchObject({ healthy: true, pluginMode: "link" });
     expect(result.lines.join("\n")).toMatch(/hermes\/default\s+migrated — shell hooks → linked plugin/);
     expect(result.lines.join("\n")).toMatch(/Cron jobs load the plugin on their next run/);
+  });
+
+  it("restarts the gateway of a profile on the linked plugin, and says so on its row", async () => {
+    writeConfig("default", LEGACY_CONFIG);
+    writeConfig("work", "model: other\n");
+    const restartGateway = vi.fn((p: { name: string }) => ({
+      host: "hermes" as const, profile: p.name, status: "restarting" as const,
+    }));
+    const result = await runHermesUpdateMigration({ daemonSupportsPolicyEvaluation: daemonYes(), restartGateway });
+    expect(restartGateway).toHaveBeenCalledTimes(1);
+    expect(restartGateway.mock.calls[0][0]).toMatchObject({ name: "default", home: home() });
+    expect(result.lines.join("\n")).toMatch(/hermes\/default\s+migrated — shell hooks → linked plugin, gateway restarting/);
+    // Never also told to restart the gateway by hand: that interrupts its drain.
+    expect(result.lines.join("\n")).toMatch(/restart running Hermes sessions to load it there/);
+    expect(result.lines.join("\n")).not.toMatch(/restart running Hermes gateways/);
+  });
+
+  it("without a restarter (update --no-restart) the rows are unchanged", async () => {
+    writeConfig("default", LEGACY_CONFIG);
+    const result = await runHermesUpdateMigration({ daemonSupportsPolicyEvaluation: daemonYes() });
+    expect(result.lines.join("\n")).not.toMatch(/, gateway restarting|, restart the gateway/);
   });
 
   it("migrates a copied plugin (1.0.6–1.0.8) to the link", async () => {

@@ -325,7 +325,6 @@ async fn org_switch_never_delivers_old_records_even_after_backfill_reselect_and_
     let old = json!({"timestamp":old_ts,"type":"response_item","payload":{
         "type":"message","role":"assistant","content":[{"type":"output_text","text":"OLD_ORG_RECORD"}]
     }});
-    std::fs::write(&session, format!("{header}\n{old}\n")).unwrap();
     let write_identity = |id: &str, since: u64| {
         std::fs::write(
             s.fp().join("credentials.json"),
@@ -339,6 +338,20 @@ async fn org_switch_never_delivers_old_records_even_after_backfill_reselect_and_
     write_identity("A", 0);
     let daemon = spawn_daemon(&s);
     daemon.wait_for("collector started", 1);
+    // A collector re-sends one credential refusal after its first accepted
+    // delivery, under its own key (`Delivery::redrive_refused`). That is right
+    // for A, but if the pass ran after the refusal planted below, A would
+    // deliver it and the switch would have nothing left to quarantine. So the
+    // pass gets a refusal of its own, written after the start (which
+    // quarantines whatever `failed/` already held) and before A's transcript,
+    // so before any delivery. The one under test is planted once it is spent.
+    let failed = s.fp().join("state/failed");
+    std::fs::create_dir_all(&failed).unwrap();
+    let earlier = json!({"timestamp":old_ts,"type":"response_item","payload":{
+        "type":"message","role":"assistant","content":[{"type":"output_text","text":"EARLIER_REFUSAL"}]
+    }});
+    std::fs::write(failed.join("earlier.a1.c401.jsonl"), format!("{earlier}\n")).unwrap();
+    std::fs::write(&session, format!("{header}\n{old}\n")).unwrap();
     // Wait until A's old transcript has actually arrived.
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -358,18 +371,10 @@ async fn org_switch_never_delivers_old_records_even_after_backfill_reselect_and_
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    daemon.wait_for("re-sent a batch an earlier key had refused", 1);
     // Poison/refused queues cannot be delivered; they must be quarantined.
-    std::fs::create_dir_all(s.fp().join("state/failed")).unwrap();
-    std::fs::write(
-        s.fp().join("state/failed/old.a1.c401.jsonl"),
-        format!("{old}\n"),
-    )
-    .unwrap();
-    std::fs::write(
-        s.fp().join("state/failed/old.jsonl.poison"),
-        format!("{old}\n"),
-    )
-    .unwrap();
+    std::fs::write(failed.join("old.a1.c401.jsonl"), format!("{old}\n")).unwrap();
+    std::fs::write(failed.join("old.jsonl.poison"), format!("{old}\n")).unwrap();
     let boundary = ms(SystemTime::now());
     write_identity("B", boundary);
     daemon.wait_for("retained previous-org batches", 1);
@@ -453,7 +458,7 @@ fn with_no_agents_key_every_source_starts() {
     let s = Scratch::new("all");
     s.config(&config(None, ""));
     let daemon = spawn_daemon(&s);
-    daemon.wait_for("collector started tasks=19", 1);
+    daemon.wait_for("collector started tasks=20", 1);
     for source in [
         "claude",
         "claude-subagent",
@@ -493,7 +498,7 @@ fn an_unselected_agent_and_its_extra_paths_never_start() {
     // each, two Hermes profile databases, and the three delivery tasks (the
     // additive SDK OTLP spool included). Logged by the supervisor before any
     // task runs, so it is the whole deployment.
-    daemon.wait_for("collector started tasks=11", 1);
+    daemon.wait_for("collector started tasks=12", 1);
     daemon.wait_for(&file_source("claude", 0, 7), 2);
     daemon.wait_for(&file_source("claude-subagent", 0, 7), 2);
     daemon.wait_for("sqlite source started source=\"hermes\"", 2);
@@ -524,7 +529,7 @@ fn an_unknown_selected_name_is_warned_about_on_every_build_even_without_sessions
     let warning = "[failproofaid] agents.selected names claud, which has no collector source; \
                    nothing is collected for it. Known: claude, codex, copilot, openclaw, pi, \
                    factory, antigravity, cursor, goose, opencode, devin, hermes";
-    daemon.wait_for("collector started tasks=5", 1);
+    daemon.wait_for("collector started tasks=6", 1);
     daemon.wait_for(warning, 1);
 
     // Once per build: a cycle builds again and says it again.
@@ -546,7 +551,7 @@ fn changing_the_selection_mid_run_cycles_the_right_sources() {
         "",
     ));
     let daemon = spawn_daemon(&s);
-    daemon.wait_for("collector started tasks=7", 1);
+    daemon.wait_for("collector started tasks=8", 1);
     daemon.wait_for(&file_source("claude", 0, 7), 1);
     daemon.wait_for(&file_source("claude-subagent", 0, 7), 1);
     daemon.assert_absent("source=\"codex\"");
@@ -558,7 +563,7 @@ fn changing_the_selection_mid_run_cycles_the_right_sources() {
         "",
     ));
     daemon.wait_for("collector configuration changed; cycling the collector", 1);
-    daemon.wait_for("collector started tasks=6", 1);
+    daemon.wait_for("collector started tasks=7", 1);
     daemon.wait_for(&file_source("codex", 0, 7), 1);
     // The second deployment did not start claude again.
     assert_eq!(
@@ -711,7 +716,7 @@ fn an_agent_re_added_on_a_running_daemon_never_resumes_its_stale_cursors() {
     s.cursors("codex", &[&stale]);
 
     let daemon = spawn_daemon(&s);
-    daemon.wait_for("collector started tasks=7", 1);
+    daemon.wait_for("collector started tasks=8", 1);
 
     let now = SystemTime::now();
     s.request(&format!(

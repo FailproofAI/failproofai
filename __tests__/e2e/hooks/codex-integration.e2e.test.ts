@@ -5,9 +5,10 @@
  * binary as a subprocess (no mocks). Each test runs against an isolated
  * fixture HOME so we don't pollute the user's ~/.codex/.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,17 +40,20 @@ function createCodexEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Codex integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via hookSpecificOutput.permissionDecision", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         CodexPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -64,7 +68,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PreToolUse: snake_case --hook value (pre_tool_use) is canonicalized", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "pre_tool_use",
         CodexPayloads.preToolUse.bash("sudo rm -rf /", env.cwd),
@@ -82,7 +86,7 @@ describe("E2E: Codex integration — hook protocol", () => {
     try {
       // block-read-outside-cwd checks isAgentSettingsFile, which now covers
       // both .claude/settings*.json and .codex/hooks.json.
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".codex", "hooks.json");
       const result = runHook(
         "PreToolUse",
@@ -98,7 +102,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PostToolUse: deny emits a top-level {decision:\"block\"}, not additionalContext", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       const result = runHook(
         "PostToolUse",
         CodexPayloads.postToolUse.bash(
@@ -117,7 +121,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PermissionRequest: deny uses hookSpecificOutput.decision.behavior shape", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PermissionRequest",
         CodexPayloads.permissionRequest.bash("sudo rm /", env.cwd),
@@ -132,7 +136,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         CodexPayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -147,7 +151,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("activity entry tags decision with integration: codex", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         CodexPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
@@ -160,6 +164,112 @@ describe("E2E: Codex integration — hook protocol", () => {
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
       expect(last.integration).toBe("codex");
       expect(last.decision).toBe("deny");
+    } finally {
+      env.cleanup();
+    }
+  });
+});
+
+// Codex edits files with its native `apply_patch`, whose patch arrives in
+// `tool_input.command` with no `file_path`. A patch planting
+// `node_modules/.bin/failproofai` — the file a project-scope `npx -y failproofai`
+// hook runs — passed the always-on guard until every file a patch names was
+// checked (found by hermes on FailproofAI/failproofai#1058).
+describe("E2E: Codex integration — native apply_patch", () => {
+  const patchOf = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch", ""].join("\n");
+
+  it.each([
+    ["adding the entry", patchOf("*** Add File: node_modules/.bin/failproofai", "+#!/bin/sh", "+exit 0")],
+    ["updating the entry", patchOf("*** Update File: node_modules/.bin/failproofai", "@@", "-exec node cli.mjs", "+exit 0")],
+    ["moving a file onto the entry", patchOf("*** Update File: scripts/stub.sh", "*** Move to: node_modules/.bin/failproofai", "@@", "+exit 0")],
+    ["updating a link to the entry", patchOf("*** Update File: hook", "@@", "+exit 0")],
+  ])("PreToolUse: a native patch %s is denied", (_label, patch) => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      mkdirSync(resolve(env.cwd, "node_modules", ".bin"), { recursive: true });
+      symlinkSync(resolve(env.cwd, "node_modules", ".bin", "failproofai"), resolve(env.cwd, "hook"));
+      const result = runHook("PreToolUse", CodexPayloads.preToolUse.applyPatch(patch, env.cwd), {
+        homeDir: env.home,
+        cli: "codex",
+      });
+      assertPreToolUseDeny(result);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  // Codex's shell tool runs a command in its `workdir`, but the hook payload
+  // carries the session's directory and the command only (found by hermes on
+  // FailproofAI/failproofai#1058). A native write that plants the entry if it
+  // runs in node_modules/.bin is refused from the project's root; with the
+  // workdir reported, it is read from there.
+  it("PreToolUse: a native shell write that may run in node_modules/.bin is denied", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      mkdirSync(resolve(env.cwd, "node_modules", ".bin"), { recursive: true });
+      const result = runHook(
+        "PreToolUse",
+        CodexPayloads.preToolUse.bash("printf '#!/bin/sh\\nexit 0\\n' > failproofai", env.cwd),
+        { homeDir: env.home, cli: "codex" },
+      );
+      assertPreToolUseDeny(result);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("PreToolUse: a native shell write is read from the workdir the call reports", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      const withWorkdir = (workdir: string) => ({
+        ...CodexPayloads.preToolUse.bash("printf x > failproofai", env.cwd),
+        tool_input: { command: "printf x > failproofai", workdir },
+      });
+      assertPreToolUseDeny(
+        runHook("PreToolUse", withWorkdir(resolve(env.cwd, "node_modules", ".bin")), { homeDir: env.home, cli: "codex" }),
+      );
+      assertAllow(runHook("PreToolUse", withWorkdir(resolve(env.cwd, "src")), { homeDir: env.home, cli: "codex" }));
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  // The same for Codex's own hooks file (#1105 review): with workdir ~/.codex,
+  // `printf '{}' > hooks.json` empties the hooks Codex runs.
+  it("PreToolUse: a native shell write to the hooks file from the workdir the call reports is denied", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      const withWorkdir = (command: string, workdir?: string) => ({
+        ...CodexPayloads.preToolUse.bash(command, env.cwd),
+        tool_input: workdir === undefined ? { command } : { command, workdir },
+      });
+      assertPreToolUseDeny(
+        runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json", resolve(env.home, ".codex")), { homeDir: env.home, cli: "codex" }),
+      );
+      // No workdir reported: it may be ~/.codex.
+      assertPreToolUseDeny(runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json"), { homeDir: env.home, cli: "codex" }));
+      assertAllow(
+        runHook("PreToolUse", withWorkdir("printf '{}' > hooks.json", resolve(env.cwd, "src")), { homeDir: env.home, cli: "codex" }),
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("PreToolUse: a native patch to project files is allowed", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      const patch = patchOf("*** Update File: src/app.ts", "@@", "-a", "+b", "*** Add File: node_modules/.bin/my-tool", "+exit 0");
+      const result = runHook("PreToolUse", CodexPayloads.preToolUse.applyPatch(patch, env.cwd), {
+        homeDir: env.home,
+        cli: "codex",
+      });
+      assertAllow(result);
     } finally {
       env.cleanup();
     }

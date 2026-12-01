@@ -29,7 +29,8 @@ import { canonicalizeToolName, canonicalizeToolInput } from "./tool-name-canonic
 import { normalizeCliPayload } from "./normalize-cli-payload";
 import type { PolicyFunction, PolicyResult, HooksConfig } from "./policy-types";
 import { readMergedHooksConfig } from "./hooks-config";
-import { registerBuiltinPolicies } from "./builtin-policies";
+import { registerSelfProtectionGuard } from "./self-protection-guard";
+import { legacyUnenforcedMessage, unenforcedLegacyPolicies } from "./legacy-policies";
 import {
   ANTIGRAVITY_PATH_GUARD_DESCRIPTION,
   ANTIGRAVITY_PATH_GUARD_MATCH,
@@ -38,6 +39,21 @@ import {
   antigravityPathGuard,
   antigravityPathGuardActive,
 } from "./antigravity-path-guard";
+import {
+  TYPED_INPUT_GUARD_DESCRIPTION,
+  TYPED_INPUT_GUARD_MATCH,
+  TYPED_INPUT_GUARD_NAME,
+  typedInputGuardActive,
+  typedInputGuardFor,
+  typedShellInput,
+} from "./typed-shell-input";
+import {
+  CODEX_SESSION_GUARD_DESCRIPTION,
+  CODEX_SESSION_GUARD_MATCH,
+  CODEX_SESSION_GUARD_NAME,
+  codexCallOpensSession,
+  codexSessionGuardFor,
+} from "./codex-interactive-session";
 import { evaluatePolicies } from "./policy-evaluator";
 // Types only: the semantic (Jev) modules are loaded with a dynamic import, and
 // only once a Jev config exists, so an unconfigured machine never loads them.
@@ -55,6 +71,23 @@ import {
 } from "./policy-authority";
 import type { CustomHook } from "./policy-types";
 import { persistHookActivity } from "./hook-activity-store";
+import {
+  isSelfReportCursorCall,
+  isSelfReportToolName,
+  readEnabledSelfReport,
+  resolveSelfReportCategory,
+  selfReportAntigravityWrappedArgs,
+  selfReportArgs,
+  SELF_REPORT_MCP_TOOL_NAME,
+  SELF_REPORT_SERVER_RECORDS,
+} from "./self-report";
+import { selfReportLogCategoryText } from "./self-report-names";
+import { selfReportFailureHint, selfReportSessionStartContext } from "./self-report-hint";
+import { selfReportClaudeHookFromDevin } from "./self-report-devin";
+import { SELF_REPORT_AGENT_PID_KEY, selfReportAgentPidOf, selfReportMarkAgentPid } from "./self-report-ancestry";
+import { dirname, isAbsolute } from "node:path";
+import { markAgentPath } from "./agent-path";
+import { AGENT_ENV_KEY, agentEnvOf, markAgentEnv, withAgentEnv } from "./agent-env";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
 import * as hookTelemetry from "./hook-telemetry";
@@ -84,7 +117,7 @@ import {
   writeCloudPolicyErrors,
   recordCloudLoadChecked,
 } from "./cloud-policy-errors";
-import { hasInstalledRegexPacks, readInstalledPacks, type PackError, type ResolvedPack } from "./pack-manifest";
+import { readInstalledPacks, type PackError, type ResolvedPack } from "./pack-manifest";
 import { missingGuards, packFailureReason, combinedGuardMatch, guardsCover } from "./pack-failclosed";
 import { readActivePause, type ActivePause } from "./session-pause";
 import { jevConfigFile } from "./fp-home";
@@ -93,6 +126,34 @@ import { noteUntracedAgent } from "./untraced-note";
 import { isHealthProbe } from "./health-probe";
 import { readRuntimeAgentIdentity, runtimeAgentSettingsPath } from "./agent-roster";
 import type { AgentIdentity } from "./agent-targets";
+
+/** Set once the "enabled but not enforced" warning has been logged in this process. */
+let legacyUnenforcedWarned = false;
+
+/** Test-only: let the once-per-process warning fire again. */
+export function resetLegacyUnenforcedWarningForTest(): void {
+  legacyUnenforcedWarned = false;
+}
+
+/**
+ * The agent's own id for the tool call a hook payload is about: Claude, Devin,
+ * Factory and Pi (via its shim) send `tool_use_id`, Devin also
+ * `tool_call_id`, Hermes nests it under `hermes.tool_call_id`. It is the id the
+ * agent's transcript records that call under, so a hook event that carries it
+ * joins the transcript events for the same call instead of being placed
+ * beside them by timestamp alone.
+ */
+export function toolCallIdOf(parsed: Record<string, unknown>): string | undefined {
+  const hermes = parsed.hermes;
+  const nested =
+    hermes && typeof hermes === "object" && !Array.isArray(hermes)
+      ? (hermes as Record<string, unknown>).tool_call_id
+      : undefined;
+  for (const value of [parsed.tool_use_id, parsed.tool_call_id, parsed.toolCallId, parsed.toolUseId, nested]) {
+    if (typeof value === "string" && value.length > 0 && value.length <= 256) return value;
+  }
+  return undefined;
+}
 
 /**
  * Canonicalize an event name to PascalCase. Codex sends snake_case event names
@@ -201,6 +262,13 @@ export interface EvaluateHookEventOptions {
   fallbackCwd?: string;
   /** Config selected by the hook process (may differ from the worker's env). */
   agentSettingsPath?: string;
+  /**
+   * Set by the daemon's warm worker: this process's environment is the
+   * daemon's, not the agent's, so whatever depends on where the agent keeps
+   * its configs (the Self Reports exemption) is read only from what the
+   * request carried, and refused without it.
+   */
+  inWorker?: boolean;
   /**
    * The warm worker's hook into its request queue. Called at most once, and
    * only on the two-tier path, at the point this evaluation stops reading the
@@ -634,6 +702,168 @@ async function captureJevIntent(
 }
 
 /**
+ * The Self Reports short-circuit's whole answer: one activity row, then allow.
+ *
+ * The row carries `selfReport` only on PreToolUse, and only for an agent whose
+ * hook is the recorder (contract §8). An agent in
+ * `SELF_REPORT_SERVER_RECORDS` has its report written by the MCP server
+ * instead, so a hook that turns out to see the call there must not file it a
+ * second time. A PostToolUse row is the call's completion, not a second report.
+ *
+ * Only while Self Reports is on, read from `self-report.json` on every call: a
+ * running agent keeps the MCP tools it loaded at startup, so taking our entry
+ * out of its config cannot stop it calling `report`, and this check is what
+ * makes `self-report disable` take effect at once. A missing, unreadable or
+ * disabled file records no report; the call is still allowed either way.
+ */
+function recordSelfReportCall(
+  canonicalEventType: string,
+  cli: IntegrationType,
+  parsed: Record<string, unknown>,
+  session: SessionMetadata,
+  arrivedAt: number,
+  startTime: number,
+): HookEventOutcome {
+  const durationMs = Math.round(performance.now() - startTime);
+  const writtenAt = Date.now();
+  const toolCallId = toolCallIdOf(parsed);
+  // Only the PreToolUse row carries the report: the collector emits one
+  // `self_report` event per row that has it, and a call that also raises a
+  // PermissionRequest (or completes with a PostToolUse) is still one report.
+  const isReportRow = canonicalEventType === "PreToolUse";
+  // Devin runs Claude Code's hooks too: a `--cli claude` call that is really
+  // Devin's is left to Devin's MCP server, so the report is filed once, as devin.
+  const devinViaClaude = isReportRow && cli === "claude" && selfReportClaudeHookFromDevin(parsed);
+  const enabled = isReportRow && !devinViaClaude && !SELF_REPORT_SERVER_RECORDS.includes(cli) ? readEnabledSelfReport() : null;
+  const hookRecords = enabled !== null;
+  // The category is recorded as the listed name it resolves to (a model may
+  // leave it out or misspell it); the line below says when it was inferred.
+  const report = hookRecords ? selfReportArgs(parsed.tool_input) : null;
+  const resolved = report && enabled
+    ? resolveSelfReportCategory(report.category, report.detail, enabled.categories.map((c) => c.name))
+    : null;
+  // The agent process the call came from, when the hook CLI could read it:
+  // the stdio server suppresses its own copy only for a row from its agent.
+  const agentPid = selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]);
+  try {
+    persistHookActivity({
+      timestamp: writtenAt,
+      startedAt: Math.min(arrivedAt, writtenAt),
+      ...(toolCallId ? { toolCallId } : {}),
+      eventType: canonicalEventType,
+      integration: cli,
+      toolName: (parsed.tool_name as string) ?? null,
+      policyName: null,
+      matchedPolicies: [],
+      decision: "allow",
+      reason: null,
+      durationMs,
+      sessionId: session.sessionId,
+      transcriptPath: session.transcriptPath,
+      cwd: session.cwd,
+      permissionMode: session.permissionMode,
+      hookEventName: session.hookEventName,
+      ...(report && resolved ? { selfReport: { category: resolved.category, detail: report.detail, source: "mcp" as const } } : {}),
+      ...(agentPid !== undefined ? { agentPid } : {}),
+    });
+  } catch {
+    hookLogWarn("activity persistence failed");
+  }
+  hookLogInfo(
+    `event=${canonicalEventType} cli=${cli} self-report allowed${devinViaClaude ? " (Devin via Claude hooks, left to Devin)" : ""}${
+      resolved?.inferred ? ` category=${resolved.category} inferred_category=true raw_category=${JSON.stringify(selfReportLogCategoryText(report?.category ?? ""))}` : ""
+    } duration=${durationMs}ms`,
+  );
+  return {
+    exitCode: 0,
+    stdout: "",
+    stderr: "",
+    evaluation: {
+      decision: "allow",
+      policyName: null,
+      policyNames: [],
+      reason: null,
+      matchedPolicies: [],
+      durationMs,
+      toolName: (parsed.tool_name as string) ?? null,
+    },
+  };
+}
+
+/**
+ * Where the calling agent's configs are, for the report exemption: the
+ * environment its hook CLI carried (agent-env.ts), else, in the daemon's
+ * worker, what can be read from the request alone, else nothing (null: no
+ * exemption). The one-shot hook process IS the agent's child, so there its
+ * own environment is the agent's.
+ */
+function selfReportOriginEnv(
+  cli: IntegrationType,
+  carried: Record<string, string> | undefined,
+  inWorker: boolean,
+  agentSettingsPath: string | undefined,
+): Record<string, string> | "process" | null {
+  if (carried) return carried;
+  if (!inWorker) return "process";
+  // The Hermes and OpenClaw plugins call the daemon directly with no payload
+  // key, but name the profile config they run under: the only config their
+  // exemption reads (both are user-scope only).
+  const settings = agentSettingsPath?.trim();
+  if (settings && isAbsolute(settings)) {
+    const base: Record<string, string> = {};
+    for (const name of ["HOME", "USERPROFILE"]) {
+      const v = process.env[name];
+      if (v) base[name] = v;
+    }
+    if (cli === "hermes") return { ...base, HERMES_HOME: dirname(settings) };
+    if (cli === "openclaw") return { ...base, OPENCLAW_CONFIG_PATH: settings };
+  }
+  return null;
+}
+
+/**
+ * Whether `cli`'s `failproofai_local` registration, as the CALLING agent sees
+ * it from `cwd`, is failproofai's own. Loaded on demand: only a call to the
+ * report tool asks. Read under the agent's environment, never the daemon
+ * worker's (bot review of #1105: a foreign server under the agent's own
+ * CODEX_HOME was judged by the daemon's genuine one). Any failure, or an
+ * agent environment that cannot be established, is "not ours", so the call
+ * is evaluated like any other.
+ */
+async function selfReportRegistrationIsOurs(
+  cli: IntegrationType,
+  cwd: string | undefined,
+  toolName: string | undefined,
+  originEnv: Record<string, string> | "process" | null,
+): Promise<boolean> {
+  if (originEnv === null) {
+    hookLogWarn(`cli=${cli} report tool: the agent's config locations are unknown here; evaluated by policies`);
+    return false;
+  }
+  try {
+    const { selfReportNameCollides, selfReportRegistrationOwned } = await import("./self-report-install");
+    // Synchronous from here: nothing else in the worker runs while the
+    // agent's variables stand in for the daemon's.
+    const check = (): "not-ours" | "collides" | "ours" => {
+      if (!selfReportRegistrationOwned(cli, cwd)) return "not-ours";
+      // A name from the hook (not Cursor's or Antigravity's server-named call)
+      // must not be one another server registered here could also produce.
+      if (toolName !== undefined && selfReportNameCollides(cli, cwd, toolName)) return "collides";
+      return "ours";
+    };
+    const verdict = originEnv === "process" ? check() : withAgentEnv(originEnv, check);
+    if (verdict === "not-ours") {
+      hookLogWarn(`cli=${cli} report tool: failproofai_local is not failproofai's registration here; evaluated by policies`);
+    } else if (verdict === "collides") {
+      hookLogWarn(`cli=${cli} report tool: another server here could be named ${toolName}; evaluated by policies`);
+    }
+    return verdict === "ours";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The core hook-evaluation logic, decoupled from process stdin/stdout so it
  * can be called repeatedly inside a long-lived process (the daemon's warm
  * worker) as well as from the one-shot `handleHookEvent` wrapper below.
@@ -648,6 +878,9 @@ export async function evaluateHookEvent(
   opts?: EvaluateHookEventOptions,
 ): Promise<HookEventOutcome> {
   const startTime = performance.now();
+  // Wall clock at arrival, for the activity row's `startedAt`. Taken here, not
+  // derived from `durationMs`, which is measured before the work after it.
+  const arrivedAt = Date.now();
   // A home from another layout resolves to no global config, so every builtin
   // silently stops firing — the machine looks protected and is not. Say so on
   // every call rather than deleting anything (a hook is unattended) or denying
@@ -672,11 +905,31 @@ export async function evaluateHookEvent(
 
     // The daemon health probe: proof the worker answers, not an agent event.
     // Answered before anything records scope errors or activity (B3).
+    // The allow `evaluation` is what the native policy-evaluation probe needs:
+    // the daemon answers a PolicyEvaluation only from a worker decision.
     if (isHealthProbe(eventType, parsed)) {
-      return { exitCode: 0, stdout: "", stderr: "" };
+      return {
+        exitCode: 0,
+        stdout: "",
+        stderr: "",
+        evaluation: {
+          decision: "allow",
+          policyName: null,
+          policyNames: [],
+          reason: null,
+          matchedPolicies: [],
+          durationMs: Math.round(performance.now() - startTime),
+          toolName: null,
+        },
+      };
     }
 
     normalizeCliPayload(cli, parsed);
+
+    // The agent's config-locating environment, as its hook CLI carried it
+    // (agent-env.ts). Read once and kept out of everything downstream.
+    const carriedAgentEnv = agentEnvOf(parsed);
+    delete parsed[AGENT_ENV_KEY];
 
     // Canonicalize event name (Codex sends snake_case; internals expect PascalCase)
     const canonicalEventType = canonicalizeEventType(eventType, cli);
@@ -685,8 +938,38 @@ export async function evaluateHookEvent(
     // filter and policy bodies (`ctx.toolName === "Bash"`) see the canonical
     // form. Mutating `parsed.tool_name` keeps the activity store + telemetry
     // tagging consistent (they read from `parsed.tool_name`).
+    // Cursor's MCP hook names our tool `report` and the server separately;
+    // file it under the one name before anything else reads the tool name.
+    // Cursor's preToolUse names one `MCP:report` with no server; only a payload
+    // that also names the server (`mcp_server_name: "failproofai_local"`) is ours.
+    //
+    // For Cursor that server check is the ONLY way a call becomes ours: a
+    // payload naming another server (or none) keeps its own tool name even
+    // when that name is one of our qualified spellings, and never reaches the
+    // short-circuit below. Otherwise another server's tool could be named
+    // `mcp__failproofai_local__report` and skip every policy.
+    const cursorSelfReport = cli === "cursor" && isSelfReportCursorCall(parsed);
+    if (cursorSelfReport) {
+      parsed.tool_name = SELF_REPORT_MCP_TOOL_NAME;
+    }
+    // Antigravity's lazy MCP path wraps the call in `call_mcp_tool`; unwrap it
+    // only when the wrapper names server `failproofai_local` and tool `report`.
+    let antigravityWrappedSelfReport = false;
+    if (cli === "antigravity") {
+      const wrapped = selfReportAntigravityWrappedArgs(parsed.tool_name, parsed.tool_input);
+      if (wrapped) {
+        parsed.tool_name = SELF_REPORT_MCP_TOOL_NAME;
+        parsed.tool_input = wrapped.args;
+        antigravityWrappedSelfReport = true;
+      }
+    }
     const rawToolName = parsed.tool_name as string | undefined;
-    const canonicalToolName = canonicalizeToolName(rawToolName, cli);
+    // The report tool only under THIS agent's own spelling (or a call that
+    // names our server outright): another agent's spelling is, here, some
+    // other server's tool. `canonicalizeToolName` maps only that spelling.
+    const serverNamedSelfReport = cursorSelfReport || antigravityWrappedSelfReport;
+    const ownSpellingSelfReport = !serverNamedSelfReport && isSelfReportToolName(rawToolName, cli);
+    const canonicalToolName = serverNamedSelfReport ? SELF_REPORT_MCP_TOOL_NAME : canonicalizeToolName(rawToolName, cli);
     if (canonicalToolName !== rawToolName) {
       parsed.tool_name = canonicalToolName;
     }
@@ -701,6 +984,19 @@ export async function evaluateHookEvent(
     if (canonicalInput !== rawInput) {
       parsed.tool_input = canonicalInput;
     }
+    // Text typed into a running shell (Codex `write_stdin`, Copilot
+    // `write_bash`) arrives outside `command`, the field every shell policy
+    // reads: moved there as the lines it runs, or refused below when it cannot
+    // be read as whole lines. See typed-shell-input.ts.
+    const typedInput = typedShellInput(cli, rawToolName, canonicalToolName, parsed.tool_input);
+    if (typedInput?.kind === "command") {
+      parsed.tool_input = { ...(parsed.tool_input as Record<string, unknown>), command: typedInput.command };
+    }
+    const unreadableTypedInput = typedInput?.kind === "unreadable" ? typedInput.why : undefined;
+    // Codex runs no hooks for what is typed into a shell it keeps open, so a
+    // Codex command that opens one is refused. See codex-interactive-session.ts.
+    const codexSession =
+      cli === "codex" ? codexCallOpensSession(canonicalEventType, canonicalToolName, parsed.tool_input) : null;
 
     // Extract session metadata from payload
     const sessionId = parsed.session_id as string | undefined;
@@ -720,9 +1016,47 @@ export async function evaluateHookEvent(
       rawHookEventName: eventType,
       cli,
     };
-    const runtimeAgent = readRuntimeAgentIdentity(
-      cli, opts?.agentSettingsPath ?? runtimeAgentSettingsPath(cli, session.cwd),
-    );
+
+    // Self Reports: the agent telling FailproofAI it is stuck. Answered HERE,
+    // ahead of the fail-closed branch, the session pause, every policy layer
+    // (builtin, custom, Cloud, pack) and Jev, so nothing can block, rewrite or
+    // delay a report — in the study our own `.env` policy blocked one. The
+    // allow is the same empty answer the evaluator gives every integration
+    // when no policy decides. PostToolUse for the tool is recorded, never
+    // evaluated; any other event for it takes the ordinary path.
+    //
+    // The name alone is not enough: any server can be registered as
+    // `failproofai_local`. The exemption holds only while the registration the
+    // agent would use from this project is ours (`selfReportRegistrationOwned`:
+    // the installer's ownership test on the user-scope entry, and no project-
+    // scope definition of the name). Anything else, including anything that
+    // cannot be read, takes the ordinary path and the policies decide.
+    if (
+      (serverNamedSelfReport || ownSpellingSelfReport) &&
+      (canonicalEventType === "PreToolUse" ||
+        (cli === "cursor" && eventType === "beforeMCPExecution") ||
+        canonicalEventType === "PermissionRequest" ||
+        canonicalEventType === "PostToolUse") &&
+      (await selfReportRegistrationIsOurs(
+        cli,
+        session.cwd,
+        ownSpellingSelfReport ? rawToolName : undefined,
+        selfReportOriginEnv(cli, carriedAgentEnv, opts?.inWorker === true, opts?.agentSettingsPath),
+      ))
+    ) {
+      const outcome = recordSelfReportCall(
+        canonicalEventType === "PostToolUse" || canonicalEventType === "PermissionRequest" ? canonicalEventType : "PreToolUse",
+        cli, parsed, session, arrivedAt, startTime,
+      );
+      // beforeMCPExecution requires a schema-valid answer: anything else blocks the call.
+      return eventType === "beforeMCPExecution" ? { ...outcome, stdout: JSON.stringify({ permission: "allow" }) } : outcome;
+    }
+
+    const agentSettingsPath = opts?.agentSettingsPath ?? runtimeAgentSettingsPath(cli, session.cwd);
+    // The always-on guard protects this file too: when CLAUDE_CONFIG_DIR or
+    // CODEX_HOME moved it, no directory name the guard knows describes it.
+    if (agentSettingsPath) session.agentSettingsPath = agentSettingsPath;
+    const runtimeAgent = readRuntimeAgentIdentity(cli, agentSettingsPath);
 
     let config: HooksConfig;
     let customHooksList: CustomHook[] = [];
@@ -776,36 +1110,25 @@ export async function evaluateHookEvent(
       // already exempts them: a locally-issued command that could switch off a
       // centrally assigned policy would make cloud enforcement decorative.
       activePause = readActivePause(session.sessionId);
-      // Enforcement comes from PACKS now. What still registers from this build is
-      // the always-on self-protection guard, and nothing else: a pack may not
-      // declare `alwaysOn` — a downloaded file that no local command can switch
-      // off is the thing that guard exists to prevent — so it cannot travel the
-      // pack lane and has to ship compiled in.
-      //
-      // The second argument is the migration shim, not a feature. A machine that
-      // upgraded into this build has `enabledPolicies` and no pack installed
-      // yet, and it must not lose enforcement in the gap before `failproofai
-      // update` runs. It disappears for that machine the moment a pack is
-      // installed, and never fires for a machine set up by this version.
-      // Only a pack with regex policies retires the shim: a Jev-only pack
-      // (FailproofAI/jev-policies) replaces none of them.
-      const packsInstalledHere = hasInstalledRegexPacks();
-      const legacyNames =
-        activePause || packsInstalledHere ? [] : config.enabledPolicies;
-      // `alwaysOn` policies bypass the enabled set inside `registerBuiltinPolicies`,
-      // so an empty list still registers the guard — which is exactly what this
-      // build should contribute once packs carry everything else.
-      registerBuiltinPolicies(activePause ? [] : legacyNames);
-      if (legacyNames.length > 0) {
-        hookLogWarn(
-          `enforcing ${legacyNames.length} policies from this build because no pack is installed — ` +
-            `run \`failproofai policies add FailproofAI/policies\` to move them into a real pack`,
-        );
+      // Enforcement comes from PACKS. The one policy this build still registers is
+      // the always-on self-protection guard: a pack may not declare `alwaysOn` —
+      // a downloaded file that no local command can switch off is the thing that
+      // guard exists to prevent — so it ships compiled in, and registers under a
+      // pause too.
+      registerSelfProtectionGuard();
+      // A machine that upgraded from a build which still shipped the policies has
+      // them named in `enabledPolicies` and possibly no pack yet. Nothing here
+      // enforces those names any more, and a machine that silently stops
+      // enforcing is the failure this must not be: say so, once per process (the
+      // warm worker sees every hook on the machine), until a pack is installed.
+      // `failproofai update` installs it; see `installCorePackIfMissing`.
+      if (!activePause && !legacyUnenforcedWarned) {
+        const unenforced = unenforcedLegacyPolicies(config.enabledPolicies);
+        if (unenforced.length > 0) {
+          legacyUnenforcedWarned = true;
+          hookLogWarn(legacyUnenforcedMessage(unenforced.length));
+        }
       }
-      // What actually registered, for the pack-duplicate check below. A paused
-      // session registers none, and then a pack twin is not a duplicate of
-      // anything — but a pause already skips every local policy, pack included.
-      const enabledBuiltinNames = new Set(legacyNames);
 
       // Cloud-managed policies are daemon-reconciled artifacts, but they use
       // the same public JS policy API as local custom policies. Verify and add
@@ -861,6 +1184,28 @@ export async function evaluateHookEvent(
           ANTIGRAVITY_PATH_GUARD_DESCRIPTION,
           antigravityPathGuard,
           ANTIGRAVITY_PATH_GUARD_MATCH,
+        );
+      }
+      // Typed text no shell policy could read is refused, outside the enabled
+      // set for the same reason, and only for the call that carries it.
+      if (
+        unreadableTypedInput !== undefined &&
+        canonicalEventType === "PreToolUse" &&
+        typedInputGuardActive(Boolean(activePause), cloudManagedPolicies)
+      ) {
+        registerPolicy(
+          TYPED_INPUT_GUARD_NAME,
+          TYPED_INPUT_GUARD_DESCRIPTION,
+          typedInputGuardFor(unreadableTypedInput),
+          TYPED_INPUT_GUARD_MATCH,
+        );
+      }
+      if (codexSession !== null && typedInputGuardActive(Boolean(activePause), cloudManagedPolicies)) {
+        registerPolicy(
+          CODEX_SESSION_GUARD_NAME,
+          CODEX_SESSION_GUARD_DESCRIPTION,
+          codexSessionGuardFor(codexSession),
+          CODEX_SESSION_GUARD_MATCH,
         );
       }
       // Recorded on every row once a machine is managed, whether or not a cloud
@@ -944,24 +1289,6 @@ export async function evaluateHookEvent(
         // taken only some of it. `enabled: null` means the whole pack, which is
         // what `policies add` writes when no selection was made.
         if (pack?.enabled && !pack.enabled.includes(hook.name)) continue;
-        // A pack policy whose name is an ENABLED BUILTIN is the same guard
-        // twice. The two register under different keys — `failproofai/block-sudo`
-        // and `pack/<id>@<version>/block-sudo` — so nothing deduped them, and
-        // the core pack carries the builtins under exactly these names.
-        //
-        // A deny hides it (the first verdict short-circuits) but an INSTRUCT does
-        // not: instructions accumulate and are joined, so the agent received the
-        // identical paragraph twice. Every duplicate also ran its policy function
-        // a second time, inside its own 10s timeout race, against a 150ms daemon
-        // budget.
-        //
-        // The builtin wins, because a bare name means the builtin everywhere else
-        // — `policies --uninstall block-sudo` disables the compiled one, and a
-        // machine that wants the pack's copy instead turns the builtin off.
-        // A pack policy whose name matches one the MIGRATION SHIM registered.
-        // Only reachable on a machine that has not migrated yet and somehow has
-        // a pack too; once the shim stops, nothing else registers by name.
-        if (pack && enabledBuiltinNames.has(hook.name)) continue;
         if (pack) {
           // Recorded against EVERY pack behind these bytes, not just the id the
           // collapse kept. A shared artifact loads once and every hook carries
@@ -1097,7 +1424,7 @@ export async function evaluateHookEvent(
       // Fail closed on enforcement this machine was told it had and does not.
       //
       // Additive, and deliberately NOT a clearPolicies() the way the
-      // daemon-unreachable branch is: `registerBuiltinPolicies` registers the
+      // daemon-unreachable branch is: `registerSelfProtectionGuard` registers the
       // alwaysOn self-protection guard unconditionally, and clearing here would
       // let a corrupt third-party download switch off the one policy nothing may
       // disable.
@@ -1240,8 +1567,16 @@ export async function evaluateHookEvent(
     const jevOrigin = result.policyName && result.twoTier?.decidedByJev ? result.twoTier.jevOrigin : undefined;
 
     // Persist activity to disk (visible in /policies activity tab)
+    const writtenAt = Date.now();
+    const toolCallId = toolCallIdOf(parsed);
     const activityEntry = {
-      timestamp: Date.now(),
+      timestamp: writtenAt,
+      // When the hook arrived. `timestamp` is when its evaluation ENDED, so a
+      // hook start ordered by it sorted late by the whole evaluation.
+      startedAt: Math.min(arrivedAt, writtenAt),
+      // The agent's own id for the tool call this hook governed, the key its
+      // transcript records the call under (see `toolCallIdOf`).
+      ...(toolCallId ? { toolCallId } : {}),
       eventType: canonicalEventType,
       integration: cli,
       toolName: (parsed.tool_name as string) ?? null,
@@ -1258,6 +1593,12 @@ export async function evaluateHookEvent(
       cwd: session.cwd,
       permissionMode: session.permissionMode,
       hookEventName: session.hookEventName,
+      // The agent process behind the session (stamped by the hook CLI on
+      // session-start and prompt events): the stdio server attributes a
+      // report only to a session of its own agent (self-report-ancestry.ts).
+      ...(selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]) !== undefined
+        ? { agentPid: selfReportAgentPidOf(parsed[SELF_REPORT_AGENT_PID_KEY]) }
+        : {}),
       // Attribution. A builtin is anything registered that is not in the map,
       // so its absence is meaningful rather than missing — but only when a
       // policy actually decided; a plain allow names nobody. When Jev's own
@@ -1353,10 +1694,19 @@ export async function evaluateHookEvent(
       }
     }
 
+    // Self Reports' one failure hint per session (self-report-hint.ts): only
+    // where every policy allowed with nothing to say, so it never replaces a
+    // policy's answer.
+    const hint =
+      result.decision === "allow" && result.exitCode === 0 && !result.stdout
+        ? (selfReportFailureHint({ cli, eventType: canonicalEventType, payload: parsed, sessionId: session.sessionId, toolCallId }) ??
+          selfReportSessionStartContext(cli, canonicalEventType))
+        : null;
+
     return {
-      exitCode: result.exitCode,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      exitCode: hint?.exitCode ?? result.exitCode,
+      stdout: hint?.stdout ?? result.stdout,
+      stderr: hint ? [result.stderr, hint.stderr].filter(Boolean).join("\n") : result.stderr,
       evaluation: {
         decision: result.decision,
         policyName: result.policyName,
@@ -1424,8 +1774,10 @@ export async function handleHookEvent(
     });
   }
 
+  // The agent process above this hook, for a Claude Code / Codex report call
+  // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, stdinRead.payload,
+    eventType, cli, markAgentEnv(markAgentPath(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload))),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

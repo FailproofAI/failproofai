@@ -6,8 +6,10 @@
  * `src/audit/cli-adapters/*.ts` keeps the per-CLI maps in one place.
  */
 import type { IntegrationType } from "./types";
+import { isSelfReportToolName, SELF_REPORT_MCP_TOOL_NAME } from "./self-report-names";
 import {
   CODEX_TOOL_MAP,
+  CODEX_TOOL_INPUT_MAP,
   COPILOT_TOOL_MAP,
   COPILOT_TOOL_INPUT_MAP,
   CURSOR_TOOL_MAP,
@@ -37,6 +39,10 @@ export function canonicalizeToolName(
   cli: IntegrationType,
 ): string | undefined {
   if (!raw) return raw;
+  // The Self Reports tool, under whatever name this agent gives MCP tools, is
+  // filed under one name so the hook's short-circuit and the collector see it
+  // the same way on every agent.
+  if (isSelfReportToolName(raw, cli)) return SELF_REPORT_MCP_TOOL_NAME;
   if (cli === "copilot") return COPILOT_TOOL_MAP[raw] ?? raw;
   if (cli === "cursor") return CURSOR_TOOL_MAP[raw] ?? raw;
   if (cli === "codex") return CODEX_TOOL_MAP[raw] ?? raw;
@@ -81,6 +87,8 @@ export function canonicalizeToolInput(
   // `old_str`/`new_str`); map to canonical keys so path/content builtins fire
   // (verified live against Copilot CLI 1.0.71).
   if (cli === "copilot") perToolMap = COPILOT_TOOL_INPUT_MAP[toolName];
+  // Codex transcripts give exec_command `{cmd, workdir}`; map to `command`/`cwd`.
+  else if (cli === "codex") perToolMap = CODEX_TOOL_INPUT_MAP[toolName];
   else if (cli === "opencode") perToolMap = OPENCODE_TOOL_INPUT_MAP[toolName];
   else if (cli === "pi") perToolMap = PI_TOOL_INPUT_MAP[toolName];
   // Hermes read_file/write_file/patch deliver the file path as `path`; map it to

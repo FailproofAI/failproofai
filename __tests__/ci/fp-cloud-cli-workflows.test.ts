@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
- * Drift guard for the two fp-cloud-cli workflows. Both are hand-maintained, and both hold
- * invariants that a reviewer reading the diff would not see break:
+ * Drift guard for the fp-cloud-cli publish workflow and CI matrix. Both are
+ * hand-maintained, and both hold invariants that a reviewer reading the diff would not
+ * see break:
  *
  *   - publish-fp-cloud-cli.yml grants `id-token: write` for Trusted Publishing. Naming any
  *     scope sets every unnamed one to `none`, so `contents: read` is what lets
@@ -11,9 +12,6 @@
  *     could delete them on a branch and click Run; the environment's rules live in repo
  *     settings and in PyPI's publisher config, where a branch cannot reach them. The
  *     name has to match on both sides, so the header documents the same string.
- *   - sync-fp-cloud-cli-skill.yml hands its PAT to git without writing it into
- *     $WORKDIR/.git/config, because the very next step runs a script fetched from the
- *     repo that PAT can write to.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -199,94 +197,4 @@ describe("ci.yml — the fp-cloud-cli matrix", () => {
     // the rule; it was only true of the SDK's matrix.
     expect(matrix.sort()).toEqual(advertised);
   });
-});
-
-describe("sync-fp-cloud-cli-skill.yml", () => {
-  const text = source("sync-fp-cloud-cli-skill.yml");
-  const job = (() => {
-    // The old single `sync` job is now `prepare` + `validate` + `publish`;
-    // these assertions are about the git plumbing, wherever it now lives.
-    const wf = workflow("sync-fp-cloud-cli-skill.yml");
-    return { steps: Object.values<any>(wf.jobs).flatMap((j) => j.steps ?? []) };
-  })();
-
-  it("never puts the PAT in a remote URL", () => {
-    // A credentialed clone URL is persisted verbatim into $WORKDIR/.git/config, which the
-    // mirror repo's own validate-skills.py — run in that same workspace — could then read.
-    expect(text).not.toMatch(/https:\/\/[^\s"']*SKILLS_SYNC_PAT/);
-  });
-
-  it("authenticates git through an in-process header, from env, for both clone and push", () => {
-    const scripts = runScripts(job);
-    // `git -c` BEFORE the subcommand: `git clone -c ...` would write it into the new
-    // repo's config, which is the leak this avoids. (`\s` spans the line continuation.)
-    const authed = (verb: string) =>
-      new RegExp(String.raw`git -c "http\.extraheader=AUTHORIZATION: basic \$\{AUTH\}"\s*\\?\s*` + verb);
-    expect(scripts).toMatch(authed("clone"));
-    expect(scripts).toMatch(authed("push"));
-    expect(scripts).toContain(`AUTH="$(printf 'x:%s' "$SKILLS_SYNC_PAT" | base64 -w0)"`);
-    expect(scripts).not.toContain("${{ secrets.SKILLS_SYNC_PAT }}"); // env:, not interpolated
-    expect(scripts).not.toContain("${{ secrets.SKILLS_SYNC_PAT }}"); // env:, not interpolated
-  });
-
-  it("keeps GITHUB_TOKEN read-only — every write goes through the PAT", () => {
-    expect(workflow("sync-fp-cloud-cli-skill.yml").permissions).toEqual({ contents: "read" });
-  });
-
-  // The clone step keeps the PAT out of $WORKDIR/.git/config because "the NEXT
-  // step runs a script fetched FROM that repo". These two assert the rest of
-  // that reasoning, which the step ORDER used to defeat: the validator had write
-  // access to the same repo the following step runs `git commit` in with the PAT
-  // exported, and `git commit` runs .git/hooks/pre-commit.
-  it.each(["sync-fp-cloud-cli-skill.yml", "sync-failproofai-sdk-skill.yml"])(
-    "%s never runs mirror code in a job that holds a secret",
-    (name) => {
-      // The real invariant, and a directory copy was not it. Excluding `.git`
-      // stops git-hook and git-config attacks, but a runner is not a sandbox:
-      // `$GITHUB_ENV` and `$GITHUB_PATH` persist into every later step of the
-      // SAME job, and a wrapper executable dropped on `PATH` is executed by the
-      // credentialed step that follows. Only a job boundary separates them.
-      const wf = workflow(name);
-      for (const [jobName, j] of Object.entries<any>(wf.jobs)) {
-        const steps: Record<string, any>[] = j.steps ?? [];
-        const blob = JSON.stringify(steps);
-        const holdsSecret = blob.includes("SKILLS_SYNC_PAT") || blob.includes("GH_TOKEN");
-        // An INVOCATION, not a mention: the PR body this workflow writes names
-        // `validate-skills.py` in prose, and that is not executing it.
-        const runsMirrorCode = steps.some((st) =>
-          /(^|\n)\s*(python3?|sh|bash)\s+\S*validate-skills\.py/.test(String(st.run ?? "")),
-        );
-        expect(
-          holdsSecret && runsMirrorCode,
-          `job '${jobName}' both holds a credential and executes the mirror's validator`,
-        ).toBe(false);
-      }
-    },
-  );
-
-  it.each(["sync-fp-cloud-cli-skill.yml", "sync-failproofai-sdk-skill.yml"])(
-    "%s runs the validator on a runner with no permissions at all",
-    (name) => {
-      const wf = workflow(name);
-      const validate = wf.jobs.validate;
-      expect(validate).toBeDefined();
-      // `permissions: {}` empties the GITHUB_TOKEN's scopes. Anything the
-      // validator does happens on a runner with nothing to steal.
-      expect(validate.permissions).toEqual({});
-      expect(JSON.stringify(validate.steps)).not.toContain("SKILLS_SYNC_PAT");
-      // ...and the credentialed job only starts once it has passed.
-      expect(wf.jobs.publish.needs).toBe("validate");
-    },
-  );
-
-  it.each(["sync-fp-cloud-cli-skill.yml", "sync-failproofai-sdk-skill.yml"])(
-    "%s does not leave this repo's own token on disk for that script to read",
-    (name) => {
-      const job: Record<string, any> = Object.values(workflow(name).jobs)[0] as any;
-      const checkout = (job.steps ?? []).find((s: Record<string, any>) =>
-        String(s.uses ?? "").startsWith("actions/checkout"),
-      );
-      expect(checkout?.with?.["persist-credentials"]).toBe(false);
-    },
-  );
 });

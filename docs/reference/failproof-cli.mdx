@@ -79,6 +79,7 @@ Run `failproofai` without arguments to open the local policy dashboard.
 | `failproofai --version` | Print the installed package version |
 | `failproofai --help` | Show commands and global usage |
 | `failproofai help <command>` | Show one command's options and examples, same as `failproofai <command> --help` |
+| `failproofai <command> --no-color` | Print without color, the same as `NO_COLOR=1`; goes before or after any command |
 
 ## Configuration flags
 
@@ -99,7 +100,7 @@ Run `failproofai` without arguments to open the local policy dashboard.
 | `--session <id>` | Target an explicit session for pause or resume |
 | `--all` | With `--resume`, end every active pause |
 
-Local pauses suspend builtin, custom, convention, and pack policies for one session. They always expire and do not disable Cloud-managed policies. `block-failproofai-commands` — which is always on and cannot itself be disabled or paused — prevents an instrumented agent from using this escape hatch itself.
+Local pauses suspend builtin, custom, convention, and pack policies for one session. They always expire, at most 8 hours after the first pause in a run, and they do not disable Cloud-managed policies or `block-failproofai-commands`, which is always on and cannot itself be disabled or paused. That guard refuses the direct ways an instrumented agent could pause itself: running `failproofai config --pause`, or writing the pause file under `~/.failproofai/state/sessions/`. It reads commands, not what a script does when it runs, so a script the agent writes and then runs can still reach the same state. A pause file is checked for a bounded expiry and a start no more than a minute in the future, not for who wrote it.
 
 ## Policy flags
 
@@ -174,9 +175,15 @@ Use configuration files for persistent machine behavior. Environment variables a
 | `FAILPROOFAI_NO_DOWNLOAD=1` | Refuse to fetch packs and daemon binaries; what is installed keeps enforcing |
 | `FAILPROOFAI_PACK_BASE_URL` | Fetch packs from a mirror instead of `github.com` |
 | `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Replace configured extra capture paths for one harness |
-| `NO_COLOR` | Disable colored terminal output |
+| `NO_COLOR` | Disable colored terminal output; `--no-color` does the same for one command |
 
 Agent-specific home variables such as `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, and `OPENCLAW_HOME` override where Failproof AI discovers local sessions for that harness.
+
+## Agent hook settings
+
+Agents cannot edit the files their CLI loads failproofai's hooks from: Claude Code's `settings*.json` in `~/.claude/` and in any project's `.claude/`, Codex's `hooks.json` and `config.toml`, and the hook and plugin files of the other supported agents, also when they reach them through a symlink. One line there can switch every policy off — in Claude Code, `"disableAllHooks": true` in the highest-precedence settings file that sets the key, though only managed settings can switch off hooks that managed settings install — so `block-failproofai-commands` refuses those writes, from file tools and from the shell alike. It judges a shell command by its text, so a script written earlier and run later is not seen. This guard does not restrict reading these files; if a read is denied, the opt-in `block-read-outside-cwd` policy denied it. Change them yourself, or with `failproofai policies --install` and `--uninstall`.
+
+`failproofai config --status` reports a `disableAllHooks` that is switching failproofai's Claude Code hooks off, and names the file that sets it.
 
 ## Pause or remove a machine safely
 

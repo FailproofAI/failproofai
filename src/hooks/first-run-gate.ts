@@ -51,5 +51,12 @@ export function shouldOfferFirstRun(args: readonly string[]): boolean {
   // interactive prompt it cannot answer. Cheap to be explicit.
   if (args.includes("--hook")) return false;
   if (args.length > 0 && FIRST_RUN_EXEMPT_SUBCOMMANDS.includes(args[0])) return false;
+  // failproofaid runs `self-report sync` itself, unattended, at startup and after
+  // each settings change; there is no person to offer setup to. On a machine run
+  // only as a collector (a container uploading an SDK's spool, never set up),
+  // the hint went to the service log as "failproofai is not set up yet", which
+  // reads like a fault in someone else's logs. A person typing `self-report
+  // status` still gets it.
+  if (args[0] === "self-report" && args[1] === "sync") return false;
   return true;
 }

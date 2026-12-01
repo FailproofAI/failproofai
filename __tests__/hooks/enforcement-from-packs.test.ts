@@ -146,25 +146,22 @@ describe("a pack narrowed to particular agents", () => {
   });
 });
 
-describe("the migration shim", () => {
-  it("keeps a machine that has not migrated yet guarded", async () => {
-    // Upgraded into this build: config full of policy names, no pack installed.
-    // Losing enforcement in that gap is the failure this product exists to
-    // prevent, so the compiled implementations still fire.
+// Policies left the npm package, and the migration shim that enforced
+// `enabledPolicies` from compiled copies with them. A machine that upgraded from
+// a build which still had them keeps the names and loses the enforcement until a
+// pack is installed — `failproofai update` installs it. What this build owes that
+// machine is the truth, said where it will be seen.
+describe("a machine upgraded from a build that compiled the policies in", () => {
+  it("is not enforced by this build: nothing here carries those policies any more", async () => {
     writeFileSync(
       join(home, "policies-config.json"),
       JSON.stringify({ enabledPolicies: ["block-sudo"] }),
     );
     const result = await evaluate("sudo rm -rf /tmp/x");
-    expect(JSON.stringify(result)).toMatch(/sudo commands are blocked/);
+    expect(JSON.stringify(result)).not.toMatch(/sudo commands are blocked/);
   });
 
-  it("names a command that exists when it tells the user how to leave the shim", async () => {
-    // The warning used to say "run `failproofai update` to move them into the
-    // pack that ships with it". Both halves stopped being true the day the
-    // package stopped carrying policies: nothing ships with it, and the
-    // migration deliberately does not fetch. A recovery instruction that does
-    // not recover is worse than none, and nothing was asserting on this string.
+  it("is told so, once per process, with commands that fix it", async () => {
     writeFileSync(
       join(home, "policies-config.json"),
       JSON.stringify({ enabledPolicies: ["block-sudo"] }),
@@ -181,23 +178,38 @@ describe("the migration shim", () => {
       });
     try {
       await evaluate("sudo rm -rf /tmp/x");
+      // The warm worker evaluates every hook on the machine: once per process.
+      await evaluate("sudo rm -rf /tmp/y");
     } finally {
       spy.mockRestore();
     }
     const log = written.join("");
-    expect(log).toMatch(/no pack is installed/);
+    expect(log.match(/not enforced/g)).toHaveLength(1);
+    // Both are real now: `update` installs the pack, carrying the selection
+    // (core-pack-migration.ts), and `policies add` does it by hand.
+    expect(log).toMatch(/failproofai update/);
     expect(log).toMatch(/failproofai policies add FailproofAI\/policies/);
-    expect(log).not.toMatch(/failproofai update/);
   });
 
-  it("stops the moment a pack arrives, so it cannot double up", async () => {
+  it("stops warning the moment a pack arrives", async () => {
     writeFileSync(
       join(home, "policies-config.json"),
       JSON.stringify({ enabledPolicies: ["block-sudo"] }),
     );
     installPack();
-    const result = await evaluate("sudo rm -rf /tmp/x");
-    expect(JSON.stringify(result)).not.toMatch(/sudo commands are blocked/);
+    const written: string[] = [];
+    const spy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk: unknown) => {
+        written.push(String(chunk));
+        return true;
+      });
+    try {
+      await evaluate("ls");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written.join("")).not.toMatch(/not enforced/);
   });
 });
 

@@ -22,12 +22,17 @@
  * history is rescanned at upgrade.
  */
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { readCloudCredentials } from "./cloud-enrollment";
+import {
+  CLAUDE_MANAGED_SETTINGS_PATHS,
+  claudeHooksSwitchedOffBy,
+  claudeLocalSettingsPaths,
+  claudeSettingsLayersByPrecedence,
+} from "./claude-hooks-switch";
 import { CODEX_UNTRUSTED_NOTICE, codexHookTrust, type CodexHookTrust } from "./codex-system-hooks";
 import { describeMachine } from "./cloud-enrollment-cli";
 import { cloudBaseFor } from "./cloud-connection";
-import { listActiveCloudManagedPolicies } from "./cloud-managed-policies";
 import { readIngestCredential } from "./collector-config";
 import { discoverPolicyFiles } from "./custom-hooks-loader";
 import { daemonSocketPresent, isDaemonConfigured } from "./daemon-client";
@@ -42,15 +47,16 @@ import { deliveryHealth, type DeliveryHealth } from "./delivery-health";
 import { spoolBacklog } from "./flush-cli";
 import { isAgentTraced, readConfig, readCredentials, readVersionFile } from "./fp-config";
 import { collectorHealthFile, customPoliciesDir } from "./fp-home";
-import { configuredCustomPolicyPaths, findProjectConfigDir, readMergedHooksConfig } from "./hooks-config";
-import { detectInstalledClis, listInstallableIds } from "./integrations";
-import { notEnforcingReason, type NotEnforcingReason } from "./manager";
-import { hasInstalledRegexPacks, readInstalledPacks } from "./pack-manifest";
+import { configuredCustomPolicyPaths, findProjectConfigDir, projectEnabledPolicies, readMergedHooksConfig } from "./hooks-config";
+import { claudeCode, detectInstalledClis, listInstallableIds } from "./integrations";
+import { cloudPolicyStatus, notEnforcingReason, type NotEnforcingReason } from "./manager";
+import { readInstalledPacks } from "./pack-manifest";
+import { unenforcedHere } from "./legacy-policies";
 import { CORE_SOURCE } from "./pack-store";
 import { formatDuration, listActivePauses } from "./session-pause";
 import { pauseClockTime, type PauseClock } from "./session-pause-cli";
 import { optsFor, screenKit, type ScreenKitOpts, type TTYOut } from "./tui";
-import type { IntegrationType } from "./types";
+import { HOOK_SCOPES, type IntegrationType } from "./types";
 
 /**
  * A health record older than this was left by a daemon that stopped writing it.
@@ -84,6 +90,8 @@ export type StatusCloud =
   | {
       kind: "file";
       host: string;
+      /** The dashboard as configured, path included. */
+      url?: string;
       /** The org as the server named it at connect time, when it did. */
       org?: string;
       machine?: string;
@@ -106,8 +114,11 @@ export interface StatusPolicies {
   observing: number;
   /** Configured custom policy files plus convention files on disk. */
   customFiles: number;
-  /** Builtins still run by the pre-pack migration shim. */
+  /** Enabled policies nothing enforces: none installed, or (with a pack) ones
+   *  this project's config enables that the pack does not take. */
   legacy: number;
+  /** Why `legacy` is unenforced; see `unenforcedHere`. */
+  legacyReason?: "no-pack" | "not-in-pack";
   /**
    * Enforcing packs that will not load. They fail CLOSED — every tool call
    * their policies cover is denied — so they are counted apart from "on", and
@@ -152,6 +163,12 @@ export interface StatusFacts {
    * hooks nobody has trusted, so hooks being installed is not enough.
    */
   codex?: CodexHookTrust;
+  /**
+   * Present when failproofai's Claude Code hooks are installed and a settings
+   * file's `"disableAllHooks": true` is in effect, so Claude Code runs none of
+   * them — the always-on guard included. `path` is the file that decides.
+   */
+  claudeHooksOff?: { path: string };
 }
 
 /** Seams for everything that would otherwise reach a service manager, PATH or the network. */
@@ -163,6 +180,8 @@ export interface StatusDeps {
   detectInstalled?: () => IntegrationType[];
   notEnforcing?: (cwd?: string) => NotEnforcingReason | null;
   codexTrust?: () => CodexHookTrust;
+  /** The Claude Code settings file switching failproofai's hooks off, or null. */
+  claudeHooksOff?: (cwd: string) => string | null;
 }
 
 /**
@@ -258,17 +277,12 @@ export function summarizePolicySources(cwd?: string): StatusPolicies {
     // An unreadable manifest is reported by `failproofai policies`.
   }
 
-  try {
-    // Every assignment, whatever agent it targets: a hook's agent scope applied
-    // with no agent hid each targeted policy ("None installed" beside a
-    // deployment that enforces), the status twin of B4.
-    for (const artifact of listActiveCloudManagedPolicies()) {
-      if (artifact.effect === "observe") summary.observing++;
-      else summary.cloudOn++;
-    }
-  } catch {
-    // No deployment, or an unreadable one: nothing comes from there.
-  }
+  // Every assignment, whatever agent it targets, JS and Cloud Jev alike:
+  // counting JS alone showed "None installed" beside a Jev-only deployment the
+  // line below it called enforcing.
+  const cloud = cloudPolicyStatus();
+  summary.cloudOn += cloud.count;
+  summary.observing += cloud.observingCount;
 
   // Deduplicated by path: run from the home directory, the project's convention
   // folder IS the global one.
@@ -276,7 +290,11 @@ export function summarizePolicySources(cwd?: string): StatusPolicies {
   const conventionFiles = new Set([...discoverPolicyFiles(projectDir), ...discoverPolicyFiles(customPoliciesDir())]);
   summary.customFiles = configuredCustomPolicyPaths(config).length + conventionFiles.size;
 
-  if (config.enabledPolicies.length > 0 && !hasInstalledRegexPacks()) summary.legacy = config.enabledPolicies.length;
+  // Enabled but enforced by nothing: no pack installed at all, or a name this
+  // project's config enables that the installed pack does not take.
+  const here = unenforcedHere(config.enabledPolicies, projectEnabledPolicies(cwd));
+  summary.legacy = here.names.length;
+  if (here.names.length > 0) summary.legacyReason = here.reason;
   return summary;
 }
 
@@ -323,6 +341,7 @@ export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFa
       cloud = {
         kind: "file",
         host,
+        url: base,
         ...(orgName ? { org: orgName } : {}),
         ...(machineId ? { machine: describeMachine(machineId, creds?.machineLabel) } : {}),
         pullsPolicies: Boolean(creds),
@@ -377,6 +396,7 @@ export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFa
     policies: summarizePolicySources(cwd),
     notEnforcing,
     codex: readCodexTrust(deps),
+    ...claudeHooksOffFact(deps, cwd),
   };
 }
 
@@ -385,6 +405,44 @@ function readCodexTrust(deps: StatusDeps): CodexHookTrust {
     return (deps.codexTrust ?? codexHookTrust)();
   } catch {
     return { kind: "none" };
+  }
+}
+
+/**
+ * Which Claude Code settings file, if any, switches failproofai's hooks off.
+ *
+ * Asked only when failproofai's Claude hooks are installed at some scope: the
+ * key matters to this screen only because it silences them. Never throws.
+ */
+export function claudeHooksSwitchedOff(
+  cwd: string,
+  managed: string | null = CLAUDE_MANAGED_SETTINGS_PATHS[process.platform] ?? null,
+): string | null {
+  const local = claudeLocalSettingsPaths(cwd);
+  // Installed hooks are looked for where Claude Code reads the local file too:
+  // from a subdirectory, that is the repository root's.
+  const installed =
+    HOOK_SCOPES.some((scope) => claudeCode.hooksInstalledInSettings(scope, cwd)) ||
+    local.some((path) => claudeCode.hooksInstalledInSettings("local", dirname(dirname(path))));
+  if (!installed) return null;
+  return claudeHooksSwitchedOffBy(
+    claudeSettingsLayersByPrecedence(
+      {
+        user: claudeCode.getSettingsPath("user", cwd),
+        project: claudeCode.getSettingsPath("project", cwd),
+        local,
+      },
+      managed,
+    ),
+  );
+}
+
+function claudeHooksOffFact(deps: StatusDeps, cwd: string): Pick<StatusFacts, "claudeHooksOff"> {
+  try {
+    const path = (deps.claudeHooksOff ?? claudeHooksSwitchedOff)(cwd);
+    return path ? { claudeHooksOff: { path } } : {};
+  } catch {
+    return {};
   }
 }
 
@@ -428,20 +486,34 @@ export function pickStatusAttention(facts: StatusFacts): StatusAttention | null 
       fix: "failproofai config",
     };
   }
+  // Ahead of "not enforcing": this one is silent from inside the session, and
+  // it is what an agent switching its own enforcement off leaves behind.
+  if (facts.claudeHooksOff) {
+    return {
+      severity: "fail",
+      text: "Claude Code is running none of failproofai's hooks: disableAllHooks is true.",
+      detail: `Remove "disableAllHooks" from ${facts.claudeHooksOff.path}.`,
+    };
+  }
   if (facts.notEnforcing) {
     const fix =
       facts.notEnforcing === "no-hooks"
         ? "failproofai config"
         : facts.notEnforcing === "observe-only"
           ? "failproofai policies"
-          : policies.packsInstalled > 0
-            ? "failproofai policies add"
-            : `failproofai policies add ${CORE_SOURCE}`;
+          : cloud.kind === "env"
+            ? cloud.url
+            : cloud.kind === "file" && cloud.pullsPolicies
+              ? (cloud.url ?? cloud.host)
+            : policies.packsInstalled > 0
+              ? "failproofai policies add"
+              : `failproofai policies add ${CORE_SOURCE}`;
     return { severity: "caution", text: "Policies are not enforcing yet.", fix };
   }
   if (facts.codex?.kind === "untrusted") {
-    const [text, fixLine] = CODEX_UNTRUSTED_NOTICE.split("\n");
-    return { severity: "caution", text, detail: fixLine };
+    // One line: the fix that needs no one at the Codex prompt (sudo puts the
+    // hooks in Codex's system config, which runs them without trust).
+    return { severity: "caution", text: CODEX_UNTRUSTED_NOTICE.split("\n")[0], fix: "failproofai config" };
   }
   if (cloud.kind !== "none" && !daemon.answering && daemon.service !== "running") {
     const idle =
@@ -530,20 +602,31 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
     if (!health.delivering) return `${kit.off} Not delivering, failproofaid has no key`;
     // Batches an earlier key had refused wait for the daemon to re-send them
     // with the key that works now: queued, not refused.
-    const pending = queued + (refused.resending ?? 0);
+    // So do batches an outage parked: the daemon retries them itself.
+    const retrying = refused.retrying ?? 0;
+    const pending = queued + (refused.resending ?? 0) + retrying;
     const backlog = pending === 0 ? "nothing queued" : `${many(pending, "batch", "batches")} queued`;
+    // A long outage moves the spool into `failed/` batch by batch, so the spool
+    // alone always looks young: the parked batches' age counts too.
+    const waiting = queued + retrying;
+    const oldestWaitingMs = Math.max(
+      queued > 0 ? (oldestQueuedMs ?? 0) : 0,
+      retrying > 0 ? (refused.oldestAgeMs ?? 0) : 0,
+    );
     const stuck =
-      queued > 0 &&
-      (oldestQueuedMs ?? 0) > STATUS_QUEUE_STUCK_MS &&
+      waiting > 0 &&
+      oldestWaitingMs > STATUS_QUEUE_STUCK_MS &&
       (health.lastOkAt === undefined || now - health.lastOkAt > STATUS_QUEUE_STUCK_MS);
     if (stuck) {
       const last = health.lastOkAt !== undefined ? `last delivered ${ago(health.lastOkAt)}` : "nothing delivered since failproofaid started";
-      return kit.caution(`${many(queued, "batch", "batches")} queued, oldest ${formatDuration(oldestQueuedMs ?? 0)}, ${last}`);
+      return kit.caution(`${many(waiting, "batch", "batches")} queued, oldest ${formatDuration(oldestWaitingMs)}, ${last}`);
     }
     const lastEvent = health.lastEventAt !== undefined ? `last event ${ago(health.lastEventAt)}` : "no events since failproofaid started";
     return `${kit.on} Healthy, ${lastEvent}, ${backlog}`;
   };
 
+  // Its policies are deployed from Cloud, so "install some" is the wrong advice.
+  const cloudManaged = cloud.kind === "env" || (cloud.kind === "file" && cloud.pullsPolicies);
   const policiesValue = (): string => {
     const clauses: string[] = [];
     if (policies.packOn > 0) {
@@ -551,14 +634,21 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
       clauses.push(`${policies.packOn} on from ${policies.firstPack}${more}`);
     }
     if (policies.cloudOn > 0) clauses.push(`${policies.cloudOn} ${clauses.length > 0 ? "" : "on "}from cloud`);
-    if (policies.legacy > 0) clauses.push(`${policies.legacy} ${clauses.length > 0 ? "" : "on from "}legacy builtins`);
+    if (policies.legacy > 0) {
+      clauses.push(
+        policies.legacyReason === "not-in-pack"
+          ? `${kit.off} ${policies.legacy} enabled in this project but not in your pack`
+          : `${kit.off} ${policies.legacy} enabled but not enforced (no pack installed)`,
+      );
+    }
     if (policies.customFiles > 0) {
       clauses.push(`${clauses.length > 0 ? "custom" : "Custom"} policies from ${many(policies.customFiles, "file")}`);
     }
     if (policies.observing > 0) clauses.push(`${policies.observing} observing`);
     if (policies.refusedPacks > 0) clauses.push(`${many(policies.refusedPacks, "pack")} will not load`);
     if (clauses.length > 0) return clauses.join(", ");
-    return policies.anyPack ? `0 on from ${policies.anyPack}` : "None installed";
+    if (policies.anyPack) return `0 on from ${policies.anyPack}`;
+    return cloudManaged ? "None deployed from Cloud" : "None installed";
   };
 
   // Only when failproofai's Codex hooks are installed at user scope: whether
@@ -617,6 +707,9 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
     ],
     ["policies", policiesValue()],
     ...(codexValue() ? [["codex", codexValue()!] as [string, string]] : []),
+    ...(facts.claudeHooksOff
+      ? [["claude", `${kit.off} Not enforcing: disableAllHooks in ${facts.claudeHooksOff.path}`] as [string, string]]
+      : []),
   ];
 
   const sections: Array<[string, Array<[string, string]>]> = [

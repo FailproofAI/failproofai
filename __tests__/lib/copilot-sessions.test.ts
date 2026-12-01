@@ -78,6 +78,33 @@ describe("lib/copilot-sessions: parseCopilotLog", () => {
     expect(block.text).toBe("4");
   });
 
+  it("audits Copilot's lowercase `task` tool as Task (#690, captured from 1.0.117)", async () => {
+    // Copilot's own session log keeps the runtime ID even where the PascalCase
+    // hooks report `Agent`, so the audit replay depends on the `task` entry.
+    const { logEntriesToEvents } = await import("@/src/audit/cli-adapters/shared");
+    const content = line({
+      type: "tool.execution_start",
+      data: {
+        toolCallId: "call_GxRTTTlHzNXSyY5Y9tlMzNNE",
+        toolName: "task",
+        arguments: {
+          description: "Run echo command",
+          prompt: "Run the exact shell command `echo subagent-ok` and report only the exact output. Do not do anything else.",
+          name: "echo-runner",
+          agent_type: "general-purpose",
+          mode: "sync",
+        },
+        turnId: "1",
+      },
+      id: "62d61db0-6776-4e89-9d25-987d8c5c107d",
+      timestamp: "2026-11-30T11:55:56.571Z",
+      parentId: "e390bbf5-b554-4373-bb5f-a677ced7ef19",
+    });
+    const { entries } = await parseCopilotLog(content);
+    const events = logEntriesToEvents(entries, { cli: "copilot", sessionId: "s", transcriptPath: "/t", cwd: "" });
+    expect(events.map((e) => e.toolName)).toEqual(["Task"]);
+  });
+
   it("pairs tool.execution_start with tool.execution_complete via toolCallId", async () => {
     const content = [
       line({

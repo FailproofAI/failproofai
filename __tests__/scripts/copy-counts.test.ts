@@ -30,7 +30,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INTEGRATION_TYPES, HOOK_EVENT_TYPES } from "@/src/hooks/types";
 import { ENFORCEMENT_CAPABILITY } from "@/src/hooks/enforcement-capability";
-import { BUILTIN_POLICIES } from "@/src/hooks/builtin-policies";
+import { POLICY_CATALOG } from "@/src/hooks/policy-catalog";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
@@ -38,7 +38,7 @@ const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
 /** Every count asserted below, derived from source rather than restated. */
 const TRUTH = {
   harnesses: INTEGRATION_TYPES.length,
-  policies: BUILTIN_POLICIES.length,
+  policies: POLICY_CATALOG.length,
   events: HOOK_EVENT_TYPES.length,
   preToolUseBlocks: INTEGRATION_TYPES.filter(
     (c) => ENFORCEMENT_CAPABILITY[c]?.PreToolUse === "block",

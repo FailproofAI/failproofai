@@ -19,6 +19,7 @@
  */
 import type { ProjectCli, ProjectFolder } from "./projects";
 import { syntheticPathSegments } from "./paths";
+import { newestFirst } from "./format-date";
 
 export interface ProjectTreeNode {
   /** Colon-joined segment path (`hermes:work`) — stable across renders, used as
@@ -67,14 +68,16 @@ function makeBuilder(key: string, label: string, depth: number): Builder {
     depth,
     children: new Map(),
     projectCount: 0,
-    lastModified: new Date(0),
+    // Unknown until a project with a readable date is absorbed. Starting at
+    // `new Date(0)` showed a project whose date could not be read as Jan 1, 1970.
+    lastModified: new Date(NaN),
     cli: [],
   };
 }
 
 /** Fold a project's stats into a node — newest date wins, counts add, CLIs union. */
 function absorb(node: Builder, folder: ProjectFolder): void {
-  if (folder.lastModified.getTime() > node.lastModified.getTime()) {
+  if (newestFirst(folder.lastModified.getTime(), node.lastModified.getTime()) < 0) {
     node.lastModified = folder.lastModified;
     node.lastModifiedFormatted = folder.lastModifiedFormatted;
   }
@@ -88,7 +91,7 @@ function absorb(node: Builder, folder: ProjectFolder): void {
 function finalize(node: Builder): ProjectTreeNode {
   const children = [...node.children.values()]
     .map(finalize)
-    .sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+    .sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   return {
     key: node.key,
     label: node.label,
@@ -152,7 +155,7 @@ export function buildProjectTree(folders: ProjectFolder[]): ProjectTreeNode[] {
 
   return [...roots.values()]
     .map(finalize)
-    .sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+    .sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
 }
 
 /**

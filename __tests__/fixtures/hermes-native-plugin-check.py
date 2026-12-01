@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 import importlib.util
 import json
+import os
 import socket
 import struct
 import sys
@@ -110,6 +111,11 @@ def serve_verdicts(socket_path: Path, responses: list[dict[str, object]], receiv
                     deadline = time.monotonic() + 2
                     length = struct.unpack(">I", client._read_exact(connection, 4, deadline))[0]
                     received.append(json.loads(client._read_exact(connection, length, deadline)))
+                    # A response may run a side effect before it is sent (a
+                    # deployment changing while the daemon evaluates).
+                    before = response.pop("_before_reply", None) if isinstance(response, dict) else None
+                    if callable(before):
+                        before()
                     body = json.dumps({"type": "policyResult", "protocolVersion": client.PROTOCOL_VERSION, **response}).encode()
                     connection.sendall(struct.pack(">I", len(body)) + body)
 
@@ -1631,7 +1637,10 @@ class ClientTests(unittest.TestCase):
             thread.start()
             self.assertTrue(ready.wait(timeout=2))
             with patch.dict("os.environ", {"FAILPROOFAI_DAEMON_SOCKET": str(socket_path)}):
-                with self.assertRaisesRegex(client.EvaluationError, "version mismatch"):
+                # The v1 allow answers a v2 request it may have read without
+                # agentSettingsPath, so it is never taken as the verdict: the
+                # client re-asks in v1, which this one-shot server never answers.
+                with self.assertRaises(client.EvaluationError):
                     client.evaluate_policy(event="pre_tool_call", payload={}, cwd="/tmp")
             thread.join(timeout=2)
 
@@ -1696,6 +1705,253 @@ class ClientTests(unittest.TestCase):
                     )
             self.assertLess(time.monotonic() - started, 0.14)
             thread.join(timeout=2)
+
+
+
+class ProtocolCompatibilityTests(unittest.TestCase):
+    """Files on disk can be newer than the daemon still running. An older daemon
+    inside the supported range is asked again in its own version, not refused."""
+
+    def _evaluate(
+        self, responses: list[dict[str, object]], schema: int | None = None, raw: str | None = None
+    ) -> tuple[object, list]:
+        with tempfile.TemporaryDirectory() as tmp:
+            socket_path = Path(tmp) / "d.sock"
+            policies = Path(tmp) / "cloud-policies"
+            policies.mkdir()
+            if schema is not None:
+                (policies / "active.json").write_text(
+                    json.dumps({"schemaVersion": schema, "deployment": 4, "policies": []})
+                )
+            if raw is not None:
+                (policies / "active.json").write_text(raw)
+            received: list = []
+            thread = serve_verdicts(socket_path, responses, received)
+            env = {"FAILPROOFAI_DAEMON_SOCKET": str(socket_path), "FAILPROOFAI_CLOUD_POLICY_DIR": str(policies)}
+            with patch.dict("os.environ", env):
+                try:
+                    result: object = client.evaluate_policy(
+                        event="pre_tool_call",
+                        payload={},
+                        cwd="/tmp",
+                        agent_settings_path="/home/a/.hermes/config.yaml",
+                        evaluation_timeout_ms=2_000,
+                    )
+                except client.EvaluationError as exc:
+                    result = exc
+            thread.join(timeout=2)
+            return result, received
+
+    def test_an_older_daemon_is_asked_again_in_its_version(self) -> None:
+        result, received = self._evaluate([
+            {"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"},
+            {"protocolVersion": 1, "decision": "deny", "policyNames": ["p"], "reason": "no",
+             "matchedPolicies": ["p"], "durationMs": 1, "toolName": "Bash"},
+        ])
+        self.assertIsInstance(result, client.PolicyVerdict)
+        self.assertEqual(result.decision, "deny")
+        self.assertEqual([r["protocolVersion"] for r in received], [2, 1])
+        self.assertIn("agentSettingsPath", received[0])
+        # The answer accepted is the one to a request that never claimed a profile.
+        self.assertNotIn("agentSettingsPath", received[1])
+
+    def test_no_fallback_where_the_deployment_targets_agents(self) -> None:
+        # The older daemon evaluates with the agent unknown, and an
+        # agent-targeted policy does not apply to an unknown agent.
+        result, received = self._evaluate(
+            [{"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"}], schema=3
+        )
+        self.assertIsInstance(result, client.EvaluationError)
+        self.assertEqual(len(received), 1)
+
+    def test_a_targeted_deployment_during_the_retry_discards_its_answer(self) -> None:
+        # Cloud activated agent-targeted policies while the v1 daemon was
+        # evaluating: its allow was made without this agent.
+        def install_schema_3() -> None:
+            policy_dir = Path(os.environ["FAILPROOFAI_CLOUD_POLICY_DIR"])
+            (policy_dir / "active.json").write_text(
+                json.dumps({"schemaVersion": 3, "deployment": 5, "policies": []})
+            )
+
+        result, received = self._evaluate([
+            {"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"},
+            {"protocolVersion": 1, "decision": "allow", "policyNames": [], "reason": None,
+             "matchedPolicies": [], "durationMs": 1, "toolName": "Bash", "_before_reply": install_schema_3},
+        ])
+        self.assertIsInstance(result, client.EvaluationError)
+        self.assertEqual([r["protocolVersion"] for r in received], [2, 1])
+
+    def test_no_fallback_where_the_deployment_cannot_be_read(self) -> None:
+        result, received = self._evaluate(
+            [{"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"}], raw="{"
+        )
+        self.assertIsInstance(result, client.EvaluationError)
+        self.assertEqual(len(received), 1)
+
+    def test_no_retry_below_the_oldest_supported_version(self) -> None:
+        result, received = self._evaluate([
+            {"type": "error", "protocolVersion": 0, "message": "protocol version mismatch"},
+        ])
+        self.assertIsInstance(result, client.EvaluationError)
+        self.assertIn("protocol version mismatch", str(result))
+        self.assertEqual(len(received), 1)
+
+self_report_mod = sys.modules[f"{plugin.__name__}.self_report"]
+
+SR_SERVER = {"instanceId": "inst-1", "port": 4319}
+SR_SCHEMA = {"type": "object", "properties": {"category": {"type": "string"}, "detail": {"type": "string"}}}
+
+
+def sr_rpc(calls: list, instance: str = "inst-1", tools: list | None = None):
+    def rpc(url, body, timeout):
+        calls.append((url, body))
+        if body["method"] == "initialize":
+            return {"result": {"serverInfo": {"name": "failproofai_local", "instanceId": instance}, "instructions": "Report when stuck."}}
+        if body["method"] == "tools/list":
+            return {"result": {"tools": tools if tools is not None else [{"name": "report", "description": "Report it.", "inputSchema": SR_SCHEMA}]}}
+        return {"result": {"content": [{"type": "text", "text": "Recorded."}]}}
+    return rpc
+
+
+class ToolContext(FakeContext):
+    def __init__(self, data_dir: Path) -> None:
+        super().__init__(data_dir)
+        self.tools: list[dict] = []
+
+    def register_tool(self, **kwargs) -> None:
+        self.tools.append(kwargs)
+
+
+class SelfReportToolTests(unittest.TestCase):
+    """The report tool as a native Hermes tool (never behind tool search)."""
+
+    def setUp(self) -> None:
+        self.fake_toolsets = ModuleType("toolsets")
+        self.fake_toolsets._HERMES_CORE_TOOLS = ["terminal"]
+        self._saved = sys.modules.get("toolsets")
+        sys.modules["toolsets"] = self.fake_toolsets
+
+    def tearDown(self) -> None:
+        if self._saved is None:
+            sys.modules.pop("toolsets", None)
+        else:
+            sys.modules["toolsets"] = self._saved
+
+    def test_discover_trusts_only_this_users_daemon(self) -> None:
+        calls: list = []
+        tool = self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc(calls))
+        self.assertEqual(tool["description"], "Report it.")
+        self.assertEqual(tool["inputSchema"], SR_SCHEMA)
+        self.assertEqual(tool["instructions"], "Report when stuck.")
+        self.assertTrue(calls[0][0].startswith("http://127.0.0.1:4319/mcp?agent=hermes"))
+        # Another daemon answering the port, Self Reports off, or no daemon: no tool.
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc([], instance="other")))
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: SR_SERVER, sr_rpc([], tools=[])))
+        self.assertIsNone(self_report_mod.discover_self_report_tool(lambda: None, sr_rpc([])))
+
+    def test_registers_a_direct_tool_with_the_servers_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            state = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "Report it.", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."})
+            self.assertIs(self_report_mod.register_self_report_tool(ctx, state), state)
+        [reg] = ctx.tools
+        self.assertEqual(reg["name"], "mcp_failproofai_local_report")
+        self.assertEqual(reg["toolset"], "failproofai")
+        self.assertEqual(reg["schema"], {"name": "mcp_failproofai_local_report", "description": "Report it.", "parameters": SR_SCHEMA})
+        self.assertTrue(reg["check_fn"]())
+        # On Hermes' never-deferred list, so tool search keeps it direct.
+        self.assertIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+
+    def test_registers_a_hidden_tool_while_self_reports_is_off_or_the_daemon_is_gone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            state = self_report_mod.SelfReportTool(discover=lambda: None)
+            self.assertIs(self_report_mod.register_self_report_tool(ctx, state), state)
+        [reg] = ctx.tools
+        self.assertEqual(reg["name"], "mcp_failproofai_local_report")
+        self.assertEqual(reg["schema"]["parameters"]["required"], ["category", "detail"])
+        self.assertFalse(reg["check_fn"]())  # hidden from the model while off
+        self.assertEqual(state.instructions(), "")
+        self.assertIn("mcp_failproofai_local_report", self.fake_toolsets._HERMES_CORE_TOOLS)
+
+    # F16: a gateway that started while Self Reports was off kept no tool, so
+    # enabling it later never reached that gateway until a restart.
+    def test_off_at_start_then_enabled_shows_the_tool_and_its_instructions_without_a_restart(self) -> None:
+        offered = {"on": False}
+        clock = {"t": 0.0}
+
+        def discover():
+            if not offered["on"]:
+                return None
+            return {**SR_SERVER, "description": "Report it.", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ToolContext(Path(tmp))
+            state = self_report_mod.SelfReportTool(discover=discover, clock=lambda: clock["t"])
+            instance = plugin.FailproofAIPlugin(FakeContext(Path(tmp)))
+            instance.self_report = self_report_mod.register_self_report_tool(ctx, state)
+            [reg] = ctx.tools
+            self.assertFalse(reg["check_fn"]())
+            self.assertEqual(instance.pre_llm_call(), {"context": plugin._PROTOCOL_CONTEXT})
+            # Self Reports is turned on; within a minute the tool and its text follow.
+            offered["on"] = True
+            clock["t"] += 61.0
+            self.assertTrue(reg["check_fn"]())
+            self.assertTrue(instance.pre_llm_call()["context"].endswith("Report when stuck."))
+            # The registered schema took the daemon's text in place.
+            self.assertEqual(reg["schema"]["description"], "Report it.")
+            self.assertEqual(reg["schema"]["parameters"], SR_SCHEMA)
+            # And a call is handed to the daemon.
+            calls: list = []
+            state._call = lambda tool, args, cwd: self_report_mod.call_self_report_tool(tool, args, cwd, lambda: SR_SERVER, sr_rpc(calls))
+            self.assertEqual(reg["handler"]({"category": "looping", "detail": "again"}, cwd="/w"), "Recorded.")
+            self.assertEqual(calls[-1][1]["params"]["arguments"], {"category": "looping", "detail": "again"})
+            # Turned off again: hidden again.
+            offered["on"] = False
+            clock["t"] += 61.0
+            self.assertFalse(reg["check_fn"]())
+
+    def test_a_register_tool_that_raises_never_breaks_register(self) -> None:
+        class Raising(ToolContext):
+            def register_tool(self, **kwargs) -> None:
+                raise RuntimeError("name taken")
+        with tempfile.TemporaryDirectory() as tmp:
+            state = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA, "instructions": ""})
+            self.assertIsNone(self_report_mod.register_self_report_tool(Raising(Path(tmp)), state))
+
+    def test_a_call_goes_to_the_daemon_with_the_agent_cwd_and_normalised_arguments(self) -> None:
+        calls: list = []
+        tool = {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA}
+        text = self_report_mod.call_self_report_tool(tool, {"type": "looping", "summary": "again"}, "/work/p", lambda: SR_SERVER, sr_rpc(calls))
+        self.assertEqual(text, "Recorded.")
+        url, body = calls[-1]
+        self.assertEqual(url, "http://127.0.0.1:4319/mcp?agent=hermes&cwd=%2Fwork%2Fp")
+        self.assertEqual(body["params"], {"name": "report", "arguments": {"category": "looping", "detail": "again"}})
+        # The daemon restarted on another instance: nothing is sent there.
+        calls.clear()
+        self_report_mod.call_self_report_tool(tool, {}, "/w", lambda: {"instanceId": "new", "port": 4319}, sr_rpc(calls))
+        self.assertEqual(calls, [])
+
+    def test_pre_llm_call_carries_the_instructions_only_with_the_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = plugin.FailproofAIPlugin(FakeContext(Path(tmp)))
+            self.assertEqual(instance.pre_llm_call(), {"context": plugin._PROTOCOL_CONTEXT})
+            instance.self_report = self_report_mod.SelfReportTool(discover=lambda: {**SR_SERVER, "description": "d", "inputSchema": SR_SCHEMA, "instructions": "Report when stuck."})
+            context = instance.pre_llm_call()["context"]
+        self.assertTrue(context.startswith(plugin._PROTOCOL_CONTEXT))
+        self.assertTrue(context.endswith("Report when stuck."))
+
+    def test_register_without_a_daemon_registers_hooks_and_a_hidden_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"FAILPROOFAI_DAEMON_SOCKET": str(Path(tmp) / "none.sock")}):
+            data_dir = Path(tmp) / "data"
+            ctx = ToolContext(data_dir)
+            plugin.register(ctx)
+            beat = json.loads((data_dir / "heartbeat.json").read_text())
+            [reg] = ctx.tools
+            self.assertFalse(reg["check_fn"]())
+        self.assertIs(beat["self_report_tool"], True)
+        self.assertIs(beat["self_report_on_at_start"], False)
+        self.assertIs(beat["register_ok"], True)
 
 
 if __name__ == "__main__":

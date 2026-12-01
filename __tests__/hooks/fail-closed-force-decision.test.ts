@@ -13,7 +13,22 @@
  * bytes an agent receives, and a mocked `policy-evaluator` would assert the
  * shape of a stub instead of the shape of a deny.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
+import { installPolicyPackFixtureAt, loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package. This suite probes enforcement with an enabled
+// policy (`enabledPolicies`), which the removed migration shim used to register;
+// these mocks replay that registration from the frozen policy-pack fixture
+// (see __tests__/helpers/policy-pack-fixture.ts).
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,16 +49,27 @@ vi.mock("../../src/hooks/hook-logger", async (importOriginal) => {
     }),
   };
 });
-vi.mock("../../src/hooks/pack-manifest", () => ({
-  // Isolation, not convenience: unmocked, `readInstalledPacks` reads the REAL
-  // ~/.failproofai/policies/packs of whoever runs the suite, so these tests would
-  // pass on a clean machine and behave differently on one with a pack installed.
-  readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
-  // The handler asks this per event to decide whether the migration shim
-  // still applies. Mirrors the mocked readInstalledPacks above.
-  hasInstalledPacks: vi.fn(() => false),
-  hasInstalledRegexPacks: vi.fn(() => false),
-}));
+/**
+ * Isolation, not convenience: unmocked, `readInstalledPacks` reads the REAL
+ * packs directory of whoever runs the suite. So: no packs, except in the case
+ * that sets `packs.real`, which must prove the local deny survives a corrupt
+ * Cloud manifest through the REAL pack-manifest path (an installed pack, loaded
+ * as on a user's machine, under a temp FAILPROOFAI_PACK_DIR) rather than
+ * through the shim mocks above, which a Cloud error could never stop.
+ */
+const packs = vi.hoisted(() => ({ real: false }));
+vi.mock("../../src/hooks/pack-manifest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/hooks/pack-manifest")>();
+  return {
+    ...actual,
+    readInstalledPacks: vi.fn((...a: Parameters<typeof actual.readInstalledPacks>) =>
+      packs.real ? actual.readInstalledPacks(...a) : { packs: [], errors: [] }),
+    hasInstalledPacks: vi.fn((...a: Parameters<typeof actual.hasInstalledPacks>) =>
+      packs.real ? actual.hasInstalledPacks(...a) : false),
+    hasInstalledRegexPacks: vi.fn((...a: Parameters<typeof actual.hasInstalledRegexPacks>) =>
+      packs.real ? actual.hasInstalledRegexPacks(...a) : false),
+  };
+});
 
 import { evaluateHookEvent } from "../../src/hooks/handler";
 
@@ -249,25 +275,31 @@ describe("bin/failproofai.mjs --hook error boundary", () => {
  */
 describe("hooks/handler with a corrupt cloud-managed manifest", () => {
   let policyRoot: string;
+  let packRoot: string;
 
   beforeEach(() => {
     policyRoot = mkdtempSync(join(tmpdir(), "fpai-corrupt-managed-"));
     process.env.FAILPROOFAI_CLOUD_POLICY_DIR = policyRoot;
+    packRoot = mkdtempSync(join(tmpdir(), "fpai-corrupt-managed-packs-"));
   });
 
   afterEach(() => {
+    packs.real = false;
     delete process.env.FAILPROOFAI_CLOUD_POLICY_DIR;
+    delete process.env.FAILPROOFAI_PACK_DIR;
     rmSync(policyRoot, { recursive: true, force: true });
+    rmSync(packRoot, { recursive: true, force: true });
   });
 
   it("keeps enforcing local policies instead of aborting the evaluation", async () => {
     writeFileSync(join(policyRoot, "active.json"), "{ this is not json");
-    writeFileSync(
-      join(projectDir, ".failproofai", "policies-config.json"),
-      JSON.stringify({ enabledPolicies: ["block-sudo"] }),
-    );
+    // The local policy is an installed PACK, loaded through the real manifest
+    // path; nothing is enabled through the shim mocks.
+    installPolicyPackFixtureAt(packRoot, ["block-sudo"]);
+    process.env.FAILPROOFAI_PACK_DIR = packRoot;
+    packs.real = true;
 
-    // The local builtin still fires — the cloud layer degrades alone.
+    // The local pack policy still fires — the cloud layer degrades alone.
     const denied = await evaluateHookEvent("PreToolUse", "claude", stdin({
       tool_name: "Bash",
       tool_input: { command: "sudo rm -rf /" },

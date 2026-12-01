@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NO_PRINTED_COMMAND_REASON, sudoCommandLine } from "../../src/hooks/system-command";
+import { hiddenSystemPrograms } from "../helpers/system-command-stand-in";
 
 /** Call order across the mocked modules, which is the actual thing under test. */
 const calls: string[] = [];
@@ -36,6 +38,12 @@ vi.mock("../../src/hooks/manager", () => ({
   }),
 }));
 
+// Self Reports MCP removal reads agent configs through the real integrations;
+// its own behaviour is covered in self-report-install.test.ts.
+vi.mock("../../src/hooks/self-report-install", () => ({
+  removeSelfReportMcp: vi.fn(() => []),
+  selfReportRegistrationStatus: vi.fn(() => []),
+}));
 vi.mock("../../src/hooks/agent-skill", () => ({
   installedAgentSkillDirs: () => skillDirs,
   removeAgentSkill: vi.fn(() => {
@@ -45,6 +53,14 @@ vi.mock("../../src/hooks/agent-skill", () => ({
     return removed;
   }),
 }));
+
+// sudo and the programs it runs are named by absolute path, looked up on this
+// machine; any it lacks (systemctl on a Mac) gets a stand-in path. See the helper.
+vi.mock("../../src/hooks/system-command", async (importOriginal) =>
+  (await import("../helpers/system-command-stand-in")).standInSystemCommand(
+    await importOriginal<typeof import("../../src/hooks/system-command")>(),
+  ),
+);
 
 vi.mock("../../src/hooks/daemon-service", () => ({
   isDaemonSupportedPlatform: () => true,
@@ -224,8 +240,9 @@ describe("hooks/uninstall-cli", () => {
     expect(res.exitCode).toBe(1);
     const out = res.lines.join("\n");
     expect(out).toMatch(/still there/);
-    expect(out).toMatch(/sudo systemctl disable --now failproofaid@tester\.service/);
-    expect(out).toMatch(/sudo rm -f/);
+    // sudo and each program by absolute path, as failproofai runs them itself.
+    expect(out).toContain(sudoCommandLine("systemctl", "disable", "--now", "failproofaid@tester.service"));
+    expect(out).toContain(sudoCommandLine("rm", "-f"));
     // Enforcement is still off even though cleanup was incomplete.
     expect(calls[0]).toBe("setDaemonConfigured(false)");
   });
@@ -417,13 +434,31 @@ describe("hooks/uninstall-cli — who decides the daemon's fate", () => {
     expect(at).toBeGreaterThanOrEqual(0);
     expect(res.lines.slice(at + 1, at + 7)).toEqual([
       "  Remove it as root:",
-      "    sudo systemctl disable --now failproofaid@tester.service",
-      `    sudo rm -f '${servicePath}'`,
-      "    sudo systemctl daemon-reload",
+      `    ${sudoCommandLine("systemctl", "disable", "--now", "failproofaid@tester.service")}`,
+      `    ${sudoCommandLine("rm", "-f", `'${servicePath}'`)}`,
+      `    ${sudoCommandLine("systemctl", "daemon-reload")}`,
       // The root-owned copy the unit ran, outside HOME for SELinux.
-      `    sudo rm -rf '${stagedDir}'`,
+      `    ${sudoCommandLine("rm", "-rf", `'${stagedDir}'`)}`,
       "  Check it with  systemctl status failproofaid@tester",
     ]);
+  });
+
+  it("prints no command, only what to remove, where root's directories have no sudo", async () => {
+    // A bare `sudo` would be whatever the PATH of whoever pastes it finds first.
+    hiddenSystemPrograms().add("sudo");
+    try {
+      serviceExists = false;
+      const { runUninstallCommand } = await import("../../src/hooks/uninstall-cli");
+      const res = await runUninstallCommand({ yes: true });
+
+      const out = res.lines.join("\n");
+      expect(res.exitCode).toBe(1);
+      expect(out).toContain(`Remove ${servicePath} as root (${NO_PRINTED_COMMAND_REASON}).`);
+      expect(out).not.toContain("Remove it as root:");
+      expect(out).not.toMatch(/`sudo /);
+    } finally {
+      hiddenSystemPrograms().clear();
+    }
   });
 });
 
@@ -480,7 +515,7 @@ describe("hooks/uninstall-cli — a staged daemon binary with no unit", () => {
     const res = await runUninstallCommand({ yes: true });
 
     expect(res.exitCode).toBe(1);
-    expect(res.lines.join("\n")).toContain(`sudo rm -rf '${stagedDir}'`);
+    expect(res.lines.join("\n")).toContain(sudoCommandLine("rm", "-rf", `'${stagedDir}'`));
     expect(res.lines.join("\n")).not.toContain("Removed the failproofaid binary");
   });
 });
@@ -535,5 +570,96 @@ describe("hooks/uninstall-cli — the agent selection is not uninstall's to chan
       source: "uninstall_command",
       silent: true,
     });
+  });
+});
+
+describe("hooks/uninstall-cli — Self Reports MCP server", () => {
+  it("an orphan MCP registration alone is something to uninstall, named in the plan", async () => {
+    installedClis = [];
+    configured = false;
+    rmSync(servicePath, { force: true });
+    const mod = await import("../../src/hooks/self-report-install");
+    const orphan = { agent: "copilot", path: "/x/.copilot/mcp-config.json", hooked: false, registered: true, transport: "stdio", endpoint: "/x/failproofai", conflict: false } as const;
+    vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([
+      orphan,
+      { ...orphan, agent: "claude", path: "/x/.claude.json", registered: false, transport: null, endpoint: null },
+    ]);
+    const { runUninstallCommand } = await import("../../src/hooks/uninstall-cli");
+    try {
+      const dry = await runUninstallCommand({ dryRun: true });
+      expect(dry.lines.join("\n")).not.toContain("Nothing to uninstall");
+      expect(dry.lines.join("\n")).toContain("the Self Reports MCP server from 1 agent config");
+      expect(vi.mocked(mod.removeSelfReportMcp)).not.toHaveBeenCalled();
+
+      vi.mocked(mod.removeSelfReportMcp).mockReturnValueOnce([
+        { agent: "copilot", path: orphan.path, action: "removed", transport: "stdio", status: "ok" },
+      ]);
+      const res = await runUninstallCommand({ yes: true });
+      expect(res.exitCode).toBe(0);
+      expect(res.lines.join("\n")).toContain("Removed the Self Reports MCP server from 1 agent config.");
+    } finally {
+      vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([]);
+    }
+  });
+
+  it("an agent config that cannot be inspected is not \"nothing to uninstall\": the cleanup is tried and reported incomplete", async () => {
+    installedClis = [];
+    configured = false;
+    rmSync(servicePath, { force: true });
+    const mod = await import("../../src/hooks/self-report-install");
+    const broken = {
+      agent: "copilot", path: "/x/.copilot/mcp-config.json", hooked: false, registered: false,
+      transport: null, endpoint: null, conflict: false, error: "Unexpected token } in JSON",
+    } as const;
+    vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([broken]);
+    const { runUninstallCommand } = await import("../../src/hooks/uninstall-cli");
+    try {
+      const dry = await runUninstallCommand({ dryRun: true });
+      const plan = dry.lines.join("\n");
+      expect(plan).not.toContain("Nothing to uninstall");
+      expect(plan).toContain("could not be read");
+      expect(plan).toContain(broken.path);
+
+      vi.mocked(mod.removeSelfReportMcp).mockReturnValueOnce([
+        { agent: "copilot", path: broken.path, action: "skipped", transport: null, status: "error", detail: broken.error },
+      ]);
+      const res = await runUninstallCommand({ yes: true });
+      expect(res.exitCode).toBe(1);
+      expect(res.lines.join("\n")).toContain(`Could not remove the Self Reports MCP server from ${broken.path}`);
+    } finally {
+      vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([]);
+    }
+  });
+
+  it("with every agent config genuinely absent, there is still nothing to uninstall", async () => {
+    installedClis = [];
+    configured = false;
+    rmSync(servicePath, { force: true });
+    const mod = await import("../../src/hooks/self-report-install");
+    vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([
+      { agent: "copilot", path: "/x/.copilot/mcp-config.json", hooked: false, registered: false, transport: null, endpoint: null, conflict: false },
+    ]);
+    const { runUninstallCommand } = await import("../../src/hooks/uninstall-cli");
+    try {
+      const res = await runUninstallCommand({ yes: true });
+      expect(res.exitCode).toBe(0);
+      expect(res.lines.join("\n")).toContain("Nothing to uninstall");
+    } finally {
+      vi.mocked(mod.selfReportRegistrationStatus).mockReturnValue([]);
+    }
+  });
+
+  it("removes failproofai's MCP server from every agent and says so", async () => {
+    const mod = await import("../../src/hooks/self-report-install");
+    vi.mocked(mod.removeSelfReportMcp).mockReturnValueOnce([
+      { agent: "claude", path: "/x/.claude.json", action: "removed", transport: "http", status: "ok" },
+      { agent: "codex", path: "/x/.codex/config.toml", action: "unchanged", transport: null, status: "ok" },
+    ]);
+    const { runUninstallCommand } = await import("../../src/hooks/uninstall-cli");
+    const res = await runUninstallCommand({ yes: true, cwd: join(home, "project") });
+
+    expect(res.exitCode).toBe(0);
+    expect(vi.mocked(mod.removeSelfReportMcp)).toHaveBeenCalledWith({ quiet: true });
+    expect(res.lines.join("\n")).toContain("Removed the Self Reports MCP server from 1 agent config.");
   });
 });

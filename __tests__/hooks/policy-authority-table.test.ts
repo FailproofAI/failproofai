@@ -9,11 +9,25 @@
  * and the published docs page is held to it too — a hand-maintained table with
  * nothing checking it is the #337 drift class.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BUILTIN_POLICIES, registerBuiltinPolicies } from "../../src/hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY, registerSelfProtectionGuard } from "../../src/hooks/self-protection-guard";
+import { loadPolicyPackFixture, policyPackFixture, registerLoadedFixturePolicies } from "../helpers/policy-pack-fixture";
+
+/**
+ * What the removed builtin registration registered for every name: the compiled
+ * guard plus every policy, now from the frozen policy-pack fixture.
+ */
+function registerEverything(): void {
+  registerSelfProtectionGuard();
+  registerLoadedFixturePolicies(policyPackFixture().map((p) => p.name));
+}
+
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import { clearPolicies, getAllPolicies } from "../../src/hooks/policy-registry";
 import { effectiveAuthority } from "../../src/hooks/policy-types";
@@ -145,7 +159,7 @@ describe("with no pack declaring Jev checks, every builtin registers hard", () =
     process.env.FAILPROOFAI_PACK_DIR = empty;
     clearPolicies();
     try {
-      registerBuiltinPolicies(BUILTIN_POLICIES.map((p) => p.name));
+      registerEverything();
       const all = getAllPolicies();
       expect(all.length).toBe(POLICY_CATALOG.length);
       for (const r of all) {
@@ -168,7 +182,7 @@ describe("builtin registration carries the table into the registry", () => {
   it("registers every builtin with its resolved authority", () => {
     clearPolicies();
     try {
-      registerBuiltinPolicies(BUILTIN_POLICIES.map((p) => p.name));
+      registerEverything();
       const registered = new Map(getAllPolicies().map((r) => [r.name, r]));
       expect(registered.size).toBe(POLICY_CATALOG.length);
       for (const p of POLICY_CATALOG) {
@@ -191,13 +205,13 @@ describe("builtin registration carries the table into the registry", () => {
     // The registry holds no alwaysOn flag, so the evaluator cannot apply that
     // rule later — registration has to. Proven by corrupting the entry for the
     // duration of one registration, then putting it back.
-    const guard = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+    const guard = SELF_PROTECTION_POLICY;
     const saved = { authority: guard.authority, reviewedBy: guard.reviewedBy };
     clearPolicies();
     try {
       guard.authority = "reviewable";
       guard.reviewedBy = ["agent-config-tampering"];
-      registerBuiltinPolicies([]);
+      registerSelfProtectionGuard();
       const [only] = getAllPolicies();
       expect(only.name).toBe("failproofai/block-failproofai-commands");
       expect(only.authority).toBe("hard");

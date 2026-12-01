@@ -1642,7 +1642,14 @@ function applySelfReportMcp(opts: SyncSelfReportMcpOptions, enabled: boolean, da
   const hookRecords =
     opts.deps?.hookRecords ??
     ((a: IntegrationType) => selfReportHookState(a, { userHooksInstalled: (x) => hooked(x as IntegrationType) }).recorder === "hook");
-  let cliPath: string | null | undefined = opts.binaryPath;
+  // The installer's own resolution gets the same check as ours: `policies
+  // --install` passed the `failproofai` first on PATH straight through, and an
+  // older one there (no `mcp` command) was registered (#1105 automated review).
+  // The test override is taken as given, as `resolveSelfReportCliPath` does.
+  let cliPath: string | null | undefined =
+    opts.binaryPath === undefined || opts.binaryPath === process.env.FAILPROOFAI_BINARY_OVERRIDE?.trim()
+      ? opts.binaryPath
+      : sameVersionOrOwn(opts.binaryPath);
   const results: SelfReportMcpResult[] = [];
 
   for (const agent of agents) {

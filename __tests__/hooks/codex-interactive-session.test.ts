@@ -52,6 +52,44 @@ describe("opensInteractiveSession", () => {
 
 // #1105 review, item 3: a pipe whose producer passes typed input on, a shell
 // as the command `script -c` runs, and `-` as the program to read.
+describe("opensInteractiveSession — the terminal as a redirection target, however it is written (#1105 automated review)", () => {
+  it.each([
+    "bash < '/dev/stdin'", 'bash < "/dev/stdin"', "bash < \\/dev/stdin", "bash <'/dev/stdin'", "bash < /dev/'stdin'",
+    "bash < '/dev/fd/0'", 'bash < "/proc/self/fd/0"', "bash < '/dev/tty'", "bash < /dev//stdin", "bash < /dev/./stdin",
+    "sh < '/dev/stdin'", "python3 < '/dev/stdin'", "bash 0< '/dev/stdin'", "bash <> '/dev/tty'",
+    // A target the shell decides at run time may be the terminal.
+    "bash < $IN", 'bash < "$IN"', "bash < `tty`",
+  ])("refuses %s", (command) => {
+    expect(opensInteractiveSession(command)).not.toBeNull();
+  });
+
+  it.each([
+    "bash < setup.sh", "bash < 'setup.sh'", 'bash < "my script.sh"', "bash < ./dev/stdin", "bash < /tmp/dev/stdin",
+    "bash << 'EOF'\necho hi\nEOF", "bash <<< 'echo hi'", "python3 < 'script.py'",
+  ])("allows %s", (command) => {
+    expect(opensInteractiveSession(command)).toBeNull();
+  });
+});
+
+describe("opensInteractiveSession — only a program's own informational flags exit it (#1105 automated review)", () => {
+  it.each([
+    // bash -h turns on command hashing; the shell keeps running.
+    "bash -h", "bash --noprofile --norc -h", "bash -h -i", "sh -h", "zsh -h", "dash --version", "ksh --version",
+    // Not an informational flag for these: a host, a hashing option, a script.
+    "psql -h db.internal", "mysql -h db.internal",
+  ])("refuses %s", (command) => {
+    expect(opensInteractiveSession(command)).not.toBeNull();
+  });
+
+  it.each([
+    "bash --help", "bash --version", "bash --noprofile --norc --version", "zsh --version", "zsh --help", "fish --version",
+    "python3 -h", "python3 --help", "python3 -V", "python3 -VV", "python3 --version", "node -h", "node -v", "node --help",
+    "ruby --version", "perl -v", "perl -V", "php -v", "psql --version", "psql -V", "mysql --version",
+  ])("allows %s", (command) => {
+    expect(opensInteractiveSession(command)).toBeNull();
+  });
+});
+
 describe("opensInteractiveSession — a help flag after the program is an argument (#1105 automated review)", () => {
   it.each([
     "bash -c 'bash -i' --help", "bash -c 'exec bash -i' --help", "bash -c 'bash -i' --version", "sh -c 'sh -i' -h",

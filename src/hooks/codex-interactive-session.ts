@@ -23,6 +23,7 @@
  * is not refused. Pagers (`less`, `man`) are left off on purpose: agents read
  * documentation with them, and their `!` shell escape needs a terminal.
  */
+import { posix } from "node:path";
 import { deny, allow } from "./policy-helpers";
 import type { PolicyContext, PolicyMatcher, PolicyResult } from "./policy-types";
 
@@ -105,11 +106,21 @@ function simpleCommands(command: string): Array<{ words: string[]; piped: boolea
         inWord = false;
       }
       endWord();
-      while (command[i + 1] === "<") i++;
+      let arrows = 1;
+      while (command[i + 1] === "<") {
+        i++;
+        arrows++;
+      }
+      if (command[i + 1] === ">") i++; // `<>`: opened read-write, read like `<`
       skipNext = command[i + 1] !== "&";
       const rest = command.slice(i + 1).replace(/^\s+/, "");
-      const source = /^&\s*0\b|^(?:\/dev\/(?:tty|stdin|fd\/0)|\/proc\/self\/fd\/0)(?=[\s;&|)]|$)/.exec(rest);
-      if (!source) redirected = true;
+      // `<<EOF` and `<<<word` hand the program text written on the line: data.
+      // `< target` reads the target, which is the terminal itself when it names
+      // it however it is spelled (`'/dev/stdin'`, `\/dev/stdin`, `/dev//tty`;
+      // the quoted forms walked past a raw-text match, #1105 automated review),
+      // or when the shell decides it at run time (`$IN`, `` `tty` ``).
+      if (arrows > 1) redirected = true;
+      else if (!/^&\s*0\b/.test(rest) && !redirectReadsTerminal(rest)) redirected = true;
     } else if (ch === ">" && command[i + 1] !== "(") {
       // `> out.log`, `2>&1`, `&> log`: output elsewhere, still typed into.
       if (/^\d+$/.test(word)) {
@@ -215,6 +226,38 @@ function programOf(words: string[]): { program: string; args: string[] } | null 
   return { program: baseName(words[i]), args: words.slice(i + 1) };
 }
 
+/** The terminal's own paths, as a redirection reads them once normalized. */
+const TERMINAL_PATH_RE = /^(?:\/dev\/(?:tty|stdin|fd\/0|pts\/\d+|console)|\/proc\/(?:self|\d+)\/fd\/0)$/;
+
+/**
+ * Whether a `<` redirection whose target starts `rest` reads the terminal. The
+ * target word is read as the shell reads it: quotes removed, backslashes
+ * resolved, adjacent pieces joined, the path normalized (`//`, `/./`). A target
+ * the shell only knows at run time (a `$` expansion, a backquote) may be the
+ * terminal, so it counts as one.
+ */
+function redirectReadsTerminal(rest: string): boolean {
+  let word = "";
+  let quote: "'" | '"' | null = null;
+  for (let k = 0; k < rest.length; k++) {
+    const ch = rest[k];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "\\" && k + 1 < rest.length && '"\\$`'.includes(rest[k + 1])) word += rest[++k];
+      else if (quote === '"' && (ch === "$" || ch === "`")) return true;
+      else word += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "\\" && k + 1 < rest.length) word += rest[++k];
+    else if (ch === "$" || ch === "`") return true;
+    else if (/[\s;&|()<>]/.test(ch)) break;
+    else word += ch;
+  }
+  if (!word.startsWith("/")) return false;
+  return TERMINAL_PATH_RE.test(posix.normalize(word).replace(/\/+$/, ""));
+}
+
 /** Operands: arguments that are not options (and not an option's value from `valued`). */
 function operands(args: string[], valued: ReadonlySet<string>): string[] {
   const out: string[] = [];
@@ -233,8 +276,40 @@ function operands(args: string[], valued: ReadonlySet<string>): string[] {
 const SHELL_VALUED = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
 const SSH_VALUED = new Set(["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w", "-B", "-P"]);
 
-/** Flags that print something and exit, for the programs below (`python3 --version`, `bash --help`). */
-const INFO_FLAGS = new Set(["--version", "--help", "-h", "-?", "--usage", "-version", "-help"]);
+/**
+ * Flags that print something and exit, per program: a flag one program reads as
+ * "help" another reads as something else. `bash -h` turns on command hashing and
+ * leaves the shell running (#1105 automated review), and `psql -h` names a host.
+ * Only flags known to exit are listed; a program not named here gets
+ * `GENERIC_INFO_FLAGS`, and a shell not named here gets none.
+ */
+const INFO_FLAGS_BY_PROGRAM: Readonly<Record<string, ReadonlySet<string>>> = {
+  bash: new Set(["--help", "--version"]),
+  zsh: new Set(["--help", "--version"]),
+  fish: new Set(["--help", "--version"]),
+  tcsh: new Set(["--help", "--version"]),
+  nu: new Set(["--help", "--version"]),
+  xonsh: new Set(["--help", "--version"]),
+  elvish: new Set(["-help", "-version"]),
+  pwsh: new Set(["-Help", "-Version", "-?", "--help", "--version"]),
+  powershell: new Set(["-Help", "-Version", "-?"]),
+  python: new Set(["-h", "--help", "-V", "-VV", "--version"]),
+  node: new Set(["-h", "--help", "-v", "--version"]),
+  nodejs: new Set(["-h", "--help", "-v", "--version"]),
+  deno: new Set(["-h", "--help", "-V", "--version"]),
+  bun: new Set(["-h", "--help", "-v", "--version"]),
+  ruby: new Set(["-h", "--help", "--version"]),
+  irb: new Set(["-h", "--help", "-v", "--version"]),
+  perl: new Set(["-v", "-V", "-h"]),
+  php: new Set(["-h", "--help", "-v", "--version"]),
+};
+/** Long-form informational flags most other programs read the same way (no `-h`). */
+const GENERIC_INFO_FLAGS: ReadonlySet<string> = new Set(["--version", "--help", "-?", "--usage", "-version", "-help", "-V", "-VV"]);
+const NO_INFO_FLAGS: ReadonlySet<string> = new Set();
+
+function infoFlagsFor(name: string): ReadonlySet<string> {
+  return INFO_FLAGS_BY_PROGRAM[name] ?? (SHELLS.has(name) ? NO_INFO_FLAGS : GENERIC_INFO_FLAGS);
+}
 /** Interpreter one-liners that hand the terminal to a shell: `pty.spawn("/bin/bash")`, `os.execv("/bin/sh", …)`. */
 const SPAWNS_SHELL_RE = /(?:pty\.spawn|os\.exec[lv]p?e?|os\.system|subprocess\.(?:call|run|Popen)|child_process|spawnSync|execSync|\bexec\s*\(|\bsystem\s*\(|\bexec\s+["'qQ{]|\bsystem\s+["'qQ{])[^\n]*?\b(?:bash|sh|zsh|dash|ksh|fish)\b/;
 
@@ -291,7 +366,8 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
   // operand a `--help` is an argument (bash's `$0`, Python's `sys.argv`), and
   // `bash -c 'bash -i' --help` still opened a shell (#1105 automated review).
   const own = ownOptions(args, programFlags, SHELLS.has(name) ? SHELL_VALUED : new Set(["-W", "-X", "-Q"]));
-  if (own.some((a) => INFO_FLAGS.has(a)) || (!SHELLS.has(name) && own.some((a) => a === "-V" || a === "-VV"))) return null;
+  const info = infoFlagsFor(name);
+  if (own.some((a) => info.has(a))) return null;
   if (SHELLS.has(name)) {
     if (args.some((a) => a === "-c" || clusterHas(a, "c") || a === "--command")) return null;
     const ops = operands(args, SHELL_VALUED);

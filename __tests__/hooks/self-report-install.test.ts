@@ -12,6 +12,8 @@ import {
   SELF_REPORT_COMPANION_MARKER,
   SELF_REPORT_MCP_TARGETS,
   isOurMcpEntry,
+  ownSelfReportCli,
+  sameVersionOrOwn,
   probeSelfReportHttp,
   probeSelfReportHttpInstance,
   selfReportDaemonLive,
@@ -954,6 +956,41 @@ describe("the test-only real-home guard", () => {
     } finally {
       if (prev === undefined) delete process.env.HOME;
       else process.env.HOME = prev;
+    }
+  });
+});
+
+/**
+ * A newer CLI run by its path, with an older global first on PATH, registered
+ * the older one, which has no `mcp` command (#1105 automated review).
+ */
+describe("the CLI Self Reports registers", () => {
+  const own = { path: "/opt/new/dist/cli.mjs", version: "1.0.18" };
+
+  it("keeps the CLI on PATH when it is this version", () => {
+    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => "1.0.18")).toBe("/usr/local/bin/x");
+  });
+
+  it("registers this CLI's own entry when PATH has another version, or one that will not say", () => {
+    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => "1.0.17")).toBe(own.path);
+    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => null)).toBe(own.path);
+  });
+
+  it("keeps PATH's when this CLI's own entry is unknown, as the hooks do", () => {
+    expect(sameVersionOrOwn("/usr/local/bin/x", null, () => "1.0.17")).toBe("/usr/local/bin/x");
+  });
+
+  it("reads its own entry and version from the package root", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "own-cli-"));
+    try {
+      expect(ownSelfReportCli(root)).toBeNull();
+      writeFileSync(resolve(root, "package.json"), JSON.stringify({ version: "9.9.9" }));
+      mkdirSync(resolve(root, "dist"));
+      writeFileSync(resolve(root, "dist", "cli.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+      expect(ownSelfReportCli(root)).toEqual({ path: resolve(root, "dist", "cli.mjs"), version: "9.9.9" });
+      expect(ownSelfReportCli(undefined)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

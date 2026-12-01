@@ -90,7 +90,7 @@
  * anything else) is not ours by name and is never read, changed or reported.
  */
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1003,7 +1003,7 @@ export function resolveSelfReportCliPath(): string | null {
   try {
     const cmd = process.platform === "win32" ? "where failproofai" : "which failproofai";
     const found = execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0]?.trim();
-    if (found) return found;
+    if (found) return sameVersionOrOwn(found);
   } catch {
     // not on PATH (a daemon's service environment, say)
   }
@@ -1027,6 +1027,47 @@ export function resolveSelfReportCliPath(): string | null {
     }
   }
   return null;
+}
+
+/**
+ * This CLI's own entry and version: `<package root>/dist/cli.mjs`, the file npm
+ * links as `failproofai`. Null when the package root is unknown or the entry
+ * cannot run.
+ */
+export function ownSelfReportCli(root = process.env.FAILPROOFAI_PACKAGE_ROOT): { path: string; version: string } | null {
+  if (!root) return null;
+  try {
+    const version: unknown = (JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as { version?: unknown }).version;
+    const path = resolve(root, "dist", "cli.mjs");
+    return typeof version === "string" && selfReportCommandRunnable(path) ? { path, version } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The CLI found on PATH, unless it is another version than the one running.
+ * A newer CLI run by its path, with an older global first on PATH, registered
+ * that older one, which has no `mcp` command, and sync still said ok (#1105
+ * automated review). Then this CLI's own entry is registered instead; when its
+ * own is unknown, PATH's stands, as the hooks resolve it.
+ */
+export function sameVersionOrOwn(
+  found: string,
+  own = ownSelfReportCli(),
+  versionOf: (cli: string) => string | null = cliVersionOf,
+): string {
+  if (!own) return found;
+  return versionOf(found) === own.version ? found : own.path;
+}
+
+function cliVersionOf(cli: string): string | null {
+  try {
+    const out = execFileSync(cli, ["--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    return out.trim().split("\n").pop()?.trim() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Bin directories that hold an npm/bun global `failproofai` when PATH does not. */

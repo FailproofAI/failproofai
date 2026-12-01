@@ -10,6 +10,9 @@
 
 ### Fixes
 
+- The command `find -exec` (or `-execdir`, `-ok`) runs is judged with every rule, its options included: `-exec /usr/bin/rg --pre <script>` over an agent settings file is refused like a direct `rg --pre` (#1105)
+- On macOS, copying the state out to `/tmp` or `/var/tmp` as a backup is allowed again: those resolve through macOS's fixed `/private` links, which the guard no longer reads as a link into the state (#1105)
+- Self Reports registers this CLI's own entry when the `failproofai` first on PATH is another version, instead of an older CLI that cannot serve the report tool (#1105)
 - The settings guard treats a reader (`cat`, `jq`, `grep`, `head`, …) that names an agent settings file as read-only only when it is the real system tool: a project's own `./cat`, a copy found earlier on the agent's PATH, or a reader redefined on the same line no longer gets the exemption; an editor opened on the file (`code`, `open`) follows the same rule, and so does every runner in front of a reader (`env`, `timeout`, `xargs`, `sudo`, …) and the command `find -exec` hands the file to, which find looks up on PATH even when a shell builtin has its name (#1105)
 - The state and settings guards keep judging the lines after a heredoc fed to `cat` or `tee`; before, a command placed after the heredoc's closing line was not checked (#1105)
 - Self Reports: when the daemon evaluates a hook, the report tool's exemption is judged against the configuration the calling agent uses (its `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like, sent by the hook), not the daemon's; with none sent, there is no exemption (#1105)

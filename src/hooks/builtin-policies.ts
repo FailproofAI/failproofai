@@ -3126,7 +3126,7 @@ const CURL_SHORT_VALUE_OPTIONS = new Set([
   "t", "T", "u", "U", "w", "x", "X", "y", "Y", "z",
 ]);
 const WGET_SHORT_VALUE_OPTIONS = new Set([
-  "a", "A", "B", "D", "e", "I", "i", "l", "O", "o", "P", "R", "T", "t", "U", "w", "X",
+  "a", "A", "B", "D", "e", "I", "i", "l", "O", "o", "P", "Q", "R", "T", "t", "U", "w", "X",
 ]);
 
 type CurlShortOptionScan = {

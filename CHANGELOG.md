@@ -46,6 +46,7 @@
 - The audit's `sleep-polling-loop` detector now counts the explicit-seconds form `sleep 30s`, which its regex used to drop, and checks every `sleep` in a command rather than only the first, so `sleep 1; sleep 60` counts too; cached transcripts are re-scanned once on the next audit, so those already in history are counted too (#1100, from #588, #845, fixes #522)
 - Add a global `--no-color` flag, the same as `NO_COLOR=1`, accepted before or after any command; `failproofai policies` already honors `NO_COLOR` (#1067, from #695, #700, #848, fixes #688)
 - CI: the contributor-welcome workflow no longer tries to approve Dependabot pull requests. GitHub refuses a workflow approval while "Allow GitHub Actions to create and approve pull requests" is off, so every Dependabot PR got a failed run, and with it on the approval would count as the one review `main` requires. Dependency updates are reviewed by a person; the workflow drops `pull-requests: write` (#1049)
+- `block-failproofai-commands` allows `command -v failproofai` / `command -V` lookups, which only print where the binary is. It still blocks a lookup whose output runs the binary (`$(command -v failproofai) config --pause`, `… | sh`), and `command` used as another runner's value (`env -u command -v failproofai …`). The same rule now also blocks `$(which failproofai) …` and `$(echo failproofai) …` (#1030)
 
 ### Docs
 

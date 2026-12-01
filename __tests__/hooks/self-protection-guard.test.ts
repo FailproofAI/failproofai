@@ -305,6 +305,60 @@ describe("hooks/self-protection-guard", () => {
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
+    it.each([
+      "command -v -- failproofai",
+      "builtin command -v failproofai",
+      "FOO=1 command -v failproofai",
+      ">/dev/null command -v failproofai",
+      "command -v failproofai >/dev/null 2>&1",
+      "command -v failproofai || echo missing",
+      "if command -v failproofai >/dev/null 2>&1; then echo yes; fi",
+      // The second `command` is a name being looked up, not a runner.
+      "command -v command failproofai",
+      "command -v failproofai | head -1",
+      // The output is only an argument here.
+      "ls -l $(command -v failproofai)",
+      'readlink -f "$(command -v failproofai)"',
+      "echo \"path: `command -v failproofai`\"",
+    ])("allows the lookup %s too", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      // `command` is another runner's value here, and `-v` that runner's flag.
+      "env -u command -v failproofai config --pause",
+      "/usr/bin/time -o command -v failproofai config --pause",
+      "nohup env -u command -v failproofai config --pause",
+      // A lookup prints the path, which then runs.
+      "$(command -v failproofai) config --pause",
+      "`command -v failproofai` config --pause",
+      '"$(command -v failproofai)" config --pause',
+      "exec $(command -v failproofai) config --pause",
+      "p=$(command -v failproofai); $p config --pause",
+      'p="$(command -v failproofai)"; "$p" config --pause',
+      "command -v failproofai | sh",
+      "command -v failproofai | xargs -I{} sh -c '{} config --pause'",
+      "command -v failproofai | while read p; do $p config --pause; done",
+      // Not a lookup: `-x` runs the command in ksh, `--` ends the options.
+      "command -x failproofai config --pause",
+      "command -- -v failproofai",
+      // `command` itself redefined.
+      "command() { failproofai config --pause; }; command -v x",
+      // The same trick through other ways of printing the name.
+      "$(which failproofai) config --pause",
+      "$(echo failproofai) config --pause",
+      "$(dirname $(command -v failproofai))/failproofai config --pause",
+    ])("blocks %s, which runs the binary", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("names the pause when a lookup's output runs it", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "$(command -v failproofai) config --pause" } });
+      expect((await policy.fn(ctx)).reason).toMatch(/Pausing failproofai enforcement/);
+    });
+
     it("allows npm uninstall of other packages", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "npm uninstall -g some-other-package" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

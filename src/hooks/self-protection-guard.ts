@@ -94,11 +94,21 @@ const COMMAND_PREFIX_TOKENS = new Set([
 ]);
 
 /**
- * The `command` builtin's flags when they ask for a lookup (`-v`, `-V`, also
- * combined with `-p`, as in `-pv`). With one of them, `command` prints how the
- * name resolves and does not execute it.
+ * The `command` builtin's options when they ask for a lookup: any mix of `-p`,
+ * `-v` and `-V`, at least one of the last two. With one of them, `command`
+ * prints how the name resolves and does not execute it.
  */
-const COMMAND_LOOKUP_FLAGS_RE = /^-p?[vV]p?$/;
+const COMMAND_LOOKUP_OPTION_RE = /^-[pvV]*[vV][pvV]*$/;
+
+/**
+ * What a lookup's output may be piped into and still be only read. A lookup
+ * prints the binary's path, so piped into a shell, `xargs`, `source` or
+ * `while read p; do $p …` it runs the binary.
+ */
+const LOOKUP_OUTPUT_READERS = new Set([
+  "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "wc", "cut", "tr", "sort", "uniq",
+  "less", "more", "column", "nl", "od", "xxd", "base64", "md5sum", "sha1sum", "sha256sum",
+]);
 
 /** The binary itself, however it is pinned or pathed: `failproofai`,
  * `failproofai@latest`, `/usr/local/bin/failproofai`,
@@ -172,9 +182,6 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
   for (const segment of command.split(SEGMENT_SEPARATORS)) {
     const tokens = segment.split(/\s+/).filter(Boolean);
     let i = 0;
-    // Set when `command -v` / `command -V` stands in front of the name: the
-    // shell only looks the name up and never runs it.
-    let lookupOnly = false;
     // Walk off everything a shell resolves before it settles on the command:
     // prefix assignments, redirections, runner flags, and the runners.
     while (i < tokens.length) {
@@ -187,16 +194,9 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
         RUNNER_OPERAND_RE.test(token) ||
         COMMAND_PREFIX_TOKENS.has(token.slice(token.lastIndexOf("/") + 1));
       if (!isSkippable) break;
-      if (token.slice(token.lastIndexOf("/") + 1) === "command") {
-        lookupOnly = false;
-        for (let j = i + 1; j < tokens.length && tokens[j].startsWith("-"); j++) {
-          if (COMMAND_LOOKUP_FLAGS_RE.test(tokens[j])) lookupOnly = true;
-        }
-      }
       i++;
     }
     if (i >= tokens.length) continue;
-    if (lookupOnly) continue;
     if (
       !SELF_BINARY_TOKEN_RE.test(tokens[i]) &&
       !SELF_ENTRY_PATH_RE.test(tokens[i]) &&
@@ -213,6 +213,188 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
       return "pause";
     }
     found = "cli";
+  }
+  return found;
+}
+
+/**
+ * `cmd` with each `command -v NAME` / `command -V NAME` lookup blanked out, so
+ * the walk above does not read the looked-up name as a command (#1027).
+ * `command` is a runner, `-v` a flag, and the walk landed on `failproofai`: an
+ * agent checking whether failproofai is installed was told it may not run it.
+ *
+ * Only a lookup the shell scan (`scanShellCommands`) fully understands is
+ * blanked, and only when nothing can turn it back into a run:
+ * - `command` is the command word itself, with nothing before it but
+ *   assignments, redirections, `builtin` or a reserved word. Anywhere else it is
+ *   another runner's value and the `-v` is that runner's flag:
+ *   `env -u command -v failproofai config --pause` unsets a variable named
+ *   `command` and runs the pause (#1030 review).
+ * - its options are only `-p`, `-v` and `-V`, so `--` or anything else ends the
+ *   exemption (ksh's `command -x` runs the command).
+ * - the lookup is written plainly: no quote, backslash, `$` or backtick inside
+ *   it, so the shell and this scan cannot disagree about where it starts.
+ * - nothing in the command can redefine `command` (a function or alias), and no
+ *   double-quoted substitution exists for the scan to misread.
+ * - its output is not piped into anything but a reader: the output is the
+ *   binary's path, so `command -v failproofai | sh` runs it.
+ * A lookup inside `$(…)` is blanked too; `resolveSelfSubstitutions` is what
+ * keeps `$(command -v failproofai) config --pause` denied.
+ */
+function withoutCommandLookups(cmd: string, depth = 0): string {
+  if (!cmd.includes("command") || depth > 4) return cmd;
+  const scanned = scanShellCommands(cmd);
+  if (!scanned || redefinesCommandWords(cmd, scanned)) return cmd;
+  const cuts: Array<{ start: number; end: number; text: string }> = [];
+  for (const word of scanned.flatMap((simple) => simple.words)) {
+    if (!word.quoted || !word.substitutes) continue;
+    // A `"` inside a double-quoted `$(…)` ends the scan's string early, the one
+    // place it and the shell disagree about quoting; the word is then left
+    // with an unclosed `$(` or backtick, and no lookup is trusted at all.
+    const raw = cmd.slice(word.start, word.end).replace(/\\./g, "__");
+    if (raw.split("(").length !== raw.split(")").length || raw.split("`").length % 2 === 0) return cmd;
+    // A balanced one is read inside, as its own command.
+    for (const [start, end] of substitutionSpans(cmd, word.start, word.end)) {
+      const body = cmd.slice(start, end);
+      const inner = withoutCommandLookups(body, depth + 1);
+      if (inner !== body) cuts.push({ start, end, text: inner });
+    }
+  }
+  scanned.forEach((simple, n) => {
+    const words = simple.words;
+    let at = 0;
+    while (at < words.length) {
+      const v = words[at].value;
+      if (/^[<>&|]+$/.test(v)) at += 2;
+      else if (/^\d+$/.test(v) && words[at + 1]?.start === words[at].end && /^[<>]/.test(words[at + 1].value)) at += 3;
+      else if (ENV_ASSIGNMENT_RE.test(v) || SHELL_KEYWORD_PREFIXES.has(v) || v === "builtin") at++;
+      else break;
+    }
+    if (words[at]?.value !== "command") return;
+    let lookup = false;
+    for (let k = at + 1; k < words.length && words[k].value.startsWith("-"); k++) {
+      if (words[k].value === "--") break;
+      if (!COMMAND_LOOKUP_OPTION_RE.test(words[k].value)) return;
+      lookup = true;
+    }
+    if (!lookup) return;
+    if (simple.pipedOut) {
+      const reader = scanned[n + 1] && scannedHead(scanned[n + 1].words);
+      if (!reader || !LOOKUP_OUTPUT_READERS.has(commandBasename(reader.word.value))) return;
+    }
+    const start = words[at].start;
+    const end = words[words.length - 1].end;
+    if (/['"\\$`]/.test(cmd.slice(start, end))) return;
+    cuts.push({ start, end, text: ":" });
+  });
+  cuts.sort((a, b) => b.start - a.start);
+  let result = cmd;
+  let floor = Infinity;
+  for (const cut of cuts) {
+    if (cut.end > floor) continue; // nested in one already applied
+    result = result.slice(0, cut.start) + cut.text + result.slice(cut.end);
+    floor = cut.start;
+  }
+  return result;
+}
+
+/** Where the bodies of the outermost `$(…)` and backtick substitutions in `cmd[from, to)` are. */
+function substitutionSpans(cmd: string, from: number, to: number): Array<[number, number]> {
+  const bodies: Array<[number, number]> = [];
+  for (let i = from; i < to; i++) {
+    if (cmd[i] === "\\") {
+      i++;
+    } else if (cmd[i] === "`") {
+      const close = cmd.indexOf("`", i + 1);
+      if (close === -1 || close >= to) break;
+      bodies.push([i + 1, close]);
+      i = close;
+    } else if (cmd[i] === "$" && cmd[i + 1] === "(") {
+      let level = 0;
+      let j = i + 1;
+      for (; j < to; j++) {
+        if (cmd[j] === "\\") j++;
+        else if (cmd[j] === "(") level++;
+        else if (cmd[j] === ")" && --level === 0) break;
+      }
+      if (j >= to) break;
+      bodies.push([i + 2, j]);
+      i = j;
+    }
+  }
+  return bodies;
+}
+
+/**
+ * `cmd` with every command or process substitution that names the binary
+ * replaced by the bare name, outermost first.
+ *
+ * What a substitution prints is a word of the command around it, and a lookup
+ * prints the binary's path: `$(command -v failproofai) config --pause` and
+ * `` `which failproofai` config --pause `` run the pause, as do
+ * `$(echo failproofai) config --pause` and `p=$(command -v failproofai); $p …`.
+ * Read with the name in its place, each puts the binary in command position.
+ * One pass with a stack; quotes are not followed, so a quoted `$(…)` that names
+ * the binary is resolved too, which only ever adds a denial.
+ */
+function resolveSelfSubstitutions(cmd: string): string {
+  if (!cmd.includes("failproofai")) return cmd;
+  const spans: Array<[number, number]> = [];
+  const open: number[] = [];
+  let tick = -1;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (c === "\\") i++;
+    else if (c === "`") {
+      if (tick === -1) tick = i;
+      else {
+        spans.push([tick, i + 1]);
+        tick = -1;
+      }
+    } else if (c === "(") open.push(i > 0 && "$<>".includes(cmd[i - 1]) ? i - 1 : -1);
+    else if (c === ")") {
+      const start = open.pop();
+      if (start !== undefined && start >= 0) spans.push([start, i + 1]);
+    }
+  }
+  // Where the name occurs, to test each span by binary search.
+  const names: number[] = [];
+  for (let at = cmd.indexOf("failproofai"); at !== -1; at = cmd.indexOf("failproofai", at + 1)) names.push(at);
+  const namesIn = (start: number, end: number): boolean => {
+    let lo = 0;
+    let hi = names.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (names[mid] < start) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < names.length && names[lo] < end;
+  };
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  let result = "";
+  let done = 0;
+  for (const [start, end] of spans) {
+    if (start < done || !namesIn(start, end)) continue;
+    result += cmd.slice(done, start) + "failproofai";
+    done = end;
+  }
+  return done === 0 ? cmd : result + cmd.slice(done);
+}
+
+/**
+ * The verdict over every form of `cmd` the walk reads: as written and
+ * shell-unescaped, each with `command -v` lookups blanked, and with the
+ * substitutions that name the binary resolved. `pause` outranks `cli`.
+ */
+function classifySelfInvocationForms(cmd: string): SelfInvocation | null {
+  let found: SelfInvocation | null = null;
+  for (const form of new Set([cmd, resolveSelfSubstitutions(cmd)])) {
+    const visible = withoutCommandLookups(form);
+    for (const text of [visible, stripShellQuoting(visible)]) {
+      const kind = classifySelfInvocation(text);
+      if (kind === "pause") return kind;
+      found ??= kind;
+    }
   }
   return found;
 }
@@ -8347,7 +8529,7 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
   const unescaped = stripShellQuoting(cmd);
-  const kind = classifySelfInvocation(cmd) ?? classifySelfInvocation(unescaped) ?? classifyTextPipedIntoShell(cmd);
+  const kind = classifySelfInvocationForms(cmd) ?? classifyTextPipedIntoShell(cmd);
 
   if (kind === "pause") {
     return deny(

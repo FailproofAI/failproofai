@@ -345,6 +345,41 @@ describe("hooks/manager", () => {
       }
     });
 
+    it("does not announce a policy it could not switch on in the installed pack, and exits non-zero", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: ["block-rm-rf"] });
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/guards", policies: [{ name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: false, reason: "installed.json is unreadable" } as never);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const savedExit = process.exitCode;
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        // `block-sudo` is in no installed pack, so the classifier passes it on;
+        // `block-rm-rf` is carried from the saved config, and acme/guards
+        // carries it, so this step tries to switch it on there and fails.
+        await installHooks(["block-sudo"]);
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Couldn't turn on block-rm-rf in acme\/guards \(installed\.json is unreadable\)/);
+        expect(out).not.toMatch(/Enabled \d+ polic/);
+        expect(process.exitCode).toBe(1);
+      } finally {
+        log.mockRestore();
+        process.exitCode = savedExit;
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+        vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: [] });
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+      }
+    });
+
     it("fetches nothing when an installed pack carries every requested name", async () => {
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(readFileSync).mockReturnValue("{}");

@@ -827,7 +827,14 @@ async function installHooksImpl(
     const missing = fromPack.filter((name) => !providerOf(name));
     for (const name of fromPack) {
       const pack = providerOf(name);
-      if (pack) setPackPolicyEnabled(pack.id, name, true);
+      if (!pack) continue;
+      const result = setPackPolicyEnabled(pack.id, name, true);
+      if (!result.ok) {
+        // Same as a failed fetch: not enforced, not announced, non-zero exit.
+        packFetchFailed = true;
+        process.exitCode = 1;
+        console.log(screenKit(optsFor(process.stdout)).caution(`Couldn't turn on ${name} in ${pack.id} (${result.reason}), so it is not enforced.`));
+      }
     }
     if (missing.length > 0) {
       // Fetched, not unpacked from this package: there is no copy in here any

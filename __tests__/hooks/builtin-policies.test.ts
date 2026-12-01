@@ -1431,6 +1431,49 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+
+    it("joins continued lines before checking an unquoted heredoc delimiter", async () => {
+      const command = "cat <<true\ntr\\\nue\nprintf token > ./credentials.json\ntrue";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("extracts substitutions after an apostrophe in an unterminated heredoc", async () => {
+      const command = "cat <<EOF\n'\n$(printf token > ./credentials.json)";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("extracts a quoted substitution in an unterminated heredoc", async () => {
+      const command = "cat <<EOF\n\"$(printf token > ./credentials.json)\"";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks nested substitution arguments with double quotes", async () => {
+      const command = "cat <<EOF\n$(echo \"$(printf \"%s\" \")\"; printf token > ./credentials.json)\")\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks a backtick substitution inside a dollar substitution", async () => {
+      const command = "cat <<EOF\n$(echo `printf token > ./credentials.json`)\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("checks a backtick substitution inside double quotes in a dollar substitution", async () => {
+      const command = "cat <<EOF\n$(echo \"`printf token > ./credentials.json`\")\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it("does not execute substitution text inside single quotes in a substitution", async () => {
+      const command = "cat <<EOF\n$(printf '%s' '$(printf token > ./credentials.json)')\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
     it("does not treat a quoted greater-than sign as a redirect", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: 'echo "literal > ~/.ssh/id_rsa"' } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

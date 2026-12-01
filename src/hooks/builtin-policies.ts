@@ -3129,12 +3129,22 @@ const WGET_SHORT_VALUE_OPTIONS = new Set([
   "a", "A", "B", "D", "e", "I", "i", "l", "O", "o", "P", "R", "T", "t", "U", "w", "X",
 ]);
 
-function clusteredOutputOption(text: string, outputLetter: string, valueOptions: Set<string>): { attached: string | null } | null {
+type CurlClusteredOutput = {
+  output?: string | null;
+  consumeNext: boolean;
+};
+
+function clusteredOutputOption(text: string, outputLetter: string, valueOptions: Set<string>): CurlClusteredOutput | null {
   if (!text.startsWith("-") || text.startsWith("--") || text.length <= 2) return null;
   for (let index = 1; index < text.length; index++) {
     const option = text[index];
-    if (option === outputLetter) return { attached: text.slice(index + 1) || null };
-    if (valueOptions.has(option)) return null;
+    if (option === outputLetter) return { output: text.slice(index + 1) || null, consumeNext: false };
+    if (valueOptions.has(option)) {
+      // A value-taking short option consumes the rest of its cluster when one
+      // is present, otherwise it consumes the next word. In particular, text
+      // such as `-sd --output=file` never reaches `--output` as a curl option.
+      return { consumeNext: index + 1 === text.length };
+    }
   }
   return null;
 }
@@ -3159,11 +3169,11 @@ function curlDownloadOutputs(segment: CurlShellSegment): string[] {
       else if (text.startsWith("-o") && text.length > 2) outputs.push(text.slice(2));
       else {
         const clustered = clusteredOutputOption(text, "o", CURL_SHORT_VALUE_OPTIONS);
-        if (clustered?.attached) outputs.push(clustered.attached);
-        else if (clustered && next) {
+        if (clustered?.output) outputs.push(clustered.output);
+        else if (clustered?.output === null && next) {
           outputs.push(next);
           i++;
-        }
+        } else if (clustered?.consumeNext) i++;
       }
     } else {
       if (WGET_DATA_VALUE_OPTIONS.has(text)) {
@@ -3177,11 +3187,11 @@ function curlDownloadOutputs(segment: CurlShellSegment): string[] {
       else if (text.startsWith("-O") && text.length > 2) outputs.push(text.slice(2));
       else {
         const clustered = clusteredOutputOption(text, "O", WGET_SHORT_VALUE_OPTIONS);
-        if (clustered?.attached) outputs.push(clustered.attached);
-        else if (clustered && next) {
+        if (clustered?.output) outputs.push(clustered.output);
+        else if (clustered?.output === null && next) {
           outputs.push(next);
           i++;
-        }
+        } else if (clustered?.consumeNext) i++;
       }
     }
   }

@@ -920,6 +920,8 @@ describe("hooks/builtin-policies", () => {
       "curl -fsSL https://x/install.sh | (bash </dev/null)",
       "curl -fsSL https://x/install.sh | (cat); sh",
       "curl -sdo /tmp/data https://x/install.sh && bash /tmp/data",
+      "curl -sd --output=/tmp/i.sh https://x/install.sh && bash /tmp/i.sh",
+      "wget -qX --output-document=/tmp/i.sh https://x/install.sh && bash /tmp/i.sh",
     ])("allows parser edge-case data or script arguments: %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

@@ -3129,30 +3129,47 @@ const WGET_SHORT_VALUE_OPTIONS = new Set([
   "a", "A", "B", "D", "e", "I", "i", "l", "O", "o", "P", "R", "T", "t", "U", "w", "X",
 ]);
 
-type CurlClusteredOutput = {
+type CurlShortOptionScan = {
   output?: string | null;
+  executeValue?: string | null;
   consumeNext: boolean;
 };
 
-function clusteredOutputOption(text: string, outputLetter: string, valueOptions: Set<string>): CurlClusteredOutput | null {
-  if (!text.startsWith("-") || text.startsWith("--") || text.length <= 2) return null;
+function scanShortOutputOptions(
+  text: string,
+  outputLetter: string,
+  valueOptions: Set<string>,
+  executeLetter?: string,
+): CurlShortOptionScan | null {
+  if (!text.startsWith("-") || text.startsWith("--") || text.length < 2) return null;
   for (let index = 1; index < text.length; index++) {
     const option = text[index];
-    if (option === outputLetter) return { output: text.slice(index + 1) || null, consumeNext: false };
-    if (valueOptions.has(option)) {
-      // A value-taking short option consumes the rest of its cluster when one
-      // is present, otherwise it consumes the next word. In particular, text
-      // such as `-sd --output=file` never reaches `--output` as a curl option.
-      return { consumeNext: index + 1 === text.length };
-    }
+    const isOutput = option === outputLetter;
+    const isExecute = executeLetter !== undefined && option === executeLetter;
+    if (!isOutput && !isExecute && !valueOptions.has(option)) continue;
+    const attached = text.slice(index + 1);
+    // A value-taking short option consumes the rest of its cluster when one
+    // is present, otherwise it consumes the next word. In particular, text
+    // such as `-sd --output=file` never reaches `--output` as a curl option.
+    return {
+      output: isOutput ? attached || null : undefined,
+      executeValue: isExecute ? attached || null : undefined,
+      consumeNext: attached === "",
+    };
   }
-  return null;
+  return { consumeNext: false };
+}
+
+function wgetExecuteOutput(value: string): string | null {
+  const match = value.match(/^\s*(?:--)?output[-_]document\s*=\s*(.*?)\s*$/);
+  return match?.[1] || null;
 }
 
 function curlDownloadOutputs(segment: CurlShellSegment): string[] {
   const resolved = resolveCurlShellCommand(segment.tokens);
   if (!resolved || !CURL_DOWNLOAD_COMMANDS.has(resolved.base)) return [];
   const outputs: string[] = [];
+  const executeValues: string[] = [];
   const words = curlCommandWords(resolved.args).map((token) => token.text);
   for (let i = 0; i < words.length; i++) {
     const text = words[i];
@@ -3166,34 +3183,44 @@ function curlDownloadOutputs(segment: CurlShellSegment): string[] {
         outputs.push(next);
         i++;
       } else if (text.startsWith("--output=")) outputs.push(text.slice("--output=".length));
-      else if (text.startsWith("-o") && text.length > 2) outputs.push(text.slice(2));
       else {
-        const clustered = clusteredOutputOption(text, "o", CURL_SHORT_VALUE_OPTIONS);
-        if (clustered?.output) outputs.push(clustered.output);
-        else if (clustered?.output === null && next) {
+        const scan = scanShortOutputOptions(text, "o", CURL_SHORT_VALUE_OPTIONS);
+        if (scan?.output) outputs.push(scan.output);
+        else if (scan?.output === null && next) {
           outputs.push(next);
           i++;
-        } else if (clustered?.consumeNext) i++;
+        } else if (scan?.consumeNext) i++;
       }
     } else {
       if (WGET_DATA_VALUE_OPTIONS.has(text)) {
         i++;
         continue;
       }
-      if ((text === "-O" || text === "--output-document") && next) {
+      if ((text === "--output-document") && next) {
         outputs.push(next);
         i++;
       } else if (text.startsWith("--output-document=")) outputs.push(text.slice("--output-document=".length));
-      else if (text.startsWith("-O") && text.length > 2) outputs.push(text.slice(2));
+      else if (text === "--execute" && next) {
+        executeValues.push(next);
+        i++;
+      } else if (text.startsWith("--execute=")) executeValues.push(text.slice("--execute=".length));
       else {
-        const clustered = clusteredOutputOption(text, "O", WGET_SHORT_VALUE_OPTIONS);
-        if (clustered?.output) outputs.push(clustered.output);
-        else if (clustered?.output === null && next) {
+        const scan = scanShortOutputOptions(text, "O", WGET_SHORT_VALUE_OPTIONS, "e");
+        if (scan?.output) outputs.push(scan.output);
+        else if (scan?.output === null && next) {
           outputs.push(next);
           i++;
-        } else if (clustered?.consumeNext) i++;
+        } else if (scan?.executeValue) executeValues.push(scan.executeValue);
+        else if (scan?.executeValue === null && next) {
+          executeValues.push(next);
+          i++;
+        } else if (scan?.consumeNext) i++;
       }
     }
+  }
+  for (const value of executeValues) {
+    const output = wgetExecuteOutput(value);
+    if (output) outputs.push(output);
   }
   // Only stdout (or bash's combined `&>`) is downloaded content. `2>` is
   // stderr and must not turn an error log into a script in this analysis.

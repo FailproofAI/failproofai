@@ -44,7 +44,12 @@ server.on("error", (err) => {
 
 console.error(`[failproofai-worker] listening on ${socketPath}`);
 
+// `server.close` waits for every open connection. One idle client would keep a
+// worker that already removed its socket alive indefinitely.
+const SHUTDOWN_GRACE_MS = 5_000;
+
 function shutdown() {
+  setTimeout(() => process.exit(0), SHUTDOWN_GRACE_MS).unref();
   server.close(() => process.exit(0));
 }
 process.on("SIGTERM", shutdown);

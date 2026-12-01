@@ -410,7 +410,25 @@ impl Worker {
     ) -> Result<HookOutcome, WorkerError> {
         self.ensure_started()?;
 
-        let mut stream = UnixStream::connect(&self.socket_path).map_err(WorkerError::Io)?;
+        let mut stream = match UnixStream::connect(&self.socket_path) {
+            Ok(stream) => stream,
+            // The process is alive (`ensure_started` just checked) but its
+            // socket is gone or dead: it was asked to shut down and is lingering
+            // on an open connection. Replace it once, rather than denying every
+            // hook until that connection closes.
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                tracing::warn!("worker socket is unreachable ({err}); replacing the worker");
+                self.replace_unreachable_worker();
+                self.ensure_started()?;
+                UnixStream::connect(&self.socket_path).map_err(WorkerError::Io)?
+            }
+            Err(err) => return Err(WorkerError::Io(err)),
+        };
         stream
             .set_read_timeout(Some(self.request_timeout))
             .map_err(WorkerError::Io)?;
@@ -486,6 +504,21 @@ impl Worker {
 }
 
 impl Worker {
+    /// Kills a worker whose process still runs but whose socket does not accept
+    /// connections, so the next `ensure_started` spawns a fresh one.
+    ///
+    /// Probes again under the lock first: when several requests fail together,
+    /// the first one replaces the worker and the rest must not kill the new one.
+    fn replace_unreachable_worker(&self) {
+        let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if UnixStream::connect(&self.socket_path).is_ok() {
+            return;
+        }
+        if let Some(mut child) = guard.take() {
+            kill_process_group(&mut child);
+        }
+    }
+
     /// A worker that let a request time out is wedged (a policy stuck in a
     /// loop blocks its single event loop): its own 10 s per-policy limit could
     /// not fire. Left in place it timed out every later request too, so every
@@ -644,6 +677,71 @@ mod tests {
 
         drop(worker);
         for p in [&pid_file, &script] {
+            std::fs::remove_file(p).ok();
+        }
+    }
+
+    /// A fake worker that is alive but unreachable. Its first run answers the
+    /// readiness probe, then removes its socket file and keeps one connection
+    /// open, as a worker does after it accepted `shutdown`. Later runs answer
+    /// every request with an empty `hookResult`.
+    fn lingering_worker_script(pid_file: &Path, marker: &Path) -> String {
+        format!(
+            "import json, os, socket, struct, time\n\
+             path = os.environ['FAILPROOFAI_WORKER_SOCKET']\n\
+             first = not os.path.exists('{marker}')\n\
+             open('{marker}', 'w').write('x')\n\
+             s = socket.socket(socket.AF_UNIX)\n\
+             s.bind(path)\n\
+             s.listen(8)\n\
+             open('{pid}', 'w').write(str(os.getpid()))\n\
+             if first:\n    held, _ = s.accept()\n    os.unlink(path)\n    time.sleep(600)\n\
+             while True:\n    c, _ = s.accept()\n    head = c.recv(4)\n    \
+             if len(head) == 4:\n        c.recv(struct.unpack('>I', head)[0])\n        \
+             body = json.dumps({{'type': 'hookResult', 'exitCode': 0, 'stdout': '', 'stderr': ''}}).encode()\n        \
+             c.sendall(struct.pack('>I', len(body)) + body)\n    c.close()\n",
+            marker = marker.display(),
+            pid = pid_file.display()
+        )
+    }
+
+    /// A worker that is alive but has lost its socket must be replaced, not
+    /// waited on. Before, every hook was denied with "No such file or
+    /// directory" until the process happened to exit.
+    #[test]
+    fn a_worker_that_lost_its_socket_is_replaced_within_the_same_request() {
+        let socket_path = temp_socket_path("lingering");
+        let pid_file = temp_socket_path("lingering-pid");
+        let marker = temp_socket_path("lingering-marker");
+        let script = temp_socket_path("lingering-py");
+        std::fs::write(&script, lingering_worker_script(&pid_file, &marker)).unwrap();
+        let worker = Worker::new(
+            socket_path.clone(),
+            WorkerCommand::shell(format!("python3 {}", script.display())),
+        );
+        worker.ensure_started().expect("the fake worker starts");
+        let first = read_pid(&pid_file);
+        std::fs::remove_file(&pid_file).ok();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while socket_path.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!socket_path.exists(), "premise: the worker lost its socket");
+
+        let outcome = worker
+            .call("PreToolUse", "claude", "{}", None, None)
+            .expect("the request is served by a replacement worker");
+        assert_eq!(outcome.exit_code, 0);
+        let second = read_pid(&pid_file);
+        assert_ne!(first, second, "a new worker serves the request");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(first) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!alive(first), "the unreachable worker must be killed");
+
+        drop(worker);
+        for p in [&pid_file, &marker, &script] {
             std::fs::remove_file(p).ok();
         }
     }

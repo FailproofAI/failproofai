@@ -866,8 +866,8 @@ mod tests {
     }
 
     /// The daemon being SIGKILLed cannot run `Drop`, so nothing kills the
-    /// worker. Releasing the daemon's handle without killing is what the
-    /// kernel does for it: it closes the handle's pipe.
+    /// worker. Closing the daemon's end of the worker's stdin without killing
+    /// is what the kernel does for it.
     #[test]
     fn a_worker_exits_when_the_daemon_that_started_it_is_gone() {
         let socket_path = temp_socket_path("orphaned");
@@ -879,19 +879,22 @@ mod tests {
             WorkerCommand::shell(format!("python3 {}", script.display())),
         );
         worker.ensure_started().expect("the fake worker starts");
-        let pid = read_pid(&pid_file);
+        read_pid(&pid_file);
 
-        drop(worker.child.lock().unwrap().take());
+        let mut child = worker.child.lock().unwrap().take().unwrap();
+        drop(child.stdin.take());
 
         let deadline = Instant::now() + Duration::from_secs(5);
-        while alive(pid) && Instant::now() < deadline {
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                exited = true;
+                break;
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let survived = alive(pid);
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }
-        assert!(!survived, "a worker must not outlive its daemon");
+        kill_process_group(&mut child);
+        assert!(exited, "a worker must not outlive its daemon");
 
         for p in [&pid_file, &script, &socket_path] {
             std::fs::remove_file(p).ok();

@@ -1114,8 +1114,8 @@ describe("every path is linear: no input buys itself a stall", () => {
    */
   it("the worst adversarial shape at the cap is linear, and doubling the input doubles the cost", () => {
     const at = (chars: number) => call({ command: REDIS.repeat(Math.ceil(chars / REDIS.length)) });
-    const capped = millis(() => void prepareSemantic(at(MAX_STRING_CHARS), opts));
-    expect(capped).toBeLessThan(200);
+    const runCapped = () => void prepareSemantic(at(MAX_STRING_CHARS), opts);
+    const runHalf = () => void prepareSemantic(at(MAX_STRING_CHARS / 2), opts);
 
     // Linear, not quadratic: the same shape spread over forty strings instead
     // of one costs the same, and half the text costs about half the time.
@@ -1123,9 +1123,28 @@ describe("every path is linear: no input buys itself a stall", () => {
       void prepareSemantic(call({ command: REDIS.repeat(Math.ceil(MAX_STRING_CHARS / 8 / 2)), pad: Array.from({ length: 40 }, () => REDIS.repeat(1_000)) }), opts),
     );
     expect(spread).toBeLessThan(200);
-    const half = millis(() => void prepareSemantic(at(MAX_STRING_CHARS / 2), opts));
-    // Quadratic would make the full-cap run four times the half-cap one, not
-    // two; the slack absorbs a noisy machine without admitting that.
+
+    // The ratio cannot use a single median: under a parallel vitest run,
+    // scheduler noise can inflate one side (or spare the other) enough for
+    // a 2x linear cost to miss `capped < half * 3`. Interference only adds
+    // time, so the minimum of several interleaved warm runs is the closer
+    // estimate of true cost. A return to quadratic — ~4x the half-cap cost,
+    // or some 6 s at this cap — cannot pass either bound.
+    for (let i = 0; i < 3; i++) {
+      runCapped();
+      runHalf();
+    }
+    let capped = Number.POSITIVE_INFINITY;
+    let half = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      runCapped();
+      capped = Math.min(capped, performance.now() - t0);
+      const t1 = performance.now();
+      runHalf();
+      half = Math.min(half, performance.now() - t1);
+    }
+    expect(capped).toBeLessThan(200);
     expect(capped).toBeLessThan(half * 3);
   });
 });

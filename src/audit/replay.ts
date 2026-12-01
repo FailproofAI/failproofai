@@ -63,7 +63,7 @@ let savedSnapshot: RegisteredPolicy[] | null = null;
  * its own history. Move it deliberately, in its own change, and the engine key
  * in `cache.ts` moves with it (it folds in the artifact digest).
  */
-export const AUDIT_POLICY_PACK = { source: CORE_SOURCE, tag: "2.0.0" } as const;
+export const AUDIT_POLICY_PACK = { source: CORE_SOURCE, tag: "2.1.0" } as const;
 
 /** What `initReplay` loaded: the pinned pack, or why it could not. */
 export type ReplayPack =

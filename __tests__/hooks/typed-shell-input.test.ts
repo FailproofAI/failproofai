@@ -28,8 +28,8 @@ describe("readTypedText", () => {
     ["an empty write, which polls for output", ""],
     ["Ctrl-C", "\u0003"],
     ["Ctrl-D", "\u0004"],
-    ["an arrow key and Enter", "\u001b[A\n"],
     ["Enter alone", "\n"],
+    ["CR Enter", "\r"],
     // Every write it accepts ends its line and carries no editing keys, so the
     // shell's kill buffer only ever holds text that was already judged.
     ["Ctrl-Y alone", "\u0019\n"],
@@ -56,10 +56,25 @@ describe("readTypedText", () => {
     ["an alias", "alias ls='rm -rf'\n"],
     ["a function", "f() { rm -rf x; }\n"],
     ["a source", "source ./env.sh\n"],
+    // Keys that recall a command the shell then runs, from its history, which
+    // an interactive shell loads from the user's own file (#1105 automated
+    // review): with Enter in the same write or in the next one.
+    ["Up-arrow and Enter", "\u001b[A\n"],
+    ["Up-arrow alone, Enter to follow", "\u001b[A"],
+    ["an application-mode Up-arrow and Enter", "\u001bOA\r"],
+    ["Ctrl-P and Enter", "\u0010\n"],
+    ["Ctrl-R, a history search", "\u0012"],
+    ["Ctrl-O, run and fetch the next", "\u000f"],
+    ["Tab on an empty line", "\t\n"],
     // A cd behind a word that still runs it in this shell (#1105 automated
     // review: `command cd ~/.claude`, then `printf … > settings.json`).
     ["a cd run through `command`", "command cd ~/.claude\n"],
     ["a cd run through `command -p`", "command -p cd ~/.claude\n"],
+    ["a cd run through `command` with several options", "command -p -- cd ~/.claude\n"],
+    ["a single-quoted cd", "'cd' ~/.claude\n"],
+    ["a double-quoted cd", "\"cd\" ~/.claude\n"],
+    ["a cd with a backslash inside", "c\\d ~/.claude\n"],
+    ["a quoted cd through command", "command 'cd' ~/.claude\n"],
     ["a cd run through `builtin`", "builtin cd ~/.claude\n"],
     ["a cd in a group", "{ cd ~/.claude; }\n"],
     ["a cd glued to a group", "{cd ~/.claude; }\n"],

@@ -81,7 +81,16 @@ export function readTypedText(text: unknown): TypedInput {
   if (text === "") return { kind: "command", command: "" };
   const withoutEscapes = text.replace(ESCAPE_SEQUENCE_RE, "");
   const visible = withoutEscapes.replace(/[\x00-\x1f\x7f]/g, "");
-  if (visible.trim() === "") return { kind: "command", command: "" };
+  if (visible.trim() === "") {
+    // No text of its own, but keys can still run one: Up-arrow and Enter
+    // replays the shell's history, which an interactive shell loads from the
+    // user's own history file, unchecked (#1105 automated review), and an
+    // arrow in one write with Enter in the next does the same. Only Enter,
+    // Ctrl-C, Ctrl-D and Ctrl-Y (whose kill buffer only ever holds text that
+    // was judged, since writes with editing keys are refused) pass.
+    if (/^[\r\n\x03\x04\x19 ]*$/.test(text)) return { kind: "command", command: "" };
+    return { kind: "unreadable", why: "its keys recall or edit a command the shell would then run, whose text was never sent" };
+  }
   if (withoutEscapes !== text || EDITING_KEY_RE.test(withoutEscapes)) {
     return { kind: "unreadable", why: "it mixes text with editing keys, so the line the shell runs is not the text sent" };
   }
@@ -127,13 +136,20 @@ function usesShellState(command: string): boolean {
       // moved the shell as surely as `cd` (#1105 automated review), and so do
       // `{ cd …; }`, `if …; then cd …` and `! cd …`. Skipped, with their options,
       // so the builtin behind them is what is judged.
+      // A word is read as the shell reads it, quotes and backslashes removed:
+      // `'cd' ~/.claude`, `"cd"` and `c\d` are all `cd` (#1105 automated review).
+      const bare = (word: string) => word.replace(/['"\\]/g, "");
+      let options = false;
       while (i < words.length) {
-        const word = words[i].replace(/^\\/, "");
-        if (SAME_SHELL_PREFIXES.has(word) || ((words[i - 1] ?? "") === "command" && word.startsWith("-"))) i++;
+        const word = bare(words[i]);
+        if (SAME_SHELL_PREFIXES.has(word)) {
+          options = word === "command" || word === "builtin";
+          i++;
+        } else if (options && word.startsWith("-")) i++;
         else if (/^[{(]./.test(word)) words[i] = word.slice(1);
         else break;
       }
-      const head = (words[i] ?? "").replace(/^\\/, "");
+      const head = bare(words[i] ?? "");
       if (STATEFUL_BUILTINS.has(head)) return true;
       if (/^[A-Za-z_][\w-]*\s*\(\)/.test(piece.trim())) return true;
     }

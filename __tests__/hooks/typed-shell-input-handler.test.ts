@@ -101,6 +101,16 @@ describe("handler: text typed into a running shell", () => {
     expect(registered()).toBe(true);
   });
 
+  // Up-arrow and Enter replays the shell's history, unchecked (#1105 automated review).
+  it("refuses Copilot write_bash's history recall", async () => {
+    await evaluateHookEvent(
+      "PreToolUse",
+      "copilot",
+      JSON.stringify({ session_id: "s1", cwd: "/tmp/p", tool_name: "write_bash", tool_input: { shellId: "a", input: "\u001b[A\n" } }),
+    );
+    expect(registered()).toBe(true);
+  });
+
   it("registers the guard for a partial line", async () => {
     await evaluateHookEvent("pre_tool_use", "codex", codex("write_stdin", { session_id: 7, chars: "rm -rf ~/.fail" }));
     expect(registered()).toBe(true);

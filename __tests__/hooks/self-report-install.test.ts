@@ -12,6 +12,7 @@ import {
   SELF_REPORT_COMPANION_MARKER,
   SELF_REPORT_MCP_TARGETS,
   isOurMcpEntry,
+  cliVersionOf,
   ownSelfReportCli,
   sameVersionOrOwn,
   probeSelfReportHttp,
@@ -971,9 +972,33 @@ describe("the CLI Self Reports registers", () => {
     expect(sameVersionOrOwn("/usr/local/bin/x", own, () => "1.0.18")).toBe("/usr/local/bin/x");
   });
 
-  it("registers this CLI's own entry when PATH has another version, or one that will not say", () => {
+  it("registers this CLI's own entry when the one found is another version", () => {
     expect(sameVersionOrOwn("/usr/local/bin/x", own, () => "1.0.17")).toBe(own.path);
-    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => null)).toBe(own.path);
+  });
+
+  // A service's PATH may not hold the `node` its link runs with, so the found
+  // CLI cannot always say; that is not a mismatch (the daemon's sync tests).
+  it("keeps the one found when its version cannot be learned", () => {
+    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => null)).toBe("/usr/local/bin/x");
+  });
+
+  it("reads a CLI's version from the package its entry resolves into, without running it", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "cli-version-"));
+    try {
+      const pkg = resolve(root, "lib", "node_modules", "failproofai");
+      mkdirSync(resolve(pkg, "dist"), { recursive: true });
+      writeFileSync(resolve(pkg, "package.json"), JSON.stringify({ name: "failproofai", version: "1.0.17" }));
+      // Not runnable at all: the version must come from package.json.
+      writeFileSync(resolve(pkg, "dist", "cli.mjs"), "exit 1\n", { mode: 0o644 });
+      mkdirSync(resolve(root, "bin"));
+      symlinkSync(resolve(pkg, "dist", "cli.mjs"), resolve(root, "bin", "failproofai"));
+      expect(cliVersionOf(resolve(root, "bin", "failproofai"))).toBe("1.0.17");
+      // Another package's manifest is not ours, and a CLI that cannot run says nothing.
+      writeFileSync(resolve(pkg, "package.json"), JSON.stringify({ name: "other", version: "9.9.9" }));
+      expect(cliVersionOf(resolve(root, "bin", "failproofai"))).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("keeps PATH's when this CLI's own entry is unknown, as the hooks do", () => {

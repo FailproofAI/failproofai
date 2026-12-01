@@ -10,6 +10,8 @@
 
 ### Fixes
 
+- Text typed into a running shell may not recall a command from the shell's history (Up-arrow, Ctrl-P, Ctrl-R, Ctrl-O), in the same write as Enter or apart from it: the recalled line, from the user's own history file, was never checked; a quoted or backslashed `cd` and `command` with several options are refused too (#1105)
+- Self Reports' version check also covers the CLI found beside a service's node when PATH has none, reads an installed CLI's version from its package without running it, and keeps the CLI it found when that version cannot be learned (#1105)
 - Text typed into a running shell (Codex `write_stdin`, Copilot `write_bash`) may not move the shell or set its state behind `command`, `builtin`, a `{ … }` group or an `if`/`then`, so a `cd` in one write can't carry a later relative write into an agent's config (#1105)
 - The command `find -exec` (or `-execdir`, `-ok`) runs is judged with every rule, its options included: `-exec /usr/bin/rg --pre <script>` over an agent settings file is refused like a direct `rg --pre` (#1105)
 - On macOS, copying the state out to `/tmp` or `/var/tmp` as a backup is allowed again: those resolve through macOS's fixed `/private` links, which the guard no longer reads as a link into the state (#1105)

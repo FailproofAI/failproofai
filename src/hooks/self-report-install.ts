@@ -1016,7 +1016,9 @@ export function resolveSelfReportCliPath(): string | null {
   // had no stdio command and failed every server-recorded agent.
   for (const dir of selfReportCliDirs()) {
     const candidate = resolve(dir, process.platform === "win32" ? "failproofai.cmd" : "failproofai");
-    if (selfReportCommandRunnable(candidate)) return candidate;
+    // The same version check as PATH's: an older global here registered a
+    // CLI with no `mcp` command, and sync reported success (#1105 review).
+    if (selfReportCommandRunnable(candidate)) return sameVersionOrOwn(candidate);
   }
   const self = process.argv[1];
   if (self && basename(self).toLowerCase().includes("failproofai")) {
@@ -1046,11 +1048,13 @@ export function ownSelfReportCli(root = process.env.FAILPROOFAI_PACKAGE_ROOT): {
 }
 
 /**
- * The CLI found on PATH, unless it is another version than the one running.
- * A newer CLI run by its path, with an older global first on PATH, registered
- * that older one, which has no `mcp` command, and sync still said ok (#1105
- * automated review). Then this CLI's own entry is registered instead; when its
- * own is unknown, PATH's stands, as the hooks resolve it.
+ * The CLI found (on PATH, or beside a service's node), unless it is known to be
+ * another version than the one running. A newer CLI run by its path, with an
+ * older global first on PATH, registered that older one, which has no `mcp`
+ * command, and sync still said ok (#1105 automated review). Then this CLI's own
+ * entry is registered instead. A version that cannot be learned is not taken
+ * as a mismatch: a service's PATH may not even hold the `node` its link runs
+ * with, and the hooks resolve the CLI the same way.
  */
 export function sameVersionOrOwn(
   found: string,
@@ -1058,13 +1062,31 @@ export function sameVersionOrOwn(
   versionOf: (cli: string) => string | null = cliVersionOf,
 ): string {
   if (!own) return found;
-  return versionOf(found) === own.version ? found : own.path;
+  const theirs = versionOf(found);
+  return theirs === null || theirs === own.version ? found : own.path;
 }
 
-function cliVersionOf(cli: string): string | null {
+/**
+ * A CLI's version: from the `package.json` of the package its entry resolves
+ * into (no process started), else from running it with `--version`.
+ */
+export function cliVersionOf(cli: string): string | null {
+  try {
+    let dir = dirname(realpathSync(cli));
+    for (let up = 0; up < 3; up++, dir = dirname(dir)) {
+      const manifest = resolve(dir, "package.json");
+      if (!existsSync(manifest)) continue;
+      const pkg = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown; version?: unknown };
+      if (pkg.name === "failproofai" && typeof pkg.version === "string") return pkg.version;
+      break;
+    }
+  } catch {
+    // unreadable: ask the CLI itself
+  }
   try {
     const out = execFileSync(cli, ["--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
-    return out.trim().split("\n").pop()?.trim() ?? null;
+    const last = out.trim().split("\n").pop()?.trim();
+    return last && /^\d+\.\d+\.\d+/.test(last) ? last : null;
   } catch {
     return null;
   }

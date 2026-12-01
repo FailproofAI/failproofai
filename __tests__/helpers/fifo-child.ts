@@ -13,7 +13,7 @@ export const REPO_ROOT = resolve(__dirname, "..", "..");
  * vitest's timeout does not interrupt a synchronous syscall, so the worker
  * would hang. In a child, `spawnSync`'s timeout kills it and the test fails.
  */
-export function runInChild(body: string, options: { env: NodeJS.ProcessEnv; timeout: number }): unknown {
+export function runInChild(body: string, options: { env: Record<string, string>; timeout: number }): unknown {
   const dir = mkdtempSync(join(tmpdir(), "fp-fifo-child-"));
   try {
     const script = join(dir, "probe.ts");

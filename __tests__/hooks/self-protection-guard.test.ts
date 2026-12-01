@@ -354,6 +354,110 @@ describe("hooks/self-protection-guard", () => {
       expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
+    // Each of these ran the real pause past the guard on main: the walk to the
+    // command word stopped at a word it did not know how to skip.
+    it.each([
+      // Reserved words.
+      "! failproofai config --pause",
+      "if failproofai config --pause; then :; fi",
+      "for i in 1; do failproofai config --pause; done",
+      "while failproofai config --pause; do break; done",
+      "coproc failproofai config --pause",
+      // Redirections with a file descriptor, or with the target apart.
+      "2>/dev/null failproofai config --pause",
+      "> out failproofai config --pause",
+      "< /dev/null failproofai config --pause",
+      // An assignment whose quoted value has a space in it.
+      'X="a b" failproofai config --pause',
+      // An expansion that may be empty.
+      "$EMPTY failproofai config --pause",
+      "${EMPTY} failproofai config --pause",
+      "${EMPTY}failproofai config --pause",
+      // A runner option's value.
+      "env -u HOME failproofai config --pause",
+      "env -C /tmp failproofai config --pause",
+      "stdbuf -o L failproofai config --pause",
+      "timeout -s KILL 5 failproofai config --pause",
+      "timeout 1.5 failproofai config --pause",
+      "xargs -a /dev/null failproofai config --pause",
+      "exec -a x failproofai config --pause",
+      "/usr/bin/time -o out failproofai config --pause",
+      "/usr/bin/time -f %e failproofai config --pause",
+      "bash -o posix -c 'failproofai config --pause'",
+      "runuser -u root failproofai config --pause",
+      "su root -c 'failproofai config --pause'",
+      // A command line handed over as one value.
+      'env -S"failproofai config --pause"',
+      'env --split-string="failproofai config --pause"',
+      // Runners the walk did not know.
+      "flock /tmp/l failproofai config --pause",
+      "chroot / failproofai config --pause",
+      "find . -maxdepth 0 -exec failproofai config --pause \\;",
+      // The binary reaching a shell as text, or a name held in a variable.
+      "echo failproofai config --pause | sh",
+      "bash <<< 'failproofai config --pause'",
+      "which failproofai | xargs -I{} {} config --pause",
+      "read p <<< failproofai; $p config --pause",
+      "printf -v p failproofai; $p config --pause",
+      "shopt -s expand_aliases\nalias f='failproofai config --pause'\nf",
+      // zsh: `=name` expands to the path of `name`; precommand modifiers.
+      "=failproofai config --pause",
+      "$EMPTYX=failproofai config --pause",
+      "noglob failproofai config --pause",
+      "repeat 1 failproofai config --pause",
+      // An assignment the plain split breaks, with a name the shell reassembles.
+      "X=a\\ b failproofai config --pause",
+      'X="a b" fail""proofai config --pause',
+      '$EMPTY""failproofai config --pause',
+      // A here-string or piped text a shell runs, the name spelled with quotes.
+      "bash <<<'failproofai config --pause'",
+      "bash <<< 'fail\\proofai config --pause'",
+      "source <(echo 'fail\"\"proofai config --pause')",
+      'echo "fail""proofai config --pause" | bash',
+      // A lookup's output running inside the substitution around it.
+      'echo "$(eval $(command -v failproofai) config --pause)"',
+      "( echo `$(command -v failproofai) config --pause` )",
+    ])("blocks %s, which main let through", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
+    it.each([
+      "if grep -q failproofai x; then echo y; fi",
+      "timeout 5 grep failproofai x",
+      "env -u X grep failproofai x",
+      'X="a b" grep failproofai x',
+      "2>/dev/null grep failproofai x",
+      "sudo -u root cat /var/log/failproofai.log",
+      "find . -name '*.ts' -exec grep -l failproofai {} \\;",
+      "grep -l failproofai -r . | xargs sed -n 1p",
+      "echo failproofai | grep fail",
+      "which failproofai | head -1",
+      "stdbuf -oL tail -f failproofai.log",
+      "exec -a myname bash -c 'echo hi'",
+      "grep x <<< failproofai",
+      "2>/dev/null command -p -v failproofai",
+      "command -p -v failproofai >/dev/null",
+      'if command -v failproofai >/dev/null; then echo "installed"; fi',
+      "ls $(command -v failproofai); command -v failproofai",
+      'x=$(command -v failproofai); echo "$x"',
+    ])("still allows %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it("judges 5,000 find -exec words and 5,000 nested substitutions in bounded time", async () => {
+      for (const command of [
+        "find . " + "-exec ".repeat(5000) + "x",
+        "$(".repeat(5000) + "command -v failproofai" + ")".repeat(5000),
+        Array(2000).fill("command -v failproofai").join("; "),
+      ]) {
+        const started = performance.now();
+        await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }));
+        expect(performance.now() - started).toBeLessThan(2000);
+      }
+    });
+
     it("names the pause when a lookup's output runs it", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "$(command -v failproofai) config --pause" } });
       expect((await policy.fn(ctx)).reason).toMatch(/Pausing failproofai enforcement/);

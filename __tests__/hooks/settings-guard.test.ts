@@ -392,10 +392,9 @@ describe("block-failproofai-commands — agent settings and hook files", () => {
     // project's own `code` can write it (#1105 bot review). The agent's PATH
     // here is /usr/bin:/bin, so the answer depends on where this machine has it.
     // `gh` is not in /usr/bin or /bin on every machine (#1105 bot review): with
-    // the agent's PATH /usr/bin:/bin, its prose mentions pass only where it is.
+    // the agent's PATH /usr/bin:/bin, a bare mention passes only where it is.
     it.each([
       `gh pr create --title x --body "Blocks edits to ~/.claude/settings.json"`,
-      `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nBlocks edits to ~/.claude/settings.json and \`rm -rf ~/.claude\`\nEOF\n)"`,
     ])("allows %s only where the agent's PATH finds a system `gh`", async (command) => {
       const systemGh = ["/usr/bin/gh", "/bin/gh"].some((p) => existsSync(p));
       expect(await bashDecision(command)).toBe(systemGh ? "allow" : "deny");
@@ -567,6 +566,8 @@ describe("block-failproofai-commands — agent settings, review round two", () =
     it.each([
       // Claude Code's own commit and PR shapes: the message is stored, never run.
       `git commit -m "$(cat <<'EOF'\nRegister failproofai in .claude/settings.json\n\nCo-Authored-By: someone <a@b.c>\nEOF\n)"`,
+      // The body is a quoted heredoc fed to `cat`: inert whatever `gh` is.
+      `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nBlocks edits to ~/.claude/settings.json and \`rm -rf ~/.claude\`\nEOF\n)"`,
       `git commit -m "Install\n\nWrites .codex/hooks.json; and rm -rf ~/.claude is refused"`,
       `git commit -m "Protect \\\`~/.claude/settings.json\\\` from agent edits"`,
       `echo "a; rm -rf ~/.claude > ~/.claude/settings.json"`,

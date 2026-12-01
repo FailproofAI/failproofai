@@ -102,6 +102,38 @@ impl io::Write for Deadline<'_> {
 /// path), which is the correct outcome for a daemon in that state.
 const MAX_INFLIGHT_CONNECTIONS: usize = 64;
 
+/// How long a peer has to send its whole request frame. The client writes the
+/// frame in one write right after connect, and over a local socket even a
+/// `MAX_FRAME_LEN` frame lands in milliseconds, so this only cuts off a peer
+/// that announces a request and then goes quiet. Under the full
+/// [`CONNECTION_IO_TIMEOUT`] such a peer held its slot for 10 seconds, and 64
+/// of them made the daemon refuse every hook for that long (#1079).
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How long an accepted connection waits for a free slot before it is
+/// dropped. Parallel subagents and gateways open bursts of hooks at once, and
+/// refusing them outright turned every one past the 64th into a deny. It is
+/// no shorter than [`REQUEST_READ_TIMEOUT`], so peers that stall before
+/// sending their request cannot by themselves get a real hook refused: each
+/// of their slots frees up within the wait. Later connections queue in the
+/// listen backlog meanwhile.
+const SLOT_WAIT: Duration = REQUEST_READ_TIMEOUT;
+
+/// Waits up to `wait` for the in-flight count to drop below
+/// [`MAX_INFLIGHT_CONNECTIONS`]. Only the accept loop adds to the count, so a
+/// slot seen free here is still free when the caller takes it. Gives up at
+/// once when `shutdown` is set.
+fn wait_for_slot(inflight: &AtomicUsize, wait: Duration, shutdown: &AtomicBool) -> bool {
+    let give_up = std::time::Instant::now() + wait;
+    while inflight.load(Ordering::Relaxed) >= MAX_INFLIGHT_CONNECTIONS {
+        if shutdown.load(Ordering::Relaxed) || std::time::Instant::now() >= give_up {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
+}
+
 pub struct Server {
     listener: UnixListener,
     socket_path: PathBuf,
@@ -194,9 +226,11 @@ impl Server {
         while !shutdown.load(Ordering::Relaxed) {
             match self.listener.accept() {
                 Ok((stream, _addr)) => {
-                    if inflight.load(Ordering::Relaxed) >= MAX_INFLIGHT_CONNECTIONS {
+                    if !wait_for_slot(&inflight, SLOT_WAIT, &shutdown) {
                         log_connection_error(&io::Error::other(format!(
-                            "refusing connection: {MAX_INFLIGHT_CONNECTIONS} handlers already in flight"
+                            "refusing connection: {MAX_INFLIGHT_CONNECTIONS} handlers still in flight \
+                             after waiting {} ms",
+                            SLOT_WAIT.as_millis()
                         )));
                         drop(stream);
                         continue;
@@ -314,8 +348,8 @@ pub fn handle_connection(stream: UnixStream, worker: &Worker) -> io::Result<()> 
     stream.set_nonblocking(false)?;
     // Bound the peer's share of this thread's life in both directions, as ONE
     // wall-clock budget across every read and write rather than per syscall
-    // (see CONNECTION_IO_TIMEOUT and Deadline).
-    let mut io = Deadline::new(&stream, CONNECTION_IO_TIMEOUT);
+    // (see Deadline). Reading the request gets the short REQUEST_READ_TIMEOUT.
+    let mut io = Deadline::new(&stream, REQUEST_READ_TIMEOUT);
 
     let request: ClientMessage = match read_message(&mut io) {
         Ok(msg) => msg,
@@ -1433,5 +1467,80 @@ mod tests {
         std::thread::sleep(Duration::from_millis(120));
         let err = io.remaining().expect_err("the budget must be spent");
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    }
+
+    /// The reproduction from #1079: 64 peers announce a request, send one byte
+    /// of it and go quiet. They used to hold every slot for 10 seconds, and a
+    /// real request in that window was refused. Now they lose their slots at
+    /// the request deadline, and the request waits for one instead.
+    #[test]
+    fn stalled_peers_filling_every_slot_do_not_get_a_ping_refused() {
+        use std::io::Write;
+
+        let socket_path = temp_socket_path("stalled");
+        let _guard = start_test_server(socket_path.clone());
+
+        let stalled: Vec<UnixStream> = (0..MAX_INFLIGHT_CONNECTIONS)
+            .map(|_| {
+                let mut stream = UnixStream::connect(&socket_path).unwrap();
+                stream.write_all(&100u32.to_be_bytes()).unwrap();
+                stream.write_all(b"{").unwrap();
+                stream
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(100));
+
+        let mut stream = UnixStream::connect(&socket_path).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write_message(
+            &mut stream,
+            &ClientMessage::Ping {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+        .unwrap();
+        let response: ServerMessage =
+            read_message(&mut stream).expect("the ping must be answered, not refused");
+        assert!(matches!(response, ServerMessage::Pong { .. }));
+        drop(stalled);
+    }
+
+    #[test]
+    fn a_full_server_takes_a_slot_that_frees_during_the_wait() {
+        let inflight = Arc::new(AtomicUsize::new(MAX_INFLIGHT_CONNECTIONS));
+        let releaser = {
+            let inflight = inflight.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                inflight.fetch_sub(1, Ordering::Relaxed);
+            })
+        };
+        let shutdown = AtomicBool::new(false);
+        assert!(wait_for_slot(&inflight, Duration::from_secs(5), &shutdown));
+        releaser.join().unwrap();
+    }
+
+    #[test]
+    fn a_server_that_stays_full_refuses_after_the_wait() {
+        let inflight = AtomicUsize::new(MAX_INFLIGHT_CONNECTIONS);
+        let shutdown = AtomicBool::new(false);
+        let started = std::time::Instant::now();
+        assert!(!wait_for_slot(
+            &inflight,
+            Duration::from_millis(100),
+            &shutdown
+        ));
+        assert!(started.elapsed() >= Duration::from_millis(100));
+    }
+
+    #[test]
+    fn shutdown_ends_the_wait_for_a_slot() {
+        let inflight = AtomicUsize::new(MAX_INFLIGHT_CONNECTIONS);
+        let shutdown = AtomicBool::new(true);
+        let started = std::time::Instant::now();
+        assert!(!wait_for_slot(&inflight, Duration::from_secs(5), &shutdown));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

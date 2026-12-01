@@ -35,6 +35,23 @@ export interface SqliteReaderOptions {
 
 interface NodeSqliteStmt {
   all(...params: unknown[]): Record<string, unknown>[];
+  setReadBigInts?(enabled: boolean): void;
+}
+
+/**
+ * `node:sqlite` returns INTEGER columns as numbers and throws
+ * `ERR_OUT_OF_RANGE` for the WHOLE query when one value exceeds
+ * `Number.MAX_SAFE_INTEGER` (a nanosecond epoch, say), so a single row could
+ * empty an agent's history. Reading BigInts and converting each one back to a
+ * number keeps every safe integer exact and gives an oversized one the same
+ * nearest-double value the sql.js tier already returns, so both tiers agree.
+ */
+function bigIntsToNumbers(row: Record<string, unknown>): Record<string, unknown> {
+  for (const key of Object.keys(row)) {
+    const value = row[key];
+    if (typeof value === "bigint") row[key] = Number(value);
+  }
+  return row;
 }
 interface NodeSqliteDb {
   prepare(sql: string): NodeSqliteStmt;
@@ -52,7 +69,9 @@ async function tryNodeSqlite(dbPath: string): Promise<SqliteReader | null> {
     return {
       query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): T[] {
         const stmt = db.prepare(sql);
-        return (params.length ? stmt.all(...params) : stmt.all()) as T[];
+        stmt.setReadBigInts?.(true);
+        const rows = params.length ? stmt.all(...params) : stmt.all();
+        return rows.map(bigIntsToNumbers) as T[];
       },
       close() {
         db.close();

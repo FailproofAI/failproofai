@@ -32,6 +32,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isRepresentableEpochMs } from "./format-date";
 
 interface OpenCodeSessionRow {
   id: string;
@@ -101,15 +102,25 @@ function readContentText(data: Record<string, unknown>): string {
   return "";
 }
 
+/**
+ * A time `Date` cannot hold (a corrupt or nanosecond epoch) made `toISOString`
+ * throw and took the whole session down with it. Fall back instead, the way
+ * the other agents' readers do.
+ */
+function toDate(value: unknown, fallbackMs: number): Date {
+  const date = typeof value === "number" || typeof value === "string" ? new Date(value) : new Date(NaN);
+  return Number.isFinite(date.getTime()) ? date : new Date(fallbackMs);
+}
+
 /** Translate a (message, parts[]) tuple into a single LogEntry. */
 function translateMessage(
   msgRow: OpenCodeMessageRow,
   partRows: OpenCodePartRow[],
   source: LogSource,
+  date: Date,
 ): LogEntry {
   const msgData = parseDataColumn(msgRow.data) ?? {};
   const role = typeof msgData.role === "string" ? msgData.role : "system";
-  const date = new Date(msgRow.time_created);
   const timestamp = date.toISOString();
   const raw: Record<string, unknown> = { uuid: msgRow.id, parentUuid: null };
   const base = baseEntry(raw, timestamp, date, source);
@@ -160,14 +171,17 @@ function translateMessage(
         const time = isPlainObject(state.time) ? state.time : {};
         const startMs = typeof time.start === "number" ? time.start : p.time_created;
         const endMs = typeof time.end === "number" ? time.end : p.time_updated;
-        const durationMs = Math.max(0, endMs - startMs);
-        const date = new Date(endMs);
+        // No duration from a time that cannot be read: it came out as
+        // trillions of hours. Empty renders as nothing.
+        const timed = isRepresentableEpochMs(startMs) && isRepresentableEpochMs(endMs);
+        const durationMs = timed ? Math.max(0, endMs - startMs) : 0;
+        const resultDate = toDate(endMs, date.getTime());
         block.result = {
-          timestamp: date.toISOString(),
-          timestampFormatted: formatTimestamp(date),
+          timestamp: resultDate.toISOString(),
+          timestampFormatted: formatTimestamp(resultDate),
           content: contentText,
           durationMs,
-          durationFormatted: formatDuration(durationMs),
+          durationFormatted: timed ? formatDuration(durationMs) : "",
         };
       }
       content.push(block);
@@ -258,9 +272,13 @@ export async function getOpenCodeSessionLog(sessionId: string): Promise<OpenCode
 
   const entries: LogEntry[] = [];
   const rawLines: Record<string, unknown>[] = [];
+  // A message with no readable time takes the previous one's, so it stays in place.
+  let lastMs = toDate(session.time_created, 0).getTime();
   for (const msg of messages) {
     const partRows = partsByMessage.get(msg.id) ?? [];
-    entries.push(translateMessage(msg, partRows, "session"));
+    const date = toDate(msg.time_created, lastMs);
+    lastMs = date.getTime();
+    entries.push(translateMessage(msg, partRows, "session", date));
     const data = parseDataColumn(msg.data);
     rawLines.push({
       id: msg.id,

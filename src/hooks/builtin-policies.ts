@@ -1765,7 +1765,7 @@ function simpleCommandDestroys(
       (a, i) =>
         FIND_EXEC_ACTIONS.has(a) &&
         (!SAFE_EXEC_COMMANDS.has(commandBasename(args[i + 1] ?? "")) ||
-          (target.trustsCommand !== undefined && !target.trustsCommand(args[i + 1] ?? "", ""))),
+          (target.trustsCommand !== undefined && !target.trustsCommand(args[i + 1] ?? "", "", true))),
     );
   }
 
@@ -2020,7 +2020,7 @@ interface ProtectedPathTarget {
    * mention exemption for that name may apply. `rawSimple` is the simple
    * command it heads, or empty. Without it every name is trusted.
    */
-  trustsCommand?(word: string, rawSimple: string): boolean;
+  trustsCommand?(word: string, rawSimple: string, pathLookup?: boolean): boolean;
   /**
    * Whether a word leads to the target through a symlink (relative to `cwd`
    * when relative). Asked of every word, ahead of `hint`, which reads only text.
@@ -2057,7 +2057,7 @@ export const SETTINGS_WALK_PATH_HEADS: ReadonlySet<string> = new Set(
 function agentSettingsShellTarget(
   cwd: string | undefined,
   extraPaths: readonly string[],
-  trustsCommand?: (word: string, rawSimple: string) => boolean,
+  trustsCommand?: (word: string, rawSimple: string, pathLookup?: boolean) => boolean,
 ): ProtectedPathTarget {
   const matcher = agentSettingsShellMatcher(extraPaths, cwd);
   return {
@@ -2082,6 +2082,8 @@ const SHELL_BUILTIN_READ_HEADS = new Set([
   "cd", "pushd", "popd", "echo", "printf", "test", "[", "[[", "]", "]]", "true", "false", ":", "pwd", "read",
   "for", "select", "case", "done", "fi", "esac",
 ]);
+/** Runners the shell itself carries out, whatever PATH holds (bare names only). */
+const SHELL_BUILTIN_RUNNERS = new Set(["exec", "command", "builtin", "eval", "time"]);
 /** Words in front of a command that find it on PATH rather than as a builtin. */
 const PATH_LOOKUP_RUNNERS = new Set([
   "exec", "env", "nohup", "setsid", "timeout", "nice", "stdbuf", "xargs", "sudo", "doas",
@@ -2094,22 +2096,42 @@ const PATH_LOOKUP_RUNNERS = new Set([
  * shell builtin the shell runs as one. Nothing is, on a line that can change
  * what a command word runs (a function, an alias, a PATH assignment).
  */
-function settingsReaderTrust(cmd: string, agentPath: string | undefined): (word: string, rawSimple: string) => boolean {
+function settingsReaderTrust(
+  cmd: string,
+  agentPath: string | undefined,
+): (word: string, rawSimple: string, pathLookup?: boolean) => boolean {
   // Scanned on first use: most commands never reach a reader exemption, and
   // the scan is a second full pass over a command that may be very long.
   let redefined: boolean | undefined;
   const known = new Map<string, boolean>();
-  return (word, rawSimple) => {
-    if ((redefined ??= redefinesCommandWords(cmd, scanShellCommands(cmd)))) return false;
-    const bare = bareToken(word);
-    if (!bare.includes("/") && SHELL_BUILTIN_READ_HEADS.has(bare)) {
-      const tokens = rawSimple === "" ? [] : shellSplit(rawSimple.trim()).map(bareToken);
-      const at = tokens.indexOf(bare);
-      if (!tokens.slice(0, at === -1 ? tokens.length : at).some((t) => PATH_LOOKUP_RUNNERS.has(commandBasename(t)))) return true;
-    }
+  const standard = (bare: string): boolean => {
     let trusted = known.get(bare);
     if (trusted === undefined) known.set(bare, (trusted = standardToolName(bare, agentPath) !== undefined));
     return trusted;
+  };
+  return (word, rawSimple, pathLookup = false) => {
+    if ((redefined ??= redefinesCommandWords(cmd, scanShellCommands(cmd)))) return false;
+    const bare = bareToken(word);
+    const tokens = rawSimple === "" ? [] : shellSplit(rawSimple.trim()).map(bareToken);
+    const at = tokens.indexOf(bare);
+    const prefix = tokens.slice(0, at === -1 ? tokens.length : at);
+    // Every runner in front runs first, with the reader as its argument: a
+    // project's own `./env` or `./timeout` ahead of `/usr/bin/cat` can write
+    // the file itself (#1105 bot review). Only the shell's own builtins pass
+    // by name; any other runner must be the standard tool too.
+    const runners = prefix.filter((t) => COMMAND_PREFIX_TOKENS.has(commandBasename(t)));
+    if (runners.some((t) => !(SHELL_BUILTIN_RUNNERS.has(t) || standard(t)))) return false;
+    // A builtin is the builtin only when the shell runs it: `find -exec echo`
+    // and `env echo` look `echo` up on PATH, where a shadow can sit.
+    if (
+      !pathLookup &&
+      !bare.includes("/") &&
+      SHELL_BUILTIN_READ_HEADS.has(bare) &&
+      !prefix.some((t) => PATH_LOOKUP_RUNNERS.has(commandBasename(t)))
+    ) {
+      return true;
+    }
+    return standard(bare);
   };
 }
 /**

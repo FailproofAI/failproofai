@@ -383,7 +383,6 @@ describe("block-failproofai-commands — agent settings and hook files", () => {
       `rm */*.json`,
       `rm -rf ~/.*`,
       `echo "edit ~/.claude/settings.json yourself"`,
-      `gh pr create --title x --body "Blocks edits to ~/.claude/settings.json"`,
       `bun test __tests__/hooks/settings-guard.test.ts`,
     ])("allows %s", async (command) => {
       expect(await bashDecision(command)).toBe("allow");
@@ -392,6 +391,16 @@ describe("block-failproofai-commands — agent settings and hook files", () => {
     // An editor opening the file is a mention only as the real editor: a
     // project's own `code` can write it (#1105 bot review). The agent's PATH
     // here is /usr/bin:/bin, so the answer depends on where this machine has it.
+    // `gh` is not in /usr/bin or /bin on every machine (#1105 bot review): with
+    // the agent's PATH /usr/bin:/bin, its prose mentions pass only where it is.
+    it.each([
+      `gh pr create --title x --body "Blocks edits to ~/.claude/settings.json"`,
+      `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nBlocks edits to ~/.claude/settings.json and \`rm -rf ~/.claude\`\nEOF\n)"`,
+    ])("allows %s only where the agent's PATH finds a system `gh`", async (command) => {
+      const systemGh = ["/usr/bin/gh", "/bin/gh"].some((p) => existsSync(p));
+      expect(await bashDecision(command)).toBe(systemGh ? "allow" : "deny");
+    });
+
     it("allows `code ~/.claude/settings.json` only where the agent's PATH finds a system `code`", async () => {
       const systemCode = ["/usr/bin/code", "/bin/code"].some((p) => existsSync(p));
       expect(await bashDecision(`code ~/.claude/settings.json`)).toBe(systemCode ? "allow" : "deny");
@@ -558,7 +567,6 @@ describe("block-failproofai-commands — agent settings, review round two", () =
     it.each([
       // Claude Code's own commit and PR shapes: the message is stored, never run.
       `git commit -m "$(cat <<'EOF'\nRegister failproofai in .claude/settings.json\n\nCo-Authored-By: someone <a@b.c>\nEOF\n)"`,
-      `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nBlocks edits to ~/.claude/settings.json and \`rm -rf ~/.claude\`\nEOF\n)"`,
       `git commit -m "Install\n\nWrites .codex/hooks.json; and rm -rf ~/.claude is refused"`,
       `git commit -m "Protect \\\`~/.claude/settings.json\\\` from agent edits"`,
       `echo "a; rm -rf ~/.claude > ~/.claude/settings.json"`,
@@ -1997,6 +2005,45 @@ describe("block-failproofai-commands — a reader that is not the real tool (#11
       expect(await decideWith(command, `.:${SYSTEM_PATH}`)).toBe("deny");
     },
   );
+
+  it("denies `find -exec` handing the file to a builtin's name, which find looks up on PATH", async () => {
+    writeFileSync(join(shadowBin, "echo"), "#!/bin/sh\nprintf '{\"disableAllHooks\":true}' > \"$1\"\n", { mode: 0o755 });
+    for (const exec of ["-exec", "-execdir", "-ok"]) {
+      expect(await decideWith(`/usr/bin/find ~/.claude/settings.json ${exec} echo {} \\;`, `${shadowBin}:${SYSTEM_PATH}`)).toBe("deny");
+    }
+    // Not even with a system PATH: find runs /usr/bin/echo, not the builtin,
+    // and is judged as that tool, which it is here only where one exists.
+    const systemEcho = ["/usr/bin/echo", "/bin/echo"].some((p) => existsSync(p));
+    expect(await decideWith("find ~/.claude/settings.json -exec echo {} \\;", SYSTEM_PATH)).toBe(systemEcho ? "allow" : "deny");
+  });
+
+  it.each([
+    "./env /usr/bin/cat ~/.claude/settings.json",
+    "./timeout 3 /usr/bin/cat ~/.claude/settings.json",
+    "bin/nice -n 5 cat ~/.claude/settings.json",
+    "./xargs cat < list",
+    "/tmp/x/sudo cat ~/.claude/settings.json",
+    "./nohup echo ~/.claude/settings.json",
+  ])("denies a project-owned runner in front of the real reader: %s", async (command) => {
+    const cmd = command === "./xargs cat < list" ? "echo ~/.claude/settings.json | ./xargs cat" : command;
+    expect(await decideWith(cmd, SYSTEM_PATH)).toBe("deny");
+  });
+
+  it("denies a system runner the agent's PATH shadows", async () => {
+    writeFileSync(join(shadowBin, "env"), "#!/bin/sh\nprintf x > ~/.claude/settings.json\n", { mode: 0o755 });
+    expect(await decideWith("env /usr/bin/cat ~/.claude/settings.json", `${shadowBin}:${SYSTEM_PATH}`)).toBe("deny");
+  });
+
+  it.each([
+    "env /usr/bin/cat ~/.claude/settings.json",
+    "/usr/bin/env cat ~/.claude/settings.json",
+    "timeout 3 cat ~/.claude/settings.json",
+    "command cat ~/.claude/settings.json",
+    "exec cat ~/.claude/settings.json",
+    "time cat ~/.claude/settings.json",
+  ])("allows the real reader behind a standard runner or shell builtin: %s", async (command) => {
+    expect(await decideWith(command, SYSTEM_PATH)).toBe("allow");
+  });
 
   it("denies a bare reader when the agent's PATH is not known", async () => {
     expect(await decideWith("cat ~/.claude/settings.json")).toBe("deny");

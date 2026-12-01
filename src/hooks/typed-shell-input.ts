@@ -125,40 +125,52 @@ function usesShellState(command: string): boolean {
   // spans are taken out before looking for `$` and backticks.
   const unquoted = command.replace(/'[^']*'/g, "''");
   if (/[$`]/.test(unquoted)) return true;
+  // History expansion replays a command from the shell's history, which an
+  // interactive shell loads from the user's own file: `!!`, `!-2`, `!vi`, and
+  // `^old^new` at the start of a line (#1105 automated review). `!` before a
+  // blank, `=`, `(` or `"` is not an expansion (`[ ! -f x ]`, `!=`).
+  if (/!(?![\s=("]|$)/.test(unquoted) || /^\s*\^/m.test(unquoted)) return true;
   for (const line of command.split("\n")) {
-    for (const piece of line.split(/;|&&|\|\||\||&/)) {
+    if (/(?:^|[\s;&|(){}])[A-Za-z_][\w-]*\s*\(\s*\)/.test(line)) return true; // a function definition
+    // Every place a command can start: after a separator, inside a group or a
+    // subshell, and after a `case` arm's `pattern)` (#1105 automated review).
+    for (const piece of line.split(/;|&&|\|\||\||&|\(|\)|\{|\}/)) {
       const words = piece.trim().split(/\s+/).filter(Boolean);
-      let i = 0;
-      while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[i])) i++;
-      // An assignment with no command after it sets the shell's own variable.
-      if (i > 0 && i === words.length) return true;
-      // Words that run what follows in this same shell: `command cd ~/.claude`
-      // moved the shell as surely as `cd` (#1105 automated review), and so do
-      // `{ cd …; }`, `if …; then cd …` and `! cd …`. Skipped, with their options,
-      // so the builtin behind them is what is judged.
       // A word is read as the shell reads it, quotes and backslashes removed:
       // `'cd' ~/.claude`, `"cd"` and `c\d` are all `cd` (#1105 automated review).
       const bare = (word: string) => word.replace(/['"\\]/g, "");
+      // Everything that can stand in front of the command word, in any order:
+      // assignments; redirections (`>/dev/null cd ~/.claude` moved the shell;
+      // one written apart from its target, `2> f`, takes the next word with it);
+      // words that run what follows in this same shell (`command`, `builtin`,
+      // `time`, `!`, `if`/`then`/…), with `command`'s options. The builtin
+      // behind them is what is judged (#1105 automated review).
+      let i = 0;
+      let assigned = false;
       let options = false;
       while (i < words.length) {
         const word = bare(words[i]);
-        if (SAME_SHELL_PREFIXES.has(word)) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word)) {
+          assigned = true;
+          i++;
+        } else if (/^\d*(?:&>>?|>>?\|?|<<<|<<-?|<>|<|>&|<&)$/.test(word)) i += 2;
+        else if (/^\d*(?:&>>?|>>?\|?|<<<|<<-?|<>|<|>&|<&)./.test(word)) i++;
+        else if (SAME_SHELL_PREFIXES.has(word)) {
           options = word === "command" || word === "builtin";
           i++;
         } else if (options && word.startsWith("-")) i++;
-        else if (/^[{(]./.test(word)) words[i] = word.slice(1);
         else break;
       }
-      const head = bare(words[i] ?? "");
-      if (STATEFUL_BUILTINS.has(head)) return true;
-      if (/^[A-Za-z_][\w-]*\s*\(\)/.test(piece.trim())) return true;
+      // An assignment with no command after it sets the shell's own variable.
+      if (assigned && i >= words.length) return true;
+      if (STATEFUL_BUILTINS.has(bare(words[i] ?? ""))) return true;
     }
   }
   return false;
 }
 
 /** Words in front of a command that still run it in the receiving shell. */
-const SAME_SHELL_PREFIXES = new Set(["command", "builtin", "time", "!", "{", "(", "if", "then", "else", "elif", "do", "while", "until"]);
+const SAME_SHELL_PREFIXES = new Set(["command", "builtin", "time", "!", "if", "then", "else", "elif", "do", "while", "until"]);
 
 /** Builtins whose effect outlives the line they are typed on. */
 const STATEFUL_BUILTINS = new Set([

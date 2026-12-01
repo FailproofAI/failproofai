@@ -20,6 +20,13 @@ describe("readTypedText", () => {
     ["a dollar inside single quotes", "echo '$HOME'\n", "echo '$HOME'"],
     ["an environment assignment for one command", "NODE_ENV=test npm test\n", "NODE_ENV=test npm test"],
     ["a comment with a quote in it", "ls # don't\n", "ls # don't"],
+    // `!` that is not a history expansion, and redirections in front of a plain command.
+    ["a test with !", "[ ! -f x ] && echo ok\n", "[ ! -f x ] && echo ok"],
+    ["!= in a test", "test a != b\n", "test a != b"],
+    ["! before a double quote", "echo \"done!\"\n", "echo \"done!\""],
+    ["!! in single quotes", "echo '!!'\n", "echo '!!'"],
+    ["a redirection before a plain command", ">/dev/null ls\n", ">/dev/null ls"],
+    ["a case arm running a plain command", "case x in x) ls;; esac\n", "case x in x) ls;; esac"],
   ])("reads %s as the lines it runs", (_label, text, command) => {
     expect(readTypedText(text)).toEqual({ kind: "command", command });
   });
@@ -66,6 +73,25 @@ describe("readTypedText", () => {
     ["Ctrl-R, a history search", "\u0012"],
     ["Ctrl-O, run and fetch the next", "\u000f"],
     ["Tab on an empty line", "\t\n"],
+    // History expansion and quick substitution replay a command from history
+    // (#1105 automated review: `!!` replayed a settings edit).
+    ["!!", "!!\n"],
+    ["!-2", "!-2\n"],
+    ["!vi, the last command starting vi", "!vi\n"],
+    ["!?settings?", "!?settings?\n"],
+    ["!! inside a command", "sudo !!\n"],
+    ["!! inside double quotes", "echo \"!!\"\n"],
+    ["quick substitution", "^foo^bar\n"],
+    // A cd behind a redirection, or in a case arm (#1105 automated review, F8).
+    ["a cd behind a redirection", ">/dev/null cd ~/.claude\n"],
+    ["a cd behind a numbered redirection", "2>/dev/null cd ~/.claude\n"],
+    ["a cd behind a separate redirection", "2> /dev/null cd ~/.claude\n"],
+    ["a cd behind an input redirection", "< /dev/null cd ~/.claude\n"],
+    ["a cd behind command and a redirection", "command >/dev/null cd ~/.claude\n"],
+    ["a cd in a case arm", "case x in x) cd ~/.claude;; esac\n"],
+    ["a cd in a glued case arm", "case x in x)cd ~/.claude;; esac\n"],
+    ["a cd in a subshell group", "(cd ~/.claude)\n"],
+    ["an export behind a redirection", ">/dev/null export X=1\n"],
     // A cd behind a word that still runs it in this shell (#1105 automated
     // review: `command cd ~/.claude`, then `printf … > settings.json`).
     ["a cd run through `command`", "command cd ~/.claude\n"],

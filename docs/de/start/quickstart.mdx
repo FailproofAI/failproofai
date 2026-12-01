@@ -1,12 +1,12 @@
 ---
-title: "Quickstart"
+title: "Schnellstart"
 description: "Eine Agentensitzung aufzeichnen, einen Fehler finden und mit der Prävention beginnen."
 icon: "zap"
 ---
 
-Dieser Quickstart verbindet eine Maschine mit der Berichterstattung, führt ein Audit durch und setzt eine Richtlinie ein. Verwende die Skill-Methode oder folge den manuellen Schritten.
+Dieser Schnellstart richtet eine Maschine ein, die Sitzungen meldet, führt ein Audit durch und stellt eine Policy bereit. In Cloud führt **Home → Ersteinrichtung** Sie durch die Verbindung eines Agenten; sobald die ersten Sitzungen eintreffen, startet das erste Audit automatisch. Nutzen Sie den Skill zur Einrichtung von Failproof oder folgen Sie den manuellen Schritten.
 
-**Welcher Weg passt zu dir?** Wenn dein Agent in einem der 12 unterstützten [Harnesses](/de/reference/harnesses) läuft – einer Coding-CLI oder einem Gateway wie Hermes oder OpenClaw – folge den Schritten unten; du benötigst Node.js 20.9 oder höher. Wenn dein Agent kein Harness hat, instrumentiere ihn mit dem [Python SDK](/de/reference/custom-agents) für Tracing und Audits, und steige dann bei [Erste Fehlerprüfung ausführen](/de/start/first-audit) wieder ein; die Durchsetzung auf diesem Weg erfordert einen Hook in deiner Runtime.
+**Welchen Weg nehmen Sie?** Wenn Ihr Agent in einem der 12 unterstützten [Harnesses](/de/reference/harnesses) läuft — einer Coding-CLI oder einem Gateway wie Hermes oder OpenClaw — folgen Sie den nachstehenden Schritten; Sie benötigen Node.js 20.9 oder höher. Wenn Ihr Agent kein Harness hat, instrumentieren Sie ihn mit dem [Python SDK](/de/reference/custom-agents) oder dem [TypeScript SDK](/de/reference/custom-agents-typescript) für Tracing und Audits, und steigen Sie dann bei [Ersten Fehlercheck ausführen](/de/start/first-audit) wieder ein; Enforcement auf diesem Weg erfordert einen Hook in Ihrer Runtime.
 
 <Tabs>
   <Tab title="Skill verwenden">
@@ -16,44 +16,49 @@ Dieser Quickstart verbindet eine Maschine mit der Berichterstattung, führt ein 
         npx skills add FailproofAI/skills
         ```
       </Step>
-      <Step title="Agent alles einrichten lassen">
+      <Step title="Agenten alles einrichten lassen">
         ```text
         Set up Failproof AI for this project, connect this machine, install the right hooks and policies, and verify that a session arrives.
         ```
 
-        Dein Agent untersucht das Projekt, wählt die passende Integration, führt das Setup durch und verifiziert es. Einzelne Skills und erweiterte Installationsoptionen findest du im [FailproofAI Skills-Repository](https://github.com/FailproofAI/skills).
+        Ihr Agent untersucht das Projekt, wählt die passende Integration, führt die Einrichtung durch und verifiziert sie. Im [FailproofAI Skills-Repository](https://github.com/FailproofAI/skills) finden Sie einzelne Skills und erweiterte Installationsoptionen.
       </Step>
     </Steps>
   </Tab>
-  <Tab title="Manuelles Setup">
-    ## Vorbereitung
-
-1. Öffne das [Failproof AI Dashboard](https://app.befailproof.ai) und erstelle ein Konto oder melde dich mit deiner Arbeits-E-Mail an.
-2. Gehe zu **Administration → Keys** und erstelle einen Schlüssel mit `events:add` und `policies:pull`.
-3. Kopiere das einmalige Secret und lies es dann in eine Shell auf der Zielmaschine ein. `read -s` liest es über eine Eingabeaufforderung ohne Echo, sodass es nie in einem Befehl erscheint:
-
-```bash
-read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
-```
-
+  <Tab title="Manuelle Einrichtung">
     ## Installation
 
 <Steps>
   <Step title="Failproof AI installieren und verbinden">
     ```bash
     npm install -g failproofai
-    FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
+    failproofai config
     ```
 
-    Dieser eine Befehl erledigt das gesamte Setup: Er installiert den lokalen Daemon (einmalig als root), verbindet Hooks mit jeder gefundenen Agent-CLI und verbindet diese Maschine mit der Cloud. Den Schlüssel über die Umgebungsvariable statt mit `--token` zu übergeben hält ihn aus `ps` heraus, wo alle Benutzer der Maschine die Argumente eines Befehls lesen können. Aus dem Shell-Verlauf hält ihn das nicht heraus – dafür ist das Einlesen mit `read -s` zuständig. In CI sollte er als maskiertes Secret injiziert werden, und Shell-Tracing (`set -x`) sollte deaktiviert sein, da der Trace sonst den Schlüssel ausgibt.
+    Dieser eine Befehl erledigt die gesamte Einrichtung: Er installiert den lokalen Daemon (einmalig als Root), verdrahtet Hooks in jede gefundene Agenten-CLI und verbindet diese Maschine mit Cloud.
 
-    Sitzungstranskripte werden standardmäßig gesendet. Füge `--no-transcripts` hinzu, um nur Hook-Aktivitäten und Richtlinienentscheidungen ohne Transkriptinhalt zu melden.
+    Bei **Connect to cloud** beginnt die Einrichtung sofort mit der Anmeldung bei FailproofAI Cloud (Tab drücken für weitere Optionen: API-Key einfügen oder Open Source verwenden). Es öffnet einen Link im Browser (über SSH oder auf einer Maschine ohne Anzeige wird der Link ausgegeben, damit Sie ihn auf einem beliebigen Gerät öffnen können). Registrieren oder anmelden, die Org bestätigen — oder direkt eine neue erstellen — und auf **Authorize** klicken. Name und Berechtigungen des Keys werden automatisch gesetzt. Ein vorhandenes Konto ist nicht erforderlich; Cloud hat einen [kostenlosen Plan](https://befailproof.ai/pricing).
+
+    Das Terminal erkennt dies selbständig und zeigt an, wer die Freigabe erteilt hat und für welche Org. Die zu tracenden Agenten bestätigen, und die Einrichtung ist abgeschlossen. Der Key der Maschine wird erst dann erstellt — nach der Installation des Daemons — sodass ein abgebrochener Vorgang keinen Key hinterlässt; er erscheint unter **Settings → API Keys** mit der Markierung **cli login**, wo er widerrufen werden kann.
+
+    <Accordion title="Kein Browser oder Terminal zur Hand? Key verwenden (CI, Container, Provisionierungsskripte)">
+      Gehen Sie im [Failproof AI Dashboard](https://app.befailproof.ai) zu **Settings → API Keys** (oder **Create Key** in **Home → Ersteinrichtung**). Wählen Sie unter **New Key** die Option **a machine running failproofai**: Sie erhält `events:add` und `policies:pull` sowie `jev:evaluate` für [Jev über FailproofAI Cloud](/de/reference/jev-cloud). Kopieren Sie das einmalige Secret und lesen Sie es in eine Shell auf der Zielmaschine ein — `read -s` nimmt es an einer Eingabeaufforderung entgegen, die keine Ausgabe hinterlässt:
+
+      ```bash
+      read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
+      FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
+      ```
+
+      Den Key über die Umgebungsvariable statt mit `--token` zu übergeben hält ihn aus `ps` heraus, wo jeder Benutzer auf der Maschine die Argumente eines Befehls lesen kann. Er bleibt damit nicht aus der Shell-History — das erledigt `read -s`. In CI als maskiertes Secret einfügen und Shell-Tracing (`set -x`) deaktiviert lassen, da die Ausgabe ihn sonst sichtbar macht. Bei einer interaktiven Ausführung kann stattdessen auch **Paste an API key** bei **Connect to cloud** gewählt werden.
+    </Accordion>
+
+    Sitzungstranskripte werden standardmäßig gesendet. `--no-transcripts` hinzufügen, um Hook-Aktivitäten und Policy-Entscheidungen ohne Transkriptinhalt zu melden.
 
     <Warning>
-      Verwende hier nicht `failproofai config --connect <url>`. Dieses Flag meldet eine Maschine an, die **bereits** eingerichtet ist, und kehrt sofort zurück – ohne Daemon, ohne Hooks – die Maschine würde in der Cloud erscheinen, ohne etwas zu erfassen oder durchzusetzen.
+      Verwenden Sie hier nicht `failproofai config --connect <url>`. Dieses Flag registriert eine Maschine, die **bereits** eingerichtet ist, und kehrt sofort zurück — ohne Daemon, ohne Hooks — sodass die Maschine in Cloud erscheinen würde, ohne etwas zu erfassen oder durchzusetzen.
     </Warning>
 
-    Wenn diese Maschine bereits einen Agent-Verlauf hat, zeige die letzten sieben Tage in der Vorschau an, importiere sie und warte auf den Abschluss der Übertragung. Überspringe diesen Schritt auf einer neuen Maschine.
+    Wenn diese Maschine bereits Agentenhistorie besitzt, Vorschau der letzten sieben Tage anzeigen, importieren und dann warten, bis die Übertragung abgeschlossen ist. Diesen Schritt auf einer neuen Maschine überspringen.
 
     ```bash
     failproofai backfill --since 7d --dry-run
@@ -61,41 +66,45 @@ read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
     failproofai flush --wait
     ```
 
-    Öffne **Sessions** in Failproof AI und wähle eine importierte Sitzung aus.
+    **Trace → Sessions** in Failproof AI öffnen und eine importierte Sitzung auswählen.
   </Step>
-  <Step title="Failproof AI mit einem Harness verbinden">
-    Der vorherige Schritt hat bereits alle erkannten Agent-CLIs verbunden. Führe ihn für ein einzelnes Harness explizit erneut aus, wenn nötig, oder um ein nachträglich installiertes Harness hinzuzufügen. Alle 12 sind gültige `--cli`-Werte — `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, `goose`.
+  <Step title="Failproof AI an ein Harness anhängen">
+    Der vorherige Schritt hat bereits alle erkannten Agenten-CLIs verdrahtet. Für ein bestimmtes Harness explizit erneut ausführen, wenn nötig, oder um ein nachträglich installiertes Harness hinzuzufügen. Jedes der 12 ist ein gültiger `--cli`-Wert — `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, `goose`.
 
     ```bash
     failproofai policies --install --cli claude --scope user     # eine Coding-CLI
     failproofai policies --install --cli hermes --scope user     # ein Slack/Telegram-Gateway
     ```
 
-    Das Blockieren eines Tool-Aufrufs vor seiner Ausführung ist auf allen 12 verifiziert. Turn-End-Gates sind auf 8 verifiziert — die harness-spezifische Matrix ist unter [Durchsetzungsfähigkeit](/de/reference/harnesses#enforcement-fähigkeiten) zu finden.
+    Das Blockieren eines Tool-Calls vor seiner Ausführung ist für alle 12 verifiziert. Turn-End-Gates sind für 8 verifiziert — die Harness-spezifische Matrix finden Sie unter [Enforcement-Fähigkeit](/de/reference/harnesses#enforcement-capability).
   </Step>
-  <Step title="Durchsetzung konfigurieren">
-    Das Verbinden der Hooks aktiviert keine Richtlinie. Das Setup wählt bewusst keine aus – diese Entscheidung liegt bei dir – nimm daher ein Paket:
+  <Step title="Erste Analyse ausführen">
+    Sobald Sitzungen eintreffen, startet Cloud automatisch ein erstes Audit. Um nach einem bestimmten Fehler zu suchen, folgen Sie [Ersten Fehlercheck ausführen](/de/start/first-audit) und verwenden Sie ein konkretes Ziel wie „Sitzungen finden, in denen der Agent ein fehlschlagendes Tool ohne Änderung seines Ansatzes erneut versucht hat."
+  </Step>
+  <Step title="Regeln bereitstellen">
+    Das Verdrahten von Hooks aktiviert keine Policy. Die Einrichtung wählt bewusst keine aus — diese Entscheidung liegt bei Ihnen — nehmen Sie daher ein Pack:
 
     ```bash
     failproofai policies add FailproofAI/policies
     ```
 
-    Das Paket wird von seinem GitHub-Release abgerufen, per Prüfsumme verifiziert und auf den exakt aufgelösten Tag festgelegt. Es enthält 38 Richtlinien und aktiviert die 10, die sein Manifest als sicher für den unbeaufsichtigten Betrieb markiert. Nutze sie, um lokale Richtlinienentscheidungen zu sehen und die Durchsetzung auszuprobieren, bevor Failproof AI deine Sitzungen auditiert und Richtlinien für deine Agenten erstellt.
+    Das Pack wird von seinem GitHub-Release abgerufen, per Prüfsumme verifiziert und auf den exakt aufgelösten Tag gepinnt. Es enthält 39 Policies und aktiviert die 10, die sein Manifest als sicher für den unbeaufsichtigten Betrieb markiert. Nutzen Sie diese, um lokale Policy-Entscheidungen zu sehen und Enforcement auszuprobieren, während Sie die Erkenntnisse Ihrer Audits in eigene Policies umwandeln.
 
-    Lies ein Paket vor der Übernahme mit `failproofai policies show <owner>/<repo>`, und informiere dich unter [Richtlinienpakete](/de/policies/packs) darüber, wie du nur einen Teil davon übernimmst.
+    Lesen Sie ein Pack vor der Übernahme mit `failproofai policies show <owner>/<repo>`, und lesen Sie [Policy-Packs](/de/policies/packs) für die Übernahme nur eines Teils davon.
 
-    Bis dieser Schritt ausgeführt wird, ist das einzige aktive Element `block-failproofai-commands` – der immer aktive Schutz, der verhindert, dass ein Agent Failproof AI deaktiviert. `failproofai policies` listet auf, was aktiv ist.
-  </Step>
-  <Step title="Verhalten auditieren">
-    Folge [Erste Fehlerprüfung ausführen](/de/start/first-audit). Verwende ein konkretes Ziel, zum Beispiel: „Sitzungen finden, in denen der Agent ein fehlgeschlagenes Tool ohne Änderung seines Ansatzes erneut versucht hat."
+    Bis dieser Schritt ausgeführt wird, ist das einzige aktive Enforcement `block-failproofai-commands` — der dauerhaft aktive Schutz, der verhindert, dass ein Agent Failproof AI deaktiviert, sei es über die CLI, die Dateien oder die eigenen Hook-Einstellungen des Agenten. `failproofai policies` listet auf, was aktiv ist.
   </Step>
   <Step title="Fehler verhindern">
-    Folge [Ersten Fehler mit einer Richtlinie verhindern](/de/start/first-policy). Beginne im Beobachtungsmodus, überprüfe Treffer und setze dann die geprüfte Version durch.
+    Folgen Sie [Ersten Fehler mit einer Policy verhindern](/de/start/first-policy). Im Beobachtungsmodus starten, Treffer prüfen und dann die überarbeitete Version durchsetzen.
   </Step>
 </Steps>
 
 <Check>
-  Führe `failproofai config --status` aus. Ein fehlerfreies Setup meldet die Cloud-Verbindung, den Daemon-Zustand und ob die Durchsetzung pausiert ist.
+  `failproofai config --status` ausführen. Eine korrekt eingerichtete Instanz meldet die Cloud-Verbindung, den Daemon-Status und ob Enforcement pausiert ist.
 </Check>
   </Tab>
 </Tabs>
+
+## Jev-Einrichtung
+
+Verwenden Sie [Jev](/de/start/use-jev), um abgeschlossene Sitzungen gegen eine Frage mit bekannten Antworten zu bewerten oder um Tool-Calls im Kontext zu überprüfen, bevor sie ausgeführt werden. Die Seite **Jev verwenden** enthält beide Einrichtungspfade.

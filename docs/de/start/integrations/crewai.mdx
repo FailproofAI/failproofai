@@ -1,7 +1,7 @@
 ---
 title: "CrewAI"
 sidebarTitle: "CrewAI"
-description: "Instrumentiere Crews, Flows, Agents nach Rolle, Tools, Speicher und menschlichem Feedback."
+description: "Instrument Crews, Flows, Agents nach Rolle, Tools, Memory und Human-Feedback."
 icon: "/images/frameworks/crewai.svg"
 ---
 
@@ -11,9 +11,9 @@ icon: "/images/frameworks/crewai.svg"
 pip install 'failproofai-sdk[crewai]'
 ```
 
-Unterstützt: `crewai` 1.13 bis 2.0. Version 1.13 ist das Release, das `started_event_id` und normalisierte Token-Nutzung eingeführt hat – beides wird vom Adapter benötigt, um Ereignisse zuzuordnen und Tokens zu erfassen.
+Unterstützt: `crewai` 1.13 bis 2.0. Version 1.13 ist das Release, das `started_event_id` und normalisierte Token-Nutzung eingeführt hat – beides wird vom Adapter verwendet, um Events zu paaren und Tokens zu erfassen.
 
-## Instrumentierung
+## Instrument
 
 ```python
 import failproofai_sdk
@@ -25,40 +25,40 @@ with failproofai_sdk.session():
     Crew(agents=[analyst, writer], tasks=[gather, summarise]).kickoff()
 ```
 
-`instrument()` registriert einen Listener auf dem modulweiten Ereignis-Bus von CrewAI und abonniert je einen Handler pro Ereignisklasse. An deiner Crew, den Agents, Tasks oder Tools ändert sich nichts.
+`instrument()` registriert einen Listener auf dem modulweiten Event-Bus von CrewAI und abonniert je einen Handler pro Event-Klasse. An Crew, Agents, Tasks oder Tools ändert sich nichts.
 
 ## Was aufgezeichnet wird
 
-| CrewAI | Failproof-Ereignis |
+| CrewAI | Failproof-Event |
 | --- | --- |
-| Crew-Kickoff | `agent_start`, `agent_end` |
+| Crew kickoff | `agent_start`, `agent_end` |
 | `Agent.kickoff()` (Lite-Agent ohne Crew) | `agent_start`, `agent_end`, mit `agent_id` aus der Rolle |
 | Flow-Start und -Ende | `agent_start`, `agent_end`; eine innerhalb einer Flow-Methode gestartete Crew wird darunter verschachtelt |
-| Agent-Ausführung | Verschachteltes `agent_start`, `agent_end`, mit `agent_id` aus der Rolle. Bei einem hierarchischen Prozess wird ein delegierter Mitarbeiter unter dem Manager verschachtelt, nicht neben ihm |
-| Task | Nichts; als Link aufgezeichnet, sodass Kinder auf die Crew aufgelöst werden |
+| Agent-Ausführung | Verschachtelte `agent_start`, `agent_end`, mit `agent_id` aus der Rolle. Bei einem hierarchischen Prozess wird ein delegierter Mitarbeiter unter dem Manager verschachtelt, nicht daneben |
+| Task | Nichts; als Link aufgezeichnet, damit Kinder zur Crew auflösen |
 | Flow-Methode, Guardrail | `hook_triggered`, `hook_completed` |
 | Tool-Nutzung | `tool_use`, `tool_result` |
-| Speicher- und Wissensoperationen | `tool_use`, `tool_result`, benannt nach der betroffenen Oberfläche |
+| Memory- und Knowledge-Operationen | `tool_use`, `tool_result`, benannt nach der verwendeten Oberfläche |
 | LLM-Aufruf | `model_request`, `model_response`, mit Token-Nutzung |
-| Stream-Chunk | Im Response zusammengefasst als Chunk-Anzahl und Zeit bis zum ersten Token |
-| Menschliches Feedback angefordert | `human_wait`, `agent_pause` |
-| Menschliches Feedback erhalten | `agent_resume`, `human_input` |
+| Stream-Chunk | In die Antwort eingefaltet als Chunk-Anzahl und Zeit bis zum ersten Token |
+| Human-Feedback angefordert | `human_wait`, `agent_pause` |
+| Human-Feedback erhalten | `agent_resume`, `human_input` |
 | Agent-Ausführungsfehler | `error`, dann `agent_end` mit Ergebnis `failed` |
 
-Ein Task erzeugt bewusst keine Ereignisse. Ein CrewAI-Task ist ein Teilbereich der Agent-Ausführung, die ihn ausführt – würde man beides erfassen, würde jede Zeile doppelt erscheinen und als Geschwister dargestellt. Die Task-ID und der Name werden stattdessen in den eigenen Ereignissen des Agents mitgeführt.
+Ein Task erzeugt absichtlich keine Events. Ein CrewAI-Task ist ein Teilbereich der Agent-Ausführung, die ihn ausführt – würde man beides emittieren, würde jede Zeile verdoppelt und als Geschwister dargestellt. Stattdessen werden Task-ID und -Name auf den eigenen Events des Agents mitgeführt.
 
-Speicher- und Wissensoperationen werden als Tools aufgezeichnet, benannt nach der betroffenen Oberfläche, damit sie neben deinen echten Tools erscheinen und deren Latenz verglichen werden kann.
+Memory- und Knowledge-Operationen werden als Tools erfasst, benannt nach der jeweils verwendeten Oberfläche, sodass sie neben den echten Tools erscheinen und deren Latenz direkt verglichen werden kann.
 
 Bei einer hierarchischen Crew macht die Verschachtelung den Trace lesbar:
 
 ```text
 crew
 └─ manager
-   ├─ researcher      delegiert
-   └─ writer          delegiert
+   ├─ researcher      delegated
+   └─ writer          delegated
 ```
 
-CrewAI ordnet eine delegierte Ausführung dem `delegate_work_to_coworker`-**Tool-Ereignis** zu, nicht direkt dem Manager – der Adapter folgt diesem Link entsprechend. Ohne ihn würde jeder Agent als Geschwister jedes anderen erscheinen und die Delegierungsstruktur ginge verloren.
+CrewAI ordnet eine delegierte Ausführung dem `delegate_work_to_coworker`-**Tool-Event** zu, nicht direkt dem Manager – der Adapter folgt diesem Link. Ohne ihn würden alle Agents als Geschwister erscheinen und die Delegierungsstruktur ginge verloren.
 
 ## Beispiel
 
@@ -81,7 +81,7 @@ def lookup_metric(name: str) -> str:
 
 
 analyst = Agent(
-    role="analyst",                     # wird zu agent_id
+    role="analyst",                     # becomes agent_id
     goal="pull the numbers that matter and state them plainly",
     backstory="You read dashboards for a living.",
     tools=[lookup_metric],
@@ -114,28 +114,28 @@ with failproofai_sdk.session():
     ).kickoff()
 ```
 
-Die Übergabe ist im Trace sichtbar: Der `analyst`-Span schließt sich, der `writer`-Span öffnet sich, und beide liegen innerhalb eines einzigen `crew`-Spans.
+Die Übergabe ist im Trace sichtbar: Der `analyst`-Span schließt sich, der `writer`-Span öffnet sich, und beide liegen innerhalb eines `crew`-Spans.
 
 ## Spans benennen
 
-`agent_id` stammt aus `Agent(role=...)`, was ihn zu einer lesbaren Dashboard-Facette macht.
+`agent_id` stammt aus `Agent(role=...)`, was es zu einem lesbaren Dashboard-Facet macht.
 
 ```python
 Agent(role="analyst", ...)          # agent_id = "analyst"
-Agent(role="analyst-7f3a2b", ...)   # ein Facetten-Eintrag pro Run
+Agent(role="analyst-7f3a2b", ...)   # one facet entry per run
 ```
 
-`agent_id` ist eine Spalte mit geringer Kardinalität. Eine Rolle, die eine Run-ID oder einen Zeitstempel enthält, verschlechtert sie für jede Abfrage. Sieht eine Rolle wie eine ID aus, lehnt der Adapter sie ab und legt den tatsächlichen Wert stattdessen in einem Payload-Feld ab.
+`agent_id` ist eine Spalte mit geringer Kardinalität. Eine Rolle, die eine Run-ID oder einen Zeitstempel enthält, verschlechtert sie für jede Abfrage. Sieht eine Rolle wie eine ID aus, lehnt der Adapter sie ab und speichert den eigentlichen Wert stattdessen in einem Payload-Feld.
 
 ## Session steuern
 
-Wird in dieser Reihenfolge aufgelöst, erster Treffer gewinnt:
+Wird in dieser Reihenfolge aufgelöst, erstes Treffen gewinnt:
 
 1. `instrument("crewai", session_id=...)`
 2. Der umschließende `failproofai_sdk.session()`-Scope
-3. Eine generierte `uuid4().hex`, einmal pro Crew oder Flow
+3. Eine generierte `uuid4().hex`, einmalig pro Crew oder Flow
 
-Umhülle den Kickoff, um ihn pro Run zu steuern:
+Umschließe den Kickoff, um ihn pro Run zu steuern:
 
 ```python
 with failproofai_sdk.session(f"support-{ticket_id}"):
@@ -147,48 +147,63 @@ with failproofai_sdk.session(f"support-{ticket_id}"):
 ```python
 failproofai_sdk.instrument(
     "crewai",
-    session_id=None,          # jeden Run an eine feste Session-ID binden
+    session_id=None,          # pin every run to one session id
 )
 ```
 
-`session_id` ist die einzige Option, die dieser Adapter liest. Prompts und Completions werden immer aufgezeichnet, auf das Payload-Budget gekürzt.
+`session_id` ist die einzige Option, die dieser Adapter liest. Prompts und Completions werden immer aufgezeichnet, begrenzt auf das Payload-Budget.
 
 ## Human in the Loop
 
-CrewAI hat **zwei** Human-in-the-Loop-Oberflächen, und beide werden als dieselben vier Ereignisse aufgezeichnet.
+CrewAI hat **zwei** Human-in-the-Loop-Oberflächen, und beide werden als dieselben vier Events aufgezeichnet.
 
-`@human_feedback` auf einer Flow-Methode läuft über den Ereignis-Bus von CrewAI: Die Laufzeit sendet ein Ereignis, bevor sie auf eine Person wartet, und ein weiteres nach der Antwort.
+`@human_feedback` auf einer Flow-Methode läuft über den Event-Bus von CrewAI: Die Laufzeitumgebung emittiert ein Event, bevor sie auf eine Person wartet, und ein weiteres nach der Antwort.
 
-`Task(human_input=True)` hingegen nicht. Es ruft `input()` im eigenen Input-Provider von CrewAI auf und sendet keinerlei Ereignis – daher umhüllt der Adapter diesen Provider direkt. Ohne diese Maßnahme wäre das gesamte menschliche Warten unsichtbar und würde als aktive Agent-Zeit abgerechnet.
+`Task(human_input=True)` tut das nicht. Es ruft `input()` innerhalb von CrewAIs eigenem Input-Provider auf und emittiert keinerlei Events – deshalb umhüllt der Adapter diesen Provider direkt. Ohne das wäre die gesamte Human-Wartezeit unsichtbar und würde als aktive Agent-Zeit abgerechnet.
 
 In beiden Fällen erhältst du:
 
 ```text
-human_wait      der Prompt und seine Optionen
-agent_pause     startet die Pausenzeitr uhr
-agent_resume    stoppt sie
-human_input     die Antwort, mit gemessener Wartezeit
+human_wait      the prompt and its options
+agent_pause     starts the paused-time clock
+agent_resume    stops it
+human_input     the answer, with the wait measured
 ```
 
-`agent_pause` bis `agent_resume` ist das einzige Paar, das Pausenzeit erfasst. Ohne es wird ein zehnminütiges menschliches Warten als zehn Minuten aktive Agent-Zeit abgerechnet.
+`agent_pause` bis `agent_resume` ist das einzige Paar, das die Pausenzeit berechnet. Ohne es werden zehn Minuten menschlicher Wartezeit als zehn Minuten aktiver Agent-Zeit abgerechnet.
 
 <Note>
-  CrewAI setzt keine Korrelations-ID auf einem der beiden Human-Feedback-Ereignisse, sodass der Adapter sie anhand des Flow- und Methodennamens zuordnet und auf die zuletzt geöffnete Pause zurückfällt. Das ist korrekt, da eine Konsoleneingabe blockiert. Wenn du einen nebenläufigen Feedback-Provider baust, setze `request_id` auf beiden Ereignissen.
+  CrewAI setzt keine Korrelations-ID auf einem der beiden Human-Feedback-Events, daher paart der Adapter sie anhand des Flow- und Methodennamens und fällt auf die zuletzt geöffnete Pause zurück. Das ist korrekt, weil ein Konsolenaufruf blockiert. Wenn du einen gleichzeitigen Feedback-Provider baust, setze `request_id` auf beiden Events.
 </Note>
 
 <Note>
-  Da der `Task(human_input=True)`-Pfad den Input-Provider von CrewAI umhüllt statt ein Ereignis zu abonnieren, wird er bei `uninstrument()` wiederhergestellt und gibt jede Ausnahme von `input()` unverändert weiter – einschließlich `KeyboardInterrupt`.
+  Da der `Task(human_input=True)`-Pfad eine Umhüllung von CrewAIs Input-Provider ist und keine Event-Subscription, wird er bei `uninstrument()` wiederhergestellt und wirft alles weiter, was `input()` wirft – einschließlich `KeyboardInterrupt` – unverändert weiter.
 </Note>
+
+## Self Reports
+
+Gib dem Agent ein Tool, um anzuzeigen, dass er feststeckt: in einer Schleife, bei einem defekten Tool oder Credential, bei fehlendem Kontext oder bei einer Anfrage, die er nicht erfüllen kann.
+
+```python
+from crewai import Agent
+from failproofai_sdk.integrations.crewai import self_report_tool
+
+analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self_report_tool()])
+```
+
+Ein CrewAI `BaseTool`. Während der Adapter installiert ist, landet der Report beim Agent, der das Tool ausgeführt hat; andernfalls beim umschließenden `failproofai_sdk.session()`.
+
+Die Beschreibung des Tools und sein `category`-Enum stammen aus `~/.failproofai/self-report.json` (die Kategorien deiner Organisation, wenn Self Reports in Failproof AI Cloud aktiviert ist, oder lokal mit `failproofai self-report enable` gesetzt) und fallen auf sechs eingebaute Kategorien zurück. Es antwortet immer mit `Recorded.` und ändert nichts; der Aufruf wird als `self_report`-Event auf der Session des Agents erfasst. Um es aus einem Transkript herauszuhalten, das du Nutzern zeigst, filtere nach `failproofai_sdk.is_self_report_tool(name)`. Siehe [Self Reports](/de/self-reports).
 
 ## Häufige Probleme
 
 <AccordionGroup>
-  <Accordion title="Der Agent-Filter hat tausende Einträge">
-    Eine `role` enthält eine UUID, einen Zeitstempel oder ein lauf-spezifisches Suffix. Verwende eine stabile, menschenlesbare Rolle und lege die lauf-spezifische ID stattdessen in der Task-Beschreibung ab.
+  <Accordion title="Der Agent-Filter hat Tausende von Einträgen">
+    Eine `role` enthält eine UUID, einen Zeitstempel oder ein Run-spezifisches Suffix. Verwende eine stabile, menschlich lesbare Rolle und lege die Run-spezifische ID stattdessen in die Task-Beschreibung.
   </Accordion>
 
-  <Accordion title="Ein Test liest null Ereignisse, aber das Dashboard zeigt sie an">
-    Der Ereignis-Bus ist asynchron, und `kickoff()` kehrt zurück, bevor die letzten Handler durchgelaufen sind. Leere ihn zuerst:
+  <Accordion title="Ein Test liest null Events, das Dashboard zeigt sie aber">
+    Der Event-Bus ist asynchron, und `kickoff()` kehrt zurück, bevor die letzten Handler gelaufen sind. Leere ihn zuerst:
 
     ```python
     from crewai.events.event_bus import crewai_event_bus
@@ -200,25 +215,25 @@ human_input     die Antwort, mit gemessener Wartezeit
     Dies ist eine Eigenschaft von CrewAI, nicht des SDK.
   </Accordion>
 
-  <Accordion title="Eine Session wird dauerhaft als laufend angezeigt">
-    `agent_end` schließt offene Pausen zwangsweise, aber nicht Tools oder Modelle – ein Run, der innerhalb eines Tool-Aufrufs abbricht, lässt diesen Span offen. Ein normaler Teardown schließt alles noch Offene und markiert es als unvollständig. Nur ein `SIGKILL` lässt es hängen, da dann kein Code mehr ausgeführt werden kann.
+  <Accordion title="Eine Session wird als ewig laufend angezeigt">
+    `agent_end` schließt offene Pausen erzwungen, aber keine Tools oder Modelle. Ein Run, der innerhalb eines Tool-Aufrufs abbricht, lässt diesen Span offen. Normales Teardown schließt alles noch Offene und markiert es als unvollständig. Nur ein `SIGKILL` lässt es hängen, weil dann nichts mehr ausgeführt werden kann.
   </Accordion>
 
   <Accordion title="Es wird nichts aufgezeichnet">
-    Prüfe in dieser Reihenfolge: `instrument()` wurde vor `kickoff()` aufgerufen; es gibt ein `with failproofai_sdk.session():` darum; `crewai` ist Version 1.13 oder neuer; `FAILPROOFAI_SDK_STRICT=1` ist gesetzt, damit ein fehlerhafter Hook eine Ausnahme auslöst statt stillschweigend ignoriert zu werden.
+    Prüfe in dieser Reihenfolge: `instrument()` wurde vor `kickoff()` aufgerufen; es gibt ein `with failproofai_sdk.session():` drum herum; `crewai` ist Version 1.13 oder neuer; `FAILPROOFAI_SDK_STRICT=1` ist gesetzt, damit ein degradierter Hook eine Exception wirft, anstatt stillschweigend zu scheitern.
   </Accordion>
 </AccordionGroup>
 
 ## Weiter
 
 <Columns cols={3}>
-  <Card title="Funktionsweise" icon="workflow" href="/de/start/integrations/custom-agents#going-deeper">
-    Paare, IDs, Session-Lebenszyklus und Übermittlung.
+  <Card title="Wie es funktioniert" icon="workflow" href="/de/start/integrations/custom-agents#going-deeper">
+    Paare, IDs, Session-Lebenszyklus und Zustellung.
   </Card>
   <Card title="Einen Trace lesen" icon="route" href="/de/sessions/read-a-trace">
-    Verfolge die Kausalität durch die soeben aufgezeichnete Session.
+    Kausalität durch die gerade aufgezeichnete Session verfolgen.
   </Card>
   <Card title="Andere Frameworks" icon="plug" href="/de/start/integrations">
-    LangGraph, LlamaIndex, Pydantic AI und individuelle Agents.
+    LangGraph, LlamaIndex, Pydantic AI und Custom Agents.
   </Card>
 </Columns>

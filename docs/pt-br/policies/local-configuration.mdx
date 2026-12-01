@@ -1,18 +1,18 @@
 ---
 title: "Configuração local"
-description: "Controle escopo de políticas, parâmetros, arquivos personalizados e configurações do Failproof AI a nível de máquina."
+description: "Controle o escopo de políticas, parâmetros, arquivos personalizados e configurações do Failproof AI no nível da máquina."
 icon: "file-cog"
 ---
 
-O Failproof AI mantém separado o que um repositório pode commitar — conexão de hooks, parâmetros de políticas, políticas personalizadas — do estado da máquina, como credenciais, packs instalados e o daemon.
+O Failproof AI mantém o que um repositório pode confirmar — fiação de hooks, parâmetros de políticas, políticas personalizadas — separado do estado da máquina, como credenciais, pacotes instalados e o daemon.
 
 ## Escolha um escopo
 
-O escopo define onde os hooks são conectados e em qual arquivo de configuração você escreve parâmetros e caminhos de políticas personalizadas:
+Um escopo determina onde os hooks são fiados e em qual arquivo de configuração você escreve parâmetros e caminhos de políticas personalizadas:
 
 - **User** aplica-se a todos os projetos nesta máquina.
-- **Project** pertence ao repositório e pode ser commitado.
-- **Local** substitui um projeto para um único usuário e deve permanecer no gitignore.
+- **Project** pertence ao repositório e pode ser confirmado.
+- **Local** substitui um projeto para um usuário específico e deve permanecer no gitignore.
 
 ```bash
 failproofai policies --install --cli claude --scope project   # wire hooks for this repository
@@ -20,9 +20,11 @@ failproofai policies --install --cli claude --scope user      # or for every pro
 failproofai policies
 ```
 
-Nem todos os harnesses suportam escopo local; o CLI rejeita um escopo que o harness selecionado não consegue representar.
+Nem todo harness suporta escopo local; a CLI rejeita um escopo que o harness selecionado não consegue representar.
 
-Quais políticas de um pack estão ativas **não** tem escopo definido. A configuração é registrada junto com o pack instalado, portanto `failproofai policies add <name>` ativa uma política para toda a máquina, independentemente do que o `--scope` especifica.
+Hooks com escopo de projeto executam `npx -y failproofai`, portanto o arquivo confirmado não nomeia o caminho de nenhuma máquina (Pi é uma exceção: seu arquivo de projeto aponta para a extensão dentro do pacote instalado). O npx executa um `failproofai` fornecido pelo projeto antes do instalado: `node_modules/.bin/failproofai` no projeto ou em qualquer diretório acima dele, ou uma entrada `failproofai` no `bin` do `package.json` do projeto. Ele também aplica o `.npmrc` do projeto e o seu próprio `~/.npmrc`. O `block-failproofai-commands` recusa comandos de agente e edições de arquivos que escrevam `node_modules/.bin/failproofai` ou coloquem um diretório em um `node_modules/.bin`. Ele não recusa a instalação de uma dependência nem uma edição em `package.json` ou `.npmrc`, qualquer uma das quais pode substituir o que o hook executa. Ele lê um comando como escrito e como o shell o expande, com os scripts sed, patches e configurações de curl que o comando nomeia, portanto não consegue ver um caminho que um comando apenas computa durante a execução: um lido de um pipe ou de um arquivo (`read`, `xargs`), um definido por um arquivo de origem, um que uma ferramenta obtém de sua própria configuração (`~/.curlrc`, `~/.wgetrc`), ou um que um script executado por um interpretador escreve (`python -c`, `node -e`, `awk`). Hooks com escopo de usuário, que o `failproofai config` instala, executam a CLI instalada pelo seu caminho absoluto, portanto um repositório não decide qual CLI eles executam: quando um agente não deve ser capaz de alterar sua própria aplicação a partir de dentro de um repositório, mantenha seus hooks com escopo de usuário instalados.
+
+Quais políticas de pacote estão ativas **não** possui escopo. O interruptor é registrado com o pacote instalado, portanto `failproofai policies add <name>` ativa uma política para toda a máquina, independente do que `--scope` diga.
 
 | Escopo | Arquivo de configuração de políticas |
 | --- | --- |
@@ -30,17 +32,17 @@ Quais políticas de um pack estão ativas **não** tem escopo definido. A config
 | Local | `<project>/.failproofai/policies-config.local.json` |
 | User | `~/.failproofai/policies-config.json` |
 
-Os parâmetros de políticas utilizam o primeiro escopo que define parâmetros para aquela política, na ordem project → local → user. Caminhos de políticas personalizadas explícitos utilizam o primeiro escopo que os define.
+Os parâmetros de políticas usam o primeiro escopo que define parâmetros para aquela política, na ordem project → local → user. Caminhos de políticas personalizadas explícitos usam o primeiro escopo que os define.
 
 ## Configure parâmetros de políticas
 
 <Tabs>
   <Tab title="Dashboard">
-    Abra a política no dashboard local, edite os parâmetros suportados e salve no escopo selecionado. Execute uma ação do agente que corresponda e outra que não corresponda à política, depois inspecione a decisão em **Observe → policy**.
+    Abra a política no dashboard local, edite seus parâmetros suportados e salve no escopo selecionado. Execute uma ação de agente correspondente e uma não correspondente, depois inspecione a decisão em **Policies → Activity**.
 
   </Tab>
   <Tab title="CLI">
-    Edite o `policies-config.json` do escopo selecionado e execute `failproofai policies`: ele alertará sobre uma entrada `policyParams` que nomeia uma política que nenhum pack instalado possui. Ele não verifica as chaves dentro de uma entrada, portanto confira a ortografia delas na tabela abaixo.
+    Edite o `policies-config.json` do escopo selecionado, depois execute `failproofai policies`: ele avisa sobre uma entrada `policyParams` que nomeia uma política que nenhum pacote instalado carrega. Ele não verifica as chaves dentro de uma entrada, portanto verifique a ortografia delas em relação à tabela abaixo.
 
     ```json
     {
@@ -79,24 +81,24 @@ Cada política valida seus próprios tipos de parâmetro.
 | `require-no-conflicts-before-stop` | `baseBranch` | `string`, `"main"` |
 
 <Warning>
-  Um padrão de permissão amplia o que um agente pode fazer. Teste a tokenização exata e as variantes de comando no harness de destino antes de implantá-lo em todo um conjunto de máquinas.
+  Um padrão de permissão amplia o que um agente pode fazer. Teste a tokenização exata e as variantes de comando no harness de destino antes de implantá-lo em uma frota.
 </Warning>
 
 ## Entenda os arquivos da máquina
 
-`~/.failproofai` contém arquivos separados para diferentes limites de confiança:
+`~/.failproofai` contém arquivos separados para fronteiras de confiança distintas:
 
 | Caminho | Finalidade |
 | --- | --- |
-| `config.json` | Configurações de daemon, auditoria e telemetria (sem segredos) |
-| `credentials.json` | Credenciais de nuvem; armazenadas com permissões somente para o proprietário |
-| `policies-config.json` | Parâmetros de escopo de usuário e caminhos explícitos de políticas personalizadas |
-| `policies/` | Políticas de convenção do usuário, packs instalados e quais de suas políticas estão ativas, além de artefatos de políticas gerenciadas pela nuvem |
+| `config.json` | Configurações de daemon, auditoria e telemetria não secretas |
+| `credentials.json` | Credenciais de nuvem; armazenadas com permissões somente do proprietário |
+| `policies-config.json` | Parâmetros com escopo de usuário e caminhos de políticas personalizadas explícitos |
+| `policies/` | Políticas de convenção do usuário, pacotes instalados e quais de suas políticas estão ativas, e artefatos de políticas gerenciados pela nuvem |
 | `hook-activity/` | Log local de decisões de políticas |
-| `state/` | Spool do daemon, saúde, pausa e estado de execução |
+| `state/` | Spool do daemon, integridade, pausa e estado de execução |
 
-Use `FAILPROOFAI_HOME` para relocar todo o layout da máquina para um container ou teste isolado. Não reloce diretórios de estado individuais de forma independente.
+Use `FAILPROOFAI_HOME` para realocar o layout completo da máquina para um contêiner ou teste isolado. Não realoque diretórios de estado individuais de forma independente.
 
 <Warning>
-  Nunca faça commit de `credentials.json`. Faça commit da configuração de políticas do projeto e das políticas de convenção do projeto somente após revisá-las como código de enforcement.
+  Nunca confirme `credentials.json`. Confirme a configuração de políticas do projeto e as políticas de convenção do projeto somente após revisá-las como código de aplicação.
 </Warning>

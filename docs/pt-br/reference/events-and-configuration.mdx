@@ -1,6 +1,6 @@
 ---
 title: "Eventos e configuração"
-description: "Referência ao modelo de eventos, ambientes, armazenamento local e limites de configuração."
+description: "Referência sobre o modelo de eventos, ambientes, armazenamento local e limites de configuração."
 icon: "list-tree"
 ---
 
@@ -9,33 +9,48 @@ icon: "list-tree"
 - Início, fim, pausa e retomada do agente
 - Requisição e resposta do modelo
 - Uso de ferramenta e resultado
-- Hook acionado e concluído
+- Hook disparado e concluído
 - Espera humana, entrada, pausa e interrupção
 - Erros explícitos
+- Autorrelatos (`self_report`): um agente informando que está travado
 
-Cada evento carrega um timestamp, ID de sessão, ID do agente, tipo de evento e ambiente. Os campos específicos do evento contêm dados de modelo, ferramenta, correlação, resultado, conteúdo, duração ou erro.
+Cada evento carrega um timestamp, ID de sessão, ID do agente, tipo de evento e ambiente. Os campos específicos de cada evento contêm dados de modelo, ferramenta, correlação, resultado, conteúdo, duração ou erro.
+
+### O evento `self_report`
+
+Registrado quando um agente chama a ferramenta [Self Reports](/pt-br/self-reports). Além dos campos comuns, ele contém:
+
+| Campo | Valor |
+| --- | --- |
+| `category` | A categoria escolhida pelo agente, registrada como fornecida mesmo que não esteja na lista |
+| `detail` | A descrição em uma frase do agente sobre o que o bloqueia, com no máximo 2.000 caracteres, cortada entre palavras (uma única palavra mais longa exibe `[detail cut]`); `""` quando nenhuma foi fornecida |
+| `source` | `mcp` de um agente de codificação (seu hook ou o servidor MCP do failproofai), `sdk` do SDK Python ou TypeScript |
+| `tool_call_id` | O ID do modelo para a chamada, quando conhecido |
+| `integration` | O agente de codificação de origem, como `claude` ou `hermes` (não definido pelos SDKs) |
+
+Um relatório registrado pelo próprio servidor MCP é atribuído à sessão mais recente daquele agente no mesmo diretório de trabalho nas últimas 6 horas; caso contrário, é atribuído à sessão `unattributed`.
 
 ## Inspecionar um contrato de evento
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Abra **Observe → Events**.
-    2. Defina um intervalo de tempo curto e filtre por ambiente, agente e tipo de evento.
-    3. Selecione um evento para inspecionar seus campos normalizados e payload bruto, depois abra a sessão correspondente para ver o contexto de execução.
-    4. Se uma duração pareada estiver ausente, verifique se os eventos de início e conclusão usam o mesmo correlation ID.
+    1. Abra **trace → live events**.
+    2. Defina uma janela de tempo curta e filtre por ambiente, agente e tipo de evento.
+    3. Selecione um evento para inspecionar seus campos normalizados e payload bruto, depois abra sua sessão para ver o contexto de execução.
+    4. Se uma duração pareada estiver ausente, verifique se os eventos de início e conclusão usam o mesmo ID de correlação.
 
-    Use o fluxo de Events para restringir os dados a uma execução de agente e inspecionar os campos de evento normalizados.
+    Use o fluxo de Eventos para restringir os dados a uma execução de agente e inspecionar os campos de evento normalizados.
 
-    ![O fluxo de Events ao vivo com filtros por ambiente, agente, sessão e tipo de evento.](/images/dashboard/events-stream.png)
+    ![O fluxo de Eventos ao vivo com filtros para ambiente, agente, sessão e tipo de evento.](/images/dashboard/events-stream.png)
 
-    Em seguida, acesse a sessão a partir do evento. O trace mostra o que aconteceu imediatamente antes e depois dele, o que é essencial quando o payload por si só é ambíguo.
+    Em seguida, siga o evento até sua sessão. O trace mostra o que aconteceu imediatamente antes e depois dele, o que é necessário quando o payload por si só é ambíguo.
 
-    ![O trace de sessão vinculado, usado para inspecionar o evento no contexto de execução.](/images/dashboard/session-detail.png)
+    ![O trace de sessão vinculado usado para inspecionar o evento no contexto de execução.](/images/dashboard/session-detail.png)
 
-    Compare correlation IDs e timestamps em ambas as visualizações quando um evento pareado ou duração estiver ausente.
+    Compare IDs de correlação e timestamps em ambas as visualizações quando um evento pareado ou duração estiver ausente.
   </Tab>
   <Tab title="CLI">
-    Descubra valores de filtro válidos e depois busque os payloads completos dos eventos de uma sessão:
+    Descubra valores de filtro válidos e depois busque os payloads completos de eventos para uma sessão:
 
     ```bash
     fp list event_types
@@ -53,26 +68,43 @@ Cada evento carrega um timestamp, ID de sessão, ID do agente, tipo de evento e 
 
 ## Campos reservados do SDK
 
-Não utilize `timestamp`, `session_id`, `agent_id`, `type` ou `environment` como campos personalizados do SDK Python. Durações de eventos pareados, como a duração do resultado de ferramenta, são calculadas pelo SDK e não podem ser fornecidas manualmente.
+Não use `timestamp`, `session_id`, `agent_id`, `type` ou `environment` como campos personalizados do SDK Python. As durações de eventos pareados, como a duração do resultado de ferramenta, são calculadas pelo SDK e não podem ser fornecidas manualmente.
 
 ## Limites locais
 
-- O estado do Failproof AI fica em `~/.failproofai`, a menos que configurado explicitamente de outra forma.
-- `failproofai-sdk` sempre armazena em spool em `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` reposiciona esse diretório home; o segmento `custom-agents` é sempre adicionado, de modo que o spool não pode ser colocado fora dele. Apenas o próprio `configure(base_dir=...)` do SDK grava em outro lugar. `AGENTEYE_HOME` é lido pelo `agenteye-collector` mais antigo para determinar o que monitorar, e não afeta mais onde o SDK grava.
-- Os rótulos de ambiente podem ser definidos por meio da configuração do SDK ou com `AGENTEYE_ENVIRONMENT`.
+- O estado do Failproof AI fica em `~/.failproofai`, a menos que seja explicitamente configurado de outra forma.
+- O `failproofai-sdk` sempre armazena em spool em `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` realoca esse diretório home; o segmento `custom-agents` é sempre adicionado ao final, portanto o spool não pode ser colocado fora dele. Somente o próprio `configure(base_dir=...)` do SDK grava em outro lugar. `AGENTEYE_HOME` é lido pelo antigo `agenteye-collector` para escolher o que monitorar, e não afeta mais onde o SDK grava.
+- Os rótulos de ambiente podem ser definidos pela configuração do SDK ou por `AGENTEYE_ENVIRONMENT`.
 - As credenciais do daemon são armazenadas separadamente das configurações não secretas.
+- `~/.failproofai/self-report.json` contém a configuração efetiva de [Self Reports](/pt-br/self-reports) usada por todos os leitores: o servidor MCP do daemon, `failproofai mcp`, ambos os SDKs e `failproofai self-report status`. O Self Reports está ativado por padrão: um arquivo ausente significa ativado com as categorias padrão, exceto em uma máquina conectada ao Failproof AI Cloud, onde significa desativado até que o `failproofaid` grave o arquivo com base na configuração da sua organização. Um arquivo que não pode ser analisado significa desativado.
 
-Use nomes de ambiente estáveis e de baixa cardinalidade. Vírgulas não são suportadas nos rótulos de ambiente do daemon.
+Use nomes de ambiente estáveis e de baixa cardinalidade. Vírgulas não são suportadas em rótulos de ambiente do daemon.
+
+### `self-report.json`
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "source": "cloud",
+  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
+  "guidance": null,
+  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
+  "updatedAt": "2026-11-25T10:00:00Z"
+}
+```
+
+`source` é `cloud` quando o `failproofaid` o gravou a partir da configuração da sua organização, ou `local` quando o failproofai o gravou nesta máquina: `policies --install` e `config` o ativam quando está ausente, e `failproofai self-report enable` ou `disable` o reescrevem. O arquivo é gravado atomicamente com o modo 0644, para que processos de agentes executando em outra conta possam lê-lo. `FAILPROOFAI_HOME` o move junto com o restante de `~/.failproofai`, e `FAILPROOFAI_SELF_REPORT_PORT`, lido quando o daemon inicia, define a porta.
 
 ## Alterar um rótulo de ambiente
 
 <Tabs>
   <Tab title="Dashboard">
-    Os rótulos de ambiente são atribuídos pelo SDK emissor ou pelo daemon Failproof. Após alterar um, abra **Observe → Sessions** e use o filtro de ambiente para confirmar que as novas sessões carregam o novo valor. As sessões existentes mantêm seu ambiente original.
+    Os rótulos de ambiente são atribuídos pelo SDK emissor ou pelo daemon do Failproof. Após alterar um, abra **trace → sessions** e use o filtro de ambiente para confirmar que as novas sessões carregam o novo valor. As sessões existentes mantêm seu ambiente original.
 
   </Tab>
   <Tab title="CLI">
-    Para `failproofai-sdk`, configure o ambiente no código ou com sua variável de ambiente legada. Execute novamente a configuração do daemon ao alterar configurações no nível da máquina.
+    Para o `failproofai-sdk`, configure o ambiente no código ou com sua variável de ambiente legada. Execute novamente a configuração do daemon ao alterar configurações no nível da máquina.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

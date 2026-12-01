@@ -1,7 +1,7 @@
 ---
 title: "CrewAI"
 sidebarTitle: "CrewAI"
-description: "クルー、フロー、エージェントをロール、ツール、メモリ、人間フィードバックで計装します。"
+description: "クルー、フロー、エージェントをロール・ツール・メモリ・人間フィードバックで計測します。"
 icon: "/images/frameworks/crewai.svg"
 ---
 
@@ -11,9 +11,9 @@ icon: "/images/frameworks/crewai.svg"
 pip install 'failproofai-sdk[crewai]'
 ```
 
-対応バージョン: `crewai` 1.13 〜 2.0。1.13 は `started_event_id` の追加とトークン使用量の正規化が行われたリリースであり、アダプターはイベントの対応付けとトークンレポートにこれらを利用しています。
+対応バージョン：`crewai` 1.13〜2.0。1.13 は `started_event_id` の追加とトークン使用量の正規化が行われたリリースで、アダプターはこれらを利用してイベントのペアリングとトークンのレポートを行います。
 
-## 計装
+## 計測
 
 ```python
 import failproofai_sdk
@@ -25,40 +25,40 @@ with failproofai_sdk.session():
     Crew(agents=[analyst, writer], tasks=[gather, summarise]).kickoff()
 ```
 
-`instrument()` は CrewAI のモジュールレベルのイベントバスにリスナーを登録し、イベントクラスごとに 1 つのハンドラーを購読します。クルー、エージェント、タスク、ツールには一切変更が加わりません。
+`instrument()` は CrewAI のモジュールレベルのイベントバスにリスナーを登録し、イベントクラスごとに 1 つのハンドラーをサブスクライブします。クルー・エージェント・タスク・ツールに変更は一切生じません。
 
 ## 記録される内容
 
 | CrewAI | Failproof イベント |
 | --- | --- |
 | クルーのキックオフ | `agent_start`、`agent_end` |
-| `Agent.kickoff()`（ライトエージェント、クルーなし） | `agent_start`、`agent_end`（`agent_id` はロールから取得） |
-| フローの開始と終了 | `agent_start`、`agent_end`；フローメソッド内でキックオフされたクルーはその配下にネストされる |
-| エージェントの実行 | ネストされた `agent_start`、`agent_end`（`agent_id` はロールから取得）。階層型プロセスでは委任されたコワーカーはマネージャーの配下にネストされ、並列にはならない |
-| タスク | なし；リンクとして記録され、子要素がクルーに解決される |
+| `Agent.kickoff()`（クルーなしのライトエージェント） | `agent_start`、`agent_end`（`agent_id` はロールから取得） |
+| フローの開始と終了 | `agent_start`、`agent_end`；フローメソッド内でキックオフされたクルーはその下にネストされます |
+| エージェントの実行 | ネストされた `agent_start`、`agent_end`（`agent_id` はロールから取得）。階層型プロセスでは、委任された同僚はマネージャーの下にネストされ、並列にはなりません |
+| タスク | なし；子がクルーに解決されるようにリンクとして記録されます |
 | フローメソッド、ガードレール | `hook_triggered`、`hook_completed` |
-| ツールの使用 | `tool_use`、`tool_result` |
-| メモリおよびナレッジ操作 | `tool_use`、`tool_result`（アクセスしたサーフェスの名前が付く） |
+| ツール使用 | `tool_use`、`tool_result` |
+| メモリおよびナレッジ操作 | `tool_use`、`tool_result`（ヒットしたサーフェスの名前で記録） |
 | LLM 呼び出し | `model_request`、`model_response`（トークン使用量付き） |
-| ストリームチャンク | レスポンスにチャンク数と最初のトークンまでの時間として折り込まれる |
+| ストリームチャンク | チャンク数と最初のトークンまでの時間としてレスポンスに折りたたまれます |
 | 人間フィードバックのリクエスト | `human_wait`、`agent_pause` |
 | 人間フィードバックの受信 | `agent_resume`、`human_input` |
-| エージェント実行エラー | `error`、続いて結果 `failed` の `agent_end` |
+| エージェント実行エラー | `error`、次に結果が `failed` の `agent_end` |
 
-タスクが意図的に何も発行しないのには理由があります。CrewAI のタスクはそれを実行するエージェント実行のサブセットであるため、両方を発行すると全行が二重になり、兄弟として表示されてしまいます。タスクの id と名前は、エージェント自身のイベントに付随します。
+タスクが意図的に何も発行しないのは、CrewAI のタスクはそれを実行するエージェント実行のサブセットであるため、両方を発行するとすべての行が重複してサイドバイサイドに表示されてしまうからです。タスクの ID と名前はエージェント自身のイベントに付随します。
 
-メモリおよびナレッジ操作はツールとして記録され、アクセスしたサーフェスの名前が付くため、実際のツールの隣に並んでレイテンシを比較できます。
+メモリおよびナレッジ操作はツールとして記録され、ヒットしたサーフェスの名前が付けられます。これにより、実際のツールの横に並んでレイテンシを比較できます。
 
-階層型クルーでは、ネスト構造によってトレースが読みやすくなります:
+階層型クルーでは、ネスト構造によってトレースが読みやすくなります：
 
 ```text
 crew
 └─ manager
-   ├─ researcher      委任
-   └─ writer          委任
+   ├─ researcher      delegated
+   └─ writer          delegated
 ```
 
-CrewAI は委任された実行を、マネージャー直下ではなく `delegate_work_to_coworker` **ツールイベント** の配下に親付けするため、アダプターもそのリンクに従います。これがないと、すべてのエージェントが並列になり委任の構造が失われます。
+CrewAI は委任された実行を `delegate_work_to_coworker` **ツールイベント**に紐付けます（マネージャー直接ではなく）。アダプターはそのリンクに従います。これがないと、すべてのエージェントが互いに並列になり、委任構造が失われます。
 
 ## 使用例
 
@@ -114,28 +114,28 @@ with failproofai_sdk.session():
     ).kickoff()
 ```
 
-引き継ぎはトレースで確認できます: `analyst` スパンが閉じ、`writer` スパンが開き、両方が 1 つの `crew` スパンの内側に収まります。
+ハンドオフはトレースで確認できます：`analyst` スパンが閉じ、`writer` スパンが開き、両方が 1 つの `crew` スパンの内側に収まります。
 
 ## スパンに名前を付ける
 
-`agent_id` は `Agent(role=...)` から取得されるため、ダッシュボードのファセットとして読みやすくなります。
+`agent_id` は `Agent(role=...)` から取得されます。これがダッシュボードの読みやすいファセットになります。
 
 ```python
 Agent(role="analyst", ...)          # agent_id = "analyst"
-Agent(role="analyst-7f3a2b", ...)   # 実行ごとに別ファセットエントリが作成される
+Agent(role="analyst-7f3a2b", ...)   # one facet entry per run
 ```
 
-`agent_id` は低カーディナリティのカラムです。実行 id やタイムスタンプを含むロールは、あらゆるクエリのパフォーマンスを低下させます。ロールが id のように見える場合、アダプターはそれを拒否し、実際の値をペイロードフィールドに格納します。
+`agent_id` は低カーディナリティのカラムです。実行 ID やタイムスタンプを含むロールは、すべてのクエリのパフォーマンスを低下させます。ロールが ID のように見える場合、アダプターはそれを拒否し、実際の値をペイロードフィールドに格納します。
 
 ## セッションを制御する
 
-以下の順序で解決され、最初に一致したものが使用されます:
+以下の順序で解決され、最初に一致したものが使用されます：
 
 1. `instrument("crewai", session_id=...)`
-2. 囲んでいる `failproofai_sdk.session()` スコープ
-3. クルーまたはフローごとに 1 回生成される `uuid4().hex`
+2. 囲む `failproofai_sdk.session()` スコープ
+3. 生成された `uuid4().hex`（クルーまたはフローごとに 1 回）
 
-実行ごとに制御するには、キックオフをラップします:
+実行ごとに制御するにはキックオフをラップします：
 
 ```python
 with failproofai_sdk.session(f"support-{ticket_id}"):
@@ -147,48 +147,63 @@ with failproofai_sdk.session(f"support-{ticket_id}"):
 ```python
 failproofai_sdk.instrument(
     "crewai",
-    session_id=None,          # すべての実行を 1 つのセッション id に固定する
+    session_id=None,          # pin every run to one session id
 )
 ```
 
-`session_id` はこのアダプターが読み取る唯一のオプションです。プロンプトとコンプリーションは常に記録され、ペイロード予算内でトランケートされます。
+`session_id` はこのアダプターが読み取る唯一のオプションです。プロンプトと補完は常に記録され、ペイロードバジェットに合わせて切り詰められます。
 
 ## ヒューマン・イン・ザ・ループ
 
-CrewAI には **2 つ** のヒューマン・イン・ザ・ループのサーフェスがあり、どちらも同じ 4 つのイベントとして記録されます。
+CrewAI にはヒューマン・イン・ザ・ループのサーフェスが **2 つ**あり、どちらも同じ 4 つのイベントとして記録されます。
 
-フローメソッド上の `@human_feedback` は CrewAI のイベントバスを経由します: ランタイムは人間の応答待ちに入る前にイベントを発行し、回答後にもう 1 つのイベントを発行します。
+フローメソッドの `@human_feedback` は CrewAI のイベントバスを経由します：ランタイムは人の入力待ちでブロックする前にイベントを発行し、回答後にもう 1 つ発行します。
 
-`Task(human_input=True)` はそうではありません。CrewAI 自身の入力プロバイダー内で `input()` を呼び出し、いかなるイベントも発行しないため、アダプターはそのプロバイダーを直接ラップします。これがないと、人間の待機時間が完全に不可視となり、アクティブなエージェント時間として計上されます。
+`Task(human_input=True)` はそうではありません。CrewAI 独自の入力プロバイダー内で `input()` を呼び出し、いかなるイベントも発行しません。そのため、アダプターはそのプロバイダーを直接ラップします。これがなければ、人間の待ち時間全体が不可視になり、アクティブなエージェント時間として計上されてしまいます。
 
-どちらの場合も次のイベントが記録されます:
+いずれの場合も以下が得られます：
 
 ```text
-human_wait      プロンプトとその選択肢
-agent_pause     一時停止時間のクロックを開始
-agent_resume    一時停止時間のクロックを停止
-human_input     回答（待機時間の計測付き）
+human_wait      the prompt and its options
+agent_pause     starts the paused-time clock
+agent_resume    stops it
+human_input     the answer, with the wait measured
 ```
 
-`agent_pause` から `agent_resume` の間だけが一時停止時間としてカウントされます。これがないと、10 分間の人間待機が 10 分間のアクティブなエージェント時間として計上されます。
+`agent_pause` から `agent_resume` までが一時停止時間として計上される唯一のペアです。これがなければ、10 分間の人間の待ち時間は 10 分のアクティブなエージェント時間として計上されます。
 
 <Note>
-  CrewAI はどちらの人間フィードバックイベントにも相関 id を設定しないため、アダプターはフローとメソッド名を基にペアリングし、直近に開かれた一時停止にフォールバックします。コンソールプロンプトはブロッキングであるため、この方法は健全です。並行フィードバックプロバイダーを構築する場合は、両方のイベントに `request_id` を設定してください。
+  CrewAI はどちらの人間フィードバックイベントにも相関 ID を設定しないため、アダプターはフローとメソッド名でペアリングし、最後に開いたポーズにフォールバックします。コンソールプロンプトはブロックするため、これは妥当な動作です。並行フィードバックプロバイダーを構築する場合は、両方のイベントに `request_id` を設定してください。
 </Note>
 
 <Note>
-  `Task(human_input=True)` のパスはイベント購読ではなく CrewAI の入力プロバイダーへのラッパーであるため、`uninstrument()` 時に元に戻され、`input()` が送出した例外（`KeyboardInterrupt` を含む）はそのまま再送出されます。
+  `Task(human_input=True)` のパスはイベントサブスクリプションではなく CrewAI の入力プロバイダーのラッパーであるため、`uninstrument()` 時に復元され、`input()` が発生させる例外（`KeyboardInterrupt` を含む）をそのまま再スローします。
 </Note>
+
+## セルフレポート
+
+エージェントにスタック状態を報告するツールを与えます：ループ、壊れたツールや認証情報、コンテキスト不足、実行できないリクエストなど。
+
+```python
+from crewai import Agent
+from failproofai_sdk.integrations.crewai import self_report_tool
+
+analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self_report_tool()])
+```
+
+CrewAI の `BaseTool` です。アダプターがインストールされている間、レポートはそのツールを実行したエージェントに紐付けられます。インストールされていない場合は、囲む `failproofai_sdk.session()` に紐付けられます。
+
+ツールの説明と `category` 列挙型は `~/.failproofai/self-report.json`（Failproof AI Cloud でセルフレポートが有効な場合は組織のカテゴリ、またはローカルで `failproofai self-report enable` で設定）から取得し、6 つの組み込みカテゴリにフォールバックします。常に `Recorded.` と返答し、何も変更しません。呼び出しはエージェントのセッションの `self_report` イベントになります。ユーザーに表示するトランスクリプトから除外するには、`failproofai_sdk.is_self_report_tool(name)` でフィルタリングしてください。詳細は[セルフレポート](/ja/self-reports)を参照してください。
 
 ## よくある問題
 
 <AccordionGroup>
-  <Accordion title="エージェントフィルターに数千件のエントリがある">
-    `role` に UUID、タイムスタンプ、または実行ごとのサフィックスが含まれています。安定した人間可読のロールを使用し、実行固有の id はタスクの説明に入れるようにしてください。
+  <Accordion title="エージェントフィルターに数千のエントリがある">
+    `role` に UUID、タイムスタンプ、または実行ごとのサフィックスが含まれています。安定した人間が読めるロールを使用し、実行固有の ID はタスクの説明に入れてください。
   </Accordion>
 
-  <Accordion title="テストでイベントがゼロと表示されるが、ダッシュボードには表示される">
-    イベントバスは非同期であり、`kickoff()` は最後のハンドラーが実行される前に返ります。先にドレインしてください:
+  <Accordion title="テストでイベントがゼロだが、ダッシュボードには表示される">
+    イベントバスは非同期であり、`kickoff()` は最後のハンドラーが実行される前に返ります。先にドレインしてください：
 
     ```python
     from crewai.events.event_bus import crewai_event_bus
@@ -197,26 +212,26 @@ human_input     回答（待機時間の計測付き）
     crewai_event_bus.flush(timeout=30)
     ```
 
-    これは CrewAI の特性であり、SDK の問題ではありません。
+    これは SDK の問題ではなく、CrewAI の特性です。
   </Accordion>
 
   <Accordion title="セッションが永遠に進行中として表示される">
-    `agent_end` は開いている一時停止を強制終了しますが、ツールやモデルは終了しません。そのため、ツール呼び出しの途中で実行が終了すると、そのスパンが開いたままになります。通常のティアダウンでは、まだ開いているものをすべて閉じて未完了としてマークします。`SIGKILL` の場合のみ、何も実行できないため開いたままになります。
+    `agent_end` は開いているポーズを強制終了しますが、ツールやモデルは終了しません。そのため、ツール呼び出しの途中で死んだ実行はそのスパンを開いたままにします。通常のティアダウンでは、まだ開いているものはすべて閉じられ、不完全としてマークされます。`SIGKILL` のみが未処理のまま残ります（何も実行できないため）。
   </Accordion>
 
   <Accordion title="何も記録されない">
-    以下の順で確認してください: `instrument()` が `kickoff()` の前に実行されているか；`with failproofai_sdk.session():` で囲まれているか；`crewai` が 1.13 以降か；`FAILPROOFAI_SDK_STRICT=1` が設定されている場合、劣化したフックは握りつぶされずに例外を送出します。
+    以下の順序で確認してください：`instrument()` が `kickoff()` より前に実行された；`with failproofai_sdk.session():` で囲まれている；`crewai` が 1.13 以上；`FAILPROOFAI_SDK_STRICT=1` が設定されていれば、劣化したフックが飲み込まれる代わりに例外を発生させます。
   </Accordion>
 </AccordionGroup>
 
 ## 次のステップ
 
 <Columns cols={3}>
-  <Card title="仕組み" icon="workflow" href="/ja/start/integrations/custom-agents#going-deeper">
-    ペア、id、セッションライフサイクル、デリバリーについて。
+  <Card title="仕組みを理解する" icon="workflow" href="/ja/start/integrations/custom-agents#going-deeper">
+    ペア、ID、セッションライフサイクル、デリバリーについて。
   </Card>
   <Card title="トレースを読む" icon="route" href="/ja/sessions/read-a-trace">
-    キャプチャしたセッションの因果関係を追う。
+    キャプチャしたセッションの因果関係を追跡する。
   </Card>
   <Card title="他のフレームワーク" icon="plug" href="/ja/start/integrations">
     LangGraph、LlamaIndex、Pydantic AI、カスタムエージェント。

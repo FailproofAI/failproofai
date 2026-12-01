@@ -12,30 +12,45 @@ icon: "list-tree"
 - Hook triggered और completed
 - Human wait, input, pause, और interrupt
 - Explicit errors
+- Self reports (`self_report`): एक agent कह रहा है कि वह stuck है
 
-हर event के साथ एक timestamp, session ID, agent ID, event type, और environment होता है। Event-specific fields में model, tool, correlation, outcome, content, duration, या error data होता है।
+हर event एक timestamp, session ID, agent ID, event type, और environment carry करता है। Event-specific fields में model, tool, correlation, outcome, content, duration, या error data होते हैं।
 
-## एक event contract को inspect करें
+### `self_report` event
+
+लिखा जाता है जब एक agent [Self Reports](/hi/self-reports) tool को call करता है। Common fields के अलावा यह carry करता है:
+
+| Field | Value |
+| --- | --- |
+| `category` | वह category जो agent ने चुनी, जैसा दिया गया रिकॉर्ड किया गया भले ही वह list पर न हो |
+| `detail` | Agent का जो कुछ इसे block कर रहा है उसका one-sentence description, अधिकतम 2,000 characters, words के बीच cut किया गया (एक लंबा word `[detail cut]` पढ़ता है); `""` जब इसने कोई नहीं दिया |
+| `source` | एक coding agent से `mcp` (इसका hook या failproofai का MCP server), Python या TypeScript SDK से `sdk` |
+| `tool_call_id` | Model का इस call के लिए id, जब known हो |
+| `integration` | वह coding agent जहाँ से यह आया, जैसे `claude` या `hermes` (SDKs द्वारा set नहीं) |
+
+एक report जो MCP server स्वयं रिकॉर्ड करता है उसे उसी working directory में उस agent के newest session को attribute किया जाता है last 6 hours के भीतर, अन्यथा session `unattributed` को।
+
+## Event contract को inspect करें
 
 <Tabs>
   <Tab title="Dashboard">
-    1. **Observe → Events** को खोलें।
-    2. एक छोटी time window सेट करें और environment, agent, और event type के आधार पर filter करें।
-    3. एक event को select करें इसके normalized fields और raw payload को inspect करने के लिए, फिर अपने session को खोलें execution context को देखने के लिए।
-    4. अगर एक paired duration missing है, तो verify करें कि start और completion events एक ही correlation ID का use कर रहे हैं।
+    1. **trace → live events** खोलें।
+    2. एक short time window set करें और environment, agent, और event type से filter करें।
+    3. एक event को select करें इसके normalized fields और raw payload को inspect करने के लिए, फिर इसके session को खोलें execution context को देखने के लिए।
+    4. अगर एक paired duration missing है, तो verify करें कि start और completion events same correlation ID का उपयोग करते हैं।
 
-    Events stream को use करें data को एक agent run तक narrow करने के लिए और normalized event fields को inspect करें।
+    Events stream का उपयोग करें data को one agent run में narrow करने के लिए और normalized event fields को inspect करने के लिए।
 
     ![Environment, agent, session, और event type के लिए filters के साथ live Events stream।](/images/dashboard/events-stream.png)
 
-    फिर event को अपने session में follow करें। Trace दिखाता है कि इससे तुरंत पहले और बाद में क्या हुआ, जो जरूरी है जब payload अकेले ambiguous हो।
+    फिर event को इसके session में follow करें। Trace दिखाता है कि इससे immediately पहले और बाद में क्या हुआ, जो जरूरी है जब payload alone ambiguous हो।
 
-    ![Linked session trace जो execution context में event को inspect करने के लिए use होता है।](/images/dashboard/session-detail.png)
+    ![Linked session trace जिसका उपयोग event को execution context में inspect करने के लिए किया जाता है।](/images/dashboard/session-detail.png)
 
-    Correlation IDs और timestamps को दोनों views में compare करें जब एक paired event या duration missing हो।
+    Correlation IDs और timestamps को दोनों views में compare करें जब एक paired event या duration missing है।
   </Tab>
   <Tab title="CLI">
-    Valid filter values को discover करें, फिर एक session के लिए full event payloads को fetch करें:
+    Valid filter values खोजें, फिर एक session के लिए full event payloads fetch करें:
 
     ```bash
     fp list event_types
@@ -47,32 +62,49 @@ icon: "list-tree"
       --full
     ```
 
-    Machine-readable inspection के लिए `fp --json events ... --fields ts,event_type,session_id,payload` को use करें।
+    Machine-readable inspection के लिए `fp --json events ... --fields ts,event_type,session_id,payload` का उपयोग करें।
   </Tab>
 </Tabs>
 
 ## Reserved SDK fields
 
-`timestamp`, `session_id`, `agent_id`, `type`, या `environment` को custom Python SDK fields के रूप में use न करें। Paired event durations जैसे tool result duration को SDK द्वारा calculate किया जाता है और manually supply नहीं किए जा सकते।
+`timestamp`, `session_id`, `agent_id`, `type`, या `environment` को custom Python SDK fields के रूप में use न करें। Paired event durations जैसे tool result duration को SDK द्वारा calculate किया जाता है और manually supply नहीं किया जा सकता।
 
 ## Local boundaries
 
-- Failproof AI state `~/.failproofai` के तहत रहता है जब तक explicitly अन्यथा configure न किया जाए।
-- `failproofai-sdk` हमेशा `~/.failproofai/custom-agents` के तहत spool करता है। `FAILPROOFAI_HOME` उस home को relocate करता है; `custom-agents` segment हमेशा appended होता है, इसलिए spool को इसके बाहर रखा नहीं जा सकता। केवल SDK का अपना `configure(base_dir=...)` कहीं और लिखता है। `AGENTEYE_HOME` को पुराने `agenteye-collector` द्वारा पढ़ा जाता है यह चुनने के लिए कि क्या देखना है, और अब यह प्रभावित नहीं करता है कि SDK कहां लिखता है।
-- Environment labels को SDK configuration या `AGENTEYE_ENVIRONMENT` के माध्यम से set किया जा सकता है।
+- Failproof AI state `~/.failproofai` के under रहता है जब तक explicitly configure न किया जाए अन्यथा।
+- `failproofai-sdk` हमेशा `~/.failproofai/custom-agents` के under spool करता है। `FAILPROOFAI_HOME` उस home को relocate करता है; `custom-agents` segment हमेशा appended होता है, इसलिए spool को इसके बाहर नहीं रखा जा सकता। केवल SDK का अपना `configure(base_dir=...)` कहीं और लिखता है। `AGENTEYE_HOME` को older `agenteye-collector` द्वारा read किया जाता है क्या watch करना है यह choose करने के लिए, और अब SDK कहाँ लिखता है इसे प्रभावित नहीं करता।
+- Environment labels को SDK configuration या `AGENTEYE_ENVIRONMENT` के through set किया जा सकता है।
 - Daemon credentials को non-secret settings से अलग store किया जाता है।
+- `~/.failproofai/self-report.json` effective [Self Reports](/hi/self-reports) setting hold करता है हर reader use करता है: daemon का MCP server, `failproofai mcp`, दोनों SDKs, और `failproofai self-report status`। Self Reports default पर on है: एक missing file का मतलब on है default categories के साथ, except एक machine जो Failproof AI Cloud से connected है, जहाँ का मतलब off है जब तक `failproofaid` आपकी organization की setting से file नहीं लिखता। एक file जो parse नहीं हो सकता का मतलब off है।
 
-Stable, low-cardinality environment names का use करें। Commas को daemon environment labels में support नहीं किया जाता है।
+Stable, low-cardinality environment names का उपयोग करें। Commas को daemon environment labels में support नहीं किया जाता।
 
-## एक environment label को change करें
+### `self-report.json`
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "source": "cloud",
+  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
+  "guidance": null,
+  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
+  "updatedAt": "2026-11-25T10:00:00Z"
+}
+```
+
+`source` `cloud` है जब `failproofaid` ने इसे आपकी organization की setting से लिखा, या `local` है जब failproofai ने इसे इस machine पर लिखा: `policies --install` और `config` इसे on लिखते हैं जब यह missing है, और `failproofai self-report enable` या `disable` इसे rewrite करते हैं। File को atomically mode 0644 के साथ लिखा जाता है, इसलिए agent processes जो दूसरे account के रूप में run करते हैं इसे read कर सकते हैं। `FAILPROOFAI_HOME` इसे `~/.failproofai` के rest के साथ move करता है, और `FAILPROOFAI_SELF_REPORT_PORT`, जब daemon start होता है तो read किया जाता है, port को set करता है।
+
+## Environment label को change करें
 
 <Tabs>
   <Tab title="Dashboard">
-    Environment labels को emitting SDK या Failproof daemon द्वारा assign किया जाता है। एक को change करने के बाद, **Observe → Sessions** को खोलें और environment filter का use करें यह confirm करने के लिए कि नए sessions नया value carry करते हैं। Existing sessions अपना original environment retain करते हैं।
+    Environment labels को emitting SDK या Failproof daemon द्वारा assign किया जाता है। एक को change करने के बाद, **trace → sessions** खोलें और environment filter का उपयोग करें new sessions नए value को carry करते हैं यह confirm करने के लिए। Existing sessions अपना original environment retain करते हैं।
 
   </Tab>
   <Tab title="CLI">
-    `failproofai-sdk` के लिए, code में environment को configure करें या इसके legacy environment variable के साथ। Machine-level settings को change करते समय daemon configuration को rerun करें।
+    `failproofai-sdk` के लिए, code में या इसके legacy environment variable के साथ environment को configure करें। Machine-level settings को change करते समय daemon configuration को rerun करें।
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

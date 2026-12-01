@@ -1,7 +1,7 @@
 ---
 title: "CrewAI"
 sidebarTitle: "CrewAI"
-description: "Instrument các crews, flows, agents theo role, tools, memory, và human feedback."
+description: "Instrument crews, flows, agents by role, tools, memory, and human feedback."
 icon: "/images/frameworks/crewai.svg"
 ---
 
@@ -11,7 +11,7 @@ icon: "/images/frameworks/crewai.svg"
 pip install 'failproofai-sdk[crewai]'
 ```
 
-Hỗ trợ: `crewai` 1.13 đến 2.0. 1.13 là bản release đã thêm `started_event_id` và chuẩn hóa token usage, cả hai đều là những gì adapter dựa vào để ghép các events và báo cáo tokens.
+Hỗ trợ: `crewai` 1.13 đến 2.0. 1.13 là bản phát hành đã thêm `started_event_id` và chuẩn hóa mức sử dụng token, cả hai điều mà adapter dựa vào để ghép nối các sự kiện và báo cáo token.
 
 ## Instrument
 
@@ -25,31 +25,31 @@ with failproofai_sdk.session():
     Crew(agents=[analyst, writer], tasks=[gather, summarise]).kickoff()
 ```
 
-`instrument()` đăng ký một listener trên event bus ở mức module của CrewAI và subscribe một handler cho mỗi event class. Không có gì về crew, agents, tasks, hoặc tools của bạn thay đổi.
+`instrument()` đăng ký một trình nghe trên bus sự kiện cấp module của CrewAI và đăng ký một trình xử lý cho mỗi lớp sự kiện. Không có gì về crew, agents, tasks, hoặc tools của bạn thay đổi.
 
 ## Những gì được ghi lại
 
-| CrewAI | Failproof event |
+| CrewAI | Sự kiện Failproof |
 | --- | --- |
 | Crew kickoff | `agent_start`, `agent_end` |
 | `Agent.kickoff()` (một lite agent, không có crew) | `agent_start`, `agent_end`, với `agent_id` từ role |
-| Flow start và finish | `agent_start`, `agent_end`; một crew được kickoff bên trong flow method lồng dưới nó |
-| Agent execution | Nested `agent_start`, `agent_end`, với `agent_id` từ role. Dưới một hierarchical process, một coworker được delegate lồng dưới manager, không nằm cạnh nó |
-| Task | Không có gì; được ghi lại dưới dạng một link để children resolve thành crew |
+| Flow start and finish | `agent_start`, `agent_end`; một crew được kickoff bên trong phương thức flow lồng dưới nó |
+| Agent execution | Lồng `agent_start`, `agent_end`, với `agent_id` từ role. Dưới một quá trình phân cấp, một đồng nghiệp được ủy thác lồng dưới người quản lý, không phải bên cạnh |
+| Task | Không có; được ghi lại dưới dạng liên kết để các con được giải quyết cho crew |
 | Flow method, guardrail | `hook_triggered`, `hook_completed` |
 | Tool usage | `tool_use`, `tool_result` |
-| Memory và knowledge operations | `tool_use`, `tool_result`, được đặt tên theo surface bị hit |
-| LLM call | `model_request`, `model_response`, với token usage |
-| Stream chunk | Được gộp vào response dưới dạng chunk count và time to first token |
+| Memory and knowledge operations | `tool_use`, `tool_result`, được đặt tên theo surface được truy cập |
+| LLM call | `model_request`, `model_response`, với mức sử dụng token |
+| Stream chunk | Được gộp vào phản hồi dưới dạng số chunk và thời gian đến token đầu tiên |
 | Human feedback requested | `human_wait`, `agent_pause` |
 | Human feedback received | `agent_resume`, `human_input` |
 | Agent execution error | `error`, sau đó `agent_end` với outcome `failed` |
 
-Một task không phát ra bất cứ thứ gì theo ý định. Một CrewAI task là một tập hợp con của agent execution chạy nó, vì vậy phát ra cả hai sẽ nhân đôi mỗi hàng và hiển thị chúng dưới dạng siblings. Task id và name đi kèm trên các events riêng của agent.
+Một task không phát ra gì có mục đích. Một CrewAI task là một phần của agent execution chạy nó, vì vậy phát ra cả hai sẽ nhân đôi mọi hàng và hiển thị chúng dưới dạng anh chị em. ID và tên task được đi kèm theo các sự kiện của agent thay thế.
 
-Memory và knowledge operations được ghi lại dưới dạng tools, được đặt tên theo surface mà chúng hit, vì vậy chúng xuất hiện bên cạnh các tools thực tế của bạn nơi bạn có thể so sánh latency của chúng.
+Các hoạt động memory và knowledge được ghi lại dưới dạng tools, được đặt tên theo surface mà chúng truy cập, vì vậy chúng xuất hiện bên cạnh các tools thực của bạn nơi bạn có thể so sánh độ trễ của chúng.
 
-Trên một hierarchical crew, nesting là thứ làm cho trace có thể đọc được:
+Trên một crew phân cấp, cấu trúc lồng là thứ làm cho trace dễ đọc:
 
 ```text
 crew
@@ -58,7 +58,7 @@ crew
    └─ writer          delegated
 ```
 
-CrewAI parents một delegated execution trên `delegate_work_to_coworker` **tool event**, không phải trên manager trực tiếp, vì vậy adapter theo liên kết đó. Nếu không có nó, mỗi agent đều là sibling của mỗi agent khác và cấu trúc delegation bị mất.
+CrewAI đặt một delegated execution trên sự kiện tool **`delegate_work_to_coworker`**, không phải trực tiếp trên manager, vì vậy adapter theo liên kết đó. Nếu không có, mọi agent đều là anh chị em của agent khác và cấu trúc ủy thác bị mất.
 
 ## Ví dụ
 
@@ -114,28 +114,28 @@ with failproofai_sdk.session():
     ).kickoff()
 ```
 
-Handoff được nhìn thấy trong trace: span `analyst` đóng lại, span `writer` mở ra, và cả hai nằm bên trong một span `crew`.
+Việc bàn giao được hiển thị trong trace: span `analyst` đóng lại, span `writer` mở, và cả hai nằm bên trong một span `crew`.
 
-## Đặt tên spans của bạn
+## Đặt tên cho spans của bạn
 
-`agent_id` đến từ `Agent(role=...)`, đó là thứ làm cho nó trở thành một dashboard facet có thể đọc được.
+`agent_id` đến từ `Agent(role=...)`, đó là lý do tại sao nó trở thành một facet dashboard dễ đọc.
 
 ```python
 Agent(role="analyst", ...)          # agent_id = "analyst"
 Agent(role="analyst-7f3a2b", ...)   # one facet entry per run
 ```
 
-`agent_id` là một cột low-cardinality. Một role chứa run id hoặc timestamp làm giảm nó cho mỗi query bất kỳ ai chạy. Nếu một role trông như một id, adapter từ chối nó và đặt giá trị thực vào một payload field thay thế.
+`agent_id` là một cột low-cardinality. Một role chứa ID chạy hoặc timestamp sẽ làm giảm chất lượng cho mọi truy vấn mà bất kỳ ai chạy. Nếu một role có vẻ giống như một ID, adapter từ chối nó và đặt giá trị thực vào một trường payload thay thế.
 
 ## Kiểm soát session
 
-Được giải quyết theo thứ tự này, match đầu tiên chiến thắng:
+Được giải quyết theo thứ tự này, trận đấu đầu tiên thắng:
 
 1. `instrument("crewai", session_id=...)`
-2. Enclosing `failproofai_sdk.session()` scope
-3. Một generated `uuid4().hex`, một lần cho mỗi crew hoặc flow
+2. Phạm vi `failproofai_sdk.session()` bao quanh
+3. Một `uuid4().hex` được tạo, một lần cho mỗi crew hoặc flow
 
-Bao bọc kickoff để kiểm soát nó cho mỗi lần chạy:
+Bọc kickoff để kiểm soát nó trên mỗi lần chạy:
 
 ```python
 with failproofai_sdk.session(f"support-{ticket_id}"):
@@ -151,17 +151,17 @@ failproofai_sdk.instrument(
 )
 ```
 
-`session_id` là tùy chọn duy nhất adapter này đọc. Prompts và completions luôn được ghi lại, được cắt ngắn để phù hợp với payload budget.
+`session_id` là tùy chọn duy nhất mà adapter này đọc. Prompts và completions luôn được ghi lại, được cắt ngắn theo ngân sách payload.
 
 ## Human in the loop
 
-CrewAI có **hai** human-in-the-loop surfaces, và cả hai đều được ghi lại dưới dạng bốn events giống nhau.
+CrewAI có **hai** bề mặt human-in-the-loop, và cả hai được ghi lại dưới dạng bốn sự kiện giống nhau.
 
-`@human_feedback` trên một flow method đi qua CrewAI's event bus: runtime phát ra một event trước khi nó chặn một person và một cái khác sau khi có câu trả lời.
+`@human_feedback` trên một phương thức flow đi qua bus sự kiện của CrewAI: runtime phát ra một sự kiện trước khi nó chặn một người và một sự kiện khác sau câu trả lời.
 
-`Task(human_input=True)` thì không. Nó gọi `input()` bên trong CrewAI's own input provider và không phát ra bất kỳ event nào cả, vì vậy adapter bao bọc provider đó trực tiếp — nếu không có nó, toàn bộ human wait là vô hình và được tính toán dưới dạng thời gian agent hoạt động.
+`Task(human_input=True)` không. Nó gọi `input()` bên trong input provider của CrewAI và không phát ra bất kỳ sự kiện nào, vì vậy adapter bọc lại provider đó trực tiếp — nếu không có, toàn bộ human wait bị vô hình và bị tính là thời gian agent hoạt động.
 
-Bằng cách nào đi nữa, bạn nhận được:
+Dù bằng cách nào bạn cũng nhận được:
 
 ```text
 human_wait      the prompt and its options
@@ -170,25 +170,40 @@ agent_resume    stops it
 human_input     the answer, with the wait measured
 ```
 
-`agent_pause` đến `agent_resume` là cặp duy nhất cung cấp paused time. Nếu không có nó, một human wait mười phút được tính toán dưới dạng mười phút thời gian agent hoạt động.
+`agent_pause` đến `agent_resume` là cặp duy nhất cấp paused time. Nếu không có, một human wait mười phút bị tính là mười phút thời gian agent hoạt động.
 
 <Note>
-  CrewAI không đặt correlation id nào trên human-feedback event, vì vậy adapter ghép chúng trên flow và method name, quay lại pause được mở gần đây nhất. Điều này là sound vì một console prompt chặn. Nếu bạn xây dựng một concurrent feedback provider, đặt `request_id` trên cả hai events.
+  CrewAI không đặt correlation id trên bất kỳ sự kiện human-feedback nào, vì vậy adapter ghép nối chúng trên flow và tên phương thức, quay lại pause được mở gần đây nhất. Điều đó là hợp lý vì một console prompt chặn. Nếu bạn xây dựng một feedback provider đồng thời, hãy đặt `request_id` trên cả hai sự kiện.
 </Note>
 
 <Note>
-  Vì đường dẫn `Task(human_input=True)` là một wrapper xung quanh CrewAI's input provider hơn là một event subscription, nó được khôi phục trên `uninstrument()` và re-raise bất cứ thứ gì `input()` raise, bao gồm `KeyboardInterrupt`, không thay đổi.
+  Vì đường dẫn `Task(human_input=True)` là một wrapper quanh input provider của CrewAI chứ không phải là subscript sự kiện, nó được khôi phục trên `uninstrument()` và tăng lại bất kỳ điều gì mà `input()` tăng, bao gồm `KeyboardInterrupt`, không thay đổi.
 </Note>
 
-## Các vấn đề phổ biến
+## Self Reports
+
+Cho agent một tool để nói rằng nó bị kẹt: looping, một tool hoặc credential bị hỏng, bối cảnh bị mất, một request mà nó không thể làm.
+
+```python
+from crewai import Agent
+from failproofai_sdk.integrations.crewai import self_report_tool
+
+analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self_report_tool()])
+```
+
+Một CrewAI `BaseTool`. Trong khi adapter được cài đặt, báo cáo đáp ứng trên agent chạy tool; nếu không thì trên `failproofai_sdk.session()` bao quanh.
+
+Mô tả của tool và enum `category` của nó đến từ `~/.failproofai/self-report.json` (các danh mục của tổ chức bạn khi Self Reports bật trong Failproof AI Cloud, hoặc đặt cục bộ với `failproofai self-report enable`), và quay lại sáu danh mục tích hợp. Nó luôn trả lời `Recorded.` và không thay đổi gì; lệnh gọi trở thành sự kiện `self_report` trên session của agent. Để giữ nó ra ngoài transcript bạn hiển thị cho người dùng, lọc trên `failproofai_sdk.is_self_report_tool(name)`. Xem [Self Reports](/vi/self-reports).
+
+## Vấn đề thường gặp
 
 <AccordionGroup>
-  <Accordion title="Agent filter có hàng nghìn entries">
-    Một `role` chứa UUID, timestamp, hoặc per-run suffix. Sử dụng một human role ổn định và đặt run-specific id trong task description.
+  <Accordion title="Bộ lọc agent có hàng nghìn mục">
+    Một `role` chứa UUID, timestamp, hoặc hậu tố per-run. Sử dụng một human role ổn định và đặt ID dành riêng cho run trong mô tả task thay thế.
   </Accordion>
 
-  <Accordion title="Một test đọc không có events, nhưng dashboard hiển thị chúng">
-    Event bus là asynchronous, và `kickoff()` trả về trước khi các handlers cuối cùng chạy. Drain nó trước:
+  <Accordion title="Một test đọc số sự kiện bằng không, nhưng dashboard hiển thị chúng">
+    Bus sự kiện là không đồng bộ, và `kickoff()` trả về trước khi các trình xử lý cuối cùng chạy. Thoát nó trước:
 
     ```python
     from crewai.events.event_bus import crewai_event_bus
@@ -197,28 +212,28 @@ human_input     the answer, with the wait measured
     crewai_event_bus.flush(timeout=30)
     ```
 
-    Đây là một thuộc tính của CrewAI, không phải của SDK.
+    Đây là thuộc tính của CrewAI, không phải của SDK.
   </Accordion>
 
-  <Accordion title="Một session hiển thị như ongoing mãi mãi">
-    `agent_end` force-closes các pauses mở nhưng không phải tools hoặc models, vì vậy một run chết bên trong một tool call để span đó mở. Teardown bình thường đóng bất cứ thứ gì vẫn mở và đánh dấu nó incomplete. Chỉ một `SIGKILL` để nó hanging, vì không có gì có thể chạy.
+  <Accordion title="Một session hiển thị là diễn ra mãi mãi">
+    `agent_end` force-closes pauses mở nhưng không phải tools hoặc models, vì vậy một run chết bên trong tool call để span đó mở. Teardown bình thường đóng bất kỳ điều gì vẫn mở và đánh dấu nó không hoàn chỉnh. Chỉ một `SIGKILL` để nó treo, vì không có gì có thể chạy.
   </Accordion>
 
   <Accordion title="Không có gì được ghi lại">
-    Kiểm tra theo thứ tự này: `instrument()` chạy trước `kickoff()`; có một `with failproofai_sdk.session():` xung quanh nó; `crewai` là 1.13 hoặc mới hơn; `FAILPROOFAI_SDK_STRICT=1` đặt, vì vậy một hook degraded raise thay vì được swallowed.
+    Kiểm tra theo thứ tự này: `instrument()` chạy trước `kickoff()`; có `with failproofai_sdk.session():` quanh nó; `crewai` là 1.13 hoặc mới hơn; `FAILPROOFAI_SDK_STRICT=1` đặt, vì vậy một hook bị giảm chất lượng tăng thay vì bị nuốt chửng.
   </Accordion>
 </AccordionGroup>
 
 ## Tiếp theo
 
 <Columns cols={3}>
-  <Card title="Cách nó hoạt động" icon="workflow" href="/vi/start/integrations/custom-agents#going-deeper">
+  <Card title="Cách hoạt động" icon="workflow" href="/vi/start/integrations/custom-agents#going-deeper">
     Pairs, ids, session lifecycle, và delivery.
   </Card>
   <Card title="Đọc một trace" icon="route" href="/vi/sessions/read-a-trace">
-    Follow causality thông qua session bạn vừa capture.
+    Theo quá trình nhân quả thông qua session bạn vừa capture.
   </Card>
-  <Card title="Các frameworks khác" icon="plug" href="/vi/start/integrations">
+  <Card title="Các framework khác" icon="plug" href="/vi/start/integrations">
     LangGraph, LlamaIndex, Pydantic AI, và custom agents.
   </Card>
 </Columns>

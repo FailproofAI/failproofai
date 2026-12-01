@@ -1,41 +1,56 @@
 ---
-title: "Etkinlikler ve yapılandırma"
-description: "Etkinlik modelini, ortamları, yerel depolamayı ve yapılandırma sınırlarını referans alın."
+title: "Olaylar ve konfigürasyon"
+description: "Olay modelini, ortamları, yerel depolamayı ve konfigürasyon sınırlarını referans alın."
 icon: "list-tree"
 ---
 
-## Etkinlik aileleri
+## Olay aileleri
 
-- Aracı başlama, sonlandırma, duraklatma ve devam ettirme
+- Ajan başlangıcı, bitişi, duraklaması ve devamı
 - Model isteği ve yanıtı
 - Araç kullanımı ve sonucu
-- Hook tetikleme ve tamamlama
-- İnsan bekleme, giriş, duraklatma ve kesme
+- Hook tetiklenmesi ve tamamlanması
+- İnsan bekleme, girdi, duraklatma ve kesme
 - Açık hatalar
+- Kendi raporları (`self_report`): bir ajanın takılı olduğunu söylemesi
 
-Her etkinlik bir zaman damgası, oturum kimliği, aracı kimliği, etkinlik türü ve ortam taşır. Etkinliğe özgü alanlar model, araç, korelasyon, sonuç, içerik, süre veya hata verilerini içerir.
+Her olay bir zaman damgası, oturum kimliği, ajan kimliği, olay türü ve ortam taşır. Olaya özgü alanlar model, araç, korelasyon, sonuç, içerik, süre veya hata verilerini içerir.
 
-## Etkinlik sözleşmesini inceleyin
+### `self_report` olayı
+
+Bir ajan [Self Reports](/tr/self-reports) aracını çağırdığında yazılır. Ortak alanlar dışında şunları taşır:
+
+| Alan | Değer |
+| --- | --- |
+| `category` | Ajanın seçtiği kategori, listede olmasa bile olduğu gibi kaydedilir |
+| `detail` | Ajanın onu bloke ettiğini açıklayan bir cümle, en fazla 2.000 karakter, sözcükler arasında kesilir (tek bir daha uzun sözcük `[detail cut]` olarak okunur); hiçbiri verilmediğinde `""` |
+| `source` | Bir kodlama ajanından `mcp` (onun hook veya failproofai'nin MCP sunucusu), Python veya TypeScript SDK'sından `sdk` |
+| `tool_call_id` | Modelin çağrı için kimliği, bilindiğinde |
+| `integration` | Geldiği kodlama ajanı, örneğin `claude` veya `hermes` (SDK'lar tarafından ayarlanmaz) |
+
+MCP sunucusunun kendisi tarafından kaydedilen bir rapor, aynı çalışma dizininde son 6 saat içindeki o ajanın en yeni oturumuna atfedilir, aksi takdirde `unattributed` oturumuna atfedilir.
+
+## Bir olay sözleşmesini inceleyiniz
 
 <Tabs>
   <Tab title="Dashboard">
-    1. **Observe → Events** (Gözlemle → Etkinlikler) bölümünü açın.
-    2. Kısa bir zaman aralığı ayarlayın ve ortam, aracı ve etkinlik türüne göre filtreleyin.
-    3. Normalize edilmiş alanlarını ve ham yükünü incelemek için bir etkinlik seçin, sonra yürütme bağlamını görmek için oturumunu açın.
-    4. Eşleştirilmiş bir süre eksikse, başlama ve tamamlama etkinliklerinin aynı korelasyon kimliğini kullanıp kullanmadığını doğrulayın.
+    1. **trace → live events** sekmesini açın.
+    2. Kısa bir zaman penceresi ayarlayın ve ortam, ajan ve olay türüne göre filtreleyin.
+    3. Normalleştirilmiş alanlarını ve ham yükünü incelemek için bir olayı seçin, ardından yürütme bağlamını görmek için oturumunu açın.
+    4. Eşleştirilmiş bir süre eksikse, başlangıç ve tamamlanma olaylarının aynı korelasyon kimliğini kullanıp kullanmadığını doğrulayın.
 
-    Verileri tek bir aracı çalışmasına daraltmak ve normalize edilmiş etkinlik alanlarını incelemek için Events akışını kullanın.
+    Verileri bir ajan çalıştırmasına daraltmak ve normalleştirilmiş olay alanlarını incelemek için Events akışını kullanın.
 
-    ![Ortam, aracı, oturum ve etkinlik türü filtreleri olan canlı Events akışı.](/images/dashboard/events-stream.png)
+    ![Ortam, ajan, oturum ve olay türü için filtrelerle canlı Events akışı.](/images/dashboard/events-stream.png)
 
-    Ardından etkinliği oturumuna takip edin. İz, bundan hemen önce ve sonra neler olduğunu gösterir; bu, yükün tek başına belirsiz olması durumunda gereklidir.
+    Ardından olayı oturumunun içine takip edin. İzleme, hemen önce ve sonra neler olduğunu gösterir; bu, yükün tek başına belirsiz olduğu durumlarda gereklidir.
 
-    ![Etkinliği yürütme bağlamında incelemek için kullanılan bağlantılı oturum izi.](/images/dashboard/session-detail.png)
+    ![Yürütme bağlamında olayı incelemek için kullanılan bağlantılı oturum izlemesi.](/images/dashboard/session-detail.png)
 
-    Eşleştirilmiş bir etkinlik veya süre eksikse, her iki görünümde korelasyon kimliklerini ve zaman damgalarını karşılaştırın.
+    Eşleştirilmiş bir olay veya süre eksik olduğunda her iki görünümdeki korelasyon kimliklerini ve zaman damgalarını karşılaştırın.
   </Tab>
   <Tab title="CLI">
-    Geçerli filtre değerlerini keşfedin, ardından bir oturum için tam etkinlik yüklerini alın:
+    Geçerli filtre değerlerini keşfedin, ardından bir oturum için tam olay yüklerini getirin:
 
     ```bash
     fp list event_types
@@ -53,26 +68,43 @@ Her etkinlik bir zaman damgası, oturum kimliği, aracı kimliği, etkinlik tür
 
 ## Ayrılmış SDK alanları
 
-`timestamp`, `session_id`, `agent_id`, `type` veya `environment` öğelerini özel Python SDK alanları olarak kullanmayın. Araç sonucu süresi gibi eşleştirilmiş etkinlik süreleri SDK tarafından hesaplanır ve manuel olarak sağlanamaz.
+Python SDK özel alanları olarak `timestamp`, `session_id`, `agent_id`, `type` veya `environment` kullanmayın. Tool result süresi gibi eşleştirilmiş olay süreleri SDK tarafından hesaplanır ve el ile sağlanamaz.
 
 ## Yerel sınırlar
 
-- Failproof AI durumu açıkça farklı yapılandırılmadığı sürece `~/.failproofai` altında yer alır.
-- `failproofai-sdk` her zaman `~/.failproofai/custom-agents` altında biriktirme yapar. `FAILPROOFAI_HOME` bu ev dizinini yeniden konumlandırır; `custom-agents` segmenti her zaman eklenir, bu nedenle biriktirme onun dışına yerleştirilemez. Sadece SDK'nın kendi `configure(base_dir=...)` başka yerlerde yazılır. `AGENTEYE_HOME` eski `agenteye-collector` tarafından okunur ve SDK'nın nereye yazacağını etkilemez artık.
-- Ortam etiketleri SDK yapılandırması veya `AGENTEYE_ENVIRONMENT` aracılığıyla ayarlanabilir.
+- Failproof AI durumu, aksi takdirde açıkça yapılandırılmadığı sürece `~/.failproofai` altında bulunur.
+- `failproofai-sdk` her zaman `~/.failproofai/custom-agents` altında biriktir. `FAILPROOFAI_HOME` bu giriş dizinini yeniden konumlandırır; `custom-agents` segmenti her zaman eklenir, bu nedenle birikinti dışına yerleştirilemez. Yalnızca SDK'nın kendi `configure(base_dir=...)` başka yerlere yazar. `AGENTEYE_HOME`, nelerden kaçınılacağını seçmek için eski `agenteye-collector` tarafından okunur ve SDK'nın nereye yazmasını artık etkilemez.
+- Ortam etiketleri SDK konfigürasyonu veya `AGENTEYE_ENVIRONMENT` aracılığıyla ayarlanabilir.
 - Daemon kimlik bilgileri gizli olmayan ayarlardan ayrı olarak depolanır.
+- `~/.failproofai/self-report.json`, her okuyucunun kullandığı etkili [Self Reports](/tr/self-reports) ayarını tutar: daemon'un MCP sunucusu, `failproofai mcp`, her iki SDK ve `failproofai self-report status`. Self Reports varsayılan olarak açıktır: eksik bir dosya, Failproof AI Cloud'a bağlı bir makine dışında varsayılan kategorilerle açık anlamına gelir; burada `failproofaid` dosyayı kuruluşunuzun ayarından yazıncaya kadar kapalı anlamına gelir. Ayrıştırılamayan bir dosya kapalı anlamına gelir.
 
-İstikrarlı, düşük kardinaliteli ortam adlarını kullanın. Daemon ortam etiketlerinde virgüller desteklenmez.
+Kararlı, düşük kardinaliteli ortam adları kullanın. Daemon ortam etiketlerinde virgüller desteklenmez.
+
+### `self-report.json`
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "source": "cloud",
+  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
+  "guidance": null,
+  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
+  "updatedAt": "2026-11-25T10:00:00Z"
+}
+```
+
+`source`, `failproofaid` onu kuruluşunuzun ayarından yazarken `cloud` veya failproofai'nin bu makinede yazarken `local` değerini alır: eksik olduğunda `policies --install` ve `config` yazılı olarak yazarlar ve `failproofai self-report enable` veya `disable` yeniden yazarlar. Dosya atomik olarak 0644 modu ile yazılır, bu nedenle başka bir hesap olarak çalışan ajan işlemleri onu okuyabilir. `FAILPROOFAI_HOME` onu `~/.failproofai` kalanıyla birlikte taşır ve daemon başlatıldığında okunan `FAILPROOFAI_SELF_REPORT_PORT` portu ayarlar.
 
 ## Ortam etiketini değiştirin
 
 <Tabs>
   <Tab title="Dashboard">
-    Ortam etiketleri, yayın yapan SDK veya Failproof daemon tarafından atanır. Bir etiketi değiştirdikten sonra **Observe → Sessions** (Gözlemle → Oturumlar) bölümünü açın ve ortam filtresini kullanarak yeni oturumların yeni değeri taşıdığını doğrulayın. Mevcut oturumlar orijinal ortamlarını korur.
+    Ortam etiketleri, yayan SDK veya Failproof daemon tarafından atanır. Birini değiştirdikten sonra **trace → sessions** sekmesini açın ve ortam filtresini kullanarak yeni oturumların yeni değeri taşıyıp taşımadığını doğrulayın. Mevcut oturumlar orijinal ortamlarını korurlar.
 
   </Tab>
   <Tab title="CLI">
-    `failproofai-sdk` için ortamı kod içinde veya eski ortam değişkeni ile yapılandırın. Makine düzeyindeki ayarları değiştirirken daemon yapılandırmasını yeniden çalıştırın.
+    `failproofai-sdk` için ortamı kodda veya eski ortam değişkeniyle yapılandırın. Makine düzeyinde ayarları değiştirirken daemon konfigürasyonunu yeniden çalıştırın.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

@@ -1,6 +1,6 @@
 ---
-title: "התייחסות שילוב Jev"
-description: "תצורה, ספקים, מפתחות, נתוני בקשה והתנהגות כשל עבור Jev."
+title: "Jev integration reference"
+description: "Configuration, providers, keys, request data, and failure behavior for Jev."
 icon: "braces"
 ---
 
@@ -8,15 +8,15 @@ icon: "braces"
 
 | שימוש | מתי הוא פועל | מה הוא מחזיר | התחל כאן |
 | --- | --- | --- | --- |
-| הערכת הפעלה | לאחר סיום הפעלה | ניקוד לשאלת תשובה קבועה | [הערכות Jev](/he/evaluations/jev) |
-| בדיקת מדיניות קריאה לכלי | לפני הפעלת קריאה לכלי מוגן | פסק דין לצד המדיניות המותקנות | [מדיניות Jev](/he/policies/jev) |
+| Session evaluation | לאחר סיום session | ניקוד לשאלה עם תשובה קבועה | [Jev evaluations](/he/evaluations/jev) |
+| Tool-call policy review | לפני הרצת tool call מגן | verdict לצד המדיניויות המותקנות | [Jev policies](/he/policies/jev) |
 
-## עמודי התייחסות
+## עמודי reference
 
 | נושא | פרטים |
 | --- | --- |
-| [שאלות הערכה](/he/reference/jev-evaluations) | קריטריונים בוליאניים וניקוד מסודר, תוצאות, מגבלות וולידציה לאחור. |
-| [השוואת ספקים והגדרת מפתח משלך](/he/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare ונקודות קצה מותאמות אישית; ניכוי כתובת URL, מזהי מודל, `jev.json`, מצבים וקודי חזרה. |
-| [נתיב Failproof AI Cloud](/he/reference/jev-cloud) | הרשאות מפתח מכונה, הגדרת observe אוטומטית, מגבלות שימוש, מצב חיבור וטיפול בנתונים. |
+| [Evaluation questions](/he/reference/jev-evaluations) | קריטריונים בוליאניים וניקוד מסודר, תוצאות, מגבלות, ומילוי חלקי. |
+| [Provider comparison and own-key setup](/he/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare, ו-custom endpoints; URL inference, model IDs, `jev.json`, modes, וקודי fallback. |
+| [FailproofAI Cloud route](/he/reference/jev-cloud) | הרשאות machine-key, automatic observe setup, מגבלות שימוש, מצב חיבור, וטיפול בנתונים. |
 
-פקודות ה-CLI המקומיות מופיעות ב-[התייחסות ל-Failproof AI CLI](/he/reference/failproof-cli). [התייחסות לוח המחוונים המקומי](/he/reference/local-dashboard#set-up-jev) מתארת את הגדרות Jev שלו ותצוגת הפעילות.
+פקודות ה-CLI המקומיות רשומות ב-[Failproof AI CLI reference](/he/reference/failproof-cli). ה-[local dashboard reference](/he/reference/local-dashboard#set-up-jev) מתאר את הגדרות Jev שלו ותצוגת פעילות.

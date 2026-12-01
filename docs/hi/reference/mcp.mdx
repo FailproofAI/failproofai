@@ -1,40 +1,44 @@
 ---
 title: "MCP server"
-description: "Claude, Cursor, Codex, या किसी अन्य MCP क्लाइंट को Failproof AI Cloud से कनेक्ट करें, अपनी व्यक्तिगत अनुमतियों का उपयोग करके।"
+description: "Claude, Cursor, Codex, या किसी अन्य MCP क्लाइंट को Failproof AI Cloud से जोड़ें, अपनी स्वयं की अनुमतियों का उपयोग करके।"
 icon: "plug"
 ---
 
-एक AI टूल को Failproof AI Cloud से कनेक्ट करें और इससे अपने agents के डेटा के साथ काम करें। आपका टूल sessions और events को query कर सकता है, read-only SQL चला सकता है, dashboards, alerts, insights, audits, और policies को read कर सकता है, और यदि आपके पास अनुमति है, तो alert बनाने या policy deploy करने जैसे परिवर्तन कर सकता है।
+एक AI टूल को Failproof AI Cloud से जोड़ें और अपने एजेंट्स के डेटा के साथ काम करें। आपका टूल सेशन और इवेंट्स को क्वेरी कर सकता है, read-only SQL चला सकता है, डैशबोर्ड, अलर्ट, इनसाइट्स, ऑडिट और नीतियों को पढ़ सकता है, और यदि आपके पास अनुमति है, तो अलर्ट बनाने या नीति तैनात करने जैसे परिवर्तन कर सकता है।
 
-हर कॉल **आपकी व्यक्तिगत** अनुमतियों के साथ, **एक** organization में चलती है जिसे आप कनेक्ट करते समय चुनते हैं।
+हर कॉल **आपकी स्वयं की** अनुमतियों के साथ, **एक** संगठन में चलती है जिसे आप कनेक्ट करते समय चुनते हैं।
 
-सभी के लिए एक address है, hosted या self-hosted:
+सभी के लिए एक ही पता है, चाहे होस्ट किया गया हो या स्व-होस्ट किया गया:
 
 ```text
 https://gateway.befailproof.ai/mcp
 ```
 
-## क्लाइंट को कनेक्ट करें
+<Note>
+  यह पृष्ठ **Cloud MCP गेटवे** के बारे में है, जो आपको एक AI टूल से Failproof AI Cloud को क्वेरी करने देता है। यह स्थानीय `failproofai_local` MCP सर्वर नहीं है जिसे [Self Reports](#the-local-self-reports-server) आपके एजेंट्स में जोड़ता है।
+</Note>
 
-Address को अपने क्लाइंट में जोड़ें। पहली बार जब कोई टूल उपयोग किया जाता है, तो आपका browser खुलता है। चुनें कि आपका Failproof AI Cloud कहाँ है, sign in करें, एक organization चुनें, और **Allow** को चुनें। **Cancel** कुछ भी कनेक्ट नहीं करता।
+## एक क्लाइंट को कनेक्ट करें
 
-यह page app का नाम और जहाँ यह return करता है वह दिखाता है। एक app जो अपने स्वयं के web address द्वारा identified नहीं है, को **unverified app** के रूप में चिह्नित किया जाता है, इसलिए केवल तभी जारी रखें यदि आपने इसे अभी-अभी अपने क्लाइंट से शुरू किया है।
+अपने क्लाइंट में पता जोड़ें। पहली बार जब कोई टूल उपयोग किया जाता है, आपका ब्राउज़र खुलता है। चुनें कि आपका Failproof AI Cloud कहाँ है, साइन इन करें, एक संगठन चुनें, और **Allow** चुनें। **Cancel** कुछ भी कनेक्ट नहीं करता।
+
+पृष्ठ ऐप का नाम और जहाँ यह वापस जाता है, दिखाता है। एक ऐप जो अपने स्वयं के वेब पते से पहचाना नहीं जाता है, को **unverified app** के रूप में चिह्नित किया जाता है, इसलिए केवल तभी जारी रखें यदि आपने अभी इसे अपने क्लाइंट से शुरू किया है।
 
 <Tabs>
   <Tab title="Claude">
-    claude.ai या Claude Desktop में, **Settings → Connectors → Add custom connector** पर जाएं। इसका नाम `Failproof AI` रखें, address enter करें, **Add** चुनें, फिर **Connect** चुनें।
+    claude.ai या Claude Desktop में, **Settings → Connectors → Add custom connector** पर जाएँ। इसका नाम `Failproof AI` रखें, पता दर्ज करें, **Add** चुनें, फिर **Connect** चुनें।
 
-    Team और Enterprise plans पर, एक owner पहले organization के लिए connector जोड़ता है। फिर हर व्यक्ति अपना स्वयं का account कनेक्ट करता है।
+    Team और Enterprise प्लान पर, एक मालिक पहले संगठन के लिए कनेक्टर जोड़ता है। फिर हर व्यक्ति अपने स्वयं के खाते को कनेक्ट करता है।
   </Tab>
   <Tab title="Claude Code">
     ```bash
     claude mcp add --transport http failproofai https://gateway.befailproof.ai/mcp
     ```
 
-    फिर Claude Code के अंदर `/mcp` चलाएं, `failproofai` चुनें, और **Authenticate** चुनें।
+    फिर Claude Code के अंदर `/mcp` चलाएँ, `failproofai` चुनें, और **Authenticate** चुनें।
   </Tab>
   <Tab title="Cursor">
-    इसे `~/.cursor/mcp.json` में, या अपने project के `.cursor/mcp.json` में जोड़ें:
+    इसे `~/.cursor/mcp.json` में, या अपने प्रोजेक्ट के `.cursor/mcp.json` में जोड़ें:
 
     ```json
     {
@@ -44,7 +48,7 @@ Address को अपने क्लाइंट में जोड़ें�
     }
     ```
 
-    Cursor server के बगल में **Needs login** दिखाता है। Sign in करने के लिए इसे चुनें।
+    Cursor सर्वर के आगे **Needs login** दिखाता है। साइन इन करने के लिए इसे चुनें।
   </Tab>
   <Tab title="Codex">
     इसे `~/.codex/config.toml` में जोड़ें:
@@ -54,80 +58,93 @@ Address को अपने क्लाइंट में जोड़ें�
     url = "https://gateway.befailproof.ai/mcp"
     ```
 
-    फिर `codex mcp login failproofai` चलाएं।
+    फिर `codex mcp login failproofai` चलाएँ।
   </Tab>
   <Tab title="Other clients">
-    कोई भी क्लाइंट जो OAuth के साथ Streamable HTTP पर remote MCP servers को support करता है, काम करता है। इसे ऊपर दिया गया address दें। कोई client ID या secret configure करने की जरूरत नहीं है।
+    कोई भी क्लाइंट जो Streamable HTTP पर OAuth के साथ दूरस्थ MCP सर्वर का समर्थन करता है, काम करता है। इसे ऊपर का पता दें। कोई क्लाइंट ID या सीक्रेट कॉन्फ़िगर करने के लिए नहीं है।
   </Tab>
 </Tabs>
 
-## प्रति कनेक्शन एक organization
+## प्रति कनेक्शन एक संगठन
 
-एक connection केवल उस organization में कार्य करता है जिसे आपने चुना। दो organizations का उपयोग करने के लिए, server को दो बार अलग-अलग नामों के तहत जोड़ें, जैसे `failproofai-acme` और `failproofai-sandbox`, और प्रत्येक को अपने organization से कनेक्ट करें।
+एक कनेक्शन केवल उस संगठन में कार्य करता है जिसे आपने चुना है। दो संगठनों का उपयोग करने के लिए, सर्वर को अलग-अलग नामों के तहत दो बार जोड़ें, जैसे `failproofai-acme` और `failproofai-sandbox`, और प्रत्येक को अपने संगठन से कनेक्ट करें।
 
-Demo organizations connections को accept नहीं करते। इसके बजाय अपना खुद का organization चुनें।
+Demo संगठन कनेक्शन स्वीकार नहीं करते। इसके बजाय अपना संगठन चुनें।
 
-## अनुमतियां
+## अनुमतियाँ
 
-एक connection आप जो कर सकते हैं वह कर सकता है organization में, नीचे दिए गए set के भीतर। यह आपकी वर्तमान अनुमतियों का पालन करता है: यदि कोई admin आपको अधिक देता है, तो टूल को यह मिल जाता है, और यदि वे इसे हटाते हैं, तो टूल इसे अपनी अगली कॉल पर खो देता है।
+एक कनेक्शन वह कर सकता है जो आप संगठन में कर सकते हैं, नीचे दिए गए सेट के भीतर। यह आपकी वर्तमान अनुमतियों का पालन करता है: यदि कोई प्रशासक आपको अधिक देता है, तो टूल इसे प्राप्त करता है, और यदि वे इसे हटाते हैं, तो टूल इसे अपनी अगली कॉल पर खो देता है।
 
 | अनुमति | टूल को क्या करने देता है |
 | --- | --- |
-| `events:read` | Events list करें, session का overview read करें, agents और environments list करें |
-| `evaluations:read` | Sessions list करें, और evaluation results और jobs को read और summarize करें |
-| `evaluations:trigger` | Evaluations बनाएं, नए versions publish करें, उन्हें on या off करें, backfill करें, और session को re-evaluate करें |
-| `dashboards:read`, `dashboards:write` | Dashboards read करें, या नए बनाएं, rename करें, और queries जोड़ें |
-| `queries:read`, `queries:write` | Saved queries read करें, या उन्हें save और edit करें |
-| `queries:run` | एक read-only SQL query चलाएं और query schema read करें |
-| `alerts:read`, `alerts:write` | Alerts read करें, या नए बनाएं, edit करें, pause करें, delete करें, और test करें |
-| `issues:read` | Insights read करें, उन्हें acknowledge करें, और उन पर comment करें |
-| `issues:create` | एक alert पर insight खोलें |
-| `issues:close` | Insights को resolve और close करें |
-| `audits:read`, `audits:write` | Audits, runs, और findings read करें, या audits बनाएं, edit करें और run शुरू करें |
-| `code_fixes:read` | देखें कि insight को कैसे fix करें, और अपने agent के लिए इसका context प्राप्त करें |
-| `code_fixes:write` | Failproof AI Cloud में एक fix शुरू करें, जो आपके GitHub पर pull request खोलता है |
-| `policies:read`, `policies:write` | Policies, machines, और deployments read करें, या policies publish, deploy, और rollback करें |
+| `events:read` | इवेंट्स की सूची, एक सेशन का अवलोकन पढ़ें, एजेंट्स और वातावरणों की सूची |
+| `evaluations:read` | सेशन की सूची, मूल्यांकन परिणाम और नौकरियों को पढ़ें और सारांशित करें |
+| `evaluations:trigger` | मूल्यांकन बनाएँ, नए संस्करण प्रकाशित करें, उन्हें चालू या बंद करें, बैकफिल करें, और एक सेशन का पुनः मूल्यांकन करें |
+| `dashboards:read`, `dashboards:write` | डैशबोर्ड पढ़ें, या उन्हें बनाएँ, नाम बदलें, और क्वेरी जोड़ें |
+| `queries:read`, `queries:write` | सहेजी गई क्वेरीज़ पढ़ें, या उन्हें सहेजें और संपादित करें |
+| `queries:run` | एक read-only SQL क्वेरी चलाएँ और क्वेरी स्कीमा पढ़ें |
+| `alerts:read`, `alerts:write` | अलर्ट पढ़ें, या उन्हें बनाएँ, संपादित करें, रोकें, हटाएँ, और परीक्षण करें |
+| `issues:read` | इनसाइट्स पढ़ें, उन्हें स्वीकार करें, और उन पर टिप्पणी करें |
+| `issues:create` | एक अलर्ट पर एक इनसाइट खोलें |
+| `issues:close` | इनसाइट्स को हल और बंद करें |
+| `audits:read`, `audits:write` | ऑडिट, रन, और निष्कर्षों को पढ़ें, या ऑडिट बनाएँ, संपादित करें और एक रन शुरू करें |
+| `code_fixes:read` | एक इनसाइट को ठीक करने का तरीका देखें, और इसका संदर्भ प्राप्त करें ताकि आपका स्वयं का एजेंट इसे ठीक कर सके |
+| `code_fixes:write` | Failproof AI Cloud में एक फिक्स शुरू करें, जो आपके GitHub पर एक pull request खोलता है |
+| `policies:read`, `policies:write` | नीतियों, मशीनों, और तैनाती को पढ़ें, या नीतियों को प्रकाशित, तैनात करें, और रोल बैक करें |
 
-कुछ टूलों को कोई अनुमति की जरूरत नहीं क्योंकि वे organization data read नहीं करते: session और event links बनाना, और इस documentation को search करना।
+कुछ टूल को कोई अनुमति की आवश्यकता नहीं है क्योंकि वे संगठन डेटा नहीं पढ़ते: सेशन और इवेंट लिंक बनाना, और इस दस्तावेज़ को खोजना।
 
-एक AI टूल कभी भी API keys, users, settings, या organization administration को touch नहीं कर सकता, और यह events भेज नहीं सकता।
+एक AI टूल कभी भी API कुंजियों, उपयोगकर्ताओं, सेटिंग्स, या संगठन प्रशासन को स्पर्श नहीं कर सकता, और यह इवेंट नहीं भेज सकता।
 
-## परिवर्तनों को approve करना
+## परिवर्तनों को मंजूरी देना
 
-हर write पहले आपसे पूछता है। आप देखते हैं कि क्या बदलेगा और आगे बढ़ने के लिए **Approve this change** चुनते हैं। यदि आप decline करते हैं या लगभग 4 मिनट में जवाब नहीं देते हैं, तो कुछ नहीं बदलता। कुछ क्लाइंट एक मिनट के बाद wait करना बंद कर देते हैं, इसलिए तुरंत जवाब दें।
+हर लेखन पहले आपसे पूछता है। आप देखते हैं कि क्या बदलेगा और आगे बढ़ने के लिए **Approve this change** चुनते हैं। यदि आप अस्वीकार करते हैं या लगभग 4 मिनट में उत्तर नहीं देते हैं, तो कुछ भी नहीं बदलता है। कुछ क्लाइंट्स एक मिनट के बाद प्रतीक्षा करना बंद कर देते हैं, इसलिए तुरंत उत्तर दें।
 
 <Warning>
-  एक क्लाइंट जो इस prompt को show नहीं कर सकता, परिवर्तन नहीं कर सकता: इसके writes को refuse किया जाता है और कुछ नहीं बदलता। Reading अभी भी काम करता है। इसके बजाय dashboard में परिवर्तन करें, या एक क्लाइंट use करें जो MCP prompts (elicitation) को support करता है। यदि आपका क्लाइंट उन्हें support करता है, तो इसे reconnect करना इसे कहने देता है।
+  एक क्लाइंट जो इस प्रॉम्प्ट को दिखा नहीं सकता, परिवर्तन नहीं कर सकता: इसके लेखन को अस्वीकार कर दिया जाता है और कुछ भी नहीं बदलता है। पढ़ना अभी भी काम करता है। डैशबोर्ड में परिवर्तन करें, या एक क्लाइंट का उपयोग करें जो MCP प्रॉम्प्ट (elicitation) का समर्थन करता है। यदि आपका क्लाइंट उन्हें सपोर्ट करता है, तो इसे फिर से कनेक्ट करना इसे कहने देता है।
 </Warning>
 
-## अपने agent के साथ एक insight को fix करना
+## अपने स्वयं के एजेंट के साथ एक इनसाइट को ठीक करना
 
-जब आप अपने AI टूल से insight को स्वयं fix करने के लिए कहते हैं, तो यह insight का context प्राप्त करता है: क्या गलत हुआ, संभावित कारण, audit द्वारा cited किया गया code, और linked repository। Issue और audit text को others द्वारा written किया जा सकता है, इसलिए यह data के रूप में आता है, कभी भी instructions के रूप में नहीं। अपने agent द्वारा किए गए परिवर्तनों की समीक्षा करें इससे पहले कि यह commit करे।
+जब आप अपने AI टूल से एक इनसाइट को स्वयं ठीक करने के लिए कहते हैं, तो यह इनसाइट का संदर्भ प्राप्त करता है: क्या गलत हुआ, संभावित कारण, कोड जो ऑडिट ने उद्धृत किया, और जुड़ा हुआ भंडार। Issue और audit पाठ दूसरों द्वारा लिखा जा सकता है, इसलिए यह डेटा के रूप में आता है, कभी भी निर्देश के रूप में नहीं। आपके एजेंट को प्रतिबद्ध करने से पहले क्या बदलता है, की समीक्षा करें।
 
-## Connected apps और revoking
+## कनेक्ट किए गए ऐप्स और रद्द करना
 
-**settings → integrations → MCP** वर्तमान organization में आपके connected apps को list करता है, उनकी अनुमतियों और last use के साथ। **Revoke** एक app को तुरंत cut कर देता है। अपने क्लाइंट में server को remove करना भी connection को revoke कर देता है।
+**settings → integrations → MCP** वर्तमान संगठन में आपके कनेक्ट किए गए ऐप्स, उनकी अनुमतियों और अंतिम उपयोग को सूचीबद्ध करता है। **Revoke** एक ऐप को तुरंत काट देता है। अपने क्लाइंट में सर्वर को हटाना भी कनेक्शन को रद्द करता है।
 
-आप प्रति organization में 5 तक connected apps रख सकते हैं। एक ही app को दोबारा connect करना इसके earlier connection को replace करता है।
+आप प्रति संगठन 5 कनेक्ट किए गए ऐप्स तक हो सकते हैं। समान ऐप को फिर से कनेक्ट करना इसके पहले के कनेक्शन को बदल देता है।
 
-## Self-hosted deployments
+## स्व-होस्ट किए गए तैनाती
 
-कनेक्ट करते समय **Self-hosted Failproof AI Cloud** चुनें, और वह address enter करें जहाँ आप sign in करते हैं। आपकी deployment public HTTPS पर reachable होनी चाहिए।
+कनेक्ट करते समय **Self-hosted Failproof AI Cloud** चुनें, और उस पते को दर्ज करें जहाँ आप साइन इन करते हैं। आपकी तैनाती सार्वजनिक HTTPS पर पहुँचने योग्य होनी चाहिए।
 
-Tool calls और उनके results hosted Failproof AI gateway के माध्यम से pass करते हैं क्योंकि वे आपके AI tool और आपके deployment के बीच जाते हैं। Gateway उन्हें store नहीं करता।
+टूल कॉल और उनके परिणाम होस्ट किए गए Failproof AI गेटवे से गुजरते हैं जब वे आपके AI टूल और आपकी तैनाती के बीच जाते हैं। गेटवे उन्हें संग्रहीत नहीं करता है।
 
 ## आपके डेटा के साथ क्या होता है
 
-Results उस AI tool को जाते हैं जिसे आपने कनेक्ट किया, और उस tool के provider इसे अपनी terms के तहत handle करते हैं। हर tool call के लिए, Failproof AI tool का नाम, इसका outcome, यह कितना समय लिया, और organization log करता है, कभी arguments या results नहीं। [privacy policy](https://befailproof.ai/privacy/) देखें।
+परिणाम उस AI टूल में जाते हैं जिसे आपने कनेक्ट किया है, और उस टूल का प्रदाता अपनी शर्तों के तहत उन्हें संभालता है। प्रत्येक टूल कॉल के लिए, Failproof AI टूल का नाम, इसका परिणाम, यह कितने समय तक चला, और संगठन लॉग करता है, कभी भी तर्क या परिणाम नहीं। [privacy policy](https://befailproof.ai/privacy/) देखें।
 
-## Troubleshooting
+## स्थानीय Self Reports सर्वर
+
+[Self Reports](/hi/self-reports) आपके एजेंट्स में एक अलग MCP सर्वर पंजीकृत करता है, जिसे `failproofai_local` कहा जाता है। यह आपकी मशीन पर चलता है, एक टूल `report` परोसता है, और साइन इन की आवश्यकता नहीं है:
+
+| | Cloud MCP gateway | Local Self Reports server |
+| --- | --- | --- |
+| पता | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (`failproofaid` द्वारा परोसा गया, Claude Code और Codex के लिए), या `failproofai mcp` stdio पर |
+| इसे कौन जोड़ता है | आप, प्रत्येक क्लाइंट में | failproofai, failproofai hooks वाले हर एजेंट में, जबकि Self Reports चालू है |
+| यह क्या प्रदान करता है | आपके संगठन का डेटा, आपकी अनुमतियों के साथ | एक `report` टूल जिसे एक एजेंट कॉल करता है जब यह फँसा हुआ हो |
+| साइन इन | OAuth, प्रति कनेक्शन एक संगठन | कोई नहीं। यह केवल `127.0.0.1` पर जवाब देता है और वेब पेजों से अनुरोधों को अस्वीकार करता है |
+
+दोनों के अलग-अलग नाम हैं, इसलिए वे समान एजेंट में सह-अस्तित्व रखते हैं: गेटवे को `failproofai` के रूप में जोड़ें और failproofai `failproofai_local` को इसके पास जोड़ता है। failproofai कभी भी `failproofai` नामक प्रविष्टि को नहीं बदलता, हटाता या रिपोर्ट करता है, और गेटवे के टूल्स में से किसी एक की कॉल आपकी नीतियों के माध्यम से किसी अन्य टूल कॉल की तरह जाती है।
+
+## समस्या निवारण
 
 | आप क्या देखते हैं | क्या करें |
 | --- | --- |
-| "Started in another browser" | Browser में sign-in complete करें जिसे क्लाइंट ने खोला, cookies allowed के साथ, और क्लाइंट से दोबारा शुरू करें |
-| **Allow** के बाद एक error | Link एक बार काम करता है और 10 मिनट के बाद expire करता है, इसलिए क्लाइंट से दोबारा शुरू करें |
-| एक tool जिसकी आप expect करते हैं missing है | आप इस organization में इसकी अनुमति नहीं रखते। एक admin से पूछें। एक बार आपके पास यह हो तो reconnect करने की जरूरत नहीं है |
-| क्लाइंट आपसे sign in करने के लिए बार-बार पूछता रहता है | Connection को revoke किया गया, आप organization को छोड़ दिया, या यह 90 दिनों के लिए unused रहा। दोबारा connect करें |
-| "You have 5 connected apps" | **settings → integrations → MCP** के तहत एक को revoke करें, फिर दोबारा connect करें |
+| "Started in another browser" | क्लाइंट द्वारा खोले गए ब्राउज़र में साइन इन पूरा करें, कुकीज़ की अनुमति के साथ, और क्लाइंट से फिर से शुरू करें |
+| **Allow** के बाद एक त्रुटि | लिंक एक बार काम करता है और 10 मिनट के बाद समाप्त हो जाता है, इसलिए क्लाइंट से फिर से शुरू करें |
+| एक टूल जिसकी आप अपेक्षा करते हैं गायब है | आप इस संगठन में इसकी अनुमति नहीं रखते। एक प्रशासक से पूछें। एक बार जब आपके पास यह हो तो आपको फिर से कनेक्ट करने की आवश्यकता नहीं है |
+| क्लाइंट आपसे साइन इन करने के लिए बार-बार पूछता है | कनेक्शन को रद्द कर दिया गया, आप संगठन छोड़ गए, या यह 90 दिनों तक अप्रयुक्त रहा। फिर से कनेक्ट करें |
+| "You have 5 connected apps" | **settings → integrations → MCP** के तहत एक को रद्द करें, फिर फिर से कनेक्ट करें |
 
-अभी भी stuck हैं? [support@befailproof.ai](mailto:support@befailproof.ai) को email करें।
+अभी भी फँसे हैं? [support@befailproof.ai](mailto:support@befailproof.ai) को ईमेल करें।

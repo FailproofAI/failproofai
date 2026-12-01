@@ -1,16 +1,16 @@
 ---
 title: "Failproof AI CLI"
-description: "Cài đặt hooks, quản lý chính sách cục bộ, kết nối Cloud, và vận hành daemon cục bộ."
+description: "Cài đặt hooks, quản lý chính sách cục bộ, kết nối Cloud và vận hành daemon cục bộ."
 icon: "terminal"
 ---
 
-Cài đặt CLI cục bộ bằng `npm install -g failproofai`. Chạy nó mà không có đối số để mở bảng điều khiển chính sách cục bộ.
+Cài đặt CLI cục bộ bằng `npm install -g failproofai`. Chạy lệnh này mà không có đối số nào để mở bảng điều khiển chính sách cục bộ.
 
-Gói này yêu cầu Node.js 20.9 trở lên. Bun 1.3 trở lên được hỗ trợ cho phát triển và cài đặt từ nguồn. `failproofai configure` và `failproofai setup` là các bí danh cho `failproofai config`. `failproofai policy`, `failproofai pack` và `failproofai p` đều là các cách viết của `failproofai policies` — các gói và chính sách đơn lẻ trước đây là ba lệnh cho một ý tưởng và bây giờ là một. Các cách viết cũ vẫn hoạt động, với hai ngoại lệ: `pack list <source>` giờ là `policies show <source>`, và `pack build` giờ là `publish`.
+Gói này yêu cầu Node.js 20.9 trở lên. Bun 1.3 trở lên được hỗ trợ cho phát triển và cài đặt từ nguồn. `failproofai configure` và `failproofai setup` là các bí danh của `failproofai config`. `failproofai policy`, `failproofai pack` và `failproofai p` đều là cách viết khác nhau của `failproofai policies` — packs và chính sách riêng lẻ trước đây là ba lệnh cho một ý tưởng và hiện nay chỉ là một. Các cách viết cũ vẫn hoạt động, có hai ngoại lệ: `pack list <source>` giờ là `policies show <source>`, và `pack build` giờ là `publish`.
 
 ## Thiết lập một máy
 
-Cài đặt CLI, sau đó đọc khóa máy vào shell. `read -s` nhận nó ở một lời nhắc không phản hồi, do đó nó không bao giờ xuất hiện trong một lệnh:
+Cài đặt CLI, sau đó đọc khóa máy vào shell. `read -s` nhận nó ở một lời nhắc không hiển thị, vì vậy nó không bao giờ xuất hiện trong một lệnh:
 
 ```bash
 npm install -g failproofai
@@ -25,99 +25,99 @@ failproofai policies add FailproofAI/policies
 failproofai config --status
 ```
 
-`failproofai config` là toàn bộ thiết lập: nó cài đặt dịch vụ `failproofaid` (root một lần — trong terminal nó yêu cầu mật khẩu sudo của bạn, và hỏi lại nếu nó hết hạn trước khi thiết lập kết thúc; không có terminal nó sử dụng `sudo -n` và không bao giờ nhắc), kết nối hooks vào mọi CLI tác nhân mà nó tìm thấy, và kết nối đến Cloud. Không có terminal — CI, một container, một tác nhân điều khiển nó — nó áp dụng thay vì hỏi, và thoát 1 nếu bất cứ điều gì nó được yêu cầu làm không xảy ra.
+`failproofai config` là toàn bộ quá trình thiết lập: nó cài đặt dịch vụ `failproofaid` (root một lần — trong terminal, nó yêu cầu mật khẩu sudo của bạn, và hỏi lại nếu hết hạn trước khi thiết lập kết thúc; không có terminal, nó sử dụng `sudo -n` và không bao giờ nhắc), kết nối hooks vào mọi agent CLI mà nó tìm thấy, và kết nối với Cloud. Không có terminal — CI, một container, một agent điều khiển nó — nó áp dụng thay vì hỏi, và thoát 1 nếu bất cứ điều gì nó được yêu cầu làm không xảy ra.
 
-Trong một terminal, bước **Connect to cloud** trên một máy chưa được kết nối bắt đầu **logging in to FailproofAI Cloud** ngay lập tức; nhấn Tab để xem các tùy chọn khác, **Paste an API key** hoặc **Use open source**. Đăng nhập mở một liên kết — hoặc in nó qua SSH hoặc không có màn hình, để mở trên bất kỳ thiết bị nào — nơi bạn đăng ký hoặc đăng nhập, chọn hoặc tạo một tổ chức, và cấp phép cho máy; terminal tự động nhận được phê duyệt và hiển thị ai đã phê duyệt nó và cho tổ chức nào. Khóa chỉ được tạo khi thiết lập kết thúc, sau khi daemon được cài đặt. Trên một máy đã kết nối với một khóa hoạt động, bước này là một menu với **Keep current connection** đầu tiên, do đó chạy lại thiết lập không bao giờ mở trình duyệt tự động; một khóa được lưu không còn hoạt động bắt đầu đăng nhập lại ngay lập tức, và nói lý do tại sao. Đăng nhập lại tạo một khóa mới và để khóa cũ hoạt động cho đến khi bạn thu hồi nó. Một Cloud từ trước khi đăng nhập trình duyệt nói vậy và cung cấp các tùy chọn khác.
+Trong terminal, bước **Kết nối với cloud** trên một máy chưa được kết nối bắt đầu **đăng nhập vào FailproofAI Cloud** ngay lập tức; nhấn Tab cho các tùy chọn khác, **Dán khóa API** hoặc **Sử dụng mã nguồn mở**. Đăng nhập mở một liên kết — hoặc in nó qua SSH hoặc không có màn hình, để mở trên bất kỳ thiết bị nào — nơi bạn đăng ký hoặc đăng nhập, chọn hoặc tạo một tổ chức, và ủy quyền cho máy; terminal tự nhận được phê duyệt và hiển thị ai đã phê duyệt nó và cho tổ chức nào. Khóa chỉ được tạo khi thiết lập kết thúc, sau khi daemon được cài đặt. Trên một máy đã được kết nối với một khóa hoạt động, bước này là một menu với **Giữ kết nối hiện tại** trước tiên, vì vậy chạy lại thiết lập không bao giờ mở trình duyệt; một khóa đã lưu không còn hoạt động bắt đầu đăng nhập lại ngay lập tức, và nói tại sao. Đăng nhập lại tạo một khóa mới và để khóa cũ hoạt động cho đến khi bạn hủy nó. Cloud từ trước khi đăng nhập trình duyệt nói vậy và cung cấp các tùy chọn khác.
 
-Nó chọn **no** chính sách. Đó là công việc của lệnh thứ hai, và nếu không có nó một máy vừa được cấu hình không thực thi gì ngoài bảo vệ luôn bật.
+Nó chọn **không có** chính sách. Đó là công việc của lệnh thứ hai, và không có nó, một máy vừa được cấu hình sẽ không thực thi bất cứ điều gì ngoài bộ bảo vệ luôn bật.
 
-Ưu tiên biến môi trường hơn `--token`: một đối số dòng lệnh có thể đọc được từ `ps` bởi mọi người dùng trên hộp. Đó là tất cả những gì biến bảo vệ — một khóa được nhập vào bất kỳ lệnh nào, `export` cũng bao gồm, vẫn nằm trong lịch sử shell, đó là lý do tại sao nó được đọc bằng `read -s` ở trên. Trong CI, đặt nó từ kho bí mật và giữ tracing shell (`set -x`) tắt, hoặc trace sẽ in nó.
+Ưu tiên biến môi trường hơn `--token`: một đối số dòng lệnh có thể đọc được từ `ps` bởi mọi người dùng trên máy. Đó là tất cả những gì biến bảo vệ — một khóa được nhập vào bất kỳ lệnh nào, `export` bao gồm, vẫn nằm trong lịch sử shell, đó là lý do tại sao nó được đọc bằng `read -s` ở trên. Trong CI, đặt nó từ kho bí mật và giữ tracing shell (`set -x`) tắt, hoặc trace sẽ in nó.
 
 <Warning>
-  `--connect <url>` ghi danh một máy **đã được thiết lập**. Nó trả về ngay khi ghi danh thành công — nó không cài đặt daemon và không kết nối bất kỳ hooks nào. Sử dụng `failproofai config` đơn thuần (hoặc `failproofai config --token <key>`) trên một máy chưa được thiết lập, hoặc nó sẽ được đọc là đã kết nối trong khi thu thập và thực thi không gì cả.
+  `--connect <url>` ghi danh một máy đã được **thiết lập**. Nó trả về ngay khi ghi danh thành công — nó không cài đặt daemon và không kết nối bất kỳ hooks nào. Sử dụng `failproofai config` đơn giản (hoặc `failproofai config --token <key>`) trên một máy chưa được thiết lập, hoặc nó sẽ được đọc là đã kết nối trong khi thu thập và thực thi không có gì.
 </Warning>
 
 Chạy `failproofai` mà không có đối số để mở bảng điều khiển chính sách cục bộ.
 
 | Lệnh | Kết quả |
 | --- | --- |
-| `failproofai config` | Thiết lập máy: agents, daemon, và Cloud — đăng nhập qua trình duyệt, dán khóa, hoặc giữ mã nguồn mở. Mỗi agent trên máy cũng nhận được một kỹ năng `failproofai` nhỏ chỉ nó vào [FailproofAI skills](https://github.com/FailproofAI/skills) trực tuyến |
-| `failproofai config --token <key>` | Thiết lập và kết nối trong một lần, không hỏi gì. Một khóa mang `jev:evaluate` cũng bật [Jev through FailproofAI Cloud](/vi/reference/jev-cloud) ở chế độ quan sát, trừ khi `jev.json` đã tồn tại hoặc `--no-transcripts` được đưa ra |
-| `failproofai config --connect <url>` | Ghi danh một máy **đã** được thiết lập — không daemon, không hooks |
-| `failproofai config --status` | Hiển thị kết nối, daemon, delivery, và trạng thái tạm dừng |
-| `failproofai policies` | Liệt kê chính sách tích hợp, tùy chỉnh, convention, pack, và do Cloud quản lý |
-| `failproofai policies --install` | Kết nối hooks vào CLI agent của bạn. Không bật chính sách nào |
+| `failproofai config` | Thiết lập máy: agents, daemon, và Cloud — đăng nhập qua trình duyệt, dán một khóa, hoặc giữ mã nguồn mở. Mọi agent trên máy cũng nhận được một kỹ năng `failproofai` nhỏ chỉ nó tới [FailproofAI skills](https://github.com/FailproofAI/skills) trực tuyến |
+| `failproofai config --token <key>` | Thiết lập và kết nối trong một lần, không hỏi gì. Một khóa có `jev:evaluate` cũng bật [Jev qua FailproofAI Cloud](/vi/reference/jev-cloud) ở chế độ quan sát, trừ khi `jev.json` đã tồn tại hoặc `--no-transcripts` được đưa ra |
+| `failproofai config --connect <url>` | Ghi danh một máy đã được **thiết lập** — không daemon, không hooks |
+| `failproofai config --status` | Hiển thị kết nối, daemon, truyền tải, và trạng thái tạm dừng |
+| `failproofai policies` | Liệt kê chính sách tích hợp, tùy chỉnh, quy ước, pack, và được quản lý bởi Cloud |
+| `failproofai policies --install` | Kết nối hooks vào agent CLI của bạn. Không bật bất kỳ chính sách nào |
 | `failproofai policies add <name>` | Bật một chính sách — một tích hợp, hoặc `<pack-id>:<name>` từ một pack đã cài đặt |
 | `failproofai policies remove <name>` | Tắt một chính sách, cách đặt tên tương tự |
 | `failproofai policies --uninstall` | Tắt chính sách hoặc xóa hooks harness |
-| `failproofai policies show <owner>/<repo>` | Những gì một pack chứa, đọc từ manifest của nó, trước khi bạn lấy nó |
+| `failproofai policies show <owner>/<repo>` | Những gì một pack mang theo, được đọc từ manifest của nó, trước khi bạn lấy nó |
 | `failproofai policies show <owner>/<repo> --releases` | Mọi phiên bản nó đã xuất bản, và cái nào ở đây |
-| `failproofai policies add <source>` | Cài đặt policy pack từ bản phát hành GitHub; không có tag lấy phiên bản mới nhất và ghim nó |
-| `failproofai publish` | Gửi chính sách của bạn như một pack; `--init` viết một để bắt đầu từ, và `--min-cli-version <version>` đặt CLI cũ nhất có thể cài đặt nó ([Jev checks in a pack](/vi/policies/publish-a-pack#jev-checks-in-a-pack)) |
+| `failproofai policies add <source>` | Cài đặt một policy pack từ GitHub release; không có tag lấy phiên bản mới nhất và ghim nó |
+| `failproofai publish` | Gửi chính sách của bạn dưới dạng một pack; `--init` viết một để bắt đầu từ, và `--min-cli-version <version>` đặt CLI cũ nhất có thể cài đặt nó ([Jev kiểm tra trong pack](/vi/policies/publish-a-pack#jev-checks-in-a-pack)) |
 | `failproofai policies remove <publisher/name>` | Gỡ cài đặt một pack |
 | `failproofai audit` | Quét lịch sử agent cục bộ và mở chế độ xem kiểm toán cục bộ |
 | `failproofai audit --schedule [days] --email <address>` | Lên lịch quét cục bộ định kỳ và gửi email kết quả của chúng |
 | `failproofai audit --status` | Hiển thị địa chỉ báo cáo, khoảng thời gian, và quét được lên lịch tiếp theo |
 | `failproofai audit --no-schedule` | Dừng quét định kỳ mà không xóa lịch sử kiểm toán |
-| `failproofai harness list` | Liệt kê các đường dẫn capture bổ sung |
+| `failproofai harness list` | Liệt kê các đường dẫn захватывают bổ sung |
 | `failproofai otel status` | Kiểm tra báo cáo [OpenTelemetry](/vi/reference/otel) tùy chọn |
 | `failproofai jev --url <url> --key-stdin` | Thiết lập Jev trong một bước; nhà cung cấp được lấy từ máy chủ của URL |
-| `failproofai jev setup --provider <kind> --key-stdin` | Cho phép [Jev](/vi/reference/jev-providers) phán xét lệnh gọi công cụ thông qua điểm cuối và khóa của riêng bạn |
-| `failproofai jev setup --provider failproofai` | Cho phép Jev phán xét lệnh gọi công cụ [thông qua FailproofAI Cloud](/vi/reference/jev-cloud), với khóa Cloud của máy này |
-| `failproofai jev setup --mode <m>` | Chuyển chế độ Jev: `enforce`, `observe`, hoặc `off` (giữ cấu hình, dừng hỏi Jev) |
-| `failproofai jev status` | Hiển thị cấu hình Jev, quyền của nó và fallback gần đây; không bao giờ khóa |
+| `failproofai jev setup --provider <kind> --key-stdin` | Cho phép [Jev](/vi/reference/jev-providers) đánh giá các cuộc gọi công cụ thông qua điểm cuối của riêng bạn và khóa |
+| `failproofai jev setup --provider failproofai` | Cho phép Jev đánh giá các cuộc gọi công cụ [qua FailproofAI Cloud](/vi/reference/jev-cloud), với khóa Cloud của máy này |
+| `failproofai jev setup --mode <m>` | Chuyển đổi chế độ của Jev: `enforce`, `observe`, hoặc `off` (giữ cấu hình, dừng hỏi Jev) |
+| `failproofai jev status` | Hiển thị cấu hình Jev, quyền của nó và dự phòng gần đây; không bao giờ khóa |
 | `failproofai jev test` | Gửi một yêu cầu Jev trực tiếp và hiển thị độ trễ và phiên bản của nó; thoát 1 khi câu trả lời muộn cho hooks hoặc sai |
 | `failproofai jev models` | Liệt kê các id mô hình `GET <base>/models` nói một điểm cuối phục vụ |
 | `failproofai jev remove` | Tắt Jev; hooks chạy chính sách regex chính xác như trước |
-| `failproofai flush --wait` | Gửi spool sự kiện hiện tại |
+| `failproofai flush --wait` | Truyền tải spool sự kiện hiện tại |
 | `failproofai backfill --since 30d` | Đọc lại lịch sử đã vượt qua trước đó |
-| `failproofai config --pause [duration]` | Tạm dừng một phiên cục bộ trong 30 phút theo mặc định, lên tới 8 giờ |
-| `failproofai config --resume` | Tiếp tục một phiên cục bộ đã tạm dừng; thêm `--all` để xóa tất cả các tạm dừng |
+| `failproofai config --pause [duration]` | Tạm dừng một phiên cục bộ trong 30 phút theo mặc định, tối đa 8 giờ |
+| `failproofai config --resume` | Tiếp tục một phiên cục bộ bị tạm dừng; thêm `--all` để xóa tất cả các tạm dừng |
 | `failproofai update` | Hoàn thành di chuyển gói và cập nhật daemon |
-| `failproofai migrate --dry-run` | Xem trước hoặc chạy di chuyển bố cục nhà đang chờ xử lý |
+| `failproofai migrate --dry-run` | Xem trước hoặc chạy các di chuyển bố cục nhà đang chờ xử lý |
 | `failproofai uninstall` | Xóa hooks, kỹ năng `failproofai` và daemon trước khi xóa gói |
 | `failproofai --version` | In phiên bản gói được cài đặt |
-| `failproofai --help` | Hiển thị lệnh và cách sử dụng toàn cục |
-| `failproofai help <command>` | Hiển thị tùy chọn và ví dụ của một lệnh, giống như `failproofai <command> --help` |
-| `failproofai <command> --no-color` | In mà không có màu, giống như `NO_COLOR=1`; đi trước hoặc sau bất kỳ lệnh nào |
+| `failproofai --help` | Hiển thị các lệnh và cách sử dụng toàn cục |
+| `failproofai help <command>` | Hiển thị các tùy chọn và ví dụ của một lệnh, giống như `failproofai <command> --help` |
+| `failproofai <command> --no-color` | In mà không có màu, giống như `NO_COLOR=1`; đứng trước hoặc sau bất kỳ lệnh nào |
 
 ## Cờ cấu hình
 
 | Cờ | Sử dụng |
 | --- | --- |
 | `--token <key>` | Thiết lập và kết nối không tương tác; cũng đọc từ `FAILPROOFAI_CLOUD_TOKEN` |
-| `--oss` | Sử dụng mã nguồn mở mà không có kết nối Cloud; kết nối hiện có được để nguyên |
+| `--oss` | Sử dụng mã nguồn mở mà không có kết nối Cloud; kết nối hiện tại được để nguyên |
 | `--agents <a,b>` | Theo dõi các agent này, hoặc `all`, mà không hỏi |
 | `--url <url>` | Kết nối đến nơi khác hơn `app.befailproof.ai`; cũng đọc từ `FAILPROOFAI_CLOUD_URL` |
-| `--connect <url>` | Chỉ ghi danh, trên máy đã được thiết lập. Bỏ qua daemon và mọi hook |
-| `--machine-id <id>` | ID máy cho `--connect`; mặc định là ID ổn định |
-| `--machine-label <name>` | Riêng lẻ, đổi tên một máy **đã kết nối**; nó không bao giờ chạy thiết lập. Với `--token`, kết nối dưới tên đó; một khóa chỉ được đặt trong `FAILPROOFAI_CLOUD_TOKEN` không đủ, bởi vì `--machine-label` mà không `--token` là một đổi tên. Với `--oss` hoặc `--agents`, nó đổi tên một máy đã kết nối và bị từ chối trước thiết lập trên cái chưa được: `--oss` không bao giờ kết nối, và `--agents` cần một khóa hoặc một đăng nhập Cloud tương tác để kết nối |
-| `--no-transcripts` | Gửi quyết định mà không có nội dung bảng điểm, và không bật Cloud Jev, có thể gửi mỗi lệnh gọi công cụ được kiểm tra và lời nhắc gần đây; một `jev.json` chạy Jev qua FailproofAI Cloud bị xóa |
-| `--disconnect` | Dừng lấy chính sách Cloud và gửi sự kiện. Cũng xóa khóa Jev Cloud và `jev.json` đặt tên FailproofAI Cloud; thiết lập Jev của riêng bạn được để lại |
+| `--connect <url>` | Chỉ ghi danh, trên một máy đã được thiết lập. Bỏ qua daemon và mọi hook |
+| `--machine-id <id>` | ID máy cho `--connect`; mặc định là một ID ổn định |
+| `--machine-label <name>` | Tự nó, đổi tên một máy đã được **kết nối**; nó không bao giờ chạy thiết lập. Với `--token`, kết nối dưới tên đó; một khóa đặt chỉ trong `FAILPROOFAI_CLOUD_TOKEN` không đủ, vì `--machine-label` mà không có `--token` là một đổi tên. Với `--oss` hoặc `--agents`, nó đổi tên một máy đã kết nối và bị từ chối trước thiết lập trên máy không có: `--oss` không bao giờ kết nối, và `--agents` cần một khóa hoặc đăng nhập Cloud tương tác để kết nối |
+| `--no-transcripts` | Gửi quyết định mà không có nội dung bảng điểm, và không bật Cloud Jev, sẽ gửi từng lệnh công cụ được kiểm tra và lời nhắc gần đây; một `jev.json` chạy Jev qua FailproofAI Cloud bị xóa |
+| `--disconnect` | Dừng lấy chính sách Cloud và truyền tải sự kiện. Cũng loại bỏ khóa Cloud Jev và `jev.json` đặt tên FailproofAI Cloud; thiết lập Jev của riêng bạn được để lại |
 | `--status` | Hiển thị trạng thái máy hiện tại |
-| `--pause [duration]` | Tạm dừng phiên mới nhất trong thư mục hiện tại; chấp nhận giây, phút, hoặc giờ và mặc định là 30 phút |
-| `--resume` | Kết thúc một tạm dừng phù hợp sớm hơn |
+| `--pause [duration]` | Tạm dừng phiên mới nhất trong thư mục hiện tại; chấp nhận giây, phút hoặc giờ và mặc định 30 phút |
+| `--resume` | Kết thúc một tạm dừng khớp sớm hơn |
 | `--session <id>` | Nhắm mục tiêu một phiên rõ ràng để tạm dừng hoặc tiếp tục |
 | `--all` | Với `--resume`, kết thúc mọi tạm dừng hoạt động |
 
-Các tạm dừng cục bộ tạm dừng chính sách tích hợp, tùy chỉnh, convention, và pack cho một phiên. Chúng luôn hết hạn, tối đa 8 giờ sau khi tạm dừng đầu tiên trong một lần chạy, và chúng không vô hiệu hóa chính sách do Cloud quản lý hoặc `block-failproofai-commands`, luôn bật và không thể bị vô hiệu hóa hoặc tạm dừng. Bảo vệ đó từ chối các cách trực tiếp một agent được trang bị có thể tạm dừng chính nó: chạy `failproofai config --pause`, hoặc viết tệp tạm dừng dưới `~/.failproofai/state/sessions/`. Nó đọc lệnh, không phải những gì một script làm khi nó chạy, do đó một script agent viết và sau đó chạy vẫn có thể đạt đến cùng một trạng thái. Tệp tạm dừng được kiểm tra để xác định hết hạn giới hạn và bắt đầu không quá một phút trong tương lai, không phải để xem ai đã viết nó.
+Tạm dừng cục bộ tạm ngừng chính sách tích hợp, tùy chỉnh, quy ước và pack cho một phiên. Chúng luôn hết hạn, tối đa 8 giờ sau lần tạm dừng đầu tiên trong một lần chạy, và chúng không vô hiệu hóa chính sách được quản lý bởi Cloud hoặc `block-failproofai-commands`, luôn bật và không thể bị vô hiệu hóa hoặc tạm dừng. Bộ bảo vệ đó từ chối những cách trực tiếp một agent được lắp có thể tạm dừng chính nó: chạy `failproofai config --pause`, hoặc viết tệp tạm dừng dưới `~/.failproofai/state/sessions/`. Nó đọc lệnh, không phải những gì một script làm khi nó chạy, vì vậy một script agent viết và sau đó chạy vẫn có thể đạt tới cùng một trạng thái. Tệp tạm dừng được kiểm tra cho hết hạn bị giới hạn và bắt đầu không quá một phút trong tương lai, không phải cho ai viết nó.
 
 ## Cờ chính sách
 
 | Cờ | Sử dụng |
 | --- | --- |
-| `--install`, `-i` | Cài đặt hooks harness. Các tên sau nó bật các chính sách đó; không có, không thay đổi chính sách |
+| `--install`, `-i` | Cài đặt hooks harness. Các tên sau nó bật các chính sách đó; không có cái nào, không thay đổi chính sách |
 | `--uninstall`, `-u` | Tắt chính sách hoặc xóa hooks |
 | `--cli <names...>` | Nhắm mục tiêu một hoặc nhiều harness được hỗ trợ |
 | `--scope user\|project\|local\|all` | Chọn phạm vi cấu hình; `all` cho gỡ cài đặt |
-| `--beta` | Bao gồm các chính sách beta |
-| `--custom`, `-c <path>` | Với `--install`, xác thực và tải một tệp chính sách tùy chỉnh; lặp lại được. `--uninstall -c` xóa mọi tệp chính sách tùy chỉnh |
+| `--beta` | Bao gồm chính sách beta |
+| `--custom`, `-c <path>` | Với `--install`, xác nhận và tải tệp chính sách tùy chỉnh; lặp lại được. `--uninstall -c` loại bỏ mọi tệp chính sách tùy chỉnh |
 | `--policy`, `--only <a,b>` | Cài đặt chỉ những chính sách này từ một pack |
-| `--category <x,y>` | Cài đặt chỉ những danh mục này từ một pack |
-| `--all` | Liệt kê mọi chính sách; với pack, cài đặt tất cả nó |
-| `--releases` | Với `show`, liệt kê các bản phát hành của pack và cái nào được cài đặt |
+| `--category <x,y>` | Cài đặt chỉ những thể loại này từ một pack |
+| `--all` | Liệt kê mọi chính sách; với pack, cài đặt tất cả của nó |
+| `--releases` | Với `show`, liệt kê phiên bản của pack và cái nào được cài đặt |
 
-## Cờ delivery và maintenance
+## Cờ truyền tải và bảo trì
 
 | Lệnh | Cờ |
 | --- | --- |
@@ -127,14 +127,14 @@ Các tạm dừng cục bộ tạm dừng chính sách tích hợp, tùy chỉnh
 | `migrate` | `--dry-run` |
 | `uninstall` | `--purge`, `--dry-run`, `--yes` (`-y`) |
 
-### Backfill per harness
+### Backfill mỗi harness
 
-`backfill` gửi lại lịch sử mà collector đã đọc, trên một máy kết nối với Cloud. `--since` đặt cửa sổ cho hầu hết các harness, với hai ngoại lệ:
+`backfill` gửi lại lịch sử mà collector đã đọc, trên một máy kết nối với Cloud. `--since` đặt cửa sổ cho hầu hết các harness, có hai ngoại lệ:
 
-- **Goose, OpenCode và Devin** gửi toàn bộ lịch sử của chúng, bất kể `--since` nói gì: lịch sử của chúng sống trong một cơ sở dữ liệu mà collector đọc mà không có cửa sổ thời gian, do đó `--dry-run` báo cáo chúng là tất cả các phiên.
-- Lịch sử **Hermes** không được gửi lại bởi `backfill`.
+- **Goose, OpenCode và Devin** gửi toàn bộ lịch sử của chúng, bất kể `--since` nói gì: lịch sử của chúng sống trong một cơ sở dữ liệu mà collector đọc mà không có cửa sổ thời gian, vì vậy `--dry-run` báo cáo chúng là tất cả các phiên.
+- **Hermes** lịch sử không được gửi lại bởi `backfill`.
 
-`failproofai update` nên được chạy sau `npm install -g failproofai@latest`; nó thực hiện di chuyển bố cục nhà, cài đặt nhị phân daemon phù hợp, và khởi động lại dịch vụ. Sau đó nó di chuyển mọi hồ sơ Hermes đã sử dụng FailproofAI vào plugin gốc được liên kết và in một dòng mỗi hồ sơ. `--no-daemon` bỏ qua bước daemon. `update` thoát không phải không âm khi không thể thay thế daemon, một di chuyển thất bại, hoặc hồ sơ Hermes không thể di chuyển (ví dụ vì daemon chạy không thể phục vụ plugin gốc, trong trường hợp đó các hooks shell của nó được để lại).
+`failproofai update` nên được chạy sau `npm install -g failproofai@latest`; nó thực hiện di chuyển bố cục nhà, cài đặt nhị phân daemon phù hợp, và khởi động lại dịch vụ. Nó sau đó di chuyển mọi hồ sơ Hermes đã sử dụng FailproofAI tới plugin gốc được liên kết và in một dòng mỗi hồ sơ. `--no-daemon` bỏ qua bước daemon. `update` thoát khác không có khi daemon không thể được thay thế, một di chuyển thất bại, hoặc hồ sơ Hermes không thể được di chuyển (ví dụ vì daemon đang chạy không thể phục vụ plugin gốc, trong trường hợp đó các hook shell của nó được để lại tại chỗ).
 
 ## Đường dẫn Harness
 
@@ -144,40 +144,46 @@ failproofai harness add-path <harness> [label=]<path>
 failproofai harness remove-path <harness> <path-or-label>
 ```
 
-Các tên harness được hỗ trợ là `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, và `goose`.
+Tên harness được hỗ trợ là `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, và `goose`.
 
-Các nhãn namespace agent ID dẫn xuất khi hai gốc chứa bản sao của cùng một dự án. Các gốc chồng lấp và các nhãn trùng lặp bị từ chối để ngăn chặn thu thập trùng lặp hoặc hỏng cursor. Cấu hình đường dẫn bổ sung tải lại mà không cần khởi động lại daemon.
+Các nhãn không gian agent ID dẫn xuất khi hai gốc chứa bản sao của cùng một dự án. Gốc chồng chéo và nhãn trùng lặp bị từ chối để ngăn chặn nhập bản trùng lặp hoặc sự cố con trỏ. Cấu hình đường dẫn bổ sung tải lại mà không cần khởi động lại daemon.
 
-Các môi trường container có thể thay thế các đường dẫn bổ sung được cấu hình tệp bằng một biến tên `FAILPROOFAI_<HARNESS>_EXTRA_PATHS`, ví dụ:
+Các môi trường container có thể thay thế các đường dẫn bổ sung được cấu hình tệp bằng một biến được phân tách bằng dấu phẩy được đặt tên `FAILPROOFAI_<HARNESS>_EXTRA_PATHS`, ví dụ:
 
 ```bash
 export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/openclaw-b"
 ```
 
-## Biến môi trường
+## Các biến môi trường
 
-Sử dụng các tệp cấu hình cho hành vi máy liên tục. Các biến môi trường hữu ích nhất cho container, kiểm tra, và một quy trình.
+Sử dụng các tệp cấu hình cho hành vi máy liên tục. Các biến môi trường hữu ích nhất cho container, kiểm tra và một quá trình.
 
 | Biến | Sử dụng |
 | --- | --- |
-| `FAILPROOFAI_CLOUD_TOKEN` | Khóa Cloud, thay vì `--token`. Ưu tiên cái này: một đối số có thể đọc được từ `ps` bởi mọi người dùng. Đặt nó bằng `read -s` hoặc từ kho bí mật CI, không bao giờ bằng cách nhập khóa vào một lệnh, nó nằm trong lịch sử shell |
-| `FAILPROOFAI_CLOUD_URL` | URL Cloud, thay vì `--url`. Cùng một biến mà daemon đọc |
-| `FAILPROOFAI_HOME` | Di chuyển bố cục hoàn chỉnh `~/.failproofai` |
+| `FAILPROOFAI_CLOUD_TOKEN` | Khóa Cloud, thay vì `--token`. Ưu tiên cái này: một đối số có thể đọc được từ `ps` bởi mọi người dùng. Đặt nó với `read -s` hoặc từ kho bí mật CI, không bao giờ bằng cách nhập khóa vào một lệnh, nó nằm trong lịch sử shell dù sao |
+| `FAILPROOFAI_CLOUD_URL` | URL Cloud, thay vì `--url`. Cùng một biến daemon đọc |
+| `FAILPROOFAI_HOME` | Di chuyển bố cục `~/.failproofai` hoàn chỉnh |
 | `FAILPROOFAI_LOG_LEVEL` | Đặt chi tiết ghi nhật ký cục bộ |
-| `FAILPROOFAI_HOOK_LOG_FILE` | Viết chẩn đoán hook vào một tệp đã chọn |
-| `FAILPROOFAI_TELEMETRY_DISABLED=1` | Tắt telemetry ẩn danh cho quy trình này |
+| `FAILPROOFAI_HOOK_LOG_FILE` | Viết chẩn đoán hook vào một tệp được chọn |
+| `FAILPROOFAI_TELEMETRY_DISABLED=1` | Vô hiệu hóa đo telemetry ẩn danh cho quá trình này |
 | `FAILPROOFAI_NO_FIRST_RUN=1` | Bỏ qua thiết lập chạy lần đầu tương tác |
 | `FAILPROOFAI_NO_AUTO_AUDIT=1` | Bỏ qua kiểm toán cục bộ sau thiết lập |
 | `FAILPROOFAI_LLM_BASE_URL` | Ghi đè điểm cuối tương thích OpenAI được sử dụng bởi chính sách LLM |
 | `FAILPROOFAI_LLM_API_KEY` | Cung cấp khóa API được sử dụng bởi chính sách LLM |
 | `FAILPROOFAI_LLM_MODEL` | Chọn mô hình được sử dụng bởi chính sách LLM |
-| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | Liên kết tải mô-đun chính sách tùy chỉnh |
-| `FAILPROOFAI_NO_DOWNLOAD=1` | Từ chối tìm nạp pack và nhị phân daemon; những gì được cài đặt tiếp tục thực thi |
-| `FAILPROOFAI_PACK_BASE_URL` | Tìm nạp pack từ một gương thay vì `github.com` |
-| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Thay thế các đường dẫn capture bổ sung được cấu hình cho một harness |
-| `NO_COLOR` | Vô hiệu hóa đầu ra terminal có màu; `--no-color` làm tương tự cho một lệnh |
+| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | Giới hạn tải mô-đun chính sách tùy chỉnh |
+| `FAILPROOFAI_NO_DOWNLOAD=1` | Từ chối tìm nạp packs và nhị phân daemon; những gì được cài đặt tiếp tục thực thi |
+| `FAILPROOFAI_PACK_BASE_URL` | Tìm nạp packs từ một bản sao thay vì `github.com` |
+| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Thay thế các đường dẫn захватывают bổ sung được cấu hình cho một harness |
+| `NO_COLOR` | Vô hiệu hóa đầu ra terminal có màu; `--no-color` làm như vậy cho một lệnh |
 
-Các biến nhà cụ thể agent như `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, và `OPENCLAW_HOME` ghi đè nơi Failproof AI khám phá các phiên cục bộ cho harness đó.
+Các biến nhà cụ thể cho agent như `CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME`, và `OPENCLAW_HOME` ghi đè nơi Failproof AI khám phá các phiên cục bộ cho harness đó.
+
+## Cài đặt hook Agent
+
+Các agent không thể chỉnh sửa các tệp CLI của chúng tải hooks failproofai từ: Claude Code `settings*.json` trong `~/.claude/` và trong `.claude/` của bất kỳ dự án nào, `hooks.json` và `config.toml` của Codex, và các tệp hook và plugin của các agent được hỗ trợ khác, cũng khi chúng tiếp cận chúng thông qua một liên kết tượng trưng. Một dòng ở đó có thể tắt mọi chính sách — trong Claude Code, `"disableAllHooks": true` trong tệp cài đặt có độ ưu tiên cao nhất đặt khóa, mặc dù chỉ cài đặt được quản lý có thể tắt hooks mà cài đặt được quản lý cài đặt — vì vậy `block-failproofai-commands` từ chối những lần viết đó, từ công cụ tệp và từ shell. Nó đánh giá lệnh shell theo văn bản của nó, vì vậy script được viết trước và chạy sau không được nhìn thấy. Bộ bảo vệ này không hạn chế đọc các tệp này; nếu đọc bị từ chối, chính sách `block-read-outside-cwd` từ chối nó. Thay đổi chúng tự mình, hoặc với `failproofai policies --install` và `--uninstall`.
+
+`failproofai config --status` báo cáo một `disableAllHooks` tắt hooks Claude Code của failproofai, và đặt tên tệp đặt nó.
 
 ## Tạm dừng hoặc xóa một máy một cách an toàn
 
@@ -187,7 +193,7 @@ failproofai config --status
 failproofai config --resume
 ```
 
-Tạm dừng phiên cục bộ không vô hiệu hóa chính sách do Cloud quản lý. Khôi phục bản triển khai Cloud từ **fix → deploy policies** trong Cloud khi bản triển khai chính nó là vấn đề.
+Tạm dừng phiên cục bộ không vô hiệu hóa chính sách được quản lý bởi Cloud. Khôi phục triển khai Cloud từ **fix → deploy policies** trong Cloud khi bản phát hành chính nó là vấn đề.
 
 Trước khi xóa gói npm, xóa các hooks đã cài đặt và daemon:
 
@@ -197,8 +203,8 @@ failproofai uninstall --yes
 npm rm -g failproofai
 ```
 
-Chạy `failproofai <command> --help` để xem chi tiết dành riêng cho phiên bản.
+Chạy `failproofai <command> --help` để biết chi tiết dành riêng cho phiên bản.
 
 <Warning>
-  Chạy `failproofai uninstall` trước `npm rm -g failproofai`; npm không xóa các hooks agent được cài đặt, kỹ năng `failproofai` hoặc dịch vụ daemon.
+  Chạy `failproofai uninstall` trước `npm rm -g failproofai`; npm không xóa các hook agent được cài đặt, kỹ năng `failproofai` hoặc dịch vụ daemon.
 </Warning>

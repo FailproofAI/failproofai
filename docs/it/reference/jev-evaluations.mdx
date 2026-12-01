@@ -1,34 +1,34 @@
 ---
 title: "Riferimento di valutazione Jev"
-description: "Tipi di domande, punteggi calibrati, limiti e backfill per le valutazioni di sessione Jev."
+description: "Tipi di domande, punteggi calibrati, limiti e backfill per le valutazioni delle sessioni Jev."
 icon: "list-checks"
 ---
 
-Questa pagina descrive le forme delle domande e le regole di punteggio dietro le [valutazioni Jev](/it/evaluations/jev). Alcune domande richiedono a un modello di *leggere* la conversazione, ma non di *scrivere* a proposito di essa. "Il cliente ha espresso urgenza?" ha due risposte. "Quanto erano frustrati?" ha alcune risposte, in ordine. Conosci ogni risposta prima di porre la domanda.
+Questa pagina descrive le forme di domande e le regole di punteggio dietro le [valutazioni Jev](/it/evaluations/jev). Alcune domande richiedono a un modello di *leggere* la conversazione, ma non di *scrivere* su di essa. "Il cliente ha espresso urgenza?" ha due risposte. "Quanto erano frustrati?" ha alcune risposte, in ordine. Conosci ogni risposta prima di fare la domanda.
 
-Una **valutazione classificatore** è esattamente per quei casi. Scrivi la domanda e le risposte che può fornire, e un piccolo modello costruito per la classificazione restituisce un numero calibrato — mai testo libero.
+Una **valutazione classificatore** è esattamente per quelle. Scrivi la domanda e le risposte che può dare, e un piccolo modello costruito per la classificazione restituisce un numero calibrato — mai testo libero.
 
 <Note>
-Come un giudice, una valutazione classificatore costa una chiamata di modello per sessione. A differenza di un giudice, è un piccolo modello a scopo singolo piuttosto che uno generico, quindi è più veloce ed economico — ma non si spiegherà mai. Se hai bisogno del ragionamento, usa un [giudice](/it/evaluations/judge).
+Come un giudice, una valutazione classificatore costa una chiamata di modello per sessione. A differenza di un giudice, è un piccolo modello a scopo singolo invece di uno generale, quindi è più veloce e più economico — ma non si spiegherà mai. Se hai bisogno del ragionamento, usa un [giudice](/it/evaluations/judge).
 </Note>
 
 ## Quale mi serve?
 
 | Domanda | Uso |
 | --- | --- |
-| Quante chiamate di strumento c'erano? | codice |
+| Quante chiamate di strumenti c'erano? | codice |
 | La sessione era sotto 30 secondi? | codice |
 | Il cliente ha espresso urgenza? | **classificatore** |
-| Quale team dovrebbe gestire questo: fatturazione, tecnico o vendite? | **classificatore** |
+| Quale team dovrebbe gestirlo: fatturazione, tecnico o vendite? | **classificatore** |
 | Quanto era frustrato il cliente? | **classificatore** |
 | La risposta era effettivamente corretta? | **giudice** |
 | Ha seguito la nostra politica di escalation, e perché lo pensi? | **giudice** |
 
-La regola empirica: **contabile → codice, risposte che puoi elencare → classificatore, richiede una spiegazione → giudice.**
+La regola empirica: **contabile → codice, risposte che puoi elencare → classificatore, richiede spiegazione → giudice.**
 
 Non devi decidere in anticipo. Descrivi cosa vuoi misurare e l'assistente sceglie, ti dice quale ha scelto e perché, e puoi cambiarlo.
 
-## I due tipi di domanda
+## I due tipi di domande
 
 ### `noul` — è vero?
 
@@ -48,7 +48,7 @@ Descrivi entrambi i lati. "Nessuna urgenza espressa" è una risposta reale e dir
 
 ### `score` — quanto di questo?
 
-Una rubrica ordinata, **peggiore per prima**. Il risultato è dove la sessione si posiziona, riscalato a 0–1:
+Una rubrica ordinata, **peggio prima**. Il risultato è dove la sessione si posiziona su di essa, riscalata a 0–1:
 
 ```json
 {
@@ -57,10 +57,10 @@ Una rubrica ordinata, **peggiore per prima**. Il risultato è dove la sessione s
 }
 ```
 
-**Una rubrica richiede tre o cinque livelli, e devono essere tutti diversi.** Entrambi i limiti sono misurati, non stilistici:
+**Una rubrica prende tre o cinque livelli, e devono essere tutti diversi.** Entrambi i limiti sono misurati, non stilistici:
 
-- **Due livelli** collassa in quello che `noul` già fa meglio, e **più di cinque** fa sì che il modello si concentri verso il centro invece di impegnarsi. La stessa domanda sulla stessa sessione ha ottenuto 0,00 con due livelli, 0,01 con tre e 0,55 con dieci.
-- **Livelli ripetuti** dividono la risposta arbitrariamente tra loro. Una sessione che era chiaramente arrabbiata ha ottenuto 1,00 rispetto a `["Calm", "Frustrated", "Very angry"]` e 0,66 rispetto a `["Angry", "Angry", "Angry"]` — un numero ben formato che non significa nulla.
+- **Due livelli** collassa in quello che `noul` già fa meglio, e **più di cinque** fa sì che il modello esiti verso il mezzo invece di impegnarsi. La stessa domanda sulla stessa sessione ha avuto punteggio 0.00 con due livelli, 0.01 con tre e 0.55 con dieci.
+- **Livelli ripetuti** dividono la risposta arbitrariamente tra loro. Una sessione che era inequivocabilmente arrabbiata ha avuto punteggio 1.00 contro `["Calm", "Frustrated", "Very angry"]` e 0.66 contro `["Angry", "Angry", "Angry"]` — un numero ben formato che non significa nulla.
 
 Le categorie senza ordine — "fatturazione, tecnico o vendite" — non sono una rubrica. Chiedile come `noul` per categoria, o usa un giudice.
 
@@ -68,21 +68,21 @@ Le categorie senza ordine — "fatturazione, tecnico o vendite" — non sono una
 
 Un classificatore produce un **punteggio** da 0 a 1, esattamente come un giudice, quindi traccia, filtra e attiva avvisi allo stesso modo. Due differenze meritano attenzione:
 
-- **Non c'è ragionamento.** Il campo è vuoto, deliberatamente. Questo modello non si spiega, e inventare una spiegazione sarebbe una fabbricazione piuttosto che una caratteristica.
-- **L'incertezza è etichettata.** Una domanda `score` riporta la sua stessa sicurezza, e un risultato di cui il modello non era sicuro è etichettato `low_confidence` — così "quale di questi dovrebbe esaminare un umano" è un filtro piuttosto che un'ipotesi. Una domanda `noul` non riporta fiducia, quindi non è mai etichettata.
+- **Non c'è ragionamento.** Il campo è vuoto, deliberatamente. Questo modello non si spiega, e inventare una spiegazione sarebbe una falsificazione piuttosto che una funzionalità.
+- **L'incertezza è etichettata.** Una domanda `score` riporta la propria fiducia, e un risultato di cui il modello era incerto è contrassegnato `low_confidence` — quindi "quale di questi dovrebbe guardare un umano" è un filtro piuttosto che un'ipotesi. Una domanda `noul` non riporta fiducia, quindi non è mai contrassegnata.
 
-Le sessioni molto lunghe sono lette in estratti e combinate. Quando una sessione è troppo lunga per essere letta completamente, il risultato dice quanti turni sono stati omessi — non vedrai mai un giudizio formulato su parte di una sessione presentato come uno formulato su tutta.
+Le sessioni molto lunghe vengono lette in estratti e combinate. Quando una sessione è troppo lunga per essere letta completamente, il risultato dice quanti turni sono stati omessi — non vedrai mai un giudizio fatto su parte di una sessione presentato come uno fatto su tutto.
 
 ## Limiti
 
 - **Da tre a cinque livelli di rubrica, tutti distinti.** Vedi sopra; entrambi i limiti sono applicati al momento della creazione.
-- **Una domanda per valutazione.** Se poni due cose ottieni due valutazioni, che è anche quello che vuoi su un grafico.
-- **Modificare la domanda pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi sono tenuti separati piuttosto che mischiati in un'unica linea di tendenza.
-- **Un classificatore produce sempre un punteggio**, mai una metrica o un'affermazione.
-- **Nessun ragionamento**, come sopra. Se un numero farà sì che qualcuno chieda "perché?", scrivi un giudice invece.
+- **Una domanda per valutazione.** Fai due cose e ottieni due valutazioni, che è anche quello che vuoi su un grafico.
+- **Modificare la domanda pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi vengono tenuti separati piuttosto che mescolati in una linea di tendenza.
+- **Un classificatore produce sempre un punteggio**, mai una metrica o un'asserzione.
+- **Nessun ragionamento**, come sopra. Se un numero farà qualcuno chiedersi "perché?", scrivi un giudice invece.
 
 ## Test e backfill
 
-A differenza di un giudice, una valutazione classificatore **può** essere testata prima di distribuirla — [testala](/it/evaluations/test) su sessioni reali allo stesso modo di una valutazione del codice, e leggi i punteggi prima che qualcosa sia attivo.
+A differenza di un giudice, una valutazione classificatore **può** essere testata prima di distribuirla — [testala](/it/evaluations/test) contro sessioni reali allo stesso modo di una valutazione del codice, e leggi i punteggi prima che qualcosa vada in diretta.
 
-Può anche essere [backfilled](/it/evaluations/deploy#score-sessions-you-already-have) su sessioni che hai già. Costa una chiamata di modello per sessione, quindi delimita deliberatamente la finestra piuttosto che rieseguire tutto.
+Può anche essere [riempita](/it/evaluations/deploy#score-sessions-you-already-have) su sessioni che hai già. Costa una chiamata di modello per sessione, quindi delimita la finestra deliberatamente piuttosto che riprodurre tutto.

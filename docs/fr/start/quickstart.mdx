@@ -1,56 +1,61 @@
 ---
 title: "Démarrage rapide"
-description: "Capturez une session d'agent, identifiez un échec et commencez à le prévenir."
+description: "Capturez une session d'agent, identifiez une défaillance et commencez à la prévenir."
 icon: "zap"
 ---
 
-Ce démarrage rapide vous permet de connecter une machine pour qu'elle rapporte des sessions, d'effectuer un audit et de déployer une politique. Utilisez la compétence pour configurer Failproof AI, ou suivez les étapes manuelles.
+Ce démarrage rapide permet à une machine de rapporter des sessions, d'exécuter un audit et de déployer une politique. Dans Cloud, **accueil → configuration initiale** vous guide pour connecter un agent ; dès que ses premières sessions arrivent, le premier audit démarre automatiquement. Utilisez le skill pour configurer Failproof ou suivez les étapes manuelles.
 
-**Quelle est votre situation ?** Si votre agent s'exécute dans l'un des 12 [harnais](/fr/reference/harnesses) pris en charge — une CLI de codage, ou une passerelle comme Hermes ou OpenClaw — suivez les étapes ci-dessous ; vous aurez besoin de Node.js 20.9 ou version ultérieure. Si votre agent n'a pas de harnais, instrumentez-le avec le [SDK Python](/fr/reference/custom-agents) pour le traçage et les audits, puis rejoignez la section [Exécuter votre premier contrôle d'échec](/fr/start/first-audit) ; l'application des politiques sur cette voie nécessite un hook dans votre runtime.
+**Quelle est votre situation ?** Si votre agent s'exécute dans l'un des 12 [harnais](/fr/reference/harnesses) pris en charge — une CLI de codage, ou une passerelle comme Hermes ou OpenClaw — suivez les étapes ci-dessous ; vous avez besoin de Node.js 20.9 ou version ultérieure. Si votre agent ne dispose d'aucun harnais, instrumentez-le avec le [SDK Python](/fr/reference/custom-agents) ou le [SDK TypeScript](/fr/reference/custom-agents-typescript) pour le traçage et les audits, puis rejoignez la section [Exécutez votre premier contrôle de défaillance](/fr/start/first-audit) ; l'application des règles sur ce chemin nécessite un hook dans votre environnement d'exécution.
 
 <Tabs>
-  <Tab title="Utiliser la compétence">
+  <Tab title="Utiliser le skill">
     <Steps>
-      <Step title="Installer les compétences Failproof AI">
+      <Step title="Installer les skills Failproof AI">
         ```bash
         npx skills add FailproofAI/skills
         ```
       </Step>
-      <Step title="Demander à votre agent de tout configurer">
+      <Step title="Demandez à votre agent de tout configurer">
         ```text
         Set up Failproof AI for this project, connect this machine, install the right hooks and policies, and verify that a session arrives.
         ```
 
-        Votre agent inspecte le projet, choisit l'intégration appropriée, effectue la configuration et la vérifie. Consultez le [dépôt de compétences FailproofAI](https://github.com/FailproofAI/skills) pour les compétences individuelles et les options d'installation avancées.
+        Votre agent inspecte le projet, choisit l'intégration appropriée, effectue la configuration et vérifie le bon fonctionnement. Consultez le [dépôt de skills FailproofAI](https://github.com/FailproofAI/skills) pour les skills individuels et les options d'installation avancées.
       </Step>
     </Steps>
   </Tab>
   <Tab title="Configuration manuelle">
-    ## Avant de commencer
-
-1. Ouvrez le [tableau de bord Failproof AI](https://app.befailproof.ai) et créez un compte ou connectez-vous avec votre adresse e-mail professionnelle.
-2. Accédez à **Administration → Keys** et créez une clé avec `events:add` et `policies:pull`.
-3. Copiez le secret à usage unique, puis lisez-le dans un shell sur la machine cible. `read -s` le reçoit via une invite qui n'affiche pas les caractères saisis, de sorte qu'il n'apparaît jamais dans une commande :
-
-```bash
-read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
-```
-
     ## Installation
 
 <Steps>
   <Step title="Installer et connecter Failproof AI">
     ```bash
     npm install -g failproofai
-    FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
+    failproofai config
     ```
 
-    Cette seule commande constitue l'intégralité de la configuration : elle installe le démon local (une seule fois en root), câble les hooks dans chaque CLI d'agent détectée et connecte cette machine au Cloud. Passer la clé via l'environnement plutôt que par `--token` l'empêche d'apparaître dans `ps`, où tous les utilisateurs de la machine peuvent lire les arguments d'une commande. Cela ne la protège pas de l'historique du shell — c'est la lecture avec `read -s` qui s'en charge. En CI, injectez-la comme secret masqué et désactivez le traçage shell (`set -x`), sinon la trace l'affichera.
+    Cette seule commande constitue l'intégralité de la configuration : elle installe le démon local (en root, une seule fois), connecte les hooks à toutes les CLI d'agents détectées et relie cette machine à Cloud.
 
-    Les transcriptions de session sont envoyées par défaut. Ajoutez `--no-transcripts` pour rapporter l'activité des hooks et les décisions de politique sans le contenu des transcriptions.
+    À l'étape **Connexion au cloud**, la configuration vous connecte immédiatement à FailproofAI Cloud (appuyez sur Tab pour les autres options : coller une clé API ou utiliser la version open source). Un lien s'ouvre dans votre navigateur (via SSH, ou sur une machine sans affichage, le lien est affiché dans le terminal pour que vous puissiez l'ouvrir sur n'importe quel appareil). Inscrivez-vous ou connectez-vous, confirmez l'organisation — ou créez-en une directement — puis cliquez sur **Autoriser**. Le nom et les permissions de la clé sont définis pour vous. Vous n'avez pas besoin d'un compte au préalable ; Cloud propose un [plan gratuit](https://befailproof.ai/pricing).
+
+    Le terminal le détecte automatiquement et affiche qui l'a approuvé et pour quelle organisation. Confirmez les agents à tracer, et la configuration se termine. La clé de la machine n'est créée qu'à ce moment-là, après l'installation du démon — ainsi, une configuration abandonnée ne laisse aucune clé derrière elle ; elle apparaît sous **paramètres → clés API**, marquée **cli login**, où vous pouvez la révoquer.
+
+    <Accordion title="Pas de navigateur ni de terminal à disposition ? Utilisez une clé (CI, conteneurs, scripts de provisionnement)">
+      Dans le [tableau de bord Failproof AI](https://app.befailproof.ai), accédez à **paramètres → clés API** (ou **créer une clé** dans **accueil → configuration initiale**). Sous **nouvelle clé**, choisissez **une machine exécutant failproofai** : cela accorde `events:add` et `policies:pull`, ainsi que `jev:evaluate` pour [Jev via FailproofAI Cloud](/fr/reference/jev-cloud). Copiez le secret à usage unique et lisez-le dans un shell sur la machine cible — `read -s` le récupère à une invite sans écho :
+
+      ```bash
+      read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
+      FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
+      ```
+
+      Passer la clé via l'environnement plutôt que via `--token` l'empêche d'apparaître dans `ps`, où tous les utilisateurs de la machine peuvent lire les arguments d'une commande. Cela ne la protège pas de l'historique shell — c'est `read -s` qui s'en charge. En CI, injectez-la comme secret masqué et désactivez le traçage shell (`set -x`), sinon la trace l'affiche. En exécution interactive, vous pouvez également choisir **Coller une clé API** à l'étape **Connexion au cloud**.
+    </Accordion>
+
+    Les transcriptions de sessions sont envoyées par défaut. Ajoutez `--no-transcripts` pour rapporter l'activité des hooks et les décisions de politique sans le contenu des transcriptions.
 
     <Warning>
-      N'utilisez pas `failproofai config --connect <url>` ici. Ce flag enrôle une machine **déjà** configurée et retourne immédiatement — sans démon, sans hooks — de sorte que la machine apparaîtrait dans le Cloud sans rien collecter ni appliquer.
+      N'utilisez pas `failproofai config --connect <url>` ici. Ce flag enrôle une machine **déjà** configurée et revient immédiatement — sans démon, sans hooks — la machine apparaîtrait donc dans Cloud sans rien collecter ni appliquer.
     </Warning>
 
     Si cette machine possède déjà un historique d'agent, prévisualisez et importez les sept derniers jours, puis attendez la fin de la livraison. Ignorez cette étape sur une nouvelle machine.
@@ -61,41 +66,45 @@ read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
     failproofai flush --wait
     ```
 
-    Ouvrez **Sessions** dans Failproof AI et sélectionnez une session importée.
+    Ouvrez **trace → sessions** dans Failproof AI et sélectionnez une session importée.
   </Step>
-  <Step title="Rattacher Failproof AI à un harnais">
-    L'étape précédente a déjà câblé chaque CLI d'agent détectée. Réexécutez-la explicitement pour un harnais particulier si nécessaire, ou pour ajouter un harnais installé ultérieurement. Chacun des 12 est une valeur `--cli` valide — `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, `goose`.
+  <Step title="Associer Failproof AI à un harnais">
+    L'étape précédente a déjà connecté toutes les CLI d'agents détectées. Réexécutez-la pour un harnais spécifique si nécessaire, ou pour ajouter un harnais installé ultérieurement. Chacun des 12 est une valeur `--cli` valide — `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity`, `goose`.
 
     ```bash
     failproofai policies --install --cli claude --scope user     # une CLI de codage
     failproofai policies --install --cli hermes --scope user     # une passerelle Slack/Telegram
     ```
 
-    Le blocage d'un appel d'outil avant son exécution est vérifié sur les 12. Les points de contrôle en fin de tour sont vérifiés sur 8 — consultez la [capacité d'application](/fr/reference/harnesses#capacités-d-application) pour la matrice par harnais.
+    Le blocage d'un appel d'outil avant son exécution est vérifié sur les 12. Les barrières de fin de tour sont vérifiées sur 8 — consultez la [capacité d'application](/fr/reference/harnesses#enforcement-capability) pour la matrice par harnais.
   </Step>
-  <Step title="Choisir ce qu'il faut appliquer">
-    Le câblage des hooks n'active aucune politique. La configuration n'en choisit délibérément aucune — cette décision vous appartient — alors prenez un pack :
+  <Step title="Exécutez votre première analyse">
+    Dès que les sessions arrivent, Cloud démarre automatiquement un premier audit. Pour rechercher une défaillance spécifique, suivez [Exécutez votre premier contrôle de défaillance](/fr/start/first-audit) et utilisez un objectif concret tel que « trouver les sessions où l'agent a réessayé un outil défaillant sans changer d'approche ».
+  </Step>
+  <Step title="Déployer des règles">
+    La connexion des hooks n'active aucune politique. La configuration n'en choisit délibérément aucune — cette décision vous appartient — alors adoptez un pack :
 
     ```bash
     failproofai policies add FailproofAI/policies
     ```
 
-    Le pack est récupéré depuis sa release GitHub, vérifié par somme de contrôle et épinglé au tag exact résolu. Il contient 38 politiques et active les 10 que son manifeste marque comme sûres à activer sans surveillance. Utilisez-les pour observer les décisions de politique locales et tester l'application avant que Failproof AI n'audite vos sessions et rédige des politiques pour vos agents.
+    Le pack est récupéré depuis sa release GitHub, vérifié par somme de contrôle et épinglé au tag exact résolu. Il contient 39 politiques et active les 10 que son manifeste marque comme sûres pour une activation sans surveillance. Utilisez-les pour observer les décisions de politique locales et tester l'application pendant que vous transformez les résultats de vos audits en politiques personnalisées.
 
-    Lisez n'importe quel pack avant de l'adopter avec `failproofai policies show <owner>/<repo>`, et consultez les [packs de politiques](/fr/policies/packs) pour n'en prendre qu'une partie.
+    Lisez n'importe quel pack avant de l'adopter avec `failproofai policies show <owner>/<repo>`, et consultez [les packs de politiques](/fr/policies/packs) pour n'en prendre qu'une partie.
 
-    Tant que cela n'est pas exécuté, la seule chose appliquée est `block-failproofai-commands` — le garde toujours actif qui empêche un agent de désactiver Failproof AI. `failproofai policies` liste ce qui est activé.
+    Tant que cette commande n'est pas exécutée, le seul élément appliqué est `block-failproofai-commands` — la protection toujours active qui empêche un agent de désactiver Failproof AI, que ce soit via sa CLI, ses fichiers ou les paramètres de hook propres à l'agent. `failproofai policies` liste ce qui est actif.
   </Step>
-  <Step title="Auditer le comportement">
-    Suivez [Exécuter votre premier contrôle d'échec](/fr/start/first-audit). Utilisez un objectif concret tel que « trouver les sessions où l'agent a réessayé un outil défaillant sans modifier son approche ».
-  </Step>
-  <Step title="Prévenir l'échec">
-    Suivez [Prévenir votre premier échec avec une politique](/fr/start/first-policy). Commencez en mode observation, inspectez les correspondances, puis appliquez la version révisée.
+  <Step title="Prévenir la défaillance">
+    Suivez [Prévenir votre première défaillance avec une politique](/fr/start/first-policy). Commencez en mode observation, inspectez les correspondances, puis appliquez la version révisée.
   </Step>
 </Steps>
 
 <Check>
-  Exécutez `failproofai config --status`. Une configuration saine rapporte la connexion au cloud, l'état du démon et si l'application est en pause.
+  Exécutez `failproofai config --status`. Une configuration saine rapporte la connexion au cloud, l'état du démon et si l'application des règles est en pause.
 </Check>
   </Tab>
 </Tabs>
+
+## Configuration de Jev
+
+Utilisez [Jev](/fr/start/use-jev) pour évaluer des sessions terminées par rapport à une question avec des réponses connues, ou pour examiner des appels d'outils en contexte avant leur exécution. La page **Utiliser Jev** présente les deux chemins de configuration.

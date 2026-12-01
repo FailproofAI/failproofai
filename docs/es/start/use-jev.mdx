@@ -4,31 +4,31 @@ description: "Configura evaluaciones Jev para sesiones finalizadas o políticas 
 icon: "sparkles"
 ---
 
-Jev ayuda en dos momentos de una ejecución de agente: puntuar una sesión finalizada comparándola con respuestas conocidas, o revisar una llamada a herramienta en el contexto de lo que le pediste al agente.
+Jev ayuda en dos momentos durante la ejecución de un agente: puntuar una sesión finalizada comparándola con respuestas conocidas, o revisar una llamada a herramienta en el contexto de lo que le pediste al agente.
 
 <Tabs>
-  <Tab title="Evaluaciones Jev">
-    Usa una evaluación Jev cuando una sesión finalizada pueda puntuarse con una pregunta de respuestas fijas conocidas, como "¿El cliente pidió un reembolso? Responde sí o no." Esto te ayuda a encontrar patrones entre sesiones.
+  <Tab title="Evals de Jev">
+    Usa un eval de Jev cuando una sesión finalizada pueda puntuarse con una pregunta de respuestas fijas conocidas, como "¿El cliente pidió un reembolso? Responde sí o no." Te ayuda a encontrar patrones entre sesiones.
 
-    ## Crear una evaluación
+    ## Crear un eval
 
-    En el panel de Cloud, abre **analyse → checks → new check** (o **new evaluation**). Describe una pregunta de respuesta fija, revisa la regla que se genera y comprueba que **how it checks** sea el **decision model** — eso es Jev. [Pruébala](/es/evaluations/test) con sesiones reales y, cuando esté lista, actívala.
+    En el panel de Cloud, abre **analizar → verificaciones → nueva verificación** (o **nueva evaluación**). Describe una pregunta de respuesta fija, revisa la regla que se genera y comprueba que **cómo verifica** sea el **modelo de decisión** — eso es Jev. [Pruébalo](/es/evaluations/test) con sesiones reales y luego actívalo.
 
-    ![El formulario compartido de creación de evaluaciones donde describes una pregunta, revisas el borrador y lo despliegas. Esta captura muestra un borrador de código; usa una pregunta de respuesta fija para Jev.](/images/dashboard/eval-authoring-draft.png)
+    ![El formulario compartido de creación de evals donde describes una pregunta, revisas el borrador y lo despliegas. Esta captura muestra un borrador de código; usa una pregunta de respuesta fija para Jev.](/images/dashboard/eval-authoring-draft.png)
 
     ## Leer las puntuaciones
 
-    Después de que se complete una nueva sesión, abre **analyse → checks → evals** y selecciona la evaluación, o usa el CLI de Cloud:
+    Después de que se complete una nueva sesión, abre **analizar → verificaciones → evals** y selecciona la evaluación, o usa el CLI de Cloud:
 
     ```bash
     fp evals --since 7d
     fp evals --aggregate --since 7d
     ```
 
-    El CLI lee las puntuaciones; la creación de una evaluación Jev actualmente se hace desde el panel. Consulta [Evaluaciones Jev](/es/evaluations/jev) para ver los tipos de preguntas y ejemplos.
+    El CLI lee las puntuaciones; crear un eval de Jev actualmente requiere el panel. Consulta [evaluaciones Jev](/es/evaluations/jev) para ver tipos de preguntas y ejemplos.
   </Tab>
   <Tab title="Políticas Jev">
-    Usa la revisión de políticas Jev cuando una política de coincidencia de cadenas necesite el contexto de tu solicitud para decidir si una llamada a herramienta es segura. Empieza en modo **observe** para poder inspeccionar las respuestas de Jev mientras tus políticas instaladas siguen tomando cada decisión.
+    Usa la revisión de políticas Jev cuando una política basada en coincidencia de cadenas necesite el contexto de tu solicitud para decidir si una llamada a herramienta es segura. Comienza en modo **observar** para poder inspeccionar las respuestas de Jev mientras tus políticas instaladas siguen decidiendo cada llamada.
 
     Las verificaciones de Jev provienen de un paquete; Failproof AI no incluye ninguno. Hasta que los instales, Jev no pregunta nada, aunque esté configurado:
 
@@ -38,7 +38,7 @@ Jev ayuda en dos momentos de una ejecución de agente: puntuar una sesión final
 
     ## Configurar Cloud Jev
 
-    En el panel de Cloud, abre **settings → api keys** y, en **new key**, elige **a machine running failproofai**. Úsalo con `failproofai config` como se muestra en el [inicio rápido](/es/start/quickstart). En una máquina sin una configuración Jev existente, esto activa Cloud Jev en modo observe. Verifica la conexión con:
+    En el panel de Cloud, abre **configuración → claves de API** y, bajo **nueva clave**, elige **una máquina ejecutando failproofai**. Úsala con `failproofai config` tal como se muestra en el [inicio rápido](/es/start/quickstart). En una máquina sin configuración Jev existente, esto habilita Cloud Jev en modo observar. Verifica la conexión con:
 
     ```bash
     failproofai jev status
@@ -47,9 +47,9 @@ Jev ayuda en dos momentos de una ejecución de agente: puntuar una sesión final
 
     ## Usar tu propio endpoint
 
-    En el panel local, abre **Settings → Jev**. Elige el proveedor, pega su token, selecciona **observe** y activa Jev.
+    En el panel local, abre **Configuración → Jev**. Elige el proveedor, pega su token, selecciona **observar** y activa Jev.
 
-    ![El panel de configuración local de Jev con un proveedor, campo de token y modo observe seleccionado.](/images/dashboard/jev-settings.png)
+    ![El panel de configuración Jev local con un proveedor, campo de token y modo observar seleccionado.](/images/dashboard/jev-settings.png)
 
     O configura y prueba tu endpoint desde una terminal:
 
@@ -58,6 +58,6 @@ Jev ayuda en dos momentos de una ejecución de agente: puntuar una sesión final
     failproofai jev test
     ```
 
-    Pídele a un agente con hooks que use su herramienta de lectura de archivos sobre `README.md`. Confirma que esa llamada a herramienta aparece en la sesión y luego inspecciónala en **Policies → Activity** del panel local. Una vez que los resultados en modo observe se vean correctos, [Políticas Jev](/es/policies/jev) explica cuándo aplicar el modo de cumplimiento. Para detalles del proveedor y configuración, consulta la [referencia de integración](/es/reference/jev).
+    Pídele a un agente con hook que use su herramienta de lectura de archivos en `README.md`. Confirma que esa llamada a herramienta aparezca en la sesión y luego inspecciónala en **Políticas → Actividad** en el panel local. Una vez que los resultados en modo observar se vean correctos, [políticas Jev](/es/policies/jev) explica cuándo aplicar el cumplimiento. Para detalles del proveedor y configuración, consulta la [referencia de integración](/es/reference/jev).
   </Tab>
 </Tabs>

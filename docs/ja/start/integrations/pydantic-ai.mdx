@@ -1,7 +1,7 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "型付きエージェント、ツール、モデル呼び出し、リトライを計測します。"
+description: "型付きエージェント、ツール、モデル呼び出し、リトライを計装する。"
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
@@ -11,9 +11,9 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-対応バージョン：`pydantic-ai-slim` 2.0〜3.0。バージョン 2.0 で `Agent(instrument=...)` が削除され、このアダプターが依拠するケイパビリティプロトコルが導入されたため、1.x はこの方法では計測できません。
+対応バージョン: `pydantic-ai-slim` 2.0〜3.0。バージョン 2.0 で `Agent(instrument=...)` が廃止され、このアダプターが使用するケイパビリティプロトコルが導入されたため、1.x ではこの方法で計装できません。
 
-## 計測の設定
+## 計装
 
 ```python
 import failproofai_sdk
@@ -29,10 +29,10 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` は `Agent` を構築する前に実行する必要があります。ケイパビリティは構築時に付与されるため、それより前に作成されたエージェントにはケイパビリティが存在せず、何も記録されません。エラーも発生しないため原因が分かりにくいですが、このアダプターで空のトレースになる最も多い原因はこれです。
+  `instrument()` は `Agent` を構築する前に実行する必要があります。ケイパビリティは構築時に付加されるため、先に構築されたエージェントにはケイパビリティが存在せず、エラーも出ないまま何も記録されません。これはこのアダプターで空のトレースが発生する最も一般的な原因です。
 </Warning>
 
-モジュールスコープのエージェントはこの問題が起きやすい典型例です：
+モジュールスコープのエージェントではこの問題が起きやすいです:
 
 ```python
 # agents.py
@@ -44,30 +44,30 @@ failproofai_sdk.instrument()          # run this FIRST
 import agents                         # now the agent gets the capability
 ```
 
-正しく設定されたか確認するには：
+正しく計装されているか確認する:
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-Pydantic AI は渡したリストを単一の `root_capability` にマージするため、`agent.capabilities` 属性は存在しません。
+Pydantic AI は渡されたリストを単一の `root_capability` にマージするため、`agent.capabilities` 属性は存在しません。
 
-計測中に構築されたエージェントはケイパビリティを保持するため、`uninstrument()` して再計測してもエージェントを再構築する必要はありません。
+計装中に構築されたエージェントはケイパビリティを保持するため、`uninstrument()` して再計装してもエージェントを再構築する必要はありません。
 
 ## 記録される内容
 
 | Pydantic AI | Failproof イベント |
 | --- | --- |
-| エージェントの実行 | `agent_start`、`agent_end` |
-| モデルリクエスト | `model_request`、`model_response`（トークン使用量含む） |
-| ツール呼び出し | `tool_use`、`tool_result`（モデルが送信した引数含む） |
-| ツールからの `ModelRetry` | エラーを持つ `tool_result` |
+| エージェント実行 | `agent_start`、`agent_end` |
+| モデルリクエスト | `model_request`、`model_response`（トークン使用量付き） |
+| ツール呼び出し | `tool_use`、`tool_result`（モデルが送った引数付き） |
+| ツールからの `ModelRetry` | エラーを含む `tool_result` |
 | 未処理の例外 | `error`、その後 `agent_end`（結果: `failed`） |
 
-このアダプターにはフックペアやヒューマン・イン・ザ・ループのペアはありません。Pydantic AI にはブラケット対象となるノードやステップの境界がなく、組み込みの人間による一時停止機能もないため、対応するものが存在しません。いずれかを実装する場合は、イベントを自分で発行してください — [カスタムエージェント](/ja/reference/custom-agents)を参照。
+フックペアもヒューマン・イン・ザ・ループペアもここには存在しません。Pydantic AI にはブラケットするノードやステップの境界も、組み込みの人間による一時停止機能もないため、マッピングするものがありません。これらを実装する場合は、イベントを自分で発行してください。詳細は [カスタムエージェント](/ja/reference/custom-agents) を参照。
 
-`output_type` はトレースに影響しません。型付き実行と文字列実行では同じイベントが生成されます。
+`output_type` はトレースに影響しません。型付きの実行と文字列の実行は同じイベントを生成します。
 
 ## 使用例
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-トレースでは、`restock_eta` はエラーを持つ `tool_result` として表示され、その後にエージェントが回避策を取る別のモデル呼び出しが続き、実行は最終的に `success` で終了します。両方の事実が保存されます。
+トレースでは、`restock_eta` はエラーを含む `tool_result` として表示され、その後エージェントが回避策を試みる別のモデル呼び出しが続き、実行は最終的に `success` で終了します。両方の事実が記録されます。
 
 ## エラー、リトライ、制御フロー
 
-Pydantic AI は 3 種類の例外を発生させますが、アダプターはそれらを区別します：
+Pydantic AI は 3 種類の異なる事象に対して例外を発生させ、アダプターはそれらを区別します:
 
 | 例外 | 扱い | 結果 |
 | --- | --- | --- |
-| `ModelRetry`、`ToolRetryError`、`ToolFailedError` | 実際のツール失敗 | エラーを持つ `tool_result`；実行は `success` で終了する場合あり |
-| `SkipToolExecution`、`SkipToolValidation`、`SkipModelRequest`、`CallDeferred`、`ApprovalRequired` | 制御フロー | エラーではない；実行が誘導されている状態 |
+| `ModelRetry`、`ToolRetryError`、`ToolFailedError` | 実際のツール失敗 | エラーを含む `tool_result`。実行は `success` で終わることもある |
+| `SkipToolExecution`、`SkipToolValidation`、`SkipModelRequest`、`CallDeferred`、`ApprovalRequired` | 制御フロー | エラーではない。実行が誘導されている |
 | その他すべて | 失敗 | `error`、その後 `agent_end`（結果: `failed`） |
 
-`ModelRetry` を意図的に最初のグループに含めているのは、それが「試行が実際に失敗し、モデルに再試行が要求された」ことを意味するためです。これはまさにツールスパンのエラーフィールドが想定する内容です。制御フローとして分類してしまうと、実際のツール失敗が成功した実行の陰に隠れてしまいます。
+`ModelRetry` が最初のグループに意図的に分類されているのは、これが「試みが本当に失敗し、モデルに再試行が要求された」ことを意味するからです。これはツールスパンのエラーフィールドが表すものです。制御フローとして分類すると、実際のツール失敗が成功した実行の中に隠れてしまいます。
 
 ## スパンに名前を付ける
 
-Pydantic AI 独自の実行スパンは `agent` という名前です。任意のラベルを付けるには呼び出しをラップします：
+Pydantic AI 自身の実行スパンは `agent` という名前です。自分で選んだラベルを付けるには、呼び出しをラップします:
 
 ```python
 with failproofai_sdk.session():
@@ -145,13 +145,13 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-フレームワークのスパンは `inventory` の配下にネストされ、モデルとツールのイベントはそこに紐付けられます。
+フレームワークのスパンは `inventory` の下にネストされ、モデルとツールのイベントはそこにぶら下がります。
 
-`agent_id` は低カーディナリティに保ってください。すべてのダッシュボード画面での主要なファセットとして使用されるため、UUID や実行ごとの文字列ではなくロール名を使用してください。
+`agent_id` はカーディナリティを低く保ってください。すべてのダッシュボード画面での主要なファセットになるため、UUID や実行ごとの文字列ではなく、ロール名を使用してください。
 
 ## セッションの制御
 
-以下の順序で解決され、最初に一致したものが使用されます：
+以下の順番で解決され、最初に一致したものが使われます:
 
 1. `instrument("pydantic_ai", session_id=...)`
 2. 囲む `failproofai_sdk.session()` スコープ
@@ -173,23 +173,41 @@ failproofai_sdk.instrument(
 )
 ```
 
+## Self Reports
+
+エージェントにループ、ツールや認証情報の不具合、コンテキストの不足、対応できないリクエストなど、行き詰まっていることを報告するツールを提供します。
+
+```python
+from pydantic_ai import Agent
+from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
+
+agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
+
+# or let the capability add it to the agent
+agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
+```
+
+モデルの `tool_call_id` を持つ Pydantic AI `Tool` です。`self_report=True` はオプトイン方式です。ケイパビリティは通常観察のみを行い、ツールを追加するとモデルが受け取る内容が変わります。
+
+ツールの説明とその `category` 列挙型は `~/.failproofai/self-report.json`（Failproof AI Cloud で Self Reports が有効な場合の組織カテゴリ、または `failproofai self-report enable` でローカル設定したもの）から取得し、6 つの組み込みカテゴリにフォールバックします。常に `Recorded.` と返答し、何も変更しません。呼び出しはエージェントのセッションの `self_report` イベントになります。ユーザーに表示するトランスクリプトから除外するには、`failproofai_sdk.is_self_report_tool(name)` でフィルタリングしてください。詳細は [Self Reports](/ja/self-reports) を参照。
+
 ## よくある問題
 
 <AccordionGroup>
-  <Accordion title="実行は成功するがイベントが表示されない">
-    `instrument()` が実行される前に `Agent` が構築されています。上記の警告を確認し、`agent.root_capability.capabilities` をチェックしてください。
+  <Accordion title="実行は成功しているがイベントが表示されない">
+    `Agent` が `instrument()` 実行前に構築されています。上記の警告を確認し、`agent.root_capability.capabilities` をチェックしてください。
   </Accordion>
 
-  <Accordion title="ツール内の単純な例外が実行を終了させる">
-    裸の `raise` はそのまま伝播します。これは Pydantic AI の設計によるものです。モデルに回避させるには、対処できるメッセージと共に `ModelRetry` を raise してください。失敗はどちらの場合でも記録されます。
+  <Accordion title="ツール内の素の例外が実行を中断する">
+    裸の `raise` はそのまま伝播します。これは Pydantic AI の設計です。モデルが回避策を取れるようにするには、対処可能なメッセージを付けて `ModelRetry` を発生させてください。失敗はどちらの場合でも記録されます。
   </Accordion>
 
-  <Accordion title="自分で作成していないネストされたエージェントスパンが存在する">
-    その子スパンは Pydantic AI 独自の実行スパンであり、モデルとツールのイベントはそこに紐付けられます。カスタム名を犠牲にして単一スパンにしたい場合は、自分のスコープを省略してください。
+  <Accordion title="自分で作っていないネストされたエージェントスパンがある">
+    その子スパンは Pydantic AI 自身の実行スパンであり、モデルとツールのイベントがそこにぶら下がっています。カスタム名を犠牲にして単一スパンにしたい場合は、自分のスコープを削除してください。
   </Accordion>
 
-  <Accordion title="トレースバックが省略マーカーで始まる">
-    Pydantic AI の非同期グラフスタックはペイロードフィールドの上限より長く、トレースバックの最後の行は例外そのものです。このフィールドは末尾ではなく先頭から切り詰められるため、必要な行は残ります。
+  <Accordion title="トレースバックが切り捨てマーカーで始まる">
+    Pydantic AI の非同期グラフスタックはペイロードフィールドの制限より長く、トレースバックの最後の行が例外そのものです。このフィールドは末尾ではなく先頭から切り捨てられるため、必要な行は残ります。
   </Accordion>
 </AccordionGroup>
 
@@ -197,10 +215,10 @@ failproofai_sdk.instrument(
 
 <Columns cols={3}>
   <Card title="仕組みを理解する" icon="workflow" href="/ja/start/integrations/custom-agents#going-deeper">
-    ペア、ID、セッションのライフサイクル、デリバリーについて。
+    ペア、ID、セッションのライフサイクル、デリバリー。
   </Card>
   <Card title="トレースを読む" icon="route" href="/ja/sessions/read-a-trace">
-    取得したセッションを通じて因果関係を追跡します。
+    キャプチャしたセッションの因果関係を追う。
   </Card>
   <Card title="他のフレームワーク" icon="plug" href="/ja/start/integrations">
     LangGraph、CrewAI、LlamaIndex、カスタムエージェント。

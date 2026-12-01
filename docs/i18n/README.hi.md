@@ -6,7 +6,10 @@
 
 <div align="center">
 
-<img src="https://d2wq11aau0arks.cloudfront.net/failproof/fa_updated_full.svg" alt="failproof ai" width="220" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-dark.png" />
+  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-light.png" alt="failproof ai" width="320" />
+</picture>
 
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily?language=TypeScript" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
@@ -21,8 +24,24 @@
 
 **अनुवाद:** [简体中文](../../docs/i18n/README.zh.md) · [日本語](../../docs/i18n/README.ja.md) · [한국어](../../docs/i18n/README.ko.md) · [Español](../../docs/i18n/README.es.md) · [Português](../../docs/i18n/README.pt-br.md) · [Deutsch](../../docs/i18n/README.de.md) · [Français](../../docs/i18n/README.fr.md) · [Русский](../../docs/i18n/README.ru.md) · [हिन्दी](../../docs/i18n/README.hi.md) · [Türkçe](../../docs/i18n/README.tr.md) · [Tiếng Việt](../../docs/i18n/README.vi.md) · [Italiano](../../docs/i18n/README.it.md) · [العربية](../../docs/i18n/README.ar.md) · [עברית](../../docs/i18n/README.he.md)
 
-**हर harness के लिए अवलोकन और प्रवर्तन जो आपके agents चलाते हैं।**
-जहां भी आपके agents चलते हैं, हम इसे देखते हैं — और हम नहीं कह सकते। Failproof 12 agent harnesses को हुक करता है — Claude Code और Codex जैसे कोडिंग CLIs, Hermes जैसे chat gateways, OpenClaw जैसे self-hosted assistants — हर run को कैप्चर करता है और execution से पहले खतरनाक tool calls को block करता है। 39 built-in policies। शून्य latency। स्थानीय रूप से चलता है।
+## एजेंट्स शिप करें जो कभी विफल नहीं होते।
+
+आपका एजेंट गलत निर्देशिका पर `rm -rf` चलाता है। इसने `.env` को अपने संदर्भ में पढ़ा। यह
+चालीस मिनट के लिए एक ही टूटी हुई कॉल को फिर से करने की कोशिश करता है, फिर आपको बताता है कि
+कार्य पूरा हो गया है। **Failproof आपके एजेंट के रनटाइम में रहता है और उसके द्वारा फायर की जाने वाली
+हर हुक इवेंट को सुनता है**: सेशन शुरुआत, हर प्रॉम्प्ट, हर टूल कॉल और इसका परिणाम, उप-एजेंट
+शुरू होना, कॉन्टेक्स्ट संक्षिप्त होने वाला, जब यह रुकने की कोशिश करता है। **यह उनमें से किसी पर भी
+कार्य कर सकता है**: बुरी कार्रवाई को निष्पादित होने से पहले ब्लॉक करें, एजेंट को बीच में रौकें, या जब
+यह बहुत जल्दी छोड़ दे तो इसे वापस काम पर भेजें। फिर यह हर विफलता से सीखता है, इसलिए आपके एजेंट
+का हार्नेस हर रन के साथ बेहतर होता है।
+
+**37% → 69%** एक नीति द्वारा मान्यता प्राप्त विफलताओं पर कार्य सफलता। समान मॉडल, कोई फाइन-ट्यूनिंग नहीं
+([FIRE अध्ययन](https://befailproof.ai/research/runtime-policies/))<br />
+**~0.7 ms** p50 प्रति नीति जांच, गर्म पथ में एक Rust डेमन से<br />
+**12 एजेंट हार्नेस**, एक नीति API: Claude Code, Codex, Cursor, Hermes, OpenClaw और अधिक
+
+ओपन सोर्स और शुरू करने के लिए स्वतंत्र। CLI स्थापित करें, Failproof Cloud को कनेक्ट करें, और आपकी पहली
+ऑडिट आपके एजेंट्स के वास्तविक इतिहास पर चलती है।
 
 </div>
 
@@ -32,11 +51,13 @@
 
 ---
 
-## समर्थित harnesses
+## समर्थित हार्नेस
 
-दो वर्गों में बारह harnesses — दस कोडिंग CLIs, और दो chat और assistant gateways (Hermes, OpenClaw)। सभी के लिए एक policy API और एक session history। एक policy क्या *block* कर सकती है यह per-harness है: tool call को चलने से पहले रोकना सभी बारह पर सत्यापित है, turn-end gates आठ पर हैं। [per-harness matrix](https://docs.befailproof.ai/reference/harnesses#enforcement-capability) प्रत्येक द्वारा honored events की सूची देता है।
+दो वर्गों में बारह हार्नेस: दस कोडिंग CLI, और दो चैट और सहायक गेटवे (Hermes, OpenClaw)।
 
-जो Agents किसी में भी नहीं चलते हैं वे [Python SDK](https://docs.befailproof.ai/reference/custom-agents) के माध्यम से रिपोर्ट करते हैं, जो आपको tracing, sessions और audits देता है। वहां enforcement के लिए आपके स्वयं के runtime में एक hook की आवश्यकता होती है — [हमसे बात करें](mailto:support@befailproof.ai) और हम इसे map करेंगे।
+अपना स्वयं का एजेंट बना रहे हैं, किसी भी फ्रेमवर्क पर या बिना किसी के? [Python SDK](https://docs.befailproof.ai/reference/custom-agents) या
+[TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript) के माध्यम से इसके रन की रिपोर्ट करें,
+जो आपको ट्रेसिंग, सेशन, मूल्यांकन और ऑडिट देते हैं। वहां लागू करने के लिए आपके स्वयं के रनटाइम में एक हुक की आवश्यकता है। [हमसे संपर्क करें](mailto:support@befailproof.ai) और हम इसे मैप करेंगे।
 
 {/* A 6-column table instead of inline <img> runs: table columns never re-wrap,
      so the grid stays 2×6 at any window width (scrolling on very narrow screens
@@ -132,43 +153,91 @@
   </tr>
 </table>
 
-## स्थापित करें
+---
+
+## शुरुआत करें: पता करें कि आपके एजेंट्स कहां विफल होते हैं, फिर इसे रोकें
 
 ```sh
 npm install -g failproofai
-failproofai config                             # अपने agents और daemon को wire करें
-failproofai policies add FailproofAI/policies  # प्रवर्तन करने के लिए क्या चुनें
-failproofai                                    # localhost:8020 पर dashboard
+failproofai config                # hook your agents, connect to Failproof Cloud (free)
+failproofai backfill --since 7d   # bring in the last week of runs already on disk
 ```
 
-Setup hooks को wire करता है और **कोई नहीं** policies चुनता है — वह दूसरी कमांड है जो मशीन पर guardrails रखती है, और कोई भी pack एक ही तरह से typed है (`failproofai policies add <owner>/<repo>`; `policies show <owner>/<repo>` पहले एक को पढ़ता है)। बिना terminal के `failproofai config` चलाएं — CI, container, agent इसे चलाते हुए — और यह पूछने के बजाय लागू करता है। एक मशीन पर जो कभी setup नहीं हुई है, कोई भी अन्य कमांड पहले एक ही wizard चलाती है; इसे `FAILPROOFAI_NO_FIRST_RUN=1` से disable करें।
+1. **कनेक्ट करें।** `failproofai config` इस मशीन पर हर एजेंट को खोजता है, प्रत्येक में हुक करता है,
+   बैकग्राउंड डेमन शुरू करता है, और आपको अपने ब्राउज़र में Failproof Cloud में साइन इन करता है। अभी भी कोई खाता नहीं है?
+   वहीं एक बनाएं, मुफ्त योजना पर।
+2. **बैकफिल करें।** आपके एजेंट्स हफ्तों से चल रहे हैं, और वह इतिहास पहले से ही इस मशीन पर है। `failproofai backfill --since 7d` पिछले सात दिन भेजता है
+   ([समर्थित हार्नेस के लिए](https://docs.befailproof.ai/reference/failproof-cli#backfill-per-harness)),
+   इसलिए आप खाली डैशबोर्ड के बजाय वास्तविक साक्ष्य के साथ शुरू करते हैं।
+3. **ऑडिट करें।** जब रन आते हैं, Cloud अपने आप पर पहली ऑडिट शुरू करता है। यह आपके सेशन को पढ़ता है,
+   जो कुछ गलत हुआ उसे नामित विफलता मोड में क्लस्टर करता है, और प्रत्येक को एक **अंतर्दृष्टि** में बदल देता है,
+   वह सेशन के साथ जो इसे साबित करते हैं। मुफ्त योजना में प्रति माह ऑडिट शामिल हैं।
+4. **अपने एजेंट्स के लिए बनाई गई नीतियों को प्लग इन करें।** एक अंतर्दृष्टि खोलें और **इसे रोकें →** दबाएं।
+   Failproof उस सटीक विफलता के लिए एक नीति का मसौदा तैयार करता है और इसे आपके एजेंट्स की पिछली
+   टूल कॉल के विरुद्ध परीक्षण करता है। आप फिर इसे हर मशीन पर रोल आउट करते हैं, पहले देख रहे हैं या तुरंत लागू कर रहे हैं।
 
-जब तक pack नहीं आता, एकमात्र चीज़ जो प्रवर्तन करती है वह `block-failproofai-commands` है, जो हमेशा चालू रहती है और switch off या paused नहीं हो सकती: एक agent जो enforcement को pause कर सकता है अन्य सभी policies को switch off कर सकता है।
-
----
-
-## यह क्या रोकता है
-
-| Policy | यह क्या blocks करता है |
-|---|---|
-| `block-env-files` | `.env` और अन्य secret files की reads |
-| `warn-repeated-tool-calls` | Agent एक ही call पर looping कर रहा है |
-| `block-sudo` | Privilege escalation |
-| `warn-destructive-sql` | `DROP`, `TRUNCATE`, unbounded `DELETE` |
-| `block-terraform` / `block-kubectl` | Unreviewed changes to live infrastructure |
-| `block-rm-rf` | Recursive file deletion |
-| `block-force-push` / `block-push-master` | `git push --force`, direct pushes to `main` |
-
-इनमें से हर एक call को चलने से *पहले* gate करता है, इसलिए वे सभी बारह harnesses पर काम करते हैं। पहले चार किसी भी agent पर लागू होते हैं जो tool call कर सकता है; अंतिम तीन developer पसंद हैं — कोडिंग CLIs harness class हैं जिन्हें हम सबसे गहराई से कवर करते हैं। `sanitize-*` family अलग है: यह tool return के बाद चलता है, इसलिए यह context में secret को रखने के बजाय tool output में रिपोर्ट करता है।
-
-→ [सभी 39 built-in policies](https://docs.befailproof.ai/policies/packs)
+CI, कंटेनर सेटअप कर रहे हैं, या एजेंट को स्थापित करने दे रहे हैं? `failproofai config` ध्यान देता है कि
+पूछने के लिए कोई नहीं है और बिना संकेत के डिफ़ॉल्ट लागू करता है।
 
 ---
 
-## आपकी स्वयं की policies
+## एक नीति, हर हार्नेस
 
-`.failproofai/policies/` में एक फाइल छोड़ें — यह स्वचालित रूप से लोड होता है, कोई flags की आवश्यकता नहीं।
-इसे commit करें और पूरी team को अगली pull पर यह मिल जाएगा।
+हर हार्नेस अपनी खुद की बोली बोलता है:
+- Claude Code एक JSON वर्डिक्ट पढ़ता है, जबकि Factory का droid केवल निकास कोड 2 पर रुकता है।
+- Cursor `followup_message` के साथ एक और मोड़ देता है।
+- OpenCode और OpenClaw के पास कोई शेल हुक नहीं है, केवल प्रक्रिया-में प्लगइन, और Hermes
+  एक नेटिव Python प्लगइन लोड करता है।
+- यहां तक कि शेल टूल के छह नाम हैं: `Bash`, `terminal`, `Execute`, `shell`,
+  `run_command`, `exec`।
+
+Failproof सभी को अनुवादित करता है:
+- हर इवेंट 29 में से एक विहित सेट पर मैप करता है (`SessionStart`, `UserPromptSubmit`,
+  `PreToolUse`, `PostToolUse`, `SubagentStop`, `PreCompact`, `Stop`, …)।
+- हर टूल नाम और तर्क एक विहित रूप पर मैप करता है।
+- हर वर्डिक्ट को वापस उसी आकार में अनुवादित किया जाता है जो हार्नेस मानता है।
+
+तो `Bash` के विरुद्ध एक बार लिखी गई एक नीति Claude Code, Codex, Hermes और Goose में एक ही आदेश को ब्लॉक करती है।
+एक परीक्षण चलाने से पहले रोकें गेट हर हार्नेस पर एजेंट को काम पर वापस भेजता है जिसके पास टर्न-एंड हुक है।
+
+हर अनुबंध को उस CLI के विरुद्ध सत्यापित किया जाता है और पिन किया जाता है, जिसके साथ यह सत्यापित किया गया था,
+क्षमता मैट्रिक्स में जो टेस्ट सूट हर दावे के विरुद्ध जांचता है। एक टूल चलने से पहले ब्लॉकिंग सभी बारह हार्नेस पर सत्यापित है;
+आठ पर टर्न-एंड गेट। [प्रति-हार्नेस मैट्रिक्स](https://docs.befailproof.ai/reference/harnesses#enforcement-capability)
+बिल्कुल दिखाता है कि हर कौन सी इवेंट सम्मान करता है।
+
+---
+
+## नीतियां, आपके एजेंट्स के लिए लिखी गई
+
+एक नीति किसी भी इवेंट को सुन सकती है। एक टूल कॉल से पहले, यह आदेश को बिल्कुल ब्लॉक कर सकता है। जब एक प्रॉम्प्ट
+आता है, यह संदर्भ जोड़ सकता है। जब एजेंट रुकने की कोशिश करता है, यह इसे काम खत्म करने के लिए वापस भेज सकता है।
+जो भी यह फैसला करता है, एजेंट को बताया जाता है कि क्यों। नीति के दो प्रकार हैं, और आप उन्हें मिला सकते हैं:
+
+- **कोड।** सादा JavaScript, कुछ भी जो आप सटीक रूप से जांच सकते हैं: पाथ, कमांड, तर्क, सीमाएं। यह सिर्फ कोड है, इसलिए
+  यह अपना खुद का मॉडल भी कॉल कर सकता है।
+- **निर्णय मॉडल।** सादा-अंग्रेजी हां/नहीं प्रश्न कि हमारा तेजी से वर्गीकृत, Jev, हर कॉल के बारे में उत्तर देता है
+  कि उपयोगकर्ता ने वास्तव में क्या पूछा। आपने जो `rm -rf build/` पूछा वह जाता है; `rm -rf ~` जो एक योजना में फिसल गया वह नहीं।
+  इसे फैसले की कॉल के लिए उपयोग करें कि कोई regex नहीं बना सकता।
+
+**आपको कोई भी लिखना नहीं है।** Failproof आपके लिए उन्हें लेखक करता है। Cloud में एक अंतर्दृष्टि खोलें और **इसे रोकें →** दबाएं,
+या एक वाक्य में नियम का वर्णन करें। Failproof नीति का मसौदा तैयार करता है, इसे आपके एजेंट्स की पिछली टूल कॉल के विरुद्ध परीक्षण करता है,
+और हर मशीन पर रोल आउट करता है, पहले देख रहा है या तुरंत लागू कर रहा है।
+
+यहां कुछ उदाहरण हैं कि एक नीति क्या पकड़ सकती है, और वह इसके बारे में क्या करती है:
+
+| उदाहरण | यह क्या पकड़ता है | करता है |
+|---|---|---|
+| `block-env-files` | `.env` और अन्य गोपनीय फ़ाइलों को पढ़ता है | **ब्लॉक** |
+| `block-kubectl` | समीक्षा न किए गए बदलाव लाइव इंफ्रास्ट्रक्चर में | **ब्लॉक** |
+| `warn-destructive-sql` | `DROP`, `TRUNCATE`, एक असीमित `DELETE` | एजेंट को **चेतावनी** देता है और इसे फैसला करने देता है |
+| `warn-repeated-tool-calls` | एजेंट एक ही विफल कॉल पर लूपिंग | एजेंट को दृष्टिकोण बदलने के लिए **चेतावनी** देता है |
+| `no-refunds-over-limit` *(आपकी)* | एक समर्थन एजेंट एक refund को मंजूरी देता है जो अनुमति नहीं है | जो आप तय करते हैं |
+| `no-production-writes` *(आपकी)* | फ़ाइल लिखता है और उत्पादन पाथ में संपादन (कोड नीचे; शेल कमांड की जांच नहीं की जाती है) | **ब्लॉक** |
+
+अपना खुद का लिखना पसंद है? इसे `.failproofai/policies/` में सहेजें, उदाहरण के लिए,
+`no-production-writes-policies.mjs` और यह स्वचालित रूप से लोड होता है
+([नामकरण नियम](https://docs.befailproof.ai/reference/policy-sdk#convention-files))। इसे कमिट करें, और हर साथी जिसके एजेंट्स
+Failproof चलाते हैं अपनी अगली pull पर इसे मिलता है।
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -177,6 +246,7 @@ customPolicies.add({
   name: "no-production-writes",
   match: { events: ["PreToolUse"] },
   fn: async (ctx) => {
+    if (!["Write", "Edit"].includes(ctx.toolName ?? "")) return allow();
     if (ctx.toolInput?.file_path?.includes("production"))
       return deny("Writes to production paths are blocked.");
     return allow();
@@ -184,74 +254,118 @@ customPolicies.add({
 });
 ```
 
-हर policy के लिए उपलब्ध तीन निर्णय:
+हर नीति तीन निर्णयों में से एक लौटाती है: `allow()`, `deny(message)`, या
+`instruct(message)`। आखिरी शांत superpower है। एजेंट को दीवार में क्रैश करने के बजाय,
+यह इसे स्टीयर करता है ("परीक्षण चलाएं इससे पहले कि आप रुकें", "staging database का उपयोग करें")
+और एजेंट अपने आप सही कोर्स सुधारता है।
 
-| निर्णय | प्रभाव |
-|---|---|
-| `allow()` | Operation की अनुमति दें |
-| `deny(message)` | इसे block करें — message agent को वापस जाता है |
-| `instruct(message)` | इसे through होने दें, लेकिन agent के अगले prompt में context जोड़ें |
-
-→ [एक policy लिखें](https://docs.befailproof.ai/policies/editor)
-
----
-
-## अवलोकन
-
-Enforcement एक आधा है। दूसरा आधा यह देखना है कि agent ने वास्तव में क्या किया।
-
-`failproofai` को कोई arguments के साथ चलाएं और यह `localhost:8020` पर एक dashboard serve करता है जो आपकी मशीन पर पहले से मौजूद run history को पढ़ता है — कोई account नहीं, कोई signup नहीं, कुछ भी box से बाहर नहीं जाता। आप session list, हर run के अंदर model calls, tool calls और hook decisions का sequence, क्या block हुआ और policy ने agent को क्या बताया, और एक offline audit (`failproofai audit`) प्राप्त करते हैं जो आपके history को risky patterns के लिए scan करता है और policies suggest करता है उन्हें रोकने के लिए।
-
-→ [Local dashboard](https://docs.befailproof.ai/reference/local-dashboard) ·
-[एक trace पढ़ें](https://docs.befailproof.ai/sessions/read-a-trace) ·
-[Local audit](https://docs.befailproof.ai/audits/local-audit)
-
-**Failproof AI Observability** उसी data model का hosted side है, teams के लिए जो fleet में agents चलाते हैं: हर harness से हर run एक जगह पर, एक execution graph जिसमें parallel sub-agents अपनी lanes पर हैं, models, tools और hooks के लिए p50/p95/p99 latency, per-model cost और context-window tracking, error tracking, आपके स्वयं के traces पर SQL के साथ shareable dashboards, आपकी स्वयं की service द्वारा scored evaluations, और scheduled audits जो recurring failures को evidence-backed findings में बदलते हैं, और alerts Slack, email या एक signed webhook को route करते हैं। Enterprise plan पर आपके स्वयं के cluster में self-hosting उपलब्ध है।
-
-→ [Sessions](https://docs.befailproof.ai/sessions/overview) ·
-[Audits](https://docs.befailproof.ai/audits/overview) ·
-[एक demo बुक करें](https://befailproof.ai/get-a-demo)
+→ [नीति लिखें](https://docs.befailproof.ai/policies/editor) ·
+[निर्णय-मॉडल नीतियां](https://docs.befailproof.ai/policies/jev) ·
+[अधिक उदाहरण](https://docs.befailproof.ai/policies/packs)
 
 ---
 
-## Documentation
+## एजेंट्स के लिए बनाया गया जो अपने आप चलते हैं
+
+एक जांच जो कुछ भी खर्च नहीं करती हर इवेंट पर, हर समय चल सकती है। यह आपको एक एजेंट को अधिक स्वायत्तता देने देता है,
+कम नहीं:
+
+- **सब-मिलीसेकंड, हर इवेंट पर।** `failproofaid` एक Rust डेमन है जिसके पीछे एक प्री-वार्मिंग
+  नीति वर्कर मालिक-केवल Unix सॉकेट के पीछे है। एक जांच जो ~700 ms खर्च करती थी अब
+  p50 पर ~0.7 ms लेती है, इसलिए नीतियां हर सेशन की हर इवेंट को देख सकती हैं और एजेंट कभी महसूस नहीं करता।
+  [हम कैसे वहां पहुंचे →](https://befailproof.ai/blog/sub-millisecond-agent-enforcement/)
+- **हमेशा चालू, यहां तक कि जब आप नहीं हैं।** यह बूट से एक सिस्टम सेवा के रूप में चलता है, कोई लॉगिन की आवश्यकता नहीं है।
+  रात के काम, cron रन और अलग-अलग सेशन को आपके टर्मिनल में एक जैसी सुरक्षा मिलती है।
+- **एक डेमन, हमेशा सिंक में।** यही प्रक्रिया हर रन को Cloud में भेजता है और आपकी नीतियों को वर्तमान रखता है,
+  इसलिए एक नीति जो आप मंजूरी दे रहे हैं हर मशीन तक बिना फिर से तैनाती के पहुंचता है।
+- **एजेंट्स जो बताते हैं कि वे कब फंसे हैं।** [Self Reports](https://docs.befailproof.ai/self-reports)
+  हर एजेंट को लूपिंग के लिए एक `report` टूल देता है, एक टूटी हुई साख, लापता संदर्भ या एक अनुरोध यह नहीं कर सकता। कोई भी नीति
+  कॉल को ब्लॉक नहीं कर सकता, और हर रिपोर्ट अपने सेशन पर आता है, इसलिए आप देखते हैं कि एजेंट्स कहां फंसते हैं हर टेप्स्क्रिप्ट
+  पढ़े बिना। यह डिफ़ॉल्ट रूप से चालू है; `failproofai self-report disable` (या Cloud स्विच) इसे बंद कर देता है।
+
+---
+
+## Failproof Cloud: एक हार्नेस जो खुद को बेहतर बनाता है
+
+सामान्य guardrails सभी के एजेंट के लिए लिखी जाती हैं। Failproof Cloud **आपके** के लिए बनाया गया है,
+**आपके एजेंट के स्वयं के ट्रेस** से, चाहे आप एक एजेंट चलाएं या सौ।
+
+हर रन एक लूप को खिलाता है जो आपके एजेंट के चारों ओर हार्नेस को बेहतर बनाता है:
+
+1. **ट्रेस करें।** हर प्रॉम्प्ट, मॉडल कॉल, टूल कॉल और परिणाम, लाइव और पुनरुत्पादक, समानांतर
+   उप-एजेंट अपने स्वयं के लेन पर, latency, लागत और संदर्भ windows, और सभी पर SQL।
+2. **ऑडिट करें।** ऑडिट अपनी अनुसूची पर आपके सेशन को पढ़ते हैं और जो कुछ गलत हुआ उसे नामित विफलता मोड में
+   क्लस्टर करते हैं: लूप, गलत टूल और शांत देना जो आपके एजेंट के लिए विशिष्ट हैं। प्रत्येक एक **अंतर्दृष्टि**
+   बन जाता है, वह सेशन द्वारा समर्थित जो इसे साबित करते हैं।
+3. **जांचें।** एक अंतर्दृष्टि को एक eval में बदलें और हर नया सेशन इसके लिए स्कोर किया जाता है, कोड द्वारा,
+   निर्णय मॉडल, एक LLM न्यायाधीश या एक एजेंट। जब विफलता फिर से आती है, अलर्ट आपके पास Slack, ईमेल या
+   हस्ताक्षरित webhook पर पहुंचते हैं।
+4. **ठीक करें।** **इसे रोकें →** दबाएं और Failproof उस सटीक विफलता के लिए नीति लिखता है।
+   यह आपके एजेंट की पिछली टूल कॉल के विरुद्ध नीति परीक्षण करता है, फिर इसे रोल आउट करता है,
+   पहले देख रहा है या तुरंत लागू कर रहा है।
+5. **दोहराएं।** अगली ऑडिट उन ट्रेस पर चलती है जहां वह विफलता अब नहीं हो सकता, और अगली एक खोजता है।
+
+मॉडल कभी नहीं बदलता। इसके चारों ओर हार्नेस हर विफलता से सीखता है। यह हमारे [FIRE अध्ययन](https://befailproof.ai/research/runtime-policies/) के पीछे का विचार है,
+जहां एक एजेंट की विफलताओं से प्राप्त नीतियां कार्य सफलता को **37% से 69%** तक ले गईं विफलताओं पर वे
+स्वीकृत। समान मॉडल, कोई फाइन-ट्यूनिंग नहीं।
+
+> "ऑडिट वह हिस्सा है जिसने बदल दिया कि हम कैसे काम करते हैं। हमारे पास अब कम घटनाएं हैं,
+> कम कंप्यूट बर्बादी, और तेजी से शिपिंग।"
+> — Pratheep Velicherla, CTO, Testsigma
+
+**failproof agent** को सादे अंग्रेजी में अपने एजेंट के बारे में कुछ भी पूछें, या [MCP सर्वर](https://docs.befailproof.ai/reference/mcp),
+[Slack](https://docs.befailproof.ai/reference/slack) और `fp` CLI के माध्यम से अपने स्वयं के टूल्स में समान डेटा खींचें।
+
+मुफ्त योजना पर एक एजेंट से शुरुआत करें: 5,000 रन प्रति माह, कोई कार्ड नहीं। अपने स्वयं के क्लस्टर में स्व-होस्टिंग
+Enterprise योजना पर उपलब्ध है।
+
+→ [मुफ्त शुरू करें](https://app.befailproof.ai) ·
+[मूल्य निर्धारण](https://befailproof.ai/pricing) ·
+[Quickstart](https://docs.befailproof.ai/start/quickstart) ·
+[डेमो बुक करें](https://befailproof.ai/get-a-demo)
+
+---
+
+## डॉक्यूमेंटेशन
 
 | शुरुआत करें | |
 |---|---|
-| [Quickstart](https://docs.befailproof.ai/start/quickstart) | Install करें, एक harness connect करें, पहला run देखें |
-| [Concepts](https://docs.befailproof.ai/start/concepts) | Hook system कैसे काम करता है |
-| [समर्थित harnesses](https://docs.befailproof.ai/reference/harnesses) | सभी 12, और हर एक क्या enforce कर सकता है |
+| [Quickstart](https://docs.befailproof.ai/start/quickstart) | स्थापित करें, एक हार्नेस को कनेक्ट करें, पहला रन देखें |
+| [अवधारणाएं](https://docs.befailproof.ai/start/concepts) | हुक सिस्टम कैसे काम करता है |
+| [समर्थित हार्नेस](https://docs.befailproof.ai/reference/harnesses) | सभी 12, और हर एक क्या लागू कर सकता है |
 
-| देखभाल करें | |
+| निरीक्षण करें | |
 |---|---|
-| [Sessions](https://docs.befailproof.ai/sessions/overview) | एक run को follow करें: models, tools, errors, latency |
-| [एक trace पढ़ें](https://docs.befailproof.ai/sessions/read-a-trace) | Execution graph आपको क्या बता रहा है |
-| [Audits](https://docs.befailproof.ai/audits/overview) | कई sessions में failure patterns खोजें |
-| [Local dashboard](https://docs.befailproof.ai/reference/local-dashboard) | `localhost:8020`, कोई account की आवश्यकता नहीं |
+| [सेशन](https://docs.befailproof.ai/sessions/overview) | एक रन का पालन करें: मॉडल, टूल, त्रुटियां, latency |
+| [ट्रेस पढ़ें](https://docs.befailproof.ai/sessions/read-a-trace) | execution graph आपको क्या बता रहा है |
+| [ऑडिट](https://docs.befailproof.ai/audits/overview) | कई सेशन में विफलता पैटर्न खोजें |
+| [मूल्यांकन](https://docs.befailproof.ai/evaluations/overview) | हर सेशन को कोड, निर्णय मॉडल या एक LLM न्यायाधीश के साथ स्कोर करें |
 
-| प्रवर्तन करें | |
+| लागू करें | |
 |---|---|
-| [Policy packs](https://docs.befailproof.ai/policies/packs) | Failproof AI policies, और policy hub से packs |
-| [एक policy लिखें](https://docs.befailproof.ai/policies/editor) | एक audit से, या code में |
-| [Configuration](https://docs.befailproof.ai/policies/local-configuration) | Config scopes, merge rules और policy parameters |
+| [नीति लिखें](https://docs.befailproof.ai/policies/editor) | एक अंतर्दृष्टि से, एक वाक्य से, या कोड में |
+| [निर्णय-मॉडल नीतियां](https://docs.befailproof.ai/policies/jev) | Jev कॉल को उस पर फैसला करता है कि उपयोगकर्ता ने पूछा |
+| [कॉन्फ़िगरेशन](https://docs.befailproof.ai/policies/local-configuration) | Config scopes, merge rules और नीति पैरामीटर |
 
-| अपने स्वयं के agent को instrument करें | |
+| अपने स्वयं के एजेंट को उपकरणित करें | |
 |---|---|
-| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | किसी भी harness के बिना एक agent से runs रिपोर्ट करें |
+| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | कोई हार्नेस के बिना एक एजेंट से रन की रिपोर्ट करें |
+| [TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript) | एक Node एजेंट से समान इवेंट |
 | [Policy SDK](https://docs.befailproof.ai/reference/policy-sdk) | `allow` / `deny` / `instruct` reference |
 
 ---
 
-## License
+## लाइसेंस
 
-MIT with [Commons Clause](https://commonsclause.com/) — आंतरिक और व्यक्तिगत उपयोग के लिए मुक्त; failproofai का स्वयं का commercial resale एक अलग समझौते की आवश्यकता है। पूर्ण text के लिए [LICENSE](../../LICENSE) देखें।
+[Commons Clause](https://commonsclause.com/) के साथ MIT — आंतरिक और व्यक्तिगत उपयोग के लिए मुफ्त;
+failproofai का व्यावसायिक पुनर्विक्रय एक अलग समझौते की आवश्यकता है। पूर्ण पाठ के लिए [LICENSE](../../LICENSE) देखें।
 
 ---
 
 ## योगदान
 
-[CONTRIBUTING.md](../../CONTRIBUTING.md) देखें। नई policies, edge cases, और अनुवाद सभी स्वागत हैं।
+[CONTRIBUTING.md](../../CONTRIBUTING.md) देखें। नई नीतियां, edge cases, और अनुवाद सभी स्वागत हैं।
 
 ---
 
-❤️ के साथ [befailproof.ai](https://befailproof.ai) द्वारा SF और Bengaluru में निर्मित।
+❤️ के साथ [befailproof.ai](https://befailproof.ai) द्वारा SF और Bengaluru में बनाया गया।

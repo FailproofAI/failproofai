@@ -1,7 +1,7 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "הגן על אג'נטים מוקלדים, כלים, קריאות מודל וניסיונות חוזרים."
+description: "הוסף מכשור לאגנטים מוקלדים, כלים, קריאות דגם ונסיונות חוזרים."
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
@@ -11,16 +11,16 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-נתמך: `pydantic-ai-slim` 2.0 עד 3.0. גרסה 2.0 הסירה את `Agent(instrument=...)` והציגה את פרוטוקול ההיכולת שעליו בנוי המתאם הזה, ולכן לא ניתן לבצע אינסטרומנטציה של 1.x בדרך זו.
+נתמך: `pydantic-ai-slim` 2.0 עד 3.0. גרסה 2.0 הסירה את `Agent(instrument=...)` והציגה את פרוטוקול היכולת שעליו בנוי מתאם זה, ולכן לא ניתן להוסיף מכשור לגרסה 1.x בדרך זו.
 
-## אינסטרומנטציה
+## הוסף מכשור
 
 ```python
 import failproofai_sdk
 from pydantic_ai import Agent
 
 failproofai_sdk.configure(environment="production")
-failproofai_sdk.instrument()          # לפני בנייה של Agent כלשהו
+failproofai_sdk.instrument()          # לפני בניית כל Agent
 
 agent = Agent("openai:gpt-4o-mini", system_prompt="Be terse.")
 
@@ -29,10 +29,10 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` חייב להריץ לפני שאתה בונה `Agent`. ההיכולת מתווספת בזמן הבנייה, ולכן אג'נט שנבנה קודם לכן לא נושא אחת וכלל לא מתעד דבר, ללא שגיאה כיוון שלא קרה שום דבר רע. זו הסיבה השכיחה ביותר לעקבה ריקה עם המתאם הזה.
+  `instrument()` חייב לרוץ לפני שאתה בונה `Agent`. היכולת מתווספת בבניה, כך שאגנט שנבנה קודם לכן לא יכיל את היכולת ולא יהיה רשומה דבר, ללא שגיאה כי שום דבר לא השתבש. זו הסיבה הנפוצה ביותר להעקבות ריק עם מתאם זה.
 </Warning>
 
-אג'נטים בהיקף מודול הם המקום שבו זה משתולל:
+אגנטים בחזקת מודול הם המקום שבו זה עלול לפגוע:
 
 ```python
 # agents.py
@@ -41,7 +41,7 @@ agent = Agent("openai:gpt-4o-mini")   # בנוי בזמן ייבוא
 # main.py
 import failproofai_sdk
 failproofai_sdk.instrument()          # הרץ את זה ראשון
-import agents                         # עכשיו האג'נט מקבל את ההיכולת
+import agents                         # כעת האגנט מקבל את היכולת
 ```
 
 אשר שזה עבד:
@@ -51,23 +51,23 @@ print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-Pydantic AI מציבה את הרשימה שאתה מעביר להיכולת `root_capability` יחידה, ולכן אין תכונת `agent.capabilities` שניתן לקרוא.
+Pydantic AI מיזוג את הרשימה שאתה מעביר ליכולת שורש יחידה, כך שאין תכונה `agent.capabilities` שניתן לקרוא.
 
-אג'נטים שנבנו תוך כדי אינסטרומנטציה שומרים על ההיכולת, ולכן תוכל להפעיל `uninstrument()` ולהמשיך לאינסטרומנטציה ללא בנייה מחדש.
+אגנטים שנבנו בזמן שהמכשור פועל שומרים על היכולת, כך שתוכל לעשות `uninstrument()` וליזום מחדש ללא עיצוב מחדש.
 
-## מה מתעד
+## מה מתועד
 
 | Pydantic AI | אירוע Failproof |
 | --- | --- |
-| הרצת אג'נט | `agent_start`, `agent_end` |
-| בקשת מודל | `model_request`, `model_response`, עם שימוש בטוקנים |
-| קריאת כלי | `tool_use`, `tool_result`, עם הטיעונים שהמודל שלח |
-| `ModelRetry` מכלי | `tool_result` המנשא שגיאה |
-| חריג שלא טופל | `error`, ואז `agent_end` עם תוצאה `failed` |
+| ריצת אגנט | `agent_start`, `agent_end` |
+| בקשת דגם | `model_request`, `model_response`, עם שימוש בטוקנים |
+| קריאת כלי | `tool_use`, `tool_result`, עם הארגומנטים שהדגם שלח |
+| `ModelRetry` מכלי | `tool_result` עם שגיאה |
+| חריגה שלא טופלה | `error`, ואז `agent_end` עם תוצאה `failed` |
 
-אין כאן זוג hook ואין זוג human-in-the-loop. Pydantic AI אין לו גבול node או step שיש לתחום ואין הפסקה בנויה של בן אדם, ולכן אין מה למפות. אם תבנה כל אחד מהם, פלוט את האירועים בעצמך — ראה [אג'נטים מותאמים אישית](/he/reference/custom-agents).
+אין כאן זוג ווים ואין זוג מעורבות אנושית. Pydantic AI אין גבול קד או דרג שניתן להוציא מחוסמת ואין הפסקה אנושית מובנית, כך שאין דבר למפות. אם תבנה כל אחד מהם, פלוט את האירועים בעצמך — ראה [Custom agents](/he/reference/custom-agents).
 
-`output_type` לא משנה את העקבה. ריצה מוקלדת וריצה של מחרוזת מייצרות את אותם אירועים.
+`output_type` לא משפיע על העקבות. ריצה מוקלדת וריצת מחרוזת מייצרות את אותם האירועים.
 
 ## דוגמה
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-בעקבה, `restock_eta` מופיע כ-`tool_result` המנשא שגיאה, ואחריו קריאת מודל נוספת שבה האג'נט עובד סביב זה, והריצה עדיין מסתיימת ב-`success`. שני העובדות נשמרות.
+בעקבות, `restock_eta` מופיע כ-`tool_result` עם שגיאה, ואחריו קריאת דגם נוספת שבה האגנט עובד סביבו, והריצה עדיין מסתיימת `success`. שתי העובדות נשמרות.
 
-## שגיאות, ניסיונות חוזרים וזרימת בקרה
+## שגיאות, נסיונות חוזרים וזרימת בקרה
 
-Pydantic AI משמיע חריגים בשלוש דברים שונים, והמתאם מפריד ביניהם:
+Pydantic AI משמיט חריגות לשלושה דברים שונים, והמתאם מפריד ביניהם:
 
-| חריג | מטופל כ | תוצאה |
+| חריגה | מטופלת כ | תוצאה |
 | --- | --- | --- |
-| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | כשל כלי אמיתי | `tool_result` עם שגיאה; הריצה עדיין יכולה להסתיים ב-`success` |
-| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | זרימת בקרה | לא שגיאה; הריצה מונחית |
+| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | כשל אמיתי בכלי | `tool_result` עם שגיאה; הריצה עדיין יכולה להסתיים `success` |
+| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | זרימת בקרה | לא שגיאה; הריצה מכוונת |
 | כל דבר אחר | כשל | `error`, ואז `agent_end` עם תוצאה `failed` |
 
-`ModelRetry` נמצא בקבוצה הראשונה בכוונה. זה אומר שניסיון באמת נכשל ובמודל בקשו לנסות שוב, וזה בדיוק מה ששדה השגיאה של span של כלי מיועד לעשות. סיווג זה כזרימת בקרה היה מסתיר כשלי כלי אמיתיים מאחורי ריצה ירוקה.
+`ModelRetry` נמצא בקבוצה הראשונה בכוונה. זה אומר שניסיון הצליח באמת והדגם התבקש לנסות שוב, שזה מה ששדה השגיאה של טווח כלי קיים עבורו. סיווג זה כזרימת בקרה היה מסתיר כשלים אמיתיים בכלים מאחורי ריצה ירוקה.
 
-## שמות את ה-spans שלך
+## תן שם לטווחים שלך
 
-ה-span של ריצה של Pydantic AI עצמו נקרא `agent`. עטוף את הקריאה כדי לתן לה תווית שבחרת:
+טווח הריצה שלו של Pydantic AI עצמו נקרא `agent`. עוטף את הקריאה כדי לתת לה תווית שבחרת:
 
 ```python
 with failproofai_sdk.session():
@@ -145,17 +145,17 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-ה-span של הframe-work אז קינן תחת `inventory`, וזה המקום שבו אירועי המודל והכלים תלויים.
+טווח המסגרת ואז קן מתחת ל-`inventory`, וזה המקום שבו אירועי הדגם והכלי תלויים.
 
-שמור `agent_id` בקרדינליות נמוכה. זו הפן הראשוני על כל משטח לוח מחוונים, ולכן השתמש בשם תפקיד, אפילו לעולם לא UUID או מחרוזת לכל ריצה.
+שמור `agent_id` בעל קרדינליות נמוכה. זה היבט ראשוני בכל משטח לוח מחווגו, אז השתמש בשם תפקיד, לעולם לא UUID או מחרוזת לכל ריצה.
 
-## שלוט בחסות
+## שלוט בהפעלה
 
-הורה בסדר זה, ההתאמה הראשונה ניצחת:
+נפתר בסדר זה, ההתאמה הראשונה מנצחת:
 
 1. `instrument("pydantic_ai", session_id=...)`
-2. היקף `failproofai_sdk.session()` המקיף
-3. ה-`conversation_id` של הריצה, ואז ה-`run_id` שלה
+2. טווח `failproofai_sdk.session()` המקיף
+3. `conversation_id` של הריצה, ואז `run_id` שלה
 4. `uuid4().hex` שנוצר
 
 ```python
@@ -168,28 +168,46 @@ with failproofai_sdk.session(f"chat-{user_id}"):
 ```python
 failproofai_sdk.instrument(
     "pydantic_ai",
-    session_id=None,          # הצמד כל ריצה לזיהוי חסות אחד
-    capture_content=True,     # False מוריד הנמכות ותשלומים מעומסים
+    session_id=None,          # הצמד כל ריצה ל-id הפעלה אחד
+    capture_content=True,     # False מורידים הנחות והשלמות מעומסים
 )
 ```
+
+## דוחות עצמיים
+
+תן לאגנט כלי לומר שהוא תקוע: מלכודת, כלי שבור או אישור, הקשר חסר, בקשה שהוא לא יכול לעשות.
+
+```python
+from pydantic_ai import Agent
+from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
+
+agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
+
+# או תן ליכולת להוסיף את זה לאגנט
+agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
+```
+
+Pydantic AI `Tool` נושא את `tool_call_id` של הדגם. `self_report=True` הוא בהסכמה מפורשת: היכולת רק צופה אחרת, והוספת כלי משנה את מה שהדגם רואה.
+
+תיאור הכלי והעל שלו `category` enum מגיעים מ-`~/.failproofai/self-report.json` (קטגוריות של הארגון שלך כאשר Self Reports פועל ב-Failproof AI Cloud, או הגדר מקומית עם `failproofai self-report enable`), וחוזרים לשש קטגוריות מובנות. זה תמיד עונה `Recorded.` ואינו משנה דבר; הקריאה הופכת לאירוע `self_report` בהפעלה של האגנט. כדי לשמור את זה מתוך תמליל שאתה מראה למשתמשים, סנן ב-`failproofai_sdk.is_self_report_tool(name)`. ראה [Self Reports](/he/self-reports).
 
 ## בעיות נפוצות
 
 <AccordionGroup>
-  <Accordion title="הריצה עובדת אבל אף אירוע לא מופיע">
-    ה-`Agent` בנוי לפני שה-`instrument()` הופעל. ראה את ההתראה לעיל, ובדוק את `agent.root_capability.capabilities`.
+  <Accordion title="הריצה עובדת אבל אין אירועים מופיעים">
+    `Agent` נבנה לפני `instrument()` רץ. ראה את ההזהרה לעיל, ובדוק `agent.root_capability.capabilities`.
   </Accordion>
 
-  <Accordion title="חריג רגיל בכלי הורג את הריצה">
-    `raise` חשוף הוא מתפשט; זה עיצוב של Pydantic AI. כדי לתת למודל לעבוד סביב זה, הרם `ModelRetry` עם הודעה שהיא יכולה לפעול עליה. הכשל מתועד בכל מקרה.
+  <Accordion title="חריגה רגילה בכלי הורגת את הריצה">
+    `raise` חשוף מתפשט; זה תכנון של Pydantic AI. כדי לתת לדגם לעבוד סביבו, הרם `ModelRetry` עם הודעה שהוא יכול לפעול עליה. הכשל מתועד כך או כך.
   </Accordion>
 
-  <Accordion title="יש span אג'נט קינן שלא יצרתי">
-    הילד הוא span ריצה של Pydantic AI עצמו, וזה המקום שבו אירועי המודל והכלים תלויים. שחרר את ההיקף שלך אם אתה רוצה span יחיד, במחיר השם המותאם.
+  <Accordion title="יש טווח אגנט מקונן שלא יצרתי">
+    הילד הוא טווח הריצה שלו של Pydantic AI, וזה המקום שבו אירועי הדגם והכלי תלויים. שחרר את הטווח שלך אם אתה רוצה טווח יחיד, במחיר השם המותאם אישית.
   </Accordion>
 
-  <Accordion title="Tracebacks מתחיל עם סימן קיצור">
-    ערימת הגרף האסינכרונית של Pydantic AI ארוכה יותר מגבול שדה העומס, וקו האחרון של traceback הוא החריג עצמו. שדה זה קוצץ מהחזית ולא מהגב, ולכן הקו שאתה צריך שורד.
+  <Accordion title="Tracebacks מתחילים עם סימן קיצור">
+    גרף האסינכרוני של Pydantic AI ארוך יותר מגבול שדה העומס, והשורה האחרונה של traceback היא החריגה עצמה. שדה זה מקוטע מהחזית ולא מהגב, כך שהקו שאתה צריך שורד.
   </Accordion>
 </AccordionGroup>
 
@@ -197,12 +215,12 @@ failproofai_sdk.instrument(
 
 <Columns cols={3}>
   <Card title="איך זה עובד" icon="workflow" href="/he/start/integrations/custom-agents#going-deeper">
-    זוגות, מזהים, מחזור חיים של חסות וסילוק.
+    זוגות, מזהים, מחזור חיים של הפעלה, וביצוע.
   </Card>
-  <Card title="קרא עקבה" icon="route" href="/he/sessions/read-a-trace">
-    עקוב אחר סיבתיות דרך החסות שרק תפסת.
+  <Card title="קרא עקבות" icon="route" href="/he/sessions/read-a-trace">
+    עקוב אחרי סיבתיות דרך ההפעלה שזה עתה תפסת.
   </Card>
   <Card title="מסגרות אחרות" icon="plug" href="/he/start/integrations">
-    LangGraph, CrewAI, LlamaIndex, ואג'נטים מותאמים אישית.
+    LangGraph, CrewAI, LlamaIndex, ואגנטים מותאמים.
   </Card>
 </Columns>

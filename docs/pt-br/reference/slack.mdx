@@ -1,35 +1,35 @@
 ---
 title: "App do Slack"
-description: "Faça perguntas ao agente failproof pelo Slack, receba gráficos na thread e aprove alterações com um botão."
+description: "Consulte o agente failproof pelo Slack, receba gráficos na thread e aprove alterações com um botão."
 icon: "slack"
 ---
 
-Faça perguntas ao [agente failproof](/pt-br/sessions/assistant) pelo Slack. Mencione o app em um canal, envie uma mensagem direta ou use `/failproof <pergunta>`. As respostas usam **suas próprias** permissões do Failproof AI, os gráficos chegam na thread e qualquer ação que altere algo pedirá sua aprovação antes.
+Consulte o [agente failproof](/pt-br/sessions/assistant) pelo Slack. Mencione o app em um canal, envie uma mensagem direta ou use `/failproof <pergunta>`. As respostas usam **suas próprias** permissões do Failproof AI, os gráficos chegam na thread e qualquer ação que envolva alterações solicita sua aprovação antes de prosseguir.
 
-Existe um app oficial. Ele funciona da mesma forma independentemente de o seu Failproof AI Cloud ser hospedado ou auto-hospedado.
+Existe um único app oficial. Ele funciona da mesma forma independentemente de o seu Failproof AI Cloud ser hospedado ou auto-hospedado.
 
 <Note>
-  As respostas são geradas por modelos de IA e podem conter imprecisões. Verifique informações importantes nos dados de origem vinculados.
+  As respostas são geradas por modelos de IA e podem conter imprecisões. Verifique qualquer informação importante consultando os dados de origem vinculados.
 </Note>
 
 ## Conectar um workspace
 
-Você precisa da permissão `settings:write` no Failproof AI e, no Slack, ser administrador ou proprietário do workspace, ou a pessoa que está adicionando o app.
+Você precisa da permissão `settings:write` no Failproof AI e, no Slack, ser administrador ou proprietário do workspace, ou ser a pessoa que está adicionando o app.
 
 <Tabs>
   <Tab title="Pelo Failproof AI">
-    1. Vá em **configurações → integrações** e selecione **Adicionar ao Slack**.
+    1. Acesse **configurações → integrações** e selecione **Adicionar ao Slack**.
     2. Aprove o app no Slack.
     3. De volta ao Failproof AI, confirme a conexão do workspace com sua organização.
   </Tab>
   <Tab title="Pelo Slack">
     1. Adicione o app e abra a aba **Home** dele.
-    2. Escolha **Continue with FailproofAI Cloud**, ou **Use my own URL** e insira o endereço que você usa para entrar.
-    3. Selecione o botão de continuar, faça login, escolha a organização e confirme. O link funciona apenas uma vez e expira após 10 minutos.
+    2. Escolha **Continuar com o FailproofAI Cloud** ou **Usar minha própria URL** e insira o endereço que você usa para fazer login.
+    3. Selecione o botão de continuar, faça login, escolha a organização e confirme. O link funciona uma única vez e expira após 10 minutos.
   </Tab>
 </Tabs>
 
-Um workspace se conecta a uma organização, e uma organização a um workspace.
+Um workspace se conecta a uma organização, e uma organização se conecta a um workspace.
 
 Não tem uma conta? [Crie uma](https://app.befailproof.ai/login) primeiro e depois conecte.
 
@@ -48,49 +48,49 @@ Na primeira vez que você pergunta, o app identifica qual membro você é:
 | Uma mensagem direta | Envie uma mensagem para o app |
 | Uma mensagem direta em grupo que inclua o app | Mencione-o e responda na thread para continuar |
 | Um canal do Slack Connect | Mencione o app |
-| Qualquer conversa em que o app esteja | `/failproof <pergunta>` inicia uma thread com a resposta |
+| Qualquer conversa em que o app participa | `/failproof <pergunta>` inicia uma thread com a resposta |
 | `/failproof help` | Veja o que o app pode fazer |
-| `/failproof status` | Veja qual organização está conectada e com quem você está vinculado |
-| `/failproof link` | Veja a qual conta do Failproof AI você está vinculado |
+| `/failproof status` | Veja qual organização está conectada e com qual conta você está vinculado |
+| `/failproof link` | Veja qual conta do Failproof AI está vinculada a você |
 
-Uma thread é uma conversa. Colegas podem mencionar o app na mesma thread, e ele responde a cada um deles com as permissões próprias de cada um. Somente quem iniciou a thread pode continuar sem precisar de menção.
+Uma thread é uma conversa. Colegas podem mencionar o app na mesma thread, e ele responde a cada um deles com suas próprias permissões. Somente quem iniciou a thread pode continuar a conversa sem precisar fazer uma nova menção.
 
-Quando a resposta for dados, o app publica um gráfico ou uma tabela com um link para abri-la no Failproof AI.
+Quando a resposta envolve dados, o app publica um gráfico ou uma tabela com um link para abri-la no Failproof AI.
 
 ## Aprovar alterações
 
-Toda alteração que o agente failproof fizer exibe os botões **Aprovar** e **Cancelar** primeiro, e o Slack pede uma confirmação adicional antes de **Aprovar**. Somente quem fez a pergunta pode responder, os botões expiram após 5 minutos e a alteração é realizada com as permissões dessa pessoa.
+Toda alteração que o agente failproof fizer exibe os botões **Aprovar** e **Cancelar** primeiro, e o Slack solicita mais uma confirmação antes de **Aprovar**. Somente a pessoa que fez a pergunta pode responder, os botões expiram após 5 minutos e a alteração é realizada com as permissões dessa pessoa.
 
-Pelo Slack, o agente failproof pode alterar consultas salvas e dashboards, avaliações, alertas, auditorias, insights e políticas, além de sugerir correções de código — cada um deles desde que você tenha a permissão correspondente. Ele não pode alterar chaves de API, usuários ou configurações.
+Pelo Slack, o agente failproof pode alterar consultas e dashboards salvos, avaliações, alertas, auditorias, insights e políticas, além de sugerir correções de código — desde que você tenha a permissão correspondente. Ele não pode alterar chaves de API, usuários ou configurações.
 
 ## Pré-visualização de links
 
-Links do Failproof AI para insights, sessões e avaliações colados no Slack são expandidos em cards no Failproof AI Cloud hospedado. Um card exibe apenas o que a pessoa que o acionou tem permissão para ver. Links para um endereço auto-hospedado não são expandidos, mas os cards nas próprias respostas do agente failproof ainda aparecem.
+Links do Failproof AI para insights, sessões e avaliações colados no Slack são expandidos em cards no Failproof AI Cloud hospedado. Um card exibe apenas o que a pessoa que o acionou tem permissão para ver. Links para um endereço auto-hospedado não são expandidos, embora os cards nas respostas do próprio agente failproof ainda apareçam.
 
 ## Canais do Slack Connect
 
-Pessoas de outro workspace podem usar o app se forem membros da organização, após vincular suas contas. As respostas são visíveis a todos na conversa, incluindo pessoas que não são membros da sua organização, portanto, pergunte onde todos possam ver a resposta.
+Pessoas de outro workspace podem usar o app se forem membros da organização, após vincular suas contas. As respostas ficam visíveis para todos na conversa, incluindo pessoas que não são membros da sua organização — portanto, pergunte apenas onde todos possam ver a resposta.
 
-O app só responde quando pelo menos uma pessoa de cada outro workspace no canal estiver vinculada à organização. Até então, ele informa à pessoa que perguntou o motivo.
+O app só responde depois que pelo menos um integrante de cada outro workspace no canal estiver vinculado à organização. Até lá, ele informa à pessoa que perguntou o motivo da limitação.
 
-## Permissões que o app solicita
+## Permissões solicitadas pelo app
 
-| Permissão do Slack | Por quê |
+| Permissão do Slack | Motivo |
 | --- | --- |
 | `app_mentions:read` | Saber quando alguém menciona o app |
 | `channels:history`, `groups:history`, `im:history`, `mpim:history` | Receber mensagens diretas e respostas nas threads do app. O app ignora outras mensagens e nunca lê mensagens anteriores de uma conversa |
-| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Verificar o tipo de conversa em que está, para saber quem pode ver uma resposta |
+| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Verificar o tipo de conversa para saber quem pode ver uma resposta |
 | `chat:write` | Publicar respostas e botões de aprovação |
 | `commands` | Disponibilizar o `/failproof` |
 | `files:write` | Publicar gráficos |
 | `links:read`, `links:write` | Exibir pré-visualizações de links do Failproof AI colados |
-| `users:read`, `users:read.email` | Identificar você na sua conta do Failproof AI e exibir nomes |
+| `users:read`, `users:read.email` | Associar você à sua conta do Failproof AI e exibir nomes |
 
 ## Desconectar
 
-Vá em **configurações → integrações** e selecione **Desconectar**, use **Desconectar** na aba **Home** do app ou remova o app do Slack.
+Acesse **configurações → integrações** e selecione **Desconectar**, use **Desconectar** na aba **Home** do app ou remova o app do Slack.
 
-Qualquer uma dessas ações exclui a conexão do workspace, o token do bot, as contas vinculadas e os registros de threads. Conversas anteriores do Slack continuam acessíveis no dashboard. A organização pode então conectar qualquer workspace imediatamente.
+Qualquer uma dessas ações exclui a conexão do workspace, o token do bot, as contas vinculadas e os registros de threads. As conversas anteriores do Slack permanecem acessíveis no dashboard. A organização pode então conectar qualquer workspace imediatamente.
 
 ## Dados e privacidade
 
@@ -100,12 +100,12 @@ Perguntas e respostas são salvas como conversas no dashboard da sua organizaç�
 
 | O que você vê | O que fazer |
 | --- | --- |
-| "This workspace isn't connected to a FailproofAI Cloud yet." | Um administrador do workspace abre a aba **Home** do app e escolhe uma opção |
+| "This workspace isn't connected to a FailproofAI Cloud yet." | Um administrador do workspace abre a aba **Home** do app e escolhe um |
 | "This link expired or was already used." | Escolha seu Cloud novamente na aba **Home** para obter um novo link |
-| "This org is already connected to a Slack workspace." | Desconecte nas configurações primeiro |
+| "This org is already connected to a Slack workspace." | Desconecte-o nas configurações primeiro |
 | "That Slack workspace is connected to another org." | Desconecte-o daquela organização primeiro |
 | "Link your account to use the assistant." | Selecione o botão e confirme no Failproof AI |
-| O app não responde em uma mensagem direta em grupo | Adicione o app ao Slack novamente para conceder as permissões de grupo. Sua conexão é mantida |
-| "I won't post answers from your organization here" | Alguém naquele workspace que seja membro da organização deve mencionar o app e vincular sua conta |
+| O app não responde em uma mensagem direta em grupo | Adicione o app ao Slack novamente para conceder suas permissões de grupo. Sua conexão é mantida |
+| "I won't post answers from your organization here" | Alguém naquele workspace que seja membro da organização menciona o app e vincula sua conta |
 
 Ainda com problemas? Envie um e-mail para [support@befailproof.ai](mailto:support@befailproof.ai).

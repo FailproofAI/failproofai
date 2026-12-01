@@ -1,11 +1,11 @@
 ---
 title: "LangChain و LangGraph"
 sidebarTitle: "LangChain و LangGraph"
-description: "قم بتتبع الرسوم البيانية والعقد والأدوات والمسترجعات واستدعاءات النموذج برمز واحد."
+description: "قم بتعليق الرسوم البيانية والعُقد والأدوات والمسترجعات واستدعاءات النماذج برسالة واحدة."
 icon: "/images/frameworks/langchain.svg"
 ---
 
-محول واحد يخدم كليهما. يعمل LangGraph على مدير الاستدعاءات (callback manager) الخاص بـ `langchain-core`، لذا فإن تتبع أحدهما يتابع الآخر.
+محول واحد يخدم كليهما. يعمل LangGraph على مدير رد الاتصال الخاص بـ `langchain-core`، لذا فإن تعليق أحدهما يعليق الآخر.
 
 ## التثبيت
 
@@ -13,11 +13,11 @@ icon: "/images/frameworks/langchain.svg"
 pip install 'failproofai-sdk[langgraph]'
 ```
 
-للحصول على LangChain بدون LangGraph، استخدم `failproofai-sdk[langchain]`.
+لـ LangChain بدون LangGraph، استخدم `failproofai-sdk[langchain]`.
 
-المدعوم: `langchain-core` 1.4.7 إلى 2.0، `langgraph` 1.2 إلى 2.0. خارج هذا النطاق، يتم تثبيت المحول وإصدار تحذير مرة واحدة.
+مدعوم: `langchain-core` من 1.4.7 إلى 2.0، `langgraph` من 1.2 إلى 2.0. خارج هذا النطاق، يتم تثبيت المحول مع تحذير واحد.
 
-## التتبع
+## التعليق
 
 ```python
 import failproofai_sdk
@@ -29,29 +29,29 @@ with failproofai_sdk.session():
     graph.invoke({"messages": [HumanMessage("...")]})
 ```
 
-يسجل `instrument()` محلل التتبع عبر `langchain_core.tracers.context.register_configure_hook`. يقوم LangChain بحقنه في كل مدير استدعاءات يقوم ببنائه، بحيث يتم التقاط الرسوم البيانية والأدوات والنماذج دون تغيير موقع الاستدعاء — بما في ذلك تلك الموجودة داخل المكتبات التي لم تكتبها.
+يسجل `instrument()` متتبع الأثر عبر `langchain_core.tracers.context.register_configure_hook`. يُدرج LangChain هذا في كل مدير رد اتصال ينشئه، لذا يتم التقاط الرسوم البيانية والأدوات والنماذج دون تغيير موقع الاستدعاء — بما في ذلك تلك الموجودة في مكتبات لم تكتبها.
 
 ## ما يتم تسجيله
 
 | LangChain أو LangGraph | حدث Failproof |
 | --- | --- |
-| التشغيل الجذري | `agent_start`، `agent_end` |
-| عقدة LangGraph | `hook_triggered`، `hook_completed` |
-| رسم بياني فرعي مترجم | `agent_start` و `agent_end` متداخلة |
-| تشغيل الأداة | `tool_use`، `tool_result` |
-| تشغيل المسترجع | `tool_use`، `tool_result`، الإخراج مختصر |
-| تشغيل نموذج الدردشة أو LLM | `model_request`، `model_response`، مع استخدام الرموز |
-| الرموز المرسلة | مطوية في الاستجابة كعدد القطع والوقت للرمز الأول. تحتاج عدادات الرموز إلى `ChatOpenAI(stream_usage=True)` — انظر أدناه |
-| `interrupt()` | `human_wait`، `agent_pause` |
-| `Command(resume=...)` | `agent_resume`، `human_input`، مرتبطة على `Interrupt.id` — بما في ذلك عند حدوث الاستئناف في عملية مختلفة ضد نفس checkpointer |
+| تشغيل الجذر | `agent_start`, `agent_end` |
+| عقدة LangGraph | `hook_triggered`, `hook_completed` |
+| الرسم البياني الفرعي المترجم | `agent_start`, `agent_end` متداخل |
+| تشغيل الأداة | `tool_use`, `tool_result` |
+| تشغيل المسترجع | `tool_use`, `tool_result`، المخرجات مختصرة |
+| تشغيل نموذج الدردشة أو LLM | `model_request`, `model_response`، مع استخدام الرموز |
+| الرموز المُرسلة | مطويّة في الاستجابة كعدد أجزاء والوقت حتى أول رمز. تحتاج عدد الرموز إلى `ChatOpenAI(stream_usage=True)` — انظر أدناه |
+| `interrupt()` | `human_wait`, `agent_pause` |
+| `Command(resume=...)` | `agent_resume`, `human_input`، مرتبطة بـ `Interrupt.id` — بما في ذلك عند حدوث الاستئناف في عملية مختلفة على نفس checkpointer |
 | استثناء غير معالج | `error`، ثم `agent_end` مع نتيجة `failed` |
 
-**تصبح العقدة hook وليس وكيلاً متداخلاً.** `agent_id` هي الجانب الأساسي عبر كل سطح لوحة التحكم — تعزيز `retrieve` و `grade_documents` و `should_continue` إلى وكلاء سيغرقها، ويعنون الجلسة بعد أي عقدة تحدث لتعمل أولاً.
+**تصبح العقدة أداة (hook)، وليست عاملاً متداخلاً.** `agent_id` هو الجانب الأساسي عبر كل سطح لوحة معلومات — ترقية `retrieve`، `grade_documents` و `should_continue` إلى وكلاء قد تجعل الأمور محبطة، وتسمّي الجلسة بناءً على أيهما يعمل أولاً.
 
-تعرض رسوم Hook بنفس الطريقة وتعطيك عرض الكمون لكل عقدة.
+تعرض امتدادات Hook بنفس الطريقة وتعطيك عرض كمون لكل عقدة.
 
 <Note>
-  **سمّ عقدك كما تريد.** يتم تحديد تشغيل العقدة من خلال *شكلها* — تشغيل غير ورقة يحمل LangGraph الخاص بـ step tag — لا من خلال اسمها أبداً.
+  **سمِّ عُقدك كما تشاء.** يتم تحديد تشغيل العقدة بـ *شكلها* — تشغيل غير ورقة يحمل علامة LangGraph الخاصة به — ليس أبداً باسمها.
 </Note>
 
 | ما تكتبه | ما يتم تسجيله |
@@ -59,26 +59,26 @@ with failproofai_sdk.session():
 | `add_node("lookup_population", ToolNode([...]))` | الأداة |
 | `add_node("ChatOpenAI", ...)` | استدعاء النموذج |
 
-استخدام اسم العقدة بعد الشيء الذي يعمل عليه قد يؤدي إلى اختفاء أحداث الشيء. لم يعد الحال كذلك.
+كانت تسمية العقدة على اسم الشيء الذي تعمل عليه تجعل أحداث ذلك الشيء تختفي. لا يحدث ذلك بعد الآن.
 
 ### البث
 
-لا تصدر `.stream()` و `.astream()` أحداث لكل رمز. يتم طيها في `model_response` الختامي:
+لا تُصدر `.stream()` و `.astream()` أي أحداث لكل رمز. تُطويها في `model_response` الختامي:
 
-| الحقل | يحمل |
+| الحقل | ما تحمله |
 | --- | --- |
-| `fw_chunks` | عدد القطع التي وصلت |
-| `fw_ttft_ms` | الوقت للرمز الأول |
+| `fw_chunks` | عدد الأجزاء التي وصلت |
+| `fw_ttft_ms` | الوقت حتى أول رمز |
 
-### عدادات الرموز على استجابة مرسلة
+### عدد الرموز في استجابة مُرسلة
 
-مسألة منفصلة، وسهلة الإغفال: يرسل OpenAI الاستخدام على استجابة مرسلة **عند طلبها فقط**.
+مسألة منفصلة وسهلة الإغفال: OpenAI تُرسل الاستخدام فقط على استجابة مُرسلة **عند الطلب**.
 
 ```python
 ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # بدون هذا، لا توجد رموز
 ```
 
-يسجل المحول ما يسلمه الإطار له. بدون هذا الخيار لا يوجد شيء للتسجيل، و `model_response` يصل بدون عدادات الرموز.
+يسجل المحول ما تسلمه الإطار. بدون هذا العلم لا يوجد ما يُسجل، و `model_response` يصل بدون عدد الرموز.
 
 ## مثال
 
@@ -115,9 +115,9 @@ with failproofai_sdk.session():
         })
 ```
 
-## سمّ رسومك البيانية
+## سمِّ امتدادك
 
-بشكل افتراضي، تأخذ رسالة الجذر اسم الرسم البياني الخاص به. قم بلفها للحصول على تسمية اخترتها:
+افتراضياً، يأخذ امتداد الجذر اسم الرسم البياني الخاص به. لفّه للحصول على التسمية التي اخترتها:
 
 ```python
 with failproofai_sdk.session():
@@ -125,7 +125,7 @@ with failproofai_sdk.session():
         graph.invoke(...)
 ```
 
-للإعدادات متعددة الوكلاء، أدرج النطاقات. يصبح كل عامل رسمة فرعية تحمل `parent_id`:
+للإعدادات متعددة الوكيل، تَداخَل الأنطقة. يصبح كل عامل امتداد ابن يحمل `parent_id`:
 
 ```python
 with failproofai_sdk.session():
@@ -136,19 +136,19 @@ with failproofai_sdk.session():
             writer_graph.invoke(...)
 ```
 
-حافظ على `agent_id` بقليل من الاختلاف. استخدم دوراً أو اسم عقدة، أبداً UUID أو سلسلة نصية لكل تشغيل.
+اجعل `agent_id` ذو أساسية منخفضة. استخدم دوراً أو اسم عقدة، ليس أبداً UUID أو سلسلة لكل عملية تشغيل.
 
 ## التحكم في الجلسة
 
-معرّف الجلسة يتم حله بهذا الترتيب، المطابقة الأولى تفوز:
+معرّف الجلسة يحل بهذا الترتيب، أول تطابق يفوز:
 
 1. `instrument("langchain", session_id=...)`
 2. `config={"metadata": {"failproofai_sdk_session_id": ...}}`
 3. نطاق `failproofai_sdk.session()` المحيط
-4. `metadata["session_id"]` أو `metadata["conversation_id"]` أو `metadata["thread_id"]`
+4. `metadata["session_id"]`، `metadata["conversation_id"]`، أو `metadata["thread_id"]`
 5. معرّف التشغيل الجذري
 
-لا يتم إنشاؤها من الصفر أبداً، لأن معرّف صناعي يقسم تشغيل واحد عبر عدة جلسات.
+لا يتم إنشاؤه من الصفر أبداً، لأن معرّف مُصطنع ينقسم بين عمليات تشغيل متعددة عبر جلسات متعددة.
 
 ```python
 graph.invoke(
@@ -162,20 +162,20 @@ graph.invoke(
 ```python
 failproofai_sdk.instrument(
     "langchain",
-    session_id=None,          # ثبّت كل تشغيل إلى معرّف جلسة واحد
-    include_chains=set(),     # قائمة بيضاء للسلاسل الوسيطة كأزواج hooks
-    capture_content=True,     # False يسقط الأوامر والإكمالات من الحمولات
-    graph_callbacks=True,     # مقاطعة واستئناف من الدرجة الأولى، تحتاج langgraph 1.2+
+    session_id=None,          # pin every run to one session id
+    include_chains=set(),     # allowlist intermediate chains as hook pairs
+    capture_content=True,     # False drops prompts and completions from payloads
+    graph_callbacks=True,     # first-class interrupt and resume, needs langgraph 1.2+
 )
 ```
 
-عيّن `capture_content=False` للبيانات المنظمة. الهيكل والتوقيتات وعدادات الرموز وأسماء الأدوات والنتائج لا تزال مسجلة؛ أجسام الرسائل لا.
+اضبط `capture_content=False` للبيانات المنظمة. الهيكل والتوقيتات وعدد الرموز وأسماء الأدوات والنتائج لا تزال مسجلة؛ أجسام الرسائل ليست كذلك.
 
-`include_chains` ينطبق على التشغيلات **المتداخلة** فقط. runnable الذي تستدعيه على المستوى الأعلى هو جذر الجلسة، بحيث يصبح رسمة الوكيل بدلاً من زوج hook، والتسمية هنا ليس لها تأثير.
+ينطبق `include_chains` على تشغيلات **متداخلة** فقط. تشغيل يمكنك استدعاؤه على المستوى الأعلى هو جذر الجلسة، لذا يصبح امتداد الوكيل بدلاً من زوج أداة، وتسميته هنا لا تؤثر.
 
 ## الإنسان في الحلقة
 
-`interrupt()` ينتج أربعة أحداث، وليس أي زوج مكرراً:
+ينتج `interrupt()` أربعة أحداث، ولا يُعتبر أي زوج منهما زائداً:
 
 ```python
 from langgraph.types import Command, interrupt
@@ -189,13 +189,30 @@ with failproofai_sdk.session():
     graph.invoke(Command(resume="yes"), config)    # agent_resume, human_input
 ```
 
-يحمل `human_wait` إلى `human_input` الأمر والإجابة (كلاهما مُسقط تحت `capture_content=False`، جنباً إلى جنب مع مصادر وثائق الاسترجاع — ينجو عدد الوثائق). `agent_pause` إلى `agent_resume` هو الزوج الوحيد الذي يعطي الوقت المتوقف، لذا بدونه فإن انتظار إنساني لمدة عشر دقائق يتم تحديده كوقت وكيل نشط. تبقى الرسالة الجذرية مفتوحة عبر الفجوة، مما يبقي كلا الاستدعاءات في جلسة واحدة.
+يحمل `human_wait` إلى `human_input` الطلب والإجابة (كلاهما يُسقط تحت `capture_content=False`، جنباً إلى جنب مع مصادر مستندات الاسترجاع — عدد المستندات يبقى). `agent_pause` إلى `agent_resume` هو الزوج الوحيد الذي يغذي وقت الإيقاف، لذا بدونه سيُحسب انتظار إنسان مدته عشر دقائق كوقت عامل نشط. يبقى امتداد الجذر مفتوحاً عبر الفجوة، مما يبقي كلا الاستدعاءين في جلسة واحدة.
+
+## التقارير الذاتية
+
+أعطِ الوكيل أداة ليقول إنه عالق: في حلقة، أو أداة معطلة أو بيانات اعتماد، سياق مفقود، طلب لا يستطيع فعله.
+
+```python
+from failproofai_sdk.integrations.langchain import self_report_tool
+from langgraph.prebuilt import ToolNode
+
+tools = [search, self_report_tool()]
+model = model.bind_tools(tools)
+graph.add_node("tools", ToolNode(tools))
+```
+
+`StructuredTool`. بينما يتم تثبيت المحول، يهبط التقرير على الوكيل الذي استدعاه، مع `tool_call_id` للنموذج؛ وإلا على نطاق `failproofai_sdk.session()` المحيط.
+
+توصيف الأداة وتعدادها `category` تأتي من `~/.failproofai/self-report.json` (فئات مؤسستك عندما تكون التقارير الذاتية قيد التشغيل في Failproof AI Cloud، أو يتم تعيينها محلياً باستخدام `failproofai self-report enable`)، وترجع إلى ست فئات مدمجة. تُجيب دائماً بـ `Recorded.` ولا تغير شيئاً؛ يصبح الاستدعاء حدث `self_report` على جلسة الوكيل. لإبقاؤه خارج نص يعرضه على المستخدمين، صفّ حسب `failproofai_sdk.is_self_report_tool(name)`. انظر [التقارير الذاتية](/ar/self-reports).
 
 ## المشاكل الشائعة
 
 <AccordionGroup>
-  <Accordion title="أداة رفع الأخطاء تحبط الرسم البياني بالكامل">
-    `create_react_agent` تنشر الاستثناء. للسماح للنموذج برؤية الفشل والمتابعة، قم بإنشاء عقدة الأداة بشكل صريح:
+  <Accordion title="أداة رفع الاستثناء تُجهض الرسم البياني بالكامل">
+    يُنشر `create_react_agent` الاستثناء. للسماح للنموذج برؤية الفشل والمتابعة، ابنِ عقدة الأداة بشكل صريح:
 
     ```python
     from langgraph.prebuilt import ToolNode, create_react_agent
@@ -204,11 +221,11 @@ with failproofai_sdk.session():
     graph = create_react_agent(model, tools)
     ```
 
-    يتم تسجيل الفشل كـ `tool_result` يحمل خطأ في كلا الحالتين. هذا يقرر فقط ما إذا كان التشغيل ينجو منه.
+    يتم تسجيل الفشل كـ `tool_result` يحمل خطأ على أي حال. يقرر هذا فقط ما إذا كان التشغيل يبقى.
   </Accordion>
 
-  <Accordion title="وكيل مسمى بعد فئة النموذج يظهر في التتبع">
-    `llm.invoke()` مباشر خارج أي رسم بياني ليس له تشغيل أب، لذا فإنه يفتح رسمة جذرية ويصدر زوج النموذج الخاص به داخلها. لوحة التحكم تربط الأوراق بوكيل مفتوح، بحيث تكون الرسمة مقصودة. سمّها:
+  <Accordion title="يظهر وكيل باسم فئة النموذج في التتبع">
+    `llm.invoke()` مباشرة خارج أي رسم بياني لا تُشغّل والداً، لذا تفتح امتداد جذر وتُصدر زوج النموذج الخاص بها بداخله. تُرجّح لوحة المعلومات الأوراق إلى وكيل مفتوح، لذا الامتداد مقصود. سمّه:
 
     ```python
     with failproofai_sdk.agent("summariser"):
@@ -216,16 +233,16 @@ with failproofai_sdk.session():
     ```
   </Accordion>
 
-  <Accordion title="كل حدث يظهر مرتين">
-    لقد مررت معالج Failproof في `config={"callbacks": [...]}` بالإضافة إلى استدعاء `instrument()`. قم بإزالته. يغطي خطاف التكوين بالفعل كل مدير استدعاءات في العملية.
+  <Accordion title="يظهر كل حدث مرتين">
+    مررت معالج Failproof في `config={"callbacks": [...]}` وكذلك استدعيت `instrument()`. أزله. ينطبق خطاف التكوين بالفعل على كل مدير رد اتصال في العملية.
   </Accordion>
 
-  <Accordion title="الموافقات البشرية تظهر كأخطاء">
-    لا تفعل. يرفع LangGraph `GraphInterrupt` عبر نفس المسار مثل استثناء حقيقي، لذا كل توقف يصل إلى المتتبع كرد استدعاء خطأ. يتم التعامل مع أي فئة فرعية من `GraphBubbleUp` كتدفق تحكم بدلاً من ذلك، لذا فإن موافقة لا تطلي خطأ أحمر.
+  <Accordion title="تظهر الموافقات البشرية كأخطاء">
+    لا تظهر. يرفع LangGraph `GraphInterrupt` عبر نفس المسار كاستثناء حقيقي، لذا يصل كل إيقاف إلى المتتبع كرد اتصال خطأ. يتم التعامل مع أي فئة فرعية من `GraphBubbleUp` كتدفق تحكم بدلاً من ذلك، لذا لا توجد موافقة ترسم خطأ أحمر.
   </Accordion>
 
-  <Accordion title="لا شيء مسجل">
-    تحقق بهذا الترتيب: `instrument()` تشغل قبل تنفيذ الرسم البياني؛ هناك `with failproofai_sdk.session():` حول الاستدعاء؛ تم ضبط `FAILPROOFAI_SDK_STRICT=1`، لذا يرفع خطاف منخفض بدلاً من امتصاصه.
+  <Accordion title="لم يتم تسجيل أي شيء">
+    تحقق بهذا الترتيب: `instrument()` تشغّل قبل الرسم البياني؛ توجد `with failproofai_sdk.session():` حول الاستدعاء؛ `FAILPROOFAI_SDK_STRICT=1` مضبوط، لذا يرفع أداة متدهورة بدلاً من ابتلاعها.
   </Accordion>
 </AccordionGroup>
 
@@ -235,10 +252,10 @@ with failproofai_sdk.session():
   <Card title="كيف يعمل" icon="workflow" href="/ar/start/integrations/custom-agents#going-deeper">
     الأزواج والمعرّفات ودورة حياة الجلسة والتسليم.
   </Card>
-  <Card title="قراءة التتبع" icon="route" href="/ar/sessions/read-a-trace">
+  <Card title="اقرأ تتبعاً" icon="route" href="/ar/sessions/read-a-trace">
     اتبع السببية عبر الجلسة التي التقطتها للتو.
   </Card>
   <Card title="أطر عمل أخرى" icon="plug" href="/ar/start/integrations">
-    CrewAI وLlamaIndex وPydantic AI والوكلاء المخصصون.
+    CrewAI و LlamaIndex و Pydantic AI والوكلاء المخصصين.
   </Card>
 </Columns>

@@ -1,41 +1,56 @@
 ---
 title: "Sự kiện và cấu hình"
-description: "Tham khảo mô hình sự kiện, môi trường, bộ lưu trữ cục bộ và ranh giới cấu hình."
+description: "Tham khảo mô hình sự kiện, môi trường, lưu trữ cục bộ và ranh giới cấu hình."
 icon: "list-tree"
 ---
 
 ## Các họ sự kiện
 
 - Agent bắt đầu, kết thúc, tạm dừng và tiếp tục
-- Yêu cầu và phản hồi mô hình
+- Yêu cầu và phản hồi của mô hình
 - Sử dụng công cụ và kết quả
 - Hook được kích hoạt và hoàn thành
-- Chờ đợi con người, nhập liệu, tạm dừng và ngắt
+- Chờ đợi con người, nhập dữ liệu, tạm dừng và ngắt
 - Lỗi rõ ràng
+- Báo cáo tự động (`self_report`): một agent nói rằng nó bị kẹt
 
-Mỗi sự kiện chứa một dấu thời gian, ID phiên, ID agent, loại sự kiện và môi trường. Các trường dành riêng cho sự kiện chứa dữ liệu mô hình, công cụ, tương quan, kết quả, nội dung, thời lượng hoặc lỗi.
+Mỗi sự kiện mang theo một dấu thời gian, ID phiên, ID agent, loại sự kiện và môi trường. Các trường dành riêng cho sự kiện chứa dữ liệu về mô hình, công cụ, tương quan, kết quả, nội dung, thời gian hoặc lỗi.
 
-## Kiểm tra một hợp đồng sự kiện
+### Sự kiện `self_report`
+
+Được viết khi một agent gọi công cụ [Self Reports](/vi/self-reports). Ngoài các trường chung, nó mang theo:
+
+| Trường | Giá trị |
+| --- | --- |
+| `category` | Danh mục mà agent đã chọn, được ghi lại như được cung cấp ngay cả khi nó không có trong danh sách |
+| `detail` | Mô tả một câu của agent về điều gì đang cản trở nó, tối đa 2.000 ký tự, cắt giữa các từ (một từ duy nhất dài hơn hiển thị `[detail cut]`); `""` khi agent không cung cấp |
+| `source` | `mcp` từ một coding agent (hook của nó hoặc MCP server của failproofai), `sdk` từ Python hoặc TypeScript SDK |
+| `tool_call_id` | ID của mô hình cho lệnh gọi, khi biết |
+| `integration` | Coding agent mà nó đến từ, chẳng hạn như `claude` hoặc `hermes` (không được đặt bởi các SDK) |
+
+Một báo cáo mà MCP server tự ghi lại được gán cho phiên mới nhất của agent đó trong cùng thư mục làm việc trong 6 giờ gần đây, nếu không thì được gán cho phiên `unattributed`.
+
+## Kiểm tra hợp đồng sự kiện
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Mở **Observe → Events**.
-    2. Đặt cửa sổ thời gian ngắn và lọc theo môi trường, agent và loại sự kiện.
-    3. Chọn một sự kiện để kiểm tra các trường được chuẩn hóa và payload thô, sau đó mở phiên của nó để xem bối cảnh thực thi.
-    4. Nếu thiếu thời lượng được ghép nối, hãy xác minh rằng sự kiện bắt đầu và hoàn thành sử dụng cùng một ID tương quan.
+    1. Mở **trace → live events**.
+    2. Đặt một cửa sổ thời gian ngắn và lọc theo môi trường, agent và loại sự kiện.
+    3. Chọn một sự kiện để kiểm tra các trường được chuẩn hóa và tải trọng thô của nó, sau đó mở phiên của nó để xem bối cảnh thực thi.
+    4. Nếu một thời gian cặp bị thiếu, hãy xác minh rằng các sự kiện bắt đầu và hoàn thành sử dụng cùng một ID tương quan.
 
     Sử dụng luồng Events để thu hẹp dữ liệu xuống một lần chạy agent và kiểm tra các trường sự kiện được chuẩn hóa.
 
     ![Luồng Events trực tiếp với bộ lọc cho môi trường, agent, phiên và loại sự kiện.](/images/dashboard/events-stream.png)
 
-    Sau đó, theo sự kiện vào phiên của nó. Dấu vết hiển thị những gì đã xảy ra ngay trước và sau nó, điều này là cần thiết khi payload một mình không rõ ràng.
+    Sau đó, theo dõi sự kiện vào phiên của nó. Trace cho thấy điều gì đã xảy ra ngay trước và sau nó, điều này cần thiết khi tải trọng riêng lẻ không rõ ràng.
 
-    ![Dấu vết phiên được liên kết được sử dụng để kiểm tra sự kiện trong bối cảnh thực thi.](/images/dashboard/session-detail.png)
+    ![Trace phiên được liên kết được sử dụng để kiểm tra sự kiện trong bối cảnh thực thi.](/images/dashboard/session-detail.png)
 
-    So sánh ID tương quan và dấu thời gian trên cả hai chế độ xem khi thiếu sự kiện được ghép nối hoặc thời lượng.
+    So sánh các ID tương quan và dấu thời gian trên cả hai chế độ xem khi một sự kiện cặp hoặc thời gian bị thiếu.
   </Tab>
   <Tab title="CLI">
-    Khám phá các giá trị bộ lọc hợp lệ, sau đó tìm nạp các payload sự kiện đầy đủ cho một phiên:
+    Khám phá các giá trị bộ lọc hợp lệ, sau đó lấy tải trọng sự kiện đầy đủ cho một phiên:
 
     ```bash
     fp list event_types
@@ -47,32 +62,49 @@ Mỗi sự kiện chứa một dấu thời gian, ID phiên, ID agent, loại s�
       --full
     ```
 
-    Sử dụng `fp --json events ... --fields ts,event_type,session_id,payload` để kiểm tra có thể đọc được bởi máy.
+    Sử dụng `fp --json events ... --fields ts,event_type,session_id,payload` để kiểm tra dạng đọc được bởi máy.
   </Tab>
 </Tabs>
 
-## Các trường SDK được bảo lưu
+## Các trường SDK được dành riêng
 
-Không sử dụng `timestamp`, `session_id`, `agent_id`, `type` hoặc `environment` làm các trường Python SDK tùy chỉnh. Thời lượng sự kiện được ghép nối như thời lượng kết quả công cụ được tính toán bởi SDK và không thể được cung cấp thủ công.
+Không sử dụng `timestamp`, `session_id`, `agent_id`, `type` hoặc `environment` làm các trường Python SDK tùy chỉnh. Các thời gian cặp sự kiện như thời gian kết quả công cụ được tính toán bởi SDK và không thể được cung cấp thủ công.
 
 ## Ranh giới cục bộ
 
-- Trạng thái Failproof AI nằm dưới `~/.failproofai` trừ khi được cấu hình rõ ràng khác.
-- `failproofai-sdk` luôn tạo spool dưới `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` di chuyển home đó; phân đoạn `custom-agents` luôn được thêm vào, vì vậy spool không thể được đặt bên ngoài nó. Chỉ `configure(base_dir=...)` riêng của SDK ghi ở nơi khác. `AGENTEYE_HOME` được đọc bởi `agenteye-collector` cũ hơn để chọn cái nào để theo dõi, và không còn ảnh hưởng đến nơi SDK ghi.
+- Trạng thái Failproof AI nằm trong `~/.failproofai` trừ khi được cấu hình rõ ràng khác.
+- `failproofai-sdk` luôn spools dưới `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` chuyển home đó; phân đoạn `custom-agents` luôn được thêm vào, vì vậy spool không thể được đặt bên ngoài nó. Chỉ `configure(base_dir=...)` của SDK viết ở nơi khác. `AGENTEYE_HOME` được đọc bởi `agenteye-collector` cũ hơn để chọn những gì cần xem, và không còn ảnh hưởng đến nơi SDK viết.
 - Nhãn môi trường có thể được đặt thông qua cấu hình SDK hoặc `AGENTEYE_ENVIRONMENT`.
-- Thông tin xác thực daemon được lưu trữ riêng biệt với các cài đặt không phải bí mật.
+- Thông tin đăng nhập daemon được lưu trữ riêng biệt với các cài đặt không phải bí mật.
+- `~/.failproofai/self-report.json` giữ cài đặt [Self Reports](/vi/self-reports) hiệu quả mà mọi trình đọc sử dụng: MCP server của daemon, `failproofai mcp`, cả hai SDK và `failproofai self-report status`. Self Reports được bật theo mặc định: một tệp bị thiếu có nghĩa là bật với các danh mục mặc định, ngoại trừ trên một máy được kết nối với Failproof AI Cloud, nơi nó có nghĩa là tắt cho đến khi `failproofaid` viết tệp từ cài đặt của tổ chức bạn. Một tệp không thể phân tích cú pháp có nghĩa là tắt.
 
 Sử dụng tên môi trường ổn định, cardinality thấp. Dấu phẩy không được hỗ trợ trong nhãn môi trường daemon.
+
+### `self-report.json`
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "source": "cloud",
+  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
+  "guidance": null,
+  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
+  "updatedAt": "2026-11-25T10:00:00Z"
+}
+```
+
+`source` là `cloud` khi `failproofaid` viết nó từ cài đặt của tổ chức bạn, hoặc `local` khi failproofai viết nó trên máy này: `policies --install` và `config` viết nó khi nó bị thiếu, và `failproofai self-report enable` hoặc `disable` viết lại nó. Tệp được viết nguyên tử với chế độ 0644, vì vậy các quy trình agent chạy dưới tài khoản khác có thể đọc nó. `FAILPROOFAI_HOME` di chuyển nó với phần còn lại của `~/.failproofai`, và `FAILPROOFAI_SELF_REPORT_PORT`, được đọc khi daemon bắt đầu, đặt cổng.
 
 ## Thay đổi nhãn môi trường
 
 <Tabs>
   <Tab title="Dashboard">
-    Các nhãn môi trường được gán bởi SDK phát hành hoặc daemon Failproof. Sau khi thay đổi một nhãn, hãy mở **Observe → Sessions** và sử dụng bộ lọc môi trường để xác nhận các phiên mới mang giá trị mới. Các phiên hiện có giữ lại môi trường gốc của chúng.
+    Nhãn môi trường được gán bởi SDK phát ra hoặc daemon Failproof. Sau khi thay đổi một, hãy mở **trace → sessions** và sử dụng bộ lọc môi trường để xác nhận các phiên mới mang giá trị mới. Các phiên hiện có giữ lại môi trường ban đầu của chúng.
 
   </Tab>
   <Tab title="CLI">
-    Đối với `failproofai-sdk`, hãy cấu hình môi trường trong mã hoặc với biến môi trường kế thừa của nó. Chạy lại cấu hình daemon khi thay đổi cài đặt cấp máy.
+    Đối với `failproofai-sdk`, cấu hình môi trường trong mã hoặc với biến môi trường kế thừa của nó. Chạy lại cấu hình daemon khi thay đổi các cài đặt cấp máy.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

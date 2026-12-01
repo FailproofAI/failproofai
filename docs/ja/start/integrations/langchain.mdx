@@ -1,11 +1,11 @@
 ---
-title: "LangChain と LangGraph"
-sidebarTitle: "LangChain と LangGraph"
-description: "グラフ、ノード、ツール、リトリーバー、モデル呼び出しを1回の呼び出しでインストルメント化します。"
+title: "LangChain and LangGraph"
+sidebarTitle: "LangChain and LangGraph"
+description: "グラフ、ノード、ツール、リトリーバー、モデル呼び出しを一度の呼び出しで計装します。"
 icon: "/images/frameworks/langchain.svg"
 ---
 
-アダプターは両方に対応しています。LangGraph は `langchain-core` のコールバックマネージャー上で動作するため、一方をインストルメント化すればもう一方も自動的にインストルメント化されます。
+1つのアダプターで両方に対応します。LangGraphは`langchain-core`のコールバックマネージャー上で動作するため、一方を計装すればもう一方も計装されます。
 
 ## インストール
 
@@ -13,11 +13,11 @@ icon: "/images/frameworks/langchain.svg"
 pip install 'failproofai-sdk[langgraph]'
 ```
 
-LangGraph を使わない LangChain のみの場合は `failproofai-sdk[langchain]` を使用してください。
+LangGraphなしのLangChainの場合は、`failproofai-sdk[langchain]`を使用してください。
 
-対応バージョン: `langchain-core` 1.4.7〜2.0、`langgraph` 1.2〜2.0。この範囲外でもアダプターはインストールされ、一度だけ警告が表示されます。
+対応バージョン：`langchain-core` 1.4.7〜2.0、`langgraph` 1.2〜2.0。この範囲外でもアダプターはインストールされますが、一度だけ警告が表示されます。
 
-## インストルメント化
+## 計装
 
 ```python
 import failproofai_sdk
@@ -29,29 +29,29 @@ with failproofai_sdk.session():
     graph.invoke({"messages": [HumanMessage("...")]})
 ```
 
-`instrument()` は `langchain_core.tracers.context.register_configure_hook` を通じてトレーサーを登録します。LangChain はビルドするすべてのコールバックマネージャーにこれを注入するため、グラフ、ツール、モデルは呼び出し箇所を変更することなくキャプチャされます。自分で書いていないライブラリ内部の呼び出しも含まれます。
+`instrument()`は`langchain_core.tracers.context.register_configure_hook`を通じてトレーサーを登録します。LangChainはビルドするすべてのコールバックマネージャーにこれを注入するため、グラフ、ツール、モデルは呼び出し箇所を変更することなくキャプチャされます。これは自分で書いていないライブラリの内部にある呼び出しも含まれます。
 
 ## 記録される内容
 
 | LangChain または LangGraph | Failproof イベント |
 | --- | --- |
-| ルート実行 | `agent_start`、`agent_end` |
+| ルートラン | `agent_start`、`agent_end` |
 | LangGraph ノード | `hook_triggered`、`hook_completed` |
 | コンパイル済みサブグラフ | ネストされた `agent_start`、`agent_end` |
-| ツール実行 | `tool_use`、`tool_result` |
-| リトリーバー実行 | `tool_use`、`tool_result`、出力はサマリー化 |
-| チャットモデルまたは LLM 実行 | `model_request`、`model_response`（トークン使用量含む） |
-| ストリームトークン | チャンク数と最初のトークンまでの時間としてレスポンスに統合 。トークン数には `ChatOpenAI(stream_usage=True)` が必要 — 以下参照 |
+| ツールラン | `tool_use`、`tool_result` |
+| リトリーバーラン | `tool_use`、`tool_result`、出力が要約される |
+| チャットモデルまたは LLM ラン | `model_request`、`model_response`（トークン使用量付き） |
+| ストリームトークン | チャンク数と最初のトークンまでの時間としてレスポンスに折り込まれます。トークン数には `ChatOpenAI(stream_usage=True)` が必要です（下記参照） |
 | `interrupt()` | `human_wait`、`agent_pause` |
-| `Command(resume=...)` | `agent_resume`、`human_input`。`Interrupt.id` で相関付け — 同じチェックポインターに対して別プロセスでレジュームが発生した場合も含む |
-| 未処理の例外 | `error`、その後 `outcome` が `failed` の `agent_end` |
+| `Command(resume=...)` | `agent_resume`、`human_input`、`Interrupt.id` で相関付け（同じチェックポインターに対して別プロセスでレジュームが発生した場合も含む） |
+| 未処理の例外 | `error`、次いで結果 `failed` の `agent_end` |
 
-**ノードはネストされたエージェントではなく、フックになります。** `agent_id` はすべてのダッシュボード画面における主要なファセットです。`retrieve`、`grade_documents`、`should_continue` をエージェントに昇格させると識別が困難になり、最初に実行されたノードの名前でセッションがラベル付けされてしまいます。
+**ノードはネストされたエージェントではなく、フックになります。** `agent_id` はすべてのダッシュボード画面における主要なファセットです。`retrieve`、`grade_documents`、`should_continue` をエージェントに昇格させると埋もれてしまい、たまたま最初に実行されたノードの名前でセッションにラベルが付いてしまいます。
 
-フックスパンは同じ方法でレンダリングされ、ノードごとのレイテンシビューも提供されます。
+フックスパンは同じ方法でレンダリングされ、ノードごとのレイテンシービューも提供されます。
 
 <Note>
-  **ノードの名前は自由に付けられます。** ノードの実行は、その*形状*（LangGraph 独自のステップタグを持つ非リーフ実行）によって識別されます — 名前では識別されません。
+  **ノードの名前は自由に付けられます。** ノードのランはその*形状*（LangGraph自身のステップタグを持つ非リーフラン）によって識別され、名前によって識別されることはありません。
 </Note>
 
 | 記述内容 | 記録される内容 |
@@ -59,11 +59,11 @@ with failproofai_sdk.session():
 | `add_node("lookup_population", ToolNode([...]))` | ツール |
 | `add_node("ChatOpenAI", ...)` | モデル呼び出し |
 
-以前は、実行するものにちなんでノードに名前を付けると、そのもののイベントが消えてしまっていました。現在はそのような問題はありません。
+以前は実行するものと同じ名前をノードに付けると、そのものののイベントが消えていました。現在はそうなりません。
 
 ### ストリーミング
 
-`.stream()` および `.astream()` はトークンごとのイベントを発行しません。クロージング `model_response` にまとめられます:
+`.stream()`と`.astream()`はトークンごとのイベントを発行しません。クロージングの`model_response`に折り込まれます：
 
 | フィールド | 内容 |
 | --- | --- |
@@ -72,15 +72,15 @@ with failproofai_sdk.session():
 
 ### ストリームレスポンスのトークン数
 
-別の問題であり、見落としやすい点です: OpenAI はストリームレスポンスで使用量を送信するのは**リクエストした場合のみ**です。
+別の問題であり、見落としやすい点です：OpenAIはストリームレスポンスで使用量を送信するのは**リクエストした場合のみ**です。
 
 ```python
-ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # このフラグがないとトークン数が記録されません
+ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # without this, no tokens
 ```
 
-アダプターはフレームワークから渡された内容を記録します。このフラグがないと記録するものがなく、`model_response` はトークン数なしで届きます。
+アダプターはフレームワークから渡された内容を記録します。このフラグがなければ記録するものがなく、`model_response`はトークン数なしで届きます。
 
-## サンプル
+## 使用例
 
 ```python
 import failproofai_sdk
@@ -117,7 +117,7 @@ with failproofai_sdk.session():
 
 ## スパンの名前付け
 
-デフォルトでは、ルートスパンにグラフ自身の名前が使用されます。任意のラベルを付けるにはラップしてください:
+デフォルトでは、ルートスパンはグラフ自身の名前を使用します。任意のラベルを付けるにはラップしてください：
 
 ```python
 with failproofai_sdk.session():
@@ -125,7 +125,7 @@ with failproofai_sdk.session():
         graph.invoke(...)
 ```
 
-マルチエージェント構成の場合はスコープをネストします。各ワーカーは `parent_id` を持つ子スパンになります:
+マルチエージェント構成の場合は、スコープをネストしてください。各ワーカーは`parent_id`を持つ子スパンになります：
 
 ```python
 with failproofai_sdk.session():
@@ -136,19 +136,19 @@ with failproofai_sdk.session():
             writer_graph.invoke(...)
 ```
 
-`agent_id` のカーディナリティは低く保ってください。ロール名やノード名を使用し、UUID や実行ごとの文字列は使わないでください。
+`agent_id`のカーディナリティは低く保ってください。ロール名やノード名を使用し、UUIDやランごとの文字列は使用しないでください。
 
 ## セッションの制御
 
-セッション ID は以下の順序で解決され、最初に一致したものが使用されます:
+セッションIDは以下の順序で解決され、最初に一致したものが使用されます：
 
 1. `instrument("langchain", session_id=...)`
 2. `config={"metadata": {"failproofai_sdk_session_id": ...}}`
-3. 囲んでいる `failproofai_sdk.session()` スコープ
+3. 囲む `failproofai_sdk.session()` スコープ
 4. `metadata["session_id"]`、`metadata["conversation_id"]`、または `metadata["thread_id"]`
-5. ルート実行 ID
+5. ルートラン ID
 
-セッション ID はゼロから生成されることはありません。合成 ID は1つの実行を複数のセッションに分割してしまうためです。
+合成されたIDは1つのランを複数のセッションに分割してしまうため、ゼロから生成されることはありません。
 
 ```python
 graph.invoke(
@@ -162,20 +162,20 @@ graph.invoke(
 ```python
 failproofai_sdk.instrument(
     "langchain",
-    session_id=None,          # すべての実行を1つのセッション ID に固定
-    include_chains=set(),     # 中間チェーンをフックペアとしてアローリスト登録
-    capture_content=True,     # False にするとプロンプトと補完をペイロードから除外
-    graph_callbacks=True,     # interrupt と resume をファーストクラスで扱う。langgraph 1.2+ が必要
+    session_id=None,          # pin every run to one session id
+    include_chains=set(),     # allowlist intermediate chains as hook pairs
+    capture_content=True,     # False drops prompts and completions from payloads
+    graph_callbacks=True,     # first-class interrupt and resume, needs langgraph 1.2+
 )
 ```
 
-規制対象データには `capture_content=False` を設定してください。構造、タイミング、トークン数、ツール名、結果は引き続き記録されますが、メッセージ本文は記録されません。
+規制されたデータには`capture_content=False`を設定してください。構造、タイミング、トークン数、ツール名、結果は引き続き記録されますが、メッセージ本文は記録されません。
 
-`include_chains` は**ネストされた**実行にのみ適用されます。トップレベルで呼び出す Runnable はセッションのルートとなるため、フックペアではなくエージェントスパンになります。ここで名前を指定しても効果はありません。
+`include_chains`は**ネストされた**ランにのみ適用されます。トップレベルで呼び出したRunnableはセッションのルートとなるため、フックペアではなくエージェントスパンになり、ここで名前を付けても効果はありません。
 
 ## ヒューマン・イン・ザ・ループ
 
-`interrupt()` は4つのイベントを生成し、どちらのペアも冗長ではありません:
+`interrupt()`は4つのイベントを生成し、どちらのペアも冗長ではありません：
 
 ```python
 from langgraph.types import Command, interrupt
@@ -185,17 +185,34 @@ def approve(state):
     return {"approved": decision == "yes"}
 
 with failproofai_sdk.session():
-    graph.invoke(state, config)                    # human_wait、agent_pause
-    graph.invoke(Command(resume="yes"), config)    # agent_resume、human_input
+    graph.invoke(state, config)                    # human_wait, agent_pause
+    graph.invoke(Command(resume="yes"), config)    # agent_resume, human_input
 ```
 
-`human_wait` から `human_input` にはプロンプトと回答が含まれます（`capture_content=False` の場合は両方が除外されます。リトリーバルのドキュメントソースも同様ですが、ドキュメント数は残ります）。`agent_pause` から `agent_resume` は一時停止時間を計測する唯一のペアであるため、これがないと10分間の人間の待機がアクティブなエージェント時間として計上されます。ルートスパンは間隔を超えて開いたままになり、両方の呼び出しが1つのセッションに保たれます。
+`human_wait`から`human_input`にはプロンプトと回答が含まれます（`capture_content=False`の場合は両方が削除されます。リトリーバルドキュメントのソースも同様ですが、ドキュメント数は残ります）。`agent_pause`から`agent_resume`は一時停止時間を計算する唯一のペアです。このペアがない場合、10分間の人間の待機時間はアクティブなエージェント時間として計上されます。ルートスパンはギャップを越えて開いたままになり、両方の呼び出しが1つのセッションに保持されます。
+
+## セルフレポート
+
+ループ、ツールや認証情報の障害、コンテキストの不足、対応できないリクエストなど、エージェントが行き詰まっていることを報告するためのツールを提供してください。
+
+```python
+from failproofai_sdk.integrations.langchain import self_report_tool
+from langgraph.prebuilt import ToolNode
+
+tools = [search, self_report_tool()]
+model = model.bind_tools(tools)
+graph.add_node("tools", ToolNode(tools))
+```
+
+`StructuredTool`です。アダプターがインストールされている間、レポートはモデルの`tool_call_id`と共にそれを呼び出したエージェントのランに記録されます。インストールされていない場合は、囲む`failproofai_sdk.session()`に記録されます。
+
+ツールの説明と`category`列挙型は`~/.failproofai/self-report.json`から取得されます（Failproof AI CloudでSelf Reportsが有効な場合は組織のカテゴリ、またはローカルで`failproofai self-report enable`を使用して設定）。これらが存在しない場合は6つの組み込みカテゴリにフォールバックします。常に`Recorded.`と返答し、何も変更しません。呼び出しはエージェントのセッションの`self_report`イベントになります。ユーザーに表示するトランスクリプトから除外するには、`failproofai_sdk.is_self_report_tool(name)`でフィルタリングしてください。詳細は[セルフレポート](/ja/self-reports)を参照してください。
 
 ## よくある問題
 
 <AccordionGroup>
   <Accordion title="例外を発生させるツールがグラフ全体を中断する">
-    `create_react_agent` は例外を伝播させます。モデルが失敗を確認して継続できるようにするには、ツールノードを明示的に構築してください:
+    `create_react_agent`は例外を伝播させます。モデルが失敗を確認して続行できるようにするには、ツールノードを明示的に構築してください：
 
     ```python
     from langgraph.prebuilt import ToolNode, create_react_agent
@@ -204,11 +221,11 @@ with failproofai_sdk.session():
     graph = create_react_agent(model, tools)
     ```
 
-    いずれの場合も、失敗はエラーを含む `tool_result` として記録されます。これは実行がその失敗から回復するかどうかだけを決定します。
+    いずれの場合も失敗はエラーを含む`tool_result`として記録されます。これはランがその失敗から回復できるかどうかを決定するだけです。
   </Accordion>
 
   <Accordion title="モデルクラス名のエージェントがトレースに表示される">
-    グラフ外での直接的な `llm.invoke()` には親実行がないため、ルートスパンが開かれ、その中にモデルペアが発行されます。ダッシュボードはリーフを開いているエージェントの子として扱うため、このスパンは意図的なものです。名前を付けてください:
+    グラフ外での直接的な`llm.invoke()`には親ランがないため、ルートスパンを開いてその中にモデルペアを発行します。ダッシュボードはリーフを開いているエージェントに親付けするため、このスパンは意図的なものです。名前を付けてください：
 
     ```python
     with failproofai_sdk.agent("summariser"):
@@ -217,26 +234,26 @@ with failproofai_sdk.session():
   </Accordion>
 
   <Accordion title="すべてのイベントが2回表示される">
-    `instrument()` を呼び出した上に、`config={"callbacks": [...]}` で Failproof ハンドラーも渡しています。それを削除してください。configure フック はプロセス内のすべてのコールバックマネージャーをすでにカバーしています。
+    `instrument()`を呼び出しているのに加えて、`config={"callbacks": [...]}`にFailproofハンドラーを渡しています。それを削除してください。configureフックがすでにプロセス内のすべてのコールバックマネージャーをカバーしています。
   </Accordion>
 
-  <Accordion title="人間の承認がエラーとして表示される">
-    そうはなりません。LangGraph は `GraphInterrupt` を実際の例外と同じパスで発生させるため、すべての一時停止がエラーコールバックとしてトレーサーに到達します。`GraphBubbleUp` のサブクラスはコントロールフローとして扱われるため、承認が赤いエラーとして表示されることはありません。
+  <Accordion title="承認がエラーとして表示される">
+    そうではありません。LangGraphは実際の例外と同じパスで`GraphInterrupt`を発生させるため、すべての一時停止はトレーサーにエラーコールバックとして届きます。ただし、`GraphBubbleUp`のサブクラスはすべて制御フローとして扱われるため、承認によって赤いエラーが表示されることはありません。
   </Accordion>
 
   <Accordion title="何も記録されない">
-    以下の順序で確認してください: `instrument()` がグラフ実行前に呼び出されているか；呼び出しを囲む `with failproofai_sdk.session():` があるか；`FAILPROOFAI_SDK_STRICT=1` が設定されている場合、デグレードしたフックは握りつぶされずに例外を発生させます。
+    以下の順序で確認してください：グラフ実行前に`instrument()`が実行されているか；呼び出しの周りに`with failproofai_sdk.session():`があるか；`FAILPROOFAI_SDK_STRICT=1`が設定されていれば、機能低下したフックが飲み込まれる代わりに例外を発生させます。
   </Accordion>
 </AccordionGroup>
 
 ## 次のステップ
 
 <Columns cols={3}>
-  <Card title="仕組みを理解する" icon="workflow" href="/ja/start/integrations/custom-agents#going-deeper">
-    ペア、ID、セッションライフサイクル、デリバリーについて。
+  <Card title="仕組み" icon="workflow" href="/ja/start/integrations/custom-agents#going-deeper">
+    ペア、ID、セッションライフサイクル、デリバリー。
   </Card>
   <Card title="トレースを読む" icon="route" href="/ja/sessions/read-a-trace">
-    キャプチャしたセッションの因果関係を追う。
+    キャプチャしたセッションの因果関係を追跡する。
   </Card>
   <Card title="他のフレームワーク" icon="plug" href="/ja/start/integrations">
     CrewAI、LlamaIndex、Pydantic AI、カスタムエージェント。

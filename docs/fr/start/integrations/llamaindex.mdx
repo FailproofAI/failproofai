@@ -1,7 +1,7 @@
 ---
 title: "LlamaIndex"
 sidebarTitle: "LlamaIndex"
-description: "Instrumentez les workflows, les étapes, les agents fonctionnels et les retrievers."
+description: "Instrumentez les workflows, étapes, agents de fonctions et retrievers."
 icon: "/images/frameworks/llamaindex.svg"
 ---
 
@@ -11,7 +11,7 @@ icon: "/images/frameworks/llamaindex.svg"
 pip install 'failproofai-sdk[llamaindex]'
 ```
 
-Versions supportées : `llama-index-core` 0.14.23 à 0.15. La version 0.14.23 est celle où le stream de workflow a commencé à transporter les événements d'agent typés que cet adaptateur lit. En dessous, les noms de modèles et la structure de l'agent disparaissent tous les deux.
+Versions supportées : `llama-index-core` 0.14.23 à 0.15. La version 0.14.23 est celle où le stream du workflow a commencé à transporter les événements d'agent typés que cet adaptateur lit. En dessous, les noms de modèles et la structure des agents sont tous deux absents.
 
 ## Instrumentation
 
@@ -32,17 +32,17 @@ async def main():
 asyncio.run(main())
 ```
 
-L'API agent de LlamaIndex est asynchrone. Chaque scope fonctionne avec `async with` aussi bien qu'avec `with` et produit des événements identiques.
+L'API agent de LlamaIndex est asynchrone. Chaque scope fonctionne aussi bien avec `async with` qu'avec `with` et produit des événements identiques.
 
-`instrument()` attache un gestionnaire d'événements et un gestionnaire de spans au dispatcher global de LlamaIndex. Ensemble, ils rendent la boucle agent visible, pas seulement ses appels au modèle.
+`instrument()` attache un gestionnaire d'événements et un gestionnaire de spans au dispatcher global de LlamaIndex. Ensemble, ils rendent la boucle agent visible, et pas seulement ses appels de modèle.
 
 <Warning>
-  Sans un argument supplémentaire sur votre LLM, tous les comptages de tokens dans votre trace seront null. Consultez [Comptage de tokens](#token-counts) ci-dessous.
+  Sans un argument supplémentaire sur votre LLM, chaque comptage de tokens dans votre trace est null. Voir [Comptage de tokens](#token-counts) ci-dessous.
 </Warning>
 
 ## Comptage de tokens
 
-`FunctionAgent` appelle `astream_chat`, et `llama-index-llms-openai` n'envoie pas `stream_options={"include_usage": True}` lors du streaming. Le fournisseur n'envoie donc jamais le chunk d'utilisation, et il n'y a rien à lire pour aucune instrumentation.
+`FunctionAgent` appelle `astream_chat`, et `llama-index-llms-openai` n'envoie pas `stream_options={"include_usage": True}` lors du streaming. Le fournisseur n'envoie donc jamais le chunk d'utilisation, et aucune instrumentation n'a rien à lire.
 
 Il s'agit d'un comportement LlamaIndex en amont. Activez l'option sur votre LLM :
 
@@ -62,7 +62,7 @@ Mesuré sur la même exécution et le même modèle :
 | Sans | `null` | `null` |
 | Avec | 148 | 17 |
 
-Les appels non-streaming (`llm.chat`, `llm.achat`) rapportent l'utilisation sans configuration. Seul le chemin streaming, qui est le chemin agent par défaut, en a besoin.
+Les appels non-streaming (`llm.chat`, `llm.achat`) rapportent l'utilisation sans configuration. Seul le chemin streaming, qui est le chemin agent par défaut, nécessite cela.
 
 ## Ce qui est enregistré
 
@@ -76,13 +76,13 @@ Les appels non-streaming (`llm.chat`, `llm.achat`) rapportent l'utilisation sans
 | Début et fin de retrieval | `tool_use`, `tool_result`, sortie résumée |
 | Embeddings | Rien, sauf si `embeddings=True` |
 | Un outil en attente d'une personne | `human_wait`, `agent_pause`, puis `agent_resume`, `human_input` |
-| Transfert `AgentWorkflow` | Un `agent_start`, `agent_end` imbriqué par agent, rattaché au workflow |
-| Exception | `error`, puis `agent_end` avec outcome `failed`, et `agent_end.summary` le nommant |
-| `handler.cancel_run()` | `agent_end` avec outcome `cancelled` et sans `error` — un bouton stop n'est pas un échec |
+| Handoff `AgentWorkflow` | Un `agent_start`, `agent_end` imbriqué par agent, rattaché au workflow |
+| Exception | `error`, puis `agent_end` avec le résultat `failed`, et `agent_end.summary` le mentionnant |
+| `handler.cancel_run()` | `agent_end` avec le résultat `cancelled` et sans `error` — un bouton stop n'est pas un échec |
 
-`agent_id` correspond au `FunctionAgent.name` si vous en définissez un, sinon au nom de la classe du workflow. Sous un `AgentWorkflow`, chaque agent qui prend un tour obtient sa propre span imbriquée sous le workflow, de sorte qu'un transfert se lit comme deux agents plutôt qu'un.
+`agent_id` correspond au `FunctionAgent.name` lorsqu'il est défini, et au nom de la classe du workflow sinon. Dans un `AgentWorkflow`, chaque agent qui prend un tour reçoit son propre span imbriqué sous le workflow, de sorte qu'un handoff apparaît comme deux agents plutôt qu'un.
 
-La sortie du retrieval est résumée plutôt que vidée. Un retriever retourne des documents, et les stocker dans le payload mettrait votre corpus dans le store d'événements à chaque requête. Le nombre, la plage de scores et des extraits tronqués sont conservés à la place.
+La sortie du retrieval est résumée plutôt que vidée. Un retriever retourne des documents, et les stocker dans le payload reviendrait à placer votre corpus dans le store d'événements à chaque requête. Le nombre, la plage de scores et les extraits tronqués sont conservés à la place.
 
 ## Exemple
 
@@ -133,39 +133,39 @@ async def main():
 asyncio.run(main())
 ```
 
-La boucle agent apparaît dans la trace sous forme de paires de hooks : `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool` et `aggregate_tool_results`. Ce sont les boucles propres au framework, donc ce sont des hooks plutôt que des agents, ce qui permet à `agent_id` de rester significatif.
+La boucle agent apparaît dans la trace sous forme de paires de hooks : `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool`, et `aggregate_tool_results`. Ce sont les boucles propres au framework, donc ce sont des hooks plutôt que des agents, ce qui maintient `agent_id` significatif.
 
 ## Nommez vos spans
 
-`agent_id` correspond au `FunctionAgent.name` si vous en définissez un, sinon au nom de la classe du workflow.
+`agent_id` correspond au `FunctionAgent.name` lorsqu'il est défini, et au nom de la classe du workflow sinon.
 
 ```python
 FunctionAgent(name="city_analyst", tools=[...], llm=llm)   # agent_id = "city_analyst"
 ```
 
-Dans un `AgentWorkflow`, ce nom est également celui sous lequel chaque transfert est enregistré :
+Dans un `AgentWorkflow`, ce nom est également celui sous lequel chaque handoff est enregistré :
 
 ```text
-AgentWorkflow            span parente
+AgentWorkflow            parent span
 ├─ city_analyst          tour 1
 ├─ cost_analyst          tour 2
 └─ city_analyst          tour 3  — un nouveau tour, pas une réouverture
 ```
 
-Ainsi, `agent_id` indique **quel agent** a effectué le travail et `parent_id` indique **à quel workflow** il appartenait. Un agent qui a rendu le contrôle ouvre un second tour plutôt que de rouvrir le premier.
+Ainsi, `agent_id` vous indique **quel agent** a effectué le travail et `parent_id` vous indique **à quel workflow** il appartenait. Un agent qui a rendu le contrôle plus tard ouvre un second tour plutôt que de rouvrir le premier.
 
-Enveloppez l'exécution pour le remplacer, ou pour regrouper plusieurs agents sous un même parent :
+Encapsulez l'exécution pour le remplacer, ou pour regrouper plusieurs agents sous un parent commun :
 
 ```python
 async with failproofai_sdk.agent("research", goal="compare two cities"):
     await agent.run(...)
 ```
 
-Gardez `agent_id` à faible cardinalité. C'est la facette principale sur toutes les surfaces du tableau de bord, donc utilisez un rôle ou un nom de workflow, jamais un UUID ou une chaîne propre à une exécution.
+Gardez `agent_id` à faible cardinalité. C'est la facette principale sur toutes les surfaces du tableau de bord, donc utilisez un rôle ou un nom de workflow, jamais un UUID ou une chaîne par exécution.
 
-## Contrôler la session
+## Contrôle de la session
 
-Cet adaptateur ne prend **pas d'option `session_id`**. La session provient du scope englobant, sinon un `uuid4().hex` généré par exécution de workflow :
+Cet adaptateur ne prend **aucune option `session_id`**. La session provient du scope englobant, et sinon un `uuid4().hex` généré par exécution de workflow :
 
 ```python
 async with failproofai_sdk.session(f"chat-{user_id}"):
@@ -177,29 +177,29 @@ async with failproofai_sdk.session(f"chat-{user_id}"):
 ```python
 failproofai_sdk.instrument(
     "llama_index",
-    embeddings=False,         # True enregistre les appels d'embedding comme des paires d'outils
+    embeddings=False,         # True enregistre les appels d'embedding comme paires d'outils
     steps=True,               # False supprime les paires de hooks d'étapes de workflow
-    capture_messages=True,    # False supprime TOUTES les charges utiles : prompts, complétions,
-                              # arguments et sorties des outils, E/S des étapes, requêtes
-                              # de retrieval, l'objectif et la réponse finale
+    capture_messages=True,    # False supprime TOUS les payloads : prompts, completions,
+                              # arguments et sorties d'outils, E/S d'étapes, requêtes
+                              # de retrieval, le goal et la réponse finale
     capture_limit=8192,       # caractères conservés par valeur capturée
-    stale_after=600.0,        # secondes avant qu'une FEUILLE abandonnée soit forcée à se fermer
+    stale_after=600.0,        # secondes avant qu'une FEUILLE abandonnée soit forcée à fermer
     reaper_interval=30.0,     # fréquence de balayage du reaper ; 0 le désactive
 )
 ```
 
-| Option | Pourquoi vous la modifieriez |
+| Option | Quand la modifier |
 | --- | --- |
-| `embeddings` | À activer uniquement lors du débogage de la latence ou du coût des embeddings. Une construction d'index en masse représente des milliers d'appels et noiera la timeline. |
-| `steps` | À désactiver si vous ne voulez que les événements de modèle et d'outil et trouvez la boucle agent trop verbeuse. |
-| `capture_messages` | À désactiver pour les données réglementées. L'enregistrement de toutes les charges utiles s'arrête — prompts, complétions du modèle, arguments et valeurs de retour des outils, entrée et sortie des étapes de workflow, requêtes de retrieval, l'objectif de l'agent et sa réponse finale. La structure, les timings, les tokens et les outcomes sont toujours enregistrés. |
+| `embeddings` | À activer uniquement lors du débogage de la latence ou du coût des embeddings. Une indexation en masse représente des milliers d'appels et noiera la timeline. |
+| `steps` | À désactiver si vous ne voulez que les événements de modèle et d'outils et trouvez la boucle agent bruyante. |
+| `capture_messages` | À désactiver pour les données réglementées. Chaque payload cesse d'être enregistré — prompts, complétion du modèle, arguments et valeurs de retour des outils, entrée et sortie des étapes de workflow, requêtes de retrieval, le goal de l'agent et sa réponse finale. La structure, les timings, les tokens et les résultats sont toujours enregistrés. |
 | `capture_limit` | Caractères conservés par valeur capturée avant troncature. Augmentez-le quand un prompt RAG ou un contexte récupéré arrive tronqué. |
-| `stale_after` | Secondes avant qu'une **feuille** abandonnée — une réponse streaming que personne n'a consommée, une span de modèle ou d'outil dont la fermeture n'est jamais arrivée — soit forcée à se fermer, afin que la session se stabilise au lieu de rester `ongoing` indéfiniment. Cela ne ferme **pas** une exécution abandonnée elle-même : un workflow dont la tâche est annulée sans que le dispatcher voie une sortie garde son `agent_start` ouvert jusqu'à `uninstrument()`. |
-| `reaper_interval` | Fréquence de balayage. Définissez à `0` pour désactiver entièrement le reaper. |
+| `stale_after` | Secondes avant qu'une **feuille** abandonnée — une réponse streaming que personne n'a consommée, un span de modèle ou d'outil dont la fermeture n'est jamais arrivée — soit forcée à fermer, afin que la session se stabilise plutôt que de rester `ongoing` indéfiniment. Cela ne ferme **pas** une exécution abandonnée en tant que telle : un workflow dont la tâche est annulée sans que le dispatcher voie une sortie garde son `agent_start` ouvert jusqu'à `uninstrument()`. |
+| `reaper_interval` | Fréquence de balayage. Mettre à `0` pour désactiver le reaper entièrement. |
 
 ## Humain dans la boucle
 
-Capturé quand l'attente se produit à l'intérieur d'un outil :
+Capturé quand l'attente se produit dans un outil :
 
 ```python
 async def ask_human(question: str) -> str:
@@ -208,33 +208,48 @@ async def ask_human(question: str) -> str:
     return response.answer
 ```
 
-`ctx.wait_for_event` dans une étape de workflow classique n'est pas capturé. Le runtime intercepte l'abandon avant qu'il n'atteigne le dispatcher, donc l'étape se termine et se réexécute plus tard sans signal pour déclencher une pause. Le pattern FunctionAgent, que LlamaIndex documente, attend à l'intérieur d'un outil et est capturé entièrement.
+`ctx.wait_for_event` dans une étape de workflow ordinaire n'est pas capturé. Le runtime intercepte la suspension avant qu'elle n'atteigne le dispatcher, de sorte que l'étape se termine et se réexécute plus tard sans signal sur lequel ancrer une pause. Le pattern FunctionAgent, que LlamaIndex documente, attend à l'intérieur d'un outil et est capturé intégralement.
+
+## Self Reports
+
+Donnez à l'agent un outil pour signaler qu'il est bloqué : en boucle, un outil ou des identifiants défectueux, un contexte manquant, une requête qu'il ne peut pas traiter.
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from failproofai_sdk.integrations.llama_index import self_report_tool
+
+agent = FunctionAgent(name="researcher", llm=llm, tools=[search, self_report_tool()])
+```
+
+Un `FunctionTool`. Lorsque l'adaptateur est installé, le rapport atterrit sur l'agent dont le span d'outil l'a appelé ; sinon sur le `failproofai_sdk.session()` englobant.
+
+La description de l'outil et son enum `category` proviennent de `~/.failproofai/self-report.json` (les catégories de votre organisation lorsque Self Reports est activé dans Failproof AI Cloud, ou défini localement avec `failproofai self-report enable`), et se rabattent sur six catégories intégrées. Il répond toujours `Recorded.` et ne change rien ; l'appel devient un événement `self_report` sur la session de l'agent. Pour l'exclure d'une transcription que vous montrez aux utilisateurs, filtrez sur `failproofai_sdk.is_self_report_tool(name)`. Voir [Self Reports](/fr/self-reports).
 
 ## Problèmes courants
 
 <AccordionGroup>
-  <Accordion title="Tous les comptages de tokens sont null">
+  <Accordion title="Chaque comptage de tokens est null">
     Ajoutez `additional_kwargs={"stream_options": {"include_usage": True}}` à votre LLM. Voir [Comptage de tokens](#token-counts).
   </Accordion>
 
   <Accordion title="L'utilisation est renseignée mais les colonnes de tokens sont vides">
-    LlamaIndex n'a pas de champ d'utilisation standard. L'adaptateur essaie plusieurs formes connues, et une intégration qui nomme ses compteurs différemment ne correspondra à aucune d'elles.
+    LlamaIndex n'a pas de champ d'utilisation standard. L'adaptateur essaie plusieurs formes connues, et une intégration qui nomme ses compteurs autrement ne correspondra à aucune d'elles.
 
-    Le dict brut est toujours transmis, vérifiez donc `usage` dans la charge utile pour voir comment votre fournisseur les a nommés.
+    Le dict brut est toujours transmis, donc consultez `usage` dans le payload pour voir comment votre fournisseur les a nommés.
 
-    Un `usage` renseigné avec des colonnes de tokens vides est délibéré — c'est préférable à un chiffre erroné affiché avec confiance.
+    Un `usage` renseigné avec des colonnes de tokens vides est intentionnel — c'est préférable à un nombre erroné mais affiché avec confiance.
   </Accordion>
 
   <Accordion title="La timeline est pleine de setup_agent et parse_agent_output">
-    C'est la boucle FunctionAgent, un ensemble par itération. Filtrez par nom de hook sur le tableau de bord. Ces timings d'étapes sont généralement la raison d'utiliser cet adaptateur plutôt qu'un adaptateur modèle uniquement.
+    C'est la boucle FunctionAgent, un ensemble par itération. Filtrez par nom de hook sur le tableau de bord. Ces timings d'étapes sont généralement la raison d'utiliser cet adaptateur plutôt qu'un adaptateur modèle seul.
   </Accordion>
 
   <Accordion title="Rien n'est enregistré">
-    Vérifiez dans cet ordre : `instrument()` a été exécuté avant l'exécution ; il y a un `async with failproofai_sdk.session():` autour du `await` ; `llama-index-core` est en version 0.14.23 ou plus récente ; `FAILPROOFAI_SDK_STRICT=1` est défini, de sorte qu'un hook dégradé lève une exception plutôt que d'être ignoré silencieusement.
+    Vérifiez dans cet ordre : `instrument()` a été exécuté avant l'exécution ; il y a un `async with failproofai_sdk.session():` autour du `await` ; `llama-index-core` est en version 0.14.23 ou plus récente ; `FAILPROOFAI_SDK_STRICT=1` est défini, afin qu'un hook dégradé lève une exception plutôt que d'être silencieux.
   </Accordion>
 </AccordionGroup>
 
-## Suite
+## Étapes suivantes
 
 <Columns cols={3}>
   <Card title="Comment ça fonctionne" icon="workflow" href="/fr/start/integrations/custom-agents#going-deeper">
@@ -244,6 +259,6 @@ async def ask_human(question: str) -> str:
     Suivez la causalité à travers la session que vous venez de capturer.
   </Card>
   <Card title="Autres frameworks" icon="plug" href="/fr/start/integrations">
-    LangGraph, CrewAI, Pydantic AI et agents personnalisés.
+    LangGraph, CrewAI, Pydantic AI, et agents personnalisés.
   </Card>
 </Columns>

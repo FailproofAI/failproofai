@@ -11,7 +11,7 @@ icon: "/images/frameworks/llamaindex.svg"
 pip install 'failproofai-sdk[llamaindex]'
 ```
 
-תומך: `llama-index-core` מגרסה 0.14.23 עד 0.15. 0.14.23 היא הגרסה בה stream זרימת workflows התחיל לשאת אירועי agent מסוגים שהמתאם קורא. מתחתיו, שמות מודלים ומבנה agent שניהם חסרים.
+נתמך: `llama-index-core` גרסה 0.14.23 עד 0.15. 0.14.23 היא הגרסה שבה workflow stream התחיל לשדר את typed agent events שהמתאם הזה קורא. בגרסאות קודמות, שמות מודלים וכל מבנה agent חסרים.
 
 ## Instrument
 
@@ -32,19 +32,19 @@ async def main():
 asyncio.run(main())
 ```
 
-ממשק ה-agent של LlamaIndex הוא async. כל scope עובד תחת `async with` וגם `with` ומייצר אירועים זהים.
+ה-agent API של LlamaIndex הוא async. כל scope עובד גם תחת `async with` וגם תחת `with` וייצר את אותם events.
 
-`instrument()` מצרף event handler ו-span handler ל-global dispatcher של LlamaIndex. ביחד הם הופכים את agent loop לנראה, לא רק את קריאות המודל שלו.
+`instrument()` מצמיד event handler ו-span handler ל-global dispatcher של LlamaIndex. יחד הם הופכים את agent loop לנראה, ולא רק את model calls שלו.
 
 <Warning>
-  ללא ארגומנט נוסף אחד ב-LLM שלך, כל ספירת tokens בעקבות שלך היא null. ראה [Token counts](#token-counts) למטה.
+  בלי טיעון אחד נוסף על ה-LLM שלך, כל token count בעקבות שלך הוא null. ראה [Token counts](#token-counts) בהמשך.
 </Warning>
 
-## ספירת Tokens
+## Token counts
 
-`FunctionAgent` קורא ל-`astream_chat`, ו-`llama-index-llms-openai` לא שולח `stream_options={"include_usage": True}` כשהוא משדר. ספק זה לכן לעולם לא שולח את usage chunk, ואין לשום instrumentation מה לקרוא.
+`FunctionAgent` קורא ל-`astream_chat`, ו-`llama-index-llms-openai` לא שולח `stream_options={"include_usage": True}` כשהוא משדר. הספק לכן לעולם לא שולח את usage chunk, ואין שום דבר שאף instrumentation יכולה לקרוא.
 
-זו התנהגות upstream של LlamaIndex. הצטרף לשימוש ב-LLM שלך:
+זה upstream behavior של LlamaIndex. Opt in על ה-LLM שלך:
 
 ```python
 from llama_index.llms.openai import OpenAI
@@ -55,14 +55,14 @@ llm = OpenAI(
 )
 ```
 
-נמדד באותה הרצה ומודל:
+נמדד באותו run ומודל:
 
 | | Input tokens | Output tokens |
 | --- | --- | --- |
-| Without | `null` | `null` |
-| With | 148 | 17 |
+| ללא | `null` | `null` |
+| עם | 148 | 17 |
 
-קריאות ללא streaming (`llm.chat`, `llm.achat`) דווחו על usage ללא תצורה. רק נתיב ה-streaming, שהוא נתיב ה-agent ברירת המחדל, זקוק לזה.
+קריאות שאינן streaming (`llm.chat`, `llm.achat`) דיווחות על usage ללא הגדרה. רק ה-streaming path, שהוא ה-agent path המשמעותי, זקוק לזה.
 
 ## מה מתועד
 
@@ -80,9 +80,9 @@ llm = OpenAI(
 | Exception | `error`, then `agent_end` with outcome `failed`, and `agent_end.summary` naming it |
 | `handler.cancel_run()` | `agent_end` with outcome `cancelled` and no `error` — a stop button is not a failure |
 
-`agent_id` הוא `FunctionAgent.name` כאשר אתה קובע אחד, ושם מחלקת workflow אחרת. תחת `AgentWorkflow`, כל agent שלוקח תור מקבל span nested משלו תחת workflow, כך handoff קורא כשני agents ולא אחד.
+`agent_id` הוא `FunctionAgent.name` כשאתה מוגדר אחד, ואחרת שם class של workflow. תחת `AgentWorkflow`, כל agent שלוקח תור קבל span nested משלו תחת ה-workflow, כך handoff נקרא כשני agents ולא אחד.
 
-פלט retrieval מסוכם ולא מודפס. retriever מחזיר מסמכים, והשמירה שלהם ב-payload תשים את הקורפוס שלך בחנות ארועים פעם אחת לכל שאילתה. הספירה, טווח ציון וקטעי קוד קצוצים נשמרים במקום.
+Retrieval output מסוכם ולא ממוזג. retriever מחזיר documents, ואחסון שלהם ב-payload היה שם את הקורפוס שלך ב-events store פעם לכל query. ספירה, טווח ניקוד, וקטעים קטועים נשמרו במקום.
 
 ## דוגמה
 
@@ -133,17 +133,17 @@ async def main():
 asyncio.run(main())
 ```
 
-agent loop מופיע ב-trace כזוגות hook: `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool`, ו-`aggregate_tool_results`. הם הלולאה של הפריימוורק שלו, כך שהם hooks ולא agents, שמשמר את `agent_id` משמעותי.
+ה-agent loop מופיע בעקבות כזוגות hook: `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool`, ו-`aggregate_tool_results`. הם ה-loop של ה-framework עצמו, כך שהם hooks בתמורה agents, שמשמר את `agent_id` משמעותי.
 
-## שם את Spans שלך
+## תן שם ל-spans שלך
 
-`agent_id` הוא `FunctionAgent.name` כאשר אתה קובע אחד, ושם מחלקת workflow אחרת.
+`agent_id` הוא `FunctionAgent.name` כשאתה מוגדר אחד, ואחרת שם class של workflow.
 
 ```python
 FunctionAgent(name="city_analyst", tools=[...], llm=llm)   # agent_id = "city_analyst"
 ```
 
-ב-`AgentWorkflow`, שם זה הוא גם מה שכל handoff מתועד תחתיו:
+ב-`AgentWorkflow`, שם זה הוא גם מה כל handoff מתועד תחתיו:
 
 ```text
 AgentWorkflow            parent span
@@ -152,27 +152,27 @@ AgentWorkflow            parent span
 └─ city_analyst          turn 3  — a new turn, not a reopened one
 ```
 
-אז `agent_id` אומר לך **איזה agent** עשה את העבודה ו-`parent_id` אומר לך **איזה workflow** הוא שייך. agent שהחזיר שליטה מאוחר יותר פותח תור שני ולא מפתח מחדש את הראשון שלו.
+כך `agent_id` אומר לך **איזה agent** עשה את העבודה ו-`parent_id` אומר לך **איזה workflow** זה שייך אליו. agent שהחזיר שליטה מאוחר יותר פותח turn שני ולא מחדש את הראשון שלו.
 
-עטף את ההרצה כדי לעקוף זאת, או לקבץ כמה agents תחת parent אחד:
+עטוף את ה-run כדי להחליף אותו, או לקבץ כמה agents תחת parent אחד:
 
 ```python
 async with failproofai_sdk.agent("research", goal="compare two cities"):
     await agent.run(...)
 ```
 
-שמור `agent_id` cardinality נמוכה. זה הפן הראשי על כל משטח dashboard, אז השתמש בתפקיד או שם workflow, לעולם לא UUID או per-run string.
+שמור `agent_id` low cardinality. זה ה-facet העיקרי בכל משטח dashboard, אז השתמש בתפקיד או שם workflow, לעולם לא UUID או per-run string.
 
-## שלוט בסשן
+## שלוט ב-session
 
-מתאם זה **לא לוקח אפשרות `session_id`**. הסשן מגיע מ-scope המקיף, ואחרת generated `uuid4().hex` לכל workflow run:
+מתאם זה לא לוקח **session_id option**. ה-session בא מה-scope המקיף, ואחרת generated `uuid4().hex` per workflow run:
 
 ```python
 async with failproofai_sdk.session(f"chat-{user_id}"):
     await agent.run(...)
 ```
 
-## אפשרויות
+## Options
 
 ```python
 failproofai_sdk.instrument(
@@ -188,18 +188,18 @@ failproofai_sdk.instrument(
 )
 ```
 
-| Option | Why you would change it |
+| Option | למה היית משנה את זה |
 | --- | --- |
-| `embeddings` | הפעל רק כשאתה ניפוי שגיאות latency או עלות embedding. בנייה של bulk index היא אלפים של קריאות וקוברת את ציר הזמן. |
-| `steps` | כבה אם אתה רוצה רק אירועי מודל וכלים ומוצא את agent loop רועש. |
-| `capture_messages` | כבה עבור נתונים מוסדרים. כל payload מפסיק להיות מתועד — prompts, השלמה המודל, ארגומנטי כלים וערכי החזרה, workflow-step input ו-output, sherieval queries, goal של agent ותשובתו הסופית. מבנה, timings, tokens ו-outcomes עדיין מתועדים. |
-| `capture_limit` | תווים שמורים לכל ערך מתועד לפני קיצוץ. הרם אותו כאשר RAG prompt או context שהוחזר הגיע קטום. |
-| `stale_after` | שניות לפני **leaf** שנטוש — תגובה streaming שלא אחד צרך, מודל או tool span ש-close שלו לעולם לא הגיע — force-closed, אז הסשן מתישב בעדו קריאה `ongoing` לנצח. זה **לא** סוגר run שנטוש עצמו: workflow שהמשימה שלו בוטלה ללא dispatcher שרואה exit מישמרת את `agent_start` שלה פתוח עד `uninstrument()`. |
-| `reaper_interval` | תדר כינוס. קבע ל-`0` כדי להשבית את reaper לחלוטין. |
+| `embeddings` | הפעל רק כשאתה debug embedding latency או cost. bulk index build הוא אלפי קריאות וקבור את timeline. |
+| `steps` | כבה אם אתה רוצה רק model ו-tool events ומוצא את agent loop רועש. |
+| `capture_messages` | כבה עבור regulated data. כל payload מפסיק להיות מתועד — prompts, ה-completion של המודל, tool arguments ו-return values, workflow-step input ו-output, retrieval queries, ה-goal של ה-agent והתשובה הסופית שלו. Structure, timings, tokens, ו-outcomes עדיין מתועדים. |
+| `capture_limit` | תווים שנשמרו per captured value לפני קיצוץ. הגבה אותו כשה-RAG prompt או retrieved context הוא מגיע קטוע. |
+| `stale_after` | שניות לפני abandoned **leaf** — streaming response שאף אחד לא צרך, model או tool span שה-close שלו לעולם לא הגיע — הוא force-closed, כך ה-session יסתדר במקום לקרוא `ongoing` לנצח. זה **לא** סוגר abandoned run עצמו: workflow שהמשימה שלו בוטלה ללא dispatcher שרואה exit שמור את `agent_start` שלו פתוח עד `uninstrument()`. |
+| `reaper_interval` | Sweep frequency. התאם ל-`0` כדי להשבית את ה-reaper לחלוטין. |
 
 ## Human in the loop
 
-מתועד כאשר ההמתנה קורית בתוך כלי:
+Captured כשה-wait קורה בתוך tool:
 
 ```python
 async def ask_human(question: str) -> str:
@@ -208,42 +208,57 @@ async def ask_human(question: str) -> str:
     return response.answer
 ```
 
-`ctx.wait_for_event` בשלב workflow רגיל לא מתועד. runtime תופס את הירידה לפני שהוא מגיע ל-dispatcher, כך שהשלב יוצא וריצה מחדש מאוחר יותר ללא אות לקבוע pause על. דפוס FunctionAgent, שלמי אינדקס תיעוד, מחכה בתוך כלי ומתועד במלואו.
+`ctx.wait_for_event` ב-plain workflow step לא מתועד. ה-runtime מתפס את ההטלה לפני שזה מגיע ל-dispatcher, כך הstep יוצא וריצה מאוחר יותר ללא signal לkey pause. ה-FunctionAgent pattern, שה-LlamaIndex מתעד, מחכה בתוך tool ומתועד במלואו.
+
+## Self Reports
+
+תן ל-agent tool לומר שהוא תקוע: looping, broken tool או credential, missing context, request שהוא לא יכול לעשות.
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from failproofai_sdk.integrations.llama_index import self_report_tool
+
+agent = FunctionAgent(name="researcher", llm=llm, tools=[search, self_report_tool()])
+```
+
+`FunctionTool`. בזמן שה-adapter מותקן הדוח נוחת על ה-agent שה-tool span שלו קרא לו; אחרת על ה-enclosing `failproofai_sdk.session()`.
+
+תיאור ה-tool וה-`category` enum שלו באים מ-`~/.failproofai/self-report.json` (קטגוריות של הארגון שלך כשה-Self Reports פעיל ב-Failproof AI Cloud, או קבע locally עם `failproofai self-report enable`), ו-fall back ל-six built-in categories. זה תמיד עונה `Recorded.` ולא משנה כלום; הקריאה הופכת `self_report` event על ה-session של ה-agent. כדי שזה לא יהיה ביתום מה-transcript שאתה מראה למשתמשים, סנן על `failproofai_sdk.is_self_report_tool(name)`. ראה [Self Reports](/he/self-reports).
 
 ## בעיות נפוצות
 
 <AccordionGroup>
-  <Accordion title="כל ספירת tokens היא null">
+  <Accordion title="כל token count הוא null">
     הוסף `additional_kwargs={"stream_options": {"include_usage": True}}` ל-LLM שלך. ראה [Token counts](#token-counts).
   </Accordion>
 
-  <Accordion title="Usage מלא אבל עמודות tokens ריקות">
-    LlamaIndex אין שדה usage סטנדרטי. המתאם מנסה כמה צורות ידועות, ואינטגרציה שקוראת לדלפקים שלה משהו חדש לא תתאים לאחד מהם.
+  <Accordion title="Usage מלא אבל ה-token columns ריקות">
+    ל-LlamaIndex אין standard usage field. המתאם מנסה כמה צורות ידועות, ו-integration שמעניק שמות ל-counters שלו משהו חדש לא יתאים לאיים שלהם.
 
-    dict גולמי תמיד משלח, אז בדוק `usage` ב-payload כדי לראות מה הספק קרא להם.
+    ה-raw dict תמיד משודר, כך בדוק `usage` ב-payload כדי לראות מה הספק קרא להם.
 
-    `usage` מלא לצד עמודות token ריקות הוא בכוונה — זה הביס מספר שגוי בטוח.
+    מלא `usage` לצד empty token columns הוא מכוון — זה טוב יותר מ-confident wrong number.
   </Accordion>
 
-  <Accordion title="ציר הזמן מלא setup_agent ו-parse_agent_output">
-    זה הלולאה FunctionAgent, סט אחד לכל איטרציה. סנן לפי hook name בדשבורד. timings שלב אלה בדרך כלל הסיבה להשתמש במתאם זה ולא באחד רק-מודל.
+  <Accordion title="ה-timeline מלאה עם setup_agent ו-parse_agent_output">
+    זה ה-FunctionAgent loop, set אחד לכל iteration. סנן by hook name על ה-dashboard. step timings אלה בדרך כלל הסיבה להשתמש במתאם זה בתמורה model-only one.
   </Accordion>
 
   <Accordion title="כלום לא מתועד">
-    בדוק בסדר זה: `instrument()` רץ לפני ההרצה; יש `async with failproofai_sdk.session():` סביב `await`; `llama-index-core` הוא 0.14.23 או יותר חדש; `FAILPROOFAI_SDK_STRICT=1` מוגדר, אז hook משוער מעלה במקום להיבלע.
+    בדוק בסדר זה: `instrument()` רץ לפני ה-run; יש `async with failproofai_sdk.session():` סביב ה-`await`; `llama-index-core` הוא 0.14.23 או חדש יותר; `FAILPROOFAI_SDK_STRICT=1` מוגדר, כך degraded hook מעלה במקום להיות swallowed.
   </Accordion>
 </AccordionGroup>
 
 ## הבא
 
 <Columns cols={3}>
-  <Card title="How it works" icon="workflow" href="/he/start/integrations/custom-agents#going-deeper">
-    Pairs, ids, session lifecycle, and delivery.
+  <Card title="איך זה עובד" icon="workflow" href="/he/start/integrations/custom-agents#going-deeper">
+    Pairs, ids, session lifecycle, ו-delivery.
   </Card>
-  <Card title="Read a trace" icon="route" href="/he/sessions/read-a-trace">
-    עקוב סיבתיות דרך הסשן שזה עתה תפסת.
+  <Card title="קרא עקבות" icon="route" href="/he/sessions/read-a-trace">
+    עקוב אחר causality דרך ה-session שזה עתה תפסת.
   </Card>
-  <Card title="Other frameworks" icon="plug" href="/he/start/integrations">
-    LangGraph, CrewAI, Pydantic AI, and custom agents.
+  <Card title="Frameworks אחרים" icon="plug" href="/he/start/integrations">
+    LangGraph, CrewAI, Pydantic AI, ו-custom agents.
   </Card>
 </Columns>

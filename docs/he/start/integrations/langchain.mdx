@@ -1,11 +1,11 @@
 ---
 title: "LangChain ו-LangGraph"
 sidebarTitle: "LangChain ו-LangGraph"
-description: "התקן גרפים, צמתים, כלים, retrievers וקריאות מודלים בקריאה אחת."
+description: "Instrument graphs, nodes, tools, retrievers, and model calls with one call."
 icon: "/images/frameworks/langchain.svg"
 ---
 
-מתאם אחד משרת את שניהם. LangGraph פועל על מנהל ה-callback של `langchain-core`, כך שהתקנת אחד משלושים מתקינה את השני.
+מתאם אחד משרת את שניהם. LangGraph פועל על מנהל callback של `langchain-core`, כך שהנחת instrumentacija על אחד משניהם מנחת את השני.
 
 ## התקנה
 
@@ -13,11 +13,11 @@ icon: "/images/frameworks/langchain.svg"
 pip install 'failproofai-sdk[langgraph]'
 ```
 
-עבור LangChain ללא LangGraph, השתמש ב-`failproofai-sdk[langchain]`.
+ל-LangChain ללא LangGraph, השתמש ב-`failproofai-sdk[langchain]`.
 
-נתמך: `langchain-core` 1.4.7 עד 2.0, `langgraph` 1.2 עד 2.0. מחוץ לטווח זה, המתאם עדיין מותקן ומוציא אזהרה פעם אחת.
+נתמך: `langchain-core` 1.4.7 עד 2.0, `langgraph` 1.2 עד 2.0. מחוץ לטווח זה המתאם עדיין מותקן ומוציא אזהרה פעם אחת.
 
-## התקנה
+## Instrument
 
 ```python
 import failproofai_sdk
@@ -29,29 +29,29 @@ with failproofai_sdk.session():
     graph.invoke({"messages": [HumanMessage("...")]})
 ```
 
-`instrument()` רושם tracer דרך `langchain_core.tracers.context.register_configure_hook`. LangChain מזריק אותו לכל מנהל callback שהוא בונה, כך שגרפים, כלים ומודלים נתפסים ללא שינוי באתר הקריאה — כולל אלה בתוך ספריות שלא כתבת.
+`instrument()` רושם tracer דרך `langchain_core.tracers.context.register_configure_hook`. LangChain מכניס אותו לכל callback manager שהוא בונה, כך שגרפים, כלים ומודלים נתפסים ללא שינוי בנקודת קריאה — כולל אלה בתוך ספריות שלא כתבת.
 
 ## מה מתועד
 
 | LangChain או LangGraph | אירוע Failproof |
 | --- | --- |
-| ריצה שורש | `agent_start`, `agent_end` |
-| צומת LangGraph | `hook_triggered`, `hook_completed` |
-| תת-גרף מקומפל | `agent_start`, `agent_end` מקוננים |
-| ריצת כלי | `tool_use`, `tool_result` |
-| ריצת retriever | `tool_use`, `tool_result`, פלט מסוכם |
-| ריצת מודל צ'אט או LLM | `model_request`, `model_response`, עם שימוש בטוקנים |
-| טוקנים זורמים | מקופלים לתוך התגובה כספירת חתיכות וזמן לטוקן ראשון. ספירות טוקנים דורשות `ChatOpenAI(stream_usage=True)` — ראה להלן |
+| Root run | `agent_start`, `agent_end` |
+| LangGraph node | `hook_triggered`, `hook_completed` |
+| Compiled subgraph | Nested `agent_start`, `agent_end` |
+| Tool run | `tool_use`, `tool_result` |
+| Retriever run | `tool_use`, `tool_result`, output summarized |
+| Chat model או LLM run | `model_request`, `model_response`, עם שימוש בטוקנים |
+| Streamed tokens | Folded into the response as chunk count and time to first token. Token counts need `ChatOpenAI(stream_usage=True)` — see below |
 | `interrupt()` | `human_wait`, `agent_pause` |
-| `Command(resume=...)` | `agent_resume`, `human_input`, בקורלציה על ה-`Interrupt.id` — כולל כאשר ה-resume מתרחש בתהליך אחר מול אותו checkpointer |
-| חריגה לא מטופלת | `error`, אחר כך `agent_end` עם תוצאה `failed` |
+| `Command(resume=...)` | `agent_resume`, `human_input`, correlated on the `Interrupt.id` — including when the resume happens in a different process against the same checkpointer |
+| Unhandled exception | `error`, then `agent_end` with outcome `failed` |
 
-**צומת הופך לכן, לא לסוכן מקונן.** `agent_id` הוא ההיבט הראשוני בכל משטח לוח מחוונים — קידום `retrieve`, `grade_documents` ו-`should_continue` לסוכנים יטביע אותו, ויתייג את ההפעלה לאחר איזה צומת שקרה להריץ תחילה.
+**צומת הופך לחוק, לא לסוכן קינן.** `agent_id` הוא הפן העיקרי בכל משטח לוח הבקרה — קידום `retrieve`, `grade_documents` ו-`should_continue` לסוכנים היה משקיע את זה, ותווית את הסשן לפי איזה צומת קרה להיות הראשון.
 
-טווחי Hook משדרים באותו אופן ועדיין נותנים לך תצוגת חביון לכל צומת.
+Hook spans מתרסקים באותו אופן ועדיין נותנים לך תצוגה של latency לכל צומת.
 
 <Note>
-  **שם את הצמתים שלך כל דבר שאתה אוהב.** ריצה של צומת מזוהה על ידי ה*צורה* שלה — ריצה שאינה עלה הנושאת את תג הצעד של LangGraph בעצמו — לעולם לא על ידי שמה.
+  **תן שמות לצמתים שלך כמו שלא תרצה.** ריצה של צומת מזוהה על ידי ה*צורה* שלו — ריצה שאינה עלה הנושאת את תג הצעד של LangGraph שלו — לא פעם לפי שמו.
 </Note>
 
 | אתה כותב | מה מתועד |
@@ -59,26 +59,26 @@ with failproofai_sdk.session():
 | `add_node("lookup_population", ToolNode([...]))` | הכלי |
 | `add_node("ChatOpenAI", ...)` | קריאת המודל |
 
-שם צומת אחרי הדבר שהוא מריץ היה גורם לאירועי הדבר הזה להיעלם. זה כבר לא קורה.
+שמות צומת לפי הדבר שהוא מפעיל היו כדי להפוך את אירועי הדבר הזה להיעלם. זה כבר לא קורה.
 
-### זרימה
+### Streaming
 
-`.stream()` ו-.astream()` אינם פולטים אירועים לכל טוקן. הם משתקללים לתוך `model_response` הסגירה:
+`.stream()` ו-`.astream()` לא פולטים אירועים לכל טוקן. הם מקופלים ל-`model_response` הסוגר:
 
-| שדה | נושא |
+| שדה | מכיל |
 | --- | --- |
-| `fw_chunks` | כמה חתיכות הגיעו |
-| `fw_ttft_ms` | זמן לטוקן ראשון |
+| `fw_chunks` | כמה chunks הגיעו |
+| `fw_ttft_ms` | זמן לטוקן הראשון |
 
-### ספירות טוקנים בתגובה זורמת
+### ספירות טוקנים בתגובה משודרת
 
-עניין נפרד, וקל להחמיץ: OpenAI שולח שימוש רק בתגובה זורמת **כאשר מבוקש**.
+עניין נפרד וקל להחמיץ: OpenAI שולח שימוש בתגובה משודרת **רק כשנשאלים**.
 
 ```python
-ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # ללא זה, אין טוקנים
+ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # without this, no tokens
 ```
 
-המתאם מתעד מה הכלי הנותן אותו. ללא הדגל הזה, אין כלום להתעד, ו-`model_response` מגיע ללא ספירות טוקנים.
+המתאם מתעד מה ה-framework מעביר לו. ללא הדגל הזה אין שום דבר לתעד, ו-`model_response` מגיע ללא ספירות טוקנים.
 
 ## דוגמה
 
@@ -115,9 +115,9 @@ with failproofai_sdk.session():
         })
 ```
 
-## שם את הטווחים שלך
+## תן שמות לספנים שלך
 
-כברירת מחדל, הטווח השורש לוקח את שם הגרף בעצמו. עטפו אותו כדי לקבל תווית שבחרת:
+כברירת מחדל ה-span הראשון לוקח את השם של הגרף שלו. עטוף אותו כדי לקבל תווית שבחרת:
 
 ```python
 with failproofai_sdk.session():
@@ -125,7 +125,7 @@ with failproofai_sdk.session():
         graph.invoke(...)
 ```
 
-עבור הגדרות רבות סוכנים, קנן את ההיקפים. כל עובד הופך לטווח ילד הנושא `parent_id`:
+עבור הגדרות רב-סוכן, קנן את ההיקפים. כל עובד הופך לתוך-ספן הנושא `parent_id`:
 
 ```python
 with failproofai_sdk.session():
@@ -136,19 +136,19 @@ with failproofai_sdk.session():
             writer_graph.invoke(...)
 ```
 
-שמור על `agent_id` בעלי קרדינליות נמוכה. השתמש בתפקיד או שם צומת, לעולם לא UUID או מחרוזת לכל ריצה.
+שמור `agent_id` בקרדינליות נמוכה. השתמש בתפקיד או שם צומת, לעולם לא UUID או מחרוזת לכל ריצה.
 
-## שלוט בהפעלה
+## שלוט בסשן
 
-מזהה ההפעלה מתפתר בסדר זה, התאמה ראשונה מנצחת:
+מזהה הסשן מתפתר בסדר זה, התאמה ראשונה מנצחת:
 
 1. `instrument("langchain", session_id=...)`
 2. `config={"metadata": {"failproofai_sdk_session_id": ...}}`
-3. הטווח הסוגר `failproofai_sdk.session()`
+3. ההיקף `failproofai_sdk.session()` המקיף
 4. `metadata["session_id"]`, `metadata["conversation_id"]`, או `metadata["thread_id"]`
-5. מזהה הריצה של השורש
+5. מזהה ה-root run
 
-הוא לעולם לא נוצר מאפס, כי מזהה סינתטי מפצל ריצה אחת על פני מספר הפעלות.
+זה לעולם לא נוצר מאפס, כי מזהה סינתטי מפצל ריצה אחת על פני מספר סשנים.
 
 ```python
 graph.invoke(
@@ -169,13 +169,13 @@ failproofai_sdk.instrument(
 )
 ```
 
-קבע `capture_content=False` עבור נתונים מוסדרים. מבנה, תזמוני, ספירות טוקנים, שמות כלים ותוצאות עדיין מתועדות; גופי הודעות אינם.
+קבע `capture_content=False` עבור נתונים מווסתים. מבנה, timings, ספירות טוקנים, שמות כלים ותוצאות עדיין מתועדות; גופי הודעות אינם.
 
-`include_chains` חל על ריצות **מקוננות** בלבד. runnable שאתה משדר ברמה העליונה הוא השורש של ההפעלה, כך שהוא הופך לטווח הסוכן ולא לזוג כן, ושמה כאן אין השפעה.
+`include_chains` חל על ריצות **קינן** בלבד. runnable שאתה משדר ברמה העליונה הוא ה-root של הסשן, כך שהוא הופך לתוך-ספן הסוכן ולא לזוג חוק, וקביעת שם שם אין השפעה.
 
-## בן אדם בלולאה
+## אדם בלולאה
 
-`interrupt()` מייצר ארבעה אירועים, וגם זוג אינו עודף:
+`interrupt()` מייצר ארבעה אירועים, וגם זוג אינו מיותר:
 
 ```python
 from langgraph.types import Command, interrupt
@@ -189,13 +189,30 @@ with failproofai_sdk.session():
     graph.invoke(Command(resume="yes"), config)    # agent_resume, human_input
 ```
 
-`human_wait` ל-`human_input` נושא את הנושא והתשובה (שניהם נשמטים תחת `capture_content=False`, יחד עם מקורות מסמכי retrieval — ספירת המסמכים שורדת). `agent_pause` ל-`agent_resume` הוא הזוג היחיד שמזין זמן מושהה, אז ללא זה מתן אדם בן עשר דקות מחויב כזמן סוכן פעיל. הטווח השורש נשאר פתוח על פני הפער, שומר על שתי הקריאות בהפעלה אחת.
+`human_wait` ל-`human_input` נוסע את ההנחיה והתשובה (שניהם ירדו תחת `capture_content=False`, יחד עם מקורות מסמכים של השמרה — ספירת המסמכים שורדת). `agent_pause` ל-`agent_resume` הוא הזוג היחיד שמזין את זמן המיתה, כך שבלעדיו המתנה של עשר דקות של אדם מחויבת כזמן סוכן פעיל. ה-span הראשון נשאר פתוח על פני הפער, שומר על שתי קריאות בסשן אחד.
+
+## דוחות עצמיים
+
+תן לסוכן כלי לכך שהוא תקוע: לולאה, כלי שבור או אישור, הקשר חסר, בקשה שהוא לא יכול לעשות.
+
+```python
+from failproofai_sdk.integrations.langchain import self_report_tool
+from langgraph.prebuilt import ToolNode
+
+tools = [search, self_report_tool()]
+model = model.bind_tools(tools)
+graph.add_node("tools", ToolNode(tools))
+```
+
+StructuredTool. בעודו המתאם מותקן הדוח נוחת על הסוכן שריצתו קרא לו, עם ה-`tool_call_id` של המודל; אחרת על `failproofai_sdk.session()` המקיף.
+
+התיאור של הכלי וה-enum `category` שלו מגיעים מ-`~/.failproofai/self-report.json` (קטגוריות ארגון כשדוחות עצמיים מופעלים ב-Failproof AI Cloud, או הגדר מקומית עם `failproofai self-report enable`), והסתייגות לשש קטגוריות מובנות. זה תמיד עונה `Recorded.` ולא משנה דבר; הקריאה הופכת לאירוע `self_report` בסשן של הסוכן. כדי להחזיק אותה מתוך תמליל שאתה מראה למשתמשים, סינן ב-`failproofai_sdk.is_self_report_tool(name)`. ראה [Self Reports](/he/self-reports).
 
 ## בעיות נפוצות
 
 <AccordionGroup>
-  <Accordion title="כלי מעלה מבטל את כל הגרף">
-    `create_react_agent` מפיץ את החריגה. כדי לתת למודל לראות את הכישלון ולהמשיך, בנה את צומת הכלי במפורש:
+  <Accordion title="כלי העלאה מבטל את כל הגרף">
+    `create_react_agent` מתפשט את החריגות. כדי לתת למודל לראות את הכישלון ולהמשיך, בנה את node של הכלי במפורש:
 
     ```python
     from langgraph.prebuilt import ToolNode, create_react_agent
@@ -204,11 +221,11 @@ with failproofai_sdk.session():
     graph = create_react_agent(model, tools)
     ```
 
-    הכישלון מתועד כ-`tool_result` הנושא שגיאה בכל מקרה. זה רק קובע אם הריצה שורדת אותה.
+    הכישלון מתועד כ-`tool_result` הנושא שגיאה וכל דרך. זה רק מחליט אם הריצה שורדת את זה.
   </Accordion>
 
-  <Accordion title="סוכן שנקרא על שם מחלקת המודל מופיע בעקבות">
-    `llm.invoke()` ישיר מחוץ לגרף כלשהו אין ריצת הורה, כך שהוא פותח טווח שורש ופולט זוג המודל שלו בתוכו. לוח המחוונים משדר עלים לסוכן פתוח, כך שהטווח הוא כוונתי. שם אותו:
+  <Accordion title="סוכן שנקרא לפי מחלקת המודל מופיע במעקב">
+    `llm.invoke()` ישיר מחוץ לכל גרף אין לו parent run, כך שהוא פותח ספן ראשון ופולט את זוגו של הדגם בתוכו. לוח הבקרה מעלה עלים לסוכן פתוח, כך שה-span הוא במכוון. תן לו שם:
 
     ```python
     with failproofai_sdk.agent("summariser"):
@@ -217,15 +234,15 @@ with failproofai_sdk.session():
   </Accordion>
 
   <Accordion title="כל אירוע מופיע פעמיים">
-    עברת טוכן Failproof ב-`config={"callbacks": [...]}` וגם קראת `instrument()`. הסר אותו. ה-configure hook כבר מכסה כל מנהל callback בתהליך.
+    עברת מטפל Failproof ב-`config={"callbacks": [...]}` וגם קרא `instrument()`. הסר את זה. ה-configure hook כבר כוסה כל callback manager בתהליך.
   </Accordion>
 
-  <Accordion title="אישורים אנושיים מופיעים כשגיאות">
-    הם לא. LangGraph מעלה `GraphInterrupt` דרך אותה נתיב כמו חריגה אמיתית, כך שכל השהיה מגיעה לעוקב כקריאת שגיאה. כל תת-סוג `GraphBubbleUp` מטופל כזרימת בקרה במקום זאת, כך שאישור לא צובע שגיאה אדומה.
+  <Accordion title="אישורי אדם מופיעים כשגיאות">
+    הם לא. LangGraph מעלה `GraphInterrupt` דרך אותו נתיב כמו חריגות אמיתית, כך שכל הפסקה מגיעה ל-tracer כ-callback של שגיאה. כל תת-מחלקה `GraphBubbleUp` מטופלת כ-control flow במקום זאת, כך שאישור לא צובע שגיאה אדומה.
   </Accordion>
 
   <Accordion title="כלום לא מתועד">
-    בדוק בסדר זה: `instrument()` רץ לפני שהגרף הוצא; יש `with failproofai_sdk.session():` סביב הקריאה; `FAILPROOFAI_SDK_STRICT=1` קבוע, כך שכן שהוגדל מעלה במקום להיות ספוג.
+    בדוק בסדר זה: `instrument()` רץ לפני שהגרף התבצע; יש `with failproofai_sdk.session():` סביב הקריאה; `FAILPROOFAI_SDK_STRICT=1` סט, כך שחוק מנוון מעלה במקום להיבלע.
   </Accordion>
 </AccordionGroup>
 
@@ -233,12 +250,12 @@ with failproofai_sdk.session():
 
 <Columns cols={3}>
   <Card title="איך זה עובד" icon="workflow" href="/he/start/integrations/custom-agents#going-deeper">
-    זוגות, מזהים, מחזור חיי ההפעלה וההופעה.
+    זוגות, ids, מחזור חיים של סשן והעברה.
   </Card>
   <Card title="קרא עקבה" icon="route" href="/he/sessions/read-a-trace">
-    עקוב את הסיבתיות דרך ההפעלה שרק תפסת.
+    עקוב אחר סיבתיות דרך הסשן שזה עתה תפסת.
   </Card>
-  <Card title="מסגרות אחרות" icon="plug" href="/he/start/integrations">
+  <Card title="frameworks אחרים" icon="plug" href="/he/start/integrations">
     CrewAI, LlamaIndex, Pydantic AI וסוכנים מותאמים אישית.
   </Card>
 </Columns>

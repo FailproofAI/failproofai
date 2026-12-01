@@ -1,11 +1,11 @@
 ---
 title: "LangChain and LangGraph"
 sidebarTitle: "LangChain and LangGraph"
-description: "Graphs, Nodes, Tools, Retriever und Modellaufrufe mit einem einzigen Aufruf instrumentieren."
+description: "Graphs, Nodes, Tools, Retriever und Model-Calls mit einem einzigen Aufruf instrumentieren."
 icon: "/images/frameworks/langchain.svg"
 ---
 
-Ein Adapter für beide. LangGraph läuft auf dem Callback-Manager von `langchain-core`, daher instrumentiert das Einbinden des einen automatisch auch das andere.
+Ein Adapter für beide. LangGraph läuft auf dem Callback-Manager von `langchain-core`, daher instrumentiert die Instrumentierung des einen automatisch das andere.
 
 ## Installation
 
@@ -29,56 +29,56 @@ with failproofai_sdk.session():
     graph.invoke({"messages": [HumanMessage("...")]})
 ```
 
-`instrument()` registriert einen Tracer über `langchain_core.tracers.context.register_configure_hook`. LangChain fügt ihn in jeden Callback-Manager ein, den es erstellt – Graphs, Tools und Modelle werden also aufgezeichnet, ohne dass eine Aufrufstelle geändert werden muss, auch nicht in Bibliotheken, die man selbst nicht geschrieben hat.
+`instrument()` registriert einen Tracer über `langchain_core.tracers.context.register_configure_hook`. LangChain fügt ihn in jeden Callback-Manager ein, den es aufbaut – Graphs, Tools und Modelle werden so erfasst, ohne eine einzige Aufrufstelle ändern zu müssen. Das gilt auch für Code innerhalb von Bibliotheken, die Sie selbst nicht geschrieben haben.
 
 ## Was aufgezeichnet wird
 
-| LangChain oder LangGraph | Failproof-Ereignis |
+| LangChain oder LangGraph | Failproof-Event |
 | --- | --- |
 | Root-Run | `agent_start`, `agent_end` |
 | LangGraph-Node | `hook_triggered`, `hook_completed` |
 | Kompilierter Subgraph | Verschachteltes `agent_start`, `agent_end` |
 | Tool-Run | `tool_use`, `tool_result` |
 | Retriever-Run | `tool_use`, `tool_result`, Ausgabe zusammengefasst |
-| Chat-Modell oder LLM-Run | `model_request`, `model_response`, mit Token-Nutzung |
-| Gestreamte Tokens | Als Chunk-Anzahl und Zeit bis zum ersten Token in die Antwort eingefaltet. Token-Counts benötigen `ChatOpenAI(stream_usage=True)` – siehe unten |
+| Chat-Modell oder LLM-Run | `model_request`, `model_response`, mit Token-Verbrauch |
+| Gestreamte Tokens | Werden in die Response als Chunk-Anzahl und Zeit bis zum ersten Token eingefaltet. Token-Counts erfordern `ChatOpenAI(stream_usage=True)` — siehe unten |
 | `interrupt()` | `human_wait`, `agent_pause` |
-| `Command(resume=...)` | `agent_resume`, `human_input`, korreliert über die `Interrupt.id` – auch wenn das Resume in einem anderen Prozess gegen denselben Checkpointer erfolgt |
-| Unbehandelte Ausnahme | `error`, dann `agent_end` mit Ergebnis `failed` |
+| `Command(resume=...)` | `agent_resume`, `human_input`, korreliert über die `Interrupt.id` — auch wenn der Resume in einem anderen Prozess gegen denselben Checkpointer stattfindet |
+| Nicht behandelte Exception | `error`, dann `agent_end` mit Ergebnis `failed` |
 
-**Ein Node wird zu einem Hook, nicht zu einem verschachtelten Agent.** `agent_id` ist das primäre Merkmal auf jeder Dashboard-Oberfläche – `retrieve`, `grade_documents` und `should_continue` zu Agents zu befördern würde die Ansicht überladen und die Session nach dem Node benennen, der zufällig als Erstes ausgeführt wurde.
+**Ein Node wird zu einem Hook, nicht zu einem verschachtelten Agenten.** `agent_id` ist der primäre Aspekt auf jeder Dashboard-Oberfläche — `retrieve`, `grade_documents` und `should_continue` als Agenten zu behandeln würde das Dashboard überfluten und die Session nach dem Node benennen, der zufällig zuerst ausgeführt wurde.
 
-Hook-Spans werden gleich dargestellt und bieten dennoch eine knotenspezifische Latenzsicht.
+Hook-Spans werden gleich dargestellt und liefern dennoch eine latenzbasierte Ansicht pro Node.
 
 <Note>
-  **Nodes können beliebig benannt werden.** Ein Node-Run wird anhand seiner *Form* identifiziert – ein Nicht-Blatt-Run mit LangGraphs eigenem Step-Tag – niemals anhand seines Namens.
+  **Benennen Sie Ihre Nodes, wie Sie möchten.** Ein Node-Run wird durch seine *Form* identifiziert — ein Nicht-Blatt-Run mit LangGraphs eigenem Step-Tag — niemals durch seinen Namen.
 </Note>
 
-| Eigener Code | Was aufgezeichnet wird |
+| Sie schreiben | Was aufgezeichnet wird |
 | --- | --- |
 | `add_node("lookup_population", ToolNode([...]))` | Das Tool |
-| `add_node("ChatOpenAI", ...)` | Der Modellaufruf |
+| `add_node("ChatOpenAI", ...)` | Der Model-Call |
 
-Einen Node nach dem darin ausgeführten Objekt zu benennen ließ dessen Ereignisse früher verschwinden. Das ist nicht mehr der Fall.
+Früher führte die Benennung eines Nodes nach dem, was er ausführt, dazu, dass die Events dieses Elements verschwanden. Das ist nicht mehr der Fall.
 
 ### Streaming
 
-`.stream()` und `.astream()` erzeugen keine Token-Ereignisse. Sie werden in das abschließende `model_response` eingefaltet:
+`.stream()` und `.astream()` erzeugen keine Token-Events. Sie werden in die abschließende `model_response` eingefaltet:
 
-| Feld | Inhalt |
+| Feld | Enthält |
 | --- | --- |
-| `fw_chunks` | Anzahl der eingegangenen Chunks |
+| `fw_chunks` | Anzahl der eingetroffenen Chunks |
 | `fw_ttft_ms` | Zeit bis zum ersten Token |
 
-### Token-Counts bei gestreamten Antworten
+### Token-Counts bei einer gestreamten Response
 
-Ein separates Thema, das leicht übersehen wird: OpenAI sendet die Nutzung bei einer gestreamten Antwort **nur auf Anfrage**.
+Ein separates Thema, das leicht übersehen wird: OpenAI sendet den Verbrauch bei einer gestreamten Response **nur auf Anfrage**.
 
 ```python
-ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # ohne dies keine Tokens
+ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # without this, no tokens
 ```
 
-Der Adapter zeichnet auf, was das Framework liefert. Ohne dieses Flag gibt es nichts aufzuzeichnen, und `model_response` kommt ohne Token-Counts an.
+Der Adapter zeichnet auf, was das Framework ihm übergibt. Ohne dieses Flag gibt es nichts aufzuzeichnen, und `model_response` enthält keine Token-Counts.
 
 ## Beispiel
 
@@ -117,7 +117,7 @@ with failproofai_sdk.session():
 
 ## Spans benennen
 
-Standardmäßig übernimmt der Root-Span den eigenen Namen des Graphs. Durch ein Wrapping lässt sich ein selbst gewähltes Label vergeben:
+Standardmäßig übernimmt der Root-Span den eigenen Namen des Graphs. Umschließen Sie ihn, um ein selbst gewähltes Label zu erhalten:
 
 ```python
 with failproofai_sdk.session():
@@ -125,7 +125,7 @@ with failproofai_sdk.session():
         graph.invoke(...)
 ```
 
-Bei Multi-Agent-Setups werden die Scopes verschachtelt. Jeder Worker wird zu einem Child-Span mit `parent_id`:
+Für Multi-Agenten-Setups verschachteln Sie die Scopes. Jeder Worker wird zu einem Child-Span mit `parent_id`:
 
 ```python
 with failproofai_sdk.session():
@@ -136,11 +136,11 @@ with failproofai_sdk.session():
             writer_graph.invoke(...)
 ```
 
-`agent_id` sollte eine niedrige Kardinalität haben. Rolle oder Node-Name verwenden, niemals eine UUID oder einen run-spezifischen String.
+Halten Sie `agent_id` mit geringer Kardinalität. Verwenden Sie eine Rolle oder einen Node-Namen, niemals eine UUID oder einen pro-Run generierten String.
 
-## Session steuern
+## Die Session steuern
 
-Die Session-ID wird in folgender Reihenfolge aufgelöst, wobei der erste Treffer gewinnt:
+Die Session-ID wird in dieser Reihenfolge aufgelöst, wobei der erste Treffer gewinnt:
 
 1. `instrument("langchain", session_id=...)`
 2. `config={"metadata": {"failproofai_sdk_session_id": ...}}`
@@ -148,7 +148,7 @@ Die Session-ID wird in folgender Reihenfolge aufgelöst, wobei der erste Treffer
 4. `metadata["session_id"]`, `metadata["conversation_id"]` oder `metadata["thread_id"]`
 5. Die Root-Run-ID
 
-Sie wird niemals von Grund auf neu generiert, da eine synthetisierte ID einen Run auf mehrere Sessions aufteilt.
+Sie wird niemals neu generiert, da eine synthetisierte ID einen Run auf mehrere Sessions aufteilen würde.
 
 ```python
 graph.invoke(
@@ -162,20 +162,20 @@ graph.invoke(
 ```python
 failproofai_sdk.instrument(
     "langchain",
-    session_id=None,          # jeden Run an eine Session-ID pinnen
-    include_chains=set(),     # Allowlist für intermediäre Chains als Hook-Paare
-    capture_content=True,     # False entfernt Prompts und Completions aus den Payloads
-    graph_callbacks=True,     # erstklassige Interrupt- und Resume-Unterstützung, benötigt langgraph 1.2+
+    session_id=None,          # pin every run to one session id
+    include_chains=set(),     # allowlist intermediate chains as hook pairs
+    capture_content=True,     # False drops prompts and completions from payloads
+    graph_callbacks=True,     # first-class interrupt and resume, needs langgraph 1.2+
 )
 ```
 
-`capture_content=False` für regulierte Daten verwenden. Struktur, Timings, Token-Counts, Tool-Namen und Ergebnisse werden weiterhin aufgezeichnet; Nachrichteninhalte nicht.
+Setzen Sie `capture_content=False` für regulierte Daten. Struktur, Timings, Token-Counts, Tool-Namen und Ergebnisse werden weiterhin aufgezeichnet; Message-Bodies hingegen nicht.
 
-`include_chains` gilt nur für **verschachtelte** Runs. Ein Runnable, das auf der obersten Ebene aufgerufen wird, ist die Root der Session und wird daher zum Agent-Span statt zum Hook-Paar – eine Benennung hier hat keinen Effekt.
+`include_chains` gilt nur für **verschachtelte** Runs. Ein Runnable, das Sie auf oberster Ebene aufrufen, ist der Root der Session und wird daher zum Agenten-Span statt zu einem Hook-Paar — es hier zu benennen hat keinen Effekt.
 
 ## Human in the Loop
 
-`interrupt()` erzeugt vier Ereignisse, und keines der Paare ist redundant:
+`interrupt()` erzeugt vier Events, und keines der Paare ist redundant:
 
 ```python
 from langgraph.types import Command, interrupt
@@ -189,13 +189,30 @@ with failproofai_sdk.session():
     graph.invoke(Command(resume="yes"), config)    # agent_resume, human_input
 ```
 
-`human_wait` bis `human_input` enthält den Prompt und die Antwort (beides wird bei `capture_content=False` weggelassen, ebenso wie Retrieval-Dokumentquellen – die Dokumentanzahl bleibt erhalten). `agent_pause` bis `agent_resume` ist das einzige Paar, das die Pause-Zeit erfasst; ohne es wird eine zehnminütige menschliche Wartezeit als aktive Agent-Zeit gewertet. Der Root-Span bleibt über die Pause hinweg offen und hält beide Aufrufe in einer Session.
+`human_wait` bis `human_input` enthält den Prompt und die Antwort (beide werden unter `capture_content=False` verworfen, ebenso wie Retrieval-Dokumentquellen — die Dokumentanzahl bleibt erhalten). `agent_pause` bis `agent_resume` ist das einzige Paar, das die Wartezeit einspeist — ohne es wird eine zehnminütige Wartezeit als aktive Agenten-Zeit gewertet. Der Root-Span bleibt während der gesamten Lücke offen und hält beide Aufrufe in einer Session zusammen.
+
+## Self Reports
+
+Geben Sie dem Agenten ein Tool, um zu melden, dass er feststeckt: in einer Schleife, bei einem defekten Tool oder Credential, fehlendem Kontext oder einer Anfrage, die er nicht erfüllen kann.
+
+```python
+from failproofai_sdk.integrations.langchain import self_report_tool
+from langgraph.prebuilt import ToolNode
+
+tools = [search, self_report_tool()]
+model = model.bind_tools(tools)
+graph.add_node("tools", ToolNode(tools))
+```
+
+Ein `StructuredTool`. Solange der Adapter installiert ist, landet der Report beim Agenten, dessen Run ihn aufgerufen hat, mit der `tool_call_id` des Modells; andernfalls beim umschließenden `failproofai_sdk.session()`.
+
+Die Beschreibung des Tools und sein `category`-Enum stammen aus `~/.failproofai/self-report.json` (die Kategorien Ihrer Organisation, wenn Self Reports in Failproof AI Cloud aktiviert ist, oder lokal mit `failproofai self-report enable` gesetzt) und fallen auf sechs eingebaute Kategorien zurück. Es antwortet immer mit `Recorded.` und ändert nichts; der Aufruf wird als `self_report`-Event in der Session des Agenten erfasst. Um es aus einem Transcript herauszuhalten, das Sie Nutzern zeigen, filtern Sie auf `failproofai_sdk.is_self_report_tool(name)`. Siehe [Self Reports](/de/self-reports).
 
 ## Häufige Probleme
 
 <AccordionGroup>
-  <Accordion title="Ein fehlerhaftes Tool bricht den gesamten Graph ab">
-    `create_react_agent` propagiert die Ausnahme. Um dem Modell zu ermöglichen, den Fehler zu sehen und fortzufahren, den Tool-Node explizit aufbauen:
+  <Accordion title="Ein wertendes Tool bricht den gesamten Graph ab">
+    `create_react_agent` propagiert die Exception. Damit das Modell den Fehler sehen und fortfahren kann, bauen Sie den Tool-Node explizit:
 
     ```python
     from langgraph.prebuilt import ToolNode, create_react_agent
@@ -204,11 +221,11 @@ with failproofai_sdk.session():
     graph = create_react_agent(model, tools)
     ```
 
-    Der Fehler wird in jedem Fall als `tool_result` mit einem Fehler aufgezeichnet. Das entscheidet nur, ob der Run ihn überlebt.
+    Der Fehler wird in beiden Fällen als `tool_result` mit einem Error aufgezeichnet. Dies entscheidet nur darüber, ob der Run ihn überlebt.
   </Accordion>
 
-  <Accordion title="Im Trace erscheint ein Agent mit dem Namen der Modellklasse">
-    Ein direktes `llm.invoke()` außerhalb eines Graphs hat keinen übergeordneten Run und öffnet daher einen Root-Span, in dem das Modellpaar ausgegeben wird. Das Dashboard ordnet Blätter einem offenen Agent zu, daher ist der Span beabsichtigt. Benennen:
+  <Accordion title="Ein nach der Modellklasse benannter Agent erscheint im Trace">
+    Ein direkter `llm.invoke()`-Aufruf außerhalb eines Graphs hat keinen übergeordneten Run und öffnet daher einen Root-Span, in dem das Modell-Paar ausgegeben wird. Das Dashboard ordnet Blätter einem offenen Agenten zu, der Span ist also beabsichtigt. Benennen Sie ihn:
 
     ```python
     with failproofai_sdk.agent("summariser"):
@@ -216,29 +233,29 @@ with failproofai_sdk.session():
     ```
   </Accordion>
 
-  <Accordion title="Jedes Ereignis erscheint doppelt">
-    Es wurde ein Failproof-Handler in `config={"callbacks": [...]}` übergeben und zusätzlich `instrument()` aufgerufen. Den Handler entfernen. Der Configure-Hook deckt bereits jeden Callback-Manager im Prozess ab.
+  <Accordion title="Jedes Event erscheint doppelt">
+    Sie haben einen Failproof-Handler in `config={"callbacks": [...]}` übergeben und zusätzlich `instrument()` aufgerufen. Entfernen Sie ihn. Der Configure-Hook deckt bereits jeden Callback-Manager im Prozess ab.
   </Accordion>
 
-  <Accordion title="Menschliche Genehmigungen erscheinen als Fehler">
-    Das ist nicht der Fall. LangGraph löst `GraphInterrupt` über denselben Pfad wie eine echte Ausnahme aus, weshalb jede Pause den Tracer als Fehler-Callback erreicht. Jede `GraphBubbleUp`-Unterklasse wird stattdessen als Kontrollfluss behandelt, sodass eine Genehmigung keinen roten Fehler erzeugt.
+  <Accordion title="Freigaben erscheinen als Fehler">
+    Das tun sie nicht. LangGraph löst `GraphInterrupt` über denselben Pfad wie eine echte Exception aus, sodass jede Pause den Tracer als Error-Callback erreicht. Jede `GraphBubbleUp`-Unterklasse wird jedoch als Kontrollfluss behandelt, sodass eine Freigabe keinen roten Fehler erzeugt.
   </Accordion>
 
   <Accordion title="Es wird nichts aufgezeichnet">
-    In dieser Reihenfolge prüfen: `instrument()` wurde vor der Graph-Ausführung aufgerufen; ein `with failproofai_sdk.session():` umschließt den Aufruf; `FAILPROOFAI_SDK_STRICT=1` ist gesetzt, sodass ein fehlerhafter Hook eine Ausnahme auslöst statt unterdrückt zu werden.
+    Prüfen Sie in dieser Reihenfolge: `instrument()` wurde vor der Graph-Ausführung aufgerufen; der Aufruf ist von `with failproofai_sdk.session():` umschlossen; `FAILPROOFAI_SDK_STRICT=1` ist gesetzt, sodass ein fehlerhafter Hook eine Exception auslöst statt verschluckt zu werden.
   </Accordion>
 </AccordionGroup>
 
-## Weiter
+## Weiterführendes
 
 <Columns cols={3}>
   <Card title="Funktionsweise" icon="workflow" href="/de/start/integrations/custom-agents#going-deeper">
-    Paare, IDs, Session-Lebenszyklus und Zustellung.
+    Paare, IDs, Session-Lifecycle und Zustellung.
   </Card>
   <Card title="Einen Trace lesen" icon="route" href="/de/sessions/read-a-trace">
-    Kausalität durch die gerade aufgezeichnete Session verfolgen.
+    Kausalität durch die gerade erfasste Session verfolgen.
   </Card>
   <Card title="Andere Frameworks" icon="plug" href="/de/start/integrations">
-    CrewAI, LlamaIndex, Pydantic AI und benutzerdefinierte Agents.
+    CrewAI, LlamaIndex, Pydantic AI und eigene Agenten.
   </Card>
 </Columns>

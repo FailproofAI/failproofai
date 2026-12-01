@@ -2299,19 +2299,41 @@ function parenthesizedSubstitutionEnd(text: string, start: number): number {
   let quote: '"' | "'" | null = null;
   for (let index = start; index < text.length; index++) {
     const c = text[index];
-    if (quote) {
-      if (c === "\\" && quote === '"' && index + 1 < text.length) index++;
-      else if (c === quote) quote = null;
+    if (quote === "'") {
+      if (c === "'") quote = null;
       continue;
     }
     if (c === "\\" && index + 1 < text.length) {
       index++;
       continue;
     }
-    if (c === '"' || c === "'") {
+    if (c === quote) {
+      quote = null;
+      continue;
+    }
+    if ((c === '"' || c === "'") && !quote) {
       quote = c;
       continue;
     }
+    if (c === "$" && text[index + 1] === "(") {
+      const nestedEnd = parenthesizedSubstitutionEnd(text, index + 2);
+      if (nestedEnd >= 0) {
+        index = nestedEnd - 1;
+        continue;
+      }
+    }
+    if (c === "`") {
+      let end = index + 1;
+      while (end < text.length && text[end] !== "`") {
+        if (text[end] === "\\") end++;
+        end++;
+      }
+      if (end < text.length) {
+        index = end;
+        continue;
+      }
+    }
+    if (quote) continue;
     if (c === "(") depth++;
     else if (c === ")") {
       depth--;
@@ -2403,22 +2425,56 @@ function commandSubstitutions(text: string): string[] {
   return substitutions;
 }
 
+type TrackedHeredoc = HeredocDelimiter & {
+  body: string;
+  continuedLines: string[];
+  logicalLine: string;
+};
+
+function endsWithUnescapedBackslash(line: string): boolean {
+  let count = 0;
+  for (let index = line.length - 1; index >= 0 && line[index] === "\\"; index--) count++;
+  return count % 2 === 1;
+}
+
+function appendContinuedLines(active: TrackedHeredoc): void {
+  for (const continued of active.continuedLines.splice(0)) {
+    active.body += `${continued}\n`;
+  }
+  active.logicalLine = "";
+}
+
 function stripHeredocBodies(command: string): string {
   const keptLines: string[] = [];
-  const pending: Array<HeredocDelimiter & { body: string }> = [];
+  const pending: TrackedHeredoc[] = [];
   const logicalLineDeclarations: HeredocDelimiter[] = [];
-  let current: (HeredocDelimiter & { body: string }) | null = null;
+  let current: TrackedHeredoc | null = null;
   const scanState: ShellSyntaxScanState = { quote: null, word: false };
 
   command.split("\n").forEach((line, lineNumber) => {
     if (!current && pending.length) current = pending.shift() ?? null;
     if (current) {
-      const terminator = current.stripTabs ? line.replace(/^\t+/, "") : line;
+      if (current.quoted) {
+        const terminator = current.stripTabs ? line.replace(/^\t+/, "") : line;
+        if (terminator === current.delimiter) {
+          current = null;
+        } else {
+          current.body += `${line}\n`;
+        }
+        return;
+      }
+
+      const continues = endsWithUnescapedBackslash(line);
+      current.continuedLines.push(line);
+      current.logicalLine += continues ? line.slice(0, -1) : line;
+      if (continues) return;
+
+      const terminator = current.stripTabs ? current.logicalLine.replace(/^\t+/, "") : current.logicalLine;
       if (terminator === current.delimiter) {
-        if (!current.quoted) keptLines.push(...commandSubstitutions(current.body));
+        keptLines.push(...commandSubstitutions(current.body));
         current = null;
       } else {
-        current.body += `${line}\n`;
+        appendContinuedLines(current);
       }
       return;
     }
@@ -2428,13 +2484,18 @@ function stripHeredocBodies(command: string): string {
     logicalLineDeclarations.push(...scan.declarations);
     if (!scan.continues) {
       for (const declaration of logicalLineDeclarations.splice(0)) {
-        pending.push({ ...declaration, body: "" });
+        pending.push({ ...declaration, body: "", continuedLines: [], logicalLine: "" });
       }
     }
   });
   // Fail closed: an unterminated "heredoc" may be arithmetic `<<` or a
   // malformed heredoc whose command substitutions the shell still performs.
-  if (current) keptLines.push((current as HeredocDelimiter & { body: string }).body);
+  const open = current as TrackedHeredoc | null;
+  if (open) {
+    appendContinuedLines(open);
+    if (!open.quoted) keptLines.push(...commandSubstitutions(open.body));
+    keptLines.push(open.body);
+  }
   return keptLines.join("\n");
 }
 

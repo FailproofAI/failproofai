@@ -1474,6 +1474,12 @@ describe("hooks/builtin-policies", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+    it("joins continued lines inside command substitutions in heredoc bodies", async () => {
+      const command = "cat <<EOF\n$(pr\\\nintf token > ./credentials.json)\nEOF";
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
     it("does not treat a quoted greater-than sign as a redirect", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: 'echo "literal > ~/.ssh/id_rsa"' } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

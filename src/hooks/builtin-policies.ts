@@ -2437,6 +2437,10 @@ function endsWithUnescapedBackslash(line: string): boolean {
   return count % 2 === 1;
 }
 
+function expandableHeredocText(body: string): string {
+  return body.replace(/\\\n/g, "");
+}
+
 function appendContinuedLines(active: TrackedHeredoc): void {
   for (const continued of active.continuedLines.splice(0)) {
     active.body += `${continued}\n`;
@@ -2471,7 +2475,7 @@ function stripHeredocBodies(command: string): string {
 
       const terminator = current.stripTabs ? current.logicalLine.replace(/^\t+/, "") : current.logicalLine;
       if (terminator === current.delimiter) {
-        keptLines.push(...commandSubstitutions(current.body));
+        keptLines.push(...commandSubstitutions(expandableHeredocText(current.body)));
         current = null;
       } else {
         appendContinuedLines(current);
@@ -2493,7 +2497,7 @@ function stripHeredocBodies(command: string): string {
   const open = current as TrackedHeredoc | null;
   if (open) {
     appendContinuedLines(open);
-    if (!open.quoted) keptLines.push(...commandSubstitutions(open.body));
+    if (!open.quoted) keptLines.push(...commandSubstitutions(expandableHeredocText(open.body)));
     keptLines.push(open.body);
   }
   return keptLines.join("\n");

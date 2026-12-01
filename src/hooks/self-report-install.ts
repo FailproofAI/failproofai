@@ -1062,8 +1062,11 @@ export function sameVersionOrOwn(
   versionOf: (cli: string) => string | null = cliVersionOf,
 ): string {
   if (!own) return found;
-  const theirs = versionOf(found);
-  return theirs === null || theirs === own.version ? found : own.path;
+  // Only a CLI known to be this version is registered in place of our own: one
+  // that cannot say registered an incompatible fallback whose `mcp` failed
+  // (#1105 automated review). `versionOf` runs a JS entry with this process's
+  // runtime, so a service's PATH lacking `node` no longer makes it unknown.
+  return versionOf(found) === own.version ? found : own.path;
 }
 
 /**
@@ -1084,7 +1087,17 @@ export function cliVersionOf(cli: string): string | null {
     // unreadable: ask the CLI itself
   }
   try {
-    const out = execFileSync(cli, ["--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    // A JS entry (npm's link resolves to `dist/cli.mjs`) is run with the runtime
+    // running this CLI, not through its `#!/usr/bin/env node`: a service's PATH
+    // often has no `node`, which made every such CLI's version unknown.
+    let real = cli;
+    try {
+      real = realpathSync(cli);
+    } catch {
+      // keep the path as given
+    }
+    const [file, args] = /\.[cm]?js$/.test(real) ? [process.execPath, [real, "--version"]] : [cli, ["--version"]];
+    const out = execFileSync(file, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
     const last = out.trim().split("\n").pop()?.trim();
     return last && /^\d+\.\d+\.\d+/.test(last) ? last : null;
   } catch {

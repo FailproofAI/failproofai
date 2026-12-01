@@ -976,10 +976,27 @@ describe("the CLI Self Reports registers", () => {
     expect(sameVersionOrOwn("/usr/local/bin/x", own, () => "1.0.17")).toBe(own.path);
   });
 
-  // A service's PATH may not hold the `node` its link runs with, so the found
-  // CLI cannot always say; that is not a mismatch (the daemon's sync tests).
-  it("keeps the one found when its version cannot be learned", () => {
-    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => null)).toBe("/usr/local/bin/x");
+  // One that cannot say is not registered over our own: an unversioned fallback
+  // was registered and its `mcp` failed (#1105 automated review).
+  it("registers this CLI's own entry when the one found cannot say its version", () => {
+    expect(sameVersionOrOwn("/usr/local/bin/x", own, () => null)).toBe(own.path);
+  });
+
+  // A service's PATH may hold no `node` for the link's shebang; the entry is run
+  // with this process's runtime, so its version is still learned.
+  it("learns a JS entry's version with this process's runtime, whatever PATH holds", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "cli-runtime-"));
+    const savedPath = process.env.PATH;
+    try {
+      const entry = resolve(root, "cli.mjs");
+      writeFileSync(entry, "#!/usr/bin/env definitely-not-a-runtime\nconsole.log('7.7.7');\n", { mode: 0o755 });
+      symlinkSync(entry, resolve(root, "failproofai"));
+      process.env.PATH = "/nonexistent";
+      expect(cliVersionOf(resolve(root, "failproofai"))).toBe("7.7.7");
+    } finally {
+      process.env.PATH = savedPath;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("reads a CLI's version from the package its entry resolves into, without running it", () => {

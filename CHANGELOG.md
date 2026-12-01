@@ -10,6 +10,9 @@
 
 ### Fixes
 
+- The Codex interactive-session guard reads a help or version flag only among a program's own options: `bash -c 'bash -i' --help`, where the flag is the inline program's `$0`, is refused (#1105)
+- Text typed into a running shell may not use history expansion (`!!`, `!-2`, `!name`, `^old^new`), and a `cd` behind a redirection, in a `case` arm or in a group is refused like a plain one (#1105)
+- Self Reports registers another installed CLI only when it reports this CLI's own version, learned without depending on `node` being on PATH (#1105)
 - The daemon's own Self Reports sync no longer prints the first-run setup hint: on a machine used only as a collector (an app image uploading an SDK's events), every daemon start logged a "not set up yet" line (#1105)
 - Text typed into a running shell may not recall a command from the shell's history (Up-arrow, Ctrl-P, Ctrl-R, Ctrl-O), in the same write as Enter or apart from it: the recalled line, from the user's own history file, was never checked; a quoted or backslashed `cd` and `command` with several options are refused too (#1105)
 - Self Reports' version check also covers the CLI found beside a service's node when PATH has none, reads an installed CLI's version from its package without running it, and keeps the CLI it found when that version cannot be learned (#1105)

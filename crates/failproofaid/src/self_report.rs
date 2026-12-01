@@ -1284,11 +1284,32 @@ mod tests {
         let link = m.bin.join("failproofai").display().to_string();
         assert!(m.config(".copilot/mcp-config.json").contains(&link));
 
-        // The control: without the link the same sync fails, as it did.
+        // The control: without the link the same sync fails, as it did. Unless
+        // this machine has a CLI of its own in /usr/local/bin, a fixed fallback
+        // directory the scratch HOME cannot hide (#1105 automated review): then
+        // the sync must register a CLI that exists, and not the removed link.
         std::fs::remove_file(m.bin.join("failproofai")).unwrap();
         for file in [".cursor/mcp.json", ".copilot/mcp-config.json"] {
             let _ = std::fs::remove_file(m.home.join(file));
         }
-        assert_eq!(m.run("self-report sync --quiet", "/usr/bin:/bin"), Some(1));
+        if Path::new("/usr/local/bin/failproofai").exists() {
+            assert_eq!(m.run("self-report sync --quiet", "/usr/bin:/bin"), Some(0));
+            let copilot = m.config(".copilot/mcp-config.json");
+            assert!(
+                !copilot.contains(&link),
+                "registered the removed link: {copilot}"
+            );
+            let command: serde_json::Value = serde_json::from_str(&copilot).unwrap();
+            let registered = command["mcpServers"]["failproofai_local"]["command"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            assert!(
+                Path::new(&registered).exists(),
+                "registered a CLI that does not exist: {registered}"
+            );
+        } else {
+            assert_eq!(m.run("self-report sync --quiet", "/usr/bin:/bin"), Some(1));
+        }
     }
 }

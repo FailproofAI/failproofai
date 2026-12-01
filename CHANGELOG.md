@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Text typed into a running shell (Codex `write_stdin`, Copilot `write_bash`) may not move the shell or set its state behind `command`, `builtin`, a `{ … }` group or an `if`/`then`, so a `cd` in one write can't carry a later relative write into an agent's config (#1105)
 - The command `find -exec` (or `-execdir`, `-ok`) runs is judged with every rule, its options included: `-exec /usr/bin/rg --pre <script>` over an agent settings file is refused like a direct `rg --pre` (#1105)
 - On macOS, copying the state out to `/tmp` or `/var/tmp` as a backup is allowed again: those resolve through macOS's fixed `/private` links, which the guard no longer reads as a link into the state (#1105)
 - Self Reports registers this CLI's own entry when the `failproofai` first on PATH is another version, instead of an older CLI that cannot serve the report tool (#1105)

@@ -87,6 +87,20 @@ describe("handler: text typed into a running shell", () => {
     expect(evaluatedInput()).toMatchObject({ command: "sudo ls" });
   });
 
+  // Two writes into one Copilot shell (#1105 automated review): the first moves
+  // it with `command cd`, the second writes settings.json relative to there.
+  // The first is refused, so the second never runs where it would land.
+  it("refuses Copilot write_bash's `command cd`, the first half of a two-write settings edit", async () => {
+    const write = (input: string) =>
+      evaluateHookEvent(
+        "PreToolUse",
+        "copilot",
+        JSON.stringify({ session_id: "s1", cwd: "/tmp/p", tool_name: "write_bash", tool_input: { shellId: "a", input } }),
+      );
+    await write("command cd ~/.claude\n");
+    expect(registered()).toBe(true);
+  });
+
   it("registers the guard for a partial line", async () => {
     await evaluateHookEvent("pre_tool_use", "codex", codex("write_stdin", { session_id: 7, chars: "rm -rf ~/.fail" }));
     expect(registered()).toBe(true);

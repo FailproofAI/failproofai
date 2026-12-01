@@ -123,6 +123,16 @@ function usesShellState(command: string): boolean {
       while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[i])) i++;
       // An assignment with no command after it sets the shell's own variable.
       if (i > 0 && i === words.length) return true;
+      // Words that run what follows in this same shell: `command cd ~/.claude`
+      // moved the shell as surely as `cd` (#1105 automated review), and so do
+      // `{ cd …; }`, `if …; then cd …` and `! cd …`. Skipped, with their options,
+      // so the builtin behind them is what is judged.
+      while (i < words.length) {
+        const word = words[i].replace(/^\\/, "");
+        if (SAME_SHELL_PREFIXES.has(word) || ((words[i - 1] ?? "") === "command" && word.startsWith("-"))) i++;
+        else if (/^[{(]./.test(word)) words[i] = word.slice(1);
+        else break;
+      }
       const head = (words[i] ?? "").replace(/^\\/, "");
       if (STATEFUL_BUILTINS.has(head)) return true;
       if (/^[A-Za-z_][\w-]*\s*\(\)/.test(piece.trim())) return true;
@@ -130,6 +140,9 @@ function usesShellState(command: string): boolean {
   }
   return false;
 }
+
+/** Words in front of a command that still run it in the receiving shell. */
+const SAME_SHELL_PREFIXES = new Set(["command", "builtin", "time", "!", "{", "(", "if", "then", "else", "elif", "do", "while", "until"]);
 
 /** Builtins whose effect outlives the line they are typed on. */
 const STATEFUL_BUILTINS = new Set([

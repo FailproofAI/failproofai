@@ -56,6 +56,16 @@ describe("readTypedText", () => {
     ["an alias", "alias ls='rm -rf'\n"],
     ["a function", "f() { rm -rf x; }\n"],
     ["a source", "source ./env.sh\n"],
+    // A cd behind a word that still runs it in this shell (#1105 automated
+    // review: `command cd ~/.claude`, then `printf … > settings.json`).
+    ["a cd run through `command`", "command cd ~/.claude\n"],
+    ["a cd run through `command -p`", "command -p cd ~/.claude\n"],
+    ["a cd run through `builtin`", "builtin cd ~/.claude\n"],
+    ["a cd in a group", "{ cd ~/.claude; }\n"],
+    ["a cd glued to a group", "{cd ~/.claude; }\n"],
+    ["a cd after then", "if true; then cd ~/.claude; fi\n"],
+    ["a cd after !", "! cd ~/.claude\n"],
+    ["an export behind time", "time export X=1\n"],
     ["a non-string", 42],
     ["a missing field", undefined],
   ])("refuses %s", (_label, text) => {

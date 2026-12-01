@@ -20,11 +20,20 @@ beforeEach(() => {
 });
 
 describe("unenforcedLegacyPolicies", () => {
-  it("returns the enabled names when no pack with regex policies is installed", () => {
-    expect(unenforcedLegacyPolicies(["block-sudo", "failproofai/block-rm-rf"])).toEqual([
+  it("returns the enabled names, bare and deduplicated, when no pack with regex policies is installed", () => {
+    // Bare, so the policies screen finds `failproofai/block-rm-rf` in the catalog.
+    expect(unenforcedLegacyPolicies(["block-sudo", "failproofai/block-rm-rf", "failproofai/block-sudo"])).toEqual([
       "block-sudo",
-      "failproofai/block-rm-rf",
+      "block-rm-rf",
     ]);
+  });
+
+  it("does not count names the pack does not know", () => {
+    // A typo was enforced by nothing before policies moved either, and `update`
+    // installs only real names: counting it would leave a warning update can
+    // never clear.
+    expect(unenforcedLegacyPolicies(["block-sudoo", "no-such-policy"])).toEqual([]);
+    expect(unenforcedLegacyPolicies(["block-sudoo", "block-sudo"])).toEqual(["block-sudo"]);
   });
 
   it("never lists the always-on guard, which this build still enforces", () => {
@@ -40,6 +49,14 @@ describe("unenforcedLegacyPolicies", () => {
     expect(legacyUnenforcedMessage(1)).toContain("1 enabled policy is not enforced");
     expect(legacyUnenforcedMessage(3)).toContain("3 enabled policies are not enforced");
     expect(legacyUnenforcedMessage(3)).toContain("failproofai update");
+  });
+
+  it("does not promise update for names enabled only in a project", () => {
+    // update carries the USER's selection into a per-user pack; a project-only
+    // name is not carried, so the line gives those their own remedy.
+    const msg = legacyUnenforcedMessage(2);
+    expect(msg).toMatch(/ones enabled for your user/);
+    expect(msg).toMatch(/enabled only in a project.*failproofai policies add FailproofAI\/policies/);
   });
 });
 
@@ -91,6 +108,9 @@ describe("installCorePackIfMissing", () => {
     const text = r.lines.join("\n");
     expect(text).toContain("NOT enforced");
     expect(text).toContain("ENOTFOUND");
-    expect(text).toContain("failproofai policies add FailproofAI/policies");
+    // Retrying update keeps the selection; `policies add` would take the
+    // pack's defaults instead.
+    expect(text).toContain("run `failproofai update` again");
+    expect(text).not.toContain("policies add");
   });
 });

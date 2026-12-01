@@ -12,8 +12,10 @@
  * bare-name keys the compiled builtins used (`failproofai/<name>`), so outputs
  * recorded before the move — the two-tier goldens — stay byte-identical.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import { normalizePolicyName, registerPolicy } from "../../src/hooks/policy-registry";
 import type { BuiltinPolicyDefinition, PolicyCatalogEntry, PolicyFunction } from "../../src/hooks/policy-types";
@@ -23,14 +25,69 @@ export const POLICY_PACK_FIXTURE_ENTRY = resolve(POLICY_PACK_FIXTURE_DIR, "failp
 
 let loaded: BuiltinPolicyDefinition[] | null = null;
 
-/** Every policy in the fixture pack, manifest metadata plus its function. Memoized. */
+/**
+ * Install the fixture as a real pack under `packRoot` (what `FAILPROOFAI_PACK_DIR`
+ * points at), taking `enabled`: the content-addressed artifact plus its record in
+ * `installed.json`, exactly as `policies add` leaves them. For tests that must go
+ * through the real pack-manifest path rather than the shim mocks below.
+ */
+export function installPolicyPackFixtureAt(packRoot: string, enabled: string[]): void {
+  const manifest = JSON.parse(readFileSync(resolve(POLICY_PACK_FIXTURE_DIR, "failproofai-pack.json"), "utf8")) as {
+    id: string;
+    version: string;
+    policies: PolicyCatalogEntry[];
+  };
+  const artifact = readFileSync(POLICY_PACK_FIXTURE_ENTRY);
+  const sha = createHash("sha256").update(artifact).digest("hex");
+  mkdirSync(join(packRoot, "artifacts"), { recursive: true });
+  writeFileSync(join(packRoot, "artifacts", `${sha}.mjs`), artifact);
+  writeFileSync(
+    join(packRoot, "installed.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      packs: [{
+        id: manifest.id,
+        version: manifest.version,
+        source: `github:${manifest.id}@${manifest.version}`,
+        entry: `artifacts/${sha}.mjs`,
+        sha256: sha,
+        effect: "enforce",
+        enabled,
+        policies: manifest.policies,
+      }],
+    }),
+  );
+}
+
+/**
+ * Every policy in the fixture pack, manifest metadata plus its function. Memoized.
+ *
+ * The bundle imports `failproofai`, which the loader resolves to this checkout's
+ * `dist/index.js`. `bun install` builds it (the `prepare` script); a checkout
+ * that was never installed needs `bun run build` first.
+ */
 export async function loadPolicyPackFixture(): Promise<BuiltinPolicyDefinition[]> {
   if (loaded) return loaded;
   const { loadCustomHooks } = await import("../../src/hooks/custom-hooks-loader");
   const manifest = JSON.parse(readFileSync(resolve(POLICY_PACK_FIXTURE_DIR, "failproofai-pack.json"), "utf8")) as {
     policies: PolicyCatalogEntry[];
   };
-  const hooks = new Map((await loadCustomHooks(POLICY_PACK_FIXTURE_ENTRY, { strict: true })).map((h) => [h.name, h]));
+  // The loader writes its ESM shim under `<FAILPROOFAI_HOME>/state/shims`, and a
+  // suite loads this in `beforeAll`, before its own `beforeEach` isolates the
+  // home. Without this the first load could create that directory in the
+  // developer's real ~/.failproofai.
+  const savedHome = process.env.FAILPROOFAI_HOME;
+  const scratchHome = mkdtempSync(join(tmpdir(), "fpai-pack-fixture-home-"));
+  process.env.FAILPROOFAI_HOME = scratchHome;
+  let loadedHooks: Awaited<ReturnType<typeof loadCustomHooks>>;
+  try {
+    loadedHooks = await loadCustomHooks(POLICY_PACK_FIXTURE_ENTRY, { strict: true });
+  } finally {
+    if (savedHome === undefined) delete process.env.FAILPROOFAI_HOME;
+    else process.env.FAILPROOFAI_HOME = savedHome;
+    rmSync(scratchHome, { recursive: true, force: true });
+  }
+  const hooks = new Map(loadedHooks.map((h) => [h.name, h]));
   loaded = manifest.policies.map((entry) => {
     const hook = hooks.get(entry.name);
     if (!hook) throw new Error(`fixture pack declares ${entry.name} but does not register it`);

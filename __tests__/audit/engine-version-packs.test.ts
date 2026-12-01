@@ -89,7 +89,7 @@ describe("engineVersion with packs", () => {
     // release — otherwise an audit would report the old policies' verdicts.
     const before = await engineVersion();
     replay.pack = { kind: "loaded", version: "3.0.0", digest: "b".repeat(64) };
-    vi.resetModules();
+    // Same module instance: the memoized key must recompute, not be reused.
     expect(await engineVersion()).not.toBe(before);
   });
 
@@ -99,7 +99,6 @@ describe("engineVersion with packs", () => {
     replay.pack = { kind: "loaded", version: "2.0.0", digest: "a".repeat(64) };
     const loaded = await engineVersion();
     replay.pack = { kind: "unavailable", reason: "offline" };
-    vi.resetModules();
     expect(await engineVersion()).not.toBe(loaded);
   });
 

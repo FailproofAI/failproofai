@@ -3,12 +3,13 @@
  * `fetchPinnedPackArtifact`: one exact release, verified and kept, never
  * installed — and answered from disk on later calls, without the network.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchPinnedPackArtifact } from "../../src/hooks/pack-store";
+import { POLICY_PACK_FIXTURE_DIR } from "../helpers/policy-pack-fixture";
 
 const ARTIFACT = "export const x = 1;\n";
 const DIGEST = createHash("sha256").update(ARTIFACT).digest("hex");
@@ -70,5 +71,35 @@ describe("fetchPinnedPackArtifact", () => {
     seed();
     await fetchPinnedPackArtifact("FailproofAI/policies", "2.0.0");
     expect(existsSync(join(root, "installed.json"))).toBe(false);
+  });
+
+  it("replaces a corrupt stored artifact with the verified bytes it refetches", async () => {
+    // The release, served locally: the frozen fixture's three assets.
+    const served: Record<string, Buffer> = {};
+    for (const name of ["failproofai-pack.json", "failproofai-pack.mjs", "SHA256SUMS"]) {
+      served[name] = readFileSync(join(POLICY_PACK_FIXTURE_DIR, name));
+    }
+    const digest = createHash("sha256").update(served["failproofai-pack.mjs"]).digest("hex");
+    // A pointer to that digest, but the stored file under its name is damaged.
+    mkdirSync(join(root, "artifacts"), { recursive: true });
+    mkdirSync(join(root, "pinned"), { recursive: true });
+    writeFileSync(join(root, "artifacts", `${digest}.mjs`), "corrupted on disk\n");
+    writeFileSync(
+      join(root, "pinned", "FailproofAI-policies@2.0.0.json"),
+      JSON.stringify({ digest, version: "2.0.0", policies: POLICIES }),
+    );
+    delete process.env.FAILPROOFAI_NO_DOWNLOAD;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const name = String(url).slice(String(url).lastIndexOf("/") + 1);
+      return served[name] ? new Response(new Uint8Array(served[name])) : new Response("", { status: 404 });
+    });
+    try {
+      const r = await fetchPinnedPackArtifact("FailproofAI/policies", "2.0.0");
+      expect(r.digest).toBe(digest);
+      // Not kept because the name existed: the file now holds the verified bytes.
+      expect(createHash("sha256").update(readFileSync(r.path)).digest("hex")).toBe(digest);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

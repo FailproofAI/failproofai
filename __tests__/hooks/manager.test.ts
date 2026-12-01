@@ -263,6 +263,28 @@ describe("hooks/manager", () => {
       expect(setPackPolicyEnabled).not.toHaveBeenCalled();
     });
 
+    // Nothing enforces a name in config without a pack behind it any more, so a
+    // failed fetch must not be reported as enabled policies.
+    it("does not report policies enabled when the pack cannot be fetched, and exits non-zero", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND github.com"));
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const savedExit = process.exitCode;
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo"]);
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Couldn't fetch the policy pack \(getaddrinfo ENOTFOUND github\.com\), so this policy is not enforced/);
+        expect(out).not.toMatch(/Enabled 1 policy/);
+        expect(process.exitCode).toBe(1);
+      } finally {
+        log.mockRestore();
+        process.exitCode = savedExit;
+      }
+    });
+
     it("preserves existing non-failproofai hooks", async () => {
       vi.mocked(existsSync).mockReturnValue(true);
       const existingSettings = {

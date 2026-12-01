@@ -11,7 +11,6 @@
  */
 import { readHooksConfig } from "./hooks-config";
 import { unenforcedLegacyPolicies } from "./legacy-policies";
-import { POLICY_CATALOG } from "./policy-catalog";
 
 export interface CorePackMigrationDeps {
   /** The user-scope `enabledPolicies`. */
@@ -38,18 +37,10 @@ const defaultDeps: CorePackMigrationDeps = {
 export async function installCorePackIfMissing(
   deps: CorePackMigrationDeps = defaultDeps,
 ): Promise<CorePackMigrationResult> {
-  // `enabledPolicies` accepts both `block-sudo` and `failproofai/block-sudo`; the
-  // pack selects by bare name. A name the pack's catalog does not know is
-  // dropped rather than sent: one stale entry must not fail the whole install
-  // and leave the machine with nothing.
-  const known = new Set(POLICY_CATALOG.map((entry) => entry.name));
-  const names = [
-    ...new Set(
-      unenforcedLegacyPolicies(deps.enabledPolicies())
-        .map((name) => (name.startsWith("failproofai/") ? name.slice("failproofai/".length) : name))
-        .filter((name) => known.has(name)),
-    ),
-  ];
+  // Bare names the pack knows, deduplicated. `unenforcedLegacyPolicies` drops
+  // typos and stale names: one must not fail the whole install and leave the
+  // machine with nothing.
+  const names = unenforcedLegacyPolicies(deps.enabledPolicies());
   if (names.length === 0) return { status: "not-needed", lines: [] };
   try {
     const { version } = await deps.addCorePack(names);
@@ -63,7 +54,9 @@ export async function installCorePackIfMissing(
       lines: [
         `✕ Your ${names.length} enabled policies are NOT enforced: the policy pack could not be installed ` +
           `(${err instanceof Error ? err.message : String(err)}).`,
-        "  Once you are online: failproofai policies add FailproofAI/policies",
+        // Not `policies add`: that takes the pack's defaults, while running
+        // update again carries this exact selection.
+        "  Once you are online, run `failproofai update` again: it installs the pack with this selection.",
       ],
     };
   }

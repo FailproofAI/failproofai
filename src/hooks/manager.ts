@@ -793,6 +793,8 @@ async function installHooksImpl(
   // so anything left in it is a leftover from before packs, kept only for the
   // migration shim. Re-applying a leftover as if it were a decision is how a
   // machine ends up enforcing something its owner switched off.
+  /** Set when the pack fetch failed: nothing then enforces the names just written. */
+  let packFetchFailed = false;
   const fromPack = policyNames === undefined
     ? []
     : selectedPolicies.filter((name) => !alwaysOnNames.has(name));
@@ -809,17 +811,20 @@ async function installHooksImpl(
     // A Jev-only pack has no policy to switch on, so it does not count here.
     if (!hasInstalledRegexPacks()) {
       // Fetched, not unpacked from this package: there is no copy in here any
-      // more. That makes this the one path in `policies --install` that needs
-      // the network, so its failure is reported rather than thrown — the names
-      // are already written to config, and the no-pack fallback enforces them
-      // until a pack arrives.
+      // more, and nothing enforces a name in config without a pack behind it.
+      // So a failed fetch is a failure: say the policies are not enforced, do
+      // not announce them as enabled, and exit non-zero. Hooks are still
+      // installed below — they carry the always-on guard, which needs no pack.
       try {
         await addPack(CORE_SOURCE, { only: fromPack });
       } catch (err) {
+        packFetchFailed = true;
+        process.exitCode = 1;
         console.log(
           screenKit(optsFor(process.stdout)).caution(
-            `Couldn't fetch the policy pack (${err instanceof Error ? err.message : String(err)}). Once you are online:`,
-            "failproofai policies add FailproofAI/policies",
+            `Couldn't fetch the policy pack (${err instanceof Error ? err.message : String(err)}), so ` +
+              `${fromPack.length === 1 ? "this policy is" : `these ${fromPack.length} policies are`} not enforced. ` +
+              "Once you are online, run this command again.",
           ),
         );
       }
@@ -838,7 +843,7 @@ async function installHooksImpl(
   // wires hooks and touches no policy, and announcing "Enabled 0 policy(ies):"
   // with an empty list described work it had not done — or worse, re-stated a
   // stale key as though it were this run's decision.
-  if (policyNames !== undefined && selectedPolicies.length > 0) {
+  if (policyNames !== undefined && selectedPolicies.length > 0 && !packFetchFailed) {
     const n = selectedPolicies.length;
     console.log(screenKit(optsFor(process.stdout)).ok(`Enabled ${n} ${n === 1 ? "policy" : "policies"}: ${selectedPolicies.join(", ")}`));
   }

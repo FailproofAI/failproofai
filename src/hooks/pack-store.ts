@@ -1008,7 +1008,10 @@ export async function fetchPinnedPackArtifact(source: string, tag: string): Prom
   }
   const fetched = await fetchPack(spec);
   const path = resolve(root, `artifacts/${fetched.artifactDigest}.mjs`);
-  if (!existsSync(path)) writeAtomic(path, fetched.artifact);
+  // Always written, never kept because the name exists: reaching here can mean
+  // the stored file failed its hash above, and keeping it would replay
+  // corrupt bytes under the verified digest.
+  writeAtomic(path, fetched.artifact);
   const result: PinnedPackArtifact = {
     path,
     digest: fetched.artifactDigest,

@@ -62,6 +62,12 @@ let savedSnapshot: RegisteredPolicy[] | null = null;
  * happened to have — or with every new release — could not be compared against
  * its own history. Move it deliberately, in its own change, and the engine key
  * in `cache.ts` moves with it (it folds in the artifact digest).
+ *
+ * The default baseline, not a universal one: `FAILPROOFAI_AUDIT_POLICY_PACK_DIR`
+ * replays whatever release that directory holds (a mirror, or the test
+ * fixture). The engine key still follows the artifact actually loaded, and the
+ * result reports its version (`policyPack`), so such a run never shares cache
+ * entries or a version label with the pinned one.
  */
 export const AUDIT_POLICY_PACK = { source: CORE_SOURCE, tag: "2.1.0" } as const;
 

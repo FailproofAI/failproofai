@@ -15,7 +15,8 @@
  * (T1's transport — a fake Jev that clears everything), the throttle (T5, a
  * pass-through), and the D1 authority of `block-read-outside-cwd` (T2).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,22 +70,24 @@ vi.mock("../../src/hooks/semantic/jev-throttle", () => ({
   isCachedJevResponse: vi.fn(() => false),
 }));
 
-vi.mock("../../src/hooks/builtin-policies", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/hooks/builtin-policies")>();
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+// Policies come from the frozen policy-pack fixture (see policy-pack-fixture.ts).
+vi.mock("../../src/hooks/self-protection-guard", async (importOriginal) => {
+  const fixture = await import("../helpers/policy-pack-fixture");
+  const actual = await importOriginal<typeof import("../../src/hooks/self-protection-guard")>();
   const registry = await import("../../src/hooks/policy-registry");
-  return {
-    ...actual,
-    registerBuiltinPolicies: vi.fn((names: string[]) => {
-      actual.registerBuiltinPolicies(names);
-      const p = actual.BUILTIN_POLICIES.find((b) => b.name === "block-read-outside-cwd");
-      if (p && registry.getAllPolicies().some((r) => r.name === "failproofai/block-read-outside-cwd")) {
-        registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, {
-          authority: "reviewable",
-          reviewedBy: ["read-outside-workspace"],
-        });
-      }
-    }),
-  };
+  return fixture.wrapGuard(actual, () => {
+    const p = fixture.fixturePolicy("block-read-outside-cwd");
+    if (registry.getAllPolicies().some((r) => r.name === "failproofai/block-read-outside-cwd")) {
+      registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, {
+        authority: "reviewable",
+        reviewedBy: ["read-outside-workspace"],
+      });
+    }
+  });
 });
 
 vi.mock("../../src/hooks/hook-telemetry", async (importOriginal) => {
@@ -106,6 +109,10 @@ const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
 let project: string;
+
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 
 beforeEach(() => {
   for (const k of ENV) saved[k] = process.env[k];

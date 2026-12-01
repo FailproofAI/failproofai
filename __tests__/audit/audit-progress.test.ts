@@ -20,7 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAudit } from "../../src/audit";
 import { resetReplay } from "../../src/audit/replay";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
 import type { AuditProgress, AuditResult } from "../../src/audit/types";
 import type { IntegrationType } from "../../src/hooks/types";
 
@@ -144,15 +145,18 @@ describe("runAudit progress", () => {
     await runAudit({ clis: CLIS, noCache: true, onProgress: (p) => events.push(p) });
     const discovered = events[0] as Extract<AuditProgress, { kind: "discovered" }>;
 
-    // Every builtin the replay registers (all but warn-repeated-tool-calls),
-    // minus the Stop-only require-*-before-stop gates a replay never asks.
-    const expected = BUILTIN_POLICIES.filter(
+    // Every policy the replay registers — the pinned pack (here its fixture, via
+    // FAILPROOFAI_AUDIT_POLICY_PACK_DIR) plus the compiled guard, all but
+    // warn-repeated-tool-calls — minus the Stop-only require-*-before-stop gates
+    // a replay never asks.
+    const all = [...(await loadPolicyPackFixture()), SELF_PROTECTION_POLICY];
+    const expected = all.filter(
       (p) =>
         p.name !== "warn-repeated-tool-calls" &&
         (!p.match.events?.length || p.match.events.some((e) => e === "PreToolUse" || e === "PostToolUse")),
     ).length;
     expect(discovered.policies).toBe(expected);
-    expect(discovered.policies).toBeLessThan(BUILTIN_POLICIES.length - 1);
+    expect(discovered.policies).toBeLessThan(all.length - 1);
   });
 
   it("reports each transcript once, by agent, and the hits add up to the result", async () => {

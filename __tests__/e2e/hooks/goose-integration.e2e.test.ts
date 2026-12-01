@@ -10,6 +10,7 @@
  * `working_dir` (normalized in handler.ts) and BARE tool names mapped via
  * GOOSE_TOOL_MAP. Verified live against goose v1.43.0.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -37,17 +38,20 @@ function createGooseEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Goose integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via {decision:'block'} JSON (goose's shell → Bash)", () => {
     const env = createGooseEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       // tool_name "shell" must canonicalize to Bash so block-sudo fires.
       const result = runHook(
         "PreToolUse",
@@ -63,7 +67,7 @@ describe("E2E: Goose integration — hook protocol", () => {
   it("PreToolUse: write's `path` is canonicalized to file_path so block-env-files fires", () => {
     const env = createGooseEnv();
     try {
-      writeConfig(env.cwd, ["block-env-files"]);
+      writeConfig(env.home, env.cwd, ["block-env-files"]);
       // goose `write` delivers the path as `path`; without the input map,
       // block-env-files (which reads file_path) would silently no-op.
       const result = runHook(
@@ -80,7 +84,7 @@ describe("E2E: Goose integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createGooseEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         GoosePayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -95,7 +99,7 @@ describe("E2E: Goose integration — hook protocol", () => {
   it("PreToolUse: allow when the command is harmless", () => {
     const env = createGooseEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         GoosePayloads.preToolUse.bash("echo hello", env.cwd),
@@ -110,7 +114,7 @@ describe("E2E: Goose integration — hook protocol", () => {
   it("activity entry tags decision with integration: goose", () => {
     const env = createGooseEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         GoosePayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),

@@ -192,6 +192,24 @@ describe("the bare-name fallback is our own pack's alone", () => {
     expect(seen()).toEqual({ allowPatterns: ["sudo systemctl status"] });
   });
 
+  it("reads the namespaced `failproofai/<name>` key the builtins accepted, ahead of the bare one", async () => {
+    // The compiled builtins resolved `failproofai/block-sudo` before `block-sudo`.
+    // Without this, a machine that saved the namespaced spelling kept its
+    // allowance until the pack replaced the builtin, then silently lost it.
+    const seen = paramsSeenBy(registeredName(CORE_SOURCE, "2.1.0", "block-sudo"));
+    await evaluate(configWith({
+      "failproofai/block-sudo": { allowPatterns: ["sudo id"] },
+      "block-sudo": { allowPatterns: ["sudo bare"] },
+    }));
+    expect(seen()).toEqual({ allowPatterns: ["sudo id"] });
+  });
+
+  it("does NOT read the namespaced key for a STRANGER's pack", async () => {
+    const seen = paramsSeenBy(registeredName("acme/ops", "1.0.0", "block-sudo"));
+    await evaluate(configWith({ "failproofai/block-sudo": { allowPatterns: ["sudo id"] } }));
+    expect(seen()).toEqual({});
+  });
+
   it("matches our pack's id case-insensitively", async () => {
     // The id reaches the evaluator from a manifest and from a source somebody
     // typed, and GitHub treats `failproofai/policies` and `FailproofAI/policies`

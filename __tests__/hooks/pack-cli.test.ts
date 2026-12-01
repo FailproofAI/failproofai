@@ -9,14 +9,15 @@
  * the state a person most needs told about.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { cpSync } from "node:fs";
+import { POLICY_PACK_FIXTURE_DIR } from "../helpers/policy-pack-fixture";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { packAddSource, runPackCommand } from "@/src/hooks/pack-cli";
 
@@ -69,11 +70,9 @@ function install(over: Record<string, unknown> = {}): void {
 beforeAll(async () => {
   packageRoot = mkdtempSync(join(tmpdir(), "fpai-pack-cli-pkg-"));
   const packDir = join(packageRoot, "policy-pack");
-  execFileSync(
-    "bun",
-    ["scripts/build-policy-pack.mjs", "--out", packDir],
-    { cwd: resolve(__dirname, "../.."), stdio: ["pipe", "pipe", "inherit"] },
-  );
+  // The pack's source moved to FailproofAI/policies; this is the frozen release
+  // bundle of it (see __tests__/helpers/policy-pack-fixture.ts).
+  cpSync(POLICY_PACK_FIXTURE_DIR, packDir, { recursive: true });
   const assets: Record<string, Buffer> = {
     "failproofai-pack.json": readFileSync(join(packDir, "failproofai-pack.json")),
     "failproofai-pack.mjs": readFileSync(join(packDir, "failproofai-pack.mjs")),

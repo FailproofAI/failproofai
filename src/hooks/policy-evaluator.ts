@@ -121,7 +121,13 @@ export function readPackPolicyParams(
   // Case-insensitively: the id reaches here from a manifest and from a source
   // somebody typed, and GitHub treats `failproofai/policies` and
   // `FailproofAI/policies` as one repository.
-  if (packId.toLowerCase() === CORE_SOURCE.toLowerCase()) return policyParams[policyName];
+  if (packId.toLowerCase() === CORE_SOURCE.toLowerCase()) {
+    // Both spellings the compiled builtins accepted, in their order: the
+    // namespaced `failproofai/<name>` before the bare name. Without the first, a
+    // machine that saved `policyParams["failproofai/block-sudo"]` kept its
+    // allowance until the pack replaced the builtin, then silently lost it.
+    return policyParams[`${DEFAULT_POLICY_NAMESPACE}/${policyName}`] ?? policyParams[policyName];
+  }
   return undefined;
 }
 

@@ -2332,6 +2332,23 @@ function curlHeredocDelimiters(line: string, initialQuote: '"' | "'" | null = nu
   return { delimiters, quote };
 }
 
+/** Read one logical unquoted-heredoc line, joining unescaped backslash-newline continuations. */
+function curlHeredocLogicalLine(lines: string[], start: number): { text: string; end: number } {
+  let text = "";
+  let end = start;
+  while (end < lines.length) {
+    const original = lines[end];
+    const content = original.replace(/\r?\n$/, "");
+    text += content;
+    let trailingBackslashes = 0;
+    for (let i = content.length - 1; i >= 0 && content[i] === "\\"; i--) trailingBackslashes++;
+    if (trailingBackslashes % 2 === 0 || !/\r?\n$/.test(original)) return { text, end };
+    text = text.slice(0, -1);
+    end++;
+  }
+  return { text, end };
+}
+
 /**
  * Remove here-document bodies before command parsing. Their lines are stdin
  * data even when unquoted; in an unquoted body only command substitutions are
@@ -2354,18 +2371,31 @@ function maskCurlHeredocs(command: string): { command: string; unquotedBodies: s
     for (const heredoc of delimiters) {
       const bodyLines: string[] = [];
       let closed = false;
-      for (let bodyIndex = bodyStart; bodyIndex < lines.length; bodyIndex++) {
-        const original = lines[bodyIndex];
-        const content = original.replace(/\r?\n$/, "");
+      let bodyIndex = bodyStart;
+      while (bodyIndex < lines.length) {
+        let physicalEnd = bodyIndex;
+        let content: string;
+        if (heredoc.quoted) {
+          content = lines[bodyIndex].replace(/\r?\n$/, "");
+        } else {
+          const logical = curlHeredocLogicalLine(lines, bodyIndex);
+          physicalEnd = logical.end;
+          content = logical.text;
+        }
         const comparable = heredoc.stripTabs ? content.replace(/^\t+/, "") : content;
-        masked.add(bodyIndex);
-        output[bodyIndex] = original.endsWith("\n") ? "\n" : "";
+        for (let physicalIndex = bodyIndex; physicalIndex <= physicalEnd; physicalIndex++) {
+          masked.add(physicalIndex);
+          output[physicalIndex] = lines[physicalIndex].endsWith("\n") ? "\n" : "";
+        }
         if (comparable === heredoc.delimiter) {
-          bodyStart = bodyIndex + 1;
+          bodyStart = physicalEnd + 1;
           closed = true;
           break;
         }
-        bodyLines.push(original);
+        for (let physicalIndex = bodyIndex; physicalIndex <= physicalEnd; physicalIndex++) {
+          bodyLines.push(lines[physicalIndex]);
+        }
+        bodyIndex = physicalEnd + 1;
       }
       if (!closed) bodyStart = lines.length;
       if (!heredoc.quoted) unquotedBodies.push(bodyLines.join(""));
@@ -2884,8 +2914,14 @@ function curlShellEvalArgument(segment: CurlShellSegment): CurlShellEvalArgument
     }
     const text = resolved.args[i].text;
     if (isCurlEvalFlag(text)) {
-      const token = resolved.args[i + 1];
-      return token ? { text: token.text, token } : null;
+      let programIndex = i + 1;
+      while (programIndex < resolved.args.length) {
+        const redirectWidth = curlRedirectWidth(resolved.args, programIndex);
+        if (!redirectWidth) break;
+        programIndex += redirectWidth;
+      }
+      const token = resolved.args[programIndex];
+      return token?.kind === "word" ? { text: token.text, token } : null;
     }
     if (text === "--") break;
     if (CURL_SHELL_VALUE_OPTIONS.has(text)) {
@@ -2972,7 +3008,8 @@ function curlSubstitutionUsedAsShellCode(command: string, depth: number): boolea
       if (words.some((token) => curlTokenSubstitutionInvokesDownloader(token, depth))) return true;
       // Eval reparses its operand, so even a substitution that was quoted and
       // inactive in the outer shell becomes shell syntax there.
-      if (words.some((token) => curlDownloadExecution(token.text, depth + 1))) return true;
+      const evalText = words.map((token) => token.text).join(" ");
+      if (evalText && curlDownloadExecution(evalText, depth + 1)) return true;
     }
 
     if (CURL_SHELL_COMMANDS.has(resolved.base)) {

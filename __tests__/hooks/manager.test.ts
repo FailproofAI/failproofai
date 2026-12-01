@@ -44,6 +44,7 @@ vi.mock("../../src/hooks/hooks-config", () => ({
     config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : [])),
   writeHooksConfig: vi.fn(),
   readScopedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  projectEnabledPolicies: vi.fn(() => []),
   writeScopedHooksConfig: vi.fn(),
   getConfigPathForScope: vi.fn((scope: string, cwd?: string) => {
     if (scope === "user") return globalPolicyConfigFile();
@@ -261,6 +262,24 @@ describe("hooks/manager", () => {
 
       expect(addPack).not.toHaveBeenCalled();
       expect(setPackPolicyEnabled).not.toHaveBeenCalled();
+    });
+
+    // A `failproofai/<name>` carried from an older config, or a stale name, used
+    // to reach the pack's `only` verbatim, which refuses the whole install.
+    it("hands the pack bare, known names only, whatever the saved config spelled", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({
+        enabledPolicies: ["failproofai/block-rm-rf", "block-sudoo"],
+      });
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+
+      const { installHooks } = await import("../../src/hooks/manager");
+      await installHooks(["block-sudo"]);
+
+      expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf", "block-sudo"] });
     });
 
     // Nothing enforces a name in config without a pack behind it any more, so a

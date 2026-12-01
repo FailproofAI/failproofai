@@ -460,6 +460,27 @@ describe("renderPoliciesScreen", () => {
     ]);
   });
 
+  it("names this project's policies the installed pack does not take, and how to turn them on", async () => {
+    // A pack is per user; a project's own selection was never carried into it.
+    const { renderPoliciesScreen } = await import("@/src/hooks/manager");
+    const lines = renderPoliciesScreen(
+      {
+        ...SCREEN,
+        packs: [],
+        attention: null,
+        legacy: [{ name: "block-rm-rf", description: "Block recursive force deletes" }],
+        legacyReason: "not-in-pack",
+      },
+      { version: "1.0.11", cols: 104, color: false },
+    );
+    expect(lines).toEqual([
+      "failproof ai  v1.0.11  ·  Policies",
+      "",
+      "NOT ENFORCED  1 enabled in this project, not in your pack",
+      "  Turn them on:  failproofai policies add block-rm-rf",
+    ]);
+  });
+
   it("points an empty machine that pulls from Cloud at Cloud, not at installing packs", async () => {
     const { renderPoliciesScreen } = await import("@/src/hooks/manager");
     const empty = { ...SCREEN, packs: [], refused: [], custom: [], convention: [], cloud: null, legacy: [], attention: null };

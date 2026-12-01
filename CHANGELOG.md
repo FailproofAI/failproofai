@@ -4,7 +4,7 @@
 
 ### Features
 
-- Policies no longer ship in the npm package: their source, build and tests move to `FailproofAI/policies`, and the CLI compiles in only the always-on self-protection guard (`block-failproofai-commands`, now in `self-protection-guard.ts`). The migration shim that enforced `enabledPolicies` with no pack installed is gone; `failproofai update` installs the pack for such a machine carrying its selection, and fails loudly with the command to run when it cannot reach GitHub, while hooks, `config --status` and `failproofai policies` report those policies as "not enforced" until a pack is installed. The audit replays one pinned pack release (`AUDIT_POLICY_PACK`) plus the guard, says so when the pack cannot be fetched, and rescans its cache once because its engine key now names that release (#1115)
+- Policies no longer ship in the npm package: their source, build and tests move to `FailproofAI/policies`, and the CLI compiles in only the always-on self-protection guard (`block-failproofai-commands`, now in `self-protection-guard.ts`). The migration shim that enforced `enabledPolicies` with no pack installed is gone; `failproofai update` installs the pack for such a machine carrying its selection, and fails loudly with the command to run when it cannot reach GitHub, while hooks, `config --status` and `failproofai policies` report those policies as "not enforced" until a pack is installed. The audit replays one pinned pack release by default (`AUDIT_POLICY_PACK`; `FAILPROOFAI_AUDIT_POLICY_PACK_DIR` replays a local copy instead, and the result names the version it used) plus the guard, says so when the pack cannot be fetched, and rescans its cache once because its engine key now names that release (#1115)
 
 ### Fixes
 

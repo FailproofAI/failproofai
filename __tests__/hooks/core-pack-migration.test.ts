@@ -6,17 +6,66 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const packs = vi.hoisted(() => ({ regex: false }));
+const packs = vi.hoisted(() => ({
+  regex: false,
+  installed: [] as Array<{ effect?: string; enabled: string[] | null; policies: Array<{ name: string }> }>,
+}));
 vi.mock("../../src/hooks/pack-manifest", () => ({
   // Isolation: unmocked this reads the real ~/.failproofai of whoever runs the suite.
   hasInstalledRegexPacks: vi.fn(() => packs.regex),
+  readInstalledPacks: vi.fn(() => ({ packs: packs.installed, errors: [] })),
 }));
 
 import { installCorePackIfMissing } from "../../src/hooks/core-pack-migration";
-import { legacyUnenforcedMessage, unenforcedLegacyPolicies } from "../../src/hooks/legacy-policies";
+import {
+  legacyUnenforcedMessage,
+  packSelectableNames,
+  unenforcedHere,
+  unenforcedLegacyPolicies,
+} from "../../src/hooks/legacy-policies";
 
 beforeEach(() => {
   packs.regex = false;
+  packs.installed = [];
+});
+
+describe("packSelectableNames", () => {
+  it("is bare, deduplicated, and only names the pack carries", () => {
+    // A carried `failproofai/<name>` or a stale name would make the pack's
+    // `only` refuse the whole install, on every retry.
+    expect(packSelectableNames(["failproofai/block-rm-rf", "block-rm-rf", "block-sudoo", "block-failproofai-commands"]))
+      .toEqual(["block-rm-rf"]);
+  });
+});
+
+describe("unenforcedHere", () => {
+  it("with no pack installed, reports every known enabled name", () => {
+    expect(unenforcedHere(["block-sudo", "failproofai/block-rm-rf"], [])).toEqual({
+      names: ["block-sudo", "block-rm-rf"],
+      reason: "no-pack",
+    });
+  });
+
+  it("with a pack installed, reports this project's names the pack does not take, and nothing else", () => {
+    packs.regex = true;
+    packs.installed = [{ enabled: ["block-sudo"], policies: [{ name: "block-sudo" }, { name: "block-rm-rf" }] }];
+    // The user-level leftovers (`block-env-files`) are not reported: the
+    // selection lives in the pack's record now.
+    expect(unenforcedHere(["block-sudo", "block-env-files", "block-rm-rf"], ["block-sudo", "failproofai/block-rm-rf"]))
+      .toEqual({ names: ["block-rm-rf"], reason: "not-in-pack" });
+  });
+
+  it("with a pack that takes the whole catalog, reports nothing for the project", () => {
+    packs.regex = true;
+    packs.installed = [{ enabled: null, policies: [{ name: "block-sudo" }, { name: "block-rm-rf" }] }];
+    expect(unenforcedHere(["block-rm-rf"], ["block-rm-rf"]).names).toEqual([]);
+  });
+
+  it("does not count an observe-only pack as enforcing the project's names", () => {
+    packs.regex = true;
+    packs.installed = [{ effect: "observe", enabled: null, policies: [{ name: "block-rm-rf" }] }];
+    expect(unenforcedHere([], ["block-rm-rf"]).names).toEqual(["block-rm-rf"]);
+  });
 });
 
 describe("unenforcedLegacyPolicies", () => {

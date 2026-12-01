@@ -63,6 +63,7 @@ vi.mock("../../src/hooks/hooks-config", () => ({
     config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : [])),
   writeHooksConfig: vi.fn(),
   readScopedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  projectEnabledPolicies: vi.fn(() => []),
   writeScopedHooksConfig: vi.fn(),
   findProjectConfigDir: vi.fn((cwd: string) => cwd),
   getConfigPathForScope: vi.fn(() => "/tmp/policies-config.json"),

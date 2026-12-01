@@ -22,10 +22,10 @@ import {
   removeCodexSystemHooks,
   type CodexSystemInstall,
 } from "./codex-system-hooks";
-import { configuredCustomPolicyPaths, readMergedHooksConfig, readScopedHooksConfig, writeScopedHooksConfig, syncConventionPolicies, findProjectConfigDir } from "./hooks-config";
+import { configuredCustomPolicyPaths, projectEnabledPolicies, readMergedHooksConfig, readScopedHooksConfig, writeScopedHooksConfig, syncConventionPolicies, findProjectConfigDir } from "./hooks-config";
 import type { HooksConfig, ConventionPolicyRecord } from "./policy-types";
 import { POLICY_CATALOG } from "./policy-catalog";
-import { unenforcedLegacyPolicies } from "./legacy-policies";
+import { packSelectableNames, unenforcedHere } from "./legacy-policies";
 import { loadCustomHooks, discoverPolicyFiles } from "./custom-hooks-loader";
 import { getSemanticRegistrations } from "./custom-hooks-registry";
 import { trackHookEvent } from "./hook-telemetry";
@@ -795,9 +795,12 @@ async function installHooksImpl(
   // machine ends up enforcing something its owner switched off.
   /** Set when the pack fetch failed: nothing then enforces the names just written. */
   let packFetchFailed = false;
+  // Bare, deduplicated, and only names the pack carries: a carried
+  // `failproofai/<name>` from an older config, or a stale name, would otherwise
+  // make the pack's `only` refuse the whole install, on every retry.
   const fromPack = policyNames === undefined
     ? []
-    : selectedPolicies.filter((name) => !alwaysOnNames.has(name));
+    : packSelectableNames(selectedPolicies).filter((name) => !alwaysOnNames.has(name));
   if (fromPack.length > 0) {
     // ONLY when there is no pack yet. Fetching the core pack with
     // `only: <selection>` REPLACES whatever the machine had chosen, and
@@ -1319,6 +1322,9 @@ export interface PoliciesScreen {
    * instead of showing nothing.
    */
   legacy?: Array<{ name: string; description: string }>;
+  /** Why `legacy` is unenforced: nothing installed, or this project enables
+   *  names the installed pack does not take. Absent means `no-pack`. */
+  legacyReason?: "no-pack" | "not-in-pack";
   /**
    * The Cloud dashboard this machine pulls its policies from, when it does.
    * Its policies are deployed there, so the empty state points there instead
@@ -1460,8 +1466,15 @@ export function renderPoliciesScreen(
   if (screen.legacy?.length) {
     out.push(
       "",
-      kit.head("Not enforced", `${screen.legacy.length} enabled, no pack installed`),
-      `${INDENT}Install them:  ${kit.cmd(`failproofai policies add ${CORE_SOURCE}`)}`,
+      ...(screen.legacyReason === "not-in-pack"
+        ? [
+            kit.head("Not enforced", `${screen.legacy.length} enabled in this project, not in your pack`),
+            `${INDENT}Turn them on:  ${kit.cmd(`failproofai policies add ${screen.legacy.map((p) => p.name).join(" ")}`)}`,
+          ]
+        : [
+            kit.head("Not enforced", `${screen.legacy.length} enabled, no pack installed`),
+            `${INDENT}Install them:  ${kit.cmd(`failproofai policies add ${CORE_SOURCE}`)}`,
+          ]),
     );
   }
   if (screen.custom.length > 0) plain("Custom policies", undefined, screen.custom);
@@ -1848,17 +1861,20 @@ export async function listHooks(cwd?: string, { all = false }: { all?: boolean }
     };
   }
 
-  // The same test the hook path uses to warn that these enforce nothing.
-  const unenforced = new Set(unenforcedLegacyPolicies(config.enabledPolicies));
+  // Enabled but enforced by nothing: no pack at all, or names this project
+  // enables that the installed pack does not take (see `unenforcedHere`).
+  const here = unenforcedHere(config.enabledPolicies, projectEnabledPolicies(cwd));
+  const unenforced = new Set(here.names);
   const legacy = POLICY_CATALOG.filter((p) => unenforced.has(p.name)).map((p) => ({
     name: p.name,
     description: p.description,
   }));
+  const legacyReason = here.reason;
 
   printBlock(
     process.stdout,
     renderPoliciesScreen(
-      { packs, refused, attention, custom, convention, cloud, legacy, cloudDashboard: cloudDashboardUrl() },
+      { packs, refused, attention, custom, convention, cloud, legacy, legacyReason, cloudDashboard: cloudDashboardUrl() },
       // Descriptions are shortened only for a terminal; a pipe keeps every word.
       { ...optsFor(process.stdout), fit: Boolean(process.stdout.isTTY), all },
     ),

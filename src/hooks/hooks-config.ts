@@ -187,6 +187,18 @@ export function readScopedHooksConfig(scope: HookScope, cwd?: string): HooksConf
 }
 
 /**
+ * `enabledPolicies` from this project's own config files (`project` and
+ * `local`), without the user scope. A pack is installed per user, so these are
+ * the names a project enabled that no per-user pack was ever asked to carry.
+ */
+export function projectEnabledPolicies(cwd?: string): string[] {
+  return [
+    ...(readScopedHooksConfig("project", cwd).enabledPolicies ?? []),
+    ...(readScopedHooksConfig("local", cwd).enabledPolicies ?? []),
+  ];
+}
+
+/**
  * Write hooks config to the scope-appropriate path.
  */
 export function writeScopedHooksConfig(config: HooksConfig, scope: HookScope, cwd?: string): void {

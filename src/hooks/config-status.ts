@@ -41,11 +41,11 @@ import { deliveryHealth, type DeliveryHealth } from "./delivery-health";
 import { spoolBacklog } from "./flush-cli";
 import { isAgentTraced, readConfig, readCredentials, readVersionFile } from "./fp-config";
 import { collectorHealthFile, customPoliciesDir } from "./fp-home";
-import { configuredCustomPolicyPaths, findProjectConfigDir, readMergedHooksConfig } from "./hooks-config";
+import { configuredCustomPolicyPaths, findProjectConfigDir, projectEnabledPolicies, readMergedHooksConfig } from "./hooks-config";
 import { detectInstalledClis, listInstallableIds } from "./integrations";
 import { cloudPolicyStatus, notEnforcingReason, type NotEnforcingReason } from "./manager";
 import { readInstalledPacks } from "./pack-manifest";
-import { unenforcedLegacyPolicies } from "./legacy-policies";
+import { unenforcedHere } from "./legacy-policies";
 import { CORE_SOURCE } from "./pack-store";
 import { formatDuration, listActivePauses } from "./session-pause";
 import { pauseClockTime, type PauseClock } from "./session-pause-cli";
@@ -108,8 +108,11 @@ export interface StatusPolicies {
   observing: number;
   /** Configured custom policy files plus convention files on disk. */
   customFiles: number;
-  /** Builtins still run by the pre-pack migration shim. */
+  /** Enabled policies nothing enforces: none installed, or (with a pack) ones
+   *  this project's config enables that the pack does not take. */
   legacy: number;
+  /** Why `legacy` is unenforced; see `unenforcedHere`. */
+  legacyReason?: "no-pack" | "not-in-pack";
   /**
    * Enforcing packs that will not load. They fail CLOSED — every tool call
    * their policies cover is denied — so they are counted apart from "on", and
@@ -273,9 +276,11 @@ export function summarizePolicySources(cwd?: string): StatusPolicies {
   const conventionFiles = new Set([...discoverPolicyFiles(projectDir), ...discoverPolicyFiles(customPoliciesDir())]);
   summary.customFiles = configuredCustomPolicyPaths(config).length + conventionFiles.size;
 
-  // Enabled under a build that compiled the policies in, and enforced by nothing
-  // now that none is installed as a pack.
-  summary.legacy = unenforcedLegacyPolicies(config.enabledPolicies).length;
+  // Enabled but enforced by nothing: no pack installed at all, or a name this
+  // project's config enables that the installed pack does not take.
+  const here = unenforcedHere(config.enabledPolicies, projectEnabledPolicies(cwd));
+  summary.legacy = here.names.length;
+  if (here.names.length > 0) summary.legacyReason = here.reason;
   return summary;
 }
 
@@ -567,7 +572,11 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
     }
     if (policies.cloudOn > 0) clauses.push(`${policies.cloudOn} ${clauses.length > 0 ? "" : "on "}from cloud`);
     if (policies.legacy > 0) {
-      clauses.push(`${kit.off} ${policies.legacy} enabled but not enforced (no pack installed)`);
+      clauses.push(
+        policies.legacyReason === "not-in-pack"
+          ? `${kit.off} ${policies.legacy} enabled in this project but not in your pack`
+          : `${kit.off} ${policies.legacy} enabled but not enforced (no pack installed)`,
+      );
     }
     if (policies.customFiles > 0) {
       clauses.push(`${clauses.length > 0 ? "custom" : "Custom"} policies from ${many(policies.customFiles, "file")}`);

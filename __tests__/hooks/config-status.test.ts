@@ -370,6 +370,11 @@ describe("config --status — ENFORCEMENT", () => {
     expect(policiesRow({ packOn: 0, firstPack: undefined, packsInstalled: 0, anyPack: undefined, legacy: 8 })).toBe(
       "○ 8 enabled but not enforced (no pack installed)",
     );
+    // A pack is installed, but this project's config enables names it does not
+    // take: those were never carried into the per-user pack.
+    expect(policiesRow({ legacy: 2, legacyReason: "not-in-pack" })).toBe(
+      "10 on from FailproofAI/policies@06b802b1c2d3, ○ 2 enabled in this project but not in your pack",
+    );
   });
 
   it("counts a pack that will not load apart from what is on", () => {

@@ -8,7 +8,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { ProjectFolder } from "@/lib/projects";
 import { CliBadge } from "./cli-badge";
 import { projectDisplayName } from "@/lib/paths";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, newestFirst } from "@/lib/format-date";
 import {
   FILTER_PRESETS,
   ITEMS_PER_PAGE,
@@ -250,7 +250,7 @@ export default function ProjectList({ folders }: ProjectListProps) {
       filtered = filtered.filter((folder) => folder.cli.includes(filterCli));
     }
 
-    return filtered.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+    return filtered.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   }, [normalizedFolders, filterPreset, dateRange, keywords, filterCli]);
 
   // ── Folder tree ──

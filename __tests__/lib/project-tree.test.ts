@@ -148,6 +148,23 @@ describe("buildProjectTree", () => {
   });
 });
 
+describe("buildProjectTree with a project whose date could not be read", () => {
+  const tree = buildProjectTree([
+    folder("unknown", "/work/unknown", NaN, { cli: ["goose"] }),
+    folder("known", "/work/known", 5000, { cli: ["goose"], lastModifiedFormatted: "Jan 1" }),
+    folder("hermes-default-telegram", "hermes:default:telegram", NaN),
+  ]);
+
+  it("shows no date rather than Jan 1, 1970, and sorts it last", () => {
+    expect(tree.map((n) => n.key)).toEqual(["project:known", "project:unknown", "hermes"]);
+    for (const key of ["project:unknown", "hermes"]) {
+      const node = tree.find((n) => n.key === key)!;
+      expect(Number.isNaN(node.lastModified.getTime())).toBe(true);
+      expect(node.lastModifiedFormatted).toBeUndefined();
+    }
+  });
+});
+
 describe("visibleTreeRows", () => {
   const tree = buildProjectTree([
     folder("hermes-default-slack", "hermes:default:slack", 1000),

@@ -18,6 +18,7 @@
  * shell-out — this layer is only for new SQLite integrations.
  */
 import { readFileSync, statSync } from "node:fs";
+import { logWarn } from "./logger";
 import initSqlJs, { type SqlJsStatic } from "sql.js/dist/sql-asm.js";
 
 export interface SqliteReader {
@@ -259,13 +260,23 @@ async function trySqlJs(dbPath: string): Promise<SqliteReader | null> {
   }
 }
 
-/** A FIFO or device at the database path would block the open forever. */
-function isRegularFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
+/**
+ * A FIFO or device at the database path, or at its `-wal` sidecar, would block
+ * the open or the read forever. A missing file is fine: no database means
+ * nothing to read, and no WAL is an ordinary checkpointed database.
+ */
+function isSafeToOpen(dbPath: string): boolean {
+  for (const [path, required] of [[dbPath, true], [`${dbPath}-wal`, false]] as const) {
+    try {
+      if (!statSync(path).isFile()) {
+        logWarn(`Skipping SQLite database ${dbPath}: ${path} is not a regular file`);
+        return false;
+      }
+    } catch {
+      if (required) return false;
+    }
   }
+  return true;
 }
 
 /**
@@ -277,7 +288,7 @@ export async function openSqliteReadonly(
   dbPath: string,
   options: SqliteReaderOptions = {},
 ): Promise<SqliteReader | null> {
-  if (!isRegularFile(dbPath)) return null;
+  if (!isSafeToOpen(dbPath)) return null;
   if (!options.forcePortable) {
     const native = await tryNodeSqlite(dbPath);
     if (native) return native;

@@ -9,8 +9,16 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { logWarn } from "./logger";
 
 export const MAX_METADATA_BYTES = 8 * 1024 * 1024;
+
+/** Why a path must not be read, or null when it is a regular file within the cap. */
+export function skipReason(info: { isFile(): boolean; size: number }, maxBytes: number): string | null {
+  if (!info.isFile()) return "not a regular file";
+  if (info.size > maxBytes) return `larger than ${maxBytes} bytes`;
+  return null;
+}
 
 export async function readRegularFile(
   path: string,
@@ -18,7 +26,11 @@ export async function readRegularFile(
 ): Promise<string | null> {
   try {
     const info = await stat(path);
-    if (!info.isFile() || info.size > maxBytes) return null;
+    const reason = skipReason(info, maxBytes);
+    if (reason) {
+      logWarn(`Skipping ${path}: ${reason}`);
+      return null;
+    }
     return await readFile(path, "utf-8");
   } catch {
     return null;
@@ -31,7 +43,11 @@ export function readRegularFileSync(
 ): string | null {
   try {
     const info = statSync(path);
-    if (!info.isFile() || info.size > maxBytes) return null;
+    const reason = skipReason(info, maxBytes);
+    if (reason) {
+      logWarn(`Skipping ${path}: ${reason}`);
+      return null;
+    }
     return readFileSync(path, "utf-8");
   } catch {
     return null;

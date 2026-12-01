@@ -126,4 +126,23 @@ describe("portable SQLite reader", () => {
     },
     20_000,
   );
+
+  it.skipIf(process.platform === "win32")(
+    "returns null for a FIFO at the WAL path instead of blocking (bounded child process)",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
+      temporaryDirectories.push(directory);
+      const path = join(directory, "agent.sqlite");
+      writeFileSync(path, "not a real database");
+      execFileSync("mkfifo", [`${path}-wal`]);
+
+      const out = runInChild(
+        `const { openSqliteReadonly } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "sqlite-reader.ts"))});
+         return [await openSqliteReadonly(${JSON.stringify(path)}), await openSqliteReadonly(${JSON.stringify(path)}, { forcePortable: true })];`,
+        { env: {}, timeout: 10_000 },
+      );
+      expect(out).toEqual([null, null]);
+    },
+    20_000,
+  );
 });

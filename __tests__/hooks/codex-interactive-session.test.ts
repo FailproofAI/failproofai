@@ -52,6 +52,24 @@ describe("opensInteractiveSession", () => {
 
 // #1105 review, item 3: a pipe whose producer passes typed input on, a shell
 // as the command `script -c` runs, and `-` as the program to read.
+describe("opensInteractiveSession — a help flag after the program is an argument (#1105 automated review)", () => {
+  it.each([
+    "bash -c 'bash -i' --help", "bash -c 'exec bash -i' --help", "bash -c 'bash -i' --version", "sh -c 'sh -i' -h",
+    "bash -c 'bash -i' -- --help", "bash -lc 'exec bash -i' --help",
+    `python3 -c 'import pty; pty.spawn("/bin/bash")' --help`, `python3 -c 'import os; os.system("bash")' --version`,
+    `node -e 'require("child_process").spawnSync("bash", {stdio: "inherit"})' --help`,
+  ])("refuses %s", (command) => {
+    expect(opensInteractiveSession(command)).not.toBeNull();
+  });
+
+  it.each([
+    "bash --help", "bash --version", "bash -O extglob --version", "python3 --version", "python3 -X dev --version", "python3 -W ignore --help",
+    "bash -c 'echo hi' --help", "python3 -c 'print(1)' --help", "node --help",
+  ])("allows %s", (command) => {
+    expect(opensInteractiveSession(command)).toBeNull();
+  });
+});
+
 describe("opensInteractiveSession — gaps from the #1105 review", () => {
   it.each([
     "cat | bash", "cat - | sh", "cat | bash -s", "tee /tmp/log | bash", "cat | tee /tmp/log | bash", "stdbuf -oL cat | bash",

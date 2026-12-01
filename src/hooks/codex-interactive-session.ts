@@ -238,6 +238,23 @@ const INFO_FLAGS = new Set(["--version", "--help", "-h", "-?", "--usage", "-vers
 /** Interpreter one-liners that hand the terminal to a shell: `pty.spawn("/bin/bash")`, `os.execv("/bin/sh", …)`. */
 const SPAWNS_SHELL_RE = /(?:pty\.spawn|os\.exec[lv]p?e?|os\.system|subprocess\.(?:call|run|Popen)|child_process|spawnSync|execSync|\bexec\s*\(|\bsystem\s*\(|\bexec\s+["'qQ{]|\bsystem\s+["'qQ{])[^\n]*?\b(?:bash|sh|zsh|dash|ksh|fish)\b/;
 
+/**
+ * The options a program reads as its own: the leading ones, up to the first
+ * operand, `--`, or an option that takes the program to run (`-c`, `-e`, …),
+ * whose value and everything after it are that program's arguments.
+ */
+function ownOptions(args: string[], programFlags: readonly string[], valued: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const arg = args[k];
+    if (arg === "--" || (!arg.startsWith("-") && !arg.startsWith("+")) || arg === "-") break;
+    if (programFlags.includes(arg) || programFlags.some((f) => (f.length === 2 && /^-[A-Za-z]+$/.test(arg) && arg.endsWith(f[1])) || (f.startsWith("--") && arg.startsWith(`${f}=`)))) break;
+    out.push(arg);
+    if (valued.has(arg)) k++; // `bash -O extglob --version`: the option's value, not an operand
+  }
+  return out;
+}
+
 /** The value a `-c` (or `-e`, `--eval`, …) option carries, if the command has one. */
 function inlineProgram(args: string[], flags: readonly string[]): string | undefined {
   for (let k = 0; k < args.length; k++) {
@@ -254,13 +271,12 @@ function inlineProgram(args: string[], flags: readonly string[]): string | undef
 /** Why `program args` opens an interactive session, or null when it does not. */
 function sessionReason(program: string, args: string[], stdinFed: boolean, depth = 0): string | null {
   const name = /^python[0-9.]*$|^pypy[0-9.]*$/.test(program) ? "python" : program;
-  // A version or help flag prints and exits (`python3 --version`; found by
-  // hermes on #1058). `-V` is that for the interpreters, not for the shells.
-  if (args.some((a) => INFO_FLAGS.has(a)) || (!SHELLS.has(name) && args.some((a) => a === "-V" || a === "-VV"))) return null;
   // A program handed to a shell or an interpreter can open a session of its
   // own: `bash -c 'bash -i'`, `python3 -c 'import pty; pty.spawn("/bin/bash")'`
-  // (found by hermes on #1058).
-  const program1 = SHELLS.has(name) ? inlineProgram(args, ["-c", "--command"]) : inlineProgram(args, ["-c", "-e", "-E", "--eval", "-p", "--print"]);
+  // (found by hermes on #1058). Inspected FIRST: no flag after it decides
+  // anything about what it runs.
+  const programFlags = SHELLS.has(name) ? ["-c", "--command"] : ["-c", "-e", "-E", "--eval", "-p", "--print"];
+  const program1 = inlineProgram(args, programFlags);
   if (program1 !== undefined && depth < 4) {
     if (SHELLS.has(name)) {
       const nested = opensInteractiveSessionAt(program1, depth + 1);
@@ -269,6 +285,13 @@ function sessionReason(program: string, args: string[], stdinFed: boolean, depth
       return `a shell started from ${name}`;
     }
   }
+  // A version or help flag prints and exits (`python3 --version`; found by
+  // hermes on #1058). `-V` is that for the interpreters, not for the shells.
+  // Only as one of the program's OWN options: after `-c PROGRAM` or the first
+  // operand a `--help` is an argument (bash's `$0`, Python's `sys.argv`), and
+  // `bash -c 'bash -i' --help` still opened a shell (#1105 automated review).
+  const own = ownOptions(args, programFlags, SHELLS.has(name) ? SHELL_VALUED : new Set(["-W", "-X", "-Q"]));
+  if (own.some((a) => INFO_FLAGS.has(a)) || (!SHELLS.has(name) && own.some((a) => a === "-V" || a === "-VV"))) return null;
   if (SHELLS.has(name)) {
     if (args.some((a) => a === "-c" || clusterHas(a, "c") || a === "--command")) return null;
     const ops = operands(args, SHELL_VALUED);

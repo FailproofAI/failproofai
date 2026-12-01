@@ -18,15 +18,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handleHookEvent, evaluateHookEvent } from "../../src/hooks/handler";
+import { handleHookEvent, evaluateHookEvent, resetLegacyUnenforcedWarningForTest } from "../../src/hooks/handler";
 import { COPILOT_TOOL_MAP } from "../../src/hooks/types";
 
 vi.mock("../../src/hooks/hooks-config", () => ({
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: ["block-sudo"] })),
 }));
 
-vi.mock("../../src/hooks/builtin-policies", () => ({
-  registerBuiltinPolicies: vi.fn(),
+vi.mock("../../src/hooks/self-protection-guard", () => ({
+  registerSelfProtectionGuard: vi.fn(),
+  ALWAYS_ON_POLICY_NAMES: new Set(["block-failproofai-commands"]),
 }));
 
 vi.mock("../../src/hooks/policy-evaluator", () => ({
@@ -75,8 +76,8 @@ vi.mock("../../src/hooks/pack-manifest", () => ({
   // ~/.failproofai/policies/packs of whoever runs the suite, so these tests would
   // pass on a clean machine and behave differently on one with a pack installed.
   readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
-  // The handler asks this on every event to decide whether the migration shim
-  // still applies. Mocked for the same reason as the line above.
+  // The handler asks this on every event to decide whether enabled policies with
+  // no pack behind them need a warning. Mocked for the same reason as the line above.
   hasInstalledPacks: vi.fn(() => false),
   hasInstalledRegexPacks: vi.fn(() => false),
 }));
@@ -155,15 +156,42 @@ describe("hooks/handler", () => {
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 
-  it("calls readMergedHooksConfig and registerBuiltinPolicies", async () => {
+  it("calls readMergedHooksConfig and registers the self-protection guard", async () => {
     mockStdin();
     const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
-    const { registerBuiltinPolicies } = await import("../../src/hooks/builtin-policies");
+    const { registerSelfProtectionGuard } = await import("../../src/hooks/self-protection-guard");
 
     await handleHookEvent("PreToolUse");
 
     expect(readMergedHooksConfig).toHaveBeenCalled();
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo"]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalled();
+  });
+
+  // `enabledPolicies: ["block-sudo"]` with no pack is a machine that upgraded from
+  // a build which compiled the policies in. Nothing enforces block-sudo now, and
+  // the one thing this must never be is silent about it.
+  it("warns, once per process, that enabled policies with no pack are not enforced", async () => {
+    resetLegacyUnenforcedWarningForTest();
+    const { hookLogWarn } = await import("../../src/hooks/hook-logger");
+    vi.mocked(hookLogWarn).mockClear();
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    const warned = vi.mocked(hookLogWarn).mock.calls.filter(([m]) => String(m).includes("not enforced"));
+    expect(warned).toHaveLength(1);
+    expect(String(warned[0][0])).toContain("1 enabled policy is not enforced");
+  });
+
+  it("does not warn once a pack with regex policies is installed", async () => {
+    resetLegacyUnenforcedWarningForTest();
+    const { hookLogWarn } = await import("../../src/hooks/hook-logger");
+    const { hasInstalledRegexPacks } = await import("../../src/hooks/pack-manifest");
+    vi.mocked(hookLogWarn).mockClear();
+    vi.mocked(hasInstalledRegexPacks).mockReturnValueOnce(true);
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    expect(vi.mocked(hookLogWarn).mock.calls.some(([m]) => String(m).includes("not enforced"))).toBe(false);
   });
 
   it("passes session cwd to loadAllCustomHooks for relative customPoliciesPath resolution", async () => {

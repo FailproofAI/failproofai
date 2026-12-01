@@ -139,20 +139,28 @@ describe("config-scopes", () => {
     assertPreToolUseDeny(rmB);
   });
 
-  it("project config does not leak into global", () => {
+  // Policies ship as a pack, and a pack is installed for the USER (one per
+  // HOME), so a selection applies in every project that HOME runs — there is no
+  // project-only enablement any more. What a project config's `enabledPolicies`
+  // does on its own: nothing.
+  it("a project's enabledPolicies with no pack installed enforces nothing", () => {
     const env = createFixtureEnv();
-    // Only project config has block-sudo, global has nothing
+    // Written by hand, not through env.writeConfig, which also installs the pack.
+    mkdirSync(join(env.cwd, ".failproofai"), { recursive: true });
+    writeFileSync(
+      join(env.cwd, ".failproofai", "policies-config.json"),
+      JSON.stringify({ enabledPolicies: ["block-sudo"] }),
+    );
+    const result = runHook("PreToolUse", Payloads.preToolUse.bash("sudo whoami", env.cwd), { homeDir: env.home });
+    assertAllow(result);
+  });
+
+  it("the pack installed for a user applies in every project that user runs", () => {
+    const env = createFixtureEnv();
     env.writeConfig({ enabledPolicies: ["block-sudo"] }, "project");
-    // No global config written — env.home has empty .failproofai
-
-    // Handler with project cwd → block-sudo fires
-    const withProject = runHook("PreToolUse", Payloads.preToolUse.bash("sudo whoami", env.cwd), { homeDir: env.home });
-    assertPreToolUseDeny(withProject);
-
-    // Create a second env (different cwd) sharing same home → should NOT see block-sudo
     const env2 = createFixtureEnv();
-    // Use env.home so the global scope is shared, but env2 has no project config
-    const withoutProject = runHook("PreToolUse", Payloads.preToolUse.bash("sudo whoami", env2.cwd), { homeDir: env.home });
-    assertAllow(withoutProject);
+    // Same HOME, a different project with no config of its own.
+    const elsewhere = runHook("PreToolUse", Payloads.preToolUse.bash("sudo whoami", env2.cwd), { homeDir: env.home });
+    assertPreToolUseDeny(elsewhere);
   });
 });

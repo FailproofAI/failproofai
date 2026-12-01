@@ -2,7 +2,7 @@
 
 import { installHooks, removeHooks } from "@/src/hooks/manager";
 import { readHooksConfig } from "@/src/hooks/hooks-config";
-import { BUILTIN_POLICIES } from "@/src/hooks/builtin-policies";
+import { POLICY_CATALOG } from "@/src/hooks/policy-catalog";
 import { detectInstalledClis } from "@/src/hooks/integrations";
 import type { HookScope, IntegrationType } from "@/src/hooks/types";
 
@@ -16,7 +16,7 @@ export async function installHooksWebAction(
   const policies =
     config.enabledPolicies.length > 0
       ? config.enabledPolicies
-      : BUILTIN_POLICIES.filter((p) => p.defaultEnabled && !p.beta).map((p) => p.name);
+      : POLICY_CATALOG.filter((p) => p.defaultEnabled && !p.beta).map((p) => p.name);
   // When the dashboard doesn't pass an explicit cli list, default to detected CLIs;
   // if none are detected (rare on a server-rendered dashboard), fall back to claude.
   const target = cli && cli.length > 0 ? cli : detectInstalledClis();

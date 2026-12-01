@@ -44,7 +44,8 @@ import { collectorHealthFile, customPoliciesDir } from "./fp-home";
 import { configuredCustomPolicyPaths, findProjectConfigDir, readMergedHooksConfig } from "./hooks-config";
 import { detectInstalledClis, listInstallableIds } from "./integrations";
 import { cloudPolicyStatus, notEnforcingReason, type NotEnforcingReason } from "./manager";
-import { hasInstalledRegexPacks, readInstalledPacks } from "./pack-manifest";
+import { readInstalledPacks } from "./pack-manifest";
+import { unenforcedLegacyPolicies } from "./legacy-policies";
 import { CORE_SOURCE } from "./pack-store";
 import { formatDuration, listActivePauses } from "./session-pause";
 import { pauseClockTime, type PauseClock } from "./session-pause-cli";
@@ -272,7 +273,9 @@ export function summarizePolicySources(cwd?: string): StatusPolicies {
   const conventionFiles = new Set([...discoverPolicyFiles(projectDir), ...discoverPolicyFiles(customPoliciesDir())]);
   summary.customFiles = configuredCustomPolicyPaths(config).length + conventionFiles.size;
 
-  if (config.enabledPolicies.length > 0 && !hasInstalledRegexPacks()) summary.legacy = config.enabledPolicies.length;
+  // Enabled under a build that compiled the policies in, and enforced by nothing
+  // now that none is installed as a pack.
+  summary.legacy = unenforcedLegacyPolicies(config.enabledPolicies).length;
   return summary;
 }
 
@@ -563,7 +566,9 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
       clauses.push(`${policies.packOn} on from ${policies.firstPack}${more}`);
     }
     if (policies.cloudOn > 0) clauses.push(`${policies.cloudOn} ${clauses.length > 0 ? "" : "on "}from cloud`);
-    if (policies.legacy > 0) clauses.push(`${policies.legacy} ${clauses.length > 0 ? "" : "on from "}legacy builtins`);
+    if (policies.legacy > 0) {
+      clauses.push(`${kit.off} ${policies.legacy} enabled but not enforced (no pack installed)`);
+    }
     if (policies.customFiles > 0) {
       clauses.push(`${clauses.length > 0 ? "custom" : "Custom"} policies from ${many(policies.customFiles, "file")}`);
     }

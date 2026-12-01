@@ -106,12 +106,10 @@ export async function runHandlerCorpus(add: AddHandler, sandbox: CorpusSandbox):
   writeFileSync(join(fpHome, "policies-config.json"), JSON.stringify({ enabledPolicies: CORPUS_BUILTINS }));
   const { evaluateHookEvent } = await import("../../../src/hooks/handler");
   const store = await import("../../../src/hooks/hook-activity-store");
-  const { clearGitBranchCache } = await import("../../../src/hooks/builtin-policies");
   let n = 0;
   try {
     for (const cli of MATRIX_CLIS) {
       for (const c of handlerCorpus()) {
-        clearGitBranchCache();
         // A fresh store per case, so the rows read back are exactly this case's.
         store._resetForTest(join(sandbox.root, "activity", String(n++)));
         const outcome = await evaluateHookEvent(c.event, cli, JSON.stringify(c.payload), { awaitTelemetryFlush: false });

@@ -24,7 +24,8 @@ import {
 } from "./codex-system-hooks";
 import { configuredCustomPolicyPaths, readMergedHooksConfig, readScopedHooksConfig, writeScopedHooksConfig, syncConventionPolicies, findProjectConfigDir } from "./hooks-config";
 import type { HooksConfig, ConventionPolicyRecord } from "./policy-types";
-import { BUILTIN_POLICIES } from "./builtin-policies";
+import { POLICY_CATALOG } from "./policy-catalog";
+import { unenforcedLegacyPolicies } from "./legacy-policies";
 import { loadCustomHooks, discoverPolicyFiles } from "./custom-hooks-loader";
 import { getSemanticRegistrations } from "./custom-hooks-registry";
 import { trackHookEvent } from "./hook-telemetry";
@@ -45,7 +46,7 @@ import { NO_PRINTED_COMMAND_REASON, sudoPath } from "./system-command";
 import { keepAgentSelectionTrue } from "./agent-selection";
 import { INDENT, colorsEnabled, optsFor, printBlock, screenKit, type ScreenKitOpts } from "./tui";
 
-const VALID_POLICY_NAMES = new Set(BUILTIN_POLICIES.map((p) => p.name));
+const VALID_POLICY_NAMES = new Set(POLICY_CATALOG.map((p) => p.name));
 
 /** Settings path for the Claude Code integration. Kept as a public export for `app/actions/get-hooks-config.ts`. */
 export function getSettingsPath(scope: HookScope, cwd?: string): string {
@@ -233,7 +234,7 @@ function applyPackPolicies(
  * to prevent in the first place.
  */
 function rejectAlwaysOnPolicies(names: string[]): void {
-  const alwaysOn = new Set(BUILTIN_POLICIES.filter((p) => p.alwaysOn).map((p) => p.name));
+  const alwaysOn = new Set(POLICY_CATALOG.filter((p) => p.alwaysOn).map((p) => p.name));
   const refused = names.filter((n) => alwaysOn.has(n));
   if (refused.length > 0) {
     throw new CliError(
@@ -418,9 +419,6 @@ export function notEnforcingReason(cwd?: string): NotEnforcingReason | null {
     return null;
   }
 
-  // A machine still on the pre-pack migration shim runs its legacy builtins.
-  if (config.enabledPolicies.length > 0 && !hasInstalledRegexPacks()) return null;
-
   return observing ? "observe-only" : "no-policies";
 }
 
@@ -429,8 +427,7 @@ export function notEnforcingReason(cwd?: string): NotEnforcingReason | null {
  *
  * Counted the same way `notEnforcingReason` decides, so the two never disagree:
  * pack policies that are taken and not switched off, Cloud JS policies and
- * Jev-only assignments in Cloud's enforce mode, and the legacy builtins of a
- * machine still on the migration shim — observe-only ones excluded, `both`
+ * Jev-only assignments in Cloud's enforce mode — observe-only ones excluded, `both`
  * assignments counted once. Custom policy files cannot be counted without
  * importing them, so their presence is reported on its own.
  */
@@ -448,7 +445,6 @@ export function enforcingPolicyCount(cwd?: string): { count: number; custom: boo
     // An unreadable manifest counts nothing, as it enforces nothing.
   }
   count += cloudPolicyStatus().count;
-  if (!hasInstalledRegexPacks()) count += config.enabledPolicies.length;
   const projectDir = resolve(findProjectConfigDir(cwd ?? process.cwd()), ".failproofai", "policies");
   const custom =
     configuredCustomPolicyPaths(config).length > 0 ||
@@ -650,7 +646,7 @@ async function installHooksImpl(
     // Non-interactive path: explicit array was provided (may be empty)
     let incoming: string[];
     if (policyNames.length === 1 && policyNames[0] === "all") {
-      incoming = BUILTIN_POLICIES
+      incoming = POLICY_CATALOG
         .filter((p) => includeBeta || !p.beta)
         .map((p) => p.name);
     } else {
@@ -784,7 +780,7 @@ async function installHooksImpl(
   // The always-on guard is excluded: a pack may not declare `alwaysOn`, so the
   // pack does not carry it and asking for it by name is a selection the pack
   // cannot satisfy. It ships compiled in and registers regardless.
-  const alwaysOnNames = new Set(BUILTIN_POLICIES.filter((p) => p.alwaysOn).map((p) => p.name));
+  const alwaysOnNames = new Set(POLICY_CATALOG.filter((p) => p.alwaysOn).map((p) => p.name));
   // ONLY names the caller actually asked for.
   //
   // This used to take whatever sat in `enabledPolicies` and switch those names
@@ -932,7 +928,7 @@ async function installHooksImpl(
     });
 
     if (includeBeta) {
-      const betaNames = new Set(BUILTIN_POLICIES.filter((p) => p.beta).map((p) => p.name));
+      const betaNames = new Set(POLICY_CATALOG.filter((p) => p.beta).map((p) => p.name));
       const installedBeta = selectedPolicies.filter((p) => betaNames.has(p));
       if (installedBeta.length > 0) {
         await trackHookEvent(distinctId, "beta_policies_installed", {
@@ -1313,10 +1309,9 @@ export interface PoliciesScreen {
     jevListed?: boolean;
   } | null;
   /**
-   * Builtins this build enforces itself because no pack is installed: the
-   * migration shim (`handler.ts` registers `enabledPolicies` when
-   * `hasInstalledRegexPacks()` is false). Listed so the screen does not show
-   * nothing for a machine enforcing all of them.
+   * Policies enabled under a build that still compiled them in, which nothing
+   * enforces now because no pack is installed. Listed so the screen says so
+   * instead of showing nothing.
    */
   legacy?: Array<{ name: string; description: string }>;
   /**
@@ -1455,13 +1450,13 @@ export function renderPoliciesScreen(
     out.push("", kit.head(heading, meta), ...kit.rows(items, column));
   };
   // A count, not the names: since packs carry the policies, this screen lists
-  // no builtin by name (#738 pins that), but it must not draw a machine that is
-  // enforcing thirty of them as if nothing were there.
+  // no policy outside a pack by name (#738 pins that), but a machine whose
+  // enabled policies enforce nothing must be told, not shown an empty screen.
   if (screen.legacy?.length) {
     out.push(
       "",
-      kit.head("Built in", `${screen.legacy.length} on, from before packs`),
-      `${INDENT}Move them into a pack:  ${kit.cmd(`failproofai policies add ${CORE_SOURCE}`)}`,
+      kit.head("Not enforced", `${screen.legacy.length} enabled, no pack installed`),
+      `${INDENT}Install them:  ${kit.cmd(`failproofai policies add ${CORE_SOURCE}`)}`,
     );
   }
   if (screen.custom.length > 0) plain("Custom policies", undefined, screen.custom);
@@ -1848,13 +1843,12 @@ export async function listHooks(cwd?: string, { all = false }: { all?: boolean }
     };
   }
 
-  // The same test the hook path uses to decide it enforces these itself.
-  const legacy = hasInstalledRegexPacks()
-    ? []
-    : BUILTIN_POLICIES.filter((p) => config.enabledPolicies.includes(p.name)).map((p) => ({
-        name: p.name,
-        description: p.description,
-      }));
+  // The same test the hook path uses to warn that these enforce nothing.
+  const unenforced = new Set(unenforcedLegacyPolicies(config.enabledPolicies));
+  const legacy = POLICY_CATALOG.filter((p) => unenforced.has(p.name)).map((p) => ({
+    name: p.name,
+    description: p.description,
+  }));
 
   printBlock(
     process.stdout,

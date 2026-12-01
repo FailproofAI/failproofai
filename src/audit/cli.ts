@@ -306,6 +306,11 @@ export function buildSummary(result: AuditResult, opts: ScreenKitOpts = {}): str
         ".",
     ),
   ];
+  // Without the pinned pack only the guard and the audit-only detectors ran, and
+  // a short report must not read as a clean history.
+  if (result.policyPack?.kind === "unavailable") {
+    lines.push(k.caution(`Policies were not checked: the policy pack could not be fetched (${result.policyPack.reason}).`));
+  }
   if (result.totals.hits === 0) {
     // Only when something was actually read. With no tool calls at all the
     // caller says what to do instead, and "nothing was flagged" would read as

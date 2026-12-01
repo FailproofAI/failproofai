@@ -13,7 +13,22 @@
  * bytes an agent receives, and a mocked `policy-evaluator` would assert the
  * shape of a stub instead of the shape of a deny.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package. This suite probes enforcement with an enabled
+// policy (`enabledPolicies`), which the removed migration shim used to register;
+// these mocks replay that registration from the frozen policy-pack fixture
+// (see __tests__/helpers/policy-pack-fixture.ts).
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

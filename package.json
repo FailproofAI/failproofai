@@ -42,8 +42,7 @@
     "translate:dry-run": "bun scripts/translate-docs/cli.ts --dry-run",
     "translate:validate": "bun scripts/translate-docs/cli.ts --validate",
     "validate:mdx": "bun scripts/validate-mdx.ts",
-    "docs:audit": "bun scripts/docs-audit.ts",
-    "build:pack": "bun scripts/build-policy-pack.mjs"
+    "docs:audit": "bun scripts/docs-audit.ts"
   },
   "keywords": [
     "agent-observability",

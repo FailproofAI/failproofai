@@ -26,11 +26,21 @@
  * and `__tests__/hooks/block-read-outside-cwd.test.ts` is where that change is
  * pinned — not here. Do not read this file's silence as coverage of it.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CORPUS_BUILTINS, type Golden } from "./two-tier/corpus";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { loadPolicyPackFixture, policyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package: these three mocks replay the removed shim from
+// the frozen policy-pack fixture, so the corpus runs every policy exactly as it
+// did when the golden was recorded. See `policy-pack-fixture.ts`.
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
 import { enterSandbox, runEvaluatorMatrix, runHandlerCorpus, type CorpusSandbox } from "./two-tier/runner";
 
 const golden = JSON.parse(
@@ -46,8 +56,9 @@ const golden = JSON.parse(
 const CORPUS_TIMEOUT_MS = 30_000;
 
 let sandbox: CorpusSandbox;
-beforeAll(() => {
+beforeAll(async () => {
   sandbox = enterSandbox();
+  await loadPolicyPackFixture();
 });
 afterAll(() => {
   sandbox.restore();
@@ -64,8 +75,9 @@ describe("unconfigured equivalence (no jev.json)", () => {
     }
   });
 
-  it("still enables real builtins: every pinned name exists in the catalog", () => {
-    const names = new Set(BUILTIN_POLICIES.map((p) => p.name));
+  it("still enables real policies: every pinned name exists in the policy pack", () => {
+    // The guard is compiled in, not in the pack.
+    const names = new Set([...policyPackFixture().map((p) => p.name), "block-failproofai-commands"]);
     expect(CORPUS_BUILTINS.filter((n) => !names.has(n))).toEqual([]);
     expect(CORPUS_BUILTINS).toHaveLength(39);
   });

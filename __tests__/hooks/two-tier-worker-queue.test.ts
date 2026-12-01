@@ -12,7 +12,22 @@
  * provider never answers (T1's transport), so every gated call waits out its
  * full timeout.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, beforeAll } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package. This suite probes enforcement with an enabled
+// policy (`enabledPolicies`), which the removed migration shim used to register;
+// these mocks replay that registration from the frozen policy-pack fixture
+// (see __tests__/helpers/policy-pack-fixture.ts).
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { createConnection, type Socket } from "node:net";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";

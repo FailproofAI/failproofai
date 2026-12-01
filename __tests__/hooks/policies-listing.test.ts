@@ -435,10 +435,10 @@ describe("renderPoliciesScreen", () => {
     cloud: null,
   };
 
-  it("counts the builtins this build enforces itself when no pack is installed, naming none", async () => {
-    // The migration shim: handler.ts registers enabledPolicies when no regex
-    // pack is installed. Without this section the screen showed nothing for a
-    // machine enforcing all of them, while config --status counted them.
+  it("says enabled policies with no pack behind them are not enforced, naming none", async () => {
+    // Policies left the npm package: a machine that enabled them under an older
+    // build has them in enabledPolicies, no pack, and nothing enforcing them.
+    // The screen must say so rather than show nothing.
     const { renderPoliciesScreen } = await import("@/src/hooks/manager");
     const lines = renderPoliciesScreen(
       {
@@ -455,8 +455,8 @@ describe("renderPoliciesScreen", () => {
     expect(lines).toEqual([
       "failproof ai  v1.0.11  ·  Policies",
       "",
-      "BUILT IN  2 on, from before packs",
-      "  Move them into a pack:  failproofai policies add FailproofAI/policies",
+      "NOT ENFORCED  2 enabled, no pack installed",
+      "  Install them:  failproofai policies add FailproofAI/policies",
     ]);
   });
 

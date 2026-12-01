@@ -965,6 +965,60 @@ async function verifyArtifactRegisters(
   }
 }
 
+export interface PinnedPackArtifact {
+  /** Absolute path of the verified entry artifact, in the content-addressed store. */
+  path: string;
+  /** SHA-256 of the artifact: what an audit cache key folds in. */
+  digest: string;
+  version: string;
+  /** The manifest's policy entries: match, params and authority as declared. */
+  policies: PolicyCatalogEntry[];
+}
+
+/**
+ * One exact release of a pack, fetched, verified and kept — but NOT installed.
+ *
+ * For callers that need a fixed set of policies to evaluate against regardless of
+ * what this machine has installed: the audit replays one pinned release so its
+ * numbers stay comparable over time. Nothing here touches `installed.json`.
+ *
+ * The artifact lands in the same content-addressed store installs use, and a
+ * pointer (`pinned/<owner>-<repo>@<tag>.json`) records which digest the tag
+ * resolved to, so later calls answer from disk with no network — but only after
+ * re-hashing the artifact against the pointer, so a file changed on disk is
+ * refetched rather than trusted.
+ */
+export async function fetchPinnedPackArtifact(source: string, tag: string): Promise<PinnedPackArtifact> {
+  const spec: PinnedPackSpec = { ...parsePackSpec(source), tag };
+  const root = packsRoot();
+  const pointer = resolve(root, "pinned", `${spec.owner}-${spec.repo}@${tag.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+  try {
+    const cached = JSON.parse(readFileSync(pointer, "utf8")) as Partial<PinnedPackArtifact>;
+    if (typeof cached.digest === "string" && typeof cached.version === "string" && Array.isArray(cached.policies)) {
+      const path = resolve(root, `artifacts/${cached.digest}.mjs`);
+      if (existsSync(path) && sha256(readFileSync(path)) === cached.digest) {
+        return { path, digest: cached.digest, version: cached.version, policies: cached.policies };
+      }
+    }
+  } catch {
+    // No pointer yet, or an unreadable one: fetch.
+  }
+  if (process.env.FAILPROOFAI_NO_DOWNLOAD) {
+    throw new Error(`pack downloads are disabled (FAILPROOFAI_NO_DOWNLOAD) and ${formatPackSpec(spec)} is not cached`);
+  }
+  const fetched = await fetchPack(spec);
+  const path = resolve(root, `artifacts/${fetched.artifactDigest}.mjs`);
+  if (!existsSync(path)) writeAtomic(path, fetched.artifact);
+  const result: PinnedPackArtifact = {
+    path,
+    digest: fetched.artifactDigest,
+    version: fetched.version,
+    policies: fetched.policies,
+  };
+  writeAtomic(pointer, JSON.stringify({ digest: result.digest, version: result.version, policies: result.policies }) + "\n");
+  return result;
+}
+
 /**
  * The same check, as a question rather than a refusal — for `pack list`, which
  * reported a pack whose artifact does not load as fully healthy, on the very

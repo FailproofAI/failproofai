@@ -14,6 +14,7 @@
  *   3. Live `pi list` round-trip: confirm Pi recognizes the settings.json we
  *      wrote. Skipped when `pi` is not on PATH (CI runners without pi).
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -47,10 +48,13 @@ function createPiEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 function detectPiVersion(): string | null {
@@ -75,7 +79,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("tool_call → PreToolUse: block-sudo emits {permission:'deny', reason}", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "tool_call",
         PiPayloads.toolCall.bash("sudo apt install foo", env.cwd),
@@ -91,7 +95,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("tool_call: allow path returns no permission='deny' field", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "tool_call",
         PiPayloads.toolCall.bash("ls -la", env.cwd),
@@ -106,7 +110,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("user_bash: deny path fires (synthetic PreToolUse with toolName=Bash)", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, ["block-rm-rf"]);
+      writeConfig(env.home, env.cwd, ["block-rm-rf"]);
       // `block-rm-rf` only triggers on single-component absolute paths
       // (`/`, `/home`, `/etc`, `/tmp` — see the regex in builtin-policies.ts);
       // multi-component paths like `/tmp/whatever` slip through. `/tmp` is
@@ -125,7 +129,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("input → UserPromptSubmit: allow path when no policy matches", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "input",
         PiPayloads.input("Just a normal user prompt", env.cwd),
@@ -140,7 +144,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("session_start → SessionStart: exit 0", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "session_start",
         PiPayloads.sessionStart(env.cwd),
@@ -155,7 +159,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("session_shutdown → SessionEnd: exit 0 (observation-only on Pi)", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "session_shutdown",
         PiPayloads.sessionShutdown(env.cwd, "quit"),
@@ -172,7 +176,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
     try {
       // sanitize-jwt is enabled by default; pin it explicitly to ensure the
       // PostToolUse path is exercised regardless of default-enabled drift.
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       // A syntactically valid JWT (3 base64url segments). Embed inside Bash
       // tool output so sanitize-jwt's PostToolUse pattern match fires.
       const jwt =
@@ -206,7 +210,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
       // No Stop policies are default-enabled; with empty config we just
       // confirm the canonicalization path works end-to-end (snake_case
       // 'agent_end' → PascalCase 'Stop') and the binary exits cleanly.
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "agent_end",
         PiPayloads.agentEnd(env.cwd),
@@ -230,7 +234,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
       // in-process map handoff is covered by the shim unit tests).
       execSync("git init -q && git config user.email t@t && git config user.name t", { cwd: env.cwd });
       writeFileSync(resolve(env.cwd, "dirty.txt"), "uncommitted\n");
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       const result = runHook(
         "agent_end",
         PiPayloads.agentEnd(env.cwd),
@@ -254,7 +258,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("agent-settings guard: Bash read of .pi/settings.json is denied", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".pi", "settings.json");
       const result = runHook(
         "tool_call",
@@ -270,7 +274,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("agent-settings guard: Read of ~/.pi/agent/settings.json is denied", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.home, ".pi", "agent", "settings.json");
       const result = runHook(
         "tool_call",
@@ -286,7 +290,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("activity entry tags decision with integration: pi", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "tool_call",
         PiPayloads.toolCall.bash("sudo cat /etc/passwd", env.cwd),
@@ -308,7 +312,7 @@ describe("E2E: Pi integration — hook protocol (handler-only)", () => {
   it("permission-mode resolves to 'default' for cli=pi", () => {
     const env = createPiEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       runHook(
         "session_start",
         PiPayloads.sessionStart(env.cwd),

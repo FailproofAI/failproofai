@@ -172,6 +172,25 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
     hermesOk = false;
   }
 
+  // Policies left the npm package: a machine that enabled them under a build that
+  // still compiled them in has no pack and so enforces nothing but the guard.
+  // Install the pack here, carrying that selection, and fail the update loudly
+  // when it cannot — `core-pack-migration.ts` says why this is not in the
+  // (synchronous, offline) layout migration.
+  let corePackOk = true;
+  try {
+    const { installCorePackIfMissing } = await import("./core-pack-migration");
+    const corePack = await installCorePackIfMissing();
+    if (corePack.lines.length > 0) {
+      lines.push("", ...corePack.lines);
+      changed = true;
+    }
+    corePackOk = corePack.status !== "failed";
+  } catch (err) {
+    lines.push("", `✕ Could not check for policies that need the policy pack: ${err instanceof Error ? err.message : String(err)}`);
+    corePackOk = false;
+  }
+
   if (restartsGateways) {
     try {
       const restart = await import("./gateway-restart");
@@ -189,7 +208,7 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
 
   return {
     lines,
-    ok: daemonOk && !migrationFailed && hermesOk && codexOk,
+    ok: daemonOk && !migrationFailed && hermesOk && codexOk && corePackOk,
     migrationsRan,
     migrationFailed,
     hermesOk,

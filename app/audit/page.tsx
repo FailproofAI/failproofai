@@ -9,14 +9,14 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { readDashboardCache, readDashboardCacheMeta } from "@/src/audit/dashboard-cache";
-import { BUILTIN_POLICIES } from "@/src/hooks/builtin-policies";
+import { POLICY_CATALOG } from "@/src/hooks/policy-catalog";
 import { AUDIT_DETECTORS } from "@/src/audit/detectors";
 import { AuditDashboard } from "./_components/audit-dashboard";
 import "./audit-styles.css";
 
 // Computed server-side: shipping these modules to the client would pull
 // in node:fs / execSync from the workflow policies.
-const TOTAL_CATALOG_SIZE = BUILTIN_POLICIES.length + AUDIT_DETECTORS.length;
+const TOTAL_CATALOG_SIZE = POLICY_CATALOG.length + AUDIT_DETECTORS.length;
 
 export const dynamic = "force-dynamic";
 

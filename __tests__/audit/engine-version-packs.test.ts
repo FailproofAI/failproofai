@@ -22,14 +22,20 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_POLICIES } from "@/src/hooks/builtin-policies";
+import { vi } from "vitest";
 
-/** Exactly the pre-pack formula, reproduced here so the test is independent of
- *  the implementation it checks. */
-function prePackEngineVersion(): string {
-  const blob = BUILTIN_POLICIES.map((p) => `${p.name}|${p.fn.toString()}`).sort().join("\n");
-  return createHash("sha1").update(blob).digest("hex").slice(0, 16);
-}
+/**
+ * What `initReplay` loaded. The audit replays one pinned release of the policy
+ * pack (see `replay.ts`); the engine key folds in that release's artifact digest
+ * — and nothing about what this machine has INSTALLED.
+ */
+const replay = vi.hoisted(() => ({
+  pack: { kind: "loaded", version: "2.0.0", digest: "a".repeat(64) } as
+    | { kind: "loaded"; version: string; digest: string }
+    | { kind: "unavailable"; reason: string }
+    | null,
+}));
+vi.mock("@/src/audit/replay", () => ({ currentReplayPack: () => replay.pack }));
 
 const ARTIFACT = "export const hooks = [];\n";
 const DIGEST = createHash("sha256").update(ARTIFACT).digest("hex");
@@ -44,6 +50,7 @@ async function engineVersion(): Promise<string> {
 }
 
 beforeEach(() => {
+  replay.pack = { kind: "loaded", version: "2.0.0", digest: "a".repeat(64) };
   root = mkdtempSync(join(tmpdir(), "fpai-ev-packs-"));
   mkdirSync(join(root, "artifacts"), { recursive: true });
   writeFileSync(join(root, "artifacts", `${DIGEST}.mjs`), ARTIFACT);
@@ -57,8 +64,6 @@ afterEach(() => {
   else process.env.FAILPROOFAI_PACK_DIR = prevEnv;
   rmSync(root, { recursive: true, force: true });
 });
-
-import { vi } from "vitest";
 
 function installPack(id: string, version: string, artifact = ARTIFACT): void {
   const digest = createHash("sha256").update(artifact).digest("hex");
@@ -79,10 +84,23 @@ function installPack(id: string, version: string, artifact = ARTIFACT): void {
 }
 
 describe("engineVersion with packs", () => {
-  it("is UNCHANGED from the pre-pack formula when no pack is installed", async () => {
-    // The upgrade-cost guarantee. If this ever fails, shipping the change cold-
-    // rescans every existing user's whole transcript history.
-    expect(await engineVersion()).toBe(prePackEngineVersion());
+  it("changes when the pinned replay pack changes", async () => {
+    // Moving AUDIT_POLICY_PACK must invalidate results computed against the old
+    // release — otherwise an audit would report the old policies' verdicts.
+    const before = await engineVersion();
+    replay.pack = { kind: "loaded", version: "3.0.0", digest: "b".repeat(64) };
+    vi.resetModules();
+    expect(await engineVersion()).not.toBe(before);
+  });
+
+  it("differs between a run that loaded the pack and one that could not", async () => {
+    // An offline audit scores against the guard and the detectors only; it must
+    // never reuse (or poison) results computed with the pack.
+    replay.pack = { kind: "loaded", version: "2.0.0", digest: "a".repeat(64) };
+    const loaded = await engineVersion();
+    replay.pack = { kind: "unavailable", reason: "offline" };
+    vi.resetModules();
+    expect(await engineVersion()).not.toBe(loaded);
   });
 
   it("does NOT change when a pack is installed", async () => {
@@ -109,20 +127,11 @@ describe("engineVersion with packs", () => {
     expect(await engineVersion()).toBe(before);
   });
 
-  it("is the pre-pack hash whether or not a pack is installed", async () => {
-    // The two halves of the guarantee in one assertion: a machine with no packs
-    // keeps the key it already had, and a machine WITH one converges on the same
-    // key rather than carrying its own.
-    installPack("acme/finance", "1.2.0");
-    expect(await engineVersion()).toBe(prePackEngineVersion());
-  });
-
-  it("falls back to the builtin-only hash when the manifest is unreadable", async () => {
-    // A corrupt manifest must not change the cache key: the packs did not load,
-    // so the audit that runs is a builtin-only audit and should hit the cache a
-    // builtin-only audit wrote.
+  it("does not change when the installed manifest is unreadable", async () => {
+    // Replay never reads installed packs, so a corrupt manifest is not an input.
+    const before = await engineVersion();
     writeFileSync(join(root, "installed.json"), "not json");
     vi.resetModules();
-    expect(await engineVersion()).toBe(prePackEngineVersion());
+    expect(await engineVersion()).toBe(before);
   });
 });

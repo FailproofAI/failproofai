@@ -8,7 +8,7 @@
 
 ### Fixes
 
-- The envelope-budget linearity test takes the minimum of several interleaved warm runs when comparing capped and half-cap cost, so a parallel vitest run's scheduler noise no longer flakes a linear ~2x ratio against `capped < half * 3`, while a return to quadratic cost still fails (fixes #1084)
+- The envelope-budget linearity test takes the minimum of several interleaved warm runs when comparing capped and half-cap cost, so a parallel vitest run's scheduler noise no longer flakes a linear ~2x ratio against `capped < half * 3`, while a return to quadratic cost still fails (#1118, fixes #1084)
 - Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Copilot: map the `task` tool to `Task` and `web_search` to `WebSearch`, so policies matching them fire on Copilot sessions instead of silently never running. The subagent tool reaches the PascalCase hooks as `Agent` (verified against Copilot CLI 1.0.117) and Copilot's session log as `task`, so both names map (#1101, from #693, #792, #844, fixes #690)
 - The Codex session cache (`state/codex-session-paths.json`) is written to a temp file and renamed into place. A write cut short by a full disk or a killed hook used to leave a torn file, and the next read discarded every cached session (#1102, from #692, #847, fixes #689)

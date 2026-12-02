@@ -4,7 +4,7 @@
 
 ### Removed
 
-- **`fp login` no longer signs in with an emailed code: it signs in from a link, or you use an API key.** The Tab key to switch to email is gone. `--email` / `-e` sends nothing and exits `2`, saying what to use instead. Without a terminal, or with `--json`, the link is printed on stderr and the command waits for someone to authorize it, up to 10 minutes; stdout still holds only the answer. Where nobody can open a link, use an API key (`--api-key` / `FP_API_KEY`). If a link can't be had, `fp login` says to try again in a minute; a self-hosted install too old to have login links has to be upgraded first. (#0)
+- **`fp login` no longer signs in with an emailed code: it signs in from a link, or you use an API key.** The Tab key to switch to email is gone. `--email` / `-e` sends nothing and exits `2`, saying what to use instead. Without a terminal, or with `--json`, the link is printed on stderr and the command waits for someone to authorize it, up to 10 minutes; stdout still holds only the answer. Where nobody can open a link, use an API key (`--api-key` / `FP_API_KEY`). If a link can't be had, `fp login` says to try again in a minute; a self-hosted install too old to have login links has to be upgraded first. (#1126)
 
 ### Fixed
 

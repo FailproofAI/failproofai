@@ -70,6 +70,7 @@ import {
 } from "./codex-system-hooks";
 import { readInstalledPacks } from "./pack-manifest";
 import { getConfigPathForScope, readScopedHooksConfig } from "./hooks-config";
+import { unenforcedLegacyPolicies } from "./legacy-policies";
 import { discoverPolicyFiles, findSkippedPolicyFiles } from "./custom-hooks-loader";
 import { trackHookEvent } from "./hook-telemetry";
 import { getInstanceId } from "../../lib/telemetry-id";
@@ -1447,7 +1448,13 @@ export async function runConfigureWizard(
   // there are carried through untouched: `replace: true` would otherwise switch
   // off policies the user had turned on, and setup must never reduce
   // protection. Setup chooses no policies of its own any more.
-  const policies = readScopedHooksConfig("user", cwd).enabledPolicies ?? [];
+  //
+  // Names only on a machine whose saved selection no pack enforces yet (it
+  // predates packs): passing them installs the pack with exactly those. Once a
+  // pack is installed its own record is the selection, and passing the leftover
+  // names turned policies removed from the pack back on at every setup.
+  const leftover = readScopedHooksConfig("user", cwd).enabledPolicies ?? [];
+  const policies = unenforcedLegacyPolicies(leftover).length > 0 ? leftover : undefined;
   // Nothing to hook is a real answer (a saved empty selection), and handing
   // installHooks an empty list is not a way to say it.
   if (selected.length > 0) await transient("Installing hooks…", () =>

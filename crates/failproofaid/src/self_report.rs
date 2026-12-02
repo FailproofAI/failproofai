@@ -32,7 +32,8 @@ pub struct Desired {
     pub guidance: Option<String>,
 }
 
-/// Read `selfReport` off a desired-state body. Absent ⇒ `None`.
+/// Read `selfReport` off a desired-state body. Absent, or with neither
+/// `categories` nor `guidance` ⇒ `None`.
 ///
 /// Lenient on purpose: this rides the policy response, and a malformed block
 /// must not refuse the policies beside it. `enabled` is read but never turns
@@ -40,6 +41,11 @@ pub struct Desired {
 /// dropped.
 pub fn decode(raw: &Value) -> Option<Desired> {
     let block = raw.get("selfReport")?.as_object()?;
+    // `enabled` alone: the server could not read the org's setting, so this
+    // says nothing about it. An explicit null is an answer: the defaults.
+    if !block.contains_key("categories") && !block.contains_key("guidance") {
+        return None;
+    }
     let categories = block
         .get("categories")
         .and_then(Value::as_array)
@@ -147,10 +153,9 @@ pub fn apply(
     let previous = sr::read_settings(path);
     let mut next = effective(desired, port, now_rfc3339());
     next.enrolment = Some(enrolment.to_string());
-    // A response with no block, or only `enabled` (the server could not read
-    // the org's setting), says nothing about the categories: keep this
-    // enrolment's own.
-    if desired.is_none_or(|d| d.categories.is_none() && d.guidance.is_none())
+    // Nothing said about the org's setting ([`decode`]): keep this enrolment's
+    // own categories and guidance.
+    if desired.is_none()
         && let Some(kept) = previous
             .as_ref()
             .filter(|p| p.source == "cloud" && p.enrolment.as_deref() == Some(enrolment))
@@ -633,6 +638,11 @@ mod tests {
         assert_eq!(decode(&json!({"selfReport": "on"})), None);
         assert_eq!(
             decode(&json!({"selfReport": {"enabled": true}})),
+            None,
+            "enabled alone says nothing about the setting"
+        );
+        assert_eq!(
+            decode(&json!({"selfReport": {"enabled": true, "categories": null}})),
             Some(Desired {
                 enabled: true,
                 categories: None,
@@ -761,12 +771,6 @@ mod tests {
                 needs_sync: false
             }
         );
-        // Nor does one with only `enabled`.
-        assert!(
-            !apply(&path, Some(&on), 4400, "enrolment-a")
-                .unwrap()
-                .written
-        );
         let s = sr::read_settings(&path).unwrap();
         assert!(s.enabled);
         assert_eq!(s.categories[0].name, "x");
@@ -780,6 +784,16 @@ mod tests {
                 .unwrap()
                 .written
         );
+        // Explicit nulls reset to the defaults.
+        let reset =
+            decode(&json!({"selfReport": {"enabled": true, "categories": null, "guidance": null}}))
+                .expect("an explicit null is an answer");
+        apply(&path, Some(&reset), 4400, "enrolment-a").unwrap();
+        assert_eq!(
+            sr::read_settings(&path).unwrap().categories,
+            sr::default_categories()
+        );
+        apply(&path, Some(&off), 4400, "enrolment-a").unwrap();
         // Another enrolment's settings are never kept.
         apply(&path, None, 4400, "enrolment-b").unwrap();
         assert_eq!(

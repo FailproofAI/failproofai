@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 import respx
 
 from fp_cli import config
 from fp_cli.app import app
 
+from .conftest import mock_link_login
+
 BASE = "https://dash.test"
+pytestmark = pytest.mark.usefixtures("approved_links")
 
 
 # --- auth commands ----------------------------------------------------------
@@ -16,34 +20,16 @@ BASE = "https://dash.test"
 
 @respx.mock
 def test_login_flow_persists_token(home, runner):
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-xyz; Path=/"},
-        )
-    )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n"
-    )
+    mock_link_login("tok-xyz")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().session_token == "tok-xyz"
 
 
 @respx.mock
 def test_login_insecure_persists_flag(home, runner):
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-xyz; Path=/"},
-        )
-    )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "--insecure", "login", "--email", "me@test"], input="123456\n"
-    )
+    mock_link_login("tok-xyz")
+    result = runner.invoke(app, ["--base-url", BASE, "--insecure", "login"])
     assert result.exit_code == 0, result.output
     saved = config.load_config()
     assert saved.session_token == "tok-xyz"
@@ -66,13 +52,11 @@ def _seed_valid_session() -> None:
 @respx.mock
 def test_login_already_signed_in_short_circuits(home, runner):
     _seed_valid_session()
-    req = respx.post(f"{BASE}/api/auth/otp/request").mock(
-        return_value=httpx.Response(200, json={"ok": True})
-    )
+    req = mock_link_login()
     result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert "already signed in" in (result.stderr or "")
-    assert not req.called  # short-circuited — no code requested
+    assert not req.called  # short-circuited — no link asked for
     assert config.load_config().session_token == "existing"  # session untouched
 
 
@@ -93,19 +77,8 @@ def test_login_json_already_signed_in(home, runner):
 @respx.mock
 def test_login_force_reauthenticates_when_signed_in(home, runner):
     _seed_valid_session()
-    req = respx.post(f"{BASE}/api/auth/otp/request").mock(
-        return_value=httpx.Response(200, json={"ok": True})
-    )
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=newtok; Path=/"},
-        )
-    )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--force", "--email", "me@test"], input="123456\n"
-    )
+    req = mock_link_login("newtok")
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--force"])
     assert result.exit_code == 0, result.output
     assert req.called  # --force bypassed the short-circuit and re-authenticated
     assert config.load_config().session_token == "newtok"
@@ -121,17 +94,8 @@ def test_login_expired_session_proceeds(home, runner):
             email="me@test",
         )
     )
-    req = respx.post(f"{BASE}/api/auth/otp/request").mock(
-        return_value=httpx.Response(200, json={"ok": True})
-    )
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=freshtok; Path=/"},
-        )
-    )
-    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n")
+    req = mock_link_login("freshtok")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert req.called  # expired → login proceeds normally
     assert config.load_config().session_token == "freshtok"
@@ -141,15 +105,8 @@ def test_login_expired_session_proceeds(home, runner):
 def test_secure_flag_overrides_saved_insecure(home, runner):
     # Saved config has insecure=True; an explicit --secure must turn verification back on.
     config.save_config(config.CliConfig(base_url=BASE, insecure=True))
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok; Path=/"},
-        )
-    )
-    result = runner.invoke(app, ["--secure", "login", "--email", "me@test"], input="123456\n")
+    mock_link_login()
+    result = runner.invoke(app, ["--secure", "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().insecure is False  # explicit --secure beat the stored True
 
@@ -707,9 +664,7 @@ def test_evals_agent_id_and_score_filters(logged_in, runner):
     route = respx.get(f"{BASE}/api/evaluations").mock(
         return_value=httpx.Response(200, json={"evaluations": [], "next_cursor": None})
     )
-    result = runner.invoke(
-        app, ["--json", "evals", "--agent-id", "bot-1", "--score", "helpfulness:..0.5"]
-    )
+    result = runner.invoke(app, ["--json", "evals", "--agent-id", "bot-1", "--score", "helpfulness:..0.5"])
     assert result.exit_code == 0, result.output
     params = route.calls.last.request.url.params
     assert params["agent_id"] == "bot-1"

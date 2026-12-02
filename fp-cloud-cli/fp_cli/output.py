@@ -238,13 +238,6 @@ def step(message: str) -> None:
     _stderr.print(f"  [{_ACCENT}]›[/] {message}")
 
 
-def code_sent(email: str) -> None:
-    """Confirm the one-time code was emailed (the completed `request_otp` step)."""
-    if _quiet:
-        return
-    _stderr.print(f"  [green]✓[/] code sent to [bold {_ACCENT}]{email}[/]")
-
-
 def org_picker(slugs: Sequence[str], current: Optional[str] = None) -> None:
     """Render the multi-tenant org list above the selection prompt."""
     if _quiet:
@@ -302,20 +295,6 @@ def signed_out() -> None:
 # line; the active step is the bright `❯` line (or the nested org-picker inset). The border
 # flips ACCENT → SUCCESS once signed in. Chrome → stderr; only `--json` writes stdout.
 
-def _login_slots(buf: str, slots: int) -> Text:
-    """Render the typed code as fixed slots — ``9 6 7 _ _ _`` (typed digits, ``_`` for the rest)."""
-    chars = list(buf)[:slots]
-    out = Text()
-    for i in range(slots):
-        if i:
-            out.append(" ", style=theme.FAINT)
-        if i < len(chars):
-            out.append(chars[i], style=f"bold {theme.TEXT}")
-        else:
-            out.append("_", style=theme.FAINT)
-    return out
-
-
 def login_inset(slugs: Sequence[str], idx: int):
     """The nested org-picker inset (a renderable inside the login frame): a ``choose your org · N``
     title, then a FAINT-bordered inset box (a hair-lighter fill) with one row per org — ``❯`` cursor
@@ -344,10 +323,9 @@ def print_unwrapped(text: str) -> None:
 
 
 def _login_keys(text: str) -> Text:
-    """A key hint, with the keys themselves standing out: ``enter send a code · esc cancel``."""
+    """A key hint, with the keys themselves standing out: ``enter new link · esc cancel``."""
     hint = Text(text, style=theme.TEXT_DIM)
-    if " · " in text:  # "enter the 6-digit code" is an instruction, and its "enter" is no key
-        hint.highlight_regex(r"\b(?:enter|tab|esc)\b", style=theme.TEXT)
+    hint.highlight_regex(r"\b(?:enter|esc)\b", style=theme.TEXT)
     return hint
 
 
@@ -356,7 +334,7 @@ def print_login_link(done, intro: str, url: str) -> int:
     right under it, outside the border. A border would break a link wider than the window, so it
     couldn't be clicked or copied whole, where the terminal can wrap it as one. Returns the rows it
     took on screen."""
-    head = Group(render_login_frame(done, None, asks=intro), Text(""))
+    head = Group(render_login_frame(done, asks=intro), Text(""))
     # One that fits lines up with the box. One that doesn't starts at the margin, so its rows line
     # up with each other.
     indent = "  " if cell_len(url) + 2 <= _stderr.width else ""
@@ -376,17 +354,14 @@ def render_login_waiting(line: str, keys: str):
     return Padding(Group(waiting, _login_keys(keys)), (0, 0, 0, 2))
 
 
-def render_login_frame(done, active, *, active_value: str = "", active_slots: Optional[int] = None,
-                       helper=None, error=None, inset=None, note=None, signed_in=None,
-                       cancelled=None, failed=None, asks=None):
+def render_login_frame(done, *, inset=None, note=None, signed_in=None, cancelled=None,
+                       failed=None, asks=None):
     """Build the one login Panel (a renderable the caller redraws via ``Live``). ``done`` is a list
-    of ``(label, value)`` collapsed ✓ steps; ``active`` is the current step label (bright ``❯``
-    line) with ``active_value`` the in-progress typed text (rendered as fixed slots when
-    ``active_slots`` is set, e.g. the 6-digit code), and ``asks`` the same bright line for something
-    to do outside the box, with no field to type in. ``inset`` is a picker block; ``signed_in``
-    = ``(email, org)`` flips the border green; ``cancelled`` (bool: was the session persisted?)
-    renders the calm close; ``failed`` = ``(message, hint)`` flips the border red and shows the
-    failure INSIDE the same box (e.g. a wrong code). Legend ``◆ fp`` rides the top border."""
+    of ``(label, value)`` collapsed ✓ steps; ``asks`` is the bright ``❯`` line for something to do
+    outside the box. ``inset`` is a picker block; ``signed_in`` = ``(email, org)`` flips the border
+    green; ``cancelled`` (bool: was the session persisted?) renders the calm close; ``failed`` =
+    ``(message, hint)`` flips the border red and shows the failure INSIDE the same box (e.g. a link
+    that expired). Legend ``◆ fp`` rides the top border."""
     if signed_in is not None:
         border = theme.SUCCESS
     elif failed is not None:
@@ -410,21 +385,6 @@ def render_login_frame(done, active, *, active_value: str = "", active_slots: Op
             ln.append(" ")
             ln.append(str(value), style=theme.TEXT_DIM)
         lines.append(ln)
-    if active is not None:
-        ln = Text()
-        ln.append("❯ ", style=f"bold {theme.ACCENT}")
-        ln.append(str(active), style=theme.TEXT)
-        ln.append(" ")
-        if active_slots:
-            ln.append_text(_login_slots(active_value, active_slots))
-        else:
-            ln.append(active_value, style=f"bold {theme.TEXT}")
-            ln.append("▌", style=theme.ACCENT)  # a static block cursor
-        lines.append(ln)
-        if error:
-            lines.append(Text("  " + str(error), style=theme.ERROR))
-        elif helper:
-            lines.append(_login_keys("  " + str(helper)))
     if asks:
         ln = Text()
         ln.append("❯ ", style=f"bold {theme.ACCENT}")
@@ -552,7 +512,7 @@ _TOP_LEVEL_GROUPS = [
     ("ESSENTIALS", [
         ("version", "Show the CLI version.", ""),
         ("help", "Show this help and the available commands.", ""),
-        ("login", "Sign in from a browser or with an emailed code.", ""),
+        ("login", "Sign in from a link you open in a browser.", ""),
         ("logout", "Clear the saved session on this machine.", ""),
         ("whoami", "Show the current user, active org, and perms.", ""),
     ]),

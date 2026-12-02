@@ -102,17 +102,11 @@ def _resolve_login_org(
     return selectmod.choose_org(slugs, default=saved), False
 
 
-def _looks_like_email(value: str) -> bool:
-    """A light shape check for the interactive email step — `x@y.z`, no spaces (the server is the
-    real authority; this just catches an obvious typo before sending a code)."""
-    s = (value or "").strip()
-    return "@" in s and " " not in s and "." in s.rsplit("@", 1)[-1] and len(s) >= 5
-
-
 _LINK_OPENING = "opening your browser — if nothing appears, open this link:"
 _LINK_ANYWHERE = "open this link on any device to authorize:"
-_NO_BROWSER_LOGIN = "this Cloud has no browser login yet — using an emailed code"
-_NO_LINK_NOW = "couldn't get a link right now — using an emailed code"
+_EMAIL_REMOVED = (
+    "emailed codes were removed: run `fp login` for a link, or use an API key (`--api-key` / FP_API_KEY)."
+)
 _LINK_ENDED = {
     "denied": "not authorized",
     "expired": "that link expired",
@@ -121,88 +115,72 @@ _LINK_ENDED = {
 _SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
-def _offer_link(url: str) -> None:
-    """The link goes on screen before any browser opens, so one that never appears strands
-    nobody. Over SSH or with no display it is the whole offer, and works from any device."""
-    opening = auth.can_open_browser()
-    output.print_unwrapped(_LINK_OPENING if opening else _LINK_ANYWHERE)
-    output.print_unwrapped(url)
-    if opening:
-        auth.open_url(url)
+def _get_link(base: str, **options) -> auth.BrowserLogin:
+    """A link to sign in with, or an error that says what to do: there is no other way in."""
+    try:
+        login = auth.start_browser_login(base, **options)
+    except (ApiError, NetworkError) as exc:
+        exc.hint = exc.hint or "couldn't get a link — try again in a minute"
+        raise
+    if login is None:
+        raise AuthError(
+            f"{base} can't sign you in from a link: it's too old.",
+            hint="upgrade that install, or use an API key (--api-key / FP_API_KEY)",
+        )
+    return login
 
 
 def _browser_login_in_box(state: AppState, base: str, box: selectmod.LoginBox):
-    """Link → approval → session, inside the box. Returns ``(token, expires_in, user)``, or ``None``
-    with a note saying why when there's no link to offer. Tab raises ``SwitchSignIn``, and ``box.link`` keeps the
-    link for coming back: asking for another each time would spend the rate limit and open another
-    tab, and an approval given in the meantime would be lost."""
+    """Link → approval → session, inside the box. Returns ``(token, expires_in, user)``."""
     options = {"timeout": state.timeout, "verify": not state.insecure}
     frames = itertools.cycle(_SPINNER)
 
     def tick(left: float, offline: bool) -> None:
         minutes, seconds = divmod(int(left), 60)
         doing = "reconnecting" if offline else "waiting for you to authorize"
-        box.waiting(f"{next(frames)} {doing} · {minutes}:{seconds:02d}", "tab use email · esc cancel")
-        if box.wait_key(0.1) == "\t":
-            raise selectmod.SwitchSignIn()
+        box.waiting(f"{next(frames)} {doing} · {minutes}:{seconds:02d}", "esc cancel")
+        box.wait_key(0.1)
 
     try:
         while True:
-            if box.link is not None:
-                box.show_link(_LINK_ANYWHERE, box.link.verification_url)
-            else:
-                box.working("asking for a link…")
-                try:
-                    box.link = auth.start_browser_login(base, **options)
-                except (ApiError, NetworkError):
-                    # The link is only the default. A rate limit or an outage of this one route
-                    # must not stand between a person and the emailed code.
-                    box.note(_NO_LINK_NOW)
-                    return None
-                if box.link is None:
-                    box.note(_NO_BROWSER_LOGIN)
-                    return None
-                # The link goes on screen before any browser opens, so one that never appears
-                # strands nobody. Over SSH or with no display it is the whole offer.
-                opening = auth.can_open_browser()
-                box.show_link(_LINK_OPENING if opening else _LINK_ANYWHERE, box.link.verification_url)
-                if opening:
-                    auth.open_url(box.link.verification_url)
+            box.working("asking for a link…")
+            link = _get_link(base, **options)
+            # The link goes on screen before any browser opens, so one that never appears
+            # strands nobody. Over SSH or with no display it is the whole offer.
+            opening = auth.can_open_browser()
+            box.show_link(_LINK_OPENING if opening else _LINK_ANYWHERE, link.verification_url)
+            if opening:
+                auth.open_url(link.verification_url)
             # ponytail: Esc during a stalled poll waits out its 10s timeout (Ctrl-C doesn't);
             # polling on a thread would fix that if it ever matters.
-            outcome = auth.await_browser_approval(base, box.link, tick=tick, **options)
-            # A key pressed during the last poll is still waiting to be read. Esc and Tab mean no
+            outcome = auth.await_browser_approval(base, link, tick=tick, **options)
+            # A key pressed during the last poll is still waiting to be read. Esc means no
             # session, and this is the last moment that can be honoured: the claim creates it.
             # Anything else was pressed at a screen that's gone, and must not answer the next
             # one: Enter would take a new link with "not authorized" on screen for no time.
             # `is not None`: the first byte of a non-ASCII character reads as "".
-            left_for_email = False
-            while (key := box.wait_key(0)) is not None:
-                left_for_email = left_for_email or key == "\t"
+            while box.wait_key(0) is not None:
+                pass
             if outcome == "approved":
-                if left_for_email:
-                    raise selectmod.SwitchSignIn()
                 box.working("finishing sign-in…")
-                return auth.claim_browser_login(base, box.link.poll_secret, **options)
-            box.link = None
+                return auth.claim_browser_login(base, link.poll_secret, **options)
             box.link_ended(_LINK_ENDED.get(outcome, "that link can't be used any more"))
     except KeyboardInterrupt:  # Ctrl-C during a request, outside `wait_key`
         raise selectmod.LoginCancelled()
 
 
 def _browser_login_plain(state: AppState, base: str):
-    """The same, for a terminal with no raw mode (Windows). ``None`` when this Cloud has
-    no browser login. A link that ends ends the login: `fp login` is one command away."""
+    """The same where the box can't be drawn: Windows, a pipe, CI, `--json`. Everything here
+    goes to stderr, so stdout holds nothing but `--json`'s answer. A link that ends ends the
+    login: `fp login` is one command away."""
     options = {"timeout": state.timeout, "verify": not state.insecure}
-    try:
-        login = auth.start_browser_login(base, **options)
-    except (ApiError, NetworkError):  # as in the box: the link is not the only way in
-        output.info(_NO_LINK_NOW)
-        return None
-    if login is None:
-        output.info(_NO_BROWSER_LOGIN)
-        return None
-    _offer_link(login.verification_url)
+    login = _get_link(base, **options)
+    # As in the box: on screen before any browser opens.
+    opening = auth.can_open_browser()
+    output.print_unwrapped(_LINK_OPENING if opening else _LINK_ANYWHERE)
+    output.print_unwrapped(login.verification_url)
+    if opening:
+        auth.open_url(login.verification_url)
     output.info("waiting for you to authorize — ctrl-c to cancel")
     was_offline = False
 
@@ -226,62 +204,9 @@ def _browser_login_plain(state: AppState, base: str):
     )
 
 
-def _email_code_in_box(state: AppState, base: str, box: selectmod.LoginBox, email_opt: Optional[str],
-                       *, typed: str = "", tab: bool = False):
-    """Email → code → verify, inside the box. Returns ``(token, expires_in, user)``. With ``tab``,
-    Tab at the email raises ``SwitchSignIn``; ``typed`` is what the field starts with."""
-    # email
-    if email_opt:
-        email = email_opt
-        box.note("email", email)
-    else:
-        keys = "enter send a code · tab SSO · esc cancel" if tab else "enter send a code · esc cancel"
-        email = box.text_step("email", helper=keys, validate=_looks_like_email,
-                              error_msg="that doesn't look like an email", value=typed, tab=tab)
-    # send the code
-    box.working("sending a code…")
-    auth.request_otp(base, email, timeout=state.timeout, verify=not state.insecure)
-    box.note("code sent")
-    # code → verify. A wrong/expired code is reported cleanly INSIDE the box (not a raw
-    # HTTP 500) with a relogin hint, then we exit — re-run `fp login` for a fresh code.
-    code = box.text_step("code", helper="enter the 6-digit code", slots=6, collapse=False)
-    box.working("verifying…")
-    try:
-        token, expires_in, user = auth.verify_otp(
-            base, email, code.strip(), timeout=state.timeout, verify=not state.insecure
-        )
-    except AuthError:
-        box.fail("that code didn't match or has expired", "sign in again with fp login")
-        raise typer.Exit(code=4)
-    except ApiError as exc:  # e.g. too many attempts (429)
-        box.fail(exc.message, "try fp login again in a bit")
-        raise typer.Exit(code=exc.exit_code)
-    box.note("code")  # collapse to `✓ code` — never echo the value
-    return token, expires_in, {**user, "email": user.get("email") or email}
-
-
-def _sign_in_in_box(state: AppState, base: str, box: selectmod.LoginBox, email_opt: Optional[str]):
-    """Start on a browser link, with Tab to an emailed code and back. Returns ``(method, creds)``."""
-    if email_opt:
-        return "email", _email_code_in_box(state, base, box, email_opt)
-    typed = ""
-    while True:
-        try:
-            creds = _browser_login_in_box(state, base, box)
-        except selectmod.SwitchSignIn:
-            try:
-                return "email", _email_code_in_box(state, base, box, None, typed=typed, tab=True)
-            except selectmod.SwitchSignIn as switch:
-                typed = switch.typed
-                continue
-        if creds:
-            return "browser", creds
-        return "email", _email_code_in_box(state, base, box, None, typed=typed)
-
-
-def _login_interactive(state: AppState, base: str, email_opt: Optional[str], org_opt: Optional[str]) -> None:
+def _login_interactive(state: AppState, base: str, org_opt: Optional[str]) -> None:
     """The single-box interactive login (real TTY only): one redrawn-in-place panel — browser link
-    or email code → (org picker) → signed-in. Mirrors the non-interactive orchestration below; only the
+    → (org picker) → signed-in. Mirrors the non-interactive orchestration below; only the
     UI differs. Network/auth errors propagate (terminal restored on the way out) to the standard red
     error box."""
     saved = state.config.org
@@ -289,7 +214,7 @@ def _login_interactive(state: AppState, base: str, email_opt: Optional[str], org
 
     with selectmod.LoginBox() as box:
         try:
-            method, (token, expires_in, user) = _sign_in_in_box(state, base, box, email_opt)
+            token, expires_in, user = _browser_login_in_box(state, base, box)
             # persist first (so we can read authoritative memberships), then resolve the org
             auth.persist_session(state.config, base, token, expires_in, user, insecure=state.insecure)
             persisted = True
@@ -331,7 +256,7 @@ def _login_interactive(state: AppState, base: str, email_opt: Optional[str], org
                 chosen = slugs[0] if slugs else None  # single/none → named only in the final block
             state.config.org = chosen
             cfgmod.save_config(state.config)
-            analytics.capture("logged_in", {"method": method})  # also count the interactive (real-TTY) login path
+            analytics.capture("logged_in", {"method": "browser"})  # also count the interactive (real-TTY) login path
             box.finish(user.get("email"), chosen)
         except selectmod.LoginCancelled:
             box.cancel(persisted)  # calm close inside the same frame
@@ -339,17 +264,16 @@ def _login_interactive(state: AppState, base: str, email_opt: Optional[str], org
 
 def login(
     ctx: typer.Context,
-    email: Optional[str] = typer.Option(None, "--email", "-e", help="Send the sign-in code to this email, without asking for it."),
+    email: Optional[str] = typer.Option(None, "--email", "-e", hidden=True),  # removed; kept to say so
     org: Optional[str] = typer.Option(None, "--org", help="Org/tenant slug to sign in to — skips the picker. Must be one you can access."),
     force: bool = typer.Option(False, "--force", help="Re-authenticate even if you already have a valid session."),
 ) -> None:
-    """Sign in to the dashboard, from a browser or with an emailed one-time code.
+    """Sign in to the dashboard, from a link you open in a browser.
 
-    On a terminal it starts on a link, to sign in with your browser or SSO. It opens your browser
-    (over SSH or with no display it just shows the link, which works from any device); authorize
-    there and the terminal finishes on its own. Press **Tab** for a 6-digit code by email instead,
-    which is also what `--email`, `--json` and anything without a terminal use. A Cloud without
-    browser login uses the code by itself.
+    It opens your browser (over SSH or with no display it just shows the link, which works from
+    any device); sign in and authorize there, and the terminal finishes on its own. Without a
+    terminal, or with `--json`, the link goes to stderr and the command waits for you: up to 10
+    minutes. Where nobody can open a link, use an API key instead (`--api-key` / `FP_API_KEY`).
     The session is saved to `~/.failproofai/fpcli/cli-auth.json` (mode 0600) and lasts ~24h — just
     re-run `login` when it expires. Already signed in? `login` shows who you are and exits 0
     without prompting; pass `--force` to re-authenticate anyway.
@@ -359,8 +283,7 @@ def login(
     org is the Enter-to-keep default), or pass `--org <slug>` to skip the picker. Switch it later
     with `fp orgs switch <slug>`.
 
-    The prompts are skippable: `--email` / `--org` provide the values up front, otherwise you're
-    asked interactively. First time, set the dashboard URL with the global `--base-url` (saved for
+    First time, set the dashboard URL with the global `--base-url` (saved for
     next time); add the global `--insecure` for a self-signed/internal dashboard.
 
     With `--json`: `{"logged_in": true, "email": "...", "org": "<slug>", "expires_in_secs": <n>}`.
@@ -369,9 +292,10 @@ def login(
 
     Examples:
 
-    * `fp login` — fully interactive: browser or email code, then the org picker
+    * `fp login` — fully interactive: authorize in a browser, then the org picker
     * `fp --base-url https://fp.example.com login` — first time: set the dashboard URL, then sign in interactively
-    * `fp login --email you@example.com --org acme` — skip the menu and the picker (email code + org up front)
+    * `fp login --org acme` — skip the picker
+    * `fp login --force` — sign in again, for example as someone else
     * `fp --base-url https://dash.internal --insecure login` — self-signed / internal dashboard
     """
     state: AppState = ctx.obj
@@ -381,87 +305,71 @@ def login(
         "it signs a human in and saves the session, and an API key already IS the "
         "credential — there is nothing to sign in as",
     )
+    if email is not None:
+        raise click.UsageError(_EMAIL_REMOVED)
     # Already signed in with a still-valid session? Don't silently start a second login —
-    # but DO honor an explicit selector instead of dropping it: a different `--email` means
-    # "sign in as someone else" (fall through to a full re-auth); an explicit `--org` that
-    # differs from the active one switches the tenant on the existing session (no re-auth).
-    # `--force` overrides everything. Otherwise, just report who you are.
+    # but DO honor an explicit `--org` that differs from the active one: it switches the tenant
+    # on the existing session (no re-auth). `--force` overrides everything. Otherwise, just
+    # report who you are.
     if not force and not cfgmod.is_expired(state.config):
         requested = org or state.org_explicit
-        switching_account = bool(email) and email != state.config.email
-        if not switching_account:
-            if requested and requested != state.config.org:
-                base = resolved_base_url(state)
-                sess_ctx = ClientContext(
-                    base_url=base, token=state.config.session_token,
-                    timeout=state.timeout, verify=not state.insecure,
-                )
-                # Read memberships to validate the requested org. Unlike the post-OTP flow (where
-                # memberships are best-effort), here a failed read must surface — otherwise an
-                # empty membership set would mis-reject a valid org as "not a member". A dead/
-                # expired session (AuthError) or outage (NetworkError) propagates to the chokepoint.
-                su = get_session_user(sess_ctx)
-                slugs, is_admin = su.org_slugs, su.is_instance_admin
-                # Validates membership / admin-accessibility (raises a clean usage error on a
-                # bad slug) exactly like a fresh login, then persists the new active tenant.
-                chosen, _ = _resolve_login_org(
-                    state, requested, slugs, is_admin, saved=state.config.org, probe_ctx=sess_ctx
-                )
-                state.config.org = chosen
-                cfgmod.save_config(state.config)
-                analytics.capture("org_selected")  # name-only (no slug value)
-                if state.json:
-                    output.emit_json({
-                        "logged_in": True, "email": state.config.email, "org": chosen,
-                        "already_signed_in": True, "switched_org": True,
-                    })
-                else:
-                    output.signed_in(state.config.email, chosen)
-                return
+        if requested and requested != state.config.org:
+            base = resolved_base_url(state)
+            sess_ctx = ClientContext(
+                base_url=base, token=state.config.session_token,
+                timeout=state.timeout, verify=not state.insecure,
+            )
+            # Read memberships to validate the requested org. Unlike the fresh login (where
+            # memberships are best-effort), here a failed read must surface — otherwise an
+            # empty membership set would mis-reject a valid org as "not a member". A dead/
+            # expired session (AuthError) or outage (NetworkError) propagates to the chokepoint.
+            su = get_session_user(sess_ctx)
+            slugs, is_admin = su.org_slugs, su.is_instance_admin
+            # Validates membership / admin-accessibility (raises a clean usage error on a
+            # bad slug) exactly like a fresh login, then persists the new active tenant.
+            chosen, _ = _resolve_login_org(
+                state, requested, slugs, is_admin, saved=state.config.org, probe_ctx=sess_ctx
+            )
+            state.config.org = chosen
+            cfgmod.save_config(state.config)
+            analytics.capture("org_selected")  # name-only (no slug value)
             if state.json:
-                output.emit_json(
-                    {
-                        "logged_in": True,
-                        "email": state.config.email,
-                        "org": state.config.org,
-                        "already_signed_in": True,
-                    }
-                )
+                output.emit_json({
+                    "logged_in": True, "email": state.config.email, "org": chosen,
+                    "already_signed_in": True, "switched_org": True,
+                })
             else:
-                output.already_signed_in(state.config.email, state.config.org)
+                output.signed_in(state.config.email, chosen)
             return
+        if state.json:
+            output.emit_json(
+                {
+                    "logged_in": True,
+                    "email": state.config.email,
+                    "org": state.config.org,
+                    "already_signed_in": True,
+                }
+            )
+        else:
+            output.already_signed_in(state.config.email, state.config.org)
+        return
     base = resolved_base_url(state)
     # On a real TTY (not --json / pipes / CI) run the single-box interactive flow; everything
     # else keeps the plain prompt flow below (which the test runner + scripts rely on).
     if not state.json and selectmod.login_box_supported():
-        _login_interactive(state, base, email, org)
+        _login_interactive(state, base, org)
         return
     output.auth_header()
-    method = "email"
-    creds = None
-    # A terminal this can't draw the box on (Windows). Pipes, CI and `--json` skip this, and so
-    # does a redirected stderr: the link and the waiting would go to that file, out of sight.
-    if not state.json and not email and selectmod.stdin_is_tty() and selectmod.stderr_is_tty():
-        email = str(output.prompt("email, or just press enter for a browser link", default="")).strip()
-        if not email:
-            try:
-                creds = _browser_login_plain(state, base)
-            except KeyboardInterrupt:
-                output.info("cancelled — not signed in")
-                return
-            method = "browser" if creds else "email"
-    if creds is None:
-        if not email:
-            email = output.prompt("email")
-        auth.request_otp(base, email, timeout=state.timeout, verify=not state.insecure)
-        output.code_sent(email)
-        code = output.prompt("code")
-        creds = auth.verify_otp(
-            base, email, str(code).strip(), timeout=state.timeout, verify=not state.insecure
-        )
-    token, expires_in, user = creds
+    try:
+        token, expires_in, user = _browser_login_plain(state, base)
+    except KeyboardInterrupt:
+        # A person changed their mind. A script that was interrupted has to see that it was.
+        if state.json or not selectmod.stdin_is_tty():
+            raise
+        output.info("cancelled — not signed in")
+        return
     # Persist the token first so we can query the session for authoritative memberships:
-    # the OTP-verify payload is slim (no memberships / is_instance_admin) — only
+    # the claim's payload is slim (no memberships / is_instance_admin) — only
     # GET /api/auth/session returns them.
     auth.persist_session(state.config, base, token, expires_in, user, insecure=state.insecure)
     analytics.identify(state.config.user_id)
@@ -498,7 +406,7 @@ def login(
     )
     state.config.org = chosen  # persist the active tenant (or clear it if unresolved)
     cfgmod.save_config(state.config)
-    who = user.get("email") or email
+    who = user.get("email")
 
     if needs_selection:
         # Multi-org, non-interactive, no --org: token is saved but no tenant is active.
@@ -522,7 +430,7 @@ def login(
                         f"{slugs[0]}`) or `fp orgs switch <slug>`.")
         raise typer.Exit(code=2)
 
-    analytics.capture("logged_in", {"method": method})  # no email/id/org value
+    analytics.capture("logged_in", {"method": "browser"})  # no email/id/org value
     if state.json:
         output.emit_json(
             {"logged_in": True, "email": who, "org": chosen, "expires_in_secs": expires_in}

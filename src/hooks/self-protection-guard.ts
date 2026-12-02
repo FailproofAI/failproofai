@@ -104,12 +104,12 @@ const COMMAND_LOOKUP_OPTION_RE = /^-[pvV]+$/;
  * What a lookup's output may be piped into and still be only read. A lookup
  * prints the binary's path, so piped into a shell, `xargs`, `source` or
  * `while read p; do $p …` it runs the binary. None of these can write it to a
- * file either (`sort -o`, `uniq IN OUT`, `xxd IN OUT` and `less -o` can, so
- * they are not here), which a later `$(cat file)` would run.
+ * file either (`sort -o`, `uniq IN OUT`, `xxd IN OUT`, `less -o` and macOS's
+ * `base64 -o` can, so they are not here), which a later `$(cat file)` would run.
  */
 const LOOKUP_OUTPUT_READERS = new Set([
   "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "wc", "cut", "tr",
-  "column", "nl", "od", "base64", "md5sum", "sha1sum", "sha256sum",
+  "column", "nl", "od", "md5sum", "sha1sum", "sha256sum",
 ]);
 
 /**
@@ -191,6 +191,9 @@ const RUNNER_COMMAND_OPTIONS: Record<string, { short: string; long: readonly str
 
 /** Bare operands a runner reads before its command: `timeout`'s duration, `chroot`'s root, `flock`'s lock file. */
 const RUNNER_OPERANDS: Record<string, number> = { repeat: 1, timeout: 1, chroot: 1, flock: 1, chrt: 1, taskset: 1, su: 1, runuser: 1, script: 1 };
+
+/** Runners whose operand is always a path, never the command: a lock file, a new root, a typescript file. */
+const PATH_OPERAND_RUNNERS = new Set(["flock", "chroot", "script"]);
 
 /**
  * What a runner option token consumes: the words after it to skip, any glued
@@ -423,7 +426,7 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][], strict
         }
         if (glued || commandNext) operands = 0;
         i += 1 + skip;
-      } else if (operands > 0 && !isSelfCommandWord(token, true)) {
+      } else if (operands > 0 && (PATH_OPERAND_RUNNERS.has(runner) || !isSelfCommandWord(token, true))) {
         // An operand is never the binary itself: `runuser -u node failproofai`.
         operands--;
         i++;
@@ -478,7 +481,9 @@ function findCouldListSelf(args: string[]): boolean {
       names.push(arg === "-iname" ? name.toLowerCase() : name);
     }
   });
-  return names.length === 0 || names.some((name) => SELF_BINARY_TOKEN_RE.test(name) || globMatches(name, "failproofai"));
+  // Tests are joined by AND unless an `-o` joins them.
+  const matches = (name: string) => SELF_BINARY_TOKEN_RE.test(name) || globMatches(name, "failproofai");
+  return names.length === 0 || (args.some((arg) => arg === "-o" || arg === "-or") ? names.some(matches) : names.every(matches));
 }
 
 /**
@@ -754,7 +759,7 @@ const SELF_LOOKUP_HEADS = new Set(["command", "which", "type", "whence", "where"
  * it, though each can store it (`sort -o`, `tee`): a lookup the walk never
  * blanks (`which`, `type`) is allowed into these, as main allowed it.
  */
-const LOOKUP_OUTPUT_SINKS = new Set(["sort", "uniq", "less", "more", "xxd", "jq", "tee"]);
+const LOOKUP_OUTPUT_SINKS = new Set(["sort", "uniq", "less", "more", "xxd", "jq", "tee", "base64"]);
 
 const STDIN_RUNNERS = new Set([...SHELL_RUNNERS, "source", ".", "eval", "busybox"]);
 

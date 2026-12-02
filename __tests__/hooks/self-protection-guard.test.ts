@@ -399,6 +399,9 @@ describe("hooks/self-protection-guard", () => {
       "which failproofai | sed e",
       "which failproofai | xargs bun",
       "which failproofai | xargs npm exec",
+      // macOS's base64 -o writes a file.
+      "command -v failproofai | base64 -o /tmp/p; $(base64 -D -i /tmp/p) config --pause",
+      "find /usr/local/bin -name '*.sh' -o -name failproofai -exec {} config --pause \\;",
     ])("blocks %s, which runs the binary", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -545,6 +548,8 @@ describe("hooks/self-protection-guard", () => {
       "chroot /srv/failproofai-root ls",
       "echo failproofai | xargs npm view",
       "ls; echo $_",
+      "flock /tmp/failproofai true",
+      "find . -name failproofai -name '*.sh' -exec {} \\;",
     ])("still allows %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -561,8 +566,6 @@ describe("hooks/self-protection-guard", () => {
         Array(2000).fill("echo {a,b}{c,d}").join("; "),
         "env " + "-S".repeat(64000),
         "script -c" + "-c".repeat(64000),
-        // A spread of this many words threw a RangeError, which the evaluator reads as no verdict.
-        "env -S'" + "x ".repeat(150000) + "'",
       ]) {
         const started = performance.now();
         await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }));
@@ -579,6 +582,15 @@ describe("hooks/self-protection-guard", () => {
     ])("names the pause in %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).reason).toMatch(/Pausing failproofai enforcement/);
+    });
+
+    it("judges a glued -S value of 150,000 words without crashing", async () => {
+      // A spread of this many words threw a RangeError, which the deny-on-crash
+      // wrapper would hide; the command names no failproofai, so it is allowed.
+      const started = performance.now();
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "env -S'" + "x ".repeat(150000) + "'" } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+      expect(performance.now() - started).toBeLessThan(2000);
     });
 
     it("still blocks an alias that runs the binary", async () => {

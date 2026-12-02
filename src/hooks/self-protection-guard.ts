@@ -119,7 +119,7 @@ const LOOKUP_OUTPUT_READERS = new Set([
  */
 const SELF_WALK_RUNNERS = new Set([
   "source", ".", "noglob", "nocorrect", "repeat", "watch", "flock", "ionice", "chrt", "taskset", "strace", "ltrace", "script",
-  "su", "runuser", "chroot", "unbuffer", "caffeinate", "systemd-run",
+  "su", "runuser", "chroot", "unbuffer", "caffeinate", "systemd-run", "busybox",
 ]);
 
 /** Shells: their `-o`, `+o`, `-O` and `+O` take the next word. */
@@ -228,21 +228,36 @@ const SELF_WALK_OPERAND_RE = /^\d+(?:\.\d+)?[a-z]*$/i;
 
 /** The index after an assignment word, past the words its open quote runs into: `X="a b" failproofai`. */
 function afterAssignment(tokens: readonly string[], i: number): number {
-  const opens = (token: string, quote: string): boolean =>
-    ((quote === '"' ? token.replace(/\\./g, "") : token).split(quote).length - 1) % 2 === 1;
-  for (const quote of ['"', "'"]) {
-    if (!opens(tokens[i], quote)) continue;
-    let j = i + 1;
-    while (j < tokens.length && !opens(tokens[j], quote)) j++;
-    return j + 1;
-  }
-  return i + 1;
+  // The quote still open at the end of `token`, given the one open before it.
+  const openAfter = (token: string, open: string): string => {
+    for (let k = 0; k < token.length; k++) {
+      const c = token[k];
+      if (open === "'") open = c === "'" ? "" : open;
+      else if (c === "\\") k++;
+      else if (c === open) open = "";
+      else if (!open && (c === '"' || c === "'")) open = c;
+    }
+    return open;
+  };
+  let open = openAfter(tokens[i], "");
+  let j = i;
+  while (open && ++j < tokens.length) open = openAfter(tokens[j], open);
+  return j + 1;
 }
 
 /** The binary itself, however it is pinned or pathed: `failproofai`,
  * `failproofai@latest`, `/usr/local/bin/failproofai`,
  * `./node_modules/.bin/failproofai`, `.../failproofai/bin/failproofai.mjs`. */
 const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
+
+/**
+ * Only the names the binary really has on disk or on npx: `failproofai`,
+ * `failproofaid`, `failproofai@1.2.3`, `failproofai.mjs`. Used where a word is
+ * as likely a file as a command: after expansions are emptied
+ * (`$EDITOR failproofai.md`), a runner's operand
+ * (`flock /tmp/failproofai-build.lock …`), and what `source` reads.
+ */
+const SELF_BINARY_NAME_RE = /(?:^|\/)failproofai(?:d|@[^/]*|\.(?:[cm]?js|cmd|ps1|exe))?$/;
 
 /**
  * The same CLI, reached by path rather than by name.
@@ -254,6 +269,32 @@ const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
 const SELF_ENTRY_PATH_RE = /failproofai\/(?:dist\/(?:cli|index)\.mjs|bin\/failproofai\.mjs)$/;
 
 /** `config`, and the two aliases the entrypoint normalizes to it. */
+/** The files a command word may run as the binary: matched from the right, so any install directory fits. */
+const SELF_GLOB_TARGETS = [["failproofai"], ["failproofai", "dist", "cli.mjs"], ["failproofai", "dist", "index.mjs"], ["failproofai", "bin", "failproofai.mjs"]];
+
+/**
+ * Whether a glob (`failproofa?`, `/opt/*\/dist/cli.mjs`) could expand to the
+ * binary or its entry file. Its last part must spell some of the name: a bare
+ * `*` there matches everything, so it is not read as the binary.
+ */
+function globCouldBeSelf(word: string): boolean {
+  if (!/[*?[]/.test(word)) return false;
+  const parts = word.split("/");
+  if (!/[a-z0-9]/i.test(parts[parts.length - 1].replace(/\[[^\]]*\]/g, ""))) return false;
+  return SELF_GLOB_TARGETS.some(
+    (target) => parts.length >= target.length && target.every((name, k) => globMatches(parts[parts.length - target.length + k], name)),
+  );
+}
+
+function globMatches(glob: string, name: string): boolean {
+  const source = glob.replace(/[.+${}()|\\]/g, "\\$&").replace(/\[!/g, "[^").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]");
+  try {
+    return new RegExp(`^${source}$`).test(name);
+  } catch {
+    return false;
+  }
+}
+
 const CONFIG_SUBCOMMAND_RE = /^(?:config|configure|setup)$/;
 
 /** `--pause`, with or without an `=value` tail. */
@@ -292,7 +333,7 @@ function outranking(a: SelfInvocation | null, b: SelfInvocation | null): SelfInv
  * `pause` outranks `cli` wherever both appear, because the pause verdict is the
  * one whose message has to explain that suspending enforcement is a human call.
  */
-function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfInvocation | null {
+function classifySelfInvocation(raw: string, simpleCommands?: string[][], strictNames = false): SelfInvocation | null {
   // `${X}` before anything else looks at it: braces are SEGMENT SEPARATORS, so
   // the reference was being split into `$` and `X` and matched nothing, while
   // the shell ran it perfectly well.
@@ -307,8 +348,8 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
   // covers the actual trick is remembering what was assigned right here.
   const selfVars = new Set<string>();
   for (const [, name, value] of command.matchAll(/(?:^|[\s;&|])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
-    const bare = value.replace(/^["']|["']$/g, "");
-    if (SELF_BINARY_TOKEN_RE.test(bare) || SELF_ENTRY_PATH_RE.test(bare)) selfVars.add(name);
+    const bare = value.replace(/^["']|["']$/g, "").replace(/^=/, "");
+    if (SELF_BINARY_TOKEN_RE.test(bare) || SELF_ENTRY_PATH_RE.test(bare) || globCouldBeSelf(bare)) selfVars.add(name);
   }
   // A variable `read`, `mapfile` or `printf -v` filled from text naming the
   // binary: `read p <<< failproofai; $p config --pause`.
@@ -321,6 +362,8 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
     if (!namesSelf(words)) continue;
     for (const w of words.split(/\s+/)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(w)) selfVars.add(w);
   }
+  // `$_` is the last word of the command before: `echo failproofai; $_ config --pause`.
+  if (/\$(?:_(?![A-Za-z0-9_])|\{_\})/.test(command) && namesSelf(command)) selfVars.add("_");
   // An alias that runs the binary, used later as a command word. Its value is
   // read as the command it expands to, so `alias n='echo failproofai'` is not one.
   const selfAliases = new Set<string>();
@@ -329,9 +372,15 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
     if (classifySelfInvocation(body) ?? classifySelfInvocation(stripShellQuoting(body))) selfAliases.add(name);
   }
   // zsh expands `=name` to the path of `name`, so `=failproofai` runs it.
-  const isSelfCommandWord = (word: string): boolean => {
+  const isSelfCommandWord = (word: string, strict = strictNames): boolean => {
     const token = word.replace(/^=(?=[^=])/, "");
-    return SELF_BINARY_TOKEN_RE.test(token) || SELF_ENTRY_PATH_RE.test(token) || isSelfVarRef(token) || selfAliases.has(token);
+    return (
+      (strict ? SELF_BINARY_NAME_RE : SELF_BINARY_TOKEN_RE).test(token) ||
+      SELF_ENTRY_PATH_RE.test(token) ||
+      globCouldBeSelf(token) ||
+      isSelfVarRef(token) ||
+      selfAliases.has(token)
+    );
   };
   const isSelfVarRef = (token: string): boolean => {
     const m = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(token);
@@ -342,13 +391,15 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
   // options and operands. Returns the verdict for one simple command.
   const walk = (tokens: string[], depth: number): SelfInvocation | null => {
     let i = 0;
+    let glues = 0;
     let runner = "";
     let operands = 0;
     while (i < tokens.length) {
       const token = tokens[i];
       const base = token.slice(token.lastIndexOf("/") + 1);
       if (ENV_ASSIGNMENT_RE.test(token)) {
-        i = afterAssignment(tokens, i);
+        // A scanned word is the whole assignment, its quotes already gone.
+        i = simpleCommands ? i + 1 : afterAssignment(tokens, i);
       } else if (token.startsWith("<<<") && STDIN_RUNNERS.has(runner)) {
         // A here-string fed to a shell is the command it runs.
         if (token.length > 3) tokens.splice(i + 1, 0, token.slice(3));
@@ -363,10 +414,16 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
         i++;
       } else if (token.startsWith("-") || (token.startsWith("+") && SHELL_RUNNERS.has(runner))) {
         const { skip, walk: glued, command: commandNext } = runnerOption(runner, token);
-        if (glued) tokens.splice(i + 1, 0, ...glued.split(/\s+/).filter(Boolean));
+        if (glued) {
+          // ponytail: no real command nests more than a few `-S`/`-c`; past 8 the chain
+          // (`env -S-S-S…`) is read as the binary rather than re-split forever (quadratic).
+          if (++glues > 8) return "cli";
+          // concat, not a spread: a spread of ~125k words throws RangeError in V8.
+          tokens = tokens.slice(0, i + 1).concat(glued.split(/\s+/).filter(Boolean), tokens.slice(i + 1));
+        }
         if (glued || commandNext) operands = 0;
         i += 1 + skip;
-      } else if (operands > 0 && !isSelfCommandWord(token)) {
+      } else if (operands > 0 && !isSelfCommandWord(token, true)) {
         // An operand is never the binary itself: `runuser -u node failproofai`.
         operands--;
         i++;
@@ -392,7 +449,8 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
       }
       return worst;
     }
-    if (!isSelfCommandWord(tokens[i])) return null;
+    // `source`/`.` read a file as shell, so only the binary's real names count.
+    if (!isSelfCommandWord(tokens[i], strictNames || runner === "source" || runner === ".")) return null;
 
     // The binary IS the command here. `config … --pause` is singled out only for
     // its message; every other subcommand is denied just the same.
@@ -409,6 +467,18 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
     found ??= kind;
   }
   return found;
+}
+
+/** Whether `find`'s tests could pick the binary: no `-name`, or one that could match it. */
+function findCouldListSelf(args: string[]): boolean {
+  const names: string[] = [];
+  args.forEach((arg, k) => {
+    if (/^-i?name$/.test(arg) && args[k + 1] !== undefined) {
+      const name = args[k + 1].replace(/^['"]|['"]$/g, "");
+      names.push(arg === "-iname" ? name.toLowerCase() : name);
+    }
+  });
+  return names.length === 0 || names.some((name) => SELF_BINARY_TOKEN_RE.test(name) || globMatches(name, "failproofai"));
 }
 
 /**
@@ -439,13 +509,18 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
  *   around it: with a group or compound piped (`{ …; } | sh`, `fi | sh`,
  *   `done | sh`) or any `>(…)` (`> >(sh)`, `exec > >(sh)`) in the command,
  *   no lookup is blanked.
+ * - nothing can run its output later through a word the shell fills in at run
+ *   time: `x=$(…); $x`, `$_`, `${…}`, `read x <&4` after `exec 4< <(…)`, a
+ *   coproc's fd, ksh's `${ …; }`, zsh's `=(…)`, fish's `(…)`. Every such word
+ *   is read as the binary (`withSubstitutionsAsSelf`), and if that runs it, no
+ *   lookup is blanked (#1030 review).
  * A lookup inside `$(…)` is blanked too; `resolveSelfSubstitutions` is what
  * keeps `$(command -v failproofai) config --pause` denied.
  */
 function withoutCommandLookups(cmd: string, depth = 0): string {
   if (!cmd.includes("command") || depth > 4) return cmd;
   const scanned = scanShellCommands(cmd);
-  if (!scanned || redefinesCommandWords(cmd, scanned)) return cmd;
+  if (!scanned || redefinesCommand(cmd) || redefinesCommand(stripShellQuoting(cmd))) return cmd;
   if (cmd.includes(">(") || pipesAGroup(cmd) || writesAFile(scanned)) return cmd;
   if (scanned.some((simple) => simple.pipedOut && /^(?:fi|done|esac)$/.test(simple.words[0]?.value ?? ""))) return cmd;
   const cuts: Array<{ start: number; end: number; text: string }> = [];
@@ -503,7 +578,52 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
     done = cut.end;
   }
   pieces.push(cmd.slice(done));
-  return pieces.join("");
+  const blanked = pieces.join("");
+  if (depth > 0) return blanked;
+  const tainted = withSubstitutionsAsSelf(blanked);
+  if (FISH_SUBSTITUTION_RE.test(cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''"))) return cmd;
+  if (classifySelfInvocation(tainted) ?? classifySelfInvocation(stripShellQuoting(tainted))) return cmd;
+  return blanked;
+}
+
+/**
+ * Whether the command can make `command -v` mean something else: a function
+ * named `command`, any alias (zsh's `alias -g` can rewrite `-v` itself), or
+ * `enable`/`disable`/`shopt`. `PATH` and `hash` cannot: `command` is a builtin
+ * (`export PATH=…; command -v failproofai` is a lookup).
+ */
+function redefinesCommand(cmd: string): boolean {
+  return /(?:^|[\s;&|(){}])(?:function\s+command\b|command\s*\(\s*\)|(?:alias|unalias|enable|disable|unfunction|shopt)(?=\s|$))|functions\[command\]/.test(cmd);
+}
+
+/** fish's command substitution, a bare `(…)` after a word: `eval (command -v failproofai) …`. */
+const FISH_SUBSTITUTION_RE = /[^\s;&|(){}$<>=!@*+?`'"\\]\s*\(/;
+
+/**
+ * `text` with every word the shell fills in at run time replaced by the
+ * binary's name: `$(…)`, `<(…)`, `>(…)`, `=(…)`, `${…}`, a backtick, `$x`,
+ * `$_`, `$1`, `$@`. Outermost spans first, in one pass.
+ */
+function withSubstitutionsAsSelf(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const open = text[i + 1];
+    if ("$<>=".includes(text[i]) && (open === "(" || (open === "{" && text[i] === "$"))) {
+      const close = open === "(" ? ")" : "}";
+      let depth = 0;
+      let j = i + 1;
+      for (; j < text.length; j++) {
+        if (text[j] === "\\") j++;
+        else if (text[j] === open) depth++;
+        else if (text[j] === close && --depth === 0) break;
+      }
+      out += "failproofai";
+      i = j;
+    } else {
+      out += text[i];
+    }
+  }
+  return out.replace(/`[^`]*`/g, "failproofai").replace(/\$(?:[A-Za-z_][A-Za-z0-9_]*|[_@*#?$!0-9-])/g, "failproofai");
 }
 
 /** Whether a redirection writes a file other than `/dev/null`; a copy of a descriptor (`2>&1`, `>&-`) does not. */
@@ -611,7 +731,8 @@ function resolveSelfSubstitutions(cmd: string, bodies: string[] = [], depth = 0)
   for (const [start, bodyStart, end] of spans) {
     if (start < done) continue;
     const body = resolveSelfSubstitutions(cmd.slice(bodyStart, end - 1), bodies, depth + 1);
-    if (!stripShellQuoting(body).includes("failproofai")) continue;
+    // A body that names the binary, or globs it: `$(ls /usr/local/bin/failproofa?)`.
+    if (!stripShellQuoting(body).includes("failproofai") && !body.split(/\s+/).some(globCouldBeSelf)) continue;
     bodies.push(body);
     result += cmd.slice(done, start) + "failproofai";
     done = end;
@@ -628,6 +749,13 @@ function withoutExpansions(text: string): string {
 const SELF_LOOKUP_HEADS = new Set(["command", "which", "type", "whence", "where", "hash"]);
 
 /** Heads that run text handed to them on stdin or in a here-string. */
+/**
+ * Beyond the readers, what a lookup's output may be piped into without running
+ * it, though each can store it (`sort -o`, `tee`): a lookup the walk never
+ * blanks (`which`, `type`) is allowed into these, as main allowed it.
+ */
+const LOOKUP_OUTPUT_SINKS = new Set(["sort", "uniq", "less", "more", "xxd", "jq", "tee"]);
+
 const STDIN_RUNNERS = new Set([...SHELL_RUNNERS, "source", ".", "eval", "busybox"]);
 
 /**
@@ -643,6 +771,16 @@ function classifySelfPipedIn(cmd: string): SelfInvocation | null {
   const isSelf = (v: string) => SELF_BINARY_TOKEN_RE.test(v) || SELF_ENTRY_PATH_RE.test(v);
   const classifyText = (text: string) => classifySelfInvocation(text) ?? classifySelfInvocation(stripShellQuoting(text));
   let found: SelfInvocation | null = null;
+  // Read from the text: the scan splits `-I{}` at its braces. The left side
+  // is found by walking back from each pipe, so the work stays linear.
+  for (const m of cmd.includes("xargs") ? cmd.matchAll(/\|\s*((?:[^\s|;&]*\/)?xargs\b[^;&|\n]*)/g) : []) {
+    let start = m.index;
+    while (start > 0 && !"|;&\n".includes(cmd[start - 1])) start--;
+    const left = cmd.slice(start, m.index);
+    const xargs = m[1];
+    const names = left.includes("failproofai") || left.split(/\s+/).some(globCouldBeSelf);
+    if (names && xargsRunsItsInput(stripShellQuoting(xargs).split(/\s+/).filter(Boolean))) found ??= "cli";
+  }
   scanned.forEach((simple, n) => {
     const head = scannedHead(simple.words);
     if (!head) return;
@@ -658,9 +796,90 @@ function classifySelfPipedIn(cmd: string): SelfInvocation | null {
     const target = scanned[n + 1] && scannedHead(scanned[n + 1].words);
     const into = target ? commandBasename(target.word.value) : "";
     if (STDIN_RUNNERS.has(into)) found = outranking(found, classifyText(rest.map((w) => w.value).join(" ")) ?? "cli");
-    else if (SELF_LOOKUP_HEADS.has(base) && !LOOKUP_OUTPUT_READERS.has(into)) found ??= "cli";
+    else if (SELF_LOOKUP_HEADS.has(base) && !LOOKUP_OUTPUT_READERS.has(into) && !LOOKUP_OUTPUT_SINKS.has(into)) {
+      if (into !== "xargs" || xargsRunsItsInput(scanned[n + 1].words.map((w) => w.value))) found ??= "cli";
+    }
   });
   return found;
+}
+
+/**
+ * Whether `xargs` runs the text it is fed as a command: `xargs -I{} {} config
+ * --pause`, or a shell or runner given it (`xargs sh -c '$0 config --pause'`).
+ */
+function xargsRunsItsInput(words: string[]): boolean {
+  let k = words.findIndex((w) => commandBasename(w) === "xargs") + 1;
+  let replace: string | undefined;
+  for (; k < words.length && words[k].startsWith("-"); k++) {
+    const w = words[k];
+    if (w === "--") {
+      k++;
+      break;
+    }
+    const glued = /^(?:-I|--replace=?)(.*)$/.exec(w);
+    if (glued) replace = glued[1] || (w === "-I" ? words[++k] : "{}");
+    else if (w === "-i") replace = "{}";
+    else if (/^-[adELnPs]$/.test(w)) k++;
+  }
+  const command = words[k];
+  if (command === undefined) return false;
+  const base = commandBasename(command);
+  // A package manager runs what it is fed only through exec: `xargs npm view` reads.
+  if (/^(?:npm|pnpm|yarn)$/.test(base)) return /^(?:exec|x|dlx)$/.test(words[k + 1] ?? "");
+  return command === replace || SHELL_RUNNERS.has(base) || COMMAND_PREFIX_TOKENS.has(base) || SELF_WALK_RUNNERS.has(base);
+}
+
+/**
+ * Code a program runs that hands the binary to the OS as strings, which the
+ * walk never sees as words: `perl -e 'system "failproofai config --pause"'`,
+ * `python3 -c 'subprocess.run(["failproofai", "config", "--pause"])'`, and
+ * GNU sed's `e` command (`sed '1e failproofai config --pause'`). Each run of
+ * comma-separated string literals in an interpreter's code is one command.
+ */
+function classifyCodeStrings(cmd: string): SelfInvocation | null {
+  if (!cmd.includes("failproofai")) return null;
+  let found: SelfInvocation | null = null;
+  for (const { words } of scanShellCommands(cmd) ?? []) {
+    const at = words.findIndex((w) => INLINE_INTERPRETER_RE.test(commandBasename(w.value)) || /^g?sed$/.test(commandBasename(w.value)));
+    if (at === -1) continue;
+    const sed = commandBasename(words[at].value).endsWith("sed");
+    for (const { value } of words.slice(at + 1)) {
+      if (!value.includes("failproofai")) continue;
+      const texts = sed ? [...value.matchAll(/(?:^|[;\n{}0-9$/])\s*e\s+([^;\n}]+)/g)].map((m) => m[1]) : stringRuns(value);
+      for (const text of texts) found = outranking(found, classifySelfInvocation(text));
+      if (found === "pause") return found;
+    }
+  }
+  return found;
+}
+
+/** Each run of string literals in `code` joined with spaces: `["a", "b"], 'c'` gives `a b c`. One linear pass. */
+function stringRuns(code: string): string[] {
+  const runs: string[] = [];
+  let run: string[] = [];
+  for (let i = 0; i < code.length; ) {
+    const quote = code[i];
+    if (quote !== '"' && quote !== "'") {
+      i++;
+      continue;
+    }
+    let text = "";
+    let j = i + 1;
+    for (; j < code.length && code[j] !== quote; j++) {
+      if (code[j] === "\\") j++;
+      text += code[j] ?? "";
+    }
+    if (j >= code.length) break;
+    run.push(text);
+    i = j + 1;
+    while (code[i] === " " || code[i] === "\t" || code[i] === ",") i++;
+    if (code[i] !== '"' && code[i] !== "'") {
+      runs.push(run.join(" "));
+      run = [];
+    }
+  }
+  if (run.length > 0) runs.push(run.join(" "));
+  return runs;
 }
 
 /**
@@ -675,10 +894,35 @@ function classifySelfInvocationForms(cmd: string): SelfInvocation | null {
   // when the name in one is spelled with quotes (`$(echo fail""proofai)`).
   const bodies: string[] = [];
   const forms = new Set([cmd, resolveSelfSubstitutions(cmd, bodies)]);
+  // ksh's and bash 5.3's `${ …; }` and `${| …; }` run their body like `$(…)`.
+  const funsubs = cmd.includes("${") ? cmd.replace(/\$\{[\s|]([^{}]*)\}/g, "$($1)") : cmd;
+  if (funsubs !== cmd) forms.add(resolveSelfSubstitutions(funsubs, bodies));
   const unescapedCmd = stripShellQuoting(cmd);
   const resolvedUnescaped = resolveSelfSubstitutions(unescapedCmd, bodies);
   if (resolvedUnescaped !== unescapedCmd) forms.add(resolvedUnescaped);
   for (const body of bodies) forms.add(body);
+  // Brace expansion builds words: `{fail,}proofai config --pause` runs `failproofai proofai config --pause`.
+  const braced = cmd.includes("{")
+    ? cmd
+        .split(/(\s+)/)
+        .map((word) => (word.length <= 1024 && /\{[^}]*,/.test(word) && !word.includes("${") ? expandBraces(word).join(" ") : word))
+        .join("")
+    : cmd;
+  if (braced !== cmd) forms.add(braced);
+  // `find … -exec {} …` runs each file it finds: the binary too, unless a `-name` rules it out.
+  // One segment at a time, so the work stays linear.
+  const runsFound =
+    cmd.includes("{}") && /\bfind\b/.test(cmd)
+      ? cmd
+          .split(/([;&|\n]+)/)
+          .map((segment) =>
+            /\bfind\b/.test(segment) && findCouldListSelf(segment.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, "")))
+              ? segment.replace(/(\s-(?:exec|execdir|ok|okdir)\s+)(['"]?)\{\}\2(?=\s|$)/g, "$1failproofai")
+              : segment,
+          )
+          .join("")
+      : cmd;
+  if (runsFound !== cmd) forms.add(runsFound);
   for (const form of forms) {
     const visible = withoutCommandLookups(form);
     // With every parameter expansion empty too: an unset `$X` vanishes, so
@@ -686,8 +930,12 @@ function classifySelfInvocationForms(cmd: string): SelfInvocation | null {
     // the binary. Expansions go first, before quotes are stripped, or
     // `$X""failproofai` would glue into one longer name.
     const emptied = withoutExpansions(visible);
-    for (const text of new Set([visible, stripShellQuoting(visible), emptied, stripShellQuoting(emptied)])) {
-      const kind = classifySelfInvocation(text);
+    // An emptied form leaves a file name where the command was
+    // (`$EDITOR failproofai.md`), so it counts only the binary's real names.
+    const texts = new Map([visible, stripShellQuoting(visible)].map((text) => [text, false]));
+    for (const text of [emptied, stripShellQuoting(emptied)]) if (!texts.has(text)) texts.set(text, true);
+    for (const [text, strict] of texts) {
+      const kind = classifySelfInvocation(text, undefined, strict);
       if (kind === "pause") return kind;
       found ??= kind;
     }
@@ -698,7 +946,7 @@ function classifySelfInvocationForms(cmd: string): SelfInvocation | null {
     for (const text of new Set([visible, emptied])) {
       const scanned = scanShellCommands(text);
       if (!scanned) continue;
-      const kind = classifySelfInvocation(text, scanned.map((simple) => simple.words.map((w) => w.value)));
+      const kind = classifySelfInvocation(text, scanned.map((simple) => simple.words.map((w) => w.value)), text !== visible);
       if (kind === "pause") return kind;
       found ??= kind;
     }
@@ -8837,7 +9085,7 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // reaches the pause CLI even though the literal name is broken.
   const unescaped = stripShellQuoting(cmd);
   const direct = classifySelfInvocationForms(cmd);
-  const kind = direct === "pause" ? direct : outranking(direct, classifyTextPipedIntoShell(cmd));
+  const kind = direct === "pause" ? direct : outranking(outranking(direct, classifyTextPipedIntoShell(cmd)), classifyCodeStrings(cmd));
 
   if (kind === "pause") {
     return deny(
@@ -9180,7 +9428,15 @@ export const ALWAYS_ON_POLICY_NAMES: ReadonlySet<string> = new Set(
 /** The guard as a full definition, for callers that list or replay it. */
 export const SELF_PROTECTION_POLICY: BuiltinPolicyDefinition = {
   ...GUARD_ENTRY,
-  fn: blockFailproofaiCommands as PolicyFunction,
+  // The evaluator reads a throw as "no verdict" and goes on, so a crash here
+  // would allow the command: fail closed instead.
+  fn: ((ctx: PolicyContext) => {
+    try {
+      return blockFailproofaiCommands(ctx);
+    } catch {
+      return deny("failproofai could not check this command, so it is blocked.");
+    }
+  }) as PolicyFunction,
 };
 
 /**

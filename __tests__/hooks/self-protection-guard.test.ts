@@ -330,6 +330,9 @@ describe("hooks/self-protection-guard", () => {
       "time command -v failproofai",
       "time -p command -v failproofai",
       "command -v failproofai 2>&1 >/dev/null",
+      // PATH and hash cannot change what `command` is.
+      'export PATH="$HOME/.bun/bin:$PATH"; command -v failproofai',
+      "npm i -g failproofai && hash -r && command -v failproofai",
     ])("allows the lookup %s too", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -378,6 +381,24 @@ describe("hooks/self-protection-guard", () => {
       "exec > /tmp/p; command -v failproofai; $(cat /tmp/p) config --pause",
       "command -v failproofai | sort -o /tmp/p; $(cat /tmp/p) config --pause",
       "time -o command -v failproofai config --pause",
+      // The output kept and run later through a word the shell fills in.
+      "command -v failproofai; $_ config --pause",
+      'command -v failproofai >/dev/null; "$_" config --pause',
+      "command -v failproofai && ${_} config --pause",
+      "exec 4< <(command -v failproofai); read x <&4; $x config --pause",
+      "coproc CV { command -v failproofai; }; read x <&${CV[0]}; $x config --pause",
+      "x=${ command -v failproofai; }; $x config --pause",
+      "exec 4< =(command -v failproofai); read x <&4; $x config --pause",
+      "read x < =(command -v failproofai); $x config --pause",
+      "eval (command -v failproofai) config --pause",
+      "set x (command -v failproofai); eval $x config --pause",
+      // zsh's global alias can rewrite `-v` itself.
+      "alias -g -- -v='; failproofai config --pause;'\ncommand -v failproofai",
+      "export PATH=/tmp/x:$PATH; command -v failproofai | sh",
+      "which failproofai | xargs -I{} {} config --pause",
+      "which failproofai | sed e",
+      "which failproofai | xargs bun",
+      "which failproofai | xargs npm exec",
     ])("blocks %s, which runs the binary", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -446,6 +467,31 @@ describe("hooks/self-protection-guard", () => {
       // A lookup's output running inside the substitution around it.
       'echo "$(eval $(command -v failproofai) config --pause)"',
       "( echo `$(command -v failproofai) config --pause` )",
+      // Runners, globs, braces and programs that run strings.
+      "busybox sh -c 'failproofai config --pause'",
+      "busybox env failproofai config --pause",
+      "/proc/self/root/usr/local/bin/failproofa? config --pause",
+      "node /opt/fp/*/dist/cli.mjs config --pause",
+      "$(ls /usr/local/bin/failproofa?) config --pause",
+      "f=/usr/local/bin/failproofa?; $f config --pause",
+      "{fail,}proofai config --pause",
+      "perl -e 'system \"failproofai config --pause\"'",
+      "ruby -e 'system(\"failproofai\", \"config\", \"--pause\")'",
+      "python3 -c 'import subprocess; subprocess.run([\"failproofai\", \"config\", \"--pause\"])'",
+      "sed -n '1e failproofai config --pause' /etc/hostname",
+      "find /usr/local/bin -name failproofai -exec {} config --pause \\;",
+      "find /usr/local/bin -type f -exec {} config --pause \\;",
+      "find /usr/local/bin -name '*' -exec {} config --pause \\;",
+      "find /usr/local/bin -name failproofai | xargs -I{} {} config --pause",
+      "echo failproofai | xargs -I{} {} config --pause",
+      // A quote of the other kind inside an assignment's value.
+      'MSG="don\'t" X="a b" failproofai config --pause',
+      "A=\"it's\" B='x y' failproofai config --pause",
+      // ksh's `${ …; }`, zsh's `==name`, and `$_`.
+      "x=${ which failproofai; }; $x config --pause",
+      "x==failproofai; $x config --pause",
+      "echo failproofai; $_ config --pause",
+      ": failproofai; ${_} config --pause",
     ])("blocks %s, which main let through", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -472,6 +518,33 @@ describe("hooks/self-protection-guard", () => {
       'x=$(command -v failproofai); echo "$x"',
       // An alias that only prints the name.
       "alias show_name='echo failproofai'\nshow_name",
+      // Look-alikes of the rules above.
+      'command -v failproofai && echo "found (ok)"',
+      "command -v failproofai >/dev/null; echo $?",
+      '[ -x "$(command -v failproofai)" ] && echo ok',
+      "busybox sh -c 'ls -la'",
+      "ls /usr/local/bin/fail*",
+      "node dist/*.js build",
+      "cp notes{,.bak}",
+      "python3 -c 'print(\"hello\")'",
+      "sed -e 's/failproofai/fp/' README.md",
+      "find . -name '*.sh' -exec {} \\;",
+      "find . -name '*.ts' -exec grep -l foo {} +",
+      "grep -l failproofai -r . | xargs sed -n 1p",
+      "echo failproofai | xargs echo",
+      // Lookups into tools that only read or store, and files named after the project.
+      "which failproofai | xargs ls -la",
+      "type -a failproofai | sort | uniq",
+      "which failproofai | jq -R .",
+      "$EDITOR failproofai.md",
+      "$PYTHON failproofai_report.py",
+      "source failproofai.env",
+      ". ./failproofai.env",
+      "flock /tmp/failproofai-build.lock bun run build",
+      "script -q failproofai-session.log",
+      "chroot /srv/failproofai-root ls",
+      "echo failproofai | xargs npm view",
+      "ls; echo $_",
     ])("still allows %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -483,6 +556,13 @@ describe("hooks/self-protection-guard", () => {
         "$(".repeat(5000) + "command -v failproofai" + ")".repeat(5000),
         Array(2000).fill("command -v failproofai").join("; "),
         Array(2000).fill("alias a='echo failproofai'").join("; "),
+        "python3 -c '" + '"'.repeat(200000) + " failproofai'",
+        "command -v failproofai; " + "$(".repeat(5000) + "x" + ")".repeat(5000),
+        Array(2000).fill("echo {a,b}{c,d}").join("; "),
+        "env " + "-S".repeat(64000),
+        "script -c" + "-c".repeat(64000),
+        // A spread of this many words threw a RangeError, which the evaluator reads as no verdict.
+        "env -S'" + "x ".repeat(150000) + "'",
       ]) {
         const started = performance.now();
         await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }));

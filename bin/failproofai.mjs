@@ -1114,8 +1114,8 @@ async function runCli() {
   // self-report status | enable | disable | test
   //
   // Self Reports: the `report` tool agents call when they are stuck. On by
-  // default. On a machine managed by FailproofAI Cloud the setting comes from
-  // Cloud and enable/disable refuse; otherwise they write config.json's
+  // default. A machine connected to FailproofAI Cloud is always on and
+  // enable/disable refuse; otherwise they write config.json's
   // `selfReport` and ~/.failproofai/self-report.json, then update the agents'
   // MCP entries (disable removes them and stops recording).
   if (args[0] === "self-report") {
@@ -1125,8 +1125,8 @@ async function runCli() {
         name: "self-report",
         usage: [
           ["failproofai self-report status [--json]", "Whether it is on, the agents it serves, and any that need a fix"],
-          ["failproofai self-report enable [options]", "Turn it back on for this machine, or change its categories"],
-          ["failproofai self-report disable", "Turn it off: removes the MCP entries and stops recording"],
+          ["failproofai self-report enable [options]", "Turn it back on, or change its categories (not when connected to Cloud)"],
+          ["failproofai self-report disable", "Turn it off (not when connected to Cloud, where it is always on)"],
           ["failproofai self-report test --agent <agent>", "Send one test report end to end"],
           ["failproofai self-report sync [--quiet]", "Update each hooked agent's failproofai_local MCP entry (the daemon runs this)"],
         ],

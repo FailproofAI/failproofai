@@ -164,8 +164,8 @@ export interface SelfReportMcpSettings {
 /**
  * The bits of self-report.json this module needs, through the one settings
  * reader in ./self-report (`resolveSelfReport`). On by default: a missing file
- * is enabled off Cloud and disabled on a Cloud-enrolled machine until the
- * daemon writes it; an unparsable file is disabled. Disabled is reported on the
+ * is enabled and an unparsable one is disabled, except on a Cloud-enrolled
+ * machine, which is always enabled. Disabled is reported on the
  * port a local writer would record.
  */
 export function readSelfReportMcpSettings(path = selfReportSettingsPath()): SelfReportMcpSettings {
@@ -1842,7 +1842,7 @@ export function selfReportFailedAgents(results: readonly SelfReportMcpResult[]):
  */
 export function selfReportSummaryLine(
   results: readonly SelfReportMcpResult[],
-  state: "on" | "off" | "waiting" | "unreadable" | "removed",
+  state: "on" | "off" | "unreadable" | "removed",
 ): string | null {
   const s = selfReportSummary(results, state);
   if (!s) return null;
@@ -1852,7 +1852,7 @@ export function selfReportSummaryLine(
 /** `selfReportSummaryLine` before it is drawn: for a caller with its own screen kit. */
 export function selfReportSummary(
   results: readonly SelfReportMcpResult[],
-  state: "on" | "off" | "waiting" | "unreadable" | "removed",
+  state: "on" | "off" | "unreadable" | "removed",
 ): { ok: boolean; text: string; fix?: string } | null {
   const failed = selfReportFailedAgents(results).map(displayName);
   const n = (k: number) => `${k} ${k === 1 ? "agent" : "agents"}`;
@@ -1864,7 +1864,7 @@ export function selfReportSummary(
     const removed = agentsWhere(results, (r) => r.action === "removed").length;
     text = removed > 0 ? `Self Reports: removed from ${n(removed)}` : null;
   } else {
-    text = state === "waiting" ? "Self Reports: off until Cloud sends this machine's setting" : "Self Reports: off";
+    text = "Self Reports: off";
   }
   if (failed.length === 0) return text ? { ok: true, text } : null;
   const problem = `not updated for ${failed.join(", ")}`;

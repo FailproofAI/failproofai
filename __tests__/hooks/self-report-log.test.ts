@@ -60,7 +60,6 @@ describe("the one Self Reports line", () => {
   it("off is one line whatever was removed, and names Cloud while it waits for it", () => {
     const removed = Array.from({ length: 12 }, (_, i) => r(`a${i}`, "removed"));
     expect(selfReportSummaryLine(removed, "off")).toBe("✓ Self Reports: off");
-    expect(selfReportSummaryLine(removed, "waiting")).toBe("✓ Self Reports: off until Cloud sends this machine's setting");
     expect(selfReportSummaryLine([r("claude", "removed"), r("codex", "removed")], "removed")).toBe("✓ Self Reports: removed from 2 agents");
     expect(selfReportSummaryLine([r("claude", "unchanged", { transport: null })], "removed")).toBeNull();
   });

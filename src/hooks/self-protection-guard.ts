@@ -103,11 +103,13 @@ const COMMAND_LOOKUP_OPTION_RE = /^-[pvV]+$/;
 /**
  * What a lookup's output may be piped into and still be only read. A lookup
  * prints the binary's path, so piped into a shell, `xargs`, `source` or
- * `while read p; do $p …` it runs the binary.
+ * `while read p; do $p …` it runs the binary. None of these can write it to a
+ * file either (`sort -o`, `uniq IN OUT`, `xxd IN OUT` and `less -o` can, so
+ * they are not here), which a later `$(cat file)` would run.
  */
 const LOOKUP_OUTPUT_READERS = new Set([
-  "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "wc", "cut", "tr", "sort", "uniq",
-  "less", "more", "column", "nl", "od", "xxd", "base64", "md5sum", "sha1sum", "sha256sum",
+  "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "wc", "cut", "tr",
+  "column", "nl", "od", "base64", "md5sum", "sha1sum", "sha256sum",
 ]);
 
 /**
@@ -278,6 +280,11 @@ const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
  */
 type SelfInvocation = "pause" | "cli";
 
+/** Two verdicts merged: `pause` outranks `cli`. */
+function outranking(a: SelfInvocation | null, b: SelfInvocation | null): SelfInvocation | null {
+  return a === "pause" || b === "pause" ? "pause" : (a ?? b);
+}
+
 /**
  * Classify a command by what it does to failproofai itself, or null when it
  * does nothing to failproofai at all.
@@ -314,10 +321,12 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
     if (!namesSelf(words)) continue;
     for (const w of words.split(/\s+/)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(w)) selfVars.add(w);
   }
-  // An alias defined as the binary, used later as a command word.
+  // An alias that runs the binary, used later as a command word. Its value is
+  // read as the command it expands to, so `alias n='echo failproofai'` is not one.
   const selfAliases = new Set<string>();
   for (const [, name, value] of command.matchAll(/(?:^|[\s;&|(])alias\s+(?:-\S+\s+)*([^\s=;&|]+)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
-    if (namesSelf(value.replace(/^["']|["']$/g, ""))) selfAliases.add(name);
+    const body = value.replace(/^["']|["']$/g, "");
+    if (classifySelfInvocation(body) ?? classifySelfInvocation(stripShellQuoting(body))) selfAliases.add(name);
   }
   // zsh expands `=name` to the path of `name`, so `=failproofai` runs it.
   const isSelfCommandWord = (word: string): boolean => {
@@ -421,6 +430,9 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][]): SelfI
  *   it, so the shell and this scan cannot disagree about where it starts.
  * - nothing in the command can redefine `command` (a function or alias), and no
  *   double-quoted substitution exists for the scan to misread.
+ * - nothing in the command writes a file (`> p`, `>> p`, `&> p`, `exec > p`,
+ *   `{ …; } > p`): `command -v failproofai > p; $(cat p) config --pause` runs
+ *   the path it saved. Only `/dev/null` and descriptor copies (`2>&1`) are fine.
  * - its output is not piped into anything but readers, the whole way down:
  *   the output is the binary's path, so `command -v failproofai | sh` and
  *   `… | head -1 | sh` run it. Nor can it reach a pipe or a process from
@@ -434,7 +446,7 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
   if (!cmd.includes("command") || depth > 4) return cmd;
   const scanned = scanShellCommands(cmd);
   if (!scanned || redefinesCommandWords(cmd, scanned)) return cmd;
-  if (cmd.includes(">(") || pipesAGroup(cmd)) return cmd;
+  if (cmd.includes(">(") || pipesAGroup(cmd) || writesAFile(scanned)) return cmd;
   if (scanned.some((simple) => simple.pipedOut && /^(?:fi|done|esac)$/.test(simple.words[0]?.value ?? ""))) return cmd;
   const cuts: Array<{ start: number; end: number; text: string }> = [];
   for (const word of scanned.flatMap((simple) => simple.words)) {
@@ -458,7 +470,10 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
       const v = words[at].value;
       if (/^[<>&|]+$/.test(v)) at += 2;
       else if (/^\d+$/.test(v) && words[at + 1]?.start === words[at].end && /^[<>]/.test(words[at + 1].value)) at += 3;
-      else if (ENV_ASSIGNMENT_RE.test(v) || SHELL_KEYWORD_PREFIXES.has(v) || v === "builtin") at++;
+      // `time` (and `time -p`) times the lookup; where it is a program, not the
+      // reserved word, it runs a `command` program, which only looks up too.
+      else if (ENV_ASSIGNMENT_RE.test(v) || SHELL_KEYWORD_PREFIXES.has(v) || v === "builtin" || v === "time") at++;
+      else if (v === "-p" && words[at - 1]?.value === "time") at++;
       else break;
     }
     if (words[at]?.value !== "command") return;
@@ -489,6 +504,17 @@ function withoutCommandLookups(cmd: string, depth = 0): string {
   }
   pieces.push(cmd.slice(done));
   return pieces.join("");
+}
+
+/** Whether a redirection writes a file other than `/dev/null`; a copy of a descriptor (`2>&1`, `>&-`) does not. */
+function writesAFile(scanned: ShellSimple[]): boolean {
+  return scanned.some(({ words }) =>
+    words.some((w, k) => {
+      if (w.quoted || !/^[<>&|]+$/.test(w.value) || !w.value.includes(">")) return false;
+      const target = words[k + 1]?.value ?? "";
+      return target !== "/dev/null" && !(w.value.endsWith("&") && /^(?:\d+|-)$/.test(target));
+    }),
+  );
 }
 
 /**
@@ -625,13 +651,13 @@ function classifySelfPipedIn(cmd: string): SelfInvocation | null {
     // A here-string fed to a shell is a command line.
     if (STDIN_RUNNERS.has(base)) {
       rest.forEach((w, k) => {
-        if (w.value === "<<<" && rest[k + 1]) found = classifyText(rest[k + 1].value) ?? found;
+        if (w.value === "<<<" && rest[k + 1]) found = outranking(found, classifyText(rest[k + 1].value));
       });
     }
     if (!simple.pipedOut || !rest.some((w) => isSelf(w.value))) return;
     const target = scanned[n + 1] && scannedHead(scanned[n + 1].words);
     const into = target ? commandBasename(target.word.value) : "";
-    if (STDIN_RUNNERS.has(into)) found = classifyText(rest.map((w) => w.value).join(" ")) ?? "cli";
+    if (STDIN_RUNNERS.has(into)) found = outranking(found, classifyText(rest.map((w) => w.value).join(" ")) ?? "cli");
     else if (SELF_LOOKUP_HEADS.has(base) && !LOOKUP_OUTPUT_READERS.has(into)) found ??= "cli";
   });
   return found;
@@ -8810,7 +8836,8 @@ function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult 
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
   const unescaped = stripShellQuoting(cmd);
-  const kind = classifySelfInvocationForms(cmd) ?? classifyTextPipedIntoShell(cmd);
+  const direct = classifySelfInvocationForms(cmd);
+  const kind = direct === "pause" ? direct : outranking(direct, classifyTextPipedIntoShell(cmd));
 
   if (kind === "pause") {
     return deny(

@@ -326,6 +326,10 @@ describe("hooks/self-protection-guard", () => {
       "ls -l $(command -v failproofai)",
       'readlink -f "$(command -v failproofai)"',
       "echo \"path: `command -v failproofai`\"",
+      // Timed, and with descriptor copies only.
+      "time command -v failproofai",
+      "time -p command -v failproofai",
+      "command -v failproofai 2>&1 >/dev/null",
     ])("allows the lookup %s too", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -366,6 +370,14 @@ describe("hooks/self-protection-guard", () => {
       "exec > >(sh); command -v failproofai",
       "coproc sh; command -v failproofai >&${COPROC[1]}",
       "command -v failproofai |& sh",
+      // The path saved to a file, then run from it.
+      "command -v failproofai > /tmp/p; $(cat /tmp/p) config --pause",
+      "command -v failproofai | head -1 >> /tmp/p; $(cat /tmp/p) config --pause",
+      "command -v failproofai &> /tmp/p; $(cat /tmp/p) config --pause",
+      "{ command -v failproofai; } > /tmp/p; $(cat /tmp/p) config --pause",
+      "exec > /tmp/p; command -v failproofai; $(cat /tmp/p) config --pause",
+      "command -v failproofai | sort -o /tmp/p; $(cat /tmp/p) config --pause",
+      "time -o command -v failproofai config --pause",
     ])("blocks %s, which runs the binary", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -458,6 +470,8 @@ describe("hooks/self-protection-guard", () => {
       'if command -v failproofai >/dev/null; then echo "installed"; fi',
       "ls $(command -v failproofai); command -v failproofai",
       'x=$(command -v failproofai); echo "$x"',
+      // An alias that only prints the name.
+      "alias show_name='echo failproofai'\nshow_name",
     ])("still allows %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");
@@ -468,6 +482,7 @@ describe("hooks/self-protection-guard", () => {
         "find . " + "-exec ".repeat(5000) + "x",
         "$(".repeat(5000) + "command -v failproofai" + ")".repeat(5000),
         Array(2000).fill("command -v failproofai").join("; "),
+        Array(2000).fill("alias a='echo failproofai'").join("; "),
       ]) {
         const started = performance.now();
         await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }));
@@ -475,9 +490,20 @@ describe("hooks/self-protection-guard", () => {
       }
     });
 
-    it("names the pause when a lookup's output runs it", async () => {
-      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "$(command -v failproofai) config --pause" } });
+    it.each([
+      "$(command -v failproofai) config --pause",
+      // A later, plain CLI run does not hide an earlier pause.
+      "bash -s x <<< 'failproofai config --pause'; bash -s x <<< 'failproofai policies'",
+      "bash -s x <<< 'failproofai config --pause'; echo failproofai policies | sh",
+      "failproofai policies; echo 'failproofai config --pause' | sh",
+    ])("names the pause in %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).reason).toMatch(/Pausing failproofai enforcement/);
+    });
+
+    it("still blocks an alias that runs the binary", async () => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "alias fp='sudo failproofai'\nfp config --pause" } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
     });
 
     it("allows npm uninstall of other packages", async () => {

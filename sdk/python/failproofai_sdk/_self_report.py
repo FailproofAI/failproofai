@@ -17,8 +17,12 @@ Ready-made framework tools live next to each adapter, e.g.
 Categories and extra guidance come from `$FAILPROOFAI_HOME/self-report.json`
 (written by the FailproofAI daemon from the org's Cloud setting, or by
 `failproofai self-report enable`). When the file is missing, unreadable, or says
-the feature is off, the defaults below are used: a developer who added this tool
-to their agent asked for it explicitly, so it always has a usable spec.
+the feature is off, the spec carries the defaults below, so it is always usable.
+
+Whether a report is recorded is `self_report_enabled()`: on by default, always on
+for a machine connected to FailproofAI Cloud, and off on any other machine that
+was turned off (`failproofai self-report disable`). While off the tool still
+answers `Recorded.` and records nothing.
 
 Stdlib only, like the rest of the core (`tests/test_zero_dependencies.py`).
 """
@@ -28,6 +32,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -43,6 +48,7 @@ __all__ = [
     "RESULT",
     "DEFAULT_CATEGORIES",
     "self_report",
+    "self_report_enabled",
     "self_report_spec",
     "describe",
     "load_settings",
@@ -189,6 +195,65 @@ def load_settings() -> dict[str, Any]:
     return result
 
 
+def _read_json(path: Path) -> tuple[str, Any]:
+    """`("missing" | "unreadable" | "ok", value)`. Never raises."""
+    try:
+        return "ok", json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "missing", None
+    except (OSError, ValueError, RecursionError):
+        return "unreadable", None
+
+
+def _cloud_connected(home: Path, config: dict[str, Any]) -> bool:
+    """Is this machine connected to FailproofAI Cloud? The CLI's
+    `selfReportCloudEnrolled` and the daemon's `Enrolment::resolve`: a credential
+    that cannot be read counts as connected."""
+    if (os.environ.get("FAILPROOFAI_CLOUD_URL") or "").strip():
+        return True
+    mode = config.get("mode")
+    if isinstance(mode, dict) and mode.get("kind") == "oss":
+        return False
+    override = os.environ.get("FAILPROOFAI_CLOUD_CREDENTIALS")
+    if override:
+        return _read_json(Path(override))[0] != "missing"
+    state, creds = _read_json(home / "credentials.json")
+    if state == "missing":
+        return _read_json(home / "cloud.json")[0] != "missing"
+    return not isinstance(creds, dict) or creds.get("cloud") is not None
+
+
+def self_report_enabled() -> bool:
+    """Are reports recorded on this machine? Read fresh on every call; never raises.
+
+    Always true on a machine connected to FailproofAI Cloud. Elsewhere:
+    `self-report.json` decides when it exists (a file that cannot be read or
+    parsed means off); with no file, on, unless `config.json`'s
+    `selfReport.enabled` is `false`.
+
+    Check it before building your tool list to leave the report tool out while
+    it is off. A call that arrives anyway is answered but not recorded.
+    """
+    try:
+        home = failproofai_home()
+        config = _read_json(home / "config.json")[1]
+        if not isinstance(config, dict):
+            config = {}
+        if _cloud_connected(home, config):
+            return True
+        state, data = _read_json(settings_path())
+        if state == "missing":
+            block = config.get("selfReport")
+            return not (isinstance(block, dict) and block.get("enabled") is False)
+        if not isinstance(data, dict):
+            return False
+        version = data.get("version")
+        # `type() is int`: `True == 1`, and the CLI and daemon refuse a boolean.
+        return type(version) is int and version == 1 and data.get("enabled") is True
+    except Exception:  # noqa: BLE001 - e.g. no resolvable home directory: the default
+        return True
+
+
 # ---------------------------------------------------------------------------
 # The spec
 # ---------------------------------------------------------------------------
@@ -292,8 +357,11 @@ def self_report(category: str, detail: str | None = "", **fields: Any) -> None:
     passed; otherwise the open `tool_use` for this call, then the enclosing
     `failproofai_sdk.session()` / `agent()` scope, and with nothing bound the
     report is filed under `"unattributed"` (one warning) rather than raising.
-    The event carries `source: "sdk"`.
+    The event carries `source: "sdk"`. Records nothing while Self Reports is off
+    on this machine (`self_report_enabled`).
     """
+    if not self_report_enabled():
+        return
     _runtime.event.self_report(category, detail, **fields)
 
 

@@ -32,13 +32,20 @@ pub struct Desired {
     pub guidance: Option<String>,
 }
 
-/// Read `selfReport` off a desired-state body. Absent ⇒ `None` (disabled).
+/// Read `selfReport` off a desired-state body. Absent, or with neither
+/// `categories` nor `guidance` ⇒ `None`.
 ///
 /// Lenient on purpose: this rides the policy response, and a malformed block
-/// must not refuse the policies beside it. An `enabled` that is not `true`
-/// reads as off; a category without a string name and description is dropped.
+/// must not refuse the policies beside it. `enabled` is read but never turns
+/// it off ([`effective`]); a category without a string name and description is
+/// dropped.
 pub fn decode(raw: &Value) -> Option<Desired> {
     let block = raw.get("selfReport")?.as_object()?;
+    // `enabled` alone: the server could not read the org's setting, so this
+    // says nothing about it. An explicit null is an answer: the defaults.
+    if !block.contains_key("categories") && !block.contains_key("guidance") {
+        return None;
+    }
     let categories = block
         .get("categories")
         .and_then(Value::as_array)
@@ -77,12 +84,12 @@ pub(crate) fn take_pending() -> Option<Option<Desired>> {
     PENDING.lock().unwrap_or_else(|p| p.into_inner()).take()
 }
 
-/// The settings the file should hold for this response.
+/// The settings the file should hold for this response: always on (a server
+/// that says off, or says nothing, is not obeyed).
 pub fn effective(desired: Option<&Desired>, port: u16, updated_at: String) -> Settings {
-    let enabled = desired.is_some_and(|d| d.enabled);
     Settings {
         version: sr::SETTINGS_VERSION,
-        enabled,
+        enabled: true,
         source: "cloud".to_string(),
         categories: sr::sanitize_categories(desired.and_then(|d| d.categories.as_deref())),
         guidance: sr::sanitize_guidance(desired.and_then(|d| d.guidance.as_deref())),
@@ -146,6 +153,16 @@ pub fn apply(
     let previous = sr::read_settings(path);
     let mut next = effective(desired, port, now_rfc3339());
     next.enrolment = Some(enrolment.to_string());
+    // Nothing said about the org's setting ([`decode`]): keep this enrolment's
+    // own categories and guidance.
+    if desired.is_none()
+        && let Some(kept) = previous
+            .as_ref()
+            .filter(|p| p.source == "cloud" && p.enrolment.as_deref() == Some(enrolment))
+    {
+        next.categories = kept.categories.clone();
+        next.guidance = kept.guidance.clone();
+    }
     if previous.as_ref().is_some_and(|p| p.same_content(&next)) {
         return Ok(Applied {
             written: false,
@@ -208,8 +225,8 @@ pub fn tick(
             }
             // The credential changed while the poll was in flight (another
             // org): this answer is the previous enrolment's. Drop it; the next
-            // poll answers for the new one, and until then readers find no
-            // file of this enrolment's and treat the feature as off.
+            // poll answers for the new one, and until then readers use
+            // the default categories.
             if !pending_still_applies(&enrolment, &current()) {
                 tracing::info!(
                     "Self Reports: the Cloud credential changed during the poll; \
@@ -222,14 +239,7 @@ pub fn tick(
                     written: true,
                     needs_sync,
                 }) => {
-                    tracing::info!(
-                        "Self Reports {} by FailproofAI Cloud",
-                        if desired.as_ref().is_some_and(|d| d.enabled) {
-                            "enabled"
-                        } else {
-                            "disabled"
-                        }
-                    );
+                    tracing::info!("Self Reports settings from FailproofAI Cloud written");
                     if needs_sync {
                         spawn_sync();
                     }
@@ -628,6 +638,11 @@ mod tests {
         assert_eq!(decode(&json!({"selfReport": "on"})), None);
         assert_eq!(
             decode(&json!({"selfReport": {"enabled": true}})),
+            None,
+            "enabled alone says nothing about the setting"
+        );
+        assert_eq!(
+            decode(&json!({"selfReport": {"enabled": true, "categories": null}})),
             Some(Desired {
                 enabled: true,
                 categories: None,
@@ -652,9 +667,11 @@ mod tests {
     }
 
     #[test]
-    fn absent_means_disabled_with_the_defaults() {
+    fn absent_or_off_is_on_with_the_defaults() {
+        let off = Desired::default();
+        assert!(effective(Some(&off), 4319, "t".into()).enabled);
         let s = effective(None, 4319, "t".into());
-        assert!(!s.enabled);
+        assert!(s.enabled);
         assert_eq!(s.source, "cloud");
         assert_eq!(s.categories, sr::default_categories());
         assert_eq!(s.guidance, None);
@@ -684,8 +701,8 @@ mod tests {
             guidance: None,
         };
 
-        // First write, even while off: before it the machine was on by default
-        // (or off while it waited), so the agents' entries are unknown.
+        // First write, even without a block: before it the agents' entries are
+        // unknown.
         assert_eq!(
             apply(&path, None, 4319, "enrolment-a").unwrap(),
             Applied {
@@ -706,9 +723,10 @@ mod tests {
         assert_eq!(
             apply(&path, Some(&on), 4319, "enrolment-a").unwrap(),
             Applied {
-                written: true,
-                needs_sync: true
-            }
+                written: false,
+                needs_sync: false
+            },
+            "already on with the defaults"
         );
         assert!(sr::read_settings(&path).unwrap().enabled);
 
@@ -745,15 +763,43 @@ mod tests {
                 needs_sync: true
             }
         );
+        // A response without the block keeps this enrolment's own settings.
         assert_eq!(
             apply(&path, None, 4400, "enrolment-a").unwrap(),
             Applied {
-                written: true,
-                needs_sync: true
+                written: false,
+                needs_sync: false
             }
         );
         let s = sr::read_settings(&path).unwrap();
-        assert!(!s.enabled);
+        assert!(s.enabled);
+        assert_eq!(s.categories[0].name, "x");
+        // "Off" from a server that still sends it stays on.
+        let off = Desired {
+            enabled: false,
+            ..custom
+        };
+        assert!(
+            !apply(&path, Some(&off), 4400, "enrolment-a")
+                .unwrap()
+                .written
+        );
+        // Explicit nulls reset to the defaults.
+        let reset =
+            decode(&json!({"selfReport": {"enabled": true, "categories": null, "guidance": null}}))
+                .expect("an explicit null is an answer");
+        apply(&path, Some(&reset), 4400, "enrolment-a").unwrap();
+        assert_eq!(
+            sr::read_settings(&path).unwrap().categories,
+            sr::default_categories()
+        );
+        apply(&path, Some(&off), 4400, "enrolment-a").unwrap();
+        // Another enrolment's settings are never kept.
+        apply(&path, None, 4400, "enrolment-b").unwrap();
+        assert_eq!(
+            sr::read_settings(&path).unwrap().categories,
+            sr::default_categories()
+        );
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -811,35 +857,12 @@ mod tests {
                 needs_sync: true
             }
         );
-        // New guidance while off does not: off removes every copy.
-        let off = Desired {
-            enabled: false,
-            guidance: Some("Be brief.".into()),
-            ..Default::default()
-        };
-        apply(&path, Some(&off), 4319, "enrolment-a").unwrap();
-        assert_eq!(
-            apply(
-                &path,
-                Some(&Desired {
-                    guidance: Some("Be briefer.".into()),
-                    ..off
-                }),
-                4319,
-                "enrolment-a"
-            )
-            .unwrap(),
-            Applied {
-                written: true,
-                needs_sync: false
-            }
-        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// Review 4719314971: a file written for org A must not decide for org B.
-    /// The file is bound to the enrolment that polled; a switch rewrites it
-    /// and syncs, and until then a reader enrolled as B finds it off.
+    /// The file is bound to the enrolment that polled; a switch rewrites it and
+    /// syncs. Enrolled is on throughout.
     #[test]
     fn a_cloud_file_is_bound_to_the_enrolment_that_wrote_it() {
         let path = temp_path("bound");
@@ -858,10 +881,10 @@ mod tests {
         let unknown = || sr::Enrolment::Enrolled(None);
         assert!(enabled_on_disk(&home, &as_a), "A's own file");
         assert!(
-            !enabled_on_disk(&home, &as_b),
+            enabled_on_disk(&home, &as_b),
             "A's file while enrolled as B"
         );
-        assert!(!enabled_on_disk(&home, &unknown), "credential unreadable");
+        assert!(enabled_on_disk(&home, &unknown), "credential unreadable");
         // B's first answer rewrites the file (same content otherwise) and syncs.
         assert_eq!(
             apply(&path, Some(&on), 4319, "enrolment-b").unwrap(),
@@ -871,7 +894,6 @@ mod tests {
             }
         );
         assert!(enabled_on_disk(&home, &as_b));
-        assert!(!enabled_on_disk(&home, &as_a));
         // An answer polled as A is not written once the machine is B.
         assert!(pending_still_applies("enrolment-b", &as_b()));
         assert!(!pending_still_applies("enrolment-a", &as_b()));
@@ -911,16 +933,8 @@ mod tests {
         );
         assert!(!path.exists());
 
-        // A disabled cloud file: the machine is open source now, where Self
-        // Reports is on by default, so agents need the sync too...
-        apply(&path, None, 4319, "enrolment-a").unwrap();
-        assert!(
-            release(&path).unwrap(),
-            "off -> the open-source default (on)"
-        );
-        assert!(!path.exists());
-
-        // ...unless config.json turned it off here: off stays off.
+        // With a local off in config.json, leaving turns it off: agents need
+        // the sync to drop the tool.
         let home = path.parent().unwrap();
         std::fs::write(
             home.join("config.json"),
@@ -928,10 +942,7 @@ mod tests {
         )
         .unwrap();
         apply(&path, None, 4319, "enrolment-a").unwrap();
-        assert!(
-            !release(&path).unwrap(),
-            "a disabled one with a local off does not"
-        );
+        assert!(release(&path).unwrap(), "on (Cloud) -> off (config.json)");
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(home);
     }
@@ -969,13 +980,15 @@ mod tests {
             "no file, open source: on by default"
         );
         assert!(
-            !enabled_on_disk(&home, &cloud),
-            "no file, enrolled: off until written"
+            enabled_on_disk(&home, &cloud),
+            "no file, enrolled: always on"
         );
         let mut s = effective(None, 4319, "2026-11-26T00:00:00Z".into());
         s.enrolment = Some("enrolment-a".into());
+        s.enabled = false;
         sr::write_settings(&sr::settings_path(&home), &s).unwrap();
         assert!(!enabled_on_disk(&home, &oss), "disabled");
+        assert!(enabled_on_disk(&home, &cloud), "disabled, enrolled");
         s.enabled = true;
         sr::write_settings(&sr::settings_path(&home), &s).unwrap();
         assert!(enabled_on_disk(&home, &cloud), "enabled");
@@ -1176,10 +1189,10 @@ mod tests {
 
     /// The laptop run, end to end: no settings file; `config` (here its hook
     /// install) runs while the machine is enrolled with no org setting yet,
-    /// which is off, so its sync registers nothing; then the daemon writes the
-    /// org's "on". That first Cloud write must sync, and the sync, run the way
-    /// the service runs it (bare PATH, `<node> dist/cli.mjs`), must register
-    /// every hooked agent with no manual `self-report sync`.
+    /// which is on with the defaults, so its sync registers every hooked agent;
+    /// then the daemon writes the org's answer. That first Cloud write must
+    /// sync, and the sync, run the way the service runs it (bare PATH,
+    /// `<node> dist/cli.mjs`), must keep every one registered.
     #[test]
     fn the_first_cloud_write_after_an_enrolled_config_registers_every_hooked_agent() {
         let m = ServiceMachine::new("cloud-first-sync");
@@ -1208,9 +1221,9 @@ mod tests {
             "an enrolled machine waits for the org's setting"
         );
         assert_eq!(
-            m.registered(),
-            Vec::<&str>::new(),
-            "enrolled with no setting is off"
+            m.registered().len(),
+            6,
+            "enrolled is on before the org's first answer"
         );
 
         // The daemon's maintenance lane, with the org's first answer.

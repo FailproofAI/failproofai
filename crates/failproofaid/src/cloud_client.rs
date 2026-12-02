@@ -1970,7 +1970,7 @@ mod tests {
         let (_, _, self_report) =
             decode_with_self_report(r#"{"schemaVersion":2,"deployment":7,"policies":[]}"#)
                 .expect("an older server's response is accepted");
-        assert_eq!(self_report, None, "absent means disabled");
+        assert_eq!(self_report, None, "absent says nothing");
 
         let (desired, _, self_report) = decode_with_self_report(
             r#"{"schemaVersion":2,"deployment":7,"policies":[],"selfReport":[1,2]}"#,

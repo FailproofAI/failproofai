@@ -383,7 +383,8 @@ export function selfReportMcpUrl(port: number): string {
  * enabled; defaults if none given").
  *
  * This is the raw file. Whether Self Reports is ON is `resolveSelfReport()`,
- * which tells a missing file (on by default off Cloud) from a broken one (off).
+ * which tells a missing file (on by default) from a broken one (off), and is
+ * always on for a Cloud-enrolled machine.
  */
 export function readEffectiveSelfReport(path: string = selfReportSettingsFile()): SelfReportEffective | null {
   let raw: unknown;
@@ -415,12 +416,12 @@ export function readEffectiveSelfReport(path: string = selfReportSettingsFile())
 }
 
 /**
- * Whether a settings file that parsed may decide anything (the daemon's
+ * Whether a settings file that parsed may say anything (the daemon's
  * `authoritative`): off Cloud, any file; on a Cloud-enrolled machine, only a
- * `cloud` file written for the enrolment the machine is under right now.
- * This machine's own file, a previous org's, one from a daemon that predates
- * the binding, and any file while the credential cannot be read are set
- * aside: off until this enrolment's setting is written.
+ * `cloud` file written for the enrolment the machine is under right now. This
+ * machine's own file, a previous org's, and one from a daemon that predates the
+ * binding are set aside: the defaults apply until this enrolment's categories
+ * and guidance are written. (Whether it is ON there is not the file's to say.)
  */
 export function selfReportFileDecides(
   file: SelfReportEffective,
@@ -438,35 +439,29 @@ export function selfReportFileDecides(
  * default. Identical to the daemon's `effective_settings`
  * (crates/fpai-collect/src/self_report.rs):
  *
- * - the file, when it is there and parses, except, on a Cloud-enrolled
- *   machine, any file but a `cloud` one written for this enrolment
- *   (`selfReportFileDecides`): `null`, off until the daemon writes the org's
- *   setting (enrolling must not leave this machine's own switch, or a
- *   previous org's, in charge);
- * - an unparsable file, or one in another version: `null`, off (fail safe: a half-written or hand-broken
- *   file must not turn recording on);
- * - a missing file on a Cloud-enrolled machine: `null`, off until the daemon
- *   writes it from the org's setting;
- * - a missing file otherwise: on with the default categories, unless
- *   `config.json`'s `selfReport.enabled` is `false` (an explicit off wins).
+ * - on a Cloud-enrolled machine: always on, with the categories and guidance of
+ *   the `cloud` file written for this enrolment (`selfReportFileDecides`), else
+ *   the defaults. No file, switch or `config.json` turns it off there;
+ * - otherwise the file, when it is there and parses;
+ * - an unparsable file, or one in another version: `null`, off (fail safe: a
+ *   half-written or hand-broken file must not turn recording on);
+ * - a missing file: on with the default categories, unless `config.json`'s
+ *   `selfReport.enabled` is `false` (an explicit off wins).
  */
 export function resolveSelfReport(
   path: string = selfReportSettingsFile(),
   enrolled: () => boolean = selfReportCloudEnrolled,
   enrolmentId: () => string | null = selfReportEnrolmentId,
 ): SelfReportEffective | null {
-  const presence = selfReportFilePresence(path);
-  // Present: the file decides, except that this machine's own (local) file
-  // does not on a Cloud-enrolled machine, where the organization decides: off
-  // until the daemon writes the org's setting, as with no file. Unreadable is
-  // a broken file: off.
-  if (presence === "present") {
+  if (enrolled()) {
     const file = readEffectiveSelfReport(path);
-    if (file && !selfReportFileDecides(file, enrolled, enrolmentId)) return null;
-    return file;
+    return file && selfReportFileDecides(file, () => true, enrolmentId)
+      ? { ...file, enabled: true }
+      : { ...selfReportDefaultSettings(), source: "cloud" };
   }
-  if (presence === "unreadable") return null;
-  if (enrolled() || selfReportLocalConfigOff()) return null;
+  const presence = selfReportFilePresence(path);
+  if (presence === "present") return readEffectiveSelfReport(path);
+  if (presence === "unreadable" || selfReportLocalConfigOff()) return null;
   return selfReportDefaultSettings();
 }
 
@@ -603,25 +598,21 @@ function selfReportOssMode(): boolean {
 
 /**
  * Why Self Reports is on or off, in the same order `resolveSelfReport` decides:
- * `waiting` is a Cloud-enrolled machine with no setting from its org yet, and
- * `unreadable` a settings file that cannot be read or parsed (both are off).
+ * `unreadable` is a settings file that cannot be read or parsed (off).
  */
-export type SelfReportState = "on" | "off" | "waiting" | "unreadable";
+export type SelfReportState = "on" | "off" | "unreadable";
 
 export function selfReportSettingsState(
   path: string = selfReportSettingsFile(),
   enrolled: () => boolean = selfReportCloudEnrolled,
-  enrolmentId: () => string | null = selfReportEnrolmentId,
 ): SelfReportState {
+  if (enrolled()) return "on";
   const presence = selfReportFilePresence(path);
   if (presence === "unreadable") return "unreadable";
   if (presence === "present") {
     const file = readEffectiveSelfReport(path);
-    if (!file) return "unreadable";
-    if (!selfReportFileDecides(file, enrolled, enrolmentId)) return "waiting";
-    return file.enabled ? "on" : "off";
+    return file ? (file.enabled ? "on" : "off") : "unreadable";
   }
-  if (enrolled()) return "waiting";
   return selfReportLocalConfigOff() ? "off" : "on";
 }
 

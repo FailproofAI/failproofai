@@ -255,19 +255,19 @@ describe("transport choice", () => {
     expect(entryIn("claude")).toEqual({ type: "http", url: "http://127.0.0.1:5555/mcp?agent=claude", alwaysLoad: true });
   });
 
-  it("reads a missing file as on off Cloud, off on Cloud, and a broken file as off", async () => {
+  it("reads a missing file as on, a broken file as off, and Cloud as always on", async () => {
     // On by default: no file and no local config on an open-source machine.
     expect(readSelfReportMcpSettings()).toEqual({ enabled: true, port: 4319 });
-    // Cloud enrolled, the daemon has not written the file yet: off.
+    // Cloud enrolled: on, before the daemon has written the file too.
     vi.stubEnv("FAILPROOFAI_CLOUD_URL", "https://cloud.example.com");
-    expect(readSelfReportMcpSettings()).toEqual({ enabled: false, port: 4319 });
+    expect(readSelfReportMcpSettings()).toEqual({ enabled: true, port: 4319 });
     vi.stubEnv("FAILPROOFAI_CLOUD_URL", "");
     put(resolve(home, ".failproofai", "credentials.json"), JSON.stringify({ cloud: { url: "https://x", machine_id: "m", token: "t" } }));
-    expect(readSelfReportMcpSettings().enabled).toBe(false);
+    expect(readSelfReportMcpSettings().enabled).toBe(true);
     // Switched back to open source: the default applies again.
     put(resolve(home, ".failproofai", "config.json"), JSON.stringify({ mode: { kind: "oss" } }));
     expect(readSelfReportMcpSettings().enabled).toBe(true);
-    // A malformed file is off whatever else is true (fail safe).
+    // A malformed file is off there (fail safe).
     put(resolve(home, ".failproofai", "self-report.json"), "{nope");
     expect(readSelfReportMcpSettings()).toEqual({ enabled: false, port: 4319 });
   });
@@ -916,16 +916,16 @@ describe("on by default: install, disable, enable", () => {
     expect(entryIn("cursor")).toBeDefined();
   });
 
-  it("a Cloud-enrolled machine writes no file on install and stays off until the daemon writes it", async () => {
+  it("a Cloud-enrolled machine writes no file on install, is on, and refuses disable", async () => {
     vi.stubEnv("FAILPROOFAI_CLOUD_URL", "https://cloud.example.com");
     expect(await ensureSelfReportSettingsFile()).toBeNull();
     expect(existsSync(settingsFile())).toBe(false);
-    expect(readEnabledSelfReport()).toBeNull();
+    expect(readEnabledSelfReport()).not.toBeNull();
     await sync();
-    expect(entryIn("claude")).toBeUndefined();
+    expect(entryIn("claude")).toBeDefined();
     const refused = await runSelfReportCommand(["disable"], { sync });
     expect(refused.exitCode).toBe(1);
-    expect(refused.lines.join("\n")).toContain("Settings > Self Reports");
+    expect(refused.lines.join("\n")).toContain("always on");
   });
 
   it("a malformed file is off and an install leaves it alone", async () => {

@@ -168,6 +168,7 @@ function selfReportRegistrationLines(
   health: ReadonlyMap<number, boolean>,
   owned: ReadonlyMap<number, boolean>,
   recorders: ReadonlyMap<string, SelfReportHookState> = new Map(),
+  enabled = true,
 ): string[] {
   const hooked = rows.filter((r) => r.hooked || r.registered || r.conflict || r.error);
   if (hooked.length === 0) return ["Agents:     none with failproofai hooks"];
@@ -183,7 +184,8 @@ function selfReportRegistrationLines(
         const mine = ok && owned.get(port!) === true;
         state = `http   ${r.endpoint ?? "?"} ${mine ? "(answering)" : ok ? "(answering, but NOT this home's daemon)" : "(NOT answering)"}`;
       } else if (r.registered && r.transport === "extension") {
-        state = `tool offered by failproofai's ${r.agent === "pi" ? "Pi extension" : r.agent === "hermes" ? "Hermes plugin" : "OpenClaw plugin"} (loaded with its hooks)`;
+        const via = `failproofai's ${r.agent === "pi" ? "Pi extension" : r.agent === "hermes" ? "Hermes plugin" : "OpenClaw plugin"}`;
+        state = enabled ? `tool offered by ${via} (loaded with its hooks)` : `not offered (${via} hides it while off)`;
       } else if (r.registered) {
         const ok = !!r.endpoint && selfReportCommandRunnable(r.endpoint);
         state = `stdio  ${r.endpoint ?? "?"} ${ok ? "(runnable)" : "(NOT runnable)"}`;
@@ -403,7 +405,7 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   if (settings.guidance) lines.push(`Guidance:   ${[...settings.guidance].length > 60 ? `${selfReportClip(settings.guidance, 57)}...` : settings.guidance}`);
   lines.push(...repairedLines);
   lines.push(selfReportDaemonLine(settings.mcp.url, daemonAnswering, deps));
-  lines.push(...selfReportRegistrationLines(rows, health, owned, recorders));
+  lines.push(...selfReportRegistrationLines(rows, health, owned, recorders, settings.enabled));
   if (settings.enabled) {
     for (const v of views) if (!v.healthy && v.problem) lines.push(`▲ ${v.agent}: ${v.problem}${v.fix ? `  ·  \`${v.fix}\`` : ""}`);
   }

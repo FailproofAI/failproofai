@@ -1019,6 +1019,16 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(r.lines.join("\n")).toContain("`failproofai self-report enable`");
   });
 
+  it("status while off does not say a plugin offers the tool", async () => {
+    const registrations = () => [{ agent: "pi" as const, path: "", hooked: true, registered: true, transport: "extension" as const, endpoint: null, conflict: false }];
+    writeEffectiveSelfReport({ enabled: true });
+    expect((await runSelfReportCommand(["status"], { ...deps, registrations })).lines.join("\n")).toContain("tool offered by failproofai's Pi extension");
+    writeEffectiveSelfReport({ enabled: false });
+    const off = (await runSelfReportCommand(["status"], { ...deps, registrations })).lines.join("\n");
+    expect(off).not.toContain("tool offered");
+    expect(off).toContain("not offered (failproofai's Pi extension hides it while off)");
+  });
+
   it("status with a malformed settings file says it is off", async () => {
     writeFileSync(join(home, "self-report.json"), "{not json");
     const r = await runSelfReportCommand(["status"], deps);

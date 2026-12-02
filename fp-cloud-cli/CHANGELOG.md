@@ -1,5 +1,12 @@
 # Changelog — `fp` CLI
 
+## 0.0.5b0 — 2026-12-02
+
+Open for the next release. `0.0.4` published on 2026-12-02 and the `bump` job
+moved the version here automatically; nothing has landed against `0.0.5b0` yet.
+Add entries as changes merge — this section becomes the GitHub Release body when
+it ships.
+
 ## 0.0.4 — 2026-12-02
 
 ### Removed

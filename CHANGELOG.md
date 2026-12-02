@@ -11,6 +11,7 @@
 
 ### Fixes
 
+- The Python and TypeScript SDKs obey Self Reports "off" on a machine not connected to Cloud, and are always on for a connected one (#1125)
 - The envelope-budget linearity test takes the minimum of several interleaved warm runs when comparing capped and half-cap cost, so a parallel vitest run's scheduler noise no longer flakes a linear ~2x ratio against `capped < half * 3`, while a return to quadratic cost still fails (#1118, fixes #1084)
 - The Codex interactive-session guard reads a `<` redirection's target the way the shell does: `bash < '/dev/stdin'`, `"/dev/stdin"`, `\/dev/stdin`, `/dev//tty` and a target only known at run time (`$IN`) count as the terminal, while `bash < setup.sh` and here-docs stay allowed (#1105)
 - The Codex interactive-session guard exempts only each program's own informational flags: `bash -h` (command hashing, the shell keeps running) and `psql -h host` are no longer read as help, while `bash --version`, `python3 -h` and `perl -v` still pass (#1105)

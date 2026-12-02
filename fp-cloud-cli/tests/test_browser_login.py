@@ -130,14 +130,18 @@ def test_a_servers_numbers_are_kept_to_a_range_this_client_can_live_with():
     route = respx.post(f"{BASE}/api/auth/cli/start")
     route.mock(return_value=_start(expires_in=10**9, interval=0.001))
     login = auth.start_browser_login(BASE)
-    assert (login.expires_in, login.interval) == (3600, 1)
+    assert (login.expires_in, login.interval) == (600, 1)
+    route.mock(return_value=_start(expires_in=3600))
+    assert auth.start_browser_login(BASE).expires_in == 600  # never past the 10 minutes `--help` promises
+    route.mock(return_value=_start(expires_in=90))
+    assert auth.start_browser_login(BASE).expires_in == 90
     route.mock(return_value=_start(expires_in="soon", interval=True))
     login = auth.start_browser_login(BASE)
     assert (login.expires_in, login.interval) == (600, 2)
     # JSON integers have no size limit, and a float can be infinite.
     route.mock(return_value=_start(expires_in=10**400, interval=10**400))
     login = auth.start_browser_login(BASE)
-    assert (login.expires_in, login.interval) == (3600, 30)
+    assert (login.expires_in, login.interval) == (600, 30)
     route.mock(return_value=httpx.Response(201, text=json.dumps(STARTED).replace("600", "Infinity")))
     assert auth.start_browser_login(BASE).expires_in == 600
 

@@ -223,7 +223,7 @@ def start_browser_login(
     return BrowserLogin(
         verification_url=url,
         poll_secret=secret,
-        expires_in=_within(body.get("expires_in"), 30, 3600, 600),
+        expires_in=_within(body.get("expires_in"), 30, 600, 600),  # the wait `fp login --help` promises
         interval=_within(body.get("interval"), 1, 30, 2),
     )
 

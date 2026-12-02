@@ -35,13 +35,11 @@ uv run fp --help
 ## Authentication
 
 The CLI talks to your dashboard (set `--base-url` or `FP_DASHBOARD_URL`) and signs you in
-from a browser or with an emailed one-time code:
+from a link:
 
 ```bash
-fp login                           # opens a link to authorize; press tab for a code by email instead
-fp login --email you@example.com   # straight to the code; also what scripts and pipes use
-# either way the session is stored in
-# ~/.failproofai/fpcli/cli-auth.json (mode 0600)
+fp login   # opens a link to authorize; the session is stored in
+           # ~/.failproofai/fpcli/cli-auth.json (mode 0600)
 fp whoami
 fp logout
 ```
@@ -49,8 +47,10 @@ fp logout
 `fp` starts on a link, to sign in with your browser or SSO, and opens it (over SSH or with no
 display it only shows it, and it works from any device). Authorize it and the terminal finishes
 on its own. That terminal gets your access in all your orgs until the session expires, so only
-authorize a link you just asked for. Press **tab** for a code by email instead, and tab again to
-go back. If there's no link to offer, as on a dashboard without browser login, it uses the code.
+authorize a link you just asked for. Without a terminal, or with `--json`, the link goes to
+stderr and the command waits for you: up to 10 minutes. Where nobody can open a link, use an API
+key. A self-hosted dashboard too old to have login links has to be upgraded first (or use an API
+key).
 
 Sessions expire (24h by default); re-run `fp login` when prompted.
 
@@ -357,7 +357,7 @@ install points at the hosted product with no configuration; set `--base-url` or
 `FP_DASHBOARD_URL` for a self-hosted or dev instance and it is saved after `login`.
 The URL must be `https://` (add `--insecure` for a self-signed certificate). Plain
 `http://` is accepted only for `localhost` and loopback addresses: every request carries
-your session, your API key or a sign-in code, and over plain http another machine on the
+your session or your API key, and over plain http another machine on the
 network path could read them.
 
 The session lives at `~/.failproofai/fpcli/cli-auth.json` (mode `0600`). The directory

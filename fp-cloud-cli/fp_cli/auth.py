@@ -1,13 +1,8 @@
-"""Signing in against the dashboard. Both ways end in the same session.
+"""Signing in against the dashboard, from a link.
 
-Emailed code: ``/api/auth/otp/request`` (sends a code) then ``/api/auth/otp/verify``.
-The verify response carries the session token in the ``ae_session`` **Set-Cookie**
-header (not the JSON body), so we read it from ``response.cookies``.
-
-Browser: ``/api/auth/cli/start`` returns a link and a poll secret, a person approves
-the link while this polls ``/poll`` with the secret, then ``/claim`` creates the
-session and returns it, once. The token is in the JSON body there: nothing is setting a
-browser cookie. The other end is ``server/src/routes/cli_login.rs`` in AgentEye.
+``/api/auth/cli/start`` returns a link and a poll secret, a person approves the link while
+this polls ``/poll`` with the secret, then ``/claim`` creates the session and returns it,
+once. The other end is ``server/src/routes/cli_login.rs`` in AgentEye.
 """
 
 from __future__ import annotations
@@ -46,110 +41,6 @@ def _iso(dt: datetime) -> str:
 
 def _network_error(base_url: str, exc: Exception) -> NetworkError:
     return NetworkError(f"Cannot reach FailproofAI Cloud at {base_url}: {exc}")
-
-
-def request_otp(
-    base_url: str,
-    email: str,
-    *,
-    timeout: float = 30.0,
-    transport: Optional[httpx.BaseTransport] = None,
-    verify: bool = True,
-) -> None:
-    """Ask the dashboard to email a login code. Always succeeds quietly for a
-    valid request (the server returns 200 even for unknown emails)."""
-    try:
-        with httpx.Client(
-            base_url=base_url.rstrip("/"),
-            timeout=timeout,
-            transport=transport,
-            verify=verify,
-            headers=_request_id_header(),
-        ) as client:
-            # Mark this as a CLI login so the server emails the paste-into-terminal
-            # OTP template (with no "open the dashboard" button) instead of the
-            # browser one.
-            response = client.post(
-                "/api/auth/otp/request",
-                json={"email": email},
-                headers={"X-AgentEye-Client": "cli"},
-            )
-    except httpx.RequestError as exc:
-        raise _network_error(base_url, exc)
-    if response.status_code >= 400:
-        raise ApiError(
-            f"Failed to request a login code (HTTP {response.status_code}).",
-            status=response.status_code,
-            request_id=_request_id_of(response),
-        )
-
-
-def verify_otp(
-    base_url: str,
-    email: str,
-    code: str,
-    *,
-    timeout: float = 30.0,
-    transport: Optional[httpx.BaseTransport] = None,
-    verify: bool = True,
-) -> Tuple[str, int, Dict[str, Any]]:
-    """Exchange the code for a session token. Returns ``(token, expires_in_secs, user)``."""
-    try:
-        with httpx.Client(
-            base_url=base_url.rstrip("/"),
-            timeout=timeout,
-            transport=transport,
-            verify=verify,
-            headers=_request_id_header(),
-        ) as client:
-            response = client.post(
-                "/api/auth/otp/verify", json={"email": email, "code": code}
-            )
-    except httpx.RequestError as exc:
-        raise _network_error(base_url, exc)
-
-    if response.status_code == 401:
-        raise AuthError(
-            "That code didn't match or has expired. Sign in again with fp login.",
-            request_id=_request_id_of(response),
-        )
-    if response.status_code == 429:
-        raise ApiError(
-            "Too many attempts — wait a bit, then run fp login again.",
-            status=429,
-            request_id=_request_id_of(response),
-        )
-    if response.status_code >= 400:
-        # The dashboard proxy collapses the server's wrong/expired-code 401 into a 500 (its
-        # `await res.json()` throws on the server's empty 401 body). So a non-401 4xx/5xx at the
-        # verify step is, in practice, a bad/expired code — surface it as a clean auth failure,
-        # not a raw "HTTP 500". (Real unreachability is a NetworkError, handled above.)
-        raise AuthError(
-            "That code didn't match or has expired. Sign in again with fp login.",
-            request_id=_request_id_of(response),
-        )
-
-    token = response.cookies.get("ae_session")
-    if not token:
-        raise AuthError("The dashboard did not return a session token.")
-
-    try:
-        body = response.json()
-    except Exception:
-        body = {}
-    if not isinstance(body, dict):
-        body = {}
-
-    try:
-        expires_in = int(body.get("expires_in_secs"))
-    except (TypeError, ValueError):
-        expires_in = 86400
-
-    user = body.get("user") or {}
-    if not isinstance(user, dict):
-        user = {}
-
-    return token, expires_in, user
 
 
 #: Sent at start and required back. A Cloud from before this feature's server half
@@ -288,8 +179,7 @@ def start_browser_login(
     transport: Optional[httpx.BaseTransport] = None,
     verify: bool = True,
 ) -> Optional[BrowserLogin]:
-    """Open a login request. ``None`` means this Cloud can't do browser login, and the
-    emailed code still works."""
+    """Open a login request. ``None`` means this Cloud can't do browser login."""
     response = _post_login(
         base_url,
         "/api/auth/cli/start",
@@ -333,7 +223,7 @@ def start_browser_login(
     return BrowserLogin(
         verification_url=url,
         poll_secret=secret,
-        expires_in=_within(body.get("expires_in"), 30, 3600, 600),
+        expires_in=_within(body.get("expires_in"), 30, 600, 600),  # the wait `fp login --help` promises
         interval=_within(body.get("interval"), 1, 30, 2),
     )
 
@@ -383,7 +273,7 @@ def await_browser_approval(
     stays responsive, and how a key press gets to cancel. A dropped connection is not
     an answer, so polling carries on through it.
     """
-    deadline = login.started + login.expires_in  # not from now: Tab can come back to a link
+    deadline = login.started + login.expires_in
     next_poll = time.monotonic() + login.interval
     offline = False
     while True:
@@ -417,8 +307,7 @@ def claim_browser_login(
     transport: Optional[httpx.BaseTransport] = None,
     verify: bool = True,
 ) -> Tuple[str, int, Dict[str, Any]]:
-    """Collect the session, once. Returns ``(token, expires_in_secs, user)``, the same
-    shape as :func:`verify_otp`."""
+    """Collect the session, once. Returns ``(token, expires_in_secs, user)``."""
     response = _post_login(
         base_url,
         "/api/auth/cli/claim",

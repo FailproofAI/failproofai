@@ -1,80 +1,80 @@
 ---
 title: "Jev דרך FailproofAI Cloud"
-description: "מפתחות מכונה בענן, מצב חיבור, מגבלות והתנהגות כשל עבור סקירת מדיניות Jev חיה."
+description: "מפתחות מכונה בענן, מצב חיבור, מגבלות והתנהגות כשל עבור סקירת מדיניות Jev חי."
 icon: "cloud"
 ---
 
-זהו הפניה לנתיב Cloud עבור [מדיניות Jev](/he/policies/jev). Jev, המסווג של TypeSafe, קורא כל קריאת כלי מול מה שבאמת ביקשת ומשיב לצד המדיניויות שלך, לעולם לא במקומן. דרך **FailproofAI Cloud**, מכונה מחוברת משתמשת ב-Jev עם אותו המפתח שהיא כבר מתחברת איתו: אין חשבון TypeSafe, אין מפתח שני, אין נקודת קצה להגדרה. כל קריאה מחויבת להקצאת התוכנית הקיימת של הארגון שלך.
+זהו ה-Cloud route reference עבור [מדיניויות Jev](/he/policies/jev). Jev, המסווג של TypeSafe, קורא כל קריאת כלי מול מה שבאמת ביקשת ותשובות לצד המדיניויות שלך, לעולם לא במקומן. דרך **FailproofAI Cloud**, מכונה מחוברת משתמשת ב-Jev עם אותו מפתח שהיא כבר מתחברת איתו: אין חשבון TypeSafe, אין מפתח שני, אין endpoint להגדרה. כל קריאה מחויבת לתיקייה התוכנית הקיימת של הארגון שלך.
 
-כל מה ש-Jev עושה זהה מ[הגדרת הבאת המפתח שלך](/he/reference/jev-providers): מדיניויות קשות נשארות סופיות, ההכחשה של מדיניות ניתנת לסקירה מנוקה רק כאשר Jev הוגש שאלה על אותו הדאגה בדיוק, וכל כשל חוזר לתוצאת ה-regex עבור הקריאה הזו.
+כל מה ש-Jev עושה לא משתנה מ[setup bring-your-own-key](/he/reference/jev-providers): מדיניויות קשות נשארות סופיות, ה-deny של מדיניות שניתנת לסקירה מנוקה רק כאשר נשאל ל-Jev על אותה דאגה בדיוק, וכל כשל חוזר לתוצאת ה-regex עבור אותה קריאה.
 
 <Note>
-דורש **failproofai 1.0.8-beta.0** או מאוחר יותר. 1.0.7 אין לו Jev, אפילו שהוא מסודר מעל ה-1.0.7 betas. ללא הגדרת Jev שום דבר לא משתנה: hooks מריצים את מדיניויות ה-regex בדיוק כמו שהם תמיד היו.
+דורש **failproofai 1.0.8-beta.0** או מאוחר יותר. 1.0.7 אין לו Jev, למרות שהוא ממוין מעל ה-1.0.7 betas. ללא הגדרת Jev שום דבר לא משתנה: hooks מריצים את מדיניויות ה-regex בדיוק כפי שתמיד היו.
 </Note>
 
 ## לפני שתתחיל
 
-התקן את Failproof AI על המכונה שבה ה-agent שלך פועל והצמד את ה-hooks שלו ל[harness נתמך](/he/reference/harnesses). אם אתה מתחיל מאפס, עקוב אחרי [quickstart](/he/start/quickstart) דרך התקנת hook. בדוק את ה-CLI המותקן עם `failproofai --version`; עדכן אותו אם הוא קדום יותר מ-Jev. אתה גם צריך גישה לעמוד **settings → api keys** של הארגון שלך כדי ליצור מפתח מכונה.
+התקן את Failproof AI על המכונה שבה האגנט שלך רץ וצרף את ה-hooks שלו ל-[harness נתמך](/he/reference/harnesses). אם אתה מתחיל מאפס, עקוב אחרי [quickstart](/he/start/quickstart) דרך התקנת hook. בדוק את CLI המותקן עם `failproofai --version`; עדכן אותו אם הוא קדום ל-Jev. אתה גם צריך גישה לדף **settings → api keys** של הארגון שלך כדי ליצור מפתח מכונה.
 
-Jev סוקר קריאות כלי בשם בשער `PreToolUse` או `PermissionRequest`. הוא לא סוקר כל אירוע בהפעלה. כדי לראות את Jev נוקה הכחשת מדיניות, אתה צריך מדיניות מותקנת המסומנת [ניתנת לסקירה](/he/policies/authority); כל הכחשות מדיניות אחרות נשארות סופיות.
+Jev סוקר קריאות כלי בעלות שם בשער `PreToolUse` או `PermissionRequest`. הוא לא סוקר כל אירוע בהפעלה. כדי לראות ל-Jev מנקה deny של מדיניות, אתה צריך מדיניות מותקנת המסומנת [reviewable](/he/policies/authority); כל deny של מדיניות אחרת נשאר סופי.
 
 ## הפעל את זה
 
-1. **צור מפתח עם Jev.** בלוח ה-FailproofAI Cloud, פתח **settings → api keys** וב**new key** form, בחר **a machine running failproofai**. זה מעניק את שלוש ההרשאות שמכונה צריכה: `events:add` (שלח פעילות), `policies:pull` (קבל מדיניות) ו-`jev:evaluate` (Jev, מחויב להקצאת התוכנית של הארגון שלך). מפתח לא יכול לשאת `jev:evaluate` ללא שתי האחרות.
-2. **חבר את המכונה** עם המפתח הזה. קרא את הסוד החד פעמי שלו בהנחיה, ואז הרץ את פקודת ההגדרה המלאה:
+1. **צור מפתח עם Jev.** בלוח ההחלטות של FailproofAI Cloud, פתח **settings → api keys** וב**new key form**, בחר **a machine running failproofai**. זה מעניק את שלוש ההרשאות שמכונה צריכה: `events:add` (שלח פעילות), `policies:pull` (קבל מדיניויות) ו-`jev:evaluate` (Jev, מחויב לתוכנית של הארגון שלך). מפתח לא יכול לשאת `jev:evaluate` ללא שני האחרים.
+2. **חבר את המכונה** עם אותו מפתח. קרא את הסוד החד פעמי שלו בהנחיה, ואז הרץ את פקודת ההגדרה המלאה:
 
    ```bash
    read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
    failproofai config
    ```
 
-   `failproofai config` מותקן את הדייmon, מחבר hooks עבור ה-agent CLIs שהוא מוצא, ומחבר את המכונה. משתנה הסביבה שומר את המפתח מחוץ לארגומנטים של הפקודה ולהיסטוריית shell שלך. אם ה-harness שלך הותקן מאוחר יותר, [חבר אותו במפורש](/he/start/quickstart).
+   `failproofai config` מתקין את ה-daemon, מצרף hooks עבור ה-agent CLIs שהוא מוצא, ומחבר את המכונה. משתנה הסביבה שומר את המפתח מחוץ לארגומנטים של הפקודה ולהיסטוריית shell שלך. אם ה-harness שלך הותקן מאוחר יותר, [צרף אותו בהצהרה](/he/start/quickstart).
 
-   אם הארגון שלך מריץ את FailproofAI Cloud שלו במקום את זה המתארח, הוסף את הכתובת שלו: `--url https://<your dashboard host>` (או ייצא `FAILPROOFAI_CLOUD_URL`). ללא זה המפתח מאומת מול השירות המתארח והחיבור נכשל. אם תעודת SSL של המארח הזה מגיעה מ-CA פרטי, התקן את ה-CA בחנות הנתונים של מערכת של המכונה (למשל עם `update-ca-certificates`), לא רק ב-`NODE_EXTRA_CA_CERTS`: daemon ששולח אירועים ומושך מדיניות קורא את החנות של המערכת. ראה [Troubleshooting](/he/reference/troubleshooting).
+   אם הארגון שלך מנהל את ה-FailproofAI Cloud שלו במקום לנתון מארח, הוסף את הכתובת: `--url https://<your dashboard host>` (או ייצא `FAILPROOFAI_CLOUD_URL`). ללא זה המפתח נבדק מול השירות המארח וההתחברות נכשלת. אם ההוכחה של אותה הוסט מגיעה מ-CA פרטי, התקן את ה-CA בחנות האמון של המערכת של המכונה (למשל עם `update-ca-certificates`), לא רק ב-`NODE_EXTRA_CA_CERTS`: ה-daemon ששולח אירועים ומושך מדיניויות קורא את החנות של המערכת. ראה [Troubleshooting](/he/reference/troubleshooting).
 
-זה הכל. חיבור שומר את המפתח ו, כאשר למכונה **אין** הגדרת Jev עדיין, כותב אחת עבור FailproofAI Cloud. מההפעלה הראשונה של המכונה (תוך כ-30 שניות) FailproofAI Cloud מגדיר את המצב: `enforce` בזמן שמדיניות Jev משופצת לה, `off` כאשר אין (ראה [מי מגדיר את המצב](#who-sets-the-mode)). הפלט אומר כך:
+זה הכל. התחברות שומרת את המפתח וכאשר למכונה **אין** הגדרת Jev עדיין, כותבת אחד עבור FailproofAI Cloud. מההפעלה הראשונה של המכונה (תוך כ-30 שנ) FailproofAI Cloud קובע את המצב: `enforce` בזמן שמדיניות Jev מנותחת אליה, `off` כאשר אין (ראה [Who sets the mode](#who-sets-the-mode)). הפלט אומר כך:
 
 ```text
   Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
 ```
 
-בדיקות FailproofAI Cloud מריצות על Cloud. כדי להוסיף בדיקות משלך במכונה, התקן חבילה:
+בדיקות ש-FailproofAI Cloud מנותחות רצות על Cloud. כדי להוסיף בדיקות משלך על המכונה, התקן חבילה:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-**עם `--no-transcripts`, חיבור לא הופך את Jev על.** Jev שולח כל קריאת כלי בדוקה והנושא האחרון ל-FailproofAI Cloud, שהוא יותר מחיבור החלטות בלבד ביקש לשלוח. המפתח עדיין מאוחסן, והפלט אומר Jev זמין וכיצד להפעיל אותו:
+**עם `--no-transcripts`, התחברות לא מפעילה את Jev.** Jev שולח כל קריאת כלי שנבדקה והנושא האחרון ל-FailproofAI Cloud, שהוא יותר מאשר התחברות decisions-only שנשאלה לשלוח. המפתח עדיין מאוחסן, והפלט אומר ש-Jev זמין וכיצד להפעיל אותו:
 
 ```bash
 failproofai jev setup --provider failproofai
 ```
 
-זה גם הופך את Jev דרך FailproofAI Cloud **off**. `jev.json` ש-Jev דרך FailproofAI Cloud (נשאר על ידי חיבור קודם עם תעתיקים על) מוסר, לפי אותו הכלל `config --disconnect` משתמש, והפלט אומר Jev דרך FailproofAI Cloud נשאר מוגבל על המכונה הזו. `jev.json` עבור נקודת הקצה Jev שלך משאיר כמו שהוא, וכך גם אחד FailproofAI Cloud שהחלפת מוגבל (`--mode off`).
+זה גם מכבה את Jev דרך FailproofAI Cloud. ל-`jev.json` ש-Jev רץ דרך FailproofAI Cloud (שנשאר מחיבור קודם עם transcripts פועל) מוסר, על ידי אותו כלל `config --disconnect` משתמש, והפלט אומר Jev דרך FailproofAI Cloud נשאר כבוי על המכונה הזו. ל-`jev.json` עבור endpoint של Jev שלך משאיר כפי שהוא, וכך גם אחד של FailproofAI Cloud שהחזקת כבוי (`--mode off`).
 
 <Warning>
-חיבור **לעולם לא משכתב** `~/.failproofai/jev.json` קיים. אם אתה כבר משתמש בנקודת הקצה Jev שלך, היא ממשיכה לשמש, והפלט אומר הקובץ הושאר כמו שהוגדר — ו, כאשר הקובץ הזה משאיר Jev מוגבל (סירוב, או החלפה מוגבלת), אומר כך וכיצד לתקן זאת. כדי להחליף את המכונה הזו ל-FailproofAI Cloud, הרץ `failproofai jev setup --provider failproofai`.
+התחברות **לעולם לא משכתבת** קובץ `~/.failproofai/jev.json` קיים. אם אתה כבר משתמש ב-Jev endpoint שלך, זה ממשיך להשתמש, והפלט אומר הקובץ נשאר כמוגדר — ו, כאשר הקובץ הזה משאיר את Jev כבוי (סירוב, או החזקה כבויה), אומר כך וכיצד לתקן זאת. כדי להחליף את המכונה הזו ל-FailproofAI Cloud, הרץ `failproofai jev setup --provider failproofai`.
 </Warning>
 
-## מי מגדיר את המצב
+## מי קובע את המצב
 
-על מכונה מחוברת ל-FailproofAI Cloud, **FailproofAI Cloud מגדיר את מצב Jev**; כלום במכונה עושה:
+על מכונה מחוברת ל-FailproofAI Cloud, **FailproofAI Cloud קובע את מצב Jev**; שום דבר על המכונה לא עושה:
 
-- `enforce` בעוד כל מדיניות Jev (או regex + Jev) משופצת למכונה: כל קריאת כלי בדוקה מ-agent שאחת מהמדיניות הזו מכוונת אליה הולכת ל-FailproofAI Cloud, שמבקש את הבדיקות שלה יחד עם בדיקות החבילות המותקנות שם. קריאה מ-agent שאין לא Cloud Jev מדיניות מכוונת אליה, עם אין בדיקה של חבילה משלה, לא נשלחת כלל. בתוך `enforce`, דחיות שלה של Jev חוסמות קריאות כמו גם ניקוי הפסקי ה-regex שהן סוקרות.
-- `off` כאשר אין: אין Jev כלל, איזו `jev.json` אומרת.
+- `enforce` בזמן שכל מדיניות Jev (או regex + Jev) מנותחת למכונה: כל קריאת כלי שנבדקה מאגנט אחד של אותן מדיניויות מטרות הולכת ל-FailproofAI Cloud, ששואלת את הבדיקות שלה יחד עם בדיקות החבילות המותקנות שם. קריאה מאגנט ללא מדיניות Cloud Jev המטרה, ללא בדיקת חבילה משלה, לא נשלחת בכלל. ב-`enforce`, הבדיקות ה-deny שלה משדרות בלוקים כמו גם ניקוי הפסקי ה-regex שהם סוקרים.
+- `off` כאשר אין: אין Jev בכלל, מה שגם `jev.json` אומר.
 
-כדי לנסות מדיניות Jev לפני שהיא פועלת, שפוץ אותה עם אפקט **observe**: הבדיקות שלה עדיין מבוקשות, ומה שהן היו עשויות לעשות מתועד כ-**would-have** תחת **fix → activity**, אך היא לעולם לא חוסמת קריאה ולעולם לא מנקה אחד. `failproofai jev setup --mode` ו**Settings → Jev** לוח ההנחיות של לוח המחוונים המקומי אומרים המצב מנוהל על ידי FailproofAI Cloud ואינו משנה דבר. `jev.json` לא משמש עבור בדיקות Cloud, אפילו אם הוא מכנה ספק אחר. `failproofai config --disconnect` מחזיר את Jev ל-`jev.json` שלו של המכונה.
+כדי לנסות מדיניות Jev לפני שהיא פועלת, התחלתה עם אפקט **observe**: הבדיקות שלה עדיין שואלות, ומה הן היו עשויות לעשות מתועדות כ-**would-have** תחת **fix → activity**, אבל לעולם לא חוסמת קריאה ולעולם לא מנקה אחת. `failproofai jev setup --mode` ו**Settings → Jev** בלוח ההחלטות המקומי אומרים המצב מנוהל על ידי FailproofAI Cloud ואינם משנים שום דבר. `jev.json` לא משמש עבור בדיקות Cloud, גם אם הוא שם ספק אחר. `failproofai config --disconnect` מחזיר את Jev ל-`jev.json` של המכונה עצמה.
 
-`failproofai jev status` ואז אומר `Jev checks run on FailproofAI Cloud (mode: enforce)`. זה גם מכנה את הבדיקות שסוקרות כל מדיניות `both`. עמוד הצי מראה מדוע מכונה עם מצב לא יכולה לשאול:
+`failproofai jev status` ואז אומר `Jev checks run on FailproofAI Cloud (mode: enforce)`. זה גם שומר את הבדיקות שסוקרות כל מדיניות `both`. דף הצי מראה מדוע מכונה עם מצב לא יכולה לשאול:
 
-- `transcripts_disabled`: המכונה חוברה עם `--no-transcripts`, אשר לעולם לא הופך את Jev על.
-- `jev_unconfigured`: המפתח של המכונה לא נושא `jev:evaluate`.
-- `jev_rate_limited`: FailproofAI Cloud סירבה לחלק מקריאות המכונה עבור גבול הקצב Jev של הארגון, וקריאות אלו הוחלטו על ידי מדיניות ה-regex לבדן.
-- `jev_unavailable`: כמה קריאות ברצף נכשלו, כך שהמכונה דילגה על FailproofAI Cloud's Jev לדקה בכל פעם. הוא מנסה שוב בעצמו.
+- `transcripts_disabled`: המכונה התחברה עם `--no-transcripts`, ש-Jev לעולם לא מפעיל.
+- `jev_unconfigured`: המפתח של המכונה לא נוסע `jev:evaluate`.
+- `jev_rate_limited`: FailproofAI Cloud סירבה לחלק מקריאות המכונה עבור גבול קצב Jev של הארגון, וקריאות אלה הוחלטו על ידי מדיניויות ה-regex בלבד.
+- `jev_unavailable`: מספר קריאות ברציפות נכשלו, כך שהמכונה דילגה על Jev של FailproofAI Cloud עבור דקה בכל פעם. זה מנסה שוב בעצמו.
 
-אם FailproofAI Cloud לא משיב תוך 5 שניות, מדיניות ה-regex מחליטות לבדן, כמו לכל הפסקה Jev. לאחר 3 כשלים ברצף המכונה מפסיקה לשאול לדקה בכל פעם, כך הפסקה Cloud לא מאטה כל קריאת כלי.
+אם FailproofAI Cloud לא עונה תוך 5 שניות, מדיניויות ה-regex מחליטות בלבד, כמו עבור כל הפסקת Jev. לאחר 3 כשלים ברציפות המכונה מפסיקה לשאול עבור דקה בכל פעם, אז הפסקת Cloud לא מעבירה כל קריאת כלי.
 
-הפסקת הפעלה (`failproofai config --pause`) לא מעצרת את בדיקות Jev של FailproofAI Cloud, בדיוק כפי שהוא לא מעצור מדיניות מנוהלות Cloud. זה מעצור את בדיקות Jev של חבילות המותקנות במכונה.
+שהיה בהפעלה (`failproofai config --pause`) לא עוצר בדיקות Jev של FailproofAI Cloud, בדיוק כמו שהוא לא עוצר מדיניויות מנוהלות Cloud. זה עוצר את בדיקות ה-Jev של חבילות המותקנות על המכונה.
 
 ## בדוק מה זה עושה
 
@@ -83,64 +83,64 @@ failproofai jev status
 failproofai jev test
 ```
 
-`status` מראה את הספק כ-**FailproofAI Cloud**, מארח Cloud שהמכונה התחברה אליו, את המצב, ומקור המפתח כ-**FailproofAI Cloud connection**, לעולם לא את המפתח. כאשר `jev.json` FailproofAI Cloud נמצא במקום אך Jev לא יכול לרוץ, הוא אומר למה:
+`status` מראה את הספק כ-**FailproofAI Cloud**, את הוסט Cloud שהמכונה התחברה אליה, המצב, ומקור המפתח כ-**FailproofAI Cloud connection**, לעולם לא את המפתח. כאשר `jev.json` של FailproofAI Cloud נמצא מקום אבל Jev לא יכול לרוץ, הוא אומר למה:
 
 | `status` אומר | `status --json` | משמעות |
 | --- | --- | --- |
-| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | המכונה מחוברת, אך אין מפתח Jev מאוחסן עבורה: המפתח חסר `jev:evaluate`, או החיבור לא יכול היה להאשר זאת. הרץ `failproofai config` שוב עם המפתח ב-`FAILPROOFAI_CLOUD_TOKEN`; אם זה חסר ההרשאה, השתמש במפתח **machine**. |
-| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | אין חיבור FailproofAI Cloud על המכונה הזו עבור מפתח Jev שייך אליו. |
+| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | המכונה מחוברת, אבל אין מפתח Jev מאוחסן עבורה: המפתח חסר `jev:evaluate`, או לא יכול להצהיר. הרץ `failproofai config` שוב עם המפתח ב-`FAILPROOFAI_CLOUD_TOKEN`; אם זה חסר ההרשאה, השתמש במפתח **machine**. |
+| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | אין חיבור FailproofAI Cloud על המכונה הזו עבור מפתח Jev שייך אליה. |
 
-לאחר `failproofai config --disconnect` אין `jev.json` FailproofAI Cloud יותר (אלא אם הוא הוגבל, שזה שמור), כך `status` פשוט דוחה Jev כמוגבל. `status --json` נושא את אותן העובדות (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), גם כאשר ההגדרה חסרה או סרובה. `permissions` תמיד של `jev.json`; סירוב על `credentials.json` מוסיף `credentialsPermissions`, ו-`fix` כאשר פקודה אחת תיקנה זאת. `test` שולח בקשה חיה אחת ודוחה את ההשהיה שלה וגרסת Jev שענתה. זה יוצא 1, ואומר כך בכותרת שלו, כאשר התשובה מגיעה אחרי timeout hook (hooks יתעדו `timeout`) או משיב לשאלת הבדיקה שלו בצורה לא נכונה.
+אחרי `failproofai config --disconnect` אין עוד `jev.json` של FailproofAI Cloud (אלא אם הוא הופסק כבוי, אשר מוחזק), אז `status` פשוט דוחה את Jev כבוי. `status --json` נושא את אותן עובדות (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), גם כאשר ההגדרה נעדרת או סירוב. `permissions` תמיד של `jev.json`; סירוב אודות `credentials.json` מוסיף `credentialsPermissions`, ו-`fix` כאשר פקודה אחת מתקנת זאת. `test` שולח בקשה חיה אחת דוחה את הקביעות וקצב שלה והגרסה של Jev שענתה. זה יוצא 1, ואומר כך בכותרת שלו, כאשר התשובה מגיעה אחרי timeout של hook (hooks היו רשם `timeout`) או עונה על שאלת הבדיקה שלו שגוי.
 
-לוח ה**Settings → Jev** של לוח המחוונים המקומי מראה גם את **FailproofAI Cloud connection**: איזה ארגון המכונה דוחה אליו ואם המפתח שלה נושא Jev. זה נקרא מקבצי עצמו של המכונה, ללא קריאה לרשת.
+לוח ההחלטות המקומי **Settings → Jev** פנל גם מראה את **FailproofAI Cloud connection**: איזה ארגון המכונה מדווחת והאם המפתח שלה נוסע Jev. זה קרוא מקבצי המכונה משלה, ללא קריאה לרשת.
 
 ## אמת קריאה אמיתית
 
-התחל הפעלה חדשה ב-agent המחובר. בקש ממנו להשתמש בכלי קריאה הקבצים שלו ב-`README.md` ולדווח את הכותרת. אשר שההפעלה מכילה את קריאת הכלי הזו, ואז הרץ `failproofai jev status` שוב: ספירת הקריאה המוערכת השנייה שלה צריכה לעלות. פתח **Policies → Activity** ב-[local dashboard](/he/reference/local-dashboard#review-policy-activity) כדי לבדוק את פסק הדין Jev של הקריאה הזו ואת המצב. בענן, **fix → activity** מראה תוצאות Jev עבור פעילות שסופקה. במצב observe, הפסק הדין מתועד כ-**would-have** והתוצאה של המדיניות עדיין מחליטה על הקריאה. ניקוי מופיע רק כאשר מדיניות ניתנת לסקירה התאימה וJev נקה את הבדיקות הנקובות שלה.
+התחל הפעלה חדשה באגנט המחובר. בקש ממנו להשתמש בכלי קריאת הקובץ שלו ב-`README.md` ודוח את הכותרת. אשר שההפעלה מכילה את קריאת הכלי הזו, ואז הרץ `failproofai jev status` שוב: סכום ה-evaluated-call האחרון שלו צריך להעלות. פתח **Policies → Activity** ב[לוח ההחלטות המקומי](/he/reference/local-dashboard#review-policy-activity) לבדיקת גזר דין Jev של קריאה זו ומצב. בענן, **fix → activity** מראה תוצאות Jev עבור פעילות שסופקה. במצב observe, הגזר דין נתועד כ**would-have** ותוצאת המדיניות עדיין מחליטה את הקריאה. ניקוי מופיע רק כאשר מדיניות reviewable התאימה ו-Jev מנק את הבדיקות בשם שלה.
 
-## מה מגיע לעמוד המדיניות
+## מה מגיע לדף המדיניות
 
-המכונה כבר שולחת את פעילות ה-hook שלה ל-FailproofAI Cloud (`events:add`). עם Jev על, רשומת כל קריאה משוער גם אומרת איזה מעריך רץ, מה Jev החליט, איזו מדיניות היא נקתה, למה היא חזרה כאשר היא כן, השהיית שלה ודגם שענה — החלטות, קודים ושמות, לעולם לא הפקודה או הנושא שלך. בענן, תחת **fix → activity**:
+המכונה כבר שולחת את פעילות ה-hook שלה ל-FailproofAI Cloud (`events:add`). עם Jev פועל, שיא הקריאה הסגור גם אומר איזה evaluator רץ, מה Jev החליט, איזה מדיניויות זה מנק, למה זה חזר כשהוא עשה, קצב החביון שלו ואת הדגם שענה — החלטות, קודים ושמות, לעולם לא את הפקודה או הנושא שלך. בענן, תחת **fix → activity**:
 
-- קריאה שפסק הדין שלה של Jev החליט (enforce mode) מייוחסת ל-**Jev**, וכאשר בדיקת הקבלה באה מחבילה, הרשומה גם מכנה חבילה וגרסה;
-- במצב observe, Jev's deny או אזהרה מופיעה כ-**would-have**, לצד ה-rollouts שאתה משקיף;
-- המדיניות Jev נקתה, או היו נקתה במצב observe, נספרות לכל מדיניות.
-- החלטה Jev לקחה חלק בה (בלוק, אזהרה, ניקוי, או would-have במצב observe) מפרטת כל בדיקה שהיא שאלה ומה הבדיקה הזו הסיקה: פסק דין, למה (`not-detected`, `exempt`, `fired`, `op-requested`, …), ראיות שלה `p`, התשובה `exempt` וכל תשובת בדיקה. בדיקה של מדיניות שהופצה כדי לצפות (observe) מופרטת גם, מסומנת צפויה; היא לעולם לא חוסמת. Jev משיב עם הסתברויות, לא פרוזה, כך אין סיבה טקסט חופשי. שלל מאשרים מתגלגלים לספירות ואינם נושאים את הרשימה הזו.
+- קריאה ש-Jev שלה משלה גזר דין החליט (מצב enforce) מיוחסת ל-**Jev**, וכאשר בדיקת ההחלטה באה מחבילה, שיא גם שמות אותה חבילה וגרסה;
+- במצב observe, Jev עלולה ל-deny או אזהרה מופיעה כ-**would-have**, לצד הגדלות שאתה צופה;
+- מדיניויות Jev מנק, או היה מנק במצב observe, נספרות לכל מדיניות.
+- החלטה Jev לקחה חלק (בלוק, אזהרה, ברור, או would-have במצב observe) רשימות כל בדיקה שזה שאל ומה בדיקה זו סיכמה: גזר דין, למה (`not-detected`, `exempt`, `fired`, `op-requested`, …), ראיות שלה `p`, התשובה `exempt` וכל תשובת בדיקה. בדיקה של מדיניות מנותחת לשמור (observe) מופיעה גם, מסומנת צפויה; לעולם לא חוסמת. Jev עונה עם הסתברויות, לא פרוז, ולכן אין סיבה טקסט חופשי. Plain מאפשרות ללא ספור לספור ואל תשאו את הרשימה הזו.
 
-## כאשר Jev לא יכול להשיב
+## כאשר Jev לא יכול לענות
 
-כל אחד מאלה חוזר למדיניויות שלך לתוצאה עבור הקריאה הזו, ומתועד עם סיבתו:
+כל אחד מאלה חוזר לתוצאת המדיניויות שלך עבור קריאה זו, ותיעוד עם סיבתו:
 
-| סיבה | סיבה |
+| סיבה | גורם |
 | --- | --- |
-| `out-of-credits` | הארגון שלך השתמש בהקצאת התוכנית שלו. |
-| `http-401`, `http-403` | המפתח הוחזר, או לא נושא `jev:evaluate`. התחבר מחדש עם מפתח שעושה. |
-| `http-429` | FailproofAI Cloud מגביל את הקצב Jev עבור הארגון שלך. עד ההמתנה שהוא מבקש תמיד (שלו `Retry-After`, לכל היותר 60 שניות), המכונה שולחת לה כלום וכל קריאה חוזרת ישר. קריאות שנעצרו כך מתועדות כ-`http-429`, או כ-`rate-limited` כאשר גבול הקצב שלה של המכונה מחזיק אותן קודם לכן. |
-| `http-429` (יומי מגבלה) | הארגון שלך השתמש בקריאות Jev היומיות שלו: **10,000 ליום UTC**, אלא אם כן מי שמפעיל את FailproofAI Cloud שלך קבע מגבלה אחרת. כל קריאה חוזרת עד שהספירה מאפסת בשעה 00:00 UTC; המכונה עדיין שואלת שוב לכל היותר פעם בדקה, כך היא קוטפת את האיפוס תוך דקה. `failproofai jev test` אומר "Daily Jev limit for this org reached; resets at 00:00 UTC." |
-| `http-422` | Jev סירב לבקשת הקריאה הזו, בדרך כלל כי קריאת הכלי החזיקה טקסט צפוף (base64, hex, minified code) מעל תקציב Token של Jev. הקריאה הזו חוזרת בכל פעם; זה לא הפסקה. |
-| `http-502` | Jev אינו זמין כרגע. |
-| `http-503` | ענן זה לא יכול לשרת Jev עבור הארגון שלך: אין שער מודל, ארגון עדיין לא סופק, או השער למטה. שאל את הממנהל שלך; hooks שואלים שוב לכל היותר פעם בדקה. |
-| `http-404` | FailproofAI Cloud הזה לא משרת Jev עדיין. |
-| `timeout` | אין תשובה בתוך `timeoutMs` (ברירת מחדל 3000). בזמן FailproofAI Cloud מגדיר את מצב Jev של המכונה, ההמתנה היא 5000 ms ו-`jev.json`'s `timeoutMs` לא משמש. |
-| `model-mismatch` | גרסת Jev אחרת מ-1.13 ענתה. |
+| `out-of-credits` | הארגון שלך השתמש בהיקף התוכנית שלו. |
+| `http-401`, `http-403` | המפתח הושהה, או לא נוסע `jev:evaluate`. התחבר מחדש עם מפתח שעושה. |
+| `http-429` | FailproofAI Cloud מחלק קצב Jev עבור הארגון שלך. עד להמתנה שזה שואל בסיום (שלה `Retry-After`, לכל היותר 60 שניות), המכונה שלא שולחת שום דבר וכל קריאה חוזרת בחזרה כך מכאן. קריאות מחודשות בדרך זו מתועדות כ-`http-429`, או כ-`rate-limited` כאשר קצב החד שלה משלה מחזיק אותן קודם. |
+| `http-429` (יומי מגביל) | הארגון שלך השתמש בקריאות Jev היומיות שלו: **10,000 לכל יום UTC**, אלא אם כן מי שמנהל את ה-FailproofAI Cloud שלך קבע מגבלה אחרת. כל קריאה חוזרת עד שהסכום מאפס ב-00:00 UTC; המכונה עדיין שואלת שוב לכל היותר פעם בדקה, כך שהיא מקבלת את האיפוס תוך דקה. `failproofai jev test` אומר "Daily Jev limit for this org reached; resets at 00:00 UTC." |
+| `http-422` | Jev סירבה לבקשה של קריאה זו, בדרך כלל מכיוון שקריאת הכלי החזיקה טקסט צפוף (base64, hex, minified code) על פני תקציב הטוקן של Jev. קריאה זו חוזרת בכל פעם; זה לא הפסקה. |
+| `http-502` | Jev לא זמין עכשיו. |
+| `http-503` | ענן זה לא יכול להוגה Jev עבור הארגון שלך: אין שער דגם, ארגון לא ספוק עדיין, או השער למטה. שאל את המנהל שלך; hooks שואלת שוב לכל היותר פעם בדקה. |
+| `http-404` | FailproofAI Cloud זה אינו משדר Jev עדיין. |
+| `timeout` | אין תשובה בתוך `timeoutMs` (ברירת מחדל 3000). בזמן FailproofAI Cloud קובע מצב Jev של המכונה, ההמתנה הוא 5000 ms ו-`jev.json` של `timeoutMs` לא משמש. |
+| `model-mismatch` | גרסה Jev אחרת מ-1.13 ענתה. |
 
-## היכן המפתח חי, וכן הלאה היכן הוא הולך
+## איפה המפתח חי, ואיפה זה הולך
 
-- המפתח מאוחסן פעם אחת, ב-`~/.failproofai/credentials.json` (`0600`, בתוך מדריך בעלות בלבד), לצד הפניות Cloud FailproofAI אחרות. `jev.json` אינו מחזיק מפתח עבור נתיב זה; אחד כתוב שם הופך את ההגדרה לא חוקית.
-- אם `credentials.json` נושא **כל** הרשאה עבור מישהו אך אתה (קבוצה או אחר, קרא או כתוב), או התיקיה שלו יכולה להיות **כתובה** על ידי מישהו אך אתה, הוא **סרוב**, לא נקרא, וJev הוא מוגבל עד שתתקן זאת: `chmod 600` על הקובץ, `chmod 700` בתיקיה (או התחבר מחדש, שמשכתב את הקובץ ב-`0600` ועושה את התיקיה בעלות בלבד). תיקיה אחרים יכולים רק קרא הוא בסדר; אחד הם יכולים כתוב תן להם החליף את הקובץ.
-- המפתח נספר רק בזמן החיבור שהוא הגיע איתו הוא על המכונה: מדיניות או דיווח אישור עבור אותו FailproofAI Cloud **עם אותו המפתח**, באותו הקובץ. Jev מפתח שנשאר מאחור ללא אחד זה מתעלם, וJev נשאר מוגבל. זה קורה כאשר failproofai ישן יותר של `config --disconnect` משאיר את מפתח Jev במקום (הוא לא יודע להסיר אותו), או כאשר failproofai ישן יותר של `config --token` מחבר עם מפתח אחר, שעל FailproofAI Cloud עלולה להיות שייכת ארגון אחר. כדי להחליף את Jev בחזרה על, התחבר שוב עם מפתח **machine**.
-- המפתח נשלח רק לכל עת ל-Cloud מקור זה הוא אומת נגד. `jev.json` מצביע למקום אחר הוא סרוב.
-- **agent על המכונה יכול לקרוא אותה.** `credentials.json` בעלות בלבד, ו-agent רץ כבעלים. קריאת קבצי failproofai משלו מורשה במטרה (רק שינוי אותם חסום על ידי `block-failproofai-commands`), כך הדבר היחיד בין agent לקובץ זה הוא `block-read-outside-cwd` — מדיניות *ניתנת לסקירה* — ומהפעלה התחלה בספריית הבית שלך, שום דבר. מפתח עם `jev:evaluate` מוציא הקצאת Jev של הארגון שלך (עד הכובע יומי) מכל מקום זה משמש, כך לתרגל מפתח מכונה כמו כל עבור אחר הוצאה אישור: אם agent עלול היה לקרוא אותו, שלל אותו על **settings → api keys** ו התחבר מחדש עם חדש.
-- רק הקבצים הגלובליים שלך להחליט זה. מחסן לא יכול הפעל Cloud Jev, הצבע זה מקום אחר או לספק מפתח, ו-`FAILPROOFAI_JEV_API_KEY` התעלם עבור נתיב זה.
-- עבור כל קריאה Jev מעריך, בקשה אחת הולכת ל-FailproofAI Cloud, נושא מה [bring-your-own-key page](/he/reference/jev-providers#what-leaves-the-machine) רשומות (סודות מתוקנים). FailproofAI Cloud קדמי זה ל-TypeSafe ו לא עומד או שומר זה.
+- המפתח מאוחסן פעם אחת, ב-`~/.failproofai/credentials.json` (`0600`, בספרייה בעלות בלבד), לצד את הראיות FailproofAI Cloud אחרות. `jev.json` מחזיק אין מפתח לנתיב זה; אחד כתוב שם עושה את ההגדרה לא תקף.
+- אם `credentials.json` נושא **כל** הרשאה עבור מישהו אבל אתה (קבוצה או אחר, קרא או כתוב), או הספרייה שלה יכולה להיות **כתוב** על ידי מישהו אבל אתה, זה **סירוב**, לא קרא, ו-Jev כבוי עד שתקבע זאת: `chmod 600` על הקובץ, `chmod 700` על הספרייה (או התחבר מחדש, אשר משדר מחדש את הקובץ ב-`0600` ועושה את הספרייה בעלות בלבד). ספרייה אחרים יכולים קרא בלבד בסדר; אחד הם יכולים לכתוב מאפשר להם להחליף את הקובץ.
+- המפתח סופר רק בזמן שהחיבור שהוא הגיע איתו הוא על המכונה: מדיניות או דיווח אישור עבור אותו FailproofAI Cloud **עם אותו מפתח**, בתוך אותו קובץ. מפתח Jev שנשאר מאחור ללא אחד בעדכון, וJev נשאר כבוי. זה קורה כאשר failproofai ישן של `config --disconnect` משאיר מפתח Jev במקום (הוא לא יודע להוסר), או כאשר failproofai ישן של `config --token` מתחבר עם מפתח אחר, אשר ב-FailproofAI Cloud עלול להיות שייך לארגון אחר. כדי להחליף Jev בחזרה פעיל, התחבר שוב עם מפתח **machine**.
+- המפתח נשלח רק לעולם אל מקור Cloud זה זה אומת נגד. `jev.json` המצביע לכל מקום אחר מסורב.
+- **אגנט על המכונה יכול לקרוא אותו.** `credentials.json` הוא בעלות בלבד, ואגנט רץ כמו בעלים זה. קריאה קבצים של failproofai עצמו מורשה בכוונה (רק שינוי הם חסומים, על ידי `block-failproofai-commands`), ולכן הדבר היחיד בין אגנט וקובץ זה הוא `block-read-outside-cwd` — מדיניות *reviewable* — ומהפעלה התחילה בספרייה הביתית שלך, שום דבר. מפתח עם `jev:evaluate` מוציא סיפור Jev של הארגון שלך (עד לכובע יומי) מכל מקום זה משמש, אז להתייחס מפתח מכונה כמו כל עובר הוצאות חזק: אם אגנט עלול קרא זה, ביטול אותו על **settings → api keys** ו התחבר מחדש עם חדש.
+- רק הקבצים גלובלי שלך להחליט זה. מחסן לא יכול להפעיל Cloud Jev, להצביע אליה ואחרת או סלול מפתח, ו`FAILPROOFAI_JEV_API_KEY` בעדכון נתיב זה.
+- עבור כל קריאה Jev הערך, בקשה אחת הולכת ל-FailproofAI Cloud, נושא מה דף [bring-your-own-key](/he/reference/jev-providers#what-leaves-the-machine) רשימות (סודות השחתה). FailproofAI Cloud קדימה אותה TypeSafe ובעדכון רשום או לשמור אותה.
 
-## כיבוי
+## כבה את זה
 
-על מכונה מחוברת, Jev מוגבל כאשר FailproofAI Cloud משופץ לא Jev מדיניות אליה: להסיר או לארכיון Jev המדיניות שם.
+על מכונה מחוברת, Jev כבוי כאשר FailproofAI Cloud מנותח אין מדיניות Jev אליה: הסר או ארכיון מדיניויות Jev שם.
 
 | פקודה | תוצאה |
 | --- | --- |
-| הסר את Jev מדיניות של המכונה ב-FailproofAI Cloud | מצב Cloud הופך `off` בבדיקה הבאה (כ-30 שניות): לא Jev כלל, איזו `jev.json` אומרת. |
-| `failproofai config --disconnect` | התנתק המכונה: המפתח הוסר, וכך גם `jev.json` כאשר זה שמות FailproofAI Cloud ואינו מוגבל. `jev.json` עבור נקודת הקצה Jev שלך משאיר. |
+| הסר מדיניויות Jev של המכונה ב-FailproofAI Cloud | מצב ענן הוא `off` בבדיקה הבאה (כ-30 שנ): אין Jev בכלל, מה שגם `jev.json` אומר. |
+| `failproofai config --disconnect` | התנתק המכונה: המפתח מוסר, וכך גם `jev.json` כאשר זה שמות FailproofAI Cloud ואינו הפסקה. `jev.json` עבור נקודת הסיום שלך נשאר. |
 
-מהקריאה הבאה כלי, hooks מריצים את מדיניות ה-regex בדיוק כמו לפני.
+מהקריאה הבאה כלי, hooks מנוהל מדיניויות ה-regex בדיוק כמו לפני.

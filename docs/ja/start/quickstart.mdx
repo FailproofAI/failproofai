@@ -1,12 +1,12 @@
 ---
 title: "クイックスタート"
-description: "エージェントセッションをキャプチャし、障害を発見して、その防止を開始する。"
+description: "エージェントセッションをキャプチャし、障害を発見して、防止策を展開する。"
 icon: "zap"
 ---
 
-このクイックスタートでは、1台のマシンからセッションを報告できる状態にして、監査を実行し、ポリシーをデプロイします。Cloudでは、**home → first-run setup** でエージェントの接続手順が案内されます。最初のセッションが届くと、最初の監査が自動的に開始されます。スキルを使って Failproof をセットアップするか、手動手順に従ってください。
+このクイックスタートでは、1台のマシンにセッションをレポートさせ、監査を実行し、ポリシーをデプロイします。スキルを使ってFailproofをセットアップするか、手動の手順に従ってください。
 
-**あなたに合ったパスはどちら？** エージェントが12種類のサポート対象[ハーネス](/ja/reference/harnesses)のいずれか（コーディングCLI、またはHermesやOpenClawのようなゲートウェイ）で動作している場合は、以下の手順に従ってください。Node.js 20.9以降が必要です。ハーネスがないエージェントの場合は、[Python SDK](/ja/reference/custom-agents)または[TypeScript SDK](/ja/reference/custom-agents-typescript)でトレースと監査を組み込み、[最初の障害チェックの実行](/ja/start/first-audit)から合流してください。このパスでのエンフォースメントには、ランタイムにフックが必要です。
+**どちらの方法を選びますか？** エージェントがサポートされている12の[ハーネス](/ja/reference/harnesses)のいずれか（コーディングCLI、またはHermesやOpenClawのようなゲートウェイ）で動作している場合は、以下の手順に従ってください。Node.js 20.9以降が必要です。エージェントにハーネスがない場合は、[Python SDK](/ja/reference/custom-agents)でトレースと監査のためのインストルメント化を行い、[最初の障害チェックを実行する](/ja/start/first-audit)から再参加してください。そのパスでの強制執行には、ランタイムにフックが必要です。
 
 <Tabs>
   <Tab title="スキルを使う">
@@ -21,44 +21,39 @@ icon: "zap"
         Set up Failproof AI for this project, connect this machine, install the right hooks and policies, and verify that a session arrives.
         ```
 
-        エージェントがプロジェクトを検査し、適切なインテグレーションを選択してセットアップを実行し、動作を確認します。個別のスキルや高度なインストールオプションについては、[FailproofAI skills リポジトリ](https://github.com/FailproofAI/skills)を参照してください。
+        エージェントがプロジェクトを検査し、適切なインテグレーションを選択し、セットアップを実行して確認します。個別のスキルや高度なインストールオプションについては、[FailproofAI スキルリポジトリ](https://github.com/FailproofAI/skills)をご覧ください。
       </Step>
     </Steps>
   </Tab>
   <Tab title="手動セットアップ">
+    ## 開始前に
+
+1. [Failproof AI ダッシュボード](https://app.befailproof.ai)を開き、アカウントを作成するか、仕事用メールでサインインします。
+2. **Administration → Keys** に移動し、`events:add` と `policies:pull` を持つキーを作成します。
+3. ワンタイムシークレットをコピーし、対象マシンのシェルで読み込みます。`read -s` はエコーしないプロンプトで受け取るため、コマンドに表示されることはありません。
+
+```bash
+read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
+```
+
     ## インストール
 
 <Steps>
   <Step title="Failproof AI をインストールして接続する">
     ```bash
     npm install -g failproofai
-    failproofai config
+    FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
     ```
 
-    このコマンド1つでセットアップが完了します。ローカルデーモンをインストールし（rootで1回）、検出されたすべてのエージェントCLIにフックを設定し、このマシンをCloudに接続します。
+    このコマンド1つがセットアップのすべてです。ローカルデーモンをインストールし（rootで1回）、検出したすべてのエージェントCLIにフックを接続し、このマシンをCloudに接続します。`--token` ではなく環境変数でキーを渡すことで、`ps` からキーを隠します（マシン上のすべてのユーザーがコマンドの引数を読めるため）。ただし、シェル履歴からは隠れません — それを行うのが `read -s` です。CIでは、マスクされたシークレットとして注入し、シェルトレース（`set -x`）をオフにしてください。オンにすると、トレースにキーが出力されます。
 
-    **Connect to cloud** では、すぐに FailproofAI Cloud へのログインが開始されます（Tabキーで他のオプションに切り替えられます：APIキーの貼り付け、またはオープンソースの使用）。ブラウザでリンクが開きます（SSHや画面のないマシンでは、任意のデバイスで開けるようにリンクが表示されます）。サインアップまたはサインインして、組織を確認するか、その場で作成し、**Authorize** をクリックします。キーの名前と権限は自動で設定されます。事前にアカウントは不要です。Cloudには[無料プラン](https://befailproof.ai/pricing)があります。
-
-    ターミナルが自動的に認識し、承認者と対象組織を表示します。トレースするエージェントを確認すると、セットアップが完了します。マシンキーはデーモンのインストール後にのみ作成されるため、途中で中断しても不要なキーは残りません。キーは **settings → api keys** に **cli login** としてマークされて表示され、そこで失効させることができます。
-
-    <Accordion title="ブラウザもターミナルも手元にない場合は、キーを使う（CI、コンテナ、プロビジョニングスクリプト）">
-      [Failproof AI ダッシュボード](https://app.befailproof.ai)で **settings → api keys**（または **home → first-run setup** の **create key**）に移動します。**new key** で **a machine running failproofai** を選択します。これにより `events:add` と `policies:pull`、および[Jev through FailproofAI Cloud](/ja/reference/jev-cloud)用の `jev:evaluate` が付与されます。ワンタイムシークレットをコピーし、対象マシンのシェルで読み込みます。`read -s` を使えばエコーなしのプロンプトで受け取れます：
-
-      ```bash
-      read -rs FAILPROOFAI_KEY && export FAILPROOFAI_KEY
-      FAILPROOFAI_CLOUD_TOKEN="$FAILPROOFAI_KEY" failproofai config
-      ```
-
-      `--token` ではなく環境変数でキーを渡すことで、マシン上のすべてのユーザーがコマンド引数を確認できる `ps` からキーを守ります。シェル履歴からの保護には `read -s` が有効です。CIでは、マスクされたシークレットとして注入し、シェルトレース（`set -x`）をオフにしてください（オンにするとトレースにキーが表示されます）。インタラクティブな実行では、**Connect to cloud** で **Paste an API key** を選ぶこともできます。
-    </Accordion>
-
-    セッションのトランスクリプトはデフォルトで送信されます。トランスクリプト内容なしでフック活動とポリシー決定のみを報告するには、`--no-transcripts` を追加してください。
+    セッションのトランスクリプトはデフォルトで送信されます。トランスクリプトの内容なしにフックアクティビティとポリシー決定のみをレポートするには、`--no-transcripts` を追加してください。
 
     <Warning>
-      ここで `failproofai config --connect <url>` を使用しないでください。このフラグは**すでに**セットアップ済みのマシンを登録し、即座に戻るだけです。デーモンもフックも設定されないため、マシンはCloudに表示されても何も収集・エンフォースしません。
+      ここで `failproofai config --connect <url>` は使用しないでください。このフラグは**すでに**セットアップ済みのマシンを登録してすぐに戻るだけで、デーモンもフックも設定されません。そのため、マシンがCloudに表示されても、何も収集・強制執行されない状態になります。
     </Warning>
 
-    このマシンにすでにエージェント履歴がある場合は、直近7日分をプレビューしてインポートし、配信が完了するまで待ちます。新しいマシンではこの手順はスキップしてください。
+    このマシンにすでにエージェントの履歴がある場合は、過去7日間のデータをプレビューしてインポートし、配信が完了するまで待ちます。新しいマシンではこの手順をスキップしてください。
 
     ```bash
     failproofai backfill --since 7d --dry-run
@@ -66,45 +61,41 @@ icon: "zap"
     failproofai flush --wait
     ```
 
-    Failproof AI の **trace → sessions** を開き、インポートされたセッションを選択します。
+    Failproof AI の **Sessions** を開き、インポートしたセッションを選択します。
   </Step>
   <Step title="Failproof AI をハーネスにアタッチする">
-    前の手順で、検出されたすべてのエージェントCLIへのフック設定が完了しています。特定のハーネスに対して明示的に再実行する場合や、後からインストールしたハーネスを追加する場合に使用します。12種類すべてが有効な `--cli` 値です — `claude`、`codex`、`copilot`、`cursor`、`opencode`、`pi`、`hermes`、`openclaw`、`factory`、`devin`、`antigravity`、`goose`。
+    前の手順で、検出したすべてのエージェントCLIにすでに接続されています。必要に応じて1つのハーネスに対して明示的に再実行するか、後からインストールしたハーネスを追加する際に使用します。12種類すべてが有効な `--cli` の値です — `claude`、`codex`、`copilot`、`cursor`、`opencode`、`pi`、`hermes`、`openclaw`、`factory`、`devin`、`antigravity`、`goose`。
 
     ```bash
     failproofai policies --install --cli claude --scope user     # コーディングCLI
     failproofai policies --install --cli hermes --scope user     # Slack/Telegramゲートウェイ
     ```
 
-    ツールコールの実行前のブロックは12種類すべてで検証済みです。ターン終了時のゲートは8種類で検証済みです。ハーネスごとのマトリクスは[エンフォースメント機能](/ja/reference/harnesses#enforcement-capability)を参照してください。
+    実行前のツールコールのブロックは12種類すべてで検証済みです。ターン終了ゲートは8種類で検証済みです — ハーネスごとのマトリクスは[強制執行機能](/ja/reference/harnesses#強制適用の機能)をご覧ください。
   </Step>
-  <Step title="最初の分析を実行する">
-    セッションが届くと、Cloudが自動的に最初の監査を開始します。特定の障害を調べる場合は、[最初の障害チェックの実行](/ja/start/first-audit)に従い、「失敗したツールを変えずにリトライしたセッションを見つける」のような具体的な目標を使用してください。
-  </Step>
-  <Step title="ルールをデプロイする">
-    フックを設定してもポリシーは有効になりません。セットアップは意図的にポリシーを選択しません（その判断はあなたに委ねられています）。パックを取得しましょう：
+  <Step title="強制執行する内容を選択する">
+    フックの接続によってポリシーは有効になりません。セットアップは意図的にポリシーを選択しません — その決定はあなたに委ねられています — パックを取得してください：
 
     ```bash
     failproofai policies add FailproofAI/policies
     ```
 
-    パックはGitHubリリースから取得され、チェックサムで検証されて、解決された正確なタグにピン留めされます。39のポリシーが含まれており、マニフェストが無人での有効化を安全と判断した10個が自動的にオンになります。これらを使ってローカルのポリシー決定を確認し、監査で発見したものを独自のポリシーに変換しながらエンフォースメントを試してみましょう。
+    パックはGitHubリリースから取得され、チェックサムが検証され、解決された正確なタグにピン留めされます。38のポリシーが含まれており、マニフェストが無人で有効化しても安全とマークした10個が初期状態でオンになっています。Failproof AIがセッションを監査してエージェント用のポリシーを作成する前に、ローカルのポリシー決定を確認し、強制執行を試すために使用してください。
 
-    取得前にパックの内容を確認するには `failproofai policies show <owner>/<repo>` を使用します。パックの一部だけを取得する方法については[ポリシーパック](/ja/policies/packs)を参照してください。
+    取得前に `failproofai policies show <owner>/<repo>` でパックの内容を確認できます。パックの一部のみを取得する方法については、[ポリシーパック](/ja/policies/packs)をご覧ください。
 
-    この手順を実行するまで、エンフォースしているのは `block-failproofai-commands` のみです。これは常時オンのガードで、CLI・ファイル・エージェント自身のフック設定を通じたエージェントによる Failproof AI の無効化を防ぎます。`failproofai policies` で現在オンになっているものを一覧表示できます。
+    これを実行するまでの間、強制執行されているのは `block-failproofai-commands` のみです — エージェントがFailproof AIをオフにすることを防ぐ、常時オンのガードです。`failproofai policies` で現在オンになっているものを一覧表示できます。
+  </Step>
+  <Step title="動作を監査する">
+    [最初の障害チェックを実行する](/ja/start/first-audit)に従ってください。「エージェントがアプローチを変えずに失敗したツールを再試行したセッションを探す」などの具体的な目標を使用してください。
   </Step>
   <Step title="障害を防止する">
-    [最初の障害をポリシーで防止する](/ja/start/first-policy)に従ってください。まずオブザーブモードで開始し、マッチを確認してから、レビュー済みのバージョンをエンフォースします。
+    [ポリシーで最初の障害を防止する](/ja/start/first-policy)に従ってください。オブザーブモードで開始し、マッチを確認してから、レビュー済みのバージョンを強制執行してください。
   </Step>
 </Steps>
 
 <Check>
-  `failproofai config --status` を実行してください。正常なセットアップでは、クラウド接続、デーモンの状態、エンフォースメントが一時停止中かどうかが報告されます。
+  `failproofai config --status` を実行してください。正常なセットアップでは、クラウド接続、デーモンの状態、および強制執行が一時停止されているかどうかがレポートされます。
 </Check>
   </Tab>
 </Tabs>
-
-## Jev のセットアップ
-
-[Jev](/ja/start/use-jev) を使用して、既知の答えを持つ質問に対して完了済みセッションをスコアリングしたり、ツールコールが実行される前にコンテキストを含めてレビューしたりできます。**Use Jev** ページに両方のセットアップパスが記載されています。

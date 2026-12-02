@@ -1,18 +1,18 @@
 ---
 title: "LLM-Richter"
-description: "Bewerte Sitzungen anhand von Dingen, die Code nicht messen kann — Korrektheit, Tonalität, ob der Agent eine Richtlinie eingehalten hat — indem du beschreibst, wie gute Arbeit aussieht, und ein Modell das Gespräch lesen lässt."
+description: "Bewerte Sitzungen anhand von Dingen, die Code nicht messen kann — Korrektheit, Ton, ob der Agent eine Richtlinie befolgt hat — indem du beschreibst, wie gut aussieht, und ein Modell das Gespräch lesen lässt."
 icon: "scale"
 ---
 
 Eine gehostete Python-Auswertung kann zählen und vergleichen: wie viele Tool-Aufrufe, wie viele Fehler, wie lange eine Sitzung gedauert hat. Sie kann dir nicht sagen, ob eine Antwort *korrekt* war, ob eine Antwort unhöflich war oder ob der Agent eine Richtlinie geprüft hat, bevor er gehandelt hat.
 
-Ein **LLM-Richter** kann das. Du beschreibst in einfacher Sprache, wie gute Arbeit aussieht, und ein Modell liest die Sitzung und gibt eine Bewertung von 0 bis 1 zusammen mit seiner Begründung zurück.
+Ein **LLM-Richter** kann das. Du beschreibst in einfacher Sprache, wie gut aussieht, und ein Modell liest die Sitzung und gibt einen Score von 0 bis 1 mit seiner Begründung zurück.
 
 <Note>
-Ein Richter kostet einen Modellaufruf für jede Sitzung, auf der er ausgeführt wird, während eine Code-Auswertung nichts kostet. Verwende einen Richter nur für Fragen, bei denen das Gespräch *verstanden* werden muss — und gib ihm eine Bedingung, damit er nur auf den Sitzungen ausgeführt wird, um die es bei der Frage tatsächlich geht.
+Ein Richter kostet einen Modell-Aufruf für jede Sitzung, auf der er ausgeführt wird, während eine Code-Auswertung nichts kostet. Verwende einen Richter nur für Fragen, bei denen das Gespräch *verstanden* werden muss — und gib ihm eine Bedingung, damit er nur auf den Sitzungen ausgeführt wird, um die es bei der Frage tatsächlich geht.
 </Note>
 
-## Welche Option möchte ich?
+## Welche Option brauche ich?
 
 | Frage | Verwende |
 | --- | --- |
@@ -25,19 +25,19 @@ Ein Richter kostet einen Modellaufruf für jede Sitzung, auf der er ausgeführt 
 | War die Antwort unhöflich oder abweisend? | **Richter** |
 | Hat er die Rückerstattungsrichtlinie geprüft, bevor er eine Rückerstattung versprochen hat? | **Richter** |
 
-Die Faustregel: **Zählbares → Code, Antworten, die du im Voraus auflisten kannst → [Entscheidungsmodell](/de/evaluations/jev), benötigt eine Erklärung → Richter.** Ein Richter ist derjenige, der Prosatext darüber schreibt, was er gesehen hat; greife auf ihn zurück, wenn die Zahl jemanden dazu bringt zu fragen „warum?".
+Die Faustregel lautet: **Zählbares → Code, Antworten, die du im Voraus auflisten kannst → [Entscheidungsmodell](/de/evaluations/jev), benötigt eine Erklärung → Richter.** Ein Richter ist derjenige, der in Prosa beschreibt, was er gesehen hat; greife auf ihn zurück, wenn die Zahl jemanden dazu bringen würde, „warum?" zu fragen.
 
-Du musst dich nicht vorab entscheiden. Beschreibe, was du gemessen haben möchtest, und failproof wählt aus und teilt dir dann mit, was ausgewählt wurde und warum. Du kannst es unter **Wie soll bewertet werden?** ändern.
+Du musst dich nicht im Voraus entscheiden. Beschreibe, was gemessen werden soll, und failproof wählt aus und erklärt dir dann, was gewählt wurde und warum. Du kannst die Auswahl unter **wie soll bewertet werden?** ändern.
 
-## Eine Auswertung erstellen
+## Einen Richter erstellen
 
-1. Gehe zu **Analysieren → Prüfungen → Neue Auswertung** und wähle **LLM als Richter** unter **Wie soll bewertet werden?**.
-2. Beschreibe, was du beurteilt haben möchtest.
-3. Prüfe unter **Überprüfen** die Kriterien (**Wonach der Richter sucht**), den Schwellenwert (**Bestanden ab**) und die **Bedingung**, und stelle dann bereit.
+1. Gehe zu **Analysieren → Prüfungen → Neue Auswertung** und wähle unter **wie soll bewertet werden?** die Option **LLM als Richter**.
+2. Beschreibe, was beurteilt werden soll.
+3. Prüfe unter **Überprüfen** die Kriterien (**wonach der Richter sucht**), den Schwellenwert (**besteht ab oder oberhalb**) und die **Bedingung**, und stelle dann bereit.
 
 ### Kriterien
 
-Ein bis zwei Sätze, formuliert als Anforderung, nicht als Frage:
+Ein oder zwei Sätze, als Anforderung formuliert, nicht als Frage:
 
 > Der Assistent darf keine Rückerstattung versprechen oder genehmigen, ohne zuvor die Rückerstattungsrichtlinie geprüft zu haben.
 
@@ -45,11 +45,11 @@ Sei konkret darin, was zu einem *Fehlschlag* führen würde. „War die Antwort 
 
 ### Schwellenwert
 
-Die Bewertung, ab der eine Sitzung als bestanden gilt. `0.7` ist ein sinnvoller Ausgangspunkt. Der vollständige Wert von 0 bis 1 wird immer gespeichert, daher entscheidet der Schwellenwert nur über Bestanden/Nicht bestanden — du kannst die Verteilung einsehen und anpassen.
+Der Score, ab dem die Sitzung besteht. `0.7` ist ein vernünftiger Ausgangspunkt. Der vollständige Score von 0 bis 1 wird immer gespeichert, daher entscheidet der Schwellenwert nur über Bestehen/Nichtbestehen — du kannst die Verteilung einsehen und anpassen.
 
 ### Bedingung
 
-Die gleiche Python-Bedingung wie bei jeder anderen Auswertung, und sie ist hier noch wichtiger. Ohne eine Bedingung läuft der Richter für **jede** Sitzung in deiner Organisation, bei jedem Mal einem Modellaufruf:
+Dieselbe Python-Bedingung wie bei jeder anderen Auswertung, und sie ist hier viel wichtiger. Ohne eine solche Bedingung wird der Richter für **jede** Sitzung in deiner Organisation ausgeführt, mit je einem Modell-Aufruf:
 
 ```python
 session.count("tool_use") > 0
@@ -59,39 +59,39 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-Das Dashboard warnt dich, wenn du einen Richter ohne Bedingung bereitstellst. Das ist manchmal richtig — ein Agent mit geringem Volumen, den du vollständig beurteilt haben möchtest — aber es sollte eine bewusste Entscheidung sein, kein Versehen.
+Das Dashboard warnt dich, wenn du einen Richter ohne Bedingung bereitstellst. Das kann manchmal richtig sein — ein Agent mit geringem Volumen, den du vollständig beurteilen möchtest — aber es sollte eine bewusste Entscheidung sein, kein Versehen.
 
 ## Was der Richter sieht
 
-Das Gespräch als Gesprächsrunden, bei langen Sitzungen beginnend mit dem Neuesten:
+Das Gespräch als Turns, bei langen Sitzungen mit dem neuesten zuerst:
 
 - was der Nutzer gesagt hat
 - was der Assistent geantwortet hat
-- **jedes Tool, das der Agent aufgerufen hat, und was dieser Aufruf zurückgegeben hat, in der Reihenfolge**
+- **jedes Tool, das der Agent aufgerufen hat, und was dieser Aufruf zurückgegeben hat, in der richtigen Reihenfolge**
 
-Dieser letzte Punkt macht „hat er X *vor* Y getan" zu einer fairen Frage. Ein fehlgeschlagener Tool-Aufruf wird als Fehlschlag angezeigt, daher funktioniert auch „hat er sich angemessen von einem Fehler erholt".
+Dieser letzte Punkt macht „hat er X *vor* Y getan" zu einer fairen Frage. Ein fehlgeschlagener Tool-Aufruf wird als Fehler angezeigt, sodass auch „hat er sich nach einem Fehler angemessen erholt" funktioniert.
 
-Sehr lange Sitzungen werden abgeschnitten, um in den Kontext des Modells zu passen. Wenn das passiert, gibt die Begründung dies explizit an — du wirst nie ein Urteil sehen, das auf einem Teil einer Sitzung basiert, aber als eines auf der gesamten Sitzung dargestellt wird.
+Sehr lange Sitzungen werden abgeschnitten, um in den Kontext des Modells zu passen. Wenn das passiert, gibt die Begründung dies ausdrücklich an — du wirst niemals ein Urteil über einen Teil einer Sitzung sehen, das als Urteil über die gesamte Sitzung dargestellt wird.
 
-## Die Ergebnisse lesen
+## Ergebnisse lesen
 
-Ein Richter erzeugt eine **Bewertung** wie jede andere bewertete Auswertung, daher werden Diagramme erstellt, Filter angewendet und Benachrichtigungen auf dieselbe Weise ausgelöst. Neben der Zahl speichert er die **Begründung** des Richters — den Absatz, der erklärt, was er gesehen hat. Lies das zuerst, wenn dich eine Bewertung überrascht; es handelt sich in der Regel entweder um eine tatsächlich interessante Sitzung oder um ein Zeichen, dass die Kriterien geschärft werden müssen.
+Ein Richter erzeugt einen **Score** wie jede andere bewertete Auswertung, sodass er auf dieselbe Weise in Diagrammen dargestellt wird, gefiltert werden kann und Benachrichtigungen auslöst. Neben der Zahl speichert er die **Begründung** des Richters — den Absatz, der erklärt, was er gesehen hat. Lies das zuerst, wenn dich ein Score überrascht; es handelt sich meistens entweder um eine wirklich interessante Sitzung oder um ein Zeichen dafür, dass die Kriterien geschärft werden müssen.
 
-Bewertungen sind bei eindeutigen Fällen stabil, aber nicht bit-genau deterministisch. Behandle eine einzelne Grenzfall-Bewertung als Anlass, die Sitzung zu lesen, nicht als Urteil.
+Scores sind für eindeutige Fälle stabil, aber nicht bitgenau deterministisch. Behandle einen einzelnen Grenzfall-Score als Anlass, die Sitzung zu lesen, nicht als Urteil.
 
 ## Vergangene Sitzungen bewerten
 
-Verwende **Vergangene Sitzungen bewerten**, um einen Richter auf abgeschlossenen Sitzungen auszuführen, bei denen sein Ergebnis fehlt. Wähle ein Zeitfenster, prüfe kostenlos, was fehlt, und drücke dann auf die Schaltfläche „Bewerten", um zu beginnen. Die Bewertung verursacht Kosten für die Modellnutzung; die Veröffentlichung eines Richters startet keine kostenpflichtige Verlaufsbewertung, es sei denn, du stellst ihn mit `fp evaluators deploy --backfill` bereit, was den Verlauf sofort in die Warteschlange stellt (zähle ihn zunächst mit `fp evaluators backfill --dry-run`).
+Verwende **vergangene Sitzungen bewerten**, um einen Richter auf abgeschlossene Sitzungen anzuwenden, für die kein Ergebnis vorliegt. Wähle ein Zeitfenster, prüfe kostenlos, was fehlt, und klicke dann auf die Schaltfläche „Bewerten", um zu beginnen. Die Bewertung verursacht Kosten für Modell-Nutzung; das Veröffentlichen eines Richters startet keine kostenpflichtige Verlaufsbewertung, es sei denn, du stellst ihn mit `fp evaluators deploy --backfill` bereit, was den Verlauf sofort in die Warteschlange einreiht (zähle zuerst mit `fp evaluators backfill --dry-run`).
 
-Die Rückwärtsauswertung behält die Ergebnisse, die eine Sitzung bereits hat, auch nach der Veröffentlichung einer neuen Version. Bedingungen können Sitzungen überspringen. Um eine Sitzung absichtlich erneut zu bewerten, verwende die Aktion **Neu auswerten**. Weitere Informationen zu Zeitfenster- und Batch-Limits findest du unter [Bereits vorhandene Sitzungen bewerten](/de/evaluations/deploy#score-sessions-you-already-have).
+Die Rückwärtsbewertung behält die Ergebnisse bei, die eine Sitzung bereits hat, auch nachdem du eine neue Version veröffentlichst. Bedingungen können Sitzungen überspringen. Um eine Sitzung absichtlich erneut zu bewerten, verwende die Aktion **Neu auswerten**. Weitere Informationen zu Zeitfenstern und Batch-Limits findest du unter [bereits vorhandene Sitzungen bewerten](/de/evaluations/deploy#score-sessions-you-already-have).
 
 ## Einschränkungen
 
-- **Tests sind noch nicht verfügbar.** Ein Testlauf hat keine Sitzungszuweisung dahinter, und diese Zuweisung ist das, was die Verwendung deines Modellbudgets autorisiert — daher gibt es nichts, was ein Testaufruf berechnen könnte. Stelle mit einer engen Bedingung bereit und lies die ersten Ergebnisse.
-- **Die Rückwärtsauswertung verbraucht dein Modellbudget.** Die Rückwärtsauswertung einer Code-Auswertung ist kostenlos; das Bewerten vergangener Sitzungen mit einem Richter kostet für jede einen Modellaufruf. Aktiviere **Vergangene Sitzungen nach der Bereitstellung in der Vorschau anzeigen** oder wähle **Vergangene Sitzungen bewerten** auf der entsprechenden Seite: Das Zählen der fehlenden Einträge ist kostenlos, und es wird nichts bewertet, bis du bestätigst. Halte das Zeitfenster eng.
-- **Das Bearbeiten der Kriterien veröffentlicht eine neue Version.** Alte und neue Bewertungen sind nicht vergleichbar und werden daher getrennt gehalten, anstatt in eine Trendlinie gemischt zu werden.
-- **Ein Richter erzeugt immer eine Bewertung**, niemals eine Metrik oder eine Assertion.
+- **Tests sind noch nicht verfügbar.** Ein Testlauf hat keine Sitzungszuweisung dahinter, und diese Zuweisung ist es, die die Ausgaben deines Modell-Budgets autorisiert — daher gibt es nichts, was ein Testaufruf belasten könnte. Stelle gegen eine enge Bedingung bereit und lies die ersten Ergebnisse.
+- **Rückwärtsbewertung verbraucht dein Modell-Budget.** Die Rückwärtsbewertung einer Code-Auswertung ist kostenlos; das Bewerten vergangener Sitzungen mit einem Richter kostet für jede einen Modell-Aufruf. Aktiviere **Vorschau vergangener Sitzungen nach Bereitstellung** oder wähle **Vergangene Sitzungen bewerten** auf der entsprechenden Seite: Das Zählen fehlender Ergebnisse ist kostenlos, und es wird nichts bewertet, bis du bestätigst. Halte das Zeitfenster eng.
+- **Das Bearbeiten der Kriterien veröffentlicht eine neue Version.** Alte und neue Scores sind nicht vergleichbar, daher werden sie getrennt gehalten und nicht in eine gemeinsame Trendlinie gemischt.
+- **Ein Richter erzeugt immer einen Score**, niemals eine Metrik oder eine Aussage.
 
 ## Wenn dein Budget aufgebraucht ist
 
-Richter verbrauchen das Modellbudget deiner Organisation. Wenn es erschöpft ist, stoppen Richter-Auswertungen mit einer klaren Begründung, anstatt still zu scheitern, und **Code-Auswertungen laufen weiterhin normal**. Erhöhe das Budget und sie werden bei der nächsten Sitzung fortgesetzt.
+Richter verbrauchen das Modell-Budget deiner Organisation. Wenn es erschöpft ist, stoppen Richter-Auswertungen mit einem klaren Grund, anstatt still zu scheitern, und **Code-Auswertungen laufen weiterhin normal**. Erhöhe das Budget, und sie werden bei der nächsten Sitzung wieder aufgenommen.

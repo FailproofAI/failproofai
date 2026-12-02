@@ -1,18 +1,18 @@
 ---
-title: "Yerel yapılandırma"
-description: "İlke kapsamını, parametrelerini, özel dosyaları ve makine düzeyindeki Failproof AI ayarlarını kontrol edin."
+title: "Yerel konfigürasyon"
+description: "Failproof AI politika kapsamını, parametrelerini, özel dosyaları ve makine düzeyindeki ayarlarını kontrol edin."
 icon: "file-cog"
 ---
 
-Failproof AI, bir deponun işleyebileceği şeyleri — hook bağlantıları, ilke parametreleri, özel ilkeler — makine durumu (kimlik bilgileri, yüklü paketler ve daemon gibi) ile ayrı tutar.
+Failproof AI, bir deponun commit edebileceği şeyleri — hook bağlantısı, politika parametreleri, özel politikalar — kimlik bilgileri, yüklü paketler ve daemon gibi makine durumundan ayrı tutar.
 
-## Kapsamı seçin
+## Bir kapsam seçin
 
-Kapsam, hook'ların nereye bağlanacağını ve parametreler ile özel ilke yollarını hangi yapılandırma dosyasına yazacağınızı belirler:
+Bir kapsam, hook'ların nerede bağlandığını ve parametreleri ile özel politika yollarını hangi konfigürasyon dosyasına yazacağınızı belirler:
 
-- **User** bu makinedeki tüm projeler arasında geçerlidir.
-- **Project** depoya aittir ve işlenebilir.
-- **Local** bir kullanıcı için bir projeyi geçersiz kılar ve .gitignore'da kalmalıdır.
+- **User** bu makinede projeler arasında geçerlidir.
+- **Project** depoya aittir ve commit edilebilir.
+- **Local** bir projeyi bir kullanıcı için geçersiz kılar ve gitignore'da kalmalıdır.
 
 ```bash
 failproofai policies --install --cli claude --scope project   # bu depo için hook'ları bağla
@@ -20,29 +20,27 @@ failproofai policies --install --cli claude --scope user      # veya bu makinede
 failproofai policies
 ```
 
-Her araç yerel kapsamı desteklemez; CLI, seçilen araçın temsil edemeyeceği bir kapsamı reddeder.
+Her harness yerel kapsamı desteklemez; CLI, seçilen harness'in temsil edemeyeceği bir kapsamı reddeder.
 
-Proje kapsamı hook'ları `npx -y failproofai` çalıştırır, bu nedenle işlenen dosya adları hiçbir makinenin yolunu adlandırmaz (Pi'ler istisnadır: proje dosyası, yüklü paket içindeki uzantıyı işaret eder). npx, yüklü olanı çalıştırmadan önce projenin sağladığı bir `failproofai` çalıştırır: projede `node_modules/.bin/failproofai` veya üstündeki herhangi bir dizin, veya projenin `package.json` `bin` içinde bir `failproofai` girdisi. Ayrıca projenin `.npmrc` ve kendi `~/.npmrc` dosyanızı uygular. `block-failproofai-commands`, `node_modules/.bin/failproofai` yazan veya `node_modules/.bin` dizinine koyan agent komutlarını ve dosya düzenlemelerini reddeder. Bağımlılık kurulumunu veya `package.json` ya da `.npmrc` düzenlemesini reddetmez; bunların herhangi biri hook'un çalıştırdığı şeyi değiştirebilir. Bir komutu yazıldığı gibi ve shell'in genişlettiği şekilde okur, sed betikleri, yamaları ve curl yapılandırmalarıyla komut adlarını belirler; bu nedenle bir komutun çalışırken hesapladığı bir yolu göremez: bir pipeden veya dosyadan okunan (`read`, `xargs`), kaynak dosya tarafından ayarlanan, bir aracın kendi yapılandırmasından aldığı (`~/.curlrc`, `~/.wgetrc`) veya bir betik tarafından bir yorumlayıcı yoluyla yazılan (`python -c`, `node -e`, `awk`). `failproofai config` tarafından yüklenen Kullanıcı kapsamı hook'ları, yüklü CLI'yi mutlak yolu ile çalıştırır, bu nedenle bir depo hangi CLI'yi çalıştırdığına karar vermez: bir agent'ın kendi uygulamasını bir depo içinden değiştiremeyeceği durumlarda, kullanıcı kapsamı hook'larını yüklü tutun.
+Hangi paket politikalarının açık olduğu **kapsamlı değildir**. Anahtar, yüklü pakettle kaydedilir, bu nedenle `failproofai policies add <name>` `--scope` ne derse desin, bir politikayı tüm makine için açar.
 
-Hangi paket ilkelerinin açık olduğu **kapsam dışıdır**. Anahtar, yüklü paketle kaydedilir, bu nedenle `failproofai policies add <name>` bir ilkeyi tüm makine için açar, `--scope` ne olursa olsun.
-
-| Kapsam | İlke yapılandırma dosyası |
+| Kapsam | Politika konfigürasyon dosyası |
 | --- | --- |
 | Project | `<project>/.failproofai/policies-config.json` |
 | Local | `<project>/.failproofai/policies-config.local.json` |
 | User | `~/.failproofai/policies-config.json` |
 
-İlke parametreleri, bu ilke için parametreleri tanımlayan ilk kapsamı kullanır; sıra project → local → user'dir. Açık özel ilke yolları, bunları tanımlayan ilk kapsamı kullanır.
+Politika parametreleri, o politika için parametreleri tanımlayan ilk kapsamı kullanır; proje → yerel → kullanıcı sırasında. Açık özel politika yolları, bunları tanımlayan ilk kapsamı kullanır.
 
-## İlke parametrelerini yapılandırın
+## Politika parametrelerini yapılandırın
 
 <Tabs>
   <Tab title="Dashboard">
-    İlkeyi yerel pano içinde açın, desteklenen parametrelerini düzenleyin ve seçilen kapsamda kaydedin. Eşleşen ve eşleşmeyen bir agent eylemi çalıştırın, ardından kararı **Policies → Activity** içinde inceleyin.
+    Yerel dashboard'da politikayı açın, desteklenen parametrelerini düzenleyin ve seçilen kapsamda kaydedin. Eşleşen ve eşleşmeyen bir ajan eylemini çalıştırın, ardından **Observe → policy** kısmında kararı inceleyin.
 
   </Tab>
   <Tab title="CLI">
-    Seçilen kapsamın `policies-config.json` dosyasını düzenleyin, ardından `failproofai policies` çalıştırın: yüklü bir paketin taşımadığı bir ilkeyi adlandıran `policyParams` girdisi hakkında uyarır. Bir girdinin içindeki anahtarları kontrol etmez, bu nedenle aşağıdaki tabloyla yazımlarını kontrol edin.
+    Seçilen kapsamın `policies-config.json` dosyasını düzenleyin, ardından `failproofai policies` çalıştırın: bir `policyParams` girdisinin yüklenmiş hiçbir paket tarafından taşınmayan bir politikayı adlandırması durumunda uyarır. Bir girdinin içindeki anahtarları kontrol etmez, bu nedenle bunları aşağıdaki tabloya göre kontrol edin.
 
     ```json
     {
@@ -60,11 +58,11 @@ Hangi paket ilkelerinin açık olduğu **kapsam dışıdır**. Anahtar, yüklü 
   </Tab>
 </Tabs>
 
-### Failproof AI ilkelerinin kabul ettiği parametreler
+### Failproof AI politikalarının kabul ettiği parametreler
 
-Her ilke kendi parametre türlerini doğrular.
+Her politika kendi parametre türlerini doğrular.
 
-| İlke | Parametre | Tür ve varsayılan |
+| Politika | Parametre | Tür ve varsayılan |
 | --- | --- | --- |
 | `sanitize-api-keys` | `additionalPatterns` | `pattern[]`, `[]`; girdiler `regex` ve `label` içerir |
 | `block-read-outside-cwd` | `allowPaths` | `string[]`, `[]` |
@@ -81,24 +79,24 @@ Her ilke kendi parametre türlerini doğrular.
 | `require-no-conflicts-before-stop` | `baseBranch` | `string`, `"main"` |
 
 <Warning>
-  İzin verilen bir desen, bir agent'ın yapabileceği şeyleri genişletir. Hedef araçta tam belirteçleştirme ve komut varyantlarını test edin; ardından bunu bir filo arasında dağıtın.
+  İzin verme deseni, bir ajanın yapabileceği şeyleri genişletir. Hedef harness'te tam tokenleştirme ve komut varyantlarını test ettikten sonra bir filo genelinde dağıtın.
 </Warning>
 
 ## Makine dosyalarını anlayın
 
-`~/.failproofai` ayrı güven sınırları için ayrı dosyalar içerir:
+`~/.failproofai` farklı güven sınırları için ayrı dosyalar içerir:
 
 | Yol | Amaç |
 | --- | --- |
 | `config.json` | Gizli olmayan daemon, denetim ve telemetri ayarları |
-| `credentials.json` | Bulut kimlik bilgileri; yalnızca sahip izinleriyle depolanır |
-| `policies-config.json` | Kullanıcı kapsamı parametreleri ve açık özel ilke yolları |
-| `policies/` | Kullanıcı kural ilkeleri, yüklü paketler ve bunların hangi ilkelerinin açık olduğu, Cloud tarafından yönetilen ilke yapıtları |
-| `hook-activity/` | Yerel ilke karar günlüğü |
-| `state/` | Daemon spool, sağlık, duraklatma ve çalışma zamanı durumu |
+| `credentials.json` | Bulut kimlik bilgileri; yalnızca sahibin izinleriyle depolanır |
+| `policies-config.json` | Kullanıcı kapsamı parametreleri ve açık özel politika yolları |
+| `policies/` | Kullanıcı kural politikaları, yüklü paketler ve bunların politikalarından hangilerinin açık olduğu ve Bulut tarafından yönetilen politika yapıtları |
+| `hook-activity/` | Yerel politika karar günlüğü |
+| `state/` | Daemon spool, sistem sağlığı, duraklatma ve çalışma zamanı durumu |
 
-Bir kapsayıcı veya izole test için tam makine düzenini yeniden konumlandırmak için `FAILPROOFAI_HOME` kullanın. Durum dizinlerini bağımsız olarak yeniden konumlandırmayın.
+Bir konteyner veya izole edilmiş test için tam makine düzenini yeniden konumlandırmak için `FAILPROOFAI_HOME` kullanın. Durum dizinlerini bağımsız olarak yeniden konumlandırmayın.
 
 <Warning>
-  Asla `credentials.json` işlemeyin. Proje ilke yapılandırmasını ve proje kural ilkelerini, uygulama kodu olarak gözden geçirdikten sonra işleyin.
+  Asla `credentials.json` commit etmeyin. Proje politika konfigürasyonunu ve proje kural politikalarını yalnızca uygulama kodu olarak inceledikten sonra commit edin.
 </Warning>

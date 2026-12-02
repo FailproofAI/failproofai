@@ -1,18 +1,18 @@
 ---
 title: "로컬 설정"
-description: "정책 범위, 파라미터, 사용자 정의 파일, 머신 수준 Failproof AI 설정을 관리합니다."
+description: "정책 범위, 파라미터, 사용자 정의 파일, 머신 수준 Failproof AI 설정을 제어합니다."
 icon: "file-cog"
 ---
 
-Failproof AI는 저장소에 커밋할 수 있는 항목(훅 연결, 정책 파라미터, 사용자 정의 정책)과 머신 상태(자격 증명, 설치된 팩, 데몬 등)를 별도로 관리합니다.
+Failproof AI는 저장소에 커밋할 수 있는 항목(훅 연결, 정책 파라미터, 사용자 정의 정책)과 자격 증명, 설치된 팩, 데몬과 같은 머신 상태를 분리하여 관리합니다.
 
 ## 범위 선택
 
-범위는 훅이 연결되는 위치와 파라미터 및 사용자 정의 정책 경로를 작성할 설정 파일을 결정합니다:
+범위는 훅이 연결되는 위치와 파라미터 및 사용자 정의 정책 경로를 기록하는 설정 파일을 결정합니다:
 
-- **User**는 이 머신의 모든 프로젝트에 적용됩니다.
-- **Project**는 저장소에 속하며 커밋할 수 있습니다.
-- **Local**은 특정 프로젝트를 특정 사용자에게만 오버라이드하며 gitignore에 포함해야 합니다.
+- **User**: 이 머신의 모든 프로젝트에 적용됩니다.
+- **Project**: 저장소에 속하며 커밋할 수 있습니다.
+- **Local**: 특정 프로젝트를 특정 사용자에게만 재정의하며, gitignore에 추가해야 합니다.
 
 ```bash
 failproofai policies --install --cli claude --scope project   # 이 저장소에 훅 연결
@@ -20,11 +20,9 @@ failproofai policies --install --cli claude --scope user      # 또는 이 머�
 failproofai policies
 ```
 
-모든 하네스가 로컬 범위를 지원하지는 않으므로, 선택한 하네스가 표현할 수 없는 범위를 지정하면 CLI가 거부합니다.
+모든 하네스가 로컬 범위를 지원하는 것은 아닙니다. 선택한 하네스가 해당 범위를 표현할 수 없으면 CLI가 거부합니다.
 
-프로젝트 범위 훅은 `npx -y failproofai`를 실행하므로, 커밋된 파일에는 특정 머신의 경로가 포함되지 않습니다(Pi는 예외로, 프로젝트 파일이 설치된 패키지 내부의 익스텐션을 가리킵니다). npx는 설치된 버전보다 프로젝트가 제공하는 `failproofai`를 먼저 실행합니다: 프로젝트 또는 그 상위 디렉터리의 `node_modules/.bin/failproofai`, 또는 프로젝트의 `package.json` `bin`에 있는 `failproofai` 항목이 해당됩니다. 또한 프로젝트의 `.npmrc`와 사용자 개인의 `~/.npmrc`도 적용됩니다. `block-failproofai-commands`는 `node_modules/.bin/failproofai`를 쓰거나 `node_modules/.bin`에 디렉터리를 추가하는 에이전트 명령 및 파일 편집을 거부합니다. 단, 의존성 설치나 `package.json` 또는 `.npmrc` 편집은 거부하지 않으며, 이러한 작업들은 훅이 실행하는 대상을 변경할 수 있습니다. 명령어는 작성된 형태 그대로, 그리고 셸이 확장한 형태로 읽으며, 명령어가 명시한 sed 스크립트, 패치, curl 설정도 포함합니다. 단, 명령이 실행 중에만 계산하는 경로는 확인할 수 없습니다: 파이프나 파일에서 읽어오는 경로(`read`, `xargs`), 소스된 파일이 설정하는 경로, 도구 자체 설정에서 가져오는 경로(`~/.curlrc`, `~/.wgetrc`), 또는 인터프리터가 실행하는 스크립트가 쓰는 경로(`python -c`, `node -e`, `awk`) 등이 이에 해당합니다. `failproofai config`가 설치하는 사용자 범위 훅은 절대 경로로 설치된 CLI를 실행하므로, 저장소가 어떤 CLI를 실행할지 결정할 수 없습니다. 에이전트가 저장소 내부에서 자체 적용을 변경할 수 없어야 하는 경우, 사용자 범위 훅을 설치된 상태로 유지하십시오.
-
-어떤 팩 정책이 활성화되어 있는지는 **범위와 무관합니다**. 이 설정은 설치된 팩과 함께 기록되므로, `failproofai policies add <name>`은 `--scope`의 값에 관계없이 머신 전체에서 정책을 활성화합니다.
+팩 정책의 활성화 여부는 범위와 **무관합니다**. 이 설정은 설치된 팩에 함께 기록되므로, `failproofai policies add <name>`은 `--scope` 값에 관계없이 머신 전체에서 정책을 활성화합니다.
 
 | 범위 | 정책 설정 파일 |
 | --- | --- |
@@ -32,17 +30,17 @@ failproofai policies
 | Local | `<project>/.failproofai/policies-config.local.json` |
 | User | `~/.failproofai/policies-config.json` |
 
-정책 파라미터는 해당 정책에 대한 파라미터를 정의하는 첫 번째 범위를 사용하며, project → local → user 순으로 적용됩니다. 명시적인 사용자 정의 정책 경로도 이를 정의하는 첫 번째 범위를 사용합니다.
+정책 파라미터는 해당 정책에 대한 파라미터를 정의하는 첫 번째 범위를 사용하며, 우선순위는 project → local → user 순입니다. 명시적인 사용자 정의 정책 경로도 이를 정의하는 첫 번째 범위를 사용합니다.
 
 ## 정책 파라미터 설정
 
 <Tabs>
   <Tab title="대시보드">
-    로컬 대시보드에서 정책을 열고, 지원되는 파라미터를 편집한 뒤 선택한 범위로 저장합니다. 에이전트 작업에서 매칭되는 케이스와 그렇지 않은 케이스를 각각 실행한 다음, **Policies → Activity**에서 결정 내역을 확인합니다.
+    로컬 대시보드에서 정책을 열고, 지원되는 파라미터를 수정한 후 선택한 범위에 저장합니다. 일치하는 에이전트 작업과 일치하지 않는 에이전트 작업을 각각 실행한 후, **Observe → policy**에서 결정 내역을 확인합니다.
 
   </Tab>
   <Tab title="CLI">
-    선택한 범위의 `policies-config.json`을 편집한 뒤 `failproofai policies`를 실행합니다. 설치된 팩에 없는 정책 이름이 `policyParams` 항목에 있으면 경고가 표시됩니다. 항목 내부의 키는 검사하지 않으므로, 아래 표를 참고하여 철자를 직접 확인하십시오.
+    선택한 범위의 `policies-config.json`을 직접 편집한 후 `failproofai policies`를 실행합니다. 설치된 팩에 없는 정책을 `policyParams` 항목에 지정하면 경고가 표시됩니다. 항목 내부의 키는 검사하지 않으므로, 아래 표를 참고하여 철자를 직접 확인하세요.
 
     ```json
     {
@@ -66,7 +64,7 @@ failproofai policies
 
 | 정책 | 파라미터 | 타입 및 기본값 |
 | --- | --- | --- |
-| `sanitize-api-keys` | `additionalPatterns` | `pattern[]`, `[]`; 각 항목은 `regex`와 `label`을 포함 |
+| `sanitize-api-keys` | `additionalPatterns` | `pattern[]`, `[]`; 항목에 `regex`와 `label` 포함 |
 | `block-read-outside-cwd` | `allowPaths` | `string[]`, `[]` |
 | `block-sudo` | `allowPatterns` | `string[]`, `[]` |
 | `block-rm-rf` | `allowPaths` | `string[]`, `[]` |
@@ -81,24 +79,24 @@ failproofai policies
 | `require-no-conflicts-before-stop` | `baseBranch` | `string`, `"main"` |
 
 <Warning>
-  허용 패턴은 에이전트가 수행할 수 있는 작업 범위를 넓힙니다. 플리트 전체에 배포하기 전에 대상 하네스에서 정확한 토크나이제이션과 명령 변형을 테스트하십시오.
+  허용 패턴은 에이전트가 수행할 수 있는 작업의 범위를 넓힙니다. 플릿 전체에 배포하기 전에 대상 하네스에서 정확한 토큰화 방식과 명령어 변형을 반드시 테스트하세요.
 </Warning>
 
-## 머신 파일 이해하기
+## 머신 파일 구조 이해
 
-`~/.failproofai`에는 신뢰 경계별로 구분된 파일이 포함되어 있습니다:
+`~/.failproofai`는 신뢰 경계에 따라 파일을 분리하여 관리합니다:
 
-| 경로 | 목적 |
+| 경로 | 용도 |
 | --- | --- |
 | `config.json` | 비밀이 아닌 데몬, 감사, 텔레메트리 설정 |
-| `credentials.json` | 클라우드 자격 증명; 소유자 전용 권한으로 저장됨 |
+| `credentials.json` | 클라우드 자격 증명; 소유자 전용 권한으로 저장 |
 | `policies-config.json` | 사용자 범위 파라미터 및 명시적 사용자 정의 정책 경로 |
-| `policies/` | 사용자 컨벤션 정책, 설치된 팩 및 활성화된 정책, Cloud 관리 정책 아티팩트 |
+| `policies/` | 사용자 컨벤션 정책, 설치된 팩과 활성화된 정책 목록, Cloud 관리 정책 아티팩트 |
 | `hook-activity/` | 로컬 정책 결정 로그 |
-| `state/` | 데몬 스풀, 상태, 일시 정지, 런타임 상태 |
+| `state/` | 데몬 스풀, 상태 점검, 일시 정지, 런타임 상태 |
 
-컨테이너나 격리된 테스트 환경을 위해 전체 머신 레이아웃을 이동하려면 `FAILPROOFAI_HOME`을 사용하십시오. 개별 상태 디렉터리를 독립적으로 이동하지 마십시오.
+컨테이너나 격리된 테스트 환경을 위해 전체 머신 레이아웃을 이전하려면 `FAILPROOFAI_HOME`을 사용하세요. 개별 상태 디렉터리를 독립적으로 이전하지 마세요.
 
 <Warning>
-  `credentials.json`은 절대 커밋하지 마십시오. 프로젝트 정책 설정과 프로젝트 컨벤션 정책은 적용 코드로서 검토한 후에만 커밋하십시오.
+  `credentials.json`은 절대 커밋하지 마세요. 프로젝트 정책 설정과 프로젝트 컨벤션 정책은 강제 실행 코드로서 충분히 검토한 후에만 커밋하세요.
 </Warning>

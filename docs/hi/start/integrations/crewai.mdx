@@ -1,7 +1,7 @@
 ---
 title: "CrewAI"
 sidebarTitle: "CrewAI"
-description: "क्रू, फ्लो, एजेंट्स को भूमिका, टूल्स, मेमोरी और मानव प्रतिक्रिया के आधार पर इंस्ट्रूमेंट करें।"
+description: "Crews, flows, agents को भूमिका, tools, memory और human feedback द्वारा instrument करें।"
 icon: "/images/frameworks/crewai.svg"
 ---
 
@@ -11,9 +11,9 @@ icon: "/images/frameworks/crewai.svg"
 pip install 'failproofai-sdk[crewai]'
 ```
 
-समर्थित: `crewai` 1.13 से 2.0 तक। 1.13 वह रिलीज है जिसने `started_event_id` जोड़ा और टोकन उपयोग को सामान्यीकृत किया, दोनों ही जो एडेप्टर इवेंट्स को जोड़ने और टोकन रिपोर्ट करने के लिए उपयोग करता है।
+समर्थित: `crewai` 1.13 से 2.0 तक। 1.13 वह रिलीज़ है जिसने `started_event_id` जोड़ा और token usage को normalize किया, दोनों जो adapter को events को pair करने और tokens की रिपोर्ट करने के लिए आवश्यक हैं।
 
-## इंस्ट्रूमेंट करें
+## Instrument करें
 
 ```python
 import failproofai_sdk
@@ -25,31 +25,31 @@ with failproofai_sdk.session():
     Crew(agents=[analyst, writer], tasks=[gather, summarise]).kickoff()
 ```
 
-`instrument()` CrewAI के मॉड्यूल-स्तरीय इवेंट बस पर एक लिसनर रजिस्टर करता है और प्रत्येक इवेंट क्लास के लिए एक हैंडलर सबस्क्राइब करता है। आपके क्रू, एजेंट्स, टास्क्स या टूल्स में कोई बदलाव नहीं होता।
+`instrument()` CrewAI के module-level event bus पर एक listener रजिस्टर करता है और प्रत्येक event class के लिए एक handler subscribe करता है। आपके crew, agents, tasks या tools के बारे में कुछ नहीं बदलता।
 
 ## क्या रिकॉर्ड होता है
 
-| CrewAI | Failproof इवेंट |
+| CrewAI | Failproof event |
 | --- | --- |
 | Crew kickoff | `agent_start`, `agent_end` |
-| `Agent.kickoff()` (एक लाइट एजेंट, कोई क्रू नहीं) | `agent_start`, `agent_end`, भूमिका से `agent_id` के साथ |
-| Flow शुरू और समाप्त | `agent_start`, `agent_end`; एक फ्लो मेथड के अंदर किक ऑफ किया गया क्रू इसके अंदर नेस्ट होता है |
-| एजेंट निष्पादन | नेस्टेड `agent_start`, `agent_end`, भूमिका से `agent_id` के साथ। एक हायरार्किकल प्रक्रिया के तहत एक डेलीगेटेड सहकर्मी प्रबंधक के अंदर नेस्ट होता है, उसके बगल में नहीं |
-| Task | कुछ नहीं; क्रू के रूप में एक लिंक के रूप में रिकॉर्ड किया जाता है ताकि बच्चे इसे हल कर सकें |
-| Flow मेथड, guardrail | `hook_triggered`, `hook_completed` |
-| Tool उपयोग | `tool_use`, `tool_result` |
-| मेमोरी और नॉलेज ऑपरेशन्स | `tool_use`, `tool_result`, सर्फेस हिट के लिए नामांकित |
-| LLM कॉल | `model_request`, `model_response`, टोकन उपयोग के साथ |
-| Stream चंक | चंक काउंट और पहले टोकन का समय के रूप में प्रतिक्रिया में फोल्ड किया जाता है |
-| मानव प्रतिक्रिया का अनुरोध | `human_wait`, `agent_pause` |
-| मानव प्रतिक्रिया प्राप्त | `agent_resume`, `human_input` |
-| एजेंट निष्पादन त्रुटि | `error`, फिर `agent_end` परिणाम `failed` के साथ |
+| `Agent.kickoff()` (एक lite agent, कोई crew नहीं) | `agent_start`, `agent_end`, role से `agent_id` के साथ |
+| Flow start और finish | `agent_start`, `agent_end`; एक flow method के अंदर kicked off crew इसके अंतर्गत nest करता है |
+| Agent execution | Nested `agent_start`, `agent_end`, role से `agent_id` के साथ। एक hierarchical process के अंतर्गत एक delegated coworker manager के अंतर्गत nest करता है, इसके बगल में नहीं |
+| Task | कुछ नहीं; एक link के रूप में रिकॉर्ड किया जाता है ताकि children crew को resolve करें |
+| Flow method, guardrail | `hook_triggered`, `hook_completed` |
+| Tool usage | `tool_use`, `tool_result` |
+| Memory और knowledge operations | `tool_use`, `tool_result`, surface hit के लिए नामित |
+| LLM call | `model_request`, `model_response`, token usage के साथ |
+| Stream chunk | Response में chunk count और time to first token के रूप में folded |
+| Human feedback requested | `human_wait`, `agent_pause` |
+| Human feedback received | `agent_resume`, `human_input` |
+| Agent execution error | `error`, फिर `agent_end` outcome `failed` के साथ |
 
-एक task जानबूझकर कुछ नहीं निकालता। एक CrewAI task उस एजेंट निष्पादन का एक सबसेट है जो इसे चलाता है, इसलिए दोनों को निकालने से हर पंक्ति दोगुनी हो जाएगी और उन्हें भाई-बहन के रूप में प्रस्तुत किया जाएगा। task id और नाम एजेंट के अपने इवेंट्स के साथ चलते हैं।
+एक task जानबूझकर कुछ नहीं emit करता। एक CrewAI task उस agent execution का एक subset है जो इसे चलाता है, इसलिए दोनों को emit करने से हर row duplicate होगी और उन्हें siblings के रूप में render करेगा। Task id और name agent के अपने events पर सवारी करते हैं।
 
-मेमोरी और नॉलेज ऑपरेशन्स टूल्स के रूप में रिकॉर्ड किए जाते हैं, जिन्हें वह सर्फेस के लिए नामांकित किया जाता है जिसे वे हिट करते हैं, इसलिए वे आपके वास्तविक टूल्स के बगल में दिखाई देते हैं जहां आप उनकी लेटेंसी की तुलना कर सकते हैं।
+Memory और knowledge operations को tools के रूप में रिकॉर्ड किया जाता है, जो surface के लिए नामित होते हैं जहां वे hit करते हैं, इसलिए वे आपके real tools के बगल में दिखाई देते हैं जहां आप उनकी latency की तुलना कर सकते हैं।
 
-एक हायरार्किकल क्रू पर, नेस्टिंग ही है जो ट्रेस को पठनीय बनाता है:
+एक hierarchical crew पर, nesting ही है जो trace को readable बनाता है:
 
 ```text
 crew
@@ -58,7 +58,7 @@ crew
    └─ writer          delegated
 ```
 
-CrewAI एक डेलीगेटेड निष्पादन को `delegate_work_to_coworker` **tool इवेंट** पर पेरेंट करता है, सीधे प्रबंधक पर नहीं, इसलिए एडेप्टर उस लिंक का पालन करता है। इसके बिना हर एजेंट हर दूसरे का भाई-बहन बन जाता है और डेलीगेशन संरचना खो जाती है।
+CrewAI एक delegated execution को `delegate_work_to_coworker` **tool event** पर parent करता है, सीधे manager पर नहीं, इसलिए adapter उस link को follow करता है। इसके बिना हर agent हर दूसरे का sibling बनता है और delegation structure खो जाती है।
 
 ## उदाहरण
 
@@ -114,28 +114,28 @@ with failproofai_sdk.session():
     ).kickoff()
 ```
 
-हैंडऑफ ट्रेस में दिखाई देता है: `analyst` स्पैन बंद होता है, `writer` स्पैन खुलता है, और दोनों एक `crew` स्पैन के अंदर बैठते हैं।
+Handoff trace में दिखाई देता है: `analyst` span बंद होता है, `writer` span खुलता है, और दोनों एक `crew` span के अंदर बैठते हैं।
 
-## अपने स्पैन्स का नाम दें
+## अपने spans को नाम दें
 
-`agent_id` `Agent(role=...)` से आता है, जो इसे एक पठनीय डैशबोर्ड फेसेट बनाता है।
+`agent_id` `Agent(role=...)` से आता है, जो इसे एक readable dashboard facet बनाता है।
 
 ```python
 Agent(role="analyst", ...)          # agent_id = "analyst"
 Agent(role="analyst-7f3a2b", ...)   # one facet entry per run
 ```
 
-`agent_id` एक कम-कार्डिनैलिटी कॉलम है। एक भूमिका जिसमें एक रन id या टाइमस्टैम्प है, यह हर क्वेरी के लिए इसे हर किसी द्वारा चलाई जाती है। यदि एक भूमिका एक id की तरह दिखती है, तो एडेप्टर इसे अस्वीकार करता है और वास्तविक मूल्य को एक पेलोड फील्ड में रखता है।
+`agent_id` एक low-cardinality column है। एक role जिसमें एक run id या timestamp है, हर query को degrade करता है जो किसी को भी चलाना है। अगर एक role एक id जैसा लगता है, तो adapter इसे refuse करता है और real value को एक payload field में डालता है।
 
-## सेशन को नियंत्रित करें
+## Session को नियंत्रित करें
 
-इस क्रम में हल किया जाता है, पहला मैच जीता:
+इस क्रम में resolved, पहला match जीतता है:
 
 1. `instrument("crewai", session_id=...)`
-2. एन्क्लोजिंग `failproofai_sdk.session()` स्कोप
-3. एक जनरेटेड `uuid4().hex`, प्रत्येक क्रू या फ्लो के लिए एक बार
+2. Enclosing `failproofai_sdk.session()` scope
+3. एक generated `uuid4().hex`, प्रति crew या flow
 
-प्रति रन नियंत्रित करने के लिए kickoff को लपेटें:
+Kickoff को wrap करें इसे per run नियंत्रित करने के लिए:
 
 ```python
 with failproofai_sdk.session(f"support-{ticket_id}"):
@@ -151,59 +151,44 @@ failproofai_sdk.instrument(
 )
 ```
 
-`session_id` एकमात्र विकल्प है जो यह एडेप्टर पढ़ता है। प्रॉम्प्ट्स और कम्प्लीशन्स हमेशा रिकॉर्ड किए जाते हैं, पेलोड बजट में छोटा किया जाता है।
+`session_id` एकमात्र विकल्प है जो यह adapter पढ़ता है। Prompts और completions हमेशा रिकॉर्ड होते हैं, payload budget के लिए truncated।
 
-## लूप में मानव
+## Human in the loop
 
-CrewAI के पास **दो** मानव-इन-द-लूप सर्फेस हैं, और दोनों को समान चार इवेंट्स के रूप में रिकॉर्ड किया जाता है।
+CrewAI के पास **दो** human-in-the-loop surfaces हैं, और दोनों same चार events के रूप में रिकॉर्ड होते हैं।
 
-एक फ्लो मेथड पर `@human_feedback` CrewAI के इवेंट बस के माध्यम से जाता है: रनटाइम एक इवेंट निकालता है इससे पहले कि यह एक व्यक्ति पर ब्लॉक करता है और उत्तर के बाद एक और।
+एक flow method पर `@human_feedback` CrewAI के event bus के माध्यम से जाता है: runtime एक event emit करता है इससे पहले कि यह एक person पर block करे और जवाब के बाद एक और।
 
-`Task(human_input=True)` नहीं करता। यह CrewAI के अपने इनपुट प्रदाता के अंदर `input()` को कॉल करता है और किसी भी प्रकार का कोई इवेंट नहीं निकालता, इसलिए एडेप्टर उस प्रदाता को सीधे लपेटता है — इसके बिना पूरी मानव प्रतीक्षा अदृश्य थी और सक्रिय एजेंट समय के रूप में बिल की गई थी।
+`Task(human_input=True)` नहीं करता। यह CrewAI के अपने input provider के अंदर `input()` को call करता है और किसी भी प्रकार का event emit नहीं करता, इसलिए adapter उस provider को सीधे wrap करता है — इसके बिना पूरा human wait invisible था और active agent time के रूप में बिल किया गया था।
 
-किसी भी तरह से आप पाते हैं:
+किसी भी तरीके से आप पाते हैं:
 
 ```text
-human_wait      the prompt and its options
-agent_pause     starts the paused-time clock
-agent_resume    stops it
-human_input     the answer, with the wait measured
+human_wait      prompt और इसके options
+agent_pause     paused-time clock शुरू करता है
+agent_resume    इसे बंद करता है
+human_input     answer, measured wait के साथ
 ```
 
-`agent_pause` से `agent_resume` तक एकमात्र जोड़ी है जो पॉज्ड टाइम को फीड करती है। इसके बिना, दस मिनट की मानव प्रतीक्षा दस मिनट सक्रिय एजेंट समय के रूप में बिल की जाती है।
+`agent_pause` से `agent_resume` एकमात्र pair है जो paused time को feed करता है। इसके बिना, एक दस-मिनट का human wait दस मिनट की active agent time के रूप में बिल होता है।
 
 <Note>
-  CrewAI किसी भी मानव-प्रतिक्रिया इवेंट पर कोई सहसंबंध id सेट नहीं करता है, इसलिए एडेप्टर उन्हें फ्लो और मेथड नाम पर जोड़ता है, सबसे हाल ही में खुले पॉज पर वापस जाता है। यह ध्वनि है क्योंकि एक कंसोल प्रॉम्प्ट ब्लॉक करता है। यदि आप एक समवर्ती प्रतिक्रिया प्रदाता बनाते हैं, दोनों इवेंट्स पर `request_id` सेट करें।
+  CrewAI किसी भी human-feedback event पर कोई correlation id set नहीं करता, इसलिए adapter उन्हें flow और method name पर pair करता है, सबसे हाल ही में खोले गए pause पर fallback करते हुए। यह sound है क्योंकि एक console prompt blocks करता है। अगर आप एक concurrent feedback provider build करते हैं, तो दोनों events पर `request_id` set करें।
 </Note>
 
 <Note>
-  क्योंकि `Task(human_input=True)` पाथ एक इवेंट सदस्यता के बजाय CrewAI के इनपुट प्रदाता के चारों ओर एक रैपर है, यह `uninstrument()` पर बहाल किया जाता है और जो कुछ भी `input()` बढ़ाता है, `KeyboardInterrupt` सहित, अपरिवर्तित रूप से पुनः बढ़ाता है।
+  क्योंकि `Task(human_input=True)` path CrewAI के input provider के चारों ओर एक wrapper है न कि एक event subscription, यह `uninstrument()` पर restored होता है और जो कुछ भी `input()` raise करता है, `KeyboardInterrupt` included, unchanged को re-raise करता है।
 </Note>
-
-## स्व रिपोर्ट्स
-
-एजेंट को एक टूल दें जो कहे कि यह अटका हुआ है: लूपिंग, एक टूटा हुआ टूल या क्रेडेंशियल, अनुपस्थित संदर्भ, एक अनुरोध जो यह नहीं कर सकता।
-
-```python
-from crewai import Agent
-from failproofai_sdk.integrations.crewai import self_report_tool
-
-analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self_report_tool()])
-```
-
-एक CrewAI `BaseTool`। जबकि एडेप्टर इंस्टॉल है रिपोर्ट उस एजेंट पर उतरती है जिसने टूल को चलाया; अन्यथा एन्क्लोजिंग `failproofai_sdk.session()` पर।
-
-टूल का विवरण और इसका `category` enum `~/.failproofai/self-report.json` से आता है (जब Self Reports Failproof AI Cloud में चालू है तो आपके संगठन की श्रेणियां, या `failproofai self-report enable` के साथ स्थानीय रूप से सेट), और छह बिल्ट-इन श्रेणियों में गिरता है। यह हमेशा `Recorded.` का उत्तर देता है और कुछ भी नहीं बदलता; कॉल एजेंट के सेशन पर एक `self_report` इवेंट बन जाता है। इसे एक ट्रांसक्रिप्ट से बाहर रखने के लिए जो आप उपयोगकर्ताओं को दिखाते हैं, `failproofai_sdk.is_self_report_tool(name)` पर फिल्टर करें। [Self Reports](/hi/self-reports) देखें।
 
 ## सामान्य समस्याएं
 
 <AccordionGroup>
-  <Accordion title="एजेंट फिल्टर के हजारों प्रविष्टियां हैं">
-    एक `role` में एक UUID, टाइमस्टैम्प, या प्रति-रन सफिक्स है। एक स्थिर मानव भूमिका का उपयोग करें और रन-विशिष्ट id को task विवरण में रखें।
+  <Accordion title="Agent filter के हजारों entries हैं">
+    एक `role` में एक UUID, timestamp या per-run suffix है। एक stable human role use करें और run-specific id को task description में रखें।
   </Accordion>
 
-  <Accordion title="एक परीक्षण शून्य इवेंट्स पढ़ता है, लेकिन डैशबोर्ड उन्हें दिखाता है">
-    इवेंट बस अतुल्यकालिक है, और `kickoff()` अंतिम हैंडलर्स चलने से पहले रिटर्न करता है। पहले इसे ड्रेन करें:
+  <Accordion title="एक test zero events पढ़ता है, लेकिन dashboard उन्हें दिखाता है">
+    Event bus asynchronous है, और `kickoff()` last handlers run होने से पहले return करता है। इसे पहले drain करें:
 
     ```python
     from crewai.events.event_bus import crewai_event_bus
@@ -212,15 +197,15 @@ analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self
     crewai_event_bus.flush(timeout=30)
     ```
 
-    यह CrewAI की एक संपत्ति है, SDK की नहीं।
+    यह CrewAI की एक property है, SDK की नहीं।
   </Accordion>
 
-  <Accordion title="एक सेशन हमेशा के लिए चल रहा दिखाई देता है">
-    `agent_end` खुले पॉज़ को बल से बंद करता है लेकिन टूल्स या मॉडल्स को नहीं, इसलिए एक रन जो एक टूल कॉल के अंदर मर जाता है वह स्पैन को खुला छोड़ देता है। सामान्य टियरडाउन जो कुछ भी अभी भी खुला है उसे बंद करता है और इसे अधूरा के रूप में चिह्नित करता है। केवल एक `SIGKILL` इसे लटकाए रखता है, क्योंकि कुछ भी चल नहीं सकता।
+  <Accordion title="एक session forever ongoing के रूप में दिखाता है">
+    `agent_end` open pauses को force-close करता है लेकिन tools या models को नहीं, इसलिए एक run जो एक tool call के अंदर dies वह span open छोड़ता है। Normal teardown जो कुछ भी still open है उसे close करता है और इसे incomplete mark करता है। केवल एक `SIGKILL` इसे hanging छोड़ता है, क्योंकि कुछ भी run नहीं हो सकता।
   </Accordion>
 
-  <Accordion title="कुछ भी रिकॉर्ड नहीं होता है">
-    इस क्रम में जांचें: `instrument()` `kickoff()` से पहले चला; `kickoff()` के चारों ओर एक `with failproofai_sdk.session():` है; `crewai` 1.13 या नया है; `FAILPROOFAI_SDK_STRICT=1` सेट है, इसलिए एक डिग्रेडेड हुक बजाय निगल जाने के बजाय बढ़ाता है।
+  <Accordion title="कुछ भी रिकॉर्ड नहीं है">
+    इस क्रम में check करें: `instrument()` `kickoff()` से पहले ran; `with failproofai_sdk.session():` इसके चारों ओर है; `crewai` 1.13 या newer है; `FAILPROOFAI_SDK_STRICT=1` set है, इसलिए एक degraded hook raise करता है instead of swallowed होने के।
   </Accordion>
 </AccordionGroup>
 
@@ -228,12 +213,12 @@ analyst = Agent(role="Analyst", goal="...", backstory="...", tools=[search, self
 
 <Columns cols={3}>
   <Card title="यह कैसे काम करता है" icon="workflow" href="/hi/start/integrations/custom-agents#going-deeper">
-    जोड़ी, ids, सेशन लाइफसाइकल, और डिलीवरी।
+    Pairs, ids, session lifecycle और delivery।
   </Card>
-  <Card title="एक ट्रेस पढ़ें" icon="route" href="/hi/sessions/read-a-trace">
-    उस सेशन के माध्यम से कारणता का पालन करें जिसे आपने अभी कैप्चर किया।
+  <Card title="एक trace पढ़ें" icon="route" href="/hi/sessions/read-a-trace">
+    आपने अभी जो session capture किया है उसके माध्यम से causality को follow करें।
   </Card>
-  <Card title="अन्य फ्रेमवर्क्स" icon="plug" href="/hi/start/integrations">
-    LangGraph, LlamaIndex, Pydantic AI, और कस्टम एजेंट्स।
+  <Card title="अन्य frameworks" icon="plug" href="/hi/start/integrations">
+    LangGraph, LlamaIndex, Pydantic AI और custom agents।
   </Card>
 </Columns>

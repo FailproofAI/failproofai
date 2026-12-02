@@ -1,13 +1,13 @@
 ---
 title: "Agenti personalizzati"
 sidebarTitle: "Agenti personalizzati"
-description: "Strumenta un agente che hai scritto tu stesso, o un framework per cui Failproof AI non ha un adattatore."
+description: "Strumenta un agente che hai scritto tu stesso, o un framework per il quale Failproof AI non ha un adapter."
 icon: "code"
 ---
 
-Per un agente che hai scritto tu stesso, o un framework per cui Failproof AI non ha un adattatore. Non c'è nulla da strumentare: tu emetti gli eventi.
+Per un agente che hai scritto tu stesso, o un framework per il quale Failproof AI non ha un adapter. Non c'è nulla da strumentare: tu emetti gli eventi.
 
-Questa è la stessa API che i quattro adattatori di framework chiamano sotto il cofano. Sono tabelle di traduzione su di essa.
+Questa è la stessa API che i quattro adapter di framework chiamano internamente. Sono tabelle di traduzione su di essa.
 
 ## Installa
 
@@ -15,7 +15,7 @@ Questa è la stessa API che i quattro adattatori di framework chiamano sotto il 
 pip install failproofai-sdk
 ```
 
-Nessun extra, e nessuna dipendenza.
+Nessun extra, nessuna dipendenza.
 
 ## Strumenta
 
@@ -24,33 +24,33 @@ import failproofai_sdk
 
 failproofai_sdk.configure(environment="production")
 
-with failproofai_sdk.session():                 # one run
-    with failproofai_sdk.agent("planner"):      # one unit of work
+with failproofai_sdk.session():                 # una esecuzione
+    with failproofai_sdk.agent("planner"):      # un'unità di lavoro
         with failproofai_sdk.tool_call("search", input={"q": q}) as t:
-            t.output = search(q)                # one tool call
+            t.output = search(q)                # una chiamata dello strumento
 ```
 
-Leggilo dall'alto verso il basso e dirà quello che significa:
+Leggi da cima a fondo e dice quello che significa:
 
-| Racchiudilo in | Per dire |
+| Avvolgi con | Per dire |
 | --- | --- |
 | `session()` | Questi eventi appartengono alla stessa esecuzione |
-| `agent()` | Qualcosa sta svolgendo un lavoro — dagli un nome che riconosceresti in un elenco |
+| `agent()` | Qualcosa sta svolgendo un lavoro — assegnale un nome che riconosceresti in un elenco |
 | `tool_call()` | Questo è uno strumento, e ecco cosa ha restituito |
 
-E cosa ogni uno effettivamente emette:
+E cosa emette effettivamente ciascuno:
 
 | Ambito | Emette | Scopo |
 | --- | --- | --- |
-| `session()` | Nulla | Lega un id di sessione, raggruppando un'esecuzione |
+| `session()` | Nulla | Associa un session id, raggruppando un'esecuzione |
 | `agent()` | `agent_start`, `agent_end` | Racchiude un'unità di lavoro |
-| `tool_call()` | `tool_use`, `tool_result` | Racchiude uno strumento e ne misura le prestazioni |
+| `tool_call()` | `tool_use`, `tool_result` | Racchiude uno strumento e lo misura |
 
-Tutto ciò che è dentro può omettere `session_id` e `agent_id`. Gli ambiti legano l'identità su variabili di contesto e ogni chiamata di evento la legge di nuovo, così non devi mai passare id attraverso le tue funzioni.
+Tutto ciò che è contenuto può omettere `session_id` e `agent_id`. Gli ambiti vincolano l'identità su variabili di contesto e ogni chiamata di evento la legge di nuovo, quindi non devi mai passare gli id attraverso le tue funzioni.
 
-Tutti e tre funzionano con `async with` così come con `with`.
+Tutti e tre funzionano sia con `async with` che con `with`.
 
-L'annidamento di agenti costruisce l'albero. `parent_id` e profondità sono calcolati dallo stack:
+L'annidamento di agenti costruisce l'albero. `parent_id` e profondità sono calcolati dalla stack:
 
 ```python
 with failproofai_sdk.session():
@@ -65,18 +65,18 @@ with failproofai_sdk.session():
 
 | Cosa è successo | Eventi | Risultato |
 | --- | --- | --- |
-| Nulla è stato sollevato | `agent_end` | `success` |
+| Nulla lanciato | `agent_end` | `success` |
 | `Exception` | `error`, poi `agent_end` | `failed` |
 | `KeyboardInterrupt`, `SystemExit` | `error`, poi `agent_end` | `failed` |
 | `CancelledError`, `GeneratorExit` | solo `agent_end` | `cancelled` |
 
-L'errore viene emesso prima di `agent_end`, perché il dashboard chiude lo span su `agent_end` e qualsiasi cosa dopo di esso viene attribuita al nulla. Un'annullamento non è un fallimento, quindi le esecuzioni annullate non inquinano la superficie degli errori. L'eccezione viene sempre ri-sollevata: un ambito non ingoia mai.
+L'errore è emesso prima di `agent_end`, perché il dashboard chiude lo span a `agent_end` e qualsiasi cosa dopo è attribuita a nulla. Una cancellazione non è un fallimento, quindi le esecuzioni cancellate non inquinano la superficie degli errori. L'eccezione è sempre lanciata di nuovo: un ambito non inghiotte mai.
 
-## I metodi degli eventi
+## I metodi evento
 
-Sedici metodi in sette famiglie. La maggior parte si presenta in coppie — tu emetti l'apertura, poi la chiusura, e l'SDK misura lo span tra loro.
+Quindici metodi in sei famiglie. La maggior parte viene in coppia — emetti l'apertura, poi la chiusura, e l'SDK misura l'intervallo tra loro.
 
-| Famiglia | Apre | Chiude | Autonomo |
+| Famiglia | Apre | Chiude | Indipendente |
 | --- | --- | --- | --- |
 | **Agenti** | `agent_start` | `agent_end` | — |
 | | `agent_pause` | `agent_resume` | — |
@@ -85,10 +85,9 @@ Sedici metodi in sette famiglie. La maggior parte si presenta in coppie — tu e
 | **Hook** | `hook_triggered` | `hook_completed` | — |
 | **Umani** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
 | **Fallimenti** | — | — | `error` |
-| **Autosegnalazioni** | — | — | `self_report` |
 
 <Tip>
-  Preferisci gli ambiti — `agent()` e `tool_call()` — ovunque si adattino. Garantiscono l'evento di chiusura anche quando il corpo soleva un'eccezione. Ricorri a questi metodi direttamente quando il tuo flusso di controllo non si annida, come una chiamata di modello dentro un helper.
+  Preferisci gli ambiti — `agent()` e `tool_call()` — ovunque si adattino. Garantiscono l'evento di chiusura anche quando il corpo genera un'eccezione. Raggiungi questi metodi direttamente quando il tuo flusso di controllo non si annida, ad esempio una chiamata di modello dentro un helper.
 </Tip>
 
 <CodeGroup>
@@ -147,18 +146,18 @@ failproofai_sdk.event.error(
   | Metodi | Significato |
   | --- | --- |
   | `human_wait` / `human_input` | L'**agente ha chiesto a una persona** — un gate di approvazione, una domanda di chiarimento |
-  | `human_pause` / `human_interrupt` | Una **persona ha agito sull'agente** — un pulsante di stop, una pausa dell'operatore |
+  | `human_pause` / `human_interrupt` | Una **persona ha agito sull'agente** — un pulsante di arresto, una pausa dell'operatore |
 
-  Nessun framework segnala la seconda coppia, quindi spetta a te emetterla.
+  Nessun framework segnala la seconda coppia, quindi è sempre tuo compito emetterla.
 </Note>
 
 <Warning>
-  **Passa `request_id` quando le chiamate di modello vengono eseguite contemporaneamente.** Senza di esso, le richieste e le risposte si accoppiavano nell'ordine di arrivo per agente — e le chiamate contemporanee si accoppiano male, allegando ogni risposta alla richiesta sbagliata.
+  **Passa `request_id` quando le chiamate di modello vengono eseguite contemporaneamente.** Senza di esso, le richieste e le risposte si abbinano in ordine di arrivo per agente — e le chiamate contemporanee si abbinano male, allegando ogni risposta alla richiesta sbagliata.
 </Warning>
 
 ## Esempio
 
-Un ciclo di tool calling rispetto all'API OpenAI, senza framework di agenti:
+Un ciclo di chiamata di strumenti contro l'API di OpenAI, senza framework di agenti:
 
 ```python
 import json
@@ -172,7 +171,7 @@ MODEL = "gpt-4o-mini"
 
 
 def turn(messages: list):
-    """One model call, bracketed by the pair."""
+    """Una chiamata di modello, racchiusa dalla coppia."""
     failproofai_sdk.event.model_request(model=MODEL, messages=messages)
     reply = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
     usage = reply.usage
@@ -187,7 +186,7 @@ def turn(messages: list):
 
 with failproofai_sdk.session():
     with failproofai_sdk.agent("inventory", goal="price report"):
-        for _ in range(4):          # bounded; an unbounded agent loop is its own bug
+        for _ in range(4):          # limitato; un ciclo di agente illimitato è un suo bug
             message = turn(messages)
             if not message.tool_calls:
                 break
@@ -205,30 +204,30 @@ with failproofai_sdk.session():
                 })
 ```
 
-Questo produce gli stessi sei tipi di evento che un adattatore ti darebbe. La versione completamente eseguibile, con le definizioni degli strumenti, si trova nel repository dell'SDK sotto `docs/manual/examples/`.
+Questo produce gli stessi sei tipi di evento che un adapter ti darebbe. La versione completamente eseguibile, con le definizioni degli strumenti, è fornita nel repository SDK under `docs/manual/examples/`.
 
 ## Thread e async
 
 Le variabili di contesto si propagano nei task asyncio automaticamente. Non si propagano nei nuovi thread, perché un thread inizia con un contesto vuoto.
 
 ```python
-# asyncio: nothing to do
+# asyncio: nulla da fare
 async with failproofai_sdk.session():
     await asyncio.gather(worker(1), worker(2))
 
-# threads: wrap the callable
+# thread: avvolgi il callable
 pool.submit(failproofai_sdk.propagate(work), x)
 threading.Thread(target=failproofai_sdk.propagate(work)).start()
 loop.run_in_executor(None, failproofai_sdk.propagate(work), x)
 ```
 
-Senza `propagate()`, gli eventi del worker generano un `TypeError` che nomina la correzione piuttosto che atterrare su nessuna sessione. Questo è intenzionale: un evento senza sessione viene saltato dall'ingest e riceve una risposta `200`, che è il fallimento silenzioso che il livello di identità esiste per prevenire.
+Senza `propagate()`, gli eventi del worker generano un `TypeError` che nomina la correzione anziché atterrare su nessuna sessione. È intenzionale: un evento senza sessione è saltato dall'ingest e restituito `200`, che è il fallimento silenzioso che il livello di identità esiste per prevenire.
 
-## Strumenta un framework senza un adattatore
+## Strumenta un framework senza un adapter
 
-Ogni framework di agenti ti dà gli stessi tre punti di collegamento. Mappali e hai una traccia completa — i quattro adattatori forniti non fanno nulla di più di questo.
+Ogni framework di agenti ti dà le stesse tre giunzioni. Mappale e hai una traccia completa — i quattro adapter forniti non fanno nulla di più che questo.
 
-| Il punto di collegamento | Quello che scrivi | Quello che atterra |
+| La giunzione | Quello che scrivi | Quello che atterra |
 | --- | --- | --- |
 | L'esecuzione | `session()` + `agent()` | `agent_start`, `agent_end` |
 | Ogni strumento | `tool_call()` | `tool_use`, `tool_result` |
@@ -243,7 +242,7 @@ Ogni framework di agenti ti dà gli stessi tre punti di collegamento. Mappali e 
     ```
   </Step>
   <Step title="Racchiudi ogni strumento">
-    In qualunque cosa il framework chiami un wrapper di strumento o middleware.
+    In qualsiasi cosa il framework chiami wrapper di strumento o middleware.
 
     ```python
     with failproofai_sdk.tool_call(name, input=args) as call:
@@ -265,31 +264,31 @@ Ogni framework di agenti ti dà gli stessi tre punti di collegamento. Mappali e 
 </Steps>
 
 <Tip>
-  **Hai un confine di nodo, passo o middleware che vale la pena vedere?** Racchiudilo in una coppia di hook — `hook_triggered` / `hook_completed` — non un `agent()` annidato. `agent_id` è una sfaccettatura a bassa cardinalità, e un'entry per nodo la annega. Gli span di hook si rendono allo stesso modo e ti danno la latenza per nodo.
+  **Hai un confine di nodo, passo o middleware che vale la pena vedere?** Avvolgilo in una coppia di hook — `hook_triggered` / `hook_completed` — non in un `agent()` annidato. `agent_id` è una sfaccettatura a bassa cardinalità, e un'entry per nodo lo annega. Gli span hook si rendono allo stesso modo e ti danno latenza per nodo.
 </Tip>
 
 <Note>
-  **Manuale e automatico si compongono.** Un adattatore in esecuzione all'interno di un ambito scritto a mano si unisce a quella sessione e parenta a quell'agente, quindi ottieni un albero anziché due — utile quando strumenti un framework tu stesso insieme a uno supportato.
+  **Manuale e automatico si compongono.** Un adapter in esecuzione dentro un ambito scritto a mano si unisce a quella sessione e diventa figlio di quell'agente, quindi ottieni un albero anziché due — utile quando strumenti un framework da solo insieme a uno supportato.
 </Note>
 
-<Accordion title="Perché non c'è un adattatore AutoGen">
-  Due motivi, e i tre punti di collegamento di cui sopra sono la risposta a entrambi:
+<Accordion title="Perché non c'è un adapter AutoGen">
+  Due motivi, e le tre giunzioni sopra sono la risposta ad entrambi:
 
-  - `autogen-core` non è stato mantenuto da settembre 2025.
-  - AG2 non espone alcun punto di registrazione a livello di processo equivalente agli hook dei framework altri, quindi strumentarlo significa racchiudere ogni agente in ogni sito di costruzione.
+  - `autogen-core` non è stata mantenuta dal settembre 2025.
+  - AG2 non espone un punto di registrazione a livello di processo equivalente agli hook degli altri framework, quindi strumentarlo significa avvolgere ogni agente ad ogni sito di costruzione.
 
-  Mappare i punti di collegamento a mano registra gli stessi eventi, alla stessa fedeltà, che un adattatore fornito darebbe.
+  Mappare le giunzioni a mano registra gli stessi eventi, con la stessa fedeltà, che un adapter fornito darebbe.
 </Accordion>
 
-## Approfondimenti
+## Approfondisci
 
-Come la registrazione funziona effettivamente. Nulla di questo è necessario per iniziare.
+Come la registrazione funziona effettivamente. Niente di tutto ciò è necessario per iniziare.
 
 <AccordionGroup>
 
-<Accordion title="Come appare una registrazione, per framework" icon="eye">
+<Accordion title="Che aspetto ha una registrazione, per framework" icon="eye">
 
-Ogni registrazione ha la stessa forma: uno span si apre, il lavoro si annida dentro di esso, e ogni evento di apertura ottiene un evento di chiusura.
+Ogni registrazione ha la stessa forma: uno span si apre, il lavoro si annida dentro, e ogni evento di apertura ne ottiene uno di chiusura.
 
 ```mermaid
 flowchart LR
@@ -301,17 +300,17 @@ flowchart LR
     C --> E(["agent_end"])
 ```
 
-La **coppia** è l'unità. Ogni evento di chiusura porta una durata che l'SDK misura da quello di apertura.
+La **coppia** è l'unità. Ogni evento di chiusura porta una durata che l'SDK misura dal suo evento di apertura.
 
-Sotto è un'esecuzione reale per framework — catturata dagli esempi che si trovano con l'SDK, nome del modello normalizzato. Nota quanto ritorna da una singola chiamata.
+Di seguito è una vera esecuzione per framework — catturata dagli esempi forniti con l'SDK, nome del modello normalizzato. Nota quanto ritorna da una singola chiamata.
 
 <Tabs>
   <Tab title="LangGraph">
-    ```text 14 events
+    ```text 14 eventi
      1  +0.000s  agent_start       LangGraph
      2  +0.001s    hook_triggered  agent
      3  +0.002s      model_request   gpt-4o-mini
-     4  +3.023s      model_response  gpt-4o-mini · 21 out-tok
+     4  +3.023s      model_response  gpt-4o-mini · 21 token-out
      5  +3.024s    hook_completed  agent
      6  +3.024s    hook_triggered  tools
      7  +3.025s      tool_use      word_count
@@ -319,7 +318,7 @@ Sotto è un'esecuzione reale per framework — catturata dagli esempi che si tro
      9  +3.025s    hook_completed  tools
     10  +3.026s    hook_triggered  agent
     11  +3.027s      model_request   gpt-4o-mini
-    12  +5.717s      model_response  gpt-4o-mini · 5 out-tok
+    12  +5.717s      model_response  gpt-4o-mini · 5 token-out
     13  +5.720s    hook_completed  agent
     14  +5.721s  agent_end         LangGraph · success
     ```
@@ -328,15 +327,15 @@ Sotto è un'esecuzione reale per framework — catturata dagli esempi che si tro
   </Tab>
 
   <Tab title="CrewAI">
-    ```text 10 events
+    ```text 10 eventi
      1  +0.000s  agent_start       crew
      2  +0.050s    agent_start     analyst · under crew
      3  +0.057s      model_request   gpt-4o-mini
-     4  +3.475s      model_response  gpt-4o-mini · 19 out-tok
+     4  +3.475s      model_response  gpt-4o-mini · 19 token-out
      5  +3.478s      tool_use      lookup_metric
      6  +3.478s      tool_result   lookup_metric · ok
      7  +3.486s      model_request   gpt-4o-mini
-     8  +5.694s      model_response  gpt-4o-mini · 9 out-tok
+     8  +5.694s      model_response  gpt-4o-mini · 9 token-out
      9  +5.727s    agent_end       analyst · success
     10  +5.739s  agent_end         crew · success
     ```
@@ -345,19 +344,19 @@ Sotto è un'esecuzione reale per framework — catturata dagli esempi che si tro
   </Tab>
 
   <Tab title="LlamaIndex">
-    ```text 26 events
+    ```text 26 eventi
      1  +0.000s  agent_start       Agent
      2  +0.001s    hook_triggered  init_run
      4  +0.501s    hook_triggered  setup_agent
      6  +0.503s    hook_triggered  run_agent_step
      7  +0.505s      model_request   gpt-4o-mini
-     8  +3.083s      model_response  gpt-4o-mini · 18 out-tok
+     8  +3.083s      model_response  gpt-4o-mini · 18 token-out
     10  +3.197s    hook_triggered  parse_agent_output
     12  +3.355s    hook_triggered  call_tool
     13  +3.355s      tool_use      city_population
     14  +3.355s      tool_result   city_population · ok
     16  +3.356s    hook_triggered  aggregate_tool_results
-       ...                        second iteration
+       ...                        seconda iterazione
     26  +7.038s  agent_end         Agent · success
     ```
 
@@ -365,60 +364,60 @@ Sotto è un'esecuzione reale per framework — catturata dagli esempi che si tro
   </Tab>
 
   <Tab title="Pydantic AI">
-    ```text 8 events
+    ```text 8 eventi
     1  +0.000s  agent_start       agent
     2  +0.001s    model_request   gpt-4o-mini
-    3  +4.413s    model_response  gpt-4o-mini · 17 out-tok
+    3  +4.413s    model_response  gpt-4o-mini · 17 token-out
     4  +4.415s    tool_use        population
     5  +4.415s    tool_result     population · ok
     6  +4.416s    model_request   gpt-4o-mini
-    7  +8.118s    model_response  gpt-4o-mini · 6 out-tok
+    7  +8.118s    model_response  gpt-4o-mini · 6 token-out
     8  +8.119s  agent_end         agent · success
     ```
 
-    Nessuna coppia di hook: Pydantic AI non ha alcun confine di nodo o passo da racchiudere.
+    Nessuna coppia di hook: Pydantic AI non ha un confine di nodo o passo da racchiudere.
   </Tab>
 
   <Tab title="Agenti personalizzati">
-    ```text 6 events
+    ```text 6 eventi
     1  +0.000s  agent_start       main
     2  +0.000s    tool_use        population
     3  +0.000s    tool_result     population · ok
     4  +0.000s    model_request   gpt-4o-mini
-    5  +0.000s    model_response  gpt-4o-mini · 3 out-tok
+    5  +0.000s    model_response  gpt-4o-mini · 3 token-out
     6  +0.000s  agent_end         main · success
     ```
 
-    Tu emetti questi tu stesso. Stessi tipi di evento, stessa fedeltà — ti costa i siti di chiamata.
+    Tu emetti questi. Stessi tipi di evento, stessa fedeltà — ti costa i siti di chiamata.
   </Tab>
 </Tabs>
 
 </Accordion>
 
-<Accordion title="Come una sessione inizia e finisce" icon="circle-play">
+<Accordion title="Come una sessione inizia e termina" icon="circle-play">
 
-**Non c'è evento di fine sessione.** Una sessione non è qualcosa che chiudi — è un gruppo di eventi che condividono un `session_id`.
+**Non c'è evento di chiusura sessione.** Una sessione non è qualcosa che chiudi — è un gruppo di eventi che condividono un `session_id`.
 
 Lo stato è derivato dalla forma della traccia:
 
 | Stato | Quando |
 | --- | --- |
 | `ongoing` | Almeno uno span è ancora aperto |
-| `paused` | Un `agent_pause` non ha un `agent_resume` corrispondente |
-| `error` | Nulla è aperto, e almeno un evento è fallito |
-| `done` | Nulla è aperto, e nulla è fallito |
+| `paused` | Un `agent_pause` non ha un corrispondente `agent_resume` |
+| `error` | Nulla è aperto, e almeno un evento ha fallito |
+| `done` | Nulla è aperto, e nulla ha fallito |
 
-Quindi una sessione termina quando ogni coppia è chiusa. Gli adattatori emettono `agent_end` per te, e al teardown chiudono qualsiasi cosa ancora aperta e la contrassegnano come incompleta — un'esecuzione crashata si assesta come `done` con un gap visibile piuttosto che rimanere sospesa.
+Quindi una sessione termina quando ogni coppia è chiusa. Gli adapter emettono `agent_end` per te, e in fase di teardown chiudono qualsiasi cosa ancora aperta e la contrassegnano come incompleta — un'esecuzione arrestata si assesta come `done` con un gap visibile anziché stare sospesa.
 
 <Note>
-  Questo è il motivo per cui una sessione può estendersi su due chiamate. Un `interrupt()` di LangGraph mette in pausa l'esecuzione, lo span radice rimane intenzionalmente aperto, e la chiamata di ripresa lo chiude. Entrambe le chiamate sono una sessione.
+  Questo è il motivo per cui una sessione può coprire due chiamate. Un `interrupt()` di LangGraph mette in pausa l'esecuzione, lo span radice rimane deliberatamente aperto, e la chiamata ripresa lo chiude. Entrambe le chiamate sono una sessione.
 </Note>
 
 </Accordion>
 
 <Accordion title="Identità: session_id, agent_id, e chi li conia" icon="fingerprint">
 
-`session_id` e `agent_id` sono opzionali su ogni metodo di evento. Omessi, si risolvono dall'ambito che li racchiude:
+`session_id` e `agent_id` sono opzionali in ogni metodo evento. Omessi, si risolvono dall'ambito che li racchiude:
 
 ```python
 with failproofai_sdk.session():
@@ -426,50 +425,50 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-Passarli esplicitamente funziona ancora e ha la precedenza. Con nulla legato e nulla passato, la chiamata soleva un `TypeError` che nomina la correzione piuttosto che emettere un evento senza sessione, che l'ingest salterebbe mentre risponde `200`.
+Pasarli esplicitamente funziona ancora e ha precedenza. Senza nulla vincolato e nulla passato, la chiamata genera un `TypeError` che nomina la correzione anziché emettere un evento senza sessione, che l'ingest salterebbe mentre restituisce `200`.
 
-Gli ambiti legano l'identità su variabili di contesto. Quelle si propagano nei task asyncio automaticamente ma non nei nuovi thread — racchiudi un worker in `failproofai_sdk.propagate()`.
+Gli ambiti vincolano l'identità su variabili di contesto. Queste si propagano nei task asyncio automaticamente ma non nei nuovi thread — avvolgi un worker in `failproofai_sdk.propagate()`.
 
 #### Chi conia quale id
 
 | Id | Coniato da | Note |
 | --- | --- | --- |
-| `session_id` | Tu, o l'SDK | `session("chat-42")` viene usato verbatim; omesso, l'SDK genera un `uuid4().hex` |
-| `agent_id` | Tu, o il framework | Da `agent("analyst")`, un `role` di CrewAI, un `FunctionAgent.name`. Un valore che sembra un UUID è rifiutato e sostituito |
-| `tool_call_id`, `hook_id`, `request_id` | Tu, o il framework | Gli adattatori riusano gli id di esecuzione propri del framework, ecco perché le coppie sopravvivono ai salti di thread |
-| **Event id** | **Cloud, all'ingest** | L'SDK non ne emette alcuno |
-| **`dedup_key`** | **Cloud, all'ingest** | Un hash di org, sessione, timestamp, tipo e payload. Questa è l'identità reale — rende un batch ritentato collassare invece di duplicarsi |
+| `session_id` | Tu, o l'SDK | `session("chat-42")` è usato verbatim; omesso, l'SDK genera un `uuid4().hex` |
+| `agent_id` | Tu, o il framework | Da `agent("analyst")`, un `role` di CrewAI, un `FunctionAgent.name`. Un valore che somiglia a UUID è rifiutato e sostituito |
+| `tool_call_id`, `hook_id`, `request_id` | Tu, o il framework | Gli adapter riutilizzano gli id di esecuzione propri del framework, motivo per cui le coppie sopravvivono ai salti di thread |
+| **Id evento** | **Cloud, in ingest** | L'SDK non ne emette alcuno |
+| **`dedup_key`** | **Cloud, in ingest** | Un hash di org, sessione, timestamp, tipo e payload. Questa è l'identità reale — rende un batch ritentato collassato anziché duplicato |
 
-#### Come gli adattatori risolvono `session_id`
+#### Come gli adapter risolvono `session_id`
 
 La prima corrispondenza vince:
 
-1. Un `session_id` esplicito come opzione
+1. Un `session_id` esplicito
 2. Metadati per-chiamata
 3. L'ambito `session()` che lo racchiude
 4. Metadati del framework
 5. L'id di esecuzione proprio del framework
 
-Non viene mai inventato mentre uno di questi esiste — un id sintetizzato dividerebbe un'esecuzione su varie sessioni.
+Non è mai inventato mentre uno di questi esiste — un id sintetizzato dividerebbe un'esecuzione su più sessioni.
 
 #### Mantieni `agent_id` a bassa cardinalità
 
-È la sfaccettatura primaria su ogni superficie del dashboard, e una colonna `LowCardinality(String)`. Un valore per-esecuzione degrada la colonna e riempie il dropdown del filtro con una entry per esecuzione.
+È la sfaccettatura primaria su ogni superficie del dashboard, e una colonna `LowCardinality(String)`. Un valore per-esecuzione degrada la colonna e riempie il dropdown del filtro con un'entry per esecuzione.
 
-Gli adattatori difendono quella colonna per te:
+Gli adapter difendono quella colonna per te:
 
 | Il framework consegna | Registrato come | Perché |
 | --- | --- | --- |
 | `3f9a1c2b-…` (un UUID) | `main` | Nulla di leggibile da conservare |
-| Una lunga stringa hex nuda | `main` | Stesso |
-| `agent-3f9a1c2b-…` | `agent` | Id per-esecuzione spogliato, parte leggibile conservata |
-| `agent-v2` | `agent-v2` | I segmenti brevi sono lasciati soli |
-| `step-3` | `step-3` | Stesso |
+| Una lunga stringa hex nuda | `main` | Uguale |
+| `agent-3f9a1c2b-…` | `agent` | Id per-esecuzione rimosso, parte leggibile conservata |
+| `agent-v2` | `agent-v2` | Brevi segmenti sono lasciati soli |
+| `step-3` | `step-3` | Uguale |
 
 L'id reale è conservato su `fw_agent_id` / `fw_run_id`, dove rimane interrogabile senza essere una sfaccettatura.
 
 <Warning>
-  **Questa guardia tocca solo le etichette che il *framework* ha scelto.** Un `agent_id` che tu stesso passi — a `event.*`, o a `failproofai_sdk.agent(...)` — è registrato esattamente come dato. Riscrivere silenziosamente un argomento esplicito sarebbe peggio della cardinalità che previene, così nomina i tuoi span di conseguenza.
+  **Questa guardia tocca solo etichette che il *framework* ha scelto.** Un `agent_id` che passi tu stesso — a `event.*`, o a `failproofai_sdk.agent(...)` — è registrato esattamente come dato. Riscrivere silenziosamente un argomento esplicito sarebbe peggio della cardinalità che previene, quindi nomina i tuoi span di conseguenza.
 </Warning>
 
 </Accordion>
@@ -485,25 +484,25 @@ L'id reale è conservato su `fw_agent_id` / `fw_run_id`, dove rimane interrogabi
 | Umani | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
 | Fallimenti | `error` |
 
-Quale framework registra cosa, misurato dalle esecuzioni di cui sopra:
+Quale framework registra cosa, misurato dalle esecuzioni sopra:
 
 | Evento | LangGraph | CrewAI | LlamaIndex | Pydantic AI | Personalizzato |
 | --- | :--: | :--: | :--: | :--: | :--: |
 | Inizio e fine dell'agente | Sì | Sì | Sì | Sì | Tu |
-| Richiesta e risposta di modello | Sì | Sì | Sì | Sì | Tu |
+| Richiesta e risposta del modello | Sì | Sì | Sì | Sì | Tu |
 | Uso e risultato dello strumento | Sì | Sì | Sì | Sì | Tu |
 | Hook attivato e completato | Nodo | Attività | Passo | — | Tu |
 | Errore | Sì | Sì | Sì | Sì | Automatico |
-| Attesa e input umano | Sì | Sì | Sì | — | Tu |
+| Attesa umana e input | Sì | Sì | Sì | — | Tu |
 | Pausa e ripresa dell'agente | Sì | Sì | Sì | — | Tu |
 
-Un trattino significa che il framework non ha un tale concetto. `human_pause` e `human_interrupt` descrivono una *persona* che agisce sull'agente, che nessun framework segnala — emetti quelli tu stesso.
+Un trattino significa che il framework non ha un tale concetto. `human_pause` e `human_interrupt` descrivono una *persona* che agisce sull'agente, che nessun framework segnala — emettili tu stesso.
 
 </Accordion>
 
 <Accordion title="Coppie, correlazione e durata" icon="link">
 
-Un evento non arriva mai da solo. Uno apre uno span, uno lo chiude, e l'evento di chiusura porta una durata che l'SDK misura da quello di apertura.
+Un evento non arriva mai solo. Uno apre uno span, uno lo chiude, e l'evento di chiusura porta una durata che l'SDK misura dal suo evento di apertura.
 
 | Apre | Chiude | L'evento di chiusura porta |
 | --- | --- | --- |
@@ -512,43 +511,43 @@ Un evento non arriva mai da solo. Uno apre uno span, uno lo chiude, e l'evento d
 | `tool_use` | `tool_result` | `output` o `error`, durata |
 | `hook_triggered` | `hook_completed` | `outcome`, durata |
 | `agent_pause` | `agent_resume` | quanto è durata la pausa |
-| `human_wait` | `human_input` | la risposta, e quanto tempo ha impiegato la persona |
+| `human_wait` | `human_input` | la risposta, e quanto tempo la persona ha impiegato |
 
 <Warning>
-  Un evento di apertura senza uno di chiusura è uno span che non finisce mai. La sessione si rendeva come ancora in esecuzione, per sempre, e la sua durata attiva continua a crescere. Questo è il modo di fallimento da stare attento quando strumenti a mano.
+  Un evento di apertura senza uno di chiusura è uno span che non finisce mai. La sessione si rende come ancora in esecuzione, per sempre, e la sua durata attiva continua a crescere. Questo è il modo di fallimento da osservare quando strumenti a mano.
 </Warning>
 
 #### Regole di correlazione
 
-- Riusa lo stesso `tool_call_id`, `hook_id`, `pause_id`, o `input_id` per l'evento di completamento corrispondente.
-- L'SDK calcola `duration_ms` per `tool_result`, `hook_completed`, `agent_resume`, e `human_input`. Passarlo a quei metodi solleva `ValueError`.
-- `duration_ms` **è** accettato su `model_response`, perché solo il chiamante conosce la latenza reale del provider. Deve essere un intero — un float solleva `ValueError` al sito di chiamata, perché il server legge la colonna come un intero senza segno a 32 bit e memorizzerebbe NULL per qualsiasi cosa diversa.
-- Le chiavi di correlazione sono scoped per tipo e sessione, quindi uno strumento e un hook possono condividere con sicurezza un id, e due sessioni concorrenti possono riusare gli stessi id senza collidersi. Non sono scoped per agente: una coppia aperta sotto un agente e chiusa sotto un altro correla ancora, che è il caso ordinario nei framework multi-agente.
-- `request_id` accoppia `model_request` con `model_response`. Senza di esso, gli eventi di modello si accoppiavano in ordine per agente, quindi le chiamate concorrenti si accoppiano male.
-- Una coppia divisa su processi correla ancora a valle, ma l'SDK non può calcolare la sua durata in-processo.
-- La mappa in sospeso tiene al massimo 10,000 avvii ed evincia l'entry più vecchia quando piena.
+- Riutilizza lo stesso `tool_call_id`, `hook_id`, `pause_id`, o `input_id` per l'evento di completamento corrispondente.
+- L'SDK calcola `duration_ms` per `tool_result`, `hook_completed`, `agent_resume`, e `human_input`. Passarlo a questi metodi genera `ValueError`.
+- `duration_ms` **è** accettato su `model_response`, perché solo il chiamante conosce la vera latenza del provider. Deve essere un intero — un float genera `ValueError` al sito di chiamata, perché il server legge la colonna come un intero senza segno a 32 bit e memorizzerebbe NULL per qualsiasi cosa diversa.
+- Le chiavi di correlazione sono scoped per genere e sessione, quindi una chiamata di strumento e un hook possono condividere un id in sicurezza, e due sessioni contemporanee possono riutilizzare gli stessi id senza collisioni. Non sono scoped per agente: una coppia aperta sotto un agente e chiusa sotto un altro ancora si correla, che è il caso ordinario nei framework multi-agente.
+- `request_id` accoppia `model_request` con `model_response`. Senza di esso, gli eventi di modello si abbinano in ordine per agente, quindi le chiamate contemporanee si abbinano male.
+- Una coppia divisa tra processi ancora si correla a valle, ma l'SDK non può calcolarne la durata in-processo.
+- La mappa in sospeso contiene al massimo 10.000 avviamenti e elimina l'entry più vecchia quando è piena.
 
 </Accordion>
 
 <Accordion title="Cosa c'è nel pacchetto, e come instrument() trova il tuo framework" icon="box">
 
-Installare `failproofai-sdk` installa tutto, tutti e quattro gli adattatori inclusi. Gli extra tirano il **framework**, non l'adattatore.
+Installare `failproofai-sdk` installa tutto, tutti e quattro gli adapter inclusi. Gli extra tirano il **framework**, non l'adapter.
 
 ```python
-import failproofai_sdk        # loads nothing outside the standard library
-failproofai_sdk.instrument()  # imports only the adapters you actually need
+import failproofai_sdk        # non carica nulla fuori dalla libreria standard
+failproofai_sdk.instrument()  # importa solo gli adapter che effettivamente usi
 ```
 
-`import failproofai_sdk` è contrattualmente senza dipendenze, imposto da un test che installa la wheel costruita con `--no-deps` e un altro che prova che nessun framework raggiunge `sys.modules`.
+`import failproofai_sdk` è contrattualmente zero-dipendenza, applicato da un test che installa la wheel costruita con `--no-deps` e un altro che prova che nessun framework raggiunge `sys.modules`.
 
 <Warning>
-  Non c'è nessun attributo `failproofai_sdk.crewai`. Gli adattatori sono deliberatamente non esposti sul pacchetto di livello superiore: toccare uno importerebbe il framework come effetto collaterale di un accesso di attributo, rompendo la promessa di zero-dipendenza. Usa `instrument()`.
+  Non c'è un attributo `failproofai_sdk.crewai`. Gli adapter sono deliberatamente non esposti sul package di livello superiore: toccare uno importerebbe il framework come effetto collaterale di un accesso agli attributi, rompendo la promessa di zero-dipendenza. Usa `instrument()`.
 </Warning>
 
 ```python
-failproofai_sdk.instrument()              # every framework already imported
-failproofai_sdk.instrument("crewai")      # exactly one, by name
-failproofai_sdk.uninstrument("crewai")    # put it back
+failproofai_sdk.instrument()              # ogni framework già importato
+failproofai_sdk.instrument("crewai")      # esattamente uno, per nome
+failproofai_sdk.uninstrument("crewai")    # rimettilo come era
 ```
 
 | Nome | Accetta anche |
@@ -558,7 +557,7 @@ failproofai_sdk.uninstrument("crewai")    # put it back
 | `llama_index` | `llamaindex`, `llama-index` |
 | `pydantic_ai` | `pydantic-ai`, `pydanticai` |
 
-Il rilevamento automatico legge `sys.modules`, non l'elenco dei pacchetti installati, quindi un framework che hai installato ma mai importato non viene strumentato e non viene mai importato per tuo conto. Per vedere cosa è collegato:
+L'auto-rilevamento legge `sys.modules`, non l'elenco dei pacchetti installati, quindi un framework che hai installato ma mai importato non è strumentato e non è mai importato per tuo conto. Per vedere cosa è collegato:
 
 ```python
 from failproofai_sdk.integrations import active, available
@@ -568,46 +567,46 @@ active()      # ('langchain',)
 ```
 
 <Note>
-  **`instrument("crewai")` su una macchina senza CrewAI non solleva.** Registra un avvertimento e restituisce `()`, quindi un framework mancante non prende mai giù un processo che strumenta anche altri.
+  **`instrument("crewai")` su una macchina senza CrewAI non genera.** Registra un avviso e restituisce `()`, quindi un framework mancante non fa mai cadere un processo che strumenta anche altri.
 
-  L'avvertimento porta l'`ImportError` sottostante, e quel messaggio nomina il comando esatto di installazione — quindi la correzione è nei tuoi log, non nascosta.
+  L'avviso porta il sottostante `ImportError`, e quel messaggio nomina il comando di installazione esatto — così la correzione è nei tuoi log, non nascosta.
 
   ```text
   ImportError: failproofai_sdk: cannot instrument 'crewai' because 'crewai.events'
   is not importable. Install it with:  pip install 'failproofai_sdk[crewai]'
   ```
 
-  Imposta `FAILPROOFAI_SDK_STRICT=1` perché sollevi invece. Quel flag viene letto **una volta e memorizzato nella cache**, quindi esportalo prima che il tuo processo inizi piuttosto che impostarlo a metà esecuzione.
+  Imposta `FAILPROOFAI_SDK_STRICT=1` affinché generi al contrario. Quel flag è letto **una sola volta e cachato**, quindi esportalo prima che il tuo processo inizi anziché impostarlo mid-run.
 </Note>
 
 <Warning>
-  **`instrument()` deve venire *dopo* il tuo importo di framework.** Il rilevamento automatico legge `sys.modules`, quindi una chiamata nuda sopra l'importazione trova nulla, non installa nulla, e restituisce `()`.
+  **`instrument()` deve venire *dopo* il tuo import del framework.** L'auto-rilevamento legge `sys.modules`, quindi una chiamata nuda sopra l'import trova nulla, installa nulla, e restituisce `()`.
 </Warning>
 
 <CodeGroup>
 ```python Sbagliato
 import failproofai_sdk
-failproofai_sdk.instrument()   # sys.modules has no langchain yet -> ()
+failproofai_sdk.instrument()   # sys.modules non ha langchain ancora -> ()
 
-import langchain               # too late, nothing is wired
+import langchain               # troppo tardi, nulla è cablato
 ```
 
-```python Corretto
-import langchain               # import the framework first
+```python Giusto
+import langchain               # importa il framework per primo
 import failproofai_sdk
 
-failproofai_sdk.instrument()   # finds it -> ('langchain',)
+failproofai_sdk.instrument()   # lo trova -> ('langchain',)
 ```
 
-```python Corretto, proof-order
+```python Giusto, order-proof
 import failproofai_sdk
 
-# Naming it imports the adapter on request, so this works from anywhere.
+# Nominarlo importa l'adapter su richiesta, quindi questo funziona da qualsiasi parte.
 failproofai_sdk.instrument("langchain")
 ```
 </CodeGroup>
 
-Sbagliare questo e il processo viene eseguito con l'SDK importato, l'adattatore apparentemente installato, e **non un evento emesso**. Registra un avvertimento che dice esattamente questo — quindi controlla prima i tuoi log quando un'esecuzione non registra nulla.
+Fai male e il processo viene eseguito con l'SDK importato, l'adapter apparentemente installato, e **nemmeno un evento emesso**. Registra un avviso dicendo esattamente quello — quindi controlla i tuoi log per primo quando un'esecuzione non registra nulla.
 
 </Accordion>
 
@@ -615,128 +614,113 @@ Sbagliare questo e il processo viene eseguito con l'SDK importato, l'adattatore 
 
 ```mermaid
 flowchart LR
-    A["Your agent"] --> B["Adapter"]
-    B --> C["Writer<br/>in-memory queue"]
-    C -->|"every 0.5s"| D["Spool<br/>JSONL on disk"]
-    D --> E["Failproof daemon"]
+    A["Il tuo agente"] --> B["Adapter"]
+    B --> C["Writer<br/>coda in-memoria"]
+    C -->|"ogni 0.5s"| D["Spool<br/>JSONL su disco"]
+    D --> E["Daemon Failproof"]
     E -->|"HTTPS"| F["Cloud"]
 ```
 
-| Fase | Lavoro | Viene eseguito in |
+| Fase | Compito | Eseguita in |
 | --- | --- | --- |
-| Adattatore | Traduce una callback di framework in uno dei 16 tipi di evento | Il tuo processo |
-| Writer | Accoda, raggruppa, scrive JSONL atomicamente | Il tuo processo, thread di sfondo |
-| Spool | Handoff durevole, sopravvive all'uscita del tuo processo | Disco locale |
-| Daemon | Guarda lo spool, spedisce batch, elimina quello che ha spedito | La tua macchina |
-| Ingest | Assegna un id di riga e dedup key, promuove colonne interrogabili | Cloud |
+| Adapter | Traduce un callback del framework in uno dei 15 tipi di evento | Il tuo processo |
+| Writer | Accoda, raggruppa, scrive JSONL atomicamente | Il tuo processo, thread di background |
+| Spool | Consegna duratura, sopravvive all'uscita del tuo processo | Disco locale |
+| Daemon | Guarda lo spool, spedisce batch, cancella quello che ha spedito | La tua macchina |
+| Ingest | Assegna un id riga e dedup key, promuove colonne interrogabili | Cloud |
 
-Lo spool è quello che rende questo sicuro: il tuo agente non si blocca mai sulla rete, e un'interruzione di Cloud significa una directory in crescita piuttosto che eventi persi.
+Lo spool è quello che rende questo sicuro: il tuo agente non si blocca mai sulla rete, e un'interruzione di Cloud significa una directory in crescita anziché eventi persi.
 
-Ogni flush scrive un file batch, `.tmp` prima, poi `fsync`, poi una rinomina atomica:
+Ogni flush scrive un file batch, `.tmp` per primo, poi `fsync`, poi un rename atomico:
 
 ```text
 ~/.failproofai/custom-agents/events/
   event-2026-08-20T10-15-00-123Z-48213-0.jsonl
 ```
 
-Il daemon raccoglie solo `.jsonl`, quindi non può mai leggere un file a metà scritto. Il gambo porta un timestamp, id di processo e numero di sequenza, quindi due processi che eseguono il flush nello stesso millisecondo non possono collidersi. La coda è limitata a 10,000 eventi; oltre registra i più vecchi.
+Il daemon raccoglie solo `.jsonl`, quindi non può mai leggere un file scritto a metà. Lo stem porta un timestamp, id processo e numero di sequenza, quindi due processi che flushano nello stesso millisecondo non possono collisioni. La coda è limitata a 10.000 eventi; passato questo i più vecchi sono scartati e registrati.
 
 <Warning>
-  **`collector.redact` ha il valore predefinito `minimal` anche per gli eventi SDK.** L'SDK raschia prima di scrivere un batch su disco, e il daemon ripete lo stesso passaggio deterministico prima dell'upload così i batch di SDK più vecchi sono protetti.
+  **Anche per gli eventi SDK il valore predefinito di `collector.redact` è `minimal`.** L'SDK maschera i dati sensibili prima di scrivere un batch su disco, e il daemon ripete lo stesso passaggio deterministico prima dell'upload, così anche i batch prodotti da SDK meno recenti restano protetti.
 </Warning>
 
-Il daemon legge ogni batch e applica redazione in memoria prima dell'upload. Non riscritte il file spool che ha letto.
+Il daemon legge ogni batch e applica il mascheramento in memoria prima dell'upload. Non riscrive il file di spool che ha letto.
 
-| Eventi | Scritti da | Dove la redazione minima viene eseguita |
+| Eventi | Scritti da | Dove viene applicato il mascheramento minimo |
 | --- | --- | --- |
-| Trascrizioni della sessione CLI | Il daemon | Prima che il daemon scriva il batch |
+| Trascritti di sessione CLI | Il daemon | Prima che il daemon scriva il batch |
 | Attività hook | Il daemon | Prima che il daemon scriva il batch |
-| **Tutto quello che l'SDK emette** | **Il tuo processo** | **Prima che l'SDK scriva il batch e ancora prima dell'upload del daemon** |
+| **Tutto ciò che l'SDK emette** | **Il tuo processo** | **Prima che l'SDK scriva il batch e di nuovo prima dell'upload da parte del daemon** |
 
-Imposta `collector.redact` su `off` solo quando i payload verbatim sono un requisito esplicito; l'SDK e il daemon onorano entrambi quel setting. La redazione minima cattura le chiavi API comuni, token bearer, JWT, e assegnazioni di segreti. Non può identificare prosa sensibile arbitraria.
+Imposta `collector.redact` su `off` solo quando i payload integrali sono un requisito esplicito; sia l'SDK sia il daemon rispettano questa impostazione. Il mascheramento minimo intercetta le chiavi API più comuni, i bearer token, i JWT e le assegnazioni di secret. Non è in grado di riconoscere qualsiasi testo sensibile.
 
 <Tip>
-  **Controlli i payload alla fonte, in due posti:**
+  **Controlli i payload alla sorgente, in due posti:**
 
-  - Spegni la cattura dei contenuti sull'adattatore. **Il nome dell'opzione differisce, e un adattatore non ne ha alcuno** — questo non è un singolo interruttore universale:
+  - Spegni la cattura di contenuto sull'adapter. **Il nome dell'opzione differisce, e un adapter non ne ha alcuno** — non è un singolo interruttore universale:
     - LangChain / LangGraph, Pydantic AI — `capture_content=False`
     - LlamaIndex — `capture_messages=False`
-    - CrewAI — **nessun interruttore di contenuto**; `session_id` è l'unica opzione che legge, quindi i prompt e i completamenti sono sempre registrati.
+    - CrewAI — **nessuno switch di contenuto**; `session_id` è l'unica opzione che legge, quindi i prompt e i completamenti sono sempre registrati.
 
-    `instrument()` rilascia opzioni che un adattatore non legge, quindi passare il nome sbagliato non solleva nulla e non cambia nulla.
+    `instrument()` scarta le opzioni che un adapter non legge, quindi passare il nome sbagliato non genera nulla e non cambia nulla.
   - Non consegnare il segreto a `input=` in primo luogo.
 
-  `collector.redact` è difesa in profondità, non un sostituto per nessuno dei due.
+  `collector.redact` è una difesa in profondità, non un sostituto di nessuno dei due.
 </Tip>
 
 <Warning>
-  **Una directory spool vuota è lo stato sano.** Non usarla per controllare la consegna.
+  **Una directory spool vuota è lo stato salutistico.** Non usarla per controllare la consegna.
 </Warning>
 
-Il daemon elimina ogni batch entro millisecondi dalla spedizione, quindi un `ls` gara il collector e mostra una frazione di quello che hai emesso — indistinguibile da un SDK che non ha registrato nulla.
+Il daemon cancella ogni batch entro millisecondi dalla sua spedizione, quindi un `ls` corre il collector e mostra una frazione di ciò che hai emesso — indistinguibile da un SDK che non ha registrato nulla.
 
-Per confermare che gli eventi sono effettivamente atterrati, controlla il dashboard. Per guardare lo spool riempirsi, ferma prima il daemon.
+Per confermare che gli eventi effettivamente atterrano, controlla il dashboard. Per osservare lo spool riempirsi, ferma prima il daemon.
 
 </Accordion>
 
-<Accordion title="Quando l'instrumentazione fallisce" icon="triangle-alert">
+<Accordion title="Quando la strumentazione fallisce" icon="triangle-alert">
 
-Ogni callback viene eseguito dentro un wrapper il cui unico lavoro è ri-sollevare, quindi la tua chiamata si trova in esattamente uno `try` e tutto quello che l'SDK fa accade al di fuori di esso.
+Ogni callback viene eseguito dentro un wrapper il cui unico compito è lanciare di nuovo, quindi la tua chiamata sta esattamente in un `try` e tutto ciò che l'SDK fa accade al di fuori di esso.
 
 | Cosa succede | Risultato |
 | --- | --- |
-| Un hook solleva | Registrato una volta con il suo traceback. La tua chiamata non è interessata |
-| Lo stesso hook solleva tre volte | Quel hook è disabilitato per il resto del processo, con una linea di errore |
-| `FAILPROOFAI_SDK_STRICT=1` è impostato | L'eccezione viene ri-sollevata invece |
-| Una versione di framework è al di fuori dell'intervallo testato | Avverte una volta, strumenta comunque |
-| Una singola capacità è mancante | Quel hook è disabilitato, mai l'intero adattatore |
+| Un hook genera | Registrato una volta con il suo traceback. La tua chiamata non è interessata |
+| Lo stesso hook genera tre volte | Quell'hook è disabilitato per il resto del processo, con una riga di errore |
+| `FAILPROOFAI_SDK_STRICT=1` è impostato | L'eccezione è lanciata di nuovo al contrario |
+| Una versione di framework è fuori dall'intervallo testato | Avvisa una volta, strumenta comunque |
+| Una singola capacità è mancante | Quell'hook è disabilitato, mai l'intero adapter |
 
-Il valore predefinito è giusto in produzione e sbagliato mentre debuggi, perché può provare solo che non è crashato. Imposta `FAILPROOFAI_SDK_STRICT=1` per rendere un fallimento inghiottito rumoroso.
+Il default è giusto in produzione e sbagliato mentre esegui il debug, perché può solo mai provare "non è crashato". Imposta `FAILPROOFAI_SDK_STRICT=1` per rendere un fallimento ingoiato rumoroso.
 
 </Accordion>
 
 </AccordionGroup>
-
-## Autosegnalazioni
-
-Dai al modello uno strumento in più, così può dire quando è bloccato. Con un SDK di provider direttamente, offri lo strumento e instrada la chiamata:
-
-```python
-tools = [failproofai_sdk.openai_tool(), *my_tools]       # anthropic_tool() for Claude
-for call in message.tool_calls:
-    if failproofai_sdk.is_self_report_tool(call.function.name):
-        result = failproofai_sdk.handle_tool_call(
-            call.function.name, call.function.arguments, tool_call_id=call.id
-        )  # always "Recorded."
-```
-
-Per registrare una segnalazione dal tuo codice, chiama `failproofai_sdk.self_report("missing_context", "The customer id was never provided.")`. Le categorie e la formulazione dello strumento vengono da `~/.failproofai/self-report.json`, altrimenti sei categorie built-in. Vedi [Autosegnalazioni](/it/self-reports).
 
 ## Problemi comuni
 
 <AccordionGroup>
   <Accordion title="Uno span non finisce mai">
-    Un evento di apertura non ha uno di chiusura: un `model_request` senza `model_response`, o un `tool_use` senza `tool_result`. Usa gli ambiti, che garantiscono la coppia anche quando il corpo solleva. Se chiami i metodi di evento direttamente, usa `try` e `finally`.
+    Un evento di apertura non ha uno di chiusura: un `model_request` senza `model_response`, o un `tool_use` senza `tool_result`. Usa gli ambiti, che garantiscono la coppia anche quando il corpo genera. Se chiami i metodi evento direttamente, usa `try` e `finally`.
   </Accordion>
 
-  <Accordion title="Passare duration_ms solleva un ValueError">
-    Viene misurato dall'evento di apertura corrispondente, quindi viene rifiutato su `tool_result`, `hook_completed`, `agent_resume`, e `human_input`. È accettato su `model_response`, perché solo tu conosci la latenza reale del provider, e deve essere un intero.
+  <Accordion title="Passare duration_ms genera ValueError">
+    È misurato dall'evento di apertura corrispondente, quindi è rifiutato su `tool_result`, `hook_completed`, `agent_resume`, e `human_input`. È accettato su `model_response`, perché solo tu conosci la vera latenza del provider, e deve essere un intero.
   </Accordion>
 
-  <Accordion title="Gli eventi da un thread di worker sollevano un TypeError">
-    Il thread non ha mai ereditato il contesto. Racchiudi il callable in `failproofai_sdk.propagate()`. Vedi [Thread e async](#thread-e-async).
+  <Accordion title="Gli eventi da un thread di worker generano TypeError">
+    Il thread non ha mai ereditato il contesto. Avvolgi il callable in `failproofai_sdk.propagate()`. Vedi [Thread e async](#thread-e-async).
   </Accordion>
 
   <Accordion title="Un campo extra è scomparso o ha sovrascritto qualcosa">
-    I campi extra si fondono per ultimi, quindi uno nominato come un campo reale tale come `model` o `outcome` lo sovrascriverebbe e cambierebbe una colonna memorizzata. Noma i tuoi; gli adattatori usano un prefisso `fw_`.
+    I campi extra si fondono ultimi, quindi uno denominato come un campo reale come `model` o `outcome` lo sovrascriverebbe e cambierebbe una colonna memorizzata. Spazianomina i tuoi; gli adapter usano un prefisso `fw_`.
   </Accordion>
 
   <Accordion title="Il filtro dell'agente ha migliaia di entry">
-    `agent_id` è una sfaccettatura a bassa cardinalità e tu hai messo un id di esecuzione in esso. Usa un ruolo o un nome di nodo e metti l'id reale in un campo di payload.
+    `agent_id` è una sfaccettatura a bassa cardinalità e ci hai messo un id di esecuzione. Usa un nome di ruolo o nodo e metti l'id reale in un campo di payload.
   </Accordion>
 </AccordionGroup>
 
-## Prossimo
+## Avanti
 
 <Columns cols={3}>
   <Card title="Come funziona" icon="workflow" href="/it/reference/custom-agents">
@@ -745,7 +729,7 @@ Per registrare una segnalazione dal tuo codice, chiama `failproofai_sdk.self_rep
   <Card title="Leggi una traccia" icon="route" href="/it/sessions/read-a-trace">
     Segui la causalità attraverso la sessione che hai appena catturato.
   </Card>
-  <Card title="Adattatori di framework" icon="plug" href="/it/start/integrations">
+  <Card title="Adapter di framework" icon="plug" href="/it/start/integrations">
     LangGraph, CrewAI, LlamaIndex, e Pydantic AI.
   </Card>
 </Columns>

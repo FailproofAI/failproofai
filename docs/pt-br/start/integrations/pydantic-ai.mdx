@@ -1,7 +1,7 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "Instrumente agentes tipados, ferramentas, chamadas de modelo e novas tentativas."
+description: "Instrumente agentes tipados, ferramentas, chamadas de modelo e retentativas."
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
@@ -11,9 +11,9 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-Suportado: `pydantic-ai-slim` 2.0 a 3.0. A versão 2.0 removeu `Agent(instrument=...)` e introduziu o protocolo de capability no qual este adaptador é construído, portanto a versão 1.x não pode ser instrumentada dessa forma.
+Compatível com: `pydantic-ai-slim` 2.0 a 3.0. A versão 2.0 removeu `Agent(instrument=...)` e introduziu o protocolo de capacidade no qual este adaptador é construído, portanto a versão 1.x não pode ser instrumentada dessa forma.
 
-## Instrumentação
+## Instrumentar
 
 ```python
 import failproofai_sdk
@@ -29,31 +29,31 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` deve ser executado antes de você construir um `Agent`. A capability é adicionada no momento da construção, então um agente criado anteriormente não carrega nenhuma e não registra nada — sem erro, porque nada deu errado. Esta é a causa mais comum de um trace vazio com este adaptador.
+  `instrument()` deve ser executado antes de você construir um `Agent`. A capacidade é adicionada no momento da construção, portanto um agente criado anteriormente não terá nenhuma e não registrará nada, sem emitir erros porque nada deu errado. Esta é a causa mais comum de um trace vazio com este adaptador.
 </Warning>
 
-Agentes em escopo de módulo são onde isso costuma causar problemas:
+Agentes com escopo de módulo são onde isso ocorre com mais frequência:
 
 ```python
 # agents.py
-agent = Agent("openai:gpt-4o-mini")   # construído no momento da importação
+agent = Agent("openai:gpt-4o-mini")   # constructed at import time
 
 # main.py
 import failproofai_sdk
-failproofai_sdk.instrument()          # execute isso PRIMEIRO
-import agents                         # agora o agente recebe a capability
+failproofai_sdk.instrument()          # run this FIRST
+import agents                         # now the agent gets the capability
 ```
 
-Confirme que funcionou:
+Confirme se funcionou:
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-O Pydantic AI mescla a lista passada em um único `root_capability`, portanto não há atributo `agent.capabilities` para leitura.
+O Pydantic AI mescla a lista passada em um único `root_capability`, portanto não existe um atributo `agent.capabilities` para ser lido.
 
-Agentes construídos durante a instrumentação mantêm a capability, então você pode chamar `uninstrument()` e reinstrumentar sem precisar recriá-los.
+Agentes construídos enquanto a instrumentação estava ativa mantêm a capacidade, então você pode chamar `uninstrument()` e reinstrumentar sem precisar recriá-los.
 
 ## O que é registrado
 
@@ -62,10 +62,10 @@ Agentes construídos durante a instrumentação mantêm a capability, então voc
 | Execução do agente | `agent_start`, `agent_end` |
 | Requisição ao modelo | `model_request`, `model_response`, com uso de tokens |
 | Chamada de ferramenta | `tool_use`, `tool_result`, com os argumentos enviados pelo modelo |
-| `ModelRetry` de uma ferramenta | `tool_result` carregando um erro |
+| `ModelRetry` originado de uma ferramenta | `tool_result` contendo um erro |
 | Exceção não tratada | `error`, seguido de `agent_end` com resultado `failed` |
 
-Não há par de hooks nem par de intervenção humana aqui. O Pydantic AI não possui fronteira de nó ou passo para delimitar, nem pausa humana nativa, portanto não há nada a mapear. Se você implementar algum desses recursos, emita os eventos manualmente — consulte [Agentes customizados](/pt-br/reference/custom-agents).
+Não há par de hooks nem par de interação humana aqui. O Pydantic AI não possui limite de nó ou etapa para delimitar e nem pausa humana integrada, portanto não há nada a mapear. Se você implementar qualquer um desses recursos, emita os eventos manualmente — veja [Custom agents](/pt-br/reference/custom-agents).
 
 `output_type` não faz diferença no trace. Uma execução tipada e uma execução com string produzem os mesmos eventos.
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-No trace, `restock_eta` aparece como um `tool_result` carregando um erro, seguido de outra chamada ao modelo onde o agente contorna o problema — e a execução ainda termina com `success`. Ambas as informações são preservadas.
+No trace, `restock_eta` aparece como um `tool_result` contendo um erro, seguido de outra chamada ao modelo onde o agente contorna o problema, e a execução ainda termina com `success`. Ambas as informações são preservadas.
 
-## Erros, novas tentativas e fluxo de controle
+## Erros, retentativas e fluxo de controle
 
-O Pydantic AI lança exceções para três situações diferentes, e o adaptador as trata separadamente:
+O Pydantic AI lança exceções para três situações distintas, e o adaptador as separa:
 
 | Exceção | Tratada como | Resultado |
 | --- | --- | --- |
-| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | Falha real de ferramenta | `tool_result` com erro; a execução ainda pode terminar com `success` |
+| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | Falha real da ferramenta | `tool_result` com um erro; a execução ainda pode terminar com `success` |
 | `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | Fluxo de controle | Não é um erro; a execução está sendo direcionada |
-| Qualquer outra coisa | Falha | `error`, seguido de `agent_end` com resultado `failed` |
+| Qualquer outra coisa | Uma falha | `error`, seguido de `agent_end` com resultado `failed` |
 
-`ModelRetry` está no primeiro grupo intencionalmente. Significa que uma tentativa genuinamente falhou e o modelo foi solicitado a tentar novamente — que é exatamente para o que o campo de erro de um span de ferramenta existe. Classificá-la como fluxo de controle ocultaria falhas reais de ferramentas por trás de uma execução aparentemente bem-sucedida.
+`ModelRetry` está no primeiro grupo intencionalmente. Significa que uma tentativa genuinamente falhou e o modelo foi solicitado a tentar novamente, que é exatamente para isso que serve o campo de erro de um span de ferramenta. Classificá-lo como fluxo de controle ocultaria falhas reais de ferramentas por trás de uma execução bem-sucedida.
 
 ## Nomeie seus spans
 
-O próprio span de execução do Pydantic AI é chamado `agent`. Envolva a chamada para dar a ele um rótulo de sua escolha:
+O próprio span de execução do Pydantic AI é chamado de `agent`. Envolva a chamada para atribuir um rótulo de sua escolha:
 
 ```python
 with failproofai_sdk.session():
@@ -145,9 +145,9 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-O span do framework então fica aninhado sob `inventory`, e é lá que os eventos de modelo e ferramenta ficam agrupados.
+O span do framework então fica aninhado sob `inventory`, e é lá que os eventos de modelo e ferramenta ficam pendurados.
 
-Mantenha `agent_id` com baixa cardinalidade. É a faceta principal em todas as superfícies do dashboard, então use um nome de função, nunca um UUID ou string gerada por execução.
+Mantenha `agent_id` com baixa cardinalidade. Ele é a faceta principal em todas as superfícies do dashboard, portanto use um nome de função, nunca um UUID ou uma string específica por execução.
 
 ## Controle a sessão
 
@@ -168,28 +168,10 @@ with failproofai_sdk.session(f"chat-{user_id}"):
 ```python
 failproofai_sdk.instrument(
     "pydantic_ai",
-    session_id=None,          # fixa todas as execuções a um session id
-    capture_content=True,     # False remove prompts e completions dos payloads
+    session_id=None,          # pin every run to one session id
+    capture_content=True,     # False drops prompts and completions from payloads
 )
 ```
-
-## Self Reports
-
-Dê ao agente uma ferramenta para reportar quando estiver travado: em loop, com uma ferramenta ou credencial quebrada, sem contexto suficiente ou diante de uma solicitação que não consegue executar.
-
-```python
-from pydantic_ai import Agent
-from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
-
-agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
-
-# ou deixe a capability adicioná-la ao agente
-agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
-```
-
-Uma `Tool` do Pydantic AI carregando o `tool_call_id` do modelo. `self_report=True` é opt-in: a capability por padrão apenas observa, e adicionar uma ferramenta altera o que o modelo vê.
-
-A descrição da ferramenta e seu enum `category` vêm de `~/.failproofai/self-report.json` (as categorias da sua organização quando Self Reports está ativado no Failproof AI Cloud, ou definidas localmente com `failproofai self-report enable`), com fallback para seis categorias nativas. Ela sempre responde `Recorded.` e não altera nada; a chamada se torna um evento `self_report` na sessão do agente. Para mantê-la fora de uma transcrição exibida a usuários, filtre com `failproofai_sdk.is_self_report_tool(name)`. Consulte [Self Reports](/pt-br/self-reports).
 
 ## Problemas comuns
 
@@ -199,15 +181,15 @@ A descrição da ferramenta e seu enum `category` vêm de `~/.failproofai/self-r
   </Accordion>
 
   <Accordion title="Uma exceção simples em uma ferramenta encerra a execução">
-    Um `raise` simples se propaga; esse é o comportamento esperado do Pydantic AI. Para permitir que o modelo contorne o problema, levante `ModelRetry` com uma mensagem que ele possa usar. A falha é registrada de qualquer forma.
+    Um `raise` sem tratamento se propaga; esse é o design do Pydantic AI. Para permitir que o modelo contorne o problema, levante `ModelRetry` com uma mensagem que ele possa usar. A falha é registrada de qualquer forma.
   </Accordion>
 
   <Accordion title="Há um span de agente aninhado que eu não criei">
-    Esse filho é o próprio span de execução do Pydantic AI, e é onde os eventos de modelo e ferramenta ficam agrupados. Remova seu próprio escopo se quiser um único span, ao custo do nome personalizado.
+    Esse filho é o próprio span de execução do Pydantic AI, e é onde os eventos de modelo e ferramenta ficam. Remova seu próprio escopo se quiser um único span, ao custo do nome personalizado.
   </Accordion>
 
-  <Accordion title="Tracebacks começam com um marcador de truncamento">
-    O stack assíncrono do Pydantic AI é maior do que o limite do campo de payload, e a última linha de um traceback é a própria exceção. Este campo é truncado a partir do início, e não do fim, para que a linha que você precisa seja preservada.
+  <Accordion title="Os tracebacks começam com um marcador de truncamento">
+    O stack do grafo assíncrono do Pydantic AI é mais longo do que o limite do campo de payload, e a última linha de um traceback é a própria exceção. Este campo é cortado a partir do início, e não do final, para que a linha que você precisa seja preservada.
   </Accordion>
 </AccordionGroup>
 
@@ -218,9 +200,9 @@ A descrição da ferramenta e seu enum `category` vêm de `~/.failproofai/self-r
     Pares, ids, ciclo de vida da sessão e entrega.
   </Card>
   <Card title="Leia um trace" icon="route" href="/pt-br/sessions/read-a-trace">
-    Acompanhe a causalidade pela sessão que você acabou de capturar.
+    Siga a causalidade através da sessão que você acabou de capturar.
   </Card>
   <Card title="Outros frameworks" icon="plug" href="/pt-br/start/integrations">
-    LangGraph, CrewAI, LlamaIndex e agentes customizados.
+    LangGraph, CrewAI, LlamaIndex e agentes personalizados.
   </Card>
 </Columns>

@@ -4,21 +4,21 @@ description: "@failproofai/sdk の設定、イベントカタログ、スコー�
 icon: "square-js"
 ---
 
-TypeScript SDK における各設定、メソッド、フィールドの機能説明です。初めてインストルメントする場合はガイドから始めてください。このページは参照用です。
+TypeScript SDK における各設定・メソッド・フィールドの役割を解説します。初めてインストルメンテーションを行う場合はガイドから始めてください。このページはリファレンス用です。
 
 <Columns cols={2}>
   <Card title="カスタムエージェントガイド" icon="code" href="/ja/start/integrations/custom-agents">
-    インストール、インストルメント、イベントメソッド、実装例、よくある問題。
+    インストール、インストルメンテーション、イベントメソッド、実例、よくある問題について。
   </Card>
   <Card title="Python をお使いですか？" icon="python" href="/ja/reference/custom-agents">
     同じイベント、同じワイヤーフォーマット、同じスプール — Python 版。
   </Card>
 </Columns>
 
-Node 20.9 以上。ESM および CommonJS 対応。ランタイム依存なし。
+Node 20.9 以降。ESM および CommonJS 対応。ランタイム依存なし。
 
 <Note>
-  この SDK と Python 版は**同じスプールに同じイベントを書き込みます**。Node エージェントと Python エージェントが混在するフリートは、2 つではなく 1 つのセッションセットを生成し、ダッシュボード上でも区別されません。会社単位ではなくサービス単位で選択してください。
+  この SDK と Python 版は**同じスプールに同じイベントを書き込みます**。Node エージェントと Python エージェントが混在するフリートは、2 セットではなく 1 セットのセッションを生成し、ダッシュボード上で両者を区別する表示もありません。サービスごとに選択してください。会社単位ではなく。
 </Note>
 
 ## インストール
@@ -35,18 +35,18 @@ await failproofai.agent("planner", { goal: question }, async () => {
 });
 ```
 
-フレームワークアダプターはパッケージ自体に同梱されています。フレームワークは**オプションのピア依存関係**です — サポートされている範囲が見えるように宣言されており、あなたに代わってインストールされることはなく、`instrument()` を呼び出したときにのみインポートされます。
+フレームワークアダプターはパッケージ自体に含まれています。フレームワークは**オプションのピア依存関係**です。サポートされているバージョン範囲が分かるよう宣言されていますが、自動インストールされることはなく、`instrument()` を呼び出したときにのみインポートされます。
 
 ## Failproof デーモンへの接続
 
-Python SDK と同じです。**設定 → API キー**で `events:add` キーを作成し、エージェントマシン上で[デーモンを接続](/ja/start/setup#connect-a-machine-to-cloud)します。SDK はディスクに書き込み、デーモンが送信します。
+Python SDK と同様：**settings → api keys** で `events:add` キーを作成し、エージェントマシン上で[デーモンを接続します](/ja/start/setup#connect-a-machine-to-cloud)。SDK はディスクへ書き込み、デーモンが送信します。
 
 ## 設定
 
 ### OpenTelemetry スパン（オプトイン）
 
-`npm install @opentelemetry/api @opentelemetry/sdk-trace-base` で OpenTelemetry を別途インストールします。
-その後、プロバイダーのプロセッサーに FailproofAI を追加します。
+`npm install @opentelemetry/api @opentelemetry/sdk-trace-base` で OpenTelemetry を別途インストールしてください。
+次に、プロバイダーのプロセッサーに FailproofAI を追加します：
 
 ```ts
 import * as failproofai from "@failproofai/sdk";
@@ -63,10 +63,10 @@ span.end();
 await provider.forceFlush();
 ```
 
-既存のプロバイダーがある場合は、同じリストに他のプロセッサーも含めてください。`addSpanProcessor` を公開するプロバイダーは、代わりに `{ provider }` として渡すことができます。オプションなしの場合、既にプロバイダーが登録されていなければ新しいプロバイダーのみを登録します。
+既存のプロバイダーがある場合は、同じリストに他のプロセッサーも含めてください。`addSpanProcessor` を公開しているプロバイダーは `{ provider }` として渡すこともできます。オプションなしの場合、既存のプロバイダーが登録されていなければ新しいプロバイダーのみが登録されます。
 `OtelSpanExporter` は独自のプロセッサーと直接使用することもできます。
 
-エクスポートは接続済みの FailproofAI デーモン経由で行われます。SDK はネットワークリクエストを送信せず、キーやローカルリスナーも必要ありません。[OpenTelemetry インジェスト](/ja/agenteye/opentelemetry)は Cloud で常に有効です。素の `instrument()` ではこのエクスポーターは有効になりません。`uninstrument("otel")` は自身のプロセッサーのみを無効化します。スパン属性がコンテンツのキャプチャを制御します。終了前にプロバイダーをフラッシュしてください。OpenTelemetry は SDK のハード依存関係ではなく、オプションのアプリケーション依存関係のままです。
+エクスポートは接続済みの FailproofAI デーモンを通じて行われます。SDK はネットワークリクエストを送信せず、キーやローカルリスナーも必要ありません。[OpenTelemetry インジェスト](/ja/agenteye/opentelemetry)は Cloud では常に有効です。素の `instrument()` ではこのエクスポーターは有効になりません。`uninstrument("otel")` は自身のプロセッサーのみを無効化します。スパン属性はコンテンツキャプチャを制御します。終了前にプロバイダーをフラッシュしてください。OpenTelemetry はオプションのアプリケーション依存関係であり、SDK のハード依存関係ではありません。
 
 ```ts
 failproofai.configure({
@@ -76,28 +76,28 @@ failproofai.configure({
 });
 ```
 
-| オプション | 機能 |
+| オプション | 説明 |
 | --- | --- |
-| `environment` | すべてのイベントのラベル — `production`、`staging`、`prod-eu` など。デフォルトは `dev`。 |
-| `flushInterval` | タイマーがディスクに書き込む間隔（秒）。デフォルトは `0.5`。 |
-| `baseDir` | 書き込み先。デフォルトはデーモンのスプールで、特別な理由がない限りこれを使用してください。 |
+| `environment` | すべてのイベントに付くラベル。`production`、`staging`、`prod-eu` など。デフォルトは `dev`。 |
+| `flushInterval` | タイマーがディスクへ書き込む間隔（秒）。デフォルトは `0.5`。 |
+| `baseDir` | 書き込み先。デフォルトはデーモンのスプールであり、特別な理由がない限りそのままにしてください。 |
 
-すべてが検証を通過した場合のみ設定が適用されます。拒否された呼び出しは、新しい `baseDir` と古いインターバルが混在した状態ではなく、以前の状態のまま SDK を維持します。
+すべての値が検証を通過した場合のみ設定が適用されます。拒否された呼び出しは、新しい `baseDir` と古いインターバルが混在した状態ではなく、変更前の状態のままになります。
 
-代わりに環境変数で設定する場合：
+環境変数で設定することもできます：
 
-| 変数 | 機能 |
+| 変数 | 説明 |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | コード変更なしで `environment` を設定します。`configure()` オプションが優先されます。 |
-| `FAILPROOFAI_HOME` | スプールを保持する Failproof AI のルートを移動します。 |
+| `AGENTEYE_ENVIRONMENT` | コード変更なしで `environment` を設定。`configure()` オプションが優先されます。 |
+| `FAILPROOFAI_HOME` | スプールを保持する Failproof AI のルートディレクトリを変更します。 |
 | `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`、`info`、`warn`（デフォルト）、`error`、`silent`。 |
-| `FAILPROOFAI_SDK_STRICT` | `1` にするとインストルメントエラーがログ記録ではなくスローされます。 |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` にするとフレームワーク互換性の問題が警告して続行するのではなくスローされます。 |
+| `FAILPROOFAI_SDK_STRICT` | `1` にするとインストルメンテーションエラーがログ記録ではなく例外をスローします。 |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` にするとフレームワーク互換性の問題が警告して続行するのではなく例外をスローします。 |
 
 <Warning>
-  **`environment` にカンマを使用しないでください。** インジェストはそのフィールドをカンマで分割してフィルターを構築し、ラベルにカンマが含まれるイベントはスキップされます — 実行全体がサイレントに消えてしまいます。`prod,eu` ではなく `prod-eu` と記述してください。
+  **`environment` にカンマを含めないでください。** インジェストはそのフィールドをカンマで分割してフィルターを構築し、ラベルにカンマが含まれるイベントはすべてスキップされます。実行全体が無音で消えてしまいます。`prod,eu` ではなく `prod-eu` と書いてください。
 
-  `configure({ environment: "prod,eu" })` はすぐに気づけるようスローします。`AGENTEYE_ENVIRONMENT` はスローできません — 呼び出し元がいないため — ので、一度警告して `dev` にフォールバックします。
+  `configure({ environment: "prod,eu" })` はすぐに気づけるよう例外をスローします。`AGENTEYE_ENVIRONMENT` は例外をスローできません（呼び出し元がいないため）。一度警告を出して `dev` にフォールバックします。
 </Warning>
 
 `failproofai.setLogger({ debug, info, warn, error })` で SDK 自身のログ行を独自のロガーにルーティングできます。
@@ -106,10 +106,10 @@ failproofai.configure({
 
 バッファリングされたイベントは `process.on("exit")` でフラッシュされます。
 
-シグナルで強制終了されたプロセスはそこに到達できず、`SIGTERM` に対する Node のデフォルト動作は終了ハンドラーを実行せずに終了することです — そのため、コンテナ化されたエージェントは最後のインターバルで書き込まれなかったデータを失います。
+シグナルで強制終了されたプロセスはそこに到達できず、Node の `SIGTERM` のデフォルト動作は終了ハンドラーを実行せずに終了することです。そのため、コンテナ化されたエージェントは最後のインターバルで書き込まれなかったデータを失います。
 
 <Warning>
-  **この SDK はシグナルハンドラーを自動インストールしません。** ハンドラーを登録するとプロセスの動作が変わります。リスナーを追加すると Node のデフォルト終了動作が抑制されるため、ライブラリが追加した場合、Ctrl-C が静かに機能しなくなります。独自のハンドラーを追加してください：
+  **この SDK はシグナルハンドラーを自動インストールしません。** ハンドラーを登録するとプロセスの動作が変わります。リスナーを登録すると Node のデフォルト終了が抑制されるため、シグナルハンドラーを追加するライブラリは Ctrl-C を無音で無効にしてしまいます。独自のハンドラーを追加してください：
 
   ```ts
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -121,11 +121,11 @@ failproofai.configure({
   ```
 </Warning>
 
-短命のスクリプトやサーバーレスハンドラーは、返却前に `await failproofai.flush()` を呼び出す必要があります — インターバルだけでは配信を保証できません。
+短命なスクリプトやサーバーレスハンドラーは、戻る前に `await failproofai.flush()` を呼び出してください。インターバルだけでは配信を保証できません。
 
 ## アイデンティティ
 
-すべてのイベントはセッションとエージェントに属します。**スコープが両方を設定する**ため、直接渡す必要はほとんどありません。
+すべてのイベントはセッションとエージェントに属します。**スコープが両方を設定する**ため、直接渡す必要はほとんどありません：
 
 ```ts
 await failproofai.session(async () => {
@@ -135,10 +135,10 @@ await failproofai.session(async () => {
 });
 ```
 
-`sessionId` や `agentId` を明示的に渡すことも引き続き可能で、その値が優先されます。バインドも渡しもない場合、Cloud が静かに破棄するイベントを発行するのではなく、呼び出しがスローされます。
+`sessionId` や `agentId` を明示的に渡すことも可能で、その場合はそちらが優先されます。どちらもバインドも渡しもされていない場合、Cloud が静かに破棄するイベントを発行するのではなく、呼び出しが例外をスローします。
 
 <Note>
-  アイデンティティは `AsyncLocalStorage` で伝播します。`await`、`.then()`、タイマー、スコープ内で作成されたコールバックに追従します。あるスコープの実行中に保存され別の実行中に呼び出されるコールバックや、`worker_threads` の境界を越えて渡される処理には追従**しません** — それらは `failproofai.propagate()` でラップしないと、イベントが紐付けられません。
+  アイデンティティは `AsyncLocalStorage` に乗ります。`await`、`.then()`、タイマー、スコープ内で作成されたコールバックを追跡します。ただし、あるランで格納されて別のランで呼び出されるコールバックや、`worker_threads` の境界を越えて渡されるタスクは追跡**されません**。それらは `failproofai.propagate()` でラップしてください。そうしないとイベントが未紐付けになります。
 </Note>
 
 ### スコープ
@@ -149,27 +149,27 @@ await failproofai.session(async () => {
 | `agent(id, options?, body)` | `agent_start`、その後 `agent_end` | `body` の戻り値 |
 | `toolCall(name, options?, body)` | `tool_use`、その後 `tool_result` | `body` の戻り値 |
 
-同期ボディは同期のまま維持されます。`agent("x", () => 1)` はプロミスではなく `1` を返します。
+同期ボディは同期のまま：`agent("x", () => 1)` は Promise ではなく `1` を返します。
 
-`toolCall` は `call.output` を自分で設定しない限り、ボディの解決値をツールの `output` として記録します。
+`toolCall` は、`call.output` に自分で値を代入しない限り、ボディの解決済みの値をツールの `output` として記録します。
 
 <Accordion title="終了セマンティクス" icon="arrow-right-from-bracket">
 
 | 発生したこと | イベント | `outcome` |
 | --- | --- | --- |
-| ブロックが返却された | `agent_end` | `"success"`、またはあなたの `outcome` |
-| ブロックがスローした | `error`、その後 `agent_end` | `"failed"` |
+| ブロックが返却 | `agent_end` | `"success"`、またはあなたの `outcome` |
+| ブロックが例外をスロー | `error`、その後 `agent_end` | `"failed"` |
 | `AbortError` | `agent_end` のみ | `"cancelled"` |
 
 エラーは常に再スローされます。
 
-ツールの失敗はリーフ — `error` 文字列を持つ `tool_result` — に記録され、実行レベルの `error` イベントは発行**されません**。エージェントループがキャッチしたものは実行の失敗ではなく、伝播するものは囲んでいる `agent()` によって正確に一度だけ報告されます。
+ツールの失敗はリーフで記録されます。`tool_result` には `error` 文字列が付き、ランレベルの `error` イベントは発行**されません**。エージェントループがキャッチしたものはランの失敗ではなく、伝播するものは囲んでいる `agent()` によって一度だけ報告されます。
 
 </Accordion>
 
 <Accordion title="`using` 形式" icon="brackets-curly">
 
-作業が単一の関数ではない場合 — コンストラクターで開いてティアダウンで閉じるスコープや、既存の制御フローをまたぐスコープなど：
+作業が単一の関数ではない場合 — コンストラクターで開いてティアダウンで閉じるスコープ、または既存の制御フローをまたぐスコープ：
 
 ```ts
 {
@@ -179,17 +179,17 @@ await failproofai.session(async () => {
 }  // tool_result, then agent_end
 ```
 
-どちらの形式もバイト単位で同一のイベントを発行します。コールバック形式を優先してください。コールバック形式は `AsyncLocalStorage.run()` 内で実行されるため、巻き戻しが不要で、「ここで開いてあそこで閉じた」バグのクラス全体が発生不可能になります。
+どちらの形式もバイト単位で同一のイベントを発行します。コールバック形式を推奨します。コールバック形式は `AsyncLocalStorage.run()` 内で実行されるため、巻き戻しが不要で「ここで開いてあそこで閉じる」バグのクラス全体が発生不能になります。
 
-自身の失敗をキャッチする `using` ブロックは `span.fail(error)` で報告します — ディスポーザー自体には例外チャンネルがありません。
+自身の失敗をキャッチする `using` ブロックは `span.fail(error)` で報告します。ディスポーザー自体には例外チャンネルがないためです。
 
 </Accordion>
 
 ## イベントカタログ
 
-Python SDK と同じ 16 のメソッド（キャメルケース）。ほとんどは**ペア**になっています — オープナーを呼び出してからクローザーを呼び出すと、SDK がその間隔を計測します。
+Python SDK と同じ 16 のメソッドを camelCase で提供します。ほとんどは**ペア**になっています。オープナーを呼び出してからクローザーを呼び出すと、SDK がその間の時間を計測します。
 
-| | 開く | 閉じる |
+| | オープン | クローズ |
 | --- | --- | --- |
 | **エージェント** | `agentStart` | `agentEnd` |
 | | `agentPause` | `agentResume` |
@@ -198,13 +198,13 @@ Python SDK と同じ 16 のメソッド（キャメルケース）。ほとん�
 | **フック** | `hookTriggered` | `hookCompleted` |
 | **人間** | `humanWait` | `humanInput` |
 
-4 つは単独で使用します。`error`、`humanPause`、`humanInterrupt`、`selfReport`（[セルフレポート](#self-reports)を参照）。
+単独で使うものが 4 つあります：`error`、`humanPause`、`humanInterrupt`、および `selfReport`（[セルフレポート](#self-reports)を参照）。
 
 <Accordion title="メソッドごとの全フィールド" icon="table">
 
-すべてのメソッドは `sessionId` と `agentId` も受け取りますが、スコープが代わりに設定します。省略されたものは JSON の `null` として送信されるのではなく削除されます。
+すべてのメソッドは `sessionId` と `agentId` も受け取ります。これらはスコープが設定します。省略した項目は JSON `null` として送信されるのではなく、削除されます。
 
-| メソッド | 必須 | オプション |
+| メソッド | 必須 | 任意 |
 | --- | --- | --- |
 | `agentStart` | — | `goal`、`parentId` |
 | `agentEnd` | — | `outcome`、`summary` |
@@ -223,43 +223,43 @@ Python SDK と同じ 16 のメソッド（キャメルケース）。ほとん�
 | `humanInterrupt` | — | `reason`、`userId`、`atStep` |
 | `selfReport` | `category` | `detail`、`toolCallId` |
 
-追加したその他のキーはカスタムペイロードフィールドになります。フレームワーク固有のものは `fw_*` で名前空間を付けてください。宣言済みフィールドと名前が衝突した場合は、プロモートされた列を黙って上書きするのではなく拒否されます。
+追加したその他のキーはカスタムペイロードフィールドになります。フレームワーク固有のものは `fw_*` で名前空間を付けてください。宣言済みフィールドと名前が衝突した場合は、プロモートされたカラムを無音で上書きするのではなく拒否されます。
 
 </Accordion>
 
 <Warning>
-  **`duration_ms` は計算値であり、受け付けられません。** 4 つのクローズメソッドはオープナーからの経過時間を計測し、呼び出し元が指定した `duration_ms` を拒否します — 報告された継続時間は改ざんできないものであるべきです。
+  **`duration_ms` は計算されるものであり、受け付けられません。** 4 つのクローズメソッドはオープナーからの経過時間を計測し、呼び出し元が `duration_ms` を指定しても拒否します。報告された duration は改ざん不能である必要があります。
 
-  ペアは**セッション**と ID で照合されます。エージェントでは照合しません。`planner` の下で開いて `worker` の下で閉じたツールもペアになります。これはネストされたマルチエージェント実行で実際に行われていることです。
+  ペアはエージェントではなく**セッション**と ID でマッチングされます。`planner` 配下で開かれて `worker` 配下で閉じられたツールも正しくペアになります。これはネストされたマルチエージェントランが実際に行うことです。
 </Warning>
 
 ## フレームワークアダプター
 
 ```ts
-await failproofai.instrument();              // 検出できたものすべて
-await failproofai.instrument("langchain");   // 1 つだけ
-failproofai.uninstrument();                  // すべてを元に戻す
+await failproofai.instrument();              // 検出できるものすべて
+await failproofai.instrument("langchain");   // ひとつだけ
+failproofai.uninstrument();                  // すべて元に戻す
 ```
 
-| フレームワーク | サポート | アタッチ方法 |
+| フレームワーク | サポート対象 | アタッチ方法 |
 | --- | --- | --- |
-| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x、LangGraph.js 0.4 – 1.x | `CallbackManager.configure` を使用するため、`callbacks:` を渡すことなくすべての `invoke`/`stream`/`batch` がカバーされます。または `langchainHandler()` を自分で渡して何もパッチしない方法も可能です。 |
-| **Vercel AI SDK** | `ai` 4 – 7 | 呼び出し元で `telemetry()` を使用するか、`ai` 7 ではプロセス全体に `instrument("ai")` を使用します（4–6 ではオプトイン — 下記参照）。 |
-| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`、エージェントのモデルとツール解決、ワークフローの実行/ステップエンジン。 |
-| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager`（サブスクライブ済み）と `AgentWorkflow.runStream`、ワークフロー実行とそのステップ用。 |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x、LangGraph.js 0.4 – 1.x | `CallbackManager.configure` を使用するため、`callbacks:` をどこにも渡さなくてもすべての `invoke`/`stream`/`batch` がカバーされます。または `langchainHandler()` を自分で渡して何もパッチしないこともできます。 |
+| **Vercel AI SDK** | `ai` 4 – 7 | コールサイトで `telemetry()` を使用するか、`ai` 7 ではプロセス全体に `instrument("ai")` を使用します（4–6 はオプトインです。下記参照）。 |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`、エージェントのモデルとツール解決、ワークフローランおよびステップエンジン。 |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager`（サブスクライブ済み）および `AgentWorkflow.runStream` を使用し、ワークフローランとそのステップをカバーします。 |
 
-すべての範囲は、ES モジュールと CommonJS の両方として、両端で、実際のフレームワークリリースに対してすべての CI 実行でテストされます。
+すべてのバージョン範囲は実際のフレームワークリリースに対してテストされています。両端での ES モジュールおよび CommonJS としてのテストが毎回の CI 実行で行われます。
 
-マッピングは Python SDK のものと同じため、同じプログラムがどちらの言語でも同じツリーを描画します。コンストラクトは、LLM 決定ループを所有している場合にのみ**エージェント**です — グラフまたはチェーンの実行、AI SDK の `generateText`/`streamText` 呼び出し、Mastra エージェント、LlamaIndex エージェント実行。LangGraph ノードやワークフローステップは**フック**（`hook_triggered`/`hook_completed`）であり、ネストされたエージェントではありません。モデル呼び出しはトークン数を含む `model_request`/`model_response` ペアです。ツール呼び出しはモデル自身のツール呼び出し ID を持ちます。失敗は発生したイベントに一度だけ記録されます。
+マッピングは Python SDK のものと同じであるため、同じプログラムがどちらの言語でも同じツリーを描きます。LLM 決定ループを所有するもの（グラフまたはチェーンのラン、AI SDK の `generateText`/`streamText` 呼び出し、Mastra エージェント、LlamaIndex エージェントラン）のみが**エージェント**です。LangGraph のノードやワークフローのステップは**フック**（`hook_triggered`/`hook_completed`）であり、ネストされたエージェントではありません。モデル呼び出しはトークン数を伴う `model_request`/`model_response` ペアです。ツール呼び出しにはモデル自身のツール呼び出し ID が含まれます。失敗は発生したイベントで一度だけ記録されます。
 
-インストールに失敗したアダプターはログに記録されてスキップされます。他のアダプターは引き続きインストールされます。LlamaIndex が壊れていても LangGraph を失うべきではありません。
+インストールに失敗したアダプターはログ記録されてスキップされます。他のアダプターは引き続きインストールされます。LlamaIndex が壊れていても LangGraph を失うべきではないためです。
 
 <Note>
-  引数なしの `instrument()` は、フレームワークがすでにインポートされているかどうかではなく、**解決できるか**どうかでフレームワークを検出します — Node には ES モジュール用の Python の `sys.modules` に相当するものがありません。インストールされているが使用していないフレームワークはインポートされてパッチが当てられます。それが問題であれば使用するものを明示的に指定してください。
+  引数なしの `instrument()` は、フレームワークがすでにインポートされているかどうかではなく、**解決できるかどうか**でフレームワークを検出します。Node には ES モジュール向けの Python の `sys.modules` に相当するものがありません。インストール済みだが使用していないフレームワークはインポートされてパッチが当たります。これが問題になる場合は、使用するものを明示的に指定してください。
 </Note>
 
 <Note>
-  これらのフレームワークのほとんどは ES モジュールビルドと CommonJS ビルドの両方を提供しており、Node はそれらを 2 つの無関係なコピーとして読み込みます。アダプターはアプリケーションが読み込むコピー（および何かがすでに `require` していた場合は CommonJS コピーも）をパッチするため、両方のモジュールシステムが動作します。esbuild や webpack によって**独自の出力にバンドルされた**フレームワークは届きません — そこでは呼び出し元ヘルパーを使用してください。`langchainHandler()`、`telemetry()`、`wrapTool()` です。
+  これらのフレームワークのほとんどは ES モジュールビルドと CommonJS ビルドの両方を提供しており、Node はそれらを無関係の 2 つのコピーとしてロードします。アダプターはアプリケーションがロードするコピー（および何かがすでに `require` していた場合は CommonJS コピーも）にパッチを当てるため、両方のモジュールシステムが動作します。esbuild や webpack によって**あなた自身の出力にバンドルされた**フレームワークは届きません。その場合はコールサイトのヘルパーを使用してください：`langchainHandler()`、`telemetry()`、`wrapTool()`。
 </Note>
 
 ### パッチなしの LangChain
@@ -269,11 +269,11 @@ import { langchainHandler } from "@failproofai/sdk/langchain";
 await graph.invoke(input, { callbacks: [langchainHandler()] });
 ```
 
-ハンドラーは `instrument()` があってもなくても動作し、二重記録しません。`instrument("langchain")` は Python アダプターと同様に `sessionId`、`captureContent`、`includeChains`、`graphCallbacks`、`captureLimit` を受け取ります。呼び出しに `metadata: { failproofai_sdk_session_id }` を付けると、その呼び出しのセッションを選択できます。
+ハンドラーは `instrument()` の有無にかかわらず動作し、二重記録しません。`instrument("langchain")` は Python アダプターと同様に `sessionId`、`captureContent`、`includeChains`、`graphCallbacks`、`captureLimit` を受け取ります。呼び出し時に `metadata: { failproofai_sdk_session_id }` を指定すると、その呼び出しのセッションが選択されます。
 
 ### Vercel AI SDK
 
-AI SDK は ES モジュールからプレーン関数をエクスポートしており、ES モジュールの名前空間は仕様上イミュータブルです — パッチを当てる場所がありません。SDK 自体がドキュメントで説明している拡張ポイントを使用します：
+AI SDK は ES モジュールからプレーン関数をエクスポートしており、ES モジュールの名前空間は仕様上イミュータブルです。パッチを当てる場所がないため、SDK 自体がドキュメント化している拡張ポイントを使用します：
 
 ```ts
 import { telemetry } from "@failproofai/sdk/ai";
@@ -282,30 +282,30 @@ const { text } = await generateText({
   model,
   prompt,
   experimental_telemetry: telemetry({ functionId: "answer-question" }),
-  // on ai 7, `telemetry: telemetry({ … })` — the same object, the new name
+  // ai 7 では `telemetry: telemetry({ … })` — 同じオブジェクト、新しい名前
 });
 ```
 
-これで統合は完成です。エージェントスパン、トークン数を含むステップごとのモデルリクエスト/レスポンスペア、すべてのツール呼び出しが記録されます。1 つの呼び出しサイトがすべてのメジャーバージョンで動作します — `ai` 4–6 は持っているトレーサーを読み取り、`ai` 7 はテレメトリー統合を使用します。
+これが完全なインテグレーションです：エージェントスパン、ステップごとにトークン数を含むモデルリクエスト/レスポンスペア、そしてすべてのツール呼び出し。1 つのコールサイトがすべてのメジャーバージョンで動作します。`ai` 4–6 は付随するトレーサーを読み、`ai` 7 はテレメトリーインテグレーションを読みます。
 
-`instrument("ai")` は**`ai` 7 では**プロセス全体に同じことを行います。すべての呼び出しを、加算的で他の誰のものも奪わない AI SDK のグローバルテレメトリー統合リスト経由で記録します。
+`instrument("ai")` は**`ai` 7 では**プロセス全体に同じことを行います：AI SDK のグローバルテレメトリーインテグレーションリストを通じてすべての呼び出しをカバーし、加算的で他の誰のものも奪いません。
 
-**`ai` 4–6 では、`instrument("ai")` はそれ自体では何も記録せず、その旨を示す警告を 1 つログに記録します。** それらのメジャーバージョンが持つ唯一のプロセス全体フックは、グローバル OpenTelemetry トレーサープロバイダーです — OpenTelemetry が一度取得されると渡すことを拒否する単一のスロットです。ours を登録すると、起動後半の独自の `NodeSDK.start()` が静かに拒否され、http/database スパンが何もエクスポートしないトレーサーに送信されることになります。呼び出し元で `telemetry()` を使用するか、そこで `wrapModel` を使用してください。プロセスで OpenTelemetry を使用していない場合は、`instrument("ai", { registerGlobalTracer: true })` でオプトインしてください。その場合、`experimental_telemetry: { isEnabled: true }` を渡すすべての呼び出しを記録し、スロットがまだ空の場合にのみ取得します。`registerGlobalTracer: false` はデフォルトを維持して警告を抑制します。
+**`ai` 4–6 では、`instrument("ai")` は単独では何も記録せず、その旨を警告するログを 1 回出力します。** これらのメジャーバージョンが持つプロセス全体のフックはグローバル OpenTelemetry トレーサープロバイダーのみで、一度取得されると OpenTelemetry が手放さない単一スロットです。自分たちのものを登録すると、起動時に後から行う `NodeSDK.start()` が無音で拒否され、http/database スパンが何もエクスポートしないトレーサーに送られます。コールサイトで `telemetry()` または `wrapModel` を使用してください。プロセスが独自の OpenTelemetry を実行していない場合は、`instrument("ai", { registerGlobalTracer: true })` でオプトインできます。これにより `experimental_telemetry: { isEnabled: true }` を渡したすべての呼び出しが記録され、スロットが空の場合にのみ取得します。`registerGlobalTracer: false` はデフォルトを維持し、警告を抑制します。
 
-代わりにモデルを一度ラップしたい場合、ツール呼び出しはモデル層の上で発生するため、`wrapModel` はモデル呼び出しのみを認識します。周囲に何もない状態で呼び出されたラップされたモデルは、それ自体の実行として記録されます。ストリームされた呼び出しは、ストリームの停止方法に応じて終了します — コンシューマーがキャンセルした場合は `stop_reason: "cancelled"`、途中で失敗した場合はエラーとともに `"error"`：
+モデルを一度だけラップしたい場合、ツール呼び出しはモデルレイヤーの上で発生するため、`wrapModel` はモデル呼び出しのみを検出します。周囲に何もない状態で呼び出されたラップされたモデルは、それ自体のランとして記録されます。ストリームされた呼び出しはストリームが停止した方法で閉じます。コンシューマーがキャンセルした場合は `stop_reason: "cancelled"`、途中で失敗した場合はエラー付きの `"error"` です：
 
 ```ts
 import { wrapModel } from "@failproofai/sdk/ai";
 const model = await wrapModel(openai("gpt-4o"));
 ```
 
-両方を使用しても問題ありません。ミドルウェアが呼び出しがすでに記録されていることを検出してデファーするため、各呼び出しは一度だけ記録されます。
+両方を使用しても問題ありません。ミドルウェアは呼び出しがすでに記録されていることを検出して処理を委譲するため、各呼び出しは一度だけ記録されます。
 
-`functionId` はエージェントスパンの名前です。低カーディナリティに保ってください — `agent_id`（ダッシュボードのプライマリファセット）に設定されます。
+`functionId` はエージェントスパンに名前を付けます。低カーディナリティを保ってください。これは主要なダッシュボードファセットである `agent_id` に入ります。
 
 ### Next.js
 
-`next build` はデフォルトでサーバーの依存関係をバンドルしますが、ビルドにバンドルされたフレームワークは `instrument()` が届かないコピーになります。設定を一度ラップし、Next のスタートアップフックから `instrument()` を呼び出してください：
+`next build` はデフォルトでサーバーの依存関係をバンドルするため、ビルドにバンドルされたフレームワークは `instrument()` が届かないコピーになります。設定を一度ラップし、Next のスタートアップフックから `instrument()` を呼び出してください：
 
 ```ts
 // next.config.ts
@@ -322,25 +322,25 @@ export async function register() {
 }
 ```
 
-`withFailproofai` は LangChain、Mastra、LlamaIndex、SDK 自体を `serverExternalPackages` に追加し、独自のリストを維持します。これを使用しない場合、`instrument()` は届かないフレームワークごとに一度警告を出し、静かに失敗するのではありません。パッケージを自分でリストする場合は `FAILPROOFAI_NEXT_EXTERNALS=1` を設定してください。Vercel AI SDK と呼び出し元ヘルパーはどちらの方法でも動作します。Edge ルートは no-op ビルドを取得します。SDK をインポートしても安全で、何も記録されません。
+`withFailproofai` は LangChain、Mastra、LlamaIndex、および SDK 自体を `serverExternalPackages` に追加し、あなた自身のリストを維持します。これを使用しない場合、`instrument()` は届かない各フレームワークに対して無音で失敗するのではなく、一度だけ警告します。自分でパッケージをリストアップする場合は `FAILPROOFAI_NEXT_EXTERNALS=1` を設定してください。Vercel AI SDK とコールサイトのヘルパーはどちらの場合も動作します。Edge ルートはノーオップビルドを受け取ります。SDK のインポートは安全であり、何も記録されません。
 
 ### ストリーム呼び出しのトークン数
 
-OpenAI 互換 API は、クライアントが要求した場合にのみストリームで使用状況を報告します。LangChain と Vercel AI SDK は要求します。LlamaIndex では `OpenAI` LLM に `additionalChatOptions: { stream_options: { include_usage: true } }` を渡し、Mastra では使用状況を有効にしてモデルを構築してください（例：`createOpenAICompatible({ includeUsage: true })`）。そうしない場合、ストリームされたモデル呼び出しにはトークン数が含まれません。
+OpenAI 互換 API は、クライアントが要求した場合にのみストリーム上の使用量を報告します。LangChain と Vercel AI SDK は要求します。LlamaIndex の場合は `additionalChatOptions: { stream_options: { include_usage: true } }` を `OpenAI` LLM に渡してください。Mastra の場合は使用量を有効にしてモデルをビルドしてください（例：`createOpenAICompatible({ includeUsage: true })`）。そうしないと、ストリームされたモデル呼び出しにトークン数が含まれません。
 
 ### ランタイム
 
-Node ≥ 20.9、Bun、Deno — すべてのフレームワークについて、ES モジュールと CommonJS の両方として、Node のトレースと照合しながら各ランタイムでテストされています。SDK は `failproofaid` デーモンと並行して実行され、デーモンが書き込んだものを送信します。
+Node ≥ 20.9、Bun、Deno — すべてのフレームワークについて、ES モジュールおよび CommonJS として、Node のトレースと照らし合わせてそれぞれテストされています。SDK は `failproofaid` デーモンと並行して動作し、デーモンが書き込んだものを送信します。
 
-## 独自のエージェント — フレームワークなし
+## 独自エージェント — フレームワークなし
 
-自分で書いたエージェントループや、アダプターのないフレームワーク用。アダプターが内部で使用するのと同じ API でイベントを発行するため、トレースは同じ形状と品質になります。
+自分で書いたエージェントループ、またはアダプターのないフレームワーク向けです。アダプターが内部で使用するのと同じ API でイベントを発行するため、トレースは同じ形状と品質を持ちます。
 
-エージェントがどのように構成されているかを知る必要はありません。手書きのエージェントにはすでに 3 つの場所があります。関数が何と呼ばれていても、その 3 つが統合のすべてです：
+エージェントがどのように構成されているか知る必要はありません。手作りのエージェントにはすでに 3 つの場所があり、関数の名前が何であれ、その 3 つがインテグレーション全体です：
 
-| どこ | 追加するもの | 発行するもの |
+| 場所 | 追加するもの | 発行するもの |
 | --- | --- | --- |
-| **1 回の実行**の開始と終了 | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
+| **1 つのラン**が開始・終了する場所 | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
 | **モデルを呼び出す関数** | 前に `event.modelRequest`、後に `event.modelResponse` — 失敗時も両方 | モデルターンごとに 1 ペア |
 | **ツールを実行する関数** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
 
@@ -379,17 +379,17 @@ await failproofai.agent("inventory", { goal: question }, async () => {
 });
 ```
 
-アイデンティティはアンビエントです。`agent()` 内のすべては ID を受け取ることなくその実行のセッションに記録され、プログラムの他の部分は何も変わりません — エージェントがすでに独自のデータベースに書き込んでいるものも含めて。
+アイデンティティはアンビエントです。`agent()` 内のすべてのものは ID を受け取ることなくそのランのセッションに属し、プログラムの他の部分（エージェントがすでに独自のデータベースに書き込んでいるものを含む）は何も変わりません。
 
-- **サービスまたはワーカー：** 独自のリクエスト ID またはジョブ ID を `sessionId` として渡すと、ダッシュボードのセッションと独自のログやデータベースのレコードが同じ文字列になります。
-- **サブエージェント：** `agent()` 呼び出しをネストします。内側のものは外側を `parent_id` とするセッションに参加します。
-- **ペアを発行する。** `modelResponse` のない `modelRequest` は、ダッシュボードが永遠に実行中として表示するスパンになります — `catch` があるのはそのためです。
+- **サービスまたはワーカーの場合：** 独自のリクエストまたはジョブ ID を `sessionId` として渡すと、ダッシュボード上のセッションと独自のログやデータベースのレコードが同じ文字列になります。
+- **サブエージェントの場合：** `agent()` 呼び出しをネストします。内側のものは外側を `parent_id` として同じセッションに参加します。
+- **ペアを発行してください。** `modelResponse` のない `modelRequest` は、ダッシュボードが永遠に実行中として表示するスパンになります。だから `catch` があります。
 
-リポジトリの [`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) は完全で実行可能なバージョンです。実際の OpenAI ツールループをまさにこのようにインストルメントし、ES モジュールと CommonJS として変更のたびに CI で実行されます。
+リポジトリの [`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) は完全な実行可能バージョンです。まさにこのようにインストルメンテーションされた本物の OpenAI ツールループで、ES モジュールと CommonJS として変更のたびに CI で実行されます。
 
 ## セルフレポート
 
-エージェントにもう 1 つのツール `failproofai_report` を提供することで、モデルがスタックしていることを報告できます。この呼び出しは現在のセッションとエージェントに `source: "sdk"` とともに `self_report` イベントを記録し、`Recorded.` と返答します。カテゴリについては[セルフレポート](/ja/self-reports)を参照してください。
+エージェントにもう 1 つのツール `failproofai_report` を提供することで、モデルが詰まっていることを伝えられるようにします。この呼び出しは、現在のセッションとエージェントに `source: "sdk"` 付きの `self_report` イベントを記録し、`Recorded.` と返答します。カテゴリについては[セルフレポート](/ja/self-reports)を参照してください。
 
 フレームワークを使用している場合は、そのサブパスから既製のツールを追加します：
 
@@ -404,12 +404,12 @@ createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...to
 `@failproofai/sdk/mastra` と `@failproofai/sdk/llamaindex` も同じ `selfReportTool()` をエクスポートします。プロバイダー SDK を直接使用する場合：
 
 ```ts
-const tools = [failproofai.openaiTool(), ...yours];   // or openaiResponsesTool(), anthropicTool()
+const tools = [failproofai.openaiTool(), ...yours];   // または openaiResponsesTool()、anthropicTool()
 const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallId: call.id });
 if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
 ```
 
-`handleToolCall` は他のツールに対して `null` を返し、スローしません。`failproofai.selfReport(category, detail)` は独自のコードからレポートを記録し、`failproofai.selfReportSpec()` は他のツールフォーマット用に `{ name, description, inputSchema }` を返し、`failproofai.isSelfReportTool(name)` を使用すると UI で呼び出しを非表示にできます。カテゴリは `~/.failproofai/self-report.json` から取得され、なければ 6 つのデフォルトが使用されます。Edge ビルドも同じツールを提供しますが、`Recorded.` と返答するだけで何も記録しません。
+`handleToolCall` は他のツールに対して `null` を返し、例外をスローしません。`failproofai.selfReport(category, detail)` は独自のコードからレポートを記録し、`failproofai.selfReportSpec()` は他のツールフォーマット向けに `{ name, description, inputSchema }` を返します。`failproofai.isSelfReportTool(name)` を使うと UI でその呼び出しを非表示にできます。カテゴリは `~/.failproofai/self-report.json` から取得され、なければデフォルトの 6 つが使われます。Edge ビルドでも同じツールが提供されますが、`Recorded.` と返答するだけで何も記録しません。
 
 ## 評価
 
@@ -433,19 +433,19 @@ FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
   npx failproofai-evaluator ./my-evals.js
 ```
 
-プロトコル、ワーカー設定、結果タイプについては[Evaluator SDK リファレンス](/ja/reference/evaluator-sdk)を参照してください。
+プロトコル、ワーカー設定、結果の型については[評価者 SDK リファレンス](/ja/reference/evaluator-sdk)を参照してください。
 
 <Warning>
-  **評価は必ず yield しなければなりません。** 返却しない同期関数は Node が持つ 1 つのスレッドをブロックし、その間タイムアウトは発火できません。`async` 評価を書いてください。
+  **評価は必ず yield しなければなりません。** 戻らない同期関数は Node が持つ唯一のスレッドをブロックし、その間タイムアウトは発火できません。評価は `async` で書いてください。
 </Warning>
 
-## プロセスへの非影響
+## プロセスへの影響について
 
 | | |
 | --- | --- |
-| **エージェントループをブロックしない** | イベントはインメモリキューに入れられ、タイマーが書き込みます。タイマーは `unref` されているため、このパッケージをインポートしてもスクリプトの終了が止まることはありません。 |
-| **無限に増大しない** | キューはカウントと計測バイト数の両方で上限が設けられています。どちらかを超えると最も古いイベントが破棄され、警告が出ます — テレメトリーの障害が OOM キルになってはいけません。 |
-| **プロセスをダウンさせない** | エンコードできないイベントは、周囲のバッチではなくそれ単独でドロップされます。スローするゲッター、循環参照、`BigInt`、孤立サロゲート — それぞれ伝播するのではなく処理されます。 |
-| **半書きのバッチを残さない** | コンテンツはアトミックリネームの前に `fsync` され、ディレクトリはその後 `fsync` され、書き込みに失敗した場合は一時ファイルがクリーンアップされます。 |
-| **トランスクリプトを読み取り可能なままにしない** | バッチは `0700` ディレクトリ内に `0600` として保存されます。ゴール、プロンプト、ツール引数、ツール出力を含みます。 |
-| **認証情報を送信しない** | API キー、トークン、JWT、Bearer ヘッダー、シークレットに見える代入はバイトがディスクに到達する前に削除されます。デーモンはアップロード前に再度削除します。 |
+| **エージェントループをブロックしない** | イベントはインメモリキューに入り、タイマーが書き込みます。タイマーは `unref` されているため、このパッケージをインポートしてもスクリプトの終了が妨げられることはありません。 |
+| **無制限に増大しない** | キューはカウントと計測バイト数の両方で上限が設けられています。どちらかを超えると最も古いイベントが破棄され、警告が出力されます。テレメトリーの障害が OOM キルになってはなりません。 |
+| **プロセスをダウンさせない** | エンコードできないイベントが 1 つある場合、そのバッチ全体ではなくそのイベント単体が破棄されます。スローするゲッター、循環参照、`BigInt`、孤立サロゲートなど、それぞれが伝播するのではなく処理されます。 |
+| **中途半端に書き込まれたバッチを残さない** | コンテンツはアトミックなリネーム前に `fsync` され、ディレクトリはその後 `fsync` され、書き込み失敗時は一時ファイルがクリーンアップされます。 |
+| **トランスクリプトを読み取り可能なままにしない** | バッチは `0700` ディレクトリ内に `0600` として保存されます。これらにはゴール、プロンプト、ツール引数、ツール出力が含まれます。 |
+| **認証情報を送信しない** | API キー、トークン、JWT、Bearer ヘッダー、シークレットに見える代入はバイトがディスクに書き込まれる前にリダクションされます。デーモンはアップロード前にも再度リダクションを行います。 |

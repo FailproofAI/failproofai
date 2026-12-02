@@ -1,13 +1,13 @@
 ---
 title: "LangChain ve LangGraph"
 sidebarTitle: "LangChain ve LangGraph"
-description: "Grafikler, düğümler, araçlar, getirici araçlar ve model çağrılarını tek bir çağrıyla izleyin."
+description: "Grafları, düğümleri, araçları, alıcıları ve model çağrılarını tek bir çağrı ile izleyin."
 icon: "/images/frameworks/langchain.svg"
 ---
 
-Bir adaptör her ikisine de hizmet verir. LangGraph `langchain-core`'ın geri çağırma yöneticisinde çalıştığından, biri izlendiğinde diğeri de izlenir.
+Bir adaptör her ikisine de hizmet verir. LangGraph, `langchain-core`'ün geri çağrı yöneticisinde çalışır, bu nedenle birini izlemek diğerini de izler.
 
-## Yükleme
+## Kurulum
 
 ```bash
 pip install 'failproofai-sdk[langgraph]'
@@ -15,9 +15,9 @@ pip install 'failproofai-sdk[langgraph]'
 
 LangGraph olmadan LangChain için `failproofai-sdk[langchain]` kullanın.
 
-Desteklenen: `langchain-core` 1.4.7 ila 2.0, `langgraph` 1.2 ila 2.0. Bu aralığın dışında adaptör yine de kurulur ve bir kez uyarı verir.
+Desteklenen sürümler: `langchain-core` 1.4.7 ile 2.0, `langgraph` 1.2 ile 2.0 arası. Bu aralık dışında adaptör yine de kurulur ve bir kez uyarı verir.
 
-## İzleme
+## İzleme Yapılandırması
 
 ```python
 import failproofai_sdk
@@ -29,56 +29,56 @@ with failproofai_sdk.session():
     graph.invoke({"messages": [HumanMessage("...")]})
 ```
 
-`instrument()`, `langchain_core.tracers.context.register_configure_hook` aracılığıyla bir izleyici kaydeder. LangChain bunu oluşturduğu her geri çağırma yöneticisine enjekte eder, böylece grafikler, araçlar ve modeller bir çağrı sitesini değiştirmeden yakalanır — yazmadığınız kütüphanelerin içindekiler dahil.
+`instrument()` bir izleyiciyi `langchain_core.tracers.context.register_configure_hook` aracılığıyla kaydeder. LangChain bunu inşa ettiği her geri çağrı yöneticisine enjekte eder, bu nedenle grafikler, araçlar ve modeller bir çağrı sitesini değiştirmeden yakalanır — yazmadığınız kütüphanelerin içindekiler de dahil olmak üzere.
 
-## Kaydedilen içerik
+## Kaydedilen Veriler
 
-| LangChain veya LangGraph | Failproof olay |
+| LangChain veya LangGraph | Failproof olayı |
 | --- | --- |
 | Kök çalıştırma | `agent_start`, `agent_end` |
 | LangGraph düğümü | `hook_triggered`, `hook_completed` |
-| Derlenmiş alt grafik | İçiçe `agent_start`, `agent_end` |
+| Derlenmiş alt grafik | İç içe `agent_start`, `agent_end` |
 | Araç çalıştırması | `tool_use`, `tool_result` |
-| Getirici çalıştırması | `tool_use`, `tool_result`, çıktı özetlendi |
-| Sohbet modeli veya LLM çalıştırması | `model_request`, `model_response`, belirteç kullanımıyla |
-| Akışlı belirteçler | Yanıta yığın sayısı ve ilk belirtece kadar geçen zaman olarak katlanmıştır. Belirteç sayıları `ChatOpenAI(stream_usage=True)` gerektirir — aşağıya bakın |
+| Alıcı çalıştırması | `tool_use`, `tool_result`, özet çıktı |
+| Chat modeli veya LLM çalıştırması | `model_request`, `model_response`, token kullanımı ile |
+| Akışlı jetonlar | Yanıta chunk sayısı ve ilk jetonun zamanı olarak katlanır. Token sayıları `ChatOpenAI(stream_usage=True)` gerektirir — aşağıyı görebilir |
 | `interrupt()` | `human_wait`, `agent_pause` |
-| `Command(resume=...)` | `agent_resume`, `human_input`, `Interrupt.id` üzerinde ilişkilendirilir — devam aynı denetleyici ile farklı bir işlemde olduğunda da |
-| İşlenmeyen istisna | `error`, ardından `agent_end` sonuç `failed` ile |
+| `Command(resume=...)` | `agent_resume`, `human_input`, `Interrupt.id` üzerinde bağlantılı — resume aynı kontrol noktası üzerinde farklı bir işlemde gerçekleştiğinde bile |
+| İşlenmemiş istisna | `error`, ardından sonuç `failed` olan `agent_end` |
 
-**Bir düğüm iç içe geçmiş bir ajan değil, bir kanca haline gelir.** `agent_id` her pano yüzeyinde birincil yönü — `retrieve`, `grade_documents` ve `should_continue` ajanlarına yükseltmek bunu boğar ve oturumu önce hangi düğümün çalıştığına göre etiketler.
+**Bir düğüm, iç içe bir ajan değil, bir hook haline gelir.** `agent_id` her pano yüzeyindeki birincil yöntemdir — `retrieve`, `grade_documents` ve `should_continue` ajanlarına yükseltmek bunu boğar ve oturumu hangi düğümün ilk çalıştığına göre etiketlerdi.
 
-Kanca aralıkları aynı şekilde işlenir ve size yine de düğüm başına gecikme görünümü verir.
+Hook aralıkları aynı şekilde görünür ve yine de size düğüm başına gecikme görünümü sağlar.
 
 <Note>
-  **Düğümlerinizi istediğiniz gibi adlandırın.** Bir düğümün çalıştırması, adına değil, *şekline* göre tanımlanır — LangGraph'ın kendi adım etiketini taşıyan yaprak olmayan bir çalıştırma.
+  **Düğümlerinizi istediğiniz gibi adlandırın.** Bir düğümün çalıştırması, adı tarafından değil, *şekli* tarafından tanımlanır — LangGraph'ın kendi adım etiketini taşıyan yaprak olmayan bir çalıştırma.
 </Note>
 
-| Yazarken | Kaydedilen |
+| Yazdığınız | Kaydedilen |
 | --- | --- |
 | `add_node("lookup_population", ToolNode([...]))` | Araç |
 | `add_node("ChatOpenAI", ...)` | Model çağrısı |
 
-Bir düğümü çalıştırdığı şey sonra adlandırmak, o şeyin olaylarını kaybolmasına neden olmak için kullanılırdı. Artık öyle değil.
+Bir düğümü çalıştırdığı şeyin adını verdikten sonra o şeyin olaylarının kaybolması. Artık bu şekilde değil.
 
 ### Akış
 
-`.stream()` ve `.astream()` belirteç başına olay yayınlamaz. Kapanış `model_response` içine katlanırlar:
+`.stream()` ve `.astream()` jetonbaşı olay yayınlamaz. Bunlar kapanış `model_response` içine katlanır:
 
-| Alan | Taşıdığı |
+| Alan | İçeriği |
 | --- | --- |
-| `fw_chunks` | Kaç yığın geldi |
-| `fw_ttft_ms` | İlk belirtece kadar geçen zaman |
+| `fw_chunks` | Kaç chunk geldi |
+| `fw_ttft_ms` | İlk jetona kadar zaman |
 
-### Akışlı yanıt üzerinde belirteç sayıları
+### Akışlı yanıttaki token sayıları
 
-Ayrı bir konu ve kaçırması kolay: OpenAI akışlı bir yanıtta kullanımı **sorulduğunda** gönderir.
+Ayrı bir konu ve kaçırması kolay: OpenAI akışlı yanıtta kullanımı **sadece istendiğinde** gönderir.
 
 ```python
-ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # bunu olmadan, belirteç yok
+ChatOpenAI(model="gpt-4o-mini", stream_usage=True)   # bunu olmadan, token yok
 ```
 
-Adaptör çerçevenin ona verdiğini kaydeder. Bu bayrak olmadan kaydedecek hiçbir şey yoktur ve `model_response` belirteç sayıları olmadan gelir.
+Adaptör çerçevenin verdiğini kaydeder. Bu bayrak olmadan kaydedilecek bir şey yoktur ve `model_response` token sayıları olmadan gelir.
 
 ## Örnek
 
@@ -95,13 +95,13 @@ failproofai_sdk.instrument()
 
 @tool
 def price_of(item: str) -> float:
-    """Return the unit price of an item in USD."""
+    """Bir öğenin birim fiyatını USD cinsinden döndürün."""
     return {"widget": 42.0, "gadget": 17.5}[item.lower().strip()]
 
 
 @tool
 def stock_of(item: str) -> int:
-    """Return the units of an item currently in stock."""
+    """Şu anda stokta olan bir öğenin birimlerini döndürün."""
     return {"widget": 120, "gadget": 0}[item.lower().strip()]
 
 
@@ -115,9 +115,9 @@ with failproofai_sdk.session():
         })
 ```
 
-## Aralıklarınızı adlandırın
+## Aralıklarınızı Adlandırın
 
-Varsayılan olarak kök aralık grafiğin kendi adını alır. Seçtiğiniz bir etiket almak için sarın:
+Varsayılan olarak kök aralık grafiğin kendi adını alır. Seçtiğiniz bir etiketi almak için sarın:
 
 ```python
 with failproofai_sdk.session():
@@ -125,7 +125,7 @@ with failproofai_sdk.session():
         graph.invoke(...)
 ```
 
-Çok ajanı kurulumlar için kapsamları iç içe yerleştirin. Her çalışan `parent_id` taşıyan bir alt aralık olur:
+Çok ajanla kurulumlar için kapsamları iç içe geçirin. Her çalışan `parent_id` taşıyan bir alt aralık haline gelir:
 
 ```python
 with failproofai_sdk.session():
@@ -136,11 +136,11 @@ with failproofai_sdk.session():
             writer_graph.invoke(...)
 ```
 
-`agent_id` düşük kardinalite tutun. Bir rol veya düğüm adı kullanın, hiçbir zaman UUID veya çalıştırma başına dize olmayın.
+`agent_id` kardinalitesini düşük tutun. Bir rol veya düğüm adı kullanın, asla UUID veya çalıştırma başına bir dize kullanmayın.
 
-## Oturumu kontrol edin
+## Oturumu Kontrol Edin
 
-Oturum kimliği bu sırayla çözülür, ilk eşleşme kazanır:
+Oturum kimliği bu sırayla çözümlenir, ilk eşleşme kazanır:
 
 1. `instrument("langchain", session_id=...)`
 2. `config={"metadata": {"failproofai_sdk_session_id": ...}}`
@@ -163,17 +163,17 @@ graph.invoke(
 failproofai_sdk.instrument(
     "langchain",
     session_id=None,          # her çalıştırmayı bir oturum kimliğine sabitle
-    include_chains=set(),     # ara zincirleri kanca çiftleri olarak beyaz liste
-    capture_content=True,     # False istemleri ve tamamlamaları yüklerden düşürür
+    include_chains=set(),     # ara zincirlerine hook çiftleri olarak izin ver
+    capture_content=True,     # False yönergeleri ve tamamlamaları yüklerden bırakır
     graph_callbacks=True,     # birinci sınıf kesme ve devam, langgraph 1.2+ gerektirir
 )
 ```
 
-Düzenlenmiş veriler için `capture_content=False` ayarlayın. Yapı, zamanlamalar, belirteç sayıları, araç adları ve sonuçlar yine de kaydedilir; ileti gövdeleri değil.
+Düzenlenmiş veriler için `capture_content=False` ayarlayın. Yapı, zamanlamalar, token sayıları, araç adları ve sonuçlar hala kaydedilir; mesaj gövdeleri değil.
 
-`include_chains` yalnızca **iç içe geçmiş** çalıştırmalara uygulanır. Üst düzeyde çağırdığınız bir runnable oturumun kökü, bu nedenle ajan aralığı haline gelir ve bir kanca çifti değil, bunu burada adlandırmak hiçbir etkiye sahip değildir.
+`include_chains` **sadece iç içe** çalıştırmalara uygulanır. Üst düzeyde çağırdığınız bir runnable oturumun köküdür, bu nedenle hook çiftine değil ajan aralığına dönüşür ve adını buraya vermek hiçbir etkisi olmaz.
 
-## Döngüdeki İnsan
+## İnsanın Döngüde Olması
 
 `interrupt()` dört olay üretir ve hiçbir çift gereksiz değildir:
 
@@ -189,30 +189,13 @@ with failproofai_sdk.session():
     graph.invoke(Command(resume="yes"), config)    # agent_resume, human_input
 ```
 
-`human_wait` ila `human_input` istemi ve cevabı taşır (her ikisi de `capture_content=False` altında alınır, alma belgesi kaynakları ile birlikte — belge sayısı kalır). `agent_pause` ila `agent_resume` duraklatılmış zamanı besleyen tek çifttir, bu nedenle onsuz on dakikalık bir insan bekleme etkin ajan zamanı olarak faturalandırılır. Kök aralık boşluk üzerinde açık kalır, her iki çağrıyı da bir oturumda tutar.
+`human_wait` ile `human_input` arasında istem ve cevap taşınır (her ikisi de `capture_content=False` altında, alıcı belge kaynakları ile birlikte bırakılır — belge sayısı kalır). `agent_pause` ile `agent_resume` duraklatılan zamanı besleyen tek çifttir, bu nedenle onsuz on dakikalık bir insan bekleme etkin ajan süresi olarak faturalandırılır. Kök aralık boşluk arasında açık kalır ve her iki çağrıyı da bir oturumda tutar.
 
-## Kendi Raporları
-
-Ajana takılı olduğunu söylemesi için bir araç verin: döngü oluşturma, bozuk bir araç veya kimlik bilgisi, eksik bağlam, yapamayacağı bir istek.
-
-```python
-from failproofai_sdk.integrations.langchain import self_report_tool
-from langgraph.prebuilt import ToolNode
-
-tools = [search, self_report_tool()]
-model = model.bind_tools(tools)
-graph.add_node("tools", ToolNode(tools))
-```
-
-Bir `StructuredTool`. Adaptör kuruluyken rapor, modelin `tool_call_id` ile onu çağıran ajanın oturumunda iner; aksi takdirde `failproofai_sdk.session()` kapsayan içine iner.
-
-Aracın açıklaması ve `category` numaralandırması `~/.failproofai/self-report.json` dosyasından gelir (Failproof AI Cloud'da Kendi Raporları açık olduğunda kuruluşunuzun kategorileri veya `failproofai self-report enable` ile yerel olarak ayarlanır) ve altı yerleşik kategoriye geri döner. Her zaman `Recorded.` ile cevap verir ve hiçbir şeyi değiştirmez; çağrı ajanın oturumunda bir `self_report` olay haline gelir. Kullanıcılara gösterdiğiniz bir transkriptden bunu çıkarmak için `failproofai_sdk.is_self_report_tool(name)` üzerinde filtreleyin. Bkz. [Kendi Raporları](/tr/self-reports).
-
-## Yaygın sorunlar
+## Yaygın Sorunlar
 
 <AccordionGroup>
-  <Accordion title="Yükseltilen bir araç tüm grafiği durdurur">
-    `create_react_agent` istisnayı yayar. Modelin başarısızlığı görmesine ve devam etmesine izin vermek için araç düğümünü açıkça oluşturun:
+  <Accordion title="Yükseltilen bir araç tüm grafiği iptal eder">
+    `create_react_agent` istisnayı yayınlar. Modelin hatayı görmesine ve devam etmesine izin vermek için araç düğümünü açıkça oluşturun:
 
     ```python
     from langgraph.prebuilt import ToolNode, create_react_agent
@@ -221,11 +204,11 @@ Aracın açıklaması ve `category` numaralandırması `~/.failproofai/self-repo
     graph = create_react_agent(model, tools)
     ```
 
-    Başarısızlık ya da başka şekilde hata taşıyan `tool_result` olarak kaydedilir. Bu yalnızca çalıştırmanın bunun üzerinde kalıp kalmadığını belirler.
+    Hata her iki durumda da bir hata içeren `tool_result` olarak kaydedilir. Bu sadece çalıştırmanın bundan kurtulup kurtulamayacağını belirler.
   </Accordion>
 
-  <Accordion title="Model sınıfının adıyla adlandırılmış bir ajan izde görünür">
-    Herhangi bir grafik dışında doğrudan `llm.invoke()` üst run olmadığından, kök aralık açar ve onun içinde model çiftini yayar. Pano yaprakları açık bir ajana ebeveynler, bu nedenle aralık kasıtlı. Adını verin:
+  <Accordion title="Model sınıfının adını taşıyan bir ajan izde görünür">
+    Herhangi bir grafik dışında doğrudan `llm.invoke()` üst çalıştırmaya sahip değildir, bu nedenle kök aralığı açar ve model çiftini içine yayınlar. Pano yapraklarını açık bir ajana ebeveynle alır, bu nedenle aralık kasıtlıdır. Adlandırın:
 
     ```python
     with failproofai_sdk.agent("summariser"):
@@ -234,15 +217,15 @@ Aracın açıklaması ve `category` numaralandırması `~/.failproofai/self-repo
   </Accordion>
 
   <Accordion title="Her olay iki kez görünür">
-    `config={"callbacks": [...]}` içinde Failproof işleyicisi ve `instrument()` çağrısı geçtiniz. Kaldırın. Configure kancası işlemdeki her geri çağırma yöneticisini zaten kapsar.
+    `config={"callbacks": [...]}` içinde bir Failproof işleyicisi geçtiniz ve aynı zamanda `instrument()` çağırdınız. Bunu kaldırın. Configure hook zaten işlemdeki her geri çağrı yöneticisini kapsar.
   </Accordion>
 
-  <Accordion title="İnsan onayları hata olarak gösterir">
-    Öyle değillerdir. LangGraph `GraphInterrupt` aynı yol üzerinden gerçek bir istisnai olarak yükseltir, bu nedenle her duraklatma izleyiciye bir hata geri çağrısı olarak ulaşır. Herhangi bir `GraphBubbleUp` alt sınıfı bunun yerine kontrol akışı olarak ele alınır, bu nedenle bir onay kırmızı hata çizmez.
+  <Accordion title="İnsan onayları hata olarak gösterilir">
+    Değil. LangGraph `GraphInterrupt` oluşturur gerçek bir istisna ile aynı yol üzerinden, bu nedenle her duraklama izleyiciye bir hata geri çağrısı olarak ulaşır. `GraphBubbleUp` alt sınıfından herhangi biri kontrol akışı yerine işlem yapılır, bu nedenle bir onay kırmızı bir hata boyaması yapmaz.
   </Accordion>
 
   <Accordion title="Hiçbir şey kaydedilmez">
-    Bu sırayla kontrol edin: `instrument()` grafik yürütülmesinden önce çalıştı; çağrı etrafında `with failproofai_sdk.session():` var; `FAILPROOFAI_SDK_STRICT=1` ayarlı, bu nedenle kötü leştirilmiş kanca yutulmak yerine yükseltir.
+    Bu sırayla kontrol edin: `instrument()` grafik yürütülmeden önce çalıştı; çağrının çevresinde bir `with failproofai_sdk.session():` vardır; `FAILPROOFAI_SDK_STRICT=1` ayarlı, bu nedenle bozulmuş bir hook yutulmak yerine yükseltilir.
   </Accordion>
 </AccordionGroup>
 
@@ -250,10 +233,10 @@ Aracın açıklaması ve `category` numaralandırması `~/.failproofai/self-repo
 
 <Columns cols={3}>
   <Card title="Nasıl çalışır" icon="workflow" href="/tr/start/integrations/custom-agents#going-deeper">
-    Çiftler, kimlikler, oturum yaşam döngüsü ve teslim.
+    Çiftler, kimlikler, oturum yaşam döngüsü ve teslimat.
   </Card>
-  <Card title="İzleme oku" icon="route" href="/tr/sessions/read-a-trace">
-    Az önce yakaladığınız oturum üzerinden nedenselliği takip edin.
+  <Card title="İzi oku" icon="route" href="/tr/sessions/read-a-trace">
+    Az önce yakaladığınız oturum aracılığıyla nedenselliği takip edin.
   </Card>
   <Card title="Diğer çerçeveler" icon="plug" href="/tr/start/integrations">
     CrewAI, LlamaIndex, Pydantic AI ve özel ajanlar.

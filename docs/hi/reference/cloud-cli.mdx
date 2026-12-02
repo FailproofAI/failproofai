@@ -1,12 +1,14 @@
 ---
 title: "Failproof Cloud CLI"
-description: "Failproof AI Cloud के साथ fp का उपयोग करके क्वेरी और प्रशासन के लिए संपूर्ण संदर्भ।"
+description: "Failproof AI Cloud के साथ क्वेरी करने और प्रबंधन के लिए fp की संपूर्ण संदर्भ।"
 icon: "cloud-cog"
 ---
 
-`fp` का उपयोग Cloud टेलीमेट्री को निरीक्षण करने, cloud-managed enforcement (policies, fleet deployments, guardrail decisions) को प्रबंधित करने, और audits, findings, issues, alerts, keys, users, queries, और settings को प्रबंधित करने के लिए करें। स्थानीय hooks, policies, capture, और machine enrollment के लिए [`failproofai`](/hi/reference/failproof-cli) का उपयोग करें।
+Cloud टेलीमेट्री निरीक्षण करने, क्लाउड-प्रबंधित प्रवर्तन (नीतियाँ, फ़्लीट परिनियोजन, guardrail निर्णय), और ऑडिट, निष्कर्ष, समस्याएं, अलर्ट, कुंजियाँ, उपयोगकर्ता, क्वेरी और सेटिंग्स प्रबंधित करने के लिए `fp` का उपयोग करें। स्थानीय हुक, नीतियाँ, कैप्चर, और मशीन नामांकन के लिए [`failproofai`](/hi/reference/failproof-cli) का उपयोग करें।
 
-Cloud CLI को एक isolated tool के रूप में install करें:
+आप होस्ट किए गए कोड और LLM-judge और Jev मूल्यांकनकर्ता भी बना सकते हैं, डैशबोर्ड प्रबंधित कर सकते हैं, सेंटिमेंट निरीक्षण कर सकते हैं, और टर्मिनल से failproof एजेंट का उपयोग कर सकते हैं।
+
+रिलीज़ किए गए Cloud CLI को एक अलग टूल के रूप में स्थापित करें:
 
 ```bash
 uv tool install fp-cloud-cli
@@ -26,30 +28,137 @@ fp whoami
 fp [GLOBAL_OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-Global options को command से पहले आना चाहिए:
+ग्लोबल विकल्प कमांड से पहले आने चाहिए:
 
 ```bash
 fp --json sessions --since 24h
 ```
 
-Terminal help के लिए `fp COMMAND --help` या `fp COMMAND SUBCOMMAND --help` चलाएं।
+टर्मिनल सहायता के लिए `fp COMMAND --help` या `fp COMMAND SUBCOMMAND --help` चलाएं।
 
-## CLI commands
+## CLI कमांड
 
-### Authentication
+### एक मूल्यांकनकर्ता बनाएं
 
-| Command | Purpose | Options |
-| --- | --- | --- |
-| `fp login` | ईमेल किए गए one-time code के साथ साइन इन करें और एक organization चुनें। | `--email`, `-e`; `--org`; `--force` |
-| `fp logout` | सहेजे गए user session को revoke और remove करें। | — |
-| `fp whoami` | वर्तमान identity, authentication mode, organization, और permissions दिखाएं। | — |
-| `fp version` | स्थापित CLI version दिखाएं। | — |
-| `fp help` | शीर्ष-स्तर command help दिखाएं। | — |
+`fp evaluators` परिभाषाएं बनाता है; `fp evals` परिणाम पढ़ता है। एक सक्षम प्रबंधित इंस्टेंस आवश्यक है (`fp evaluators instances`)। लेखन के लिए `evaluations:trigger` की आवश्यकता है; सत्र ड्राई-रन और स्कीमा प्रोफाइलिंग को भी `events:read` की आवश्यकता है।
+
+कोड एक प्रतिबंधित Python अभिव्यक्ति है। इसे `error_free.py` के रूप में सहेजें:
+
+```python
+EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
+```
 
 ```bash
-fp login --email you@example.com --org reliability-team
+fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
+fp --json evaluators dry-run --code error_free.py --session run-001
+fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
+fp --json evaluators list --key error_free --all
+```
+
+LLM judge:
+
+```bash
+fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
+fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
+fp --json sessions re-evaluate run-001
+fp --json sessions history run-001
+```
+
+Jev बाइनरी और graded rubric:
+
+```bash
+fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
+fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
+fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
+```
+
+<Warning>
+निर्माण मूल्यांकनकर्ता को सक्षम करता है। तैनाती एक नया अपरिवर्तनीय संस्करण बनाती है, फिर पुराने सक्षम संस्करण अक्षम करती है। एक विफल अनुवर्ती नए संस्करण को प्रकाशित छोड़ता है: पुनः प्रयास करने से पहले `evaluators list --all` निरीक्षण करें।
+Judge ड्राई-रन को Cloud द्वारा अस्वीकार कर दिया जाता है। Jev ड्राई-रन मॉडल बजट खर्च करते हैं।
+Backfill कोड, judge और Jev मूल्यांकनकर्ताओं को कवर करता है और अधिकतम 90 दिनों को स्वीकार करता है; यह केवल उन सत्रों को कतार में डालता है जिन्हें मूल्यांकनकर्ता ने अभी तक स्कोर नहीं किया है। Judge और Jev backfill मॉडल बजट खर्च करते हैं, इसलिए पहले `fp evaluators backfill --dry-run` चलाएं।
+मानव आउटपुट निर्माण/तैनाती से पहले प्रति-सत्र ड्राई-रन परिणाम दिखाता है।
+विफल पूर्वावलोकन समीक्षा के बाद आप स्पष्ट रूप से `--force` पास न करें तो लेखन बंद करते हैं।
+</Warning>
+
+AI ड्राफ्टिंग को `fp login` की आवश्यकता है और create/deploy द्वारा स्वीकृत एक विनिर्देश लिखता है:
+
+```bash
+fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
+# ड्राफ्ट की कुंजी, स्रोत और शर्त की समीक्षा करें।
+fp --json evaluators create --file evaluator.json --dry-run-on run-001
+fp --json evaluators dry-run --file evaluator.json
+```
+
+| कमांड | विकल्प / व्यवहार |
+| --- | --- |
+| `fp evaluators list` | `--key`, `--all` |
+| `fp evaluators show KEY[@VERSION]` | संपूर्ण स्रोत/envelope |
+| `fp evaluators create` | `--key`, `--name`, `--version`, दोहराया गया `--label`, `--condition EXPR\|@file`, एक स्रोत, दोहराया गया `--dry-run-on`, `--disabled`, विफल पूर्वावलोकन के लिए स्पष्ट `--force` |
+| `fp evaluators deploy KEY` | समान स्रोत फ़्लैग; `--version`, `--backfill 7d` (कोई भी प्रकार, 1–90 दिन), `--force`; संख्यात्मक संस्करण स्वचालित रूप से बढ़ते हैं; KEY एक missing spec-file `eval_key` प्रदान करता है |
+| `fp evaluators draft "intent"` | सत्र; `--kind code\|judge\|jev`, `--out` |
+| `fp evaluators dry-run` | स्रोत फ़्लैग या `--file`, दोहराया गया `--session` (अधिकतम 10); कोई नहीं = केवल संकलन |
+| `fp evaluators enable\|disable KEY[@VERSION]` | टॉगल |
+| `fp evaluators label KEY[@VERSION]` | दोहराया गया `--add`, `--remove` |
+| `fp evaluators instances\|schema\|jobs` | प्रबंधित फ़्लीट/स्कीमा/नौकरियों का निरीक्षण करें |
+| `fp evaluators backfill` | `--from`, `--to`, `--key`, `--dry-run`; कोड, judge और Jev |
+
+कोड फ़्लैग `--code FILE|-`, `--result-kind score|metric|assertion`, `--timeout S` हैं। Judge फ़्लैग `--judge --criteria TEXT`, दोहराया गया `--step` और `--threshold` हैं। Jev फ़्लैग `--jev noul --instructions --true --false` या `--jev score --instructions` हैं जिनमें 3–5 विशिष्ट `--level` मान हैं, सबसे बुरा पहले।
+Judge/Jev को एक स्कोर की आवश्यकता है; threshold 0–1 हैं। बाइनरी judge step अस्वीकृत हैं।
+
+Spec फ़ाइलों में ठीक `eval_key`, `display_name`, `eval_version`, `result_kind`, `labels`, `condition_source`, `evaluator_source`, `timeout_seconds` होते हैं।
+Judge/Jev `evaluator_source` एक JSON envelope स्ट्रिंग है। row id, enabled state, या AI reasoning metadata शामिल न करें। `--file` और असतत spec फ़्लैग परस्पर अनन्य हैं; तैनाती फ़ाइल के संस्करण को ओवरराइड कर सकती है। आउटपुट फ़ाइलें कभी overwrite नहीं होती हैं।
+
+### नए डैशबोर्ड नियंत्रण
+
+सभी कमांड ग्लोबल `--json` स्वीकार करते हैं। Unknown-route 404 exit 6 के साथ बाहर निकलते हैं "यह FailproofAI Cloud पर अभी उपलब्ध नहीं है"। Missing-record 404 भी exit 6 के साथ बाहर निकलते हैं लेकिन रिपोर्ट करते हैं कि record नहीं मिला। Session-only कमांड HTTP से पहले key mode से इनकार करते हैं (exit 2)।
+
+मानव कमांड सारांश और तालिकाओं का उपयोग करते हैं। कच्चे JSON निर्यातों के लिए, ग्लोबल `--json` पास करें या `--out FILE` के साथ सहेजें; अन्यथा सत्र और JSON क्वेरी निर्यात एक पठनीय दृश्य दिखाते हैं। CSV निर्यात पाइपिंग के लिए सादा CSV रहते हैं।
+
+| कमांड | विकल्प / नोट्स |
+| --- | --- |
+| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | Create `--name`, `--description`, `--file` परिभाषा; अपडेट unmentioned फ़ील्ड संरक्षित करता है |
+| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | Add `--query ID --chart TYPE --title`; config/geometry या `--file` के माध्यम से layout |
+| `fp sessions show\|export\|history\|re-evaluate ID` | Export `--out`; history मूल्यांकन history है |
+| `fp sessions import FILE...` | Claude Code transcripts, Codex rollouts या event JSONL (`.gz` ठीक है); `--format auto\|failproofai\|claude\|codex`, `--env`, `--dry-run`; `events:add` की आवश्यकता है |
+| `fp events latency` | `--since` |
+| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`; सूची `--limit`; संदेश `--session-id` |
+| `fp query compose "question"` | सत्र; `--run` |
+| `fp query export [ID]` | या `--sql`; `--format csv\|json`, `--out` |
+| `fp alerts recipients` / `fp alerts issues ID` | समस्याएं `--create --title --summary` या `--create --file` कर सकती हैं |
+| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`, `--body TEXT\|@file`, `--file` JSON; अपडेट `--enabled/--disabled` |
+| `fp policies author "intent" [--kind regex\|jev\|both]` | सत्र; आपके संगठन की events से एक policy का मसौदा तैयार करता है, कभी प्रकाशित नहीं करता |
+| `fp policies backtest [FILE_OR_ID]` | सत्र; regex मॉड्यूल को दोबारा चलाता है; `jev`/`both` (प्रकाशित, या `--semantic checks.json`) मुफ़्त में अनुमान लगाता है, `--run [--sample N]` Jev भत्ता खर्च करता है; `--kind`, `--hours`, `--agent-id`, `--env` |
+| `fp policies candidacy --issue ID` | सत्र; क्या एक policy इस समस्या को रोक सकता था |
+| `fp issues facets` | मान जो inbox फ़िल्टर ले सकते हैं, counts के साथ |
+| `fp agent brief` | सत्र; `--range 24h\|7d` |
+| `fp orgs create --name N [--slug S]` | सत्र; छोड़े गए slug को derive करता है, org स्विच नहीं करता |
+| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | अनुमति सेट; create `--name --permission`; अपडेट replace `--permission` या merge `--add/--remove`; `--description`, `--file` |
+| `fp users delete ID` / `fp users defaults` | ID द्वारा deletion |
+| `fp usage windows` / `fp plan` / `fp plan claim OFFER` | `usage windows` को एक API key की आवश्यकता है; plan (ऑफ़र और trial) और claim को एक signed-in सत्र की आवश्यकता है |
+| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 tokens |
+| `fp otel status` | Cloud OpenTelemetry ingest स्थिति, स्थानीय कैप्चर नहीं। Ingest Cloud में हमेशा चालू है |
+| `fp slack status\|disconnect` | सत्र |
+
+`fp agent ask` artifact SQL को tables/stats के माध्यम से `queries:run` के रूप में प्रस्तुत करता है।
+लेखन अनुमोदन प्रस्तावित परिवर्तन दिखाते हैं और एक टर्मिनल पर प्रेरित करते हैं। Scripts और `--json` अस्वीकार करते हैं जब तक आप स्पष्ट रूप से `--approve` पास न करें। समीक्षा के बाद विद्यमान JSON shapes अपरिवर्तित रहते हैं जब कोई artifact return नहीं होता है।
+
+### प्रमाणीकरण
+
+| कमांड | उद्देश्य | विकल्प |
+| --- | --- | --- |
+| `fp login` | एक लिंक से साइन इन करें जिसे आप ब्राउज़र में खोलते हैं, और एक संगठन चुनें। | `--org`; `--force` |
+| `fp logout` | सहेजे गए उपयोगकर्ता सत्र को रद्द और हटाएं। | — |
+| `fp whoami` | वर्तमान पहचान, प्रमाणीकरण मोड, संगठन और अनुमतियां दिखाएं। | — |
+| `fp version` | स्थापित CLI संस्करण दिखाएं। | — |
+| `fp help` | शीर्ष-स्तरीय कमांड सहायता दिखाएं। | — |
+
+```bash
+fp login
+fp login --org reliability-team
 fp whoami
 ```
+
+`fp login` आपको एक लिंक देता है, अपने ब्राउज़र या SSO के साथ साइन इन करने के लिए, और इसे खोलता है (SSH पर या डिस्प्ले के बिना यह केवल इसे दिखाता है, और यह किसी भी डिवाइस से काम करता है); इसे authorize करें और टर्मिनल अपने आप समाप्त हो जाता है। वह टर्मिनल आपकी सभी संगठनों में पहुंच प्राप्त करता है जब तक सत्र समाप्त न हो जाए, इसलिए केवल एक लिंक को authorize करें जिसे आपने अभी मांगा हो। यदि login एक अलग नेटवर्क पर शुरू हुआ, तो एक बार सत्र मौजूद होने के बाद आपको एक ईमेल मिलता है, और पृष्ठ चेतावनी देता है कि deployment कहां बता सकता है। बिना टर्मिनल के, या `--json` के साथ, लिंक stderr पर जाता है और कमांड आपकी 10 मिनट तक प्रतीक्षा करता है। जहां कोई लिंक नहीं खोल सकता, जैसे CI में, एक API key (`--api-key`) का उपयोग करें। एक स्व-होस्ट किया गया deployment जो login लिंक करने के लिए बहुत पुराना है उसे पहले upgrade करना होगा।
 
 ### Events
 
@@ -57,24 +166,24 @@ fp whoami
 fp events [OPTIONS]
 ```
 
-व्यक्तिगत agent events को सूचीबद्ध करता है। डिफ़ॉल्ट light feed raw payloads को बाहर करता है; `--full` का उपयोग केवल bounded investigation के लिए करें।
+व्यक्तिगत एजेंट events को सूचीबद्ध करता है। डिफ़ॉल्ट light feed कच्चे payloads को छोड़ देता है; `--full` का उपयोग केवल एक bounded investigation के लिए करें।
 
-| Option | Description |
+| विकल्प | विवरण |
 | --- | --- |
-| `--limit`, `-n <n>` | अधिकतम कुल rows। डिफ़ॉल्ट: `50`। |
+| `--limit`, `-n <n>` | अधिकतम कुल row। डिफ़ॉल्ट: `50`। |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, या `7d`। |
 | `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC range; `--since` को override करता है। |
-| `--env <value>` | Environment filter; values को repeat या comma-separate करें। |
-| `--event-type <value>` | Event-type filter; values को repeat या comma-separate करें। |
-| `--agent-id <value>` | Agent filter; values को repeat या comma-separate करें। |
-| `--session-id <value>` | Session filter; values को repeat या comma-separate करें। |
-| `--search <text>` | Payload text search; repeatable, किसी भी term के साथ matching। |
-| `--order asc\|desc` | समय क्रम। डिफ़ॉल्ट: newest first। |
-| `--all` | Auto-paginate `--limit` तक। |
+| `--env <value>` | Environment filter; दोहराएं या comma-अलग values। |
+| `--event-type <value>` | Event-type filter; दोहराएं या comma-अलग values। |
+| `--agent-id <value>` | Agent filter; दोहराएं या comma-अलग values। |
+| `--session-id <value>` | Session filter; दोहराएं या comma-अलग values। |
+| `--search <text>` | Payload text search; repeatable, किसी भी term के साथ मेल। |
+| `--order asc\|desc` | समय क्रम। डिफ़ॉल्ट: सबसे नया पहले। |
+| `--all` | `--limit` तक auto-पेजिनेट करता है। |
 | `--cursor <token>` | एक opaque cursor से resume करें। |
-| `--page-size <n>` | `--all` के साथ rows per request; अधिकतम `200`। |
-| `--full` | heavier event endpoint के माध्यम से raw payloads शामिल करें। |
-| `--fields <csv>` | केवल selected fields return करें; `payload` को requesting करने से full mode enable होता है। |
+| `--page-size <n>` | `--all` के साथ प्रति request rows; अधिकतम `200`। |
+| `--full` | भारी event endpoint के माध्यम से कच्चे payloads शामिल करें। |
+| `--fields <csv>` | केवल चयनित फ़ील्ड return करें; `payload` को request करना पूर्ण मोड सक्षम करता है। |
 
 ```bash
 fp events --session-id <session-id> --order asc --all --limit 10000
@@ -82,171 +191,174 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 ```
 
 <Note>
-  `--all` **`--limit` तक पaginates करता है**, जिसका डिफ़ॉल्ट **50** है — तो अकेले `--all` 50 rows पर रुकता है। जब यह जल्दी रुकता है तो response एक `next_cursor` carry करता है; `"next_cursor": null` का मतलब है कि feed वास्तव में exhausted था।
+  `--all` **`--limit` तक पेजिनेट करता है**, जो **50** को default करता है — इसलिए `--all` अपने आप 50 rows पर रुकता है। जब यह जल्दी रुक जाता है तो response एक `next_cursor` ले जाता है resume करने के लिए; `"next_cursor": null` का मतलब है कि feed वास्तव में समाप्त हो गया।
 </Note>
 
-### Sessions
+### सत्र
 
 ```text
 fp sessions [OPTIONS]
 ```
 
-| Option | Description |
+| विकल्प | विवरण |
 | --- | --- |
-| `--limit`, `-n <n>` | अधिकतम कुल rows। डिफ़ॉल्ट: `50`। |
+| `--limit`, `-n <n>` | अधिकतम कुल row। डिफ़ॉल्ट: `50`। |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, या `7d`। |
 | `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC range; `--since` को override करता है। |
-| `--env <value>` | Environment filter; values को repeat या comma-separate करें। |
-| `--status <value>` | `done`, `error`, या `timeout`; values को repeat या comma-separate करें। |
-| `--agent-id <value>` | किसी भी selected agent को शामिल करने वाले sessions को match करें। |
-| `--session-id <value>` | Session filter; values को repeat या comma-separate करें। |
-| `--all` | Auto-paginate `--limit` तक। |
+| `--env <value>` | Environment filter; दोहराएं या comma-अलग values। |
+| `--status <value>` | `done`, `error`, या `timeout`; दोहराएं या comma-अलग values। |
+| `--agent-id <value>` | किसी भी चयनित agent से जुड़े सत्रों को मैच करें। |
+| `--session-id <value>` | Session filter; दोहराएं या comma-अलग values। |
+| `--all` | `--limit` तक auto-पेजिनेट करता है। |
 | `--cursor <token>` | एक opaque cursor से resume करें। |
-| `--page-size <n>` | `--all` के साथ rows per request; अधिकतम `200`। |
-| `--fields <csv>` | केवल selected fields return करें। |
-| `--full-ids` | Terminal output में session IDs को shorten न करें। |
-| `--agents` | Multi-agent sessions के लिए agent roster को expand करें। |
+| `--page-size <n>` | `--all` के साथ प्रति request rows; अधिकतम `200`। |
+| `--fields <csv>` | केवल चयनित फ़ील्ड return करें। |
+| `--full-ids` | टर्मिनल आउटपुट में सत्र IDs को छोटा न करें। |
+| `--agents` | बहु-एजेंट सत्रों के लिए agent roster विस्तारित करें। |
 
-### Evaluations
+### मूल्यांकन
 
 ```text
 fp evals [OPTIONS]
 ```
 
-| Option | Description |
+| विकल्प | विवरण |
 | --- | --- |
-| `--aggregate` | Individual evaluations के बजाय totals और per-score statistics दिखाएं। |
-| `--limit`, `-n <n>` | अधिकतम list rows। डिफ़ॉल्ट: `50`। |
-| `--since`, `--from`, `--to` | समय range को चुनें। |
-| `--env`, `--status`, `--agent-id`, `--session-id` | एक exact value प्रति filter तक narrow करें। |
-| `--score KEY:MIN..MAX` | Score range; repeatable और सभी ranges को match करना होगा। |
-| `--all`, `--cursor`, `--page-size` | List pagination को control करें। |
-| `--fields <csv>` | केवल selected fields return करें। |
-| `--full-ids` | पूर्ण session IDs दिखाएं। |
-| `--scores-full` | Terminal output में हर score दिखाएं। |
+| `--aggregate` | व्यक्तिगत मूल्यांकन के बजाय कुल और प्रति-score आँकड़े दिखाएं। |
+| `--limit`, `-n <n>` | अधिकतम सूची rows। डिफ़ॉल्ट: `50`। |
+| `--since`, `--from`, `--to` | समय सीमा का चयन करें। |
+| `--env`, `--status`, `--agent-id`, `--session-id` | प्रति filter एक सटीक मान तक सीमित करें। |
+| `--score KEY:MIN..MAX` | Score range; repeatable और सभी ranges को मैच करना चाहिए। |
+| `--all`, `--cursor`, `--page-size` | सूची पेजिनेशन को नियंत्रित करें। |
+| `--fields <csv>` | केवल चयनित फ़ील्ड return करें। |
+| `--full-ids` | पूर्ण सत्र IDs दिखाएं। |
+| `--scores-full` | टर्मिनल आउटपुट में हर score दिखाएं। |
 
-### Errors
+### त्रुटियां
 
 ```text
 fp errors [OPTIONS]
 ```
 
-| Option | Description |
+| विकल्प | विवरण |
 | --- | --- |
-| `--aggregate` | Rows को list करने के बजाय matching errors को summarize करें। |
-| `--limit`, `-n <n>` | अधिकतम list rows। डिफ़ॉल्ट: `50`। |
-| `--since`, `--from`, `--to` | समय range को चुनें। |
-| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | Error population को narrow करें। |
-| `--search <text>` | Payload text को search करें; repeatable। |
+| `--aggregate` | Rows सूचीबद्ध करने के बजाय मेल खाने वाली त्रुटियों को सारांशित करें। |
+| `--limit`, `-n <n>` | अधिकतम सूची rows। डिफ़ॉल्ट: `50`। |
+| `--since`, `--from`, `--to` | समय सीमा का चयन करें। |
+| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | त्रुटि population को सीमित करें। |
+| `--search <text>` | Payload text में खोजें; repeatable। |
 | `--order asc\|desc` | समय क्रम। |
-| `--all`, `--cursor`, `--page-size` | List pagination को control करें। |
-| `--fields <csv>` | केवल selected fields return करें। |
-| `--full-ids` | पूर्ण session IDs दिखाएं। |
+| `--all`, `--cursor`, `--page-size` | सूची पेजिनेशन को नियंत्रित करें। |
+| `--fields <csv>` | केवल चयनित फ़ील्ड return करें। |
+| `--full-ids` | पूर्ण सत्र IDs दिखाएं। |
 
-### Usage और filter values
+### उपयोग और फ़िल्टर मान
 
-| Command | Purpose |
+| कमांड | उद्देश्य |
 | --- | --- |
-| `fp usage` | वर्तमान metering window के लिए usage दिखाएं। |
-| `fp list envs` | Observed environments को list करें। |
-| `fp list agents` | Observed agent IDs को list करें। |
-| `fp list event_types` | Event types को list करें। |
-| `fp list score_filters` | Evaluation score keys को list करें। |
-| `fp list models` | Model names को list करें। |
-| `fp list hooks` | Hook names को list करें। |
-| `fp list tools` | Tool names को list करें। |
-| `fp list error_types` | Error types को list करें। |
+| `fp usage` | वर्तमान metering window के लिए उपयोग दिखाएं। |
+| `fp list envs` | अवलोकन किए गए environments को सूचीबद्ध करें। |
+| `fp list agents` | अवलोकन किए गए agent IDs को सूचीबद्ध करें। |
+| `fp list event_types` | Event types को सूचीबद्ध करें। |
+| `fp list score_filters` | मूल्यांकन score keys को सूचीबद्ध करें। |
+| `fp list models` | मॉडल नाम सूचीबद्ध करें। |
+| `fp list hooks` | Hook names को सूचीबद्ध करें। |
+| `fp list tools` | Tool names को सूचीबद्ध करें। |
+| `fp list error_types` | त्रुटि types को सूचीबद्ध करें। |
+| `fp list trigger_events` | Hook trigger events को सूचीबद्ध करें। |
+| `fp list eval_envs` | मूल्यांकन परिणामों वाले environments को सूचीबद्ध करें। |
+| `fp list metric_keys` | मूल्यांकन metric keys को सूचीबद्ध करें। |
 
-### Organizations
+### संगठन
 
-| Command | Purpose |
+| कमांड | उद्देश्य |
 | --- | --- |
-| `fp orgs list` | Accessible organizations को list करें। |
-| `fp orgs switch [SLUG]` | एक active organization को save करें; omitted होने पर prompts। |
+| `fp orgs list` | Accessible organizations को सूचीबद्ध करें। |
+| `fp orgs switch [SLUG]` | एक active organization को सहेजें; छोड़े जाने पर prompt करें। |
 | `fp orgs current` | Active organization दिखाएं। |
-| `fp orgs perms` | Active organization में आपकी permissions दिखाएं। |
+| `fp orgs perms` | Active organization में अपनी अनुमतियां दिखाएं। |
 
 ### API keys
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp keys list` | Organization keys को list करें। | `--show-id`; `--fields <csv>` |
+| `fp keys list` | संगठन keys को सूचीबद्ध करें। | `--show-id`; `--fields <csv>` |
 | `fp keys show NAME` | एक key और इसके grants दिखाएं। | — |
 | `fp keys create NAME` | एक key बनाएं और इसके secret को एक बार reveal करें। | `--permission-set`; `--add`; `--remove` |
-| `fp keys update NAME` | Permission set को replace करें या grants को adjust करें। | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp keys update NAME` | अनुमति सेट को replace करें या grants को adjust करें। | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
 | `fp keys regenerate NAME` | Secret को rotate करें और replacement को एक बार reveal करें। | `--yes`, `-y` |
-| `fp keys disable NAME` | एक key को permanently revoke करें। | `--yes`, `-y` |
+| `fp keys disable NAME` | एक key को स्थायी रूप से रद्द करें। | `--yes`, `-y` |
 
-Permission tokens `resource:action` का उपयोग करते हैं, जैसे `events:add`। `--add` को repeat करें, tokens को comma-separate करें, या `events:read.add` जैसे dotted actions का उपयोग करें।
+अनुमति tokens `resource:action` का उपयोग करते हैं, जैसे `events:add`। `--add` दोहराएं, tokens को comma-अलग करें, या dotted actions जैसे `events:read.add` का उपयोग करें।
 
-### Queries
+### क्वेरीज़
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp query list` | Saved queries को list करें। | `--show-id`; `--fields <csv>` |
+| `fp query list` | सहेजे गए queries को सूचीबद्ध करें। | `--show-id`; `--fields <csv>` |
 | `fp query show NAME` | एक query दिखाएं। | — |
-| `fp query create NAME` | एक query को save करें। | `--sql <text\|@file>`; `--description` |
+| `fp query create NAME` | एक query को सहेजें। | `--sql <text\|@file>`; `--description` |
 | `fp query update NAME` | एक query को update या rename करें। | `--name`; `--sql`; `--description`; `--yes`, `-y` |
-| `fp query delete NAME` | एक saved query को delete करें। | `--yes`, `-y` |
-| `fp query run [NAME]` | एक saved query या ad-hoc SQL को run करें। | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
-| `fp query schema [TABLE]` | Queryable tables को list करें या एक table को inspect करें। | — |
+| `fp query delete NAME` | एक सहेजे गए query को delete करें। | `--yes`, `-y` |
+| `fp query run [NAME]` | एक सहेजे गए query को चलाएं या ad-hoc SQL। | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
+| `fp query schema [TABLE]` | Queryable tables को सूचीबद्ध करें या एक table का निरीक्षण करें। | — |
 
-### Users
+### उपयोगकर्ता
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp users list` | Organization members को list करें। | `--active-only`; `--show-id` |
-| `fp users show EMAIL` | एक member और उनके grants दिखाएं। | — |
-| `fp users create EMAIL` | एक member को add करें। | `--permission-set`; `--add`; `--remove` |
-| `fp users update EMAIL` | एक member के grants को change करें। | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | Sign-in को disable करें। | `--yes`, `-y` |
-| `fp users enable EMAIL` | Sign-in को re-enable करें। | `--yes`, `-y` |
+| `fp users list` | संगठन के सदस्यों को सूचीबद्ध करें। | `--active-only`; `--show-id` |
+| `fp users show EMAIL` | एक सदस्य और उनके grants दिखाएं। | — |
+| `fp users create EMAIL` | एक सदस्य को जोड़ें। | `--permission-set`; `--add`; `--remove` |
+| `fp users update EMAIL` | एक सदस्य के grants को बदलें। | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp users disable EMAIL` | सदस्य को इस संगठन से हटाएं। उनका खाता और अन्य संगठन untouched हैं; उन्हें वापस लाने के लिए फिर से आमंत्रित करें। | `--yes`, `-y` |
+| `fp users enable EMAIL` | सेवानिवृत्त: Cloud अब उत्तर देता है कि एक सदस्य को हटाने से खाता अक्षम नहीं होता है, और उन्हें `fp users create` के साथ फिर से आमंत्रित करने के लिए। | `--yes`, `-y` |
 
-### Settings
+### सेटिंग्स
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp settings list` | Organization settings और current values को list करें। | — |
-| `fp settings schema` | Accepted values और descriptions दिखाएं। | — |
-| `fp settings set KEY` | एक existing setting को change करें। | `--value`, `--json-value`, `--file` में से बिल्कुल एक; optional `--yes`, `-y` |
+| `fp settings list` | संगठन सेटिंग्स और वर्तमान values सूचीबद्ध करें। | — |
+| `fp settings schema` | स्वीकृत values और descriptions दिखाएं। | — |
+| `fp settings set KEY` | एक existing setting को बदलें। | ठीक एक `--value`, `--json-value`, `--file`; वैकल्पिक `--yes`, `-y` |
 
-### Alerts
+### अलर्ट्स
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp alerts list` | Alert rules को list करें। | `--show-id` |
+| `fp alerts list` | अलर्ट rules को सूचीबद्ध करें। | `--show-id` |
 | `fp alerts show NAME` | एक alert दिखाएं। | — |
 | `fp alerts create NAME` | एक alert बनाएं। | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
-| `fp alerts update NAME` | एक alert को update या rename करें। | create options plus `--name`; `--yes`, `-y` |
+| `fp alerts update NAME` | एक alert को update या rename करें। | create options जमा `--name`; `--yes`, `-y` |
 | `fp alerts delete NAME` | एक alert को delete करें। | `--yes`, `-y` |
 | `fp alerts test NAME` | एक test notification भेजें। | `--channels`; `--yes`, `-y` |
 
-Alert severities हैं `info`, `warning`, और `critical`। Trigger kinds हैं `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound`, और `per_event`। Evaluation intervals 30 और 86,400 seconds के बीच होने चाहिए।
+Alert severities `info`, `warning`, और `critical` हैं। Trigger kinds `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound`, और `per_event` हैं। Evaluation intervals 30 और 86,400 सेकंड के बीच होने चाहिए।
 
-### Audits
+### ऑडिट्स
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp audits list` | Audits को list करें। | `--enabled-only`; `--show-id` |
+| `fp audits list` | ऑडिट्स को सूचीबद्ध करें। | `--enabled-only`; `--show-id` |
 | `fp audits show NAME` | एक audit definition और state दिखाएं। | — |
-| `fp audits create NAME` | एक audit बनाएं और तुरंत इसके first run को queue करें। | [create options](#audit-create-options) देखें। |
-| `fp audits edit NAME` | Audit settings को replace करें जबकि unspecified values को retain करें। | create definition options; `--name`; `--yes`, `-y` |
+| `fp audits create NAME` | एक audit बनाएं और तुरंत इसका पहला run queue करें। | [create options](#audit-create-options) देखें। |
+| `fp audits edit NAME` | Audit सेटिंग्स को replace करें जबकि unspecified values retain रखें। | create definition options; `--name`; `--yes`, `-y` |
 | `fp audits delete NAME` | एक audit, इसके findings, और run history को delete करें। | `--yes`, `-y` |
 | `fp audits run NAME` | एक manual run को queue करें। | — |
-| `fp audits runs NAME` | Run history को list करें। | `--limit`, `-n`; `--show-id` |
+| `fp audits runs NAME` | Run history को सूचीबद्ध करें। | `--limit`, `-n`; `--show-id` |
 | `fp audits context-show NAME` | Brief और reference URL fetch state दिखाएं। | — |
-| `fp audits context-set NAME` | Brief या reference URLs को change करें। | `--text`; `--text-file`; `--url`; `--clear-urls` |
+| `fp audits context-set NAME` | Brief या reference URLs को बदलें। | `--text`; `--text-file`; `--url`; `--clear-urls` |
 | `fp audits context-refresh NAME` | Reference URLs को re-fetch करें। | — |
-| `fp audits findings` | Findings को list करें। | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
+| `fp audits findings` | Findings को सूचीबद्ध करें। | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
 | `fp audits finding FINDING_ID` | एक finding और इसके evidence दिखाएं। | — |
 | `fp audits ack FINDING_ID` | एक finding को acknowledge करें। | `--reason` |
 | `fp audits mute FINDING_ID` | एक recurring pattern को suppress करें। | `--reason`; `--yes`, `-y` |
-| `fp audits dismiss FINDING_ID` | एक pattern को not actionable के रूप में mark करें और suppress करें। | `--reason`; `--yes`, `-y` |
-| `fp audits resolve FINDING_ID` | एक finding को fixed के रूप में mark करें बिना future suppression के। | `--yes`, `-y` |
+| `fp audits dismiss FINDING_ID` | एक pattern को not actionable चिह्नित करें और इसे suppress करें। | `--reason`; `--yes`, `-y` |
+| `fp audits resolve FINDING_ID` | एक finding को fixed चिह्नित करें बिना भविष्य के suppression के। | `--yes`, `-y` |
 | `fp audits reopen FINDING_ID` | एक finding को live queue में return करें और suppression को clear करें। | — |
 | `fp audits assign FINDING_ID` | Finding owner को set करें। | required `--to <email>` |
 
-#### Audit create options
+#### ऑडिट create विकल्प
 
 ```bash
 fp audits create checkout-reliability \
@@ -259,118 +371,122 @@ fp audits create checkout-reliability \
   --url https://runbooks.example.com/checkout
 ```
 
-| Option | Description |
+| विकल्प | विवरण |
 | --- | --- |
-| `--file <path>` | Definition को JSON के आधार पर set करें, या stdin के लिए `-` का उपयोग करें। Explicit flags file values को override करते हैं। |
+| `--file <path>` | JSON पर base करें, या stdin के लिए `-` का उपयोग करें। Explicit flags फ़ाइल values को override करते हैं। |
 | `--description <text>` | Failure question या purpose को state करें। |
-| `--enabled` / `--disabled` | Scheduling को on या off से start करें। डिफ़ॉल्ट: enabled। |
+| `--enabled` / `--disabled` | Scheduling को on या off से शुरू करें। डिफ़ॉल्ट: सक्षम। |
 | `--schedule-interval-secs <n>` | `3600`–`604800`। डिफ़ॉल्ट: `86400`। |
-| `--schedule-anchor <timestamp>` | ISO 8601 form में fixed UTC phase। डिफ़ॉल्ट: next 09:00 UTC। |
-| `--window-mode since_last\|fixed` | Last fully analyzed window के बाद continue करें या repeatedly एक rolling window को inspect करें। डिफ़ॉल्ट: `since_last`। |
+| `--schedule-anchor <timestamp>` | Fixed UTC phase ISO 8601 form में। डिफ़ॉल्ट: अगले 09:00 UTC। |
+| `--window-mode since_last\|fixed` | Last fully analyzed window के बाद जारी रखें या बार-बार एक rolling window का निरीक्षण करें। डिफ़ॉल्ट: `since_last`। |
 | `--lookback-window-secs <n>` | `3600`–`7776000`। डिफ़ॉल्ट: `604800`। |
 | `--scope '<json>'` | `environments`, `agent_ids`, या अन्य supported scope fields द्वारा filter करें। |
-| `--ignore-error-type <type>` | Error types को exclude करें; repeat या comma-separate करें। |
-| `--llm` / `--no-llm` | Agentic analysis को enable या disable करें। डिफ़ॉल्ट: enabled। |
+| `--ignore-error-type <type>` | Error types को exclude करें; दोहराएं या comma-अलग। |
+| `--llm` / `--no-llm` | Agentic analysis को enable या disable करें। डिफ़ॉल्ट: सक्षम। |
 | `--top-k <n>` | `1`–`500` findings को retain करें। डिफ़ॉल्ट: `50`। |
 | `--sensitivity low\|medium\|high` | Reporting sensitivity को set करें। डिफ़ॉल्ट: `medium`। |
 | `--channels '<json>'` | Notification channel array। |
 | `--text <brief>` | Inline brief, अधिकतम 8,192 characters। |
-| `--text-file <path>` | एक file से brief को read करें; `--text` के साथ mutually exclusive। |
-| `--url <https-url>` | एक public HTTPS reference को add करें; पांच बार तक repeat करें। |
+| `--text-file <path>` | फ़ाइल से brief को read करें; `--text` के साथ परस्पर exclusive। |
+| `--url <https-url>` | एक public HTTPS reference जोड़ें; पाँच बार तक repeat करें। |
 
-जब first run को इसकी आवश्यकता हो तो creation के दौरान context को include करें। Creation definition और context को एक साथ commit करता है queued run शुरू होने से पहले।
+Creation के दौरान context को शामिल करें जब पहले run को इसकी आवश्यकता हो। Creation definition और context को एक साथ commit करता है queue किए गए run के शुरू होने से पहले।
 
 <Note>
-  `fp audits run` asynchronous है। Latest run के succeed या fail होने तक `fp audits runs NAME` को poll करें इससे पहले कि आप इसके findings को read करें।
+  `fp audits run` asynchronous है। `fp audits runs NAME` को poll करें जब तक सबसे हाल ही का run सफल या विफल न हो इसके findings को read करने से पहले।
 </Note>
 
-### Issues
+### समस्याएं
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp issues list` | Issues को list करें। | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
-| `fp issues count` | Open या selected issue states को count करें। | `--state` |
-| `fp issues show INCIDENT_ID` | Issue details, comments, subscribers, और activity दिखाएं। | — |
-| `fp issues open` | एक manual या alert-linked issue को open करें। | required `--summary`; optional `--title`, `--alert-id`, `--severity` |
-| `fp issues ack INCIDENT_ID` | एक issue को acknowledge करें। | — |
-| `fp issues assign INCIDENT_ID` | Assignees को replace करें; clear करने के लिए option को omit करें। | repeatable `--assignee` |
-| `fp issues resolve INCIDENT_ID` | एक issue को resolve करें। | `--yes`, `-y` |
-| `fp issues comment-list INCIDENT_ID` | Comments को list करें। | — |
-| `fp issues comment-add INCIDENT_ID` | एक comment को add करें। | `--body`, `--file` में से बिल्कुल एक |
+| `fp issues list` | समस्याओं को सूचीबद्ध करें। Archived समस्याएं hidden हैं जब तक `--archived only` या `all`। | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id`; filters `--agent-id`, `--env`, `--machine`, `--source`, `--audit-id`, `--assignee` (email, `me`, `unassigned`), `--archived`, `--search`, `--since` |
+| `fp issues count` | Open या selected issue states count करें। | `--state`; `--alert-id`; `list` के समान filters |
+| `fp issues show INCIDENT_ID` | समस्या विवरण, comments, subscribers, और activity दिखाएं। | — |
+| `fp issues open` | एक manual या alert-linked समस्या को खोलें। | required `--summary`; वैकल्पिक `--title`, `--alert-id`, `--severity` |
+| `fp issues ack INCIDENT_ID` | एक समस्या को acknowledge करें। | — |
+| `fp issues assign INCIDENT_ID` | Assignees को replace करें; उन्हें clear करने के लिए option को छोड़ें। | repeatable `--assignee` |
+| `fp issues resolve INCIDENT_ID` | एक समस्या को resolve करें: समस्या fixed है। एक recurring audit finding इसे reopen करता है। | `--yes`, `-y` |
+| `fp issues close INCIDENT_ID` | एक समस्या को close करें: आप इसके साथ किए जा चुके हैं, fixed या नहीं। एक recurrence इसे reopen नहीं करता है। | `--yes`, `-y` |
+| `fp issues archive INCIDENT_ID` | एक समस्या को बोर्ड से हटाएं कि वह कैसे समाप्त हुई बदले बिना। | — |
+| `fp issues unarchive INCIDENT_ID` | एक archived समस्या को बोर्ड पर वापस रखें। | — |
+| `fp issues clear` | एक audit की open समस्याओं को close और archive करें और उनके पीछे की findings को resolve करें। Cleared समस्याएं closed रहती हैं; एक pattern जो recurs एक नई समस्या खोलता है। Command को ठीक एक `--audit`, `--all-audits` या `--everything` लेता है, लेकिन FailproofAI Cloud अब केवल `--audit` स्वीकार करता है और दोनों wider scopes को `422` के साथ उत्तर देता है। | `--audit` (या `--all-audits`, `--everything`); `--dry-run`; `--yes`, `-y` |
+| `fp issues comment-list INCIDENT_ID` | Comments को सूचीबद्ध करें। | — |
+| `fp issues comment-add INCIDENT_ID` | एक comment जोड़ें। | ठीक एक `--body`, `--file` |
 | `fp issues comment-delete INCIDENT_ID COMMENT_ID` | एक comment को delete करें। | `--yes`, `-y` |
-| `fp issues subscribers INCIDENT_ID` | Subscribers को list करें। | — |
+| `fp issues subscribers INCIDENT_ID` | Subscribers को सूचीबद्ध करें। | — |
 | `fp issues subscribe INCIDENT_ID` | अपने आप को या किसी अन्य operator को subscribe करें। | `--email` |
 | `fp issues unsubscribe INCIDENT_ID` | एक subscription को remove करें। | `--email` |
 
-Valid issue states हैं `firing`, `acknowledged`, और `resolved`। Standalone issue severities हैं `info`, `warning`, और `critical`।
+समस्याओं को Cloud dashboard में **insights** कहा जाता है (**analyse → insights**)। Valid issue states `firing`, `acknowledged`, `resolved`, और `closed` हैं। Standalone issue severities `info`, `warning`, और `critical` हैं।
 
-### Cloud assistant
+### Failproof एजेंट
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp agent health` | Assistant availability और configuration को check करें। | — |
-| `fp agent models` | Available assistant models को list करें। | — |
-| `fp agent chats` | Saved chats को list करें। | — |
-| `fp agent ask [MESSAGE]` | एक chat को start या continue करें; message omitted होने पर stdin को read करें। | `--chat`; `--model`; `--page-context` |
-| `fp agent show CHAT_ID` | एक saved conversation दिखाएं। | — |
-| `fp agent rename CHAT_ID` | एक conversation को rename करें। | required `--title` |
-| `fp agent delete CHAT_ID` | एक conversation को delete करें। | `--yes`, `-y` |
+| `fp agent health` | Failproof agent की availability और configuration की जांच करें। | — |
+| `fp agent models` | Failproof agent के लिए उपलब्ध models को सूचीबद्ध करें। | — |
+| `fp agent chats` | सहेजे गए chats को सूचीबद्ध करें। | — |
+| `fp agent ask [MESSAGE]` | एक chat को शुरू या जारी रखें; जब message को छोड़ा जाए तो stdin से read करें। | `--chat`; `--model`; `--page-context`; `--approve` |
+| `fp agent show CHAT_ID` | एक सहेजी गई बातचीत दिखाएं। | — |
+| `fp agent rename CHAT_ID` | एक बातचीत को rename करें। | required `--title` |
+| `fp agent delete CHAT_ID` | एक बातचीत को delete करें। | `--yes`, `-y` |
 
-### Policies
+### नीतियां
 
-Cloud-managed policy versions। **Session-only** — यहां हर command एक API key के तहत exit `2` पर जाता है, किसी भी request से पहले, क्योंकि ये root-only write routes हैं जानबूझकर `/v1` से अनुपस्थित हैं।
+Cloud-managed policy versions। **Session-only** — यहाँ हर command एक API key के तहत exit `2` करता है, किसी भी request से पहले, क्योंकि ये root-only write routes हैं जानबूझकर `/v1` से absent हैं।
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp policies list` | Policy versions को list करें। | `--json` |
-| `fp policies show POLICY_ID` | एक policy अपने source के साथ दिखाएं। | — |
-| `fp policies publish NAME PATH` | एक local `.mjs` से एक version को mint करें। | `--description`; `--no-verify` |
-| `fp policies enable POLICY_ID` | इसे हर deployment में वापस add करें जहां से इसे remove किया गया था, हर एक पर एक नई generation को mint करते हुए। | `--yes`, `-y` |
-| `fp policies disable POLICY_ID` | इसे हर deployment से remove करें जो इसे carry कर रहा है, हर एक पर एक नई generation को mint करते हुए। | `--yes`, `-y` |
+| `fp policies list` | Policy versions को सूचीबद्ध करें, प्रत्येक की kind (`regex`, `jev`, `both`) और Jev check names के साथ। | `--json` |
+| `fp policies show POLICY_ID` | एक policy, इसके source और इसके Jev checks के साथ दिखाएं। | — |
+| `fp policies publish NAME [PATH]` | एक version को mint करें: JavaScript (`regex`, default), एक JSON declarations फ़ाइल से Jev checks (`jev`), या दोनों, जहाँ JavaScript अपने खुद के checks द्वारा reviewable है। | `--kind`; `--source`; `--semantic`; `--description`; `--no-verify` |
+| `fp policies enable POLICY_ID` | इसे हर deployment में वापस जोड़ें जहाँ इसे हटाया गया था, प्रत्येक पर एक नई generation mint करते हुए। | `--yes`, `-y` |
+| `fp policies disable POLICY_ID` | इसे हर deployment से हटाएं जो इसे ले जाता है, प्रत्येक पर एक नई generation mint करते हुए। | `--yes`, `-y` |
 | `fp policies delete POLICY_ID` | एक policy version को delete करें। | `--yes`, `-y` |
-| `fp policies test PATH` | एक synthetic context के against एक policy को locally run करें। हर policy के `match` filter को apply करता है, तो एक जो given event/tool को cover नहीं करता है `skipped` के रूप में rather than run किया जाता है। | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | Assistant के साथ एक policy को draft करें। `policies:write` की जरूरत है। | — |
+| `fp policies test PATH` | एक policy को locally एक synthetic context के खिलाफ चलाएं। प्रत्येक policy के `match` filter को लागू करता है, इसलिए जो दिए गए event/tool को कवर नहीं करता वह `skipped` रिपोर्ट किया जाता है। | `--event`; `--tool`; `--command`; `--file`; `--expect` |
+| `fp policies compose PROMPT` | Failproof agent के साथ एक policy का मसौदा तैयार करें; default में यह केवल draft को print करता है। `policies:write` की आवश्यकता है। | `--out`; `--publish POLICY_ID` |
 
-### Fleet
+### फ़्लीट
 
-कौन से machines कौन सी policies को run करते हैं। **Session-only**, ऊपर जैसा ही कारण।
+कौन सी machines कौन सी policies चलाती हैं। **Session-only**, ऊपर के समान कारण।
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
-| `fp fleet list` | Enrolled machines और उनकी deployment generation को list करें। | — |
-| `fp fleet show MACHINE_ID` | एक machine को currently run कर रहा policy set। | — |
-| `fp fleet deploy MACHINE_ID` | **Machine के पूरे policy set को replace करता है।** Plan को print करता है और एक interactive terminal बिना `--json` पर ही पूछता है। | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
-| `fp fleet diff MACHINE_ID` | एक machine को दूसरी deployment के against compare करें। | — |
-| `fp fleet history MACHINE_ID` | एक machine के लिए past deployments। | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | एक past generation के policy set को reinstate करें, एक नई generation के रूप में। | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID` | एक machine को एक readable name दें। | required `--name` |
+| `fp fleet list` | Enrolled machines और उनके deployment generation को सूचीबद्ध करें। | — |
+| `fp fleet show MACHINE_ID` | Policy set जो एक machine वर्तमान में चलाता है, Jev mode FailproofAI Cloud ने इससे derived किया है, और policy errors यह रिपोर्ट किया है। | — |
+| `fp fleet deploy MACHINE_ID` | **Machine के entire policy set को replace करता है।** योजना को print करता है और केवल एक interactive terminal पर `--json` के बिना ask करता है। Jev एक machine के लिए on है जबकि एक `jev` या `both` policy इसे deploy किया जाता है; `:observe` के साथ trial one करें। | `--add`; `--remove`; `--set`; `--target POLICY=INTEGRATION[/agt_ID]` (scope एक assignment को एक integration या एक agent तक; OR के लिए repeat); `--all-agents POLICY` (उस scope को clear करें); `--create`; `--yes`, `-y` |
+| `fp fleet diff MACHINE_ID` | एक machine को दूसरे deployment के विरुद्ध तुलना करें। | — |
+| `fp fleet history MACHINE_ID` | एक machine के लिए past deployments, Jev mode के साथ प्रत्येक एक था। | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | एक past generation के policy set को एक नई generation के रूप में reinstate करें। | `--yes`, `-y` |
+| `fp fleet rename MACHINE_ID LABEL` | एक machine को एक readable name दें। `policies:write` की आवश्यकता है। | — |
 
 ### Guardrails
 
-Enforcement ने वास्तव में क्या किया। **Session-only**, ऊपर जैसा ही कारण।
+Enforcement वास्तव में क्या करता था। **Session-only**, ऊपर के समान कारण।
 
-| Command | Purpose | Options |
+| कमांड | उद्देश्य | विकल्प |
 | --- | --- | --- |
 | `fp guardrails summary` | Coverage, blocked/evaluated totals, एक deny sparkline, और per-policy table। | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
-| `fp guardrails timeline` | Window के ऊपर bucketed decisions, हर policy source के across summed। | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails timeline` | Window पर bucketed decisions, हर policy source के साथ summed। | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
 
-## Global flags
+## ग्लोबल फ़्लैग
 
-| Flag | Description |
+| फ़्लैग | विवरण |
 | --- | --- |
-| `--json` | Machine-readable JSON को emit करें। |
-| `--base-url <url>` | एक self-hosted या development dashboard का उपयोग करें। |
-| `--org <slug>` | इस invocation के लिए एक organization को select करें। |
+| `--json` | Machine-readable JSON emit करें। Errors में failed request का `request_id` शामिल है। |
+| `--base-url <url>` | एक self-hosted या development dashboard का उपयोग करें। यह `https://` होना चाहिए; सादा `http://` केवल `localhost` और loopback addresses के लिए स्वीकृत है। |
+| `--org <slug>` | इस invocation के लिए एक organization का चयन करें। |
 | `--token <token>` | Saved user-session token को override करें। |
-| `--api-key <key>` | एक API key के साथ automation को authenticate करें; कभी save नहीं किया जाता। |
+| `--api-key <key>` | Automation को एक API key के साथ authenticate करें; कभी सहेजा नहीं। |
 | `--timeout <seconds>` | HTTP timeout; सकारात्मक होना चाहिए। डिफ़ॉल्ट: `30`। |
-| `--quiet`, `-q` | stderr पर status output को suppress करें। |
+| `--quiet`, `-q` | stderr पर status output suppress करें। |
 | `--no-color` | Colored output को disable करें। |
 | `--insecure` / `--secure` | TLS certificate verification को disable या restore करें। |
 | `--version` | Unboxed version को print करें और exit करें। |
-| `--help`, `-h` | Help दिखाएं। |
+| `--help`, `-h` | सहायता दिखाएं। |
 
-`--api-key` automation के लिए intended है। Login, organization switching, और assistant commands को एक user session की आवश्यकता है।
+`--api-key` automation के लिए intended है। Login, organization switching, और failproof agent commands को एक user session की आवश्यकता है।
 
 ## Environment variables
 
@@ -382,18 +498,18 @@ Enforcement ने वास्तव में क्या किया। **S
 | `FP_API_KEY` | `--api-key` |
 | `FP_JSON` | `--json` |
 | `FP_INSECURE` | `--insecure` |
-| `FP_HOME` | CLI configuration directory को relocate करें (डिफ़ॉल्ट `~/.failproofai/fpcli`)। |
+| `FP_HOME` | CLI configuration directory को relocate करें (default `~/.failproofai/fpcli`)। |
 | `FP_ANALYTICS_DISABLED` या `DO_NOT_TRACK` | Anonymous CLI analytics को disable करें। |
 | `NO_COLOR` | Colored output को disable करें। |
 
-Explicit flags environment variables को override करते हैं, जो saved configuration को override करते हैं। API-key mode में, `--org` या `FP_ORG` के साथ tenant को explicitly select करें।
+Explicit flags environment variables को override करते हैं, जो saved configuration को override करते हैं। API-key mode में, explicitly `--org` या `FP_ORG` के साथ tenant का चयन करें।
 
 <Warning>
-  इन के `AGENTEYE_*` spellings **`fp` द्वारा read नहीं किए जाते** और कभी नहीं थे — CLI `FP_*` (`fp_cli/app.py`) को declare करता है, और एक unknown variable एक error नहीं है। `AGENTEYE_DASHBOARD_URL` को set करने से CLI को retarget नहीं किया जाता; इसे ignore किया जाता है और command silently saved dashboard के against run होता है।
+  इनके `AGENTEYE_*` spellings को `fp` द्वारा **read नहीं किया जाता है** और कभी नहीं थे — CLI `FP_*` को declare करता है (`fp_cli/app.py`), और एक unknown variable एक error नहीं है। `AGENTEYE_DASHBOARD_URL` को set करना CLI को retarget नहीं करता है; इसे ignore किया जाता है और command silently saved dashboard के विरुद्ध चलता है।
 
-  `AGENTEYE_HOME` और `AGENTEYE_ENVIRONMENT` अभी भी exist करते हैं, लेकिन वे **collector और telemetry SDK** को belong करते हैं, इस CLI को नहीं।
+  `AGENTEYE_HOME` और `AGENTEYE_ENVIRONMENT` अभी भी exist करते हैं, लेकिन वे **collector और telemetry SDK** से belong करते हैं, इस CLI से नहीं।
 </Warning>
 
 <Warning>
-  जो commands delete, revoke, suppress, resolve, या replace configuration करते हैं वे डिफ़ॉल्ट रूप से prompt करते हैं। `--yes` को केवल active organization और target को verify करने के बाद उपयोग करें।
+  Commands जो delete, revoke, suppress, resolve, या configuration को replace करते हैं default पर prompt करते हैं। केवल `--yes` का उपयोग active organization और target verify करने के बाद करें।
 </Warning>

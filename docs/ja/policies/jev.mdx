@@ -4,42 +4,42 @@ description: "Jevのライブレビューをゲート付きツール呼び出し
 icon: "shield-check"
 ---
 
-Jevは、エージェントへの指示内容に照らしてツール呼び出しを読み取ります。文字列マッチングポリシーが有効な操作をブロックしたり、コンテキストが必要なリスクのあるアクションを見逃したりする場合に使用してください。`PreToolUse` または `PermissionRequest` ゲートで、既存のポリシーと並行して判断を返します。セッション終了**後**のスコアリングには、[Jev evaluations](/ja/evaluations/jev) を使用してください。
+Jevは、エージェントへの指示内容と照らし合わせてツール呼び出しを読み取ります。文字列マッチングポリシーが正当な作業をブロックしたり、コンテキストが必要なリスクのある操作を見逃したりする場合に使用してください。`PreToolUse` または `PermissionRequest` ゲートで、既存のポリシーと並行して判定を返します。セッション終了**後**にスコアを取得する場合は、[Jev evaluations](/ja/evaluations/jev)を使用してください。
 
 ## オブザーブモードで開始する
 
-Failproof AI をインストールし、[対応ハーネス](/ja/reference/harnesses)にフックをアタッチしてください。failproofai 1.0.8-beta.0 以降が必要です。
+Failproof AI をインストールし、[サポートされているハーネス](/ja/reference/harnesses)にフックをアタッチします。failproofai 1.0.8-beta.0 以降を使用してください。
 
-Failproof AI にはJevチェックが同梱されていません。パックとしてインストールする必要があります。インストールしなければ、Jevに問い合わせる内容がなく、呼び出されることもありません：
+Failproof AI にはJevチェックが含まれていません。パックとしてインストールしてください。インストールしない場合、Jevに問い合わせる内容がなく、呼び出されません。
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-次に、リクエストをJevへ送信するルートを選択します：
+次に、リクエストをJevに送るルートを選択します。
 
 | ルート | 最初のステップ |
 | --- | --- |
-| FailproofAI Cloud | `jev:evaluate` 権限を持つ **machine** キーで接続します。Jev設定がないマシンでは、`failproofai config` を実行するとオブザーブモードでJevが有効になります。 |
-| 独自のプロバイダー | ローカルダッシュボードで **Settings → Jev** を開き、プロバイダーを選択してトークンを貼り付け、**observe** を選択します。または `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` を実行します。 |
+| FailproofAI Cloud | `jev:evaluate` 権限を持つ **machine** キーで接続します。Jev設定のないマシンでは、`failproofai config` でJevをオブザーブモードで有効にできます。 |
+| 独自プロバイダー | ローカルダッシュボードで **Settings → Jev** を開き、プロバイダーを選択してトークンを貼り付け、**observe** を選択します。または `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` を実行します。 |
 
-![ローカルダッシュボードのJev設定画面：Jevを有効にする前のプロバイダー、エンドポイント、トークン、オブザーブモード。](/images/dashboard/jev-settings.png)
+![ローカルダッシュボードのJev設定画面：プロバイダー、エンドポイント、トークン、およびJevを有効にする前のオブザーブモード。](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` はエンドポイントを確認します。フックパスを確認するには、フックを設定したエージェントにファイル読み取りツールで `README.md` を参照するよう指示してください。そのツール呼び出しがセッションに表示されることを確認し、[ローカルダッシュボード](/ja/reference/local-dashboard#review-policy-activity)の **Policies → Activity** で内容を確認します。`status` のJevカウントが増加していれば正常です。オブザーブモードでは、Jevが下したであろう判断を記録しつつ、実際には既存のポリシー結果が適用されます。
+`test` はエンドポイントを確認します。フックのパスを確認するには、フックを設定したエージェントに `README.md` のファイル読み取りツールを使用させてください。そのツール呼び出しがセッションに表示されることを確認し、[ローカルダッシュボード](/ja/reference/local-dashboard#review-policy-activity)の **Policies → Activity** で内容を確認します。`status` のJevカウントが増加しているはずです。オブザーブモードでは、既存のポリシー結果はそのまま適用されながら、Jevが判定したであろう内容が記録されます。
 
 ## 適用タイミングを決定する
 
-**hard** ポリシーは常に最終決定権を持ちます。Jevが deny を覆せるのは、明示的に **reviewable** とマークされたポリシーに限り、かつJevがそのポリシーの指定された懸念事項を確認した場合のみです。クリアランスに依存する前に、[ポリシーの権限](/ja/policies/authority)を確認してください。Jevは独自に警告または拒否を行うこともできます。Jevが判断できない場合は、ポリシーの結果がその呼び出しを決定します。
+**hard** ポリシーは常に最終決定権を持ちます。Jevは、明示的に **reviewable** とマークされたポリシーの deny のみを、そのポリシーの指定された懸念事項を確認した場合に限りクリアできます。クリアランスを利用する前に、[policy authority](/ja/policies/authority)を確認してください。Jevは独自に警告または deny を出すこともできます。Jevが判定できない場合は、ポリシーの結果がその呼び出しの判断となります。
 
-オブザーブの結果が期待どおりになったら、**Settings → Jev** でエンフォースモードに切り替えるか、次のコマンドを実行してください：
+オブザーブの結果が適切であることを確認したら、**Settings → Jev** でエンフォースモードに切り替えるか、次を実行してください。
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-プロバイダーURL、Cloudキー、設定、フォールバック、各リクエストで送信されるデータについては、[Jev integration reference](/ja/reference/jev) を参照してください。
+プロバイダーURL、Cloudキー、設定、フォールバック、各リクエストで送信されるデータについては、[Jev integration reference](/ja/reference/jev)を参照してください。

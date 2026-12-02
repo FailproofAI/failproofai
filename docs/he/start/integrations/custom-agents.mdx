@@ -1,13 +1,13 @@
 ---
-title: "סוכנים מותאמים"
-sidebarTitle: "סוכנים מותאמים"
-description: "הפעל סוכן שכתבת בעצמך, או framework ללא adapter."
+title: "סוכנים מותאמים אישית"
+sidebarTitle: "סוכנים מותאמים אישית"
+description: "הוספת אינסטרומנטציה לסוכן שכתבת בעצמך, או לפריימוורק שאין לו מתאם."
 icon: "code"
 ---
 
-עבור סוכן שכתבת בעצמך, או framework שאין ל-Failproof AI adapter בשבילו. אין כלום להפעיל: אתה פולט את האירועים.
+הדף הזה מיועד לסוכן שכתבת בעצמך, או לפריימוורק שאין לו מתאם ב-Failproof AI. אין כאן פריימוורק שצריך לבצע עליו אינסטרומנטציה: את האירועים אתה פולט בעצמך.
 
-זה אותו API שלושת ה-adapters של framework קוראים תחתיו. הם טבלאות תרגום מעליו.
+זהו אותו API שארבעת מתאמי הפריימוורק קוראים לו מאחורי הקלעים. הם בסך הכול טבלאות תרגום שנבנו מעליו.
 
 ## התקנה
 
@@ -15,9 +15,9 @@ icon: "code"
 pip install failproofai-sdk
 ```
 
-ללא extras וללא dependencies.
+בלי extras ובלי תלויות.
 
-## הפעלה
+## אינסטרומנטציה
 
 ```python
 import failproofai_sdk
@@ -30,27 +30,27 @@ with failproofai_sdk.session():                 # one run
             t.output = search(q)                # one tool call
 ```
 
-קרא זאת מלמעלה למטה וזה אומר מה זה אומר:
+קרא את הקוד מלמעלה למטה, והוא מסביר את עצמו:
 
-| עטוף את זה ב- | כדי לומר |
+| במה לעטוף | מה זה אומר |
 | --- | --- |
-| `session()` | אירועים אלה שייכים לאותה הרצה |
-| `agent()` | משהו עושה עבודה — תן לו שם שהיית מזהה ברשימה |
+| `session()` | האירועים האלה שייכים לאותה הרצה |
+| `agent()` | משהו מבצע עבודה — תן לו שם שתזהה ברשימה |
 | `tool_call()` | זה כלי אחד, וזה מה שהוא החזיר |
 
-ומה כל אחד בעצם פולט:
+ומה כל אחד מהם פולט בפועל:
 
-| Scope | פולט | מטרה |
+| היקף | פולט | תפקיד |
 | --- | --- | --- |
-| `session()` | כלום | קושר session id, מקבץ הרצה אחת |
-| `agent()` | `agent_start`, `agent_end` | סוגריים יחידת עבודה |
-| `tool_call()` | `tool_use`, `tool_result` | סוגריים כלי אחד ומודד אותו |
+| `session()` | כלום | קושר מזהה session שמקבץ הרצה אחת |
+| `agent()` | `agent_start`, `agent_end` | תוחם יחידת עבודה |
+| `tool_call()` | `tool_use`, `tool_result` | תוחם כלי אחד ומודד אותו |
 
-הכל בתוך יכול להשמיט `session_id` ו-`agent_id`. ה-scopes קושרים identity על context variables וכל קריאת event קוראת אותו בחזרה, אז אתה לעולם לא מעביר ids דרך הפונקציות שלך.
+כל מה שבתוך ההיקפים יכול להשמיט את `session_id` ואת `agent_id`. ההיקפים קושרים את הזהות למשתני הקשר (context variables), וכל קריאה לשיטת אירוע קוראת אותה משם, כך שלעולם לא צריך להעביר מזהים מפונקציה לפונקציה.
 
-כל שלושה עובדים תחת `async with` וגם תחת `with`.
+שלושתם עובדים גם עם `async with`, ולא רק עם `with`.
 
-קינון של agents בונה את העץ. `parent_id` וdeep מחושבים מהstach:
+קינון סוכנים בונה את העץ. `parent_id` והעומק מחושבים מתוך המחסנית:
 
 ```python
 with failproofai_sdk.session():
@@ -59,22 +59,22 @@ with failproofai_sdk.session():
             ...
 ```
 
-## איך scope סוגר
+## איך היקף נסגר
 
 `agent()` מטפל בחריגות בשבילך:
 
 | מה קרה | אירועים | תוצאה |
 | --- | --- | --- |
-| כלום לא עלה | `agent_end` | `success` |
-| `Exception` | `error`, אחר כך `agent_end` | `failed` |
-| `KeyboardInterrupt`, `SystemExit` | `error`, אחר כך `agent_end` | `failed` |
+| לא נזרקה חריגה | `agent_end` | `success` |
+| `Exception` | `error`, ואחריו `agent_end` | `failed` |
+| `KeyboardInterrupt`, `SystemExit` | `error`, ואחריו `agent_end` | `failed` |
 | `CancelledError`, `GeneratorExit` | `agent_end` בלבד | `cancelled` |
 
-האירוע מופק לפני `agent_end`, כי הדashboard סוגר את span ב-`agent_end` וכל דבר אחרי זה מיוחס לכלום. ביטול איננו כשל, אז runs שבוטלו לא מזהמים את משטח השגיאות. החריגה תמיד מופעלת מחדש: scope לעולם לא ניחנק.
+השגיאה נפלטת לפני `agent_end`, כי ה-dashboard סוגר את ה-span ב-`agent_end`, וכל מה שמגיע אחריו לא משויך לשום דבר. ביטול אינו כישלון, ולכן הרצות שבוטלו לא מזהמות את תצוגת השגיאות. החריגה תמיד נזרקת מחדש: היקף אף פעם לא בולע אותה.
 
-## שיטות האירוע
+## שיטות האירועים
 
-שש עשרה שיטות בשבע משפחות. רובן בזוגות — אתה פולט את פותח, אחר כך את הסוגר, ו-SDK מודד את ה-span ביניהם.
+חמש עשרה שיטות בשש משפחות. רובן באות בזוגות — אתה פולט את אירוע הפתיחה ואחריו את אירוע הסגירה, וה-SDK מודד את ה-span שביניהם.
 
 | משפחה | פותח | סוגר | עצמאי |
 | --- | --- | --- | --- |
@@ -83,23 +83,22 @@ with failproofai_sdk.session():
 | **מודלים** | `model_request` | `model_response` | — |
 | **כלים** | `tool_use` | `tool_result` | — |
 | **Hooks** | `hook_triggered` | `hook_completed` | — |
-| **אנשים** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
+| **בני אדם** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
 | **כשלים** | — | — | `error` |
-| **דוחות עצמיים** | — | — | `self_report` |
 
 <Tip>
-  העדף את ה-scopes — `agent()` ו-`tool_call()` — בכל מקום שהם מתאימים. הם מובטחים אירוע סגירה גם כאשר הגוף עולה. הגע בשיטות אלה ישירות כאשר זרימת הקנטרול שלך אינה קינה, כמו קריאת מודל בתוך עוזר.
+  העדף את ההיקפים — `agent()` ו-`tool_call()` — בכל מקום שהם מתאימים. הם מבטיחים שאירוע הסגירה ייפלט גם כשגוף הבלוק זורק חריגה. פנה לשיטות האלה ישירות כשזרימת הבקרה שלך לא בנויה בצורה מקוננת, למשל כשהקריאה למודל מתבצעת בתוך פונקציית עזר.
 </Tip>
 
 <CodeGroup>
-```python סוכנים
+```python Agents
 failproofai_sdk.event.agent_start(agent_id="planner", goal="find the cheapest flight")
 failproofai_sdk.event.agent_end(agent_id="planner", outcome="success", summary="...")
 failproofai_sdk.event.agent_pause(pause_id="p1", reason="awaiting approval")
 failproofai_sdk.event.agent_resume(pause_id="p1")
 ```
 
-```python מודלים
+```python Models
 failproofai_sdk.event.model_request(
     model="gpt-4o-mini",
     messages=[{"role": "user", "content": "..."}],
@@ -115,7 +114,7 @@ failproofai_sdk.event.model_response(
 )
 ```
 
-```python כלים
+```python Tools
 failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", input={"q": "..."})
 failproofai_sdk.event.tool_result(tool_name="search", tool_call_id="c1", output="...")
 ```
@@ -125,14 +124,14 @@ failproofai_sdk.event.hook_triggered(hook_name="retrieve", hook_id="h1", trigger
 failproofai_sdk.event.hook_completed(hook_name="retrieve", hook_id="h1", outcome="success")
 ```
 
-```python אנשים
+```python Humans
 failproofai_sdk.event.human_wait(input_id="i1", prompt="Approve?", options=["yes", "no"])
 failproofai_sdk.event.human_input(input_id="i1", response="yes")
 failproofai_sdk.event.human_pause(reason="operator paused the run", user_id="dana")
 failproofai_sdk.event.human_interrupt(reason="operator stopped the run", at_step="step_3")
 ```
 
-```python כשלים
+```python Failures
 failproofai_sdk.event.error(
     error_type="TimeoutError",
     message="provider timed out after 30s",
@@ -142,23 +141,23 @@ failproofai_sdk.event.error(
 </CodeGroup>
 
 <Note>
-  **שתי משפחות האנשים מכוונות בכיוונים מנוגדים.**
+  **שתי משפחות בני האדם פועלות בכיוונים הפוכים.**
 
   | שיטות | משמעות |
   | --- | --- |
-  | `human_wait` / `human_input` | ה**סוכן שאל אדם** — שער אישור, שאלה הבהרה |
-  | `human_pause` / `human_interrupt` | **אדם פעל על הסוכן** — כפתור עצור, operator pause |
+  | `human_wait` / `human_input` | **הסוכן פנה לאדם** — שער אישור, שאלת הבהרה |
+  | `human_pause` / `human_interrupt` | **אדם פעל על הסוכן** — כפתור עצירה, השהיה של מפעיל |
 
-  אף framework לא משדר את הצמד השני, אז זה תמיד שלך לפלוט.
+  אף פריימוורק לא מסמן את הזוג השני, ולכן תמיד תצטרך לפלוט אותו בעצמך.
 </Note>
 
 <Warning>
-  **עבור `request_id` כאשר קריאות מודל פועלות בו זמנית.** בלעדיו, בקשות ותגובות משתווקות בסדר הגעה לכל agent — וקריאות בו זמנית משתווקות בעיה, וקשור כל תגובה לבקשה הלא נכונה.
+  **העבר `request_id` כשקריאות למודל רצות במקביל.** בלעדיו, בקשות ותגובות מזווגות לפי סדר ההגעה בכל סוכן — וקריאות מקבילות מזווגות לא נכון, כך שכל תגובה מוצמדת לבקשה הלא נכונה.
 </Warning>
 
 ## דוגמה
 
-לולאה tool-calling נגד OpenAI API, בלי agent framework:
+לולאת קריאות לכלים מול ה-API של OpenAI, בלי פריימוורק סוכנים:
 
 ```python
 import json
@@ -205,11 +204,11 @@ with failproofai_sdk.session():
                 })
 ```
 
-זה מייצר את אותן שישה סוגי אירועים שה-adapter היה נותן לך. הגרסה runnable הקמלטית, עם הגדרות הכלים, משלוחים במאגר SDK תחת `docs/manual/examples/`.
+הקוד הזה מפיק את אותם שישה סוגי אירועים שמתאם היה נותן לך. הגרסה המלאה והניתנת להרצה, כולל הגדרות הכלים, נמצאת במאגר של ה-SDK תחת `docs/manual/examples/`.
 
-## Threads ו-async
+## חוטים ו-async
 
-Context variables משדרות ל-asyncio tasks באופן אוטומטי. הם אינם משדרים לthreads חדשים, כי thread מתחיל עם context ריק.
+משתני הקשר עוברים אוטומטית למשימות asyncio. הם לא עוברים לחוטים חדשים, כי חוט מתחיל עם הקשר ריק.
 
 ```python
 # asyncio: nothing to do
@@ -222,35 +221,35 @@ threading.Thread(target=failproofai_sdk.propagate(work)).start()
 loop.run_in_executor(None, failproofai_sdk.propagate(work), x)
 ```
 
-בלי `propagate()`, אירועי ה-worker מעלים TypeError בשם התיקיה במקום נחיתה בלא session. זה מכוון: אירוע ללא session דלוק על ידי ingest וענה `200`, שהוא הכשל השקט שה-identity layer קיימת כדי למנוע.
+בלי `propagate()`, קריאות האירועים ב-worker זורקות `TypeError` שמציין את התיקון, במקום שהאירועים ינחתו בלי session. זה מכוון: ה-ingest מדלג על אירוע בלי session ועונה `200`, וזה בדיוק הכשל השקט ששכבת הזהות נועדה למנוע.
 
-## הפעל framework ללא adapter
+## אינסטרומנטציה לפריימוורק שאין לו מתאם
 
-כל agent framework נותן לך את אותן שלושה seams. מיפה אותם ויש לך עקבות שלם — ארבעת ה-adapters המשלוחים עושים כלום יותר מזה.
+כל פריימוורק סוכנים נותן לך את אותן שלוש נקודות חיבור. מפה אותן ותקבל trace מלא — ארבעת המתאמים שמגיעים עם ה-SDK לא עושים יותר מזה.
 
-| ה-seam | מה אתה כותב | מה נוחת |
+| נקודת החיבור | מה אתה כותב | מה נרשם |
 | --- | --- | --- |
-| ה-run | `session()` + `agent()` | `agent_start`, `agent_end` |
+| ההרצה | `session()` + `agent()` | `agent_start`, `agent_end` |
 | כל כלי | `tool_call()` | `tool_use`, `tool_result` |
-| כל קריאת מודל | ה-`model_*` pair | `model_request`, `model_response` |
+| כל קריאה למודל | הזוג `model_*` | `model_request`, `model_response` |
 
 <Steps>
-  <Step title="סגור את ה-run">
+  <Step title="תחום את ההרצה">
     ```python
     with failproofai_sdk.session():
         with failproofai_sdk.agent(agent_name, goal=task):
             result = framework.run(task)
     ```
   </Step>
-  <Step title="סגור כל כלי">
-    בכל מה שה-framework קורא tool wrapper או middleware.
+  <Step title="תחום כל כלי">
+    בכל רכיב שהפריימוורק מכנה tool wrapper או middleware.
 
     ```python
     with failproofai_sdk.tool_call(name, input=args) as call:
         call.output = original(**args)
     ```
   </Step>
-  <Step title="זווג כל קריאת מודל">
+  <Step title="עטוף כל קריאה למודל בזוג אירועים">
     ```python
     failproofai_sdk.event.model_request(model=model, messages=messages)
     reply = provider.complete(...)
@@ -265,31 +264,31 @@ loop.run_in_executor(None, failproofai_sdk.propagate(work), x)
 </Steps>
 
 <Tip>
-  **יש לך node, step או middleware boundary שווה לראות?** עטוף בזוג hook — `hook_triggered` / `hook_completed` — לא nested `agent()`. `agent_id` הוא פאסט low-cardinality, ורשומה אחת לכל node טובעת אותה. Hook spans מעבידים באותו אופן ונותנים לך latency per-node.
+  **יש גבול של צומת, שלב או middleware שכדאי לראות?** עטוף אותו בזוג hook — `hook_triggered` / `hook_completed` — ולא ב-`agent()` מקונן. `agent_id` הוא facet בעל קרדינליות נמוכה, ורשומה נפרדת לכל צומת מציפה אותו. ה-spans של hooks מוצגים באותה צורה ונותנים לך latency לכל צומת.
 </Tip>
 
 <Note>
-  **Manual ו-automatic מחברים.** Adapter רץ בתוך hand-written scope מצטרף לאותו session ו-parents לאותו agent, אז אתה מקבל עץ אחד ולא שניים — שימושי כאשר אתה מפעיל framework אחד בעצמך לצד אחד בתמיכה.
+  **אינסטרומנטציה ידנית ואוטומטית משתלבות.** מתאם שרץ בתוך היקף שכתבת ידנית מצטרף ל-session של ההיקף הזה, והסוכן של המתאם נרשם כילד של הסוכן שכתבת ידנית — כך מתקבל עץ אחד ולא שניים. זה שימושי כשאתה מוסיף אינסטרומנטציה ידנית לפריימוורק אחד לצד פריימוורק נתמך.
 </Note>
 
-<Accordion title="למה אין AutoGen adapter">
-  שתי סיבות, והשלושה seams למעלה הן התשובה לשניהם:
+<Accordion title="למה אין מתאם ל-AutoGen">
+  יש לכך שתי סיבות, ושלוש נקודות החיבור שלמעלה הן התשובה לשתיהן:
 
-  - `autogen-core` לא תוחזק מספטמבר 2025.
-  - AG2 לא חושפת registration point המקביל ל-frameworks האחרים' hooks, אז להפעיל זה אומר עטיפת כל agent בכל construction site.
+  - `autogen-core` לא מתוחזק מאז ספטמבר 2025.
+  - AG2 לא חושף נקודת רישום ברמת התהליך כולו, מקבילה ל-hooks של הפריימוורקים האחרים, ולכן אינסטרומנטציה שלו פירושה לעטוף כל סוכן בכל מקום שבו הוא נוצר.
 
-  מיפוי ה-seams ביד רושם את אותם אירועים, בנאמנות זהה, כמו shipped adapter היה עושה.
+  מיפוי ידני של נקודות החיבור רושם את אותם אירועים, באותה רמת פירוט, שמתאם מובנה היה רושם.
 </Accordion>
 
-## עמוק יותר
+## לעומק
 
-איך ההקלטה בעצם עובדת. אף אחד מזה לא נדרש כדי להתחיל.
+איך ההקלטה עובדת בפועל. שום דבר מזה לא נדרש כדי להתחיל.
 
 <AccordionGroup>
 
-<Accordion title="איך הקלטה נראית, לכל framework" icon="eye">
+<Accordion title="איך נראית הקלטה בכל פריימוורק" icon="eye">
 
-לכל הקלטה יש אותה צורה: span פתוח, עבודה מקנוננת בתוכו, וכל אירוע פתיחה מקבל סגירה אחת.
+לכל הקלטה יש אותו מבנה: span נפתח, העבודה מקוננת בתוכו, ולכל אירוע פתיחה יש אירוע סגירה משלו.
 
 ```mermaid
 flowchart LR
@@ -301,9 +300,9 @@ flowchart LR
     C --> E(["agent_end"])
 ```
 
-ה**pair** הוא היחידה. כל אירוע סגירה נושא משך SDK מודד מאירוע פתיחה שלו.
+**הזוג** הוא יחידת הבסיס. כל אירוע סגירה נושא משך זמן שה-SDK מודד מאירוע הפתיחה שלו.
 
-להלן רצה אחד בפועל לכל framework — נתפסה מהדוגמות שמצוין עם ה-SDK, שם מודל מנורמלל. שים לב כמה חוזר מקריאה יחידה.
+להלן הרצה אמיתית אחת לכל פריימוורק — כל אחת נלכדה מהדוגמאות שמגיעות עם ה-SDK, ושם המודל עבר נרמול. שים לב כמה מידע מתקבל מקריאה אחת.
 
 <Tabs>
   <Tab title="LangGraph">
@@ -324,7 +323,7 @@ flowchart LR
     14  +5.721s  agent_end         LangGraph · success
     ```
 
-    Nodes הופכים hook pairs, אז אתה מקבל latency per-node בלי להם crowding רשימת agent.
+    צמתים הופכים לזוגות hook, כך שמתקבל latency לכל צומת בלי שהם יציפו את רשימת הסוכנים.
   </Tab>
 
   <Tab title="CrewAI">
@@ -341,7 +340,7 @@ flowchart LR
     10  +5.739s  agent_end         crew · success
     ```
 
-    כל `role` של agent הופכת להיות שם span שלו, אז latency ו-token spend מתפרקים לכל role.
+    ה-`role` של כל סוכן הופך לשם ה-span שלו, כך שה-latency וצריכת הטוקנים מתפלגים לפי תפקיד.
   </Tab>
 
   <Tab title="LlamaIndex">
@@ -361,7 +360,7 @@ flowchart LR
     26  +7.038s  agent_end         Agent · success
     ```
 
-    לולאת ה-agent עצמה גלויה, לא רק קריאות המודל שלה.
+    לולאת הסוכן עצמה גלויה, ולא רק הקריאות שלה למודל.
   </Tab>
 
   <Tab title="Pydantic AI">
@@ -376,10 +375,10 @@ flowchart LR
     8  +8.119s  agent_end         agent · success
     ```
 
-    אין hook pairs: Pydantic AI אין node או step boundary לסגור.
+    אין זוגות hook: ל-Pydantic AI אין גבול של צומת או שלב שאפשר לתחום.
   </Tab>
 
-  <Tab title="סוכנים מותאמים">
+  <Tab title="סוכנים מותאמים אישית">
     ```text 6 events
     1  +0.000s  agent_start       main
     2  +0.000s    tool_use        population
@@ -389,36 +388,36 @@ flowchart LR
     6  +0.000s  agent_end         main · success
     ```
 
-    אתה פולט את אלה בעצמך. אותם סוגי אירועים, אותה נאמנות — זה עלויות אתה את call sites.
+    את האירועים האלה אתה פולט בעצמך. אותם סוגי אירועים, אותה רמת פירוט — המחיר הוא נקודות הקריאה שאתה כותב בעצמך.
   </Tab>
 </Tabs>
 
 </Accordion>
 
-<Accordion title="איך session מתחיל וסוגר" icon="circle-play">
+<Accordion title="איך session מתחיל ומסתיים" icon="circle-play">
 
-**אין session-end event.** Session איננו משהו שאתה סוגר — זה קבוצה של אירועים שחולקים `session_id`.
+**אין אירוע סיום ל-session.** את ה-session לא סוגרים — הוא פשוט קבוצת אירועים שחולקים את אותו `session_id`.
 
-Status נגזר מצורת העקבות:
+הסטטוס נגזר מהמבנה של ה-trace:
 
 | סטטוס | מתי |
 | --- | --- |
 | `ongoing` | לפחות span אחד עדיין פתוח |
-| `paused` | `agent_pause` אין matching `agent_resume` |
-| `error` | כלום לא פתוח, ולפחות אירוע אחד נכשל |
-| `done` | כלום לא פתוח, וכלום לא נכשל |
+| `paused` | יש `agent_pause` בלי `agent_resume` תואם |
+| `error` | שום דבר לא פתוח, ולפחות אירוע אחד נכשל |
+| `done` | שום דבר לא פתוח, ושום דבר לא נכשל |
 
-אז session מסתיים כאשר כל pair סגור. ה-adapters פולטים `agent_end` בשבילך, וב-teardown הם סוגרים כל דבר שעדיין פתוח וסימן אותו לא שלם — run שהתרסק מתפשר כ-`done` עם gap גלוי במקום תלויה לנצח.
+כלומר, session מסתיים כשכל הזוגות נסגרו. המתאמים פולטים את `agent_end` בשבילך, ובזמן הכיבוי הם סוגרים כל מה שעדיין פתוח ומסמנים אותו כלא שלם — הרצה שקרסה מסתיימת בסטטוס `done` עם פער גלוי, במקום להישאר תלויה.
 
 <Note>
-  זה למה session יכול להתפרש לשתי קריאות. LangGraph `interrupt()` עצור את ה-run, ה-root span בכוונה הישאר פתוח, וה-resuming call סוגר אותו. שתי קריאות הן session אחד.
+  זו הסיבה ש-session יכול להשתרע על פני שתי קריאות. `interrupt()` של LangGraph משהה את ההרצה, ה-span השורשי נשאר פתוח בכוונה, והקריאה שממשיכה את ההרצה סוגרת אותו. שתי הקריאות הן session אחד.
 </Note>
 
 </Accordion>
 
-<Accordion title="Identity: session_id, agent_id, ומי מטביעם" icon="fingerprint">
+<Accordion title="זהות: session_id, agent_id ומי מנפיק אותם" icon="fingerprint">
 
-`session_id` ו-`agent_id` הם אופציונליים על כל שיטת event. השמט, הם מתרחקים מה-enclosing scope:
+`session_id` ו-`agent_id` הם אופציונליים בכל שיטות האירועים. אם משמיטים אותם, הם נלקחים מההיקף העוטף:
 
 ```python
 with failproofai_sdk.session():
@@ -426,55 +425,55 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-העברה אותם בבירור עדיין עובדת ולוקחת עדיפות. עם כלום bound וכלום עברה, הקריאה עולה TypeError בשם התיקיה במקום פליטת אירוע ללא session, שingest היה דלוק תוך התשובה `200`.
+אפשר עדיין להעביר אותם במפורש, ואז הם גוברים על ההיקף. אם שום דבר לא קשור ושום דבר לא הועבר, הקריאה זורקת `TypeError` שמציין את התיקון, במקום לפלוט אירוע בלי session — אירוע שה-ingest היה מדלג עליו ובכל זאת עונה `200`.
 
-Scopes קושרים identity על context variables. אלה משדרות ל-asyncio tasks באופן אוטומטי אבל לא ל-threads חדשים — עטוף worker ב-`failproofai_sdk.propagate()`.
+ההיקפים קושרים את הזהות למשתני הקשר. אלה עוברים אוטומטית למשימות asyncio, אבל לא לחוטים חדשים — עטוף את ה-worker ב-`failproofai_sdk.propagate()`.
 
-#### מי מטביע איזה id
+#### מי מנפיק איזה מזהה
 
-| Id | טביע על ידי | הערות |
+| מזהה | מי מנפיק | הערות |
 | --- | --- | --- |
-| `session_id` | אתה, או SDK | `session("chat-42")` משמש ברוגע; השמט, SDK יוצר `uuid4().hex` |
-| `agent_id` | אתה, או ה-framework | מ-`agent("analyst")`, CrewAI `role`, `FunctionAgent.name`. ערך הנראה UUID מסורב והחליף |
-| `tool_call_id`, `hook_id`, `request_id` | אתה, או ה-framework | Adapters reuse ה-framework run ids שלהם, זה למה pairs עולות על thread hops |
-| **Event id** | **Cloud, בingest** | ה-SDK לא פולט כל אחד |
-| **`dedup_key`** | **Cloud, בingest** | hash של org, session, timestamp, type ו-payload. זה ה-identity אמיתי — זה עושה batch נסקר קורס במקום דוגמנות |
+| `session_id` | אתה, או ה-SDK | `session("chat-42")` נשמר כפי שהוא; אם משמיטים אותו, ה-SDK מייצר `uuid4().hex` |
+| `agent_id` | אתה, או הפריימוורק | מתוך `agent("analyst")`, ה-`role` של CrewAI או `FunctionAgent.name`. ערך שנראה כמו UUID נדחה ומוחלף |
+| `tool_call_id`, `hook_id`, `request_id` | אתה, או הפריימוורק | המתאמים משתמשים מחדש במזהי ההרצה של הפריימוורק עצמו, ולכן זוגות שורדים מעבר בין חוטים |
+| **מזהה האירוע** | **Cloud, בשלב ה-ingest** | ה-SDK לא פולט מזהה כזה |
+| **`dedup_key`** | **Cloud, בשלב ה-ingest** | גיבוב (hash) של הארגון, ה-session, חותמת הזמן, הסוג וה-payload. זו הזהות האמיתית — בזכותה אצווה שנשלחה שוב מתמזגת לעותק אחד במקום ליצור כפילויות |
 
-#### איך adapters מתרחקים `session_id`
+#### איך מתאמים קובעים את `session_id`
 
-ראשון ל-match משפחות:
+ההתאמה הראשונה קובעת:
 
-1. `session_id` ברור אפשרות
-2. Per-call metadata
-3. ה-enclosing `session()` scope
-4. Framework metadata
-5. ה-framework שלה run id
+1. אפשרות `session_id` מפורשת
+2. מטא-דאטה ברמת הקריאה
+3. היקף `session()` העוטף
+4. מטא-דאטה של הפריימוורק
+5. מזהה ההרצה של הפריימוורק עצמו
 
-זה לעולם לא המצא בזמן אחד מאלה קיימים — synthesized id היה מחלק run אחד על מספר sessions.
+המזהה אף פעם לא מומצא כל עוד אחד מאלה קיים — מזהה סינתטי היה מפצל הרצה אחת על פני כמה sessions.
 
-#### שמור `agent_id` low cardinality
+#### שמור על קרדינליות נמוכה ב-`agent_id`
 
-זה הפאסט ראשוני על כל משטח dashboard, ו-`LowCardinality(String)` קולונה. ערך per-run משפחות הקולונה ומלא את filter dropdown עם רשומה אחת לכל run.
+זהו ה-facet העיקרי בכל תצוגה של ה-dashboard, והוא עמודה מסוג `LowCardinality(String)`. ערך שמשתנה בכל הרצה פוגע ביעילות העמודה וממלא את התפריט הנפתח של המסנן ברשומה נפרדת לכל הרצה.
 
-Adapters מגן על קולונה זו בשבילך:
+המתאמים מגנים על העמודה הזו בשבילך:
 
-| ה-framework יד מעל | הקלטה כ- | למה |
+| הפריימוורק מעביר | מה נרשם | הסיבה |
 | --- | --- | --- |
-| `3f9a1c2b-…` (UUID) | `main` | כלום קריא שלא שמור |
-| ארוך hex string חשוף | `main` | אותו דבר |
-| `agent-3f9a1c2b-…` | `agent` | Per-run id מפוצל, חלק קריא שמור |
-| `agent-v2` | `agent-v2` | קטעים קצרים נשארים לבדוק |
+| `3f9a1c2b-…` (UUID) | `main` | אין חלק קריא שאפשר לשמור |
+| מחרוזת hex ארוכה ותו לא | `main` | אותו דבר |
+| `agent-3f9a1c2b-…` | `agent` | מזהה ההרצה הוסר, והחלק הקריא נשמר |
+| `agent-v2` | `agent-v2` | מקטעים קצרים נשארים כמו שהם |
 | `step-3` | `step-3` | אותו דבר |
 
-ה-id אמיתי שמור על `fw_agent_id` / `fw_run_id`, כאשר זה נשאר queryable בלא להיות פאסט.
+המזהה האמיתי נשמר ב-`fw_agent_id` / `fw_run_id`, שם עדיין אפשר לתשאל אותו בלי שהוא יהיה facet.
 
 <Warning>
-  **זה guard משעמם רק תוויות ה-framework בחרה.** `agent_id` אתה עברת בעצמך — לאירוע.*, או לפי `failproofai_sdk.agent(...)` — הקלטה בדיוק כמו נתן. שקט rewriting explicit ארגומנט היה גרוע מהcardinality זה מנע, אז שם spans שלך בהתאם.
+  **ההגנה הזו חלה רק על תוויות שבחר *הפריימוורק*.** `agent_id` שאתה מעביר בעצמך — ל-`event.*` או ל-`failproofai_sdk.agent(...)` — נרשם בדיוק כפי שהועבר. שכתוב שקט של ארגומנט מפורש היה גרוע יותר מבעיית הקרדינליות שהוא בא למנוע, ולכן תן ל-spans שלך שמות מתאימים.
 </Warning>
 
 </Accordion>
 
-<Accordion title="סוגי אירועים, מקובצים — ואיזה framework רושם מה" icon="table">
+<Accordion title="סוגי האירועים לפי קבוצות — ומה כל פריימוורק רושם" icon="table">
 
 | קבוצה | אירועים |
 | --- | --- |
@@ -482,67 +481,67 @@ Adapters מגן על קולונה זו בשבילך:
 | מודלים | `model_request`, `model_response` |
 | כלים | `tool_use`, `tool_result` |
 | Hooks | `hook_triggered`, `hook_completed` |
-| אנשים | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
+| בני אדם | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
 | כשלים | `error` |
 
-איזה framework רושם מה, נמדד מהrunsים למעלה:
+מה כל פריימוורק רושם, לפי מדידה בהרצות שלמעלה:
 
-| אירוע | LangGraph | CrewAI | LlamaIndex | Pydantic AI | מותאם |
+| אירוע | LangGraph | CrewAI | LlamaIndex | Pydantic AI | מותאם אישית |
 | --- | :--: | :--: | :--: | :--: | :--: |
-| Agent start ו-end | כן | כן | כן | כן | אתה |
-| Model request ו-response | כן | כן | כן | כן | אתה |
-| Tool use ו-result | כן | כן | כן | כן | אתה |
-| Hook triggered ו-completed | Node | Task | Step | — | אתה |
-| Error | כן | כן | כן | כן | אוטומטי |
-| Human wait ו-input | כן | כן | כן | — | אתה |
-| Agent pause ו-resume | כן | כן | כן | — | אתה |
+| התחלה וסיום של סוכן | כן | כן | כן | כן | אתה |
+| בקשה ותגובה של מודל | כן | כן | כן | כן | אתה |
+| שימוש בכלי ותוצאתו | כן | כן | כן | כן | אתה |
+| הפעלה וסיום של hook | צומת | משימה | שלב | — | אתה |
+| שגיאה | כן | כן | כן | כן | אוטומטי |
+| המתנה לאדם וקלט ממנו | כן | כן | כן | — | אתה |
+| השהיה וחידוש של סוכן | כן | כן | כן | — | אתה |
 
-dash אומר ל-framework אין כזה קונספט. `human_pause` ו-`human_interrupt` תאר **אדם** פועל על ה-agent, שום framework משדר — פלוט את אלה בעצמך.
+מקף פירושו שאין לפריימוורק מושג כזה. `human_pause` ו-`human_interrupt` מתארים *אדם* שפועל על הסוכן, ואף פריימוורק לא מסמן זאת — את אלה עליך לפלוט בעצמך.
 
 </Accordion>
 
-<Accordion title="Pairs, correlation ו-duration" icon="link">
+<Accordion title="זוגות, קורלציה ומשך" icon="link">
 
-אירוע לעולם לא מגיע לבדו. אחד פותח span, אחד סוגר זה, וה-closing event נושא duration SDK מודד מהפתיחה אחד.
+אירוע אף פעם לא מגיע לבד. אירוע אחד פותח span, אחר סוגר אותו, ואירוע הסגירה נושא משך זמן שה-SDK מודד מאירוע הפתיחה.
 
-| פותח | סוגר | ה-closing event נושא |
+| פותח | סוגר | מה אירוע הסגירה נושא |
 | --- | --- | --- |
 | `agent_start` | `agent_end` | `outcome`, `summary` |
-| `model_request` | `model_response` | tokens, `stop_reason`, latency |
-| `tool_use` | `tool_result` | `output` או `error`, duration |
-| `hook_triggered` | `hook_completed` | `outcome`, duration |
-| `agent_pause` | `agent_resume` | כמה עלות ה-pause |
-| `human_wait` | `human_input` | ה-answer, וכמה עלות ה-person לקח |
+| `model_request` | `model_response` | טוקנים, `stop_reason`, latency |
+| `tool_use` | `tool_result` | `output` או `error`, משך |
+| `hook_triggered` | `hook_completed` | `outcome`, משך |
+| `agent_pause` | `agent_resume` | כמה זמן נמשכה ההשהיה |
+| `human_wait` | `human_input` | התשובה, וכמה זמן לקח לאדם לענות |
 
 <Warning>
-  opening event בלא closing אחד הוא span שלעולם לא מסתיים. ה-session משדר כרץ עדיין, לנצח, וה-active duration שלו שומר גדול. זה failure mode לצפות כי כאשר אתה מפעיל ביד.
+  אירוע פתיחה בלי אירוע סגירה הוא span שלעולם לא מסתיים. ה-session מוצג כאילו הוא עדיין רץ, לנצח, ומשך הפעילות שלו ממשיך לגדול. זה הכשל שצריך להיזהר ממנו כשמבצעים אינסטרומנטציה ידנית.
 </Warning>
 
-#### Correlation rules
+#### כללי קורלציה
 
-- Reuse אותו `tool_call_id`, `hook_id`, `pause_id`, או `input_id` לומד completion event.
-- ה-SDK מחשב `duration_ms` לכלי `tool_result`, `hook_completed`, `agent_resume`, ו-`human_input`. העברה זה לשיטות אלה עולה `ValueError`.
-- `duration_ms` **הוא** מקבל על `model_response`, כי רק הקורא יודע ה-provider latency אמיתי. זה חייב להיות integer — float עולה `ValueError` בcall site, כי ה-server קורא את הקולונה כ-unsigned 32-bit integer וחרד NULL בשום דבר אחר.
-- Correlation keys הם scoped על ידי kind ו-session, אז tool call ו-hook יכול בעצמו שמשתף id, ושני sessions בו זמנית יכולים reuse אותו ids בלי להתנגש. הם לא scoped על ידי agent: pair פתוח תחת agent אחד וסגור תחת אחר עדיין מתחבר, שהוא המקרה רגיל בmulti-agent frameworks.
-- `request_id` זוגות `model_request` עם `model_response`. בלעדיו, model events זוגות בסדר לכל agent, אז קריאות בו זמנית zhopariy.
-- pair מפוצל על processes עדיין מתחברים downstream, אך ה-SDK לא יכול לחשב את in-process duration שלו.
-- ה-pending map מחזיקה לכל היותר 10,000 מתחילים ו-evicts ה-oldest רשומה כמלא.
+- השתמש באותו `tool_call_id`, `hook_id`, `pause_id` או `input_id` גם באירוע הסיום התואם.
+- ה-SDK מחשב את `duration_ms` עבור `tool_result`, `hook_completed`, `agent_resume` ו-`human_input`. העברה שלו לשיטות האלה זורקת `ValueError`.
+- `duration_ms` **כן** מתקבל ב-`model_response`, כי רק מי שמבצע את הקריאה יודע מה ה-latency האמיתי של הספק. הוא חייב להיות מספר שלם — ערך float זורק `ValueError` כבר בנקודת הקריאה, כי השרת קורא את העמודה כמספר שלם לא מסומן של 32 סיביות, ועבור כל ערך אחר היה שומר NULL.
+- מפתחות הקורלציה תחומים לפי סוג ולפי session, כך שקריאה לכלי ו-hook יכולים לחלוק מזהה בבטחה, ושני sessions שרצים במקביל יכולים להשתמש באותם מזהים בלי להתנגש. הם לא תחומים לפי סוכן: זוג שנפתח תחת סוכן אחד ונסגר תחת סוכן אחר עדיין מתואם, וזה המצב הרגיל בפריימוורקים מרובי סוכנים.
+- `request_id` מזווג את `model_request` עם `model_response`. בלעדיו, אירועי מודל מזווגים לפי הסדר בכל סוכן, כך שקריאות מקבילות מזווגות לא נכון.
+- זוג שמפוצל בין תהליכים עדיין מתואם בהמשך הצינור, אבל ה-SDK לא יכול לחשב את משך הזמן שלו בתוך התהליך.
+- מפת האירועים הממתינים מחזיקה לכל היותר 10,000 אירועי פתיחה, וכשהיא מתמלאת היא מפנה את הרשומה הישנה ביותר.
 
 </Accordion>
 
-<Accordion title="מה בחבילה, וכיצד instrument() מוצא את framework שלך" icon="box">
+<Accordion title="מה יש בחבילה, ואיך instrument() מוצא את הפריימוורק שלך" icon="box">
 
-התקנת `failproofai-sdk` מתקנת הכל, כל ארבעה adapters כלול. ה-extras משוך את **framework**, לא את ה-adapter.
+התקנת `failproofai-sdk` מתקינה הכול, כולל ארבעת המתאמים. ה-extras מושכים את **הפריימוורק**, לא את המתאם.
 
 ```python
 import failproofai_sdk        # loads nothing outside the standard library
 failproofai_sdk.instrument()  # imports only the adapters you actually need
 ```
 
-`import failproofai_sdk` הוא contractually zero-dependency, enforced על ידי test שמתקן את הבנוי wheel עם `--no-deps` ואחר שמוכיח לא framework מגיע `sys.modules`.
+`import failproofai_sdk` מחויב חוזית לאפס תלויות. הדבר נאכף על ידי בדיקה שמתקינה את ה-wheel הבנוי עם `--no-deps`, ועל ידי בדיקה נוספת שמוכיחה שאף פריימוורק לא מגיע ל-`sys.modules`.
 
 <Warning>
-  אין `failproofai_sdk.crewai` תכונה. Adapters בכוונה לא חשופים על ה-top-level חבילה: משיכה אחד היה ייבוא את framework ככנ של attribute access, שובר ה-zero-dependency הבטחה. השתמש ב-`instrument()`.
+  אין מאפיין `failproofai_sdk.crewai`. המתאמים לא נחשפים ברמה העליונה של החבילה, וזה מכוון: גישה לאחד מהם הייתה מייבאת את הפריימוורק כתופעת לוואי של גישה למאפיין, ושוברת את ההבטחה לאפס תלויות. השתמש ב-`instrument()`.
 </Warning>
 
 ```python
@@ -551,14 +550,14 @@ failproofai_sdk.instrument("crewai")      # exactly one, by name
 failproofai_sdk.uninstrument("crewai")    # put it back
 ```
 
-| שם | גם מקבל |
+| שם | מקבל גם |
 | --- | --- |
 | `langchain` | `langgraph`, `langchain_core` |
 | `crewai` | — |
 | `llama_index` | `llamaindex`, `llama-index` |
 | `pydantic_ai` | `pydantic-ai`, `pydanticai` |
 
-Auto-detection קורא `sys.modules`, לא ה-installed חבילה רשימה, אז framework אתה יש installed אבל לא עולם imported לא instrumented וכלא עולם imported בשמך. כדי לראות מה wired למעלה:
+הזיהוי האוטומטי קורא את `sys.modules`, ולא את רשימת החבילות המותקנות, כך שפריימוורק שהתקנת אבל אף פעם לא ייבאת לא עובר אינסטרומנטציה, וגם לא ייובא בשמך. כדי לראות מה מחובר:
 
 ```python
 from failproofai_sdk.integrations import active, available
@@ -568,38 +567,38 @@ active()      # ('langchain',)
 ```
 
 <Note>
-  **`instrument("crewai")` על מכונה בלי CrewAI לא עולה.** זה נפגע אזהרה וחזרות `()`, אז framework חסר אחד לא כלא כל תהליך זה כן מפעיל אחרים.
+  **`instrument("crewai")` במכונה שאין בה CrewAI לא זורק חריגה.** הוא רושם אזהרה בלוג ומחזיר `()`, כך שפריימוורק אחד חסר לעולם לא מפיל תהליך שמבצע אינסטרומנטציה גם לפריימוורקים אחרים.
 
-  האזהרה משא את `ImportError` תשתיתי, וזו הודעה משימות את exact install command — אז תיקון בתוך logs שלך, לא הסתיר.
+  האזהרה כוללת את ה-`ImportError` המקורי, וההודעה שלו מציינת את פקודת ההתקנה המדויקת — כך שהתיקון נמצא בלוגים שלך, ולא מוסתר.
 
   ```text
   ImportError: failproofai_sdk: cannot instrument 'crewai' because 'crewai.events'
   is not importable. Install it with:  pip install 'failproofai_sdk[crewai]'
   ```
 
-  קבע `FAILPROOFAI_SDK_STRICT=1` יש לה עלות במקום. הדגל הוא קרוא **פעם אחת וcached**, אז ייצא זה לפני תהליך שלך מתחיל במקום setting זה mid-run.
+  הגדר `FAILPROOFAI_SDK_STRICT=1` כדי שבמקום זאת תיזרק חריגה. הדגל הזה נקרא **פעם אחת ונשמר במטמון**, לכן הגדר אותו בסביבה לפני שהתהליך מתחיל, ולא באמצע ההרצה.
 </Note>
 
 <Warning>
-  **`instrument()` חייב בא *אחרי* framework יבוא שלך.** Auto-detection קורא `sys.modules`, אז חשוף קריאה מעל ה-import למצוא כלום, מתקן כלום, וחזרות `()`.
+  **הקריאה ל-`instrument()` חייבת לבוא *אחרי* ייבוא הפריימוורק.** הזיהוי האוטומטי קורא את `sys.modules`, כך שקריאה בלי ארגומנטים מעל הייבוא לא מוצאת כלום, לא מתקינה כלום ומחזירה `()`.
 </Warning>
 
 <CodeGroup>
-```python לא נכון
+```python Wrong
 import failproofai_sdk
 failproofai_sdk.instrument()   # sys.modules has no langchain yet -> ()
 
 import langchain               # too late, nothing is wired
 ```
 
-```python נכון
+```python Right
 import langchain               # import the framework first
 import failproofai_sdk
 
 failproofai_sdk.instrument()   # finds it -> ('langchain',)
 ```
 
-```python נכון, order-proof
+```python Right, order-proof
 import failproofai_sdk
 
 # Naming it imports the adapter on request, so this works from anywhere.
@@ -607,11 +606,11 @@ failproofai_sdk.instrument("langchain")
 ```
 </CodeGroup>
 
-קבל זה לא נכון וה-process רץ עם SDK imported, ה-adapter כנראה installed, ו**לא event אחד פולט**. זה נפגע אזהרה אומר בדיוק זה — אז בדוק logs שלך קודם כאשר run רושם כלום.
+אם הסדר שגוי, התהליך רץ עם ה-SDK מיובא, המתאם מותקן לכאורה, **ואף אירוע לא נפלט**. נרשמת בלוג אזהרה שאומרת בדיוק את זה — לכן כשהרצה לא מתעדת כלום, בדוק קודם את הלוגים.
 
 </Accordion>
 
-<Accordion title="איך אירועים מגיעים Cloud" icon="cloud-upload">
+<Accordion title="איך אירועים מגיעים ל-Cloud" icon="cloud-upload">
 
 ```mermaid
 flowchart LR
@@ -622,131 +621,121 @@ flowchart LR
     E -->|"HTTPS"| F["Cloud"]
 ```
 
-| שלב | עבודה | רץ ב- |
+| שלב | תפקיד | היכן רץ |
 | --- | --- | --- |
-| Adapter | מתרגם framework callback לאחד מ-16 סוגי אירועים | תהליך שלך |
-| Writer | Queues, batches, writes JSONL בעצמאות | תהליך שלך, background thread |
-| Spool | Durable handoff, survive תהליך שלך יציאה | Local disk |
-| Daemon | שומר את ה-spool, ספינות batches, מחיקה מה-shipped | המכונה שלך |
-| Ingest | Assign row id ו-dedup key, ימצא queryable קולונות | Cloud |
+| מתאם | מתרגם callback של הפריימוורק לאחד מ-15 סוגי האירועים | התהליך שלך |
+| Writer | מכניס לתור, מאגד לאצוות וכותב JSONL באופן אטומי | התהליך שלך, בחוט רקע |
+| Spool | נקודת מסירה עמידה, ששורדת גם את היציאה של התהליך שלך | הדיסק המקומי |
+| Daemon | עוקב אחרי ה-spool, שולח אצוות ומוחק את מה שנשלח | המכונה שלך |
+| Ingest | מקצה מזהה שורה ומפתח dedup, ומקדם שדות לעמודות שאפשר לתשאל | Cloud |
 
-ה-spool הוא מה עושה זה בטוח: agent שלך לעולם לא חסום על ה-network, וCloud outage אומר ספרייה גדלה במקום lost events.
+ה-spool הוא מה שהופך את זה לבטוח: הסוכן שלך אף פעם לא נחסם בהמתנה לרשת, והשבתה של Cloud פירושה תיקייה שהולכת וגדלה, ולא אירועים שאבדו.
 
-כל flush כתוב אחד batch קובץ, `.tmp` ראשון, ואחר כך `fsync`, ואחר כך atomic rename:
+כל flush כותב קובץ אצווה אחד: קודם `.tmp`, אחר כך `fsync`, ולבסוף שינוי שם אטומי:
 
 ```text
 ~/.failproofai/custom-agents/events/
   event-2026-08-20T10-15-00-123Z-48213-0.jsonl
 ```
 
-ה-daemon רק קורא `.jsonl`, אז זה יכול לעולם קרא חצי-כתוב קובץ. ה-stem נושא timestamp, process id וsequence מספר, אז שני processes flush בנימיות millisecond לא יכול להתנגש. התור הוא capped בـ 10,000 אירועים; דרך זה דלק הקדם ומתועדת.
+ה-daemon אוסף רק קבצי `.jsonl`, כך שלעולם לא יקרא קובץ שנכתב רק בחלקו. שם הקובץ כולל חותמת זמן, מזהה תהליך ומספר רץ, כך ששני תהליכים שמבצעים flush באותה אלפית שנייה לא יכולים להתנגש. התור מוגבל ל-10,000 אירועים; מעבר לכך הוא משליך את הישנים ביותר ורושם זאת בלוג.
 
 <Warning>
-  **`collector.redact` defaults לכן `minimal` לSDK אירועים גם כן.** ה-SDK scrubs לפני כתיבה batch לדיסק, וה-daemon חוזר אותו deterministic לעבור לפני upload אז batches מ-older SDKs הן מוגנות.
+  **ברירת המחדל של `collector.redact` היא `minimal` גם עבור אירועי SDK.** ה-SDK
+  מבצע השחרה לפני שהוא כותב אצווה לדיסק, וה-daemon מריץ שוב את אותו מעבר
+  דטרמיניסטי לפני ההעלאה, כך שגם אצוות מגרסאות SDK ישנות מוגנות.
 </Warning>
 
-ה-daemon קורא כל batch וחל redaction בmemoriam לפני upload. זה לא rewrite ה-spool קובץ זה קרא.
+ה-daemon קורא כל אצווה ומחיל עליה השחרה בזיכרון לפני ההעלאה. הוא לא משכתב את
+קובץ ה-spool שקרא.
 
-| אירועים | כתוב על ידי | כאן minimal redaction רץ |
+| אירועים | נכתבים על ידי | היכן רצה ההשחרה המינימלית |
 | --- | --- | --- |
-| CLI session transcripts | ה-daemon | לפני ה-daemon כתוב את batch |
-| Hook activity | ה-daemon | לפני ה-daemon כתוב את batch |
-| **הכל ה-SDK פולט** | **תהליך שלך** | **לפני ה-SDK כתוב batch ושוב לפני daemon upload** |
+| תמלילי sessions של CLI | ה-daemon | לפני שה-daemon כותב את האצווה |
+| פעילות hooks | ה-daemon | לפני שה-daemon כותב את האצווה |
+| **כל מה שה-SDK פולט** | **התהליך שלך** | **לפני שה-SDK כותב את האצווה, ושוב לפני שה-daemon מעלה אותה** |
 
-קבע `collector.redact` ל-`off` רק בזמן verbatim payloads הם explicit דרישה; ה-SDK וdaemon שניהם כבד הגדרה זו. Minimal redaction קץ API keys רגיל, bearer tokens, JWTs, ו-secret הקצאות. זה לא יכול לאתר arbitrary sensitive prose.
+הגדר את `collector.redact` ל-`off` רק כשיש דרישה מפורשת לשמור payloads כלשונם;
+גם ה-SDK וגם ה-daemon מכבדים את ההגדרה הזו. השחרה מינימלית תופסת מפתחות API
+נפוצים, אסימוני bearer, אסימוני JWT והשמה של סודות למשתנים. היא לא יכולה לזהות
+מידע רגיש שמנוסח כטקסט חופשי.
 
 <Tip>
-  **אתה בשליטה payloads בה-source, בשני מקומות:**
+  **אתה שולט ב-payloads כבר במקור, בשני מקומות:**
 
-  - הסב off content capture בadapter. **שם האפשרות שונה, וadapter אחד אין כל אחד** — זה לא single universal המתג:
+  - כבה את לכידת התוכן במתאם. **שם האפשרות שונה ממתאם למתאם, ולאחד המתאמים אין אפשרות כזו בכלל** — זה לא מתג אוניברסלי אחד:
     - LangChain / LangGraph, Pydantic AI — `capture_content=False`
     - LlamaIndex — `capture_messages=False`
-    - CrewAI — **כל content מתג שום דבר**; `session_id` הוא האפשרות היחיד זה קורא, אז prompts וcompletions תמיד קלטו.
+    - CrewAI — **אין שום מתג תוכן**; `session_id` היא האפשרות היחידה שהוא קורא, ולכן ההנחיות והתשובות של המודל תמיד נרשמות.
 
-    `instrument()` טיפול אפשרויות adapter לא קורא, אז לעבור ה-שם הלא נכון עולה כלום ושום דבר שינויים.
-  - אל עברת ה-secret לכלי `input=` ראשון מקום.
+    `instrument()` משמיט אפשרויות שהמתאם לא קורא, כך שהעברת שם שגוי לא זורקת שום חריגה וגם לא משנה דבר.
+  - מלכתחילה, אל תעביר את הסוד ל-`input=`.
 
-  `collector.redact` הוא הגנה בעומק, לא תחליף לחד.
+  `collector.redact` הוא הגנה לעומק, ולא תחליף לאף אחד משני אלה.
 </Tip>
 
 <Warning>
-  **spool ספרייה ריקה היא ה-healthy מדינה.** אתה לא להשתמש זה בדוק הובלה.
+  **תיקיית spool ריקה היא המצב התקין.** אל תשתמש בה כדי לבדוק אם האירועים נמסרו.
 </Warning>
 
-ה-daemon מחיקה כל batch בתוך milliseconds של shipping זה, אז `ls` רחרחות ה-collector וצג חלק מה-emitted — undistinguishable מ-SDK זה רושם כלום.
+ה-daemon מוחק כל אצווה תוך אלפיות שנייה מרגע שליחתה, כך ש-`ls` מתחרה ב-collector ומציג רק חלק קטן ממה שפלטת — ואי אפשר להבחין בין זה לבין SDK שלא תיעד כלום.
 
-כדי לאשר אירועים בעצם נחתו, בדוק את ה-dashboard. כדי לצפות ה-spool למלא למעלה, עצור את daemon קודם.
+כדי לוודא שהאירועים באמת הגיעו, בדוק ב-dashboard. כדי לראות את ה-spool מתמלא, עצור קודם את ה-daemon.
 
 </Accordion>
 
-<Accordion title="בזמן instrumentation ונכשל" icon="triangle-alert">
+<Accordion title="כשהאינסטרומנטציה נכשלת" icon="triangle-alert">
 
-כל callback רץ בתוך wrapper שלה היחיד עבודה הוא re-raise, אז קריאת שלך יושבת בדיוק אחד `try` והכל SDK עושה קורה בחוץ זה.
+כל callback רץ בתוך עוטף שתפקידו היחיד הוא לזרוק חריגות מחדש, כך שהקריאה שלך נמצאת בתוך `try` אחד בדיוק, וכל מה שה-SDK עושה קורה מחוצה לו.
 
-| מה קרה | תוצאה |
+| מה קורה | התוצאה |
 | --- | --- |
-| hook עולה | Logged פעם אחת עם traceback. קריאה שלך היא unaffected |
-| הוקי זהה עולה שלוש פעמים | אותו hook המחוייב לשאר התהליך, עם שגיאה אחת שורה |
-| `FAILPROOFAI_SDK_STRICT=1` הוא קבע | החריגה היא re-raised במקום |
-| Framework גרסה היא חוץ ה-tested טווח | Warns פעם אחת, מפעיל בכל זאת |
-| יחיד יכולת היא חסר | אותה hook המחוייב, לעולם לא הכל adapter |
+| hook זורק חריגה | החריגה נרשמת בלוג פעם אחת, יחד עם ה-traceback שלה. הקריאה שלך לא מושפעת |
+| אותו hook זורק חריגה שלוש פעמים | ה-hook הזה בלבד מושבת עד סוף חיי התהליך, ונרשמת שורת שגיאה אחת |
+| `FAILPROOFAI_SDK_STRICT=1` מוגדר | במקום זאת, החריגה נזרקת מחדש |
+| גרסת הפריימוורק מחוץ לטווח שנבדק | אזהרה אחת, והאינסטרומנטציה מתבצעת בכל זאת |
+| יכולת בודדת חסרה | רק ה-hook הזה מושבת, אף פעם לא המתאם כולו |
 
-ה-default הוא נכון ביצור ולא נכון כאשר debug, כי זה יכול רק כלא הוכיח "זה לא שבור". קבע `FAILPROOFAI_SDK_STRICT=1` לעשות חנוק כשלון חזק.
+ברירת המחדל נכונה ב-production ושגויה בזמן דיבוג, כי כל מה שהיא יכולה להוכיח הוא ש"זה לא קרס". הגדר `FAILPROOFAI_SDK_STRICT=1` כדי שכשל שהיה נבלע בשקט יתריע בקול רם.
 
 </Accordion>
 
 </AccordionGroup>
 
-
-## דוחות עצמיים
-
-תן לת לפי כלי אחד יותר, אז זה יכול לומר בזמן זה stuck. עם provider SDK ישיר, הצע ה-tool וmarshal את ה-call:
-
-```python
-tools = [failproofai_sdk.openai_tool(), *my_tools]       # anthropic_tool() for Claude
-for call in message.tool_calls:
-    if failproofai_sdk.is_self_report_tool(call.function.name):
-        result = failproofai_sdk.handle_tool_call(
-            call.function.name, call.function.arguments, tool_call_id=call.id
-        )  # always "Recorded."
-```
-
-כדי להקליט דוח מהקוד שלך עצמו, קרא `failproofai_sdk.self_report("missing_context", "The customer id was never provided.")`. ה-categories וה-tool כנימוס בא מ-`~/.failproofai/self-report.json`, אל ה-six built-in categories. ראה [דוחות עצמיים](/he/self-reports).
-
-## בעיות רגילות
+## בעיות נפוצות
 
 <AccordionGroup>
-  <Accordion title="span לא סוגר">
-    opening event אין closing אחד: `model_request` בלא `model_response`, או `tool_use` בלא `tool_result`. השתמש scopes, שמובטחים pair גם כאשר גוף עולה. אם אתה קורא שיטות event ישירות, השתמש `try` ו-`finally`.
+  <Accordion title="span שאף פעם לא מסתיים">
+    לאירוע פתיחה אין אירוע סגירה: `model_request` בלי `model_response`, או `tool_use` בלי `tool_result`. השתמש בהיקפים, שמבטיחים את הזוג גם כשגוף הבלוק זורק חריגה. אם אתה קורא לשיטות האירועים ישירות, השתמש ב-`try` וב-`finally`.
   </Accordion>
 
-  <Accordion title="Passing duration_ms עולה ValueError">
-    זה נמדד מאחרון opening event, אז זה דחוי בעל `tool_result`, `hook_completed`, `agent_resume`, ו-`human_input`. זה מקבל בעל `model_response`, כי רק אתה דע ה-provider latency אמיתי, וזה חייב להיות integer.
+  <Accordion title="העברת duration_ms זורקת ValueError">
+    הערך נמדד מאירוע הפתיחה התואם, ולכן הוא נדחה ב-`tool_result`, `hook_completed`, `agent_resume` ו-`human_input`. הוא מתקבל ב-`model_response`, כי רק אתה יודע מה ה-latency האמיתי של הספק, ושם הוא חייב להיות מספר שלם.
   </Accordion>
 
-  <Accordion title="אירועים מworker thread עולה TypeError">
-    ה-thread לא התייארשה את ה-context. עטוף את ה-callable ב-`failproofai_sdk.propagate()`. ראה [Threads ו-async](#threads-and-async).
+  <Accordion title="אירועים מחוט worker זורקים TypeError">
+    החוט לא ירש את ההקשר. עטוף את ה-callable ב-`failproofai_sdk.propagate()`. ראה [חוטים ו-async](#חוטים-ו-async).
   </Accordion>
 
-  <Accordion title="שדה extra נעלם או overwrote משהו">
-    שדות extra merge last, אז אחד בשם כמו ה-field אמיתי כמו `model` או `outcome` היה overwrite זה ושינוי column stored. Namespace שלך; ה-adapters השתמשו `fw_` prefix.
+  <Accordion title="שדה נוסף נעלם או דרס משהו">
+    שדות נוספים ממוזגים אחרונים, כך ששדה ששמו זהה לשדה אמיתי, כמו `model` או `outcome`, ידרוס אותו וישנה עמודה שמורה. תן לשדות שלך קידומת ייחודית; המתאמים משתמשים בקידומת `fw_`.
   </Accordion>
 
-  <Accordion title="agent filter יש אלפים רשומות">
-    `agent_id` הוא low-cardinality facet והשמת run id בתוך זה. השתמש role או node שם וקבע ה-id אמיתי בpayload שדה.
+  <Accordion title="במסנן הסוכנים יש אלפי רשומות">
+    `agent_id` הוא facet בעל קרדינליות נמוכה, והכנסת אליו מזהה הרצה. השתמש בשם של תפקיד או של צומת, ושמור את המזהה האמיתי בשדה של ה-payload.
   </Accordion>
 </AccordionGroup>
 
-## הבא
+## מה הלאה
 
 <Columns cols={3}>
   <Card title="איך זה עובד" icon="workflow" href="/he/reference/custom-agents">
-    Pairs, ids, session lifecycle, ו-delivery.
+    זוגות, מזהים, מחזור החיים של session ומסירה.
   </Card>
-  <Card title="קרא עקבות" icon="route" href="/he/sessions/read-a-trace">
-    עקבוביליות דרך ה-session אתה זה עכשיו תפס.
+  <Card title="קריאת trace" icon="route" href="/he/sessions/read-a-trace">
+    עקוב אחרי שרשרת הסיבתיות ב-session שזה עתה לכדת.
   </Card>
-  <Card title="Framework adapters" icon="plug" href="/he/start/integrations">
-    LangGraph, CrewAI, LlamaIndex, ו-Pydantic AI.
+  <Card title="מתאמי פריימוורק" icon="plug" href="/he/start/integrations">
+    LangGraph, CrewAI, LlamaIndex ו-Pydantic AI.
   </Card>
 </Columns>

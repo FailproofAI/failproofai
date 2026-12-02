@@ -1,33 +1,26 @@
 ---
-title: "자기 보고"
-description: "에이전트가 막혔을 때 알릴 수 있게 하세요: 루프, 손상된 자격 증명, 누락된 컨텍스트, 또는 처리할 수 없는 요청."
+title: "자가 보고"
+description: "에이전트가 막혔을 때 직접 알릴 수 있게 합니다: 루프, 손상된 자격 증명, 누락된 컨텍스트, 또는 처리할 수 없는 요청."
 icon: "flag"
 ---
 
-자기 보고(Self Reports)는 모든 에이전트에게 `report`라는 추가 도구를 하나 제공합니다. 혼자서는 진행할 수 없어 막힌 에이전트가 카테고리와 사실에 근거한 한 문장으로 이 도구를 호출합니다. Failproof AI는 해당 호출을 에이전트 세션의 `self_report` 이벤트로 기록하고, 도구는 `Recorded.`라고 응답합니다.
+자가 보고(Self Reports)는 모든 에이전트에 `report`라는 추가 도구를 제공합니다. 스스로 진행을 이어갈 수 없는 상태에 빠진 에이전트가 카테고리와 한 문장의 사실 정보를 담아 이 도구를 호출합니다. Failproof AI는 이 호출을 에이전트 세션의 `self_report` 이벤트로 기록하고, 도구는 `Recorded.`라고 응답합니다.
 
-보고는 에이전트의 차단 상태를 해제하거나 결정을 변경하지 않습니다. 보고 후 에이전트는 문제를 우회하거나 사용자에게 차단 원인을 알립니다. 어떤 정책도 보고를 차단하거나 재작성할 수 없습니다. failproofai의 훅은 정책, 세션 일시 중지, Jev 검토가 실행되기 전에 해당 호출을 허용합니다.
+보고는 에이전트의 차단 상태를 해제하거나 결정을 변경하지 않습니다. 보고 후 에이전트는 문제를 우회하거나 사용자에게 차단 원인을 알립니다. 어떤 정책도 보고를 차단하거나 수정할 수 없습니다. failproofai의 훅은 정책, 세션 일시 중지, Jev 검토가 실행되기 전에 이 호출을 허용합니다.
 
 ## 보고가 표시되는 위치
 
-보고는 조직 내부에서만 확인할 수 있습니다. Failproof AI Cloud에서는 보고가 에이전트의 세션 타임라인에서 에이전트가 보고를 작성한 시점에 표시되며, `self_report` 이벤트 자체에서도 확인할 수 있습니다. Cloud 감사 에이전트는 세션 대화록을 읽을 때 항상 보고를 볼 수 있습니다. 별도의 자기 보고 페이지는 없으며, Cloud가 자기 보고를 위해 보관하는 것은 설정(켜기/끄기, 카테고리, 안내)과 알림입니다.
+보고는 조직 내부에서만 확인할 수 있습니다. Failproof AI Cloud에서는 에이전트가 보고를 생성한 시점의 세션 타임라인과 `self_report` 이벤트 자체에 보고가 표시됩니다. Cloud 감사 에이전트는 세션 기록을 읽을 때 항상 보고를 확인합니다. 별도의 자가 보고 페이지는 없으며, Cloud가 자가 보고를 위해 보관하는 것은 카테고리, 안내, 알림입니다.
 
 ## 기본 활성화
 
-자기 보고는 failproofai가 설치되는 즉시 켜집니다. `failproofai policies --install`과 `failproofai config`는 훅을 설치하는 모든 에이전트에 `failproofai_local` MCP 서버를 등록하고, 모든 독자가 동일한 설정을 볼 수 있도록 기본 카테고리와 함께 `~/.failproofai/self-report.json`을 작성합니다.
+자가 보고는 failproofai가 설치되는 즉시 활성화됩니다. `failproofai policies --install`과 `failproofai config`는 훅을 설치하는 모든 에이전트에 `failproofai_local` MCP 서버를 등록하고, 모든 독자가 동일한 설정을 볼 수 있도록 기본 카테고리와 함께 `~/.failproofai/self-report.json`을 작성합니다.
 
 <Tabs>
   <Tab title="Failproof AI Cloud">
-    Failproof AI Cloud에 연결된 머신에서는 설정이 조직에서 가져오며, 누군가 꺼두지 않는 한 활성화 상태입니다.
+    Failproof AI Cloud에 연결된 머신에서는 자가 보고가 항상 활성화되며 비활성화할 수 없습니다. `failproofai self-report enable`과 `disable` 명령은 이 환경에서 거부되며, 비활성화되어 있던 머신도 연결되면 다시 활성화됩니다.
 
-    1. **설정 → 자기 보고**로 이동합니다.
-    2. 켜진 상태를 유지하거나 끄세요. 기본 카테고리를 유지하거나 직접 작성하고, 선택적으로 에이전트를 위한 안내를 추가하세요.
-
-    연결된 모든 머신은 다음 정책 폴링 시 변경 사항을 반영합니다. `failproofaid`는 이를 바탕으로 `~/.failproofai/self-report.json`을 작성하고, failproofai 훅이 있는 모든 에이전트에 `failproofai_local` MCP 서버를 추가하거나, 스위치가 꺼져 있을 때 제거합니다. 연결 후 첫 번째 폴링으로 해당 파일이 작성되기 전까지 머신은 자기 보고를 꺼진 상태로 처리합니다. 데몬은 에이전트 항목이 의존하는 내용이 변경될 때마다 에이전트를 업데이트합니다. 처음 파일을 작성할 때, 파일의 소스가 변경될 때(머신 자체 파일이 조직 파일로 교체될 때), 스위치가 전환될 때, 포트가 변경될 때입니다.
-
-    파일은 폴링을 작성한 등록 정보에 묶입니다. 머신이 다른 조직으로 전환되거나 새 토큰으로 재연결되면, 이전 파일은 새 등록의 설정이 작성될 때까지 없는 것(꺼진 상태)으로 처리됩니다.
-
-    Cloud 관리 머신에서는 `failproofai self-report enable`과 `disable`이 거부되며 대시보드로 안내합니다.
+    카테고리와 안내는 조직에서 제공됩니다. `failproofaid`는 정책 폴링 시 `~/.failproofai/self-report.json`에 이를 기록하고, failproofai 훅이 있는 모든 에이전트에 `failproofai_local` MCP 서버를 추가합니다. 연결 후 첫 번째 폴링이 완료되기 전까지는 기본 카테고리가 적용됩니다. 이 파일은 해당 파일을 작성한 폴링의 등록 정보에 귀속됩니다. 머신이 다른 조직으로 전환되거나 새 토큰으로 재연결되면, 새 등록 정보의 카테고리가 기록될 때까지 기본값이 적용됩니다.
   </Tab>
   <Tab title="로컬 (오픈 소스)">
     ```bash
@@ -37,74 +30,74 @@ icon: "flag"
     failproofai self-report test --agent claude
     ```
 
-    설정 파일이 없고 `~/.failproofai/config.json`에 `selfReport` 블록이 없으면, 자기 보고는 기본 카테고리와 함께 켜진 상태입니다.
+    설정 파일이 없고 `~/.failproofai/config.json`에 `selfReport` 블록도 없으면, 자가 보고는 기본 카테고리로 활성화됩니다.
 
-    `failproofai self-report disable`은 자기 보고를 끕니다. `~/.failproofai/config.json`의 `selfReport` 블록과 `~/.failproofai/self-report.json`에 `enabled: false`를 작성하고, 모든 에이전트에서 MCP 항목을 제거합니다. 카테고리는 다음에 사용하기 위해 보관됩니다. 이미 실행 중인 에이전트는 시작 시 로드한 도구를 그대로 유지하지만, 이후의 호출은 허용되며 기록되지 않습니다. 명시적인 `enabled: false`는 항상 우선합니다. 이후에 다시 설치해도 꺼진 상태를 유지합니다.
+    `failproofai self-report disable`을 실행하면 비활성화됩니다. `~/.failproofai/config.json`의 `selfReport` 블록과 `~/.failproofai/self-report.json`에 `enabled: false`를 기록하고, 모든 에이전트에서 MCP 항목을 제거합니다. 카테고리는 다음에 사용할 수 있도록 보존됩니다. 이미 실행 중인 에이전트는 로드된 도구를 계속 보유하지만, 이후 호출은 허용되며 기록되지 않습니다. 명시적인 `enabled: false`는 항상 우선합니다. 이후에 설치를 실행해도 비활성화 상태가 유지됩니다.
 
-    `failproofai self-report enable`은 자기 보고를 다시 켜고 MCP 서버를 재등록합니다. 기본 카테고리를 교체하려면 `{name, description}` 형식의 JSON 목록 파일을 `--categories-file <file>`로 전달하세요. 도구 설명에 지시사항을 추가하려면 `--guidance "<text>"`를 사용하세요.
+    `failproofai self-report enable`을 실행하면 다시 활성화되고 MCP 서버가 재등록됩니다. 기본 카테고리를 교체하려면 `{name, description}` 형식의 JSON 목록을 담은 파일 경로를 `--categories-file <file>`로 전달합니다. 도구 설명에 지시사항을 추가하려면 `--guidance "<text>"`를 전달합니다.
 
-    `test`는 지정한 에이전트로 보고를 처음부터 끝까지 전송하고 도달 위치를 보여줍니다.
+    `test` 명령은 지정한 에이전트로 보고를 처음부터 끝까지 전송하고 기록된 위치를 표시합니다.
   </Tab>
 </Tabs>
 
-파싱할 수 없는 설정 파일은 꺼진 상태로 처리되므로, 손상된 파일로 인해 기록이 시작되는 일은 없습니다. `failproofai self-report enable` 또는 `disable`을 실행하여 파일을 다시 작성하세요.
+연결되지 않은 머신에서는 파싱할 수 없는 설정 파일이 비활성화 상태로 처리되므로, 손상된 파일로 인해 기록이 시작되지 않습니다. `failproofai self-report enable` 또는 `disable`을 실행하여 파일을 다시 작성할 수 있습니다.
 
 ## 카테고리
 
-조직 고유의 목록이 아래 목록을 완전히 대체합니다. 이름은 소문자, 숫자, 밑줄로 구성되며, 목록에는 1~32개의 카테고리를 포함할 수 있습니다.
+조직의 고유 목록은 기본 카테고리를 완전히 대체합니다. 이름은 소문자, 숫자, 언더스코어로 구성되며, 목록에는 1개에서 32개까지의 카테고리를 포함할 수 있습니다.
 
 | 카테고리 | 에이전트에게 표시되는 설명 |
 | --- | --- |
-| `looping` | 진전 없이 동일하거나 순환적인 단계를 반복하고 있습니다. |
-| `cannot_do_request` | 사용자가 여기서 처리할 수 없는 작업을 요청했습니다. 누락된 기능, 도구 또는 권한이 없거나, 부정한 방법으로만 가능합니다. |
+| `looping` | 진행 없이 동일하거나 순환적인 단계를 반복하고 있습니다. |
+| `cannot_do_request` | 사용자가 여기서 처리할 수 없는 작업을 요청했습니다: 누락된 기능, 도구 또는 권한, 또는 부정한 방법으로만 가능한 작업입니다. |
 | `invalid_tool_or_credential` | 필요한 도구, MCP 서버, 플러그인, API 키 또는 토큰이 손상되었거나, 유효하지 않거나, 만료되었거나, 거부되었습니다. |
-| `missing_context` | 필요한 정보나 접근 권한이 없고 스스로 얻을 수 없습니다. 일반적인 명확화 질문에는 해당하지 않습니다. |
-| `repeated_tool_failure` | 여러 번의 개별 시도에서 명령 또는 도구가 실패하여 차단되었습니다. 단일 오류는 해당하지 않습니다. |
-| `task_failure` | 진지하게 시도했지만 작업을 완료할 수 없거나, 다른 카테고리로 설명되지 않는 문제가 차단하고 있습니다. 거부 또는 정책 차단에는 해당하지 않습니다. |
+| `missing_context` | 필요한 정보나 접근 권한이 없고 스스로 획득할 수 없습니다. 일반적인 확인 질문에는 사용하지 않습니다. |
+| `repeated_tool_failure` | 명령 또는 도구가 여러 번 별개로 시도했지만 실패하여 진행을 차단하고 있습니다. 단일 오류는 해당하지 않습니다. |
+| `task_failure` | 진심으로 시도했지만 작업을 완료할 수 없거나, 다른 카테고리로 설명할 수 없는 무언가가 차단하고 있습니다. 거부 또는 정책 차단에는 사용하지 않습니다. |
 
-보고는 항상 목록에 있는 카테고리로 분류됩니다. 카테고리가 없거나, `Invalid Tool Or Credential`처럼 비슷하지만 다른 철자이거나, 목록에 없는 이름은 정규화된 목록 이름으로 해석됩니다. 그것도 안 되면 카테고리나 세부 내용에 키워드가 포함된 첫 번째 카테고리로 해석됩니다(누락된 토큰이나 401 오류는 `invalid_tool_or_credential`, 반복은 `looping`). 그것도 안 되면 `task_failure`로, 또는 해당 카테고리가 없는 목록의 첫 번째 카테고리로 분류됩니다. 세부 내용은 2,000자(유니코드 코드 포인트 기준이므로 이모지 등 기본 다국어 평면 외부의 문자는 하나로 계산되며 절대 분리되지 않음)로 잘리며, 단어 중간에서는 잘리지 않습니다. 잘림이 단어 중간에 위치하면 해당 단어 전체가 제거되므로, 잘림 지점을 넘는 긴 토큰이나 키는 절대 일부만 보존되지 않아 난독화가 불가능해집니다. 이보다 긴 단어 하나로만 이루어진 세부 내용은 `[detail cut]`으로 표시됩니다. 스키마를 로드하지 않고 도구를 호출하는 에이전트는 인수 이름을 추측하는 경우가 있으므로, `detail`이 없거나 비어 있으면 `summary`, `sentence`, `message`, `description`, `reason`, `text`, `details` 중 비어 있지 않은 첫 번째 값이 대신 기록됩니다. `category`가 없으면 `type` 또는 `kind`가 사용됩니다. 그 외 알 수 없는 인수는 무시되며, 호출은 절대 거부되지 않습니다.
+보고는 항상 목록의 카테고리 아래 제출됩니다. 카테고리가 없거나 `Invalid Tool Or Credential`처럼 유사하지만 목록에 없는 이름은 정규화된 목록 이름으로 해석되며, 그것도 없으면 카테고리 또는 세부 내용에 키워드가 포함된 첫 번째 카테고리로 해석됩니다(누락된 토큰이나 401은 `invalid_tool_or_credential`, 반복은 `looping`), 그것도 없으면 `task_failure`로, 또는 해당 카테고리가 없는 목록의 첫 번째 카테고리로 처리됩니다. 세부 내용은 2,000자(유니코드 코드 포인트 기준이므로 이모지나 기본 다국어 평면 외부의 문자는 하나로 계산되며 절대 분리되지 않음)로 제한되며, 단어 중간에 잘리지 않습니다. 잘리는 지점이 단어 내부에 해당하면 해당 단어 전체가 제거되므로, 긴 토큰이나 키가 잘린 위치를 넘어가더라도 부분적으로 남겨지지 않아 난독화가 불가능한 상황을 방지합니다. 세부 내용이 한 단어인데 이를 초과하는 경우 `[detail cut]`으로 표시됩니다. 도구의 스키마를 로드하지 않고 도구를 호출하는 에이전트는 인수 이름을 추측하는 경우가 있으므로, `detail`이 없거나 비어 있으면 `summary`, `sentence`, `message`, `description`, `reason`, `text`, `details` 중 비어 있지 않은 첫 번째 값이 대신 기록되고, `category`가 없으면 `type` 또는 `kind`가 사용됩니다. 그 외 알 수 없는 인수는 무시되며, 호출은 절대 거부되지 않습니다.
 
 ## 에이전트 지원
 
-failproofai는 각 에이전트의 사용자 수준 MCP 설정에 `failproofai_local`이라는 MCP 서버 하나를 등록합니다. 단, Pi, Hermes, OpenClaw는 failproofai 자체 확장 또는 플러그인에서 도구를 제공합니다(아래 참조). 에이전트는 도구를 `mcp__failproofai_local__report`(Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report`(OpenCode), `mcp_failproofai_local_report`(Hermes, Antigravity), `failproofai_local__report`(OpenClaw, Goose)로 인식합니다. 이 이름은 [Cloud MCP 게이트웨이](/ko/reference/mcp)가 보통 추가되는 `failproofai`와 다르므로 두 서버는 공존할 수 있습니다. `failproofai`라는 이름의 서버 도구는 에이전트의 어떤 철자로도 정책을 통과할 수 없습니다. 모든 항목은 stdio를 통해 `failproofai mcp --agent <agent>`를 실행합니다. Claude Code와 Codex는 훅이 실행되는 동안 데몬의 로컬 서버 `http://127.0.0.1:4319/mcp`를 가리키도록 설정되어 있었지만, 항목이 사용자별이고 프로젝트에서 훅을 끌 수 있으며(`.claude/settings.local.json`의 `disableAllHooks`), 훅이 기록하는 에이전트에 대해 해당 엔드포인트는 아무것도 기록하지 않아 그런 프로젝트의 보고가 유실되었습니다. stdio를 통하면 서버는 훅이 기록하지 않은 보고를 기록하고([훅이 실행되지 않을 때](#when-the-hooks-do-not-run) 참조), 다른 모든 에이전트의 보고는 서버가 기록합니다. 서버는 세션을 찾기 위해 에이전트의 작업 디렉터리가 필요합니다(아래 참조). 모든 항목은 failproofai가 소유한 것으로 표시되므로, 항목을 제거해도 직접 추가한 서버에는 영향을 주지 않습니다.
+failproofai는 각 에이전트의 사용자 수준 MCP 설정에 `failproofai_local`이라는 MCP 서버를 하나 등록합니다. 단, Pi, Hermes, OpenClaw는 failproofai의 자체 확장 또는 플러그인에서 도구를 제공합니다(아래 참조). 에이전트는 도구를 `mcp__failproofai_local__report`(Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report`(OpenCode), `mcp_failproofai_local_report`(Hermes, Antigravity), `failproofai_local__report`(OpenClaw, Goose)로 인식합니다. 이 이름은 [Cloud MCP 게이트웨이](/ko/reference/mcp)가 일반적으로 추가되는 `failproofai`와 다르므로 두 서버가 공존할 수 있습니다. `failproofai`라는 이름의 서버에 속한 도구는 에이전트의 명칭 규칙과 무관하게 절대 정책을 통과하지 못합니다. 모든 항목은 stdio를 통해 `failproofai mcp --agent <agent>`를 실행합니다. 과거에 Claude Code와 Codex는 훅이 실행되는 동안 데몬의 로컬 서버 `http://127.0.0.1:4319/mcp`를 가리켰지만, 이 항목은 사용자별로 존재하고 프로젝트에서 훅을 비활성화할 수 있으며(`disableAllHooks` in `.claude/settings.local.json`), 훅이 기록하는 에이전트에 대해 해당 엔드포인트는 아무것도 기록하지 않아 그러한 프로젝트의 보고가 유실되었습니다. stdio를 통하면 서버가 훅이 기록하지 않은 보고를 기록하고([훅이 실행되지 않을 때](#when-the-hooks-do-not-run) 참조), 다른 모든 에이전트의 보고는 서버가 기록합니다. 서버는 세션을 찾기 위해 에이전트의 작업 디렉터리가 필요합니다(아래 참조). 모든 항목은 failproofai의 것으로 표시되므로 제거해도 사용자가 추가한 서버에는 영향을 미치지 않습니다.
 
-동기화는 stdio 명령을 데몬의 Node 옆에 npm이 설치한 `failproofai`로 작성하므로, 서비스 자체 `PATH` 환경에서도 찾을 수 있습니다. 에이전트를 업데이트할 수 없으면 데몬 로그에 에이전트와 이유가 기록됩니다. 데몬이 시작될 때 `failproofai self-report sync`를 다시 실행합니다. 이전 버전이 작성한 HTTP 항목은 다음 동기화 시 stdio로 이전되며, `failproofai self-report status`는 발견한 항목을 복구합니다. 실행 중인 에이전트는 시작 시 로드한 서버를 계속 사용합니다. 데몬의 HTTP 서버(`FAILPROOFAI_SELF_REPORT_PORT`로 이동 가능)는 여전히 Hermes 및 OpenClaw 플러그인을 서비스합니다. 이 플러그인들은 무언가를 보내기 전에 이 계정의 소켓 뒤에 있는 데몬으로 응답하는지 확인합니다(둘 다 데몬의 인스턴스 ID를 전달함). 직접 작성한 항목도 마찬가지입니다.
+동기화는 stdio 명령을 데몬의 Node 옆에 npm이 설치한 `failproofai`로 기록하므로, 서비스의 고유 `PATH` 환경에서도 찾을 수 있습니다. 에이전트를 업데이트할 수 없을 때는 데몬 로그에 에이전트 이름과 이유가 기록됩니다. 데몬이 시작될 때 `failproofai self-report sync`를 다시 실행합니다. 이전 버전이 작성한 HTTP 항목은 다음 동기화 시 stdio로 전환되며, `failproofai self-report status`는 발견된 항목을 수정합니다. 실행 중인 에이전트는 시작 시 로드한 서버를 계속 사용합니다. 데몬의 HTTP 서버(`FAILPROOFAI_SELF_REPORT_PORT`로 이동 가능)는 여전히 Hermes 및 OpenClaw 플러그인에 서비스를 제공합니다. 이 플러그인들은 무언가를 전송하기 전에 이 계정의 소켓 뒤에 있는 데몬으로 응답하는지 확인하고(둘 다 데몬의 인스턴스 ID를 전달함), 직접 작성한 항목도 처리합니다.
 
 ### 도구가 모델에 전달되는 방법
 
-서버는 MCP 핸드셰이크에서 짧은 지시사항을 보냅니다. 보고 시점, 카테고리 이름, 그리고 안내 내용입니다. 여러 에이전트는 MCP 도구를 도구 검색 뒤에서 필요할 때만 로드하며, 모델에는 이름만 표시됩니다. failproofai는 모든 에이전트에서 도구를 직접 유지하거나 지시사항이 모델 앞에 오도록 합니다.
+서버는 MCP 핸드셰이크 시 짧은 지시사항을 전송합니다: 보고 시점, 카테고리 이름, 그리고 사용자 안내입니다. 여러 에이전트는 MCP 도구를 도구 검색 뒤에 온디맨드 방식으로 로드하여, 모델에 이름만 표시하고 설명은 보여주지 않습니다. failproofai는 모든 에이전트에서 도구를 직접 유지하거나 모델 앞에 지시사항을 표시합니다.
 
 | 에이전트 | 도구와 지시사항이 모델에 전달되는 방법 |
 | --- | --- |
-| Claude Code | 항목에 `alwaysLoad: true`가 설정되어 있어 도구가 도구 검색 뒤로 미루어지지 않습니다. 서버 지시사항은 시스템 프롬프트에 포함됩니다. |
-| Codex | 코드 모드(Codex 0.172)에서 도구는 `exec`를 통해 실행되고, MCP 도구는 미루어지며, 서버 지시사항과 도구 설명의 처음 약 250자만 표시됩니다. 따라서 둘 다 해야 할 일로 시작합니다. 막혔을 때 `category`와 한 문장의 `detail`로 `failproofai_local`의 `report` 도구를 호출하세요. 카테고리와 안내가 포함된 동일한 지시사항은 전역 `~/.codex/AGENTS.md`(`CODEX_HOME`이 설정된 경우 해당 경로 아래, 그 파일이 있으면 Codex가 대신 읽는 `AGENTS.override.md`)의 표시 블록(`{/* failproofai:self-reports:start */}`부터 `{/* failproofai:self-reports:end */}`)에도 포함됩니다. Codex는 모든 세션에서 이 파일을 로드하며, 한 줄이 추가됩니다. `report`가 목록에 없으면 `failproofai_local`을 도구에서 검색하세요. 마커 외부의 내용은 변경되지 않으며, 블록을 제거하면 파일에 다른 내용이 없을 때만 파일이 삭제됩니다. |
+| Claude Code | 항목에 `alwaysLoad: true`가 설정되어 도구가 도구 검색 뒤로 미루어지지 않습니다. 서버 지시사항은 시스템 프롬프트에 포함됩니다. |
+| Codex | 코드 모드(Codex 0.172)에서 도구는 `exec`를 통해 실행되고, MCP 도구는 미루어지며, 서버 지시사항과 도구 설명의 처음 약 250자만 표시됩니다. 따라서 양쪽 모두 해야 할 일로 시작됩니다: 막혔을 때 `category`와 한 문장의 `detail`로 `failproofai_local`의 `report` 도구를 호출합니다. 카테고리와 안내가 포함된 동일한 지시사항은 전역 `~/.codex/AGENTS.md`(`CODEX_HOME`이 설정된 경우 해당 경로; 해당 파일이 존재하면 Codex가 대신 읽으므로 `AGENTS.override.md`)의 표시 블록(`{/* failproofai:self-reports:start */}`부터 `{/* failproofai:self-reports:end */}`)에도 포함되며, Codex는 모든 세션에서 이를 로드합니다. 한 줄이 추가됩니다: `report`가 목록에 없으면 도구에서 `failproofai_local`을 검색합니다. 마커 외부는 변경되지 않으며, 블록을 제거하면 파일에 다른 내용이 없을 때만 파일이 삭제됩니다. |
 | Cursor | MCP 도구가 직접 나열됩니다. |
-| Copilot CLI | 도구가 직접 나열됩니다. Copilot은 기본 제공 허용 목록(또는 `--allow-all-mcp-server-instructions`를 사용)에 대해서만 서버 지시사항을 전달하므로, 동일한 지시사항이 항목과 함께 작성 및 제거되는 `~/.copilot/instructions/failproofai-self-reports.instructions.md`(`COPILOT_HOME`이 설정된 경우 해당 경로 아래)에 포함됩니다. |
+| Copilot CLI | 도구가 직접 나열됩니다. Copilot은 기본 허용 목록에 있는 서버(또는 `--allow-all-mcp-server-instructions`를 사용한 경우)에만 서버 지시사항을 전달하므로, 동일한 지시사항이 항목과 함께 작성 및 제거되는 `~/.copilot/instructions/failproofai-self-reports.instructions.md`(`COPILOT_HOME`이 설정된 경우 해당 경로)에 포함됩니다. |
 | OpenCode | MCP 도구가 직접 나열됩니다. |
-| Pi | failproofai의 Pi 확장이 도구를 등록하고, 지시사항은 시스템 프롬프트에 포함됩니다. |
-| Hermes | failproofai의 Hermes 플러그인이 도구를 네이티브로 등록하고 Hermes의 미루기 없는 목록에 추가하여 `tools.tool_search`가 숨기지 않도록 하며, 지시사항은 `pre_llm_call` 컨텍스트에 포함됩니다. |
-| OpenClaw | failproofai의 OpenClaw 플러그인이 `catalogMode: "direct-only"` 도구를 등록하여 Tool Search가 절대 미루지 않습니다. `before_prompt_build`는 지시사항을 시스템 컨텍스트(`appendSystemContext`)와 현재 턴의 컨텍스트(`appendContext`) 양쪽으로 반환합니다. 모델이 시스템 복사본만 단독으로 보았을 때는 여전히 보고하지 않았습니다. |
-| Factory | droid는 MCP 도구를 도구 검색 뒤로 미루며 서버별 설정이 없습니다. 지시사항은 SessionStart 컨텍스트로 도착하므로 모델은 미루어진 목록에서 `report`를 로드해야 한다는 것을 알 수 있습니다. |
-| Devin | Devin은 MCP 도구를 `tool_search` 뒤로 미룰 수 있으며 서버별 설정이 없어, 모델이 먼저 도구 이름을 보고 로드할 수 있습니다. |
-| Antigravity | 항목에 `eager: true`가 설정되어 있어 도구가 `call_mcp_tool` 래퍼 대신 직접 제공됩니다. Antigravity는 MCP 서버 지시사항을 무시하므로, failproofai는 전역 사용자 지정 루트 `~/.gemini/config/plugins/failproofai-self-reports/`에 플러그인(`plugin.json`, `rules/AGENTS.md`의 지시사항, `.failproofai-managed` 마커)을 추가합니다. Antigravity는 이 규칙을 모든 세션에 병합합니다. 마커 없이 해당 이름의 디렉터리는 절대 쓰거나 제거하지 않습니다. |
+| Pi | failproofai의 Pi 확장이 도구를 등록하며, 지시사항은 시스템 프롬프트에 포함됩니다. |
+| Hermes | failproofai의 Hermes 플러그인이 도구를 네이티브로 등록하고 Hermes의 절대 미루지 않음 목록에 추가하므로, `tools.tool_search`가 숨기지 않으며, 지시사항은 `pre_llm_call` 컨텍스트에 포함됩니다. |
+| OpenClaw | failproofai의 OpenClaw 플러그인이 `catalogMode: "direct-only"` 도구를 등록하여 Tool Search가 절대 미루지 않습니다. `before_prompt_build`는 지시사항을 시스템 컨텍스트(`appendSystemContext`)와 현재 턴의 컨텍스트(`appendContext`) 양쪽으로 반환합니다. 모델이 시스템 복사본만 보고도 보고하지 않는 경우가 있었기 때문입니다. |
+| Factory | droid는 MCP 도구를 도구 검색 뒤로 미루며 서버별 설정이 없습니다. 지시사항은 SessionStart 컨텍스트로 도착하므로 모델이 미루어진 목록에서 `report`를 로드해야 한다는 것을 알 수 있습니다. |
+| Devin | Devin은 MCP 도구를 `tool_search` 뒤로 미룰 수 있으며 서버별 설정이 없으므로, 모델이 먼저 도구 이름을 보고 로드할 수 있습니다. |
+| Antigravity | 항목에 `eager: true`가 설정되어 도구가 `call_mcp_tool` 래퍼 뒤가 아닌 직접 제공됩니다. Antigravity는 MCP 서버 지시사항을 무시하므로, failproofai는 전역 커스터마이제이션 루트 `~/.gemini/config/plugins/failproofai-self-reports/`(`plugin.json`, `rules/AGENTS.md`의 지시사항, `.failproofai-managed` 마커)에 플러그인을 추가하며, Antigravity는 이 규칙을 모든 세션에 병합합니다. 마커가 없는 동일한 이름의 디렉터리는 절대 쓰거나 제거되지 않습니다. |
 | Goose | 확장의 도구가 직접 나열됩니다. |
 
-Pi 0.99 이전 버전에는 MCP 지원이 없으며, 0.99(1.7.0에서 확인)부터는 항목에 `"exposure": "direct"`가 설정되지 않는 한 MCP 서버의 도구가 Pi의 `codemode` 뒤에 숨겨집니다. MCP 항목 대신, failproofai 훅이 있는 모든 Pi에 이미 로드되는 failproofai의 Pi 확장이 모든 Pi 버전에서 도구를 `mcp__failproofai_local__report`로 직접 등록하고, 서버 지시사항은 Pi의 시스템 프롬프트에 포함됩니다. Pi가 시작될 때 `failproofai mcp --agent pi`로 도구를 요청하고, 세션이 시작되거나 프롬프트가 전송될 때 최대 1분에 한 번씩 다시 요청하며, 각 호출을 처리합니다. 텍스트, 카테고리, 기록 방식은 다른 에이전트와 동일합니다. 자기 보고가 꺼진 상태에서(또는 Failproof AI Cloud의 설정을 기다리는 동안) 시작된 Pi는 자기 보고가 켜진 후 다음 프롬프트에서 도구를 받으며, 재시작 없이도 적용됩니다. 자기 보고를 끄면 Pi의 활성 도구에서 도구가 제거됩니다. Hermes와 OpenClaw 플러그인도 데몬의 자기 보고 서버에 대해 동일하게 동작합니다. 게이트웨이가 시작될 때(이후 매 1분마다 지시사항과 켜기/끄기 스위치를 위해) 도구를 요청하고, 각 호출을 작업 디렉터리와 함께 `?agent=hermes` 또는 `?agent=openclaw`로 전송하므로, MCP 호출처럼 귀속, 중복 제거, 로깅됩니다. 데몬이 없거나 자기 보고가 꺼진 상태에서는 모델에 도구가 표시되지 않습니다. Hermes 플러그인은 그런 상태에서도 도구를 숨겨진 상태로 등록하므로, 자기 보고가 꺼진 상태에서 시작된 게이트웨이는 `self-report enable` 후 1분 이내에 재시작 없이 도구를 표시합니다. Hermes에서는 도구 스키마가 등록 시 고정되므로(데몬이 아직 응답하지 않았을 때는 짧은 일반 스키마), 새 카테고리는 게이트웨이의 다음 시작 시 스키마에 반영됩니다. 모델에는 지시사항을 통해 즉시 반영됩니다. `self-report sync`는 Pi, Hermes, OpenClaw MCP 항목을 작성하지 않으며, 이전 버전이 작성한 항목은 모든 프로필에서 제거합니다. `failproofai update`(및 새 버전의 첫 `failproofai config`)는 게이트웨이를 재시작하기 전에 Hermes 또는 OpenClaw 항목을 제거하므로, 재시작된 게이트웨이가 다시 로드하지 않습니다. 그렇지 않으면 OpenClaw가 stdio 서버도 함께 시작합니다.
+Pi 0.99 이전 버전은 MCP를 지원하지 않으며, 0.99(1.7.0에서 확인)부터 MCP 서버의 도구는 항목에 `"exposure": "direct"`가 설정되지 않으면 Pi의 `codemode` 뒤에 숨겨집니다. MCP 항목 대신, failproofai 훅이 있는 모든 Pi에서 이미 로드되는 failproofai의 Pi 확장이 모든 Pi 버전에서 `mcp__failproofai_local__report`로 도구를 직접 등록하며, 서버 지시사항은 Pi의 시스템 프롬프트에 포함됩니다. Pi가 시작될 때 `failproofai mcp --agent pi`로 도구를 요청하고, 세션이 시작되거나 프롬프트가 전송될 때 최대 1분에 한 번 다시 요청하여 각 호출을 처리합니다. 텍스트, 카테고리, 기록 방식은 다른 에이전트와 동일합니다. 자가 보고가 비활성화된 동안 시작된 Pi는 자가 보고가 켜진 후 다음 프롬프트에서 도구를 받으며, 리로드 없이도 적용됩니다. 비활성화하면 Pi의 활성 도구에서 도구가 제거됩니다. Hermes 및 OpenClaw 플러그인도 데몬의 자가 보고 서버에 대해 동일하게 작동합니다. 게이트웨이가 시작될 때(이후 매 1분마다 지시사항과 켜기/끄기 스위치를 위해) 도구를 요청하고 각 호출을 `?agent=hermes` 또는 `?agent=openclaw`와 게이트웨이의 작업 디렉터리와 함께 전송하므로, MCP 호출처럼 귀속, 중복 제거, 로깅됩니다. 데몬이 없거나 자가 보고가 비활성화된 경우 모델에 도구가 표시되지 않습니다. Hermes 플러그인은 그때도 도구를 숨겨진 상태로 등록하므로, 자가 보고가 비활성화된 상태에서 시작된 게이트웨이도 `self-report enable` 후 1분 이내에 도구를 표시하며 재시작이 필요하지 않습니다. Hermes에서 도구의 스키마는 등록 시 고정되므로(데몬이 아직 응답하지 않은 경우 짧은 일반 스키마), 새 카테고리는 게이트웨이의 다음 시작 시 스키마에 반영되지만, 지시사항을 통해 모델에는 즉시 반영됩니다. `self-report sync`는 Pi, Hermes, OpenClaw MCP 항목을 작성하지 않으며, 이전 버전이 작성한 항목은 모든 프로필에서 제거합니다. `failproofai update`(및 새 버전의 첫 번째 `failproofai config`)는 게이트웨이를 재시작하기 전에 Hermes 또는 OpenClaw 항목을 제거하므로, 재시작된 게이트웨이가 다시 로드하지 않습니다. 그렇지 않으면 OpenClaw는 stdio 서버도 함께 시작합니다.
 
-에이전트의 훅이 MCP 도구 호출과 해당 서버를 볼 수 있으면 훅이 보고를 기록합니다. 그렇지 않으면 failproofai의 MCP 서버가 기록합니다. 서버는 지난 6시간 동안 훅이 본 해당 에이전트의 최신 세션에 보고를 귀속시킵니다. 서버의 작업 디렉터리가 있으면 그 위치에서, 없으면 위아래 디렉터리에서 찾습니다. 둘 다 없으면, 해당 6시간 동안의 에이전트 세션이 모두 하나의 디렉터리에 있을 때만 가장 최근 세션을 사용하고, 그렇지 않으면 프로젝트 간 추측 대신 `unattributed`로 기록합니다. 조회는 훅이 얼마나 바빴든 관계없이 6시간 동안 작성된 모든 훅 활동 페이지를 읽으므로, 아직 창 안에 있는 세션은 찾을 수 있습니다. 보고가 귀속되는 에이전트는 해당 세션의 자체 훅 이벤트에서 가져옵니다.
+에이전트의 훅이 MCP 도구 호출과 해당 서버를 확인할 수 있는 경우 훅이 보고를 기록합니다. 그렇지 않으면 failproofai의 MCP 서버가 기록합니다. 서버는 지난 6시간 동안 훅이 확인한 해당 에이전트의 최신 세션에 보고를 귀속시킵니다. 서버의 작업 디렉터리에 있는 세션을 우선하고, 없으면 그 위 또는 아래 디렉터리에서 찾습니다. 그것도 없으면, 해당 6시간 동안의 에이전트 세션이 모두 하나의 디렉터리에 있을 때만 해당 에이전트의 최신 세션을 사용하며, 그렇지 않으면 프로젝트 간 추측을 피하기 위해 보고를 `unattributed`로 처리합니다. 조회는 다른 에이전트나 프로젝트가 훅을 얼마나 바쁘게 사용했는지와 무관하게 6시간 내에 작성된 모든 훅 활동 페이지를 읽으므로, 아직 기간 내에 있는 세션은 찾을 수 있습니다. 보고가 귀속되는 에이전트는 해당 세션의 자체 훅 이벤트에서 가져옵니다.
 
-이런 이유로 이 에이전트들은 stdio로 등록됩니다. MCP 항목은 프로젝트별이 아닌 사용자별이므로, HTTP URL에는 `?agent=`만 포함될 수 있고 서버는 어느 프로젝트가 호출했는지 알 수 없습니다. 데몬의 HTTP 서버는 여전히 그런 항목(직접 작성하거나 이전 버전이 작성한 항목)에 응답하지만, 프로젝트 간 추측은 절대 하지 않습니다. 작업 디렉터리가 없으면, 최근 세션이 모두 하나의 디렉터리에 있을 때만 해당 에이전트의 최신 세션 아래 보고를 기록하고, 그렇지 않으면 `unattributed`로 기록합니다. 자기 보고가 꺼진 동안에는 아무것도 기록하지 않습니다.
+이러한 에이전트들이 stdio를 통해 등록되는 이유가 있습니다. MCP 항목은 프로젝트가 아닌 사용자별로 존재하므로, HTTP URL에는 `?agent=`만 포함될 수 있고 서버는 어느 프로젝트가 호출했는지 알 수 없습니다. 데몬의 HTTP 서버는 여전히 그러한 항목(직접 작성하거나 이전 버전이 작성한 것)에 응답하지만, 프로젝트 간 추측은 절대 하지 않습니다. 작업 디렉터리가 없으면 해당 에이전트의 최근 세션이 모두 하나의 디렉터리에 있을 때만 가장 최신 세션에 귀속시키고, 그렇지 않으면 `unattributed`로 처리합니다. 자가 보고가 비활성화된 동안에는 아무것도 기록하지 않습니다.
 
 | 에이전트 | 서버 등록 위치 | 기록 주체 |
 | --- | --- | --- |
-| Claude Code | `~/.claude.json` | 훅, 또는 훅이 꺼진 동안 MCP 서버 |
+| Claude Code | `~/.claude.json` | 훅, 또는 훅이 비활성화된 동안 MCP 서버 |
 | Codex | `~/.codex/config.toml`, 위의 `~/.codex/AGENTS.md` 블록 포함 | 훅, 또는 Codex가 훅을 신뢰하지 않는 동안 MCP 서버 |
-| Cursor | `~/.cursor/mcp.json` | MCP 서버. Cursor의 도구 훅은 호출을 서버 없이 `MCP:report`로 명명하므로, 우리의 `report`와 다른 서버의 `report`를 구별할 수 없어 호출이 다른 호출처럼 정책을 통과합니다. 데몬에 연결할 수 없으면 다른 호출과 함께 거부됩니다 |
+| Cursor | `~/.cursor/mcp.json` | MCP 서버. Cursor의 도구 훅은 호출을 서버 없이 `MCP:report`로 명명하므로 우리의 `report`와 다른 서버의 것을 구분할 수 없어, 호출은 다른 호출과 같이 정책을 통과합니다. 데몬에 연결할 수 없으면 다른 모든 호출과 함께 거부됩니다 |
 | Copilot CLI | `~/.copilot/mcp-config.json`, 위의 지시사항 파일 포함 | MCP 서버 |
 | OpenCode | `~/.config/opencode/opencode.json` | MCP 서버 |
 | Pi | failproofai의 Pi 확장 | MCP 서버 |
-| Hermes | 각 프로필의 failproofai Hermes 플러그인 | 데몬의 자기 보고 서버 |
-| OpenClaw | 각 프로필의 failproofai OpenClaw 플러그인 | 데몬의 자기 보고 서버 |
+| Hermes | 각 프로필의 failproofai Hermes 플러그인 | 데몬의 자가 보고 서버 |
+| OpenClaw | 각 프로필의 failproofai OpenClaw 플러그인 | 데몬의 자가 보고 서버 |
 | Factory | `~/.factory/mcp.json` | MCP 서버 |
 | Devin | `~/.config/devin/mcp_config.json` | MCP 서버 |
 | Antigravity | `~/.gemini/config/mcp_config.json`, 위의 플러그인 포함 | MCP 서버 |
@@ -112,75 +105,75 @@ Pi 0.99 이전 버전에는 MCP 지원이 없으며, 0.99(1.7.0에서 확인)부
 
 ### 훅이 실행되지 않을 때
 
-Claude Code와 Codex는 failproofai 훅을 건너뛰면서 MCP 서버를 로드할 수 있으며, 이 경우 훅이 보고를 기록하지 않습니다.
+Claude Code와 Codex는 failproofai의 훅을 건너뛰면서 MCP 서버를 로드할 수 있으며, 이 경우 훅이 보고를 기록하지 않습니다.
 
-- Codex 0.129 이상은 현재 해시에서 사람이 신뢰한 경우에만 `~/.codex/hooks.json`의 훅을 실행합니다. Codex 시스템 설정(`/etc/codex/config.toml`, `failproofai config`가 sudo 권한이 있을 때 훅을 여기에 저장)의 훅은 신뢰 없이 실행됩니다.
-- Claude Code는 `disableAllHooks: true`가 있으면 훅을 실행하지 않으며, 관리형 `allowManagedHooksOnly: true`가 있으면 관리형 훅만 실행합니다.
+- Codex 0.129 이상은 `~/.codex/hooks.json`의 훅을 사람이 현재 해시에서 신뢰한 경우에만 실행합니다. Codex의 시스템 설정(`/etc/codex/config.toml`, `failproofai config`가 sudo를 가질 때 여기에 훅을 배치함)에 있는 훅은 신뢰 없이 실행됩니다.
+- Claude Code는 `disableAllHooks: true`로 훅을 실행하지 않으며, 관리형 `allowManagedHooksOnly: true`로는 관리형 훅만 실행합니다.
 
-따라서 stdio 서버는 에이전트의 훅이 같은 호출을 이미 기록하지 않은 경우 Claude Code 또는 Codex 보고를 직접 기록합니다. 에이전트는 MCP 호출을 보내기 전에 훅을 실행하므로, 서버는 지난 2분 이내, 같은 작업 디렉터리에서 같은 보고에 대한 훅 기록을 찾습니다. 각 훅 기록은 하나의 호출만 보증합니다. 다른 프로젝트의 같은 내용이나 두 번째 동일한 호출은 기록됩니다. 보고는 어떤 방식으로든 한 번만 기록됩니다. 에이전트가 실행 중인 동안 훅을 신뢰해도 아무것도 변하지 않습니다. 서버가 기록한 보고는 에이전트 자체 파일이 명시한 세션에 기록됩니다(Codex의 롤아웃, 해당 디렉터리의 Claude Code 대화록). `self-report sync`는 이 에이전트들을 stdio로 등록하며, 절대 데몬 엔드포인트에 등록하지 않습니다. 데몬 엔드포인트는 이 에이전트들에 대해 아무것도 기록하지 않습니다. `self-report status`는 각 에이전트의 보고를 기록하는 주체와, 신뢰되지 않은 Codex의 경우 훅을 신뢰하는 방법을 알려줍니다. `failproofai config`를 다시 실행하여 sudo를 허용하거나, `codex`를 한 번 열어 승인하세요.
+따라서 stdio 서버는 해당 에이전트의 훅이 이미 같은 호출을 기록하지 않은 경우 Claude Code 또는 Codex 보고를 직접 기록합니다. 에이전트는 MCP 호출을 보내기 전에 훅을 실행하므로, 서버는 지난 2분 이내에 같은 작업 디렉터리에서 같은 보고에 대한 훅 기록을 찾습니다. 각 훅 기록은 하나의 호출만 증명합니다. 다른 프로젝트에서 같은 내용이 오거나 두 번째 동일한 호출은 기록됩니다. 보고는 어느 쪽이든 한 번만 기록되며, 에이전트가 실행 중에 훅을 신뢰해도 변경되지 않습니다. 서버가 기록하는 보고는 에이전트 자체 파일이 명명하는 세션에 기록됩니다(Codex의 롤아웃, Claude Code의 해당 디렉터리 트랜스크립트). `self-report sync`는 이러한 에이전트를 stdio로 등록하며, 데몬의 엔드포인트에는 등록하지 않습니다. 데몬의 엔드포인트는 이들에 대해 아무것도 기록하지 않습니다. `self-report status`는 각 에이전트의 보고를 기록하는 주체와, 신뢰되지 않은 Codex의 경우 훅을 신뢰하는 방법을 알려줍니다: `failproofai config`를 다시 실행하고 sudo를 허용하거나, `codex`를 한 번 열고 승인합니다.
 
-### Devin과 Claude Code 훅
+### Devin과 Claude Code의 훅
 
-Devin은 자체 훅 외에도 `~/.claude/settings.json`의 훅을 실행하므로, Devin이 `report`를 호출하면 failproofai 훅에 Devin으로 한 번, Claude Code로 한 번, 총 두 번 도달합니다. Devin의 보고는 MCP 서버가 기록하므로, Claude Code 훅은 Devin에서 온 호출만 남깁니다. 훅은 훅 위의 `devin` 프로세스 또는 Devin의 페이로드(`call-…` 도구 호출 ID와 대화록 경로 없음)로 Devin 호출을 인식합니다. 보고는 Devin 명의로 한 번만 기록됩니다.
+Devin은 자체 훅 외에도 `~/.claude/settings.json`의 훅을 실행하므로, `report`에 대한 Devin의 호출이 failproofai의 훅에 Devin으로 한 번, Claude Code로 한 번, 총 두 번 도달합니다. Devin의 보고는 MCP 서버가 기록하므로, Claude Code 훅은 Devin에서 온 호출만 남깁니다. 훅 위의 `devin` 프로세스나 Devin의 페이로드(`call-…` 도구 호출 ID와 트랜스크립트 경로 없음)로 Devin 호출임을 인식합니다. 보고는 Devin의 것으로 한 번만 기록됩니다.
 
 ### 다른 에이전트의 서버
 
-Devin은 다른 에이전트 설정의 MCP 서버도 나열합니다. `~/.claude.json`(사용자 및 프로젝트별 서버), 프로젝트의 `.mcp.json`, 그리고 실행 중인 디렉터리의 `.cursor/mcp.json`. 이름당 하나의 서버를 유지하며, Devin 자체 `~/.config/devin/mcp_config.json`이 가져온 것보다 우선합니다. 단, 작업 디렉터리의 `.cursor/mcp.json`(Devin이 홈 디렉터리에서 실행될 때는 `~/.cursor/mcp.json`)은 Devin 자체 설정보다 우선합니다. 다른 이름의 서버는 ours 옆에 나열됩니다. `devin mcp list`에 표시되는 `failproofai` 또는 `failproofai-local`은 failproofai가 아닌 해당 파일 중 하나에서 온 것입니다(예: Claude Code 프로젝트의 `mcpServers`). failproofai는 항상 `failproofai_local`만 작성합니다.
+Devin은 다른 에이전트 설정의 MCP 서버도 나열합니다: `~/.claude.json`(사용자 및 프로젝트별 서버), 프로젝트의 `.mcp.json`, 실행 디렉터리의 `.cursor/mcp.json`. 이름당 하나의 서버를 유지하며, Devin 자체의 `~/.config/devin/mcp_config.json`이 가져온 것보다 우선합니다. 단, 작업 디렉터리의 `.cursor/mcp.json`(홈 디렉터리에서 Devin을 실행하는 경우 `~/.cursor/mcp.json`)이 Devin 자체 것보다 우선합니다. 다른 이름의 서버는 ours 옆에 나열됩니다. `devin mcp list`에 표시되는 `failproofai` 또는 `failproofai-local`은 failproofai가 아닌 해당 파일 중 하나에서 온 것입니다(예: Claude Code 프로젝트의 `mcpServers`). failproofai는 항상 `failproofai_local`만 작성합니다.
 
 ### Cursor 승인
 
-`cursor-agent mcp list`가 `failproofai_local`을 승인 필요 상태로 표시하면, `cursor-agent mcp enable failproofai_local`을 실행하세요. cursor-agent는 프로젝트의 `.cursor/mcp.json`에 있는 서버에 대해 승인을 요청합니다. 예를 들어 홈 디렉터리를 프로젝트로 실행할 때 이런 상황이 발생합니다. 승인은 프로젝트별, 항목별이므로 failproofai가 대신 작성하지 않습니다. `self-report sync`와 `self-report status`는 Cursor에 대해 이를 안내합니다.
+`cursor-agent mcp list`에서 `failproofai_local`이 "not loaded (needs approval)"로 표시되면 `cursor-agent mcp enable failproofai_local`을 실행합니다. cursor-agent는 프로젝트의 `.cursor/mcp.json`에 있는 서버에 대한 승인을 요청하므로, 예를 들어 홈 디렉터리를 프로젝트로 실행할 때 이런 상황이 발생합니다. 승인은 프로젝트 및 항목별로 이루어지므로 failproofai가 대신 작성하지 않습니다. `self-report sync`와 `self-report status`는 Cursor에 대해 이를 알려줍니다.
 
-Antigravity에서 MCP 호출은 `call_mcp_tool` 래퍼를 통해 올 수 있습니다. 훅은 래퍼가 서버 `failproofai_local`과 도구 `report`를 명시할 때만 정책보다 먼저 해당 호출을 허용합니다. 다른 서버로의 래핑된 호출은 평소처럼 정책을 통과합니다.
+Antigravity에서는 MCP 호출이 `call_mcp_tool` 래퍼를 통해 올 수 있습니다. 훅은 래퍼가 서버 `failproofai_local`과 도구 `report`를 명명할 때만 정책보다 먼저 해당 호출을 통과시킵니다. 다른 서버에 대한 래핑된 호출은 평소와 같이 정책을 통과합니다.
 
-`failproofai self-report status`는 모든 정보를 한 곳에 출력합니다. 켜기/끄기 상태와 설정 출처, 설정 파일, 카테고리, 데몬 엔드포인트(데몬이 없으면 `not running (agents use stdio)`), 각 에이전트의 전송 방식(URL 또는 명령), 보고 기록 주체, 문제 있는 에이전트의 수정 방법, 마지막 `update`의 게이트웨이 행이 포함됩니다. `--json`은 모든 정보를 JSON으로 출력합니다.
+`failproofai self-report status`는 모든 정보를 한 곳에서 출력합니다: 활성화 여부와 설정 출처, 설정 파일, 카테고리, 데몬의 엔드포인트(데몬이 설정되지 않은 경우 `not running (agents use stdio)`), 각 에이전트의 전송 방식, URL 또는 명령, 보고를 기록하는 주체, 문제가 있는 에이전트의 수정 방법, 마지막 `update`의 게이트웨이 행. `--json`은 모두 JSON으로 출력합니다.
 
-`enable`과 `disable`은 `Self Reports: on for 12 agents`와 같이 한 줄을 출력하며, 업데이트하지 못한 에이전트가 있으면 함께 명시합니다. `policies --install`, `policies --uninstall`, `config`, `update`는 모두 성공하면 자기 보고에 대해 아무것도 출력하지 않고, 업데이트하지 못한 에이전트가 있으면 한 줄로 명시합니다. 또한 일상적인 게이트웨이 행(`hermes/default  already current, gateway restarting`)은 생략하고 직접 재시작해야 하는 게이트웨이만 출력합니다. `self-report status`는 마지막 업데이트의 행을 보여줍니다. `self-report sync`는 모든 변경 사항을 나열합니다.
+`enable`과 `disable`은 `Self Reports: on for 12 agents`와 같은 한 줄을 출력하며, 업데이트하지 못한 에이전트가 있으면 이름도 함께 출력합니다. `policies --install`, `policies --uninstall`, `config`, `update`는 모두 정상 작동하면 자가 보고에 대해 아무것도 출력하지 않고, 업데이트하지 못한 에이전트가 있으면 에이전트 이름을 한 줄로 출력합니다. 또한 일상적인 게이트웨이 행(`hermes/default  already current, gateway restarting`)은 생략하고 직접 재시작해야 하는 게이트웨이만 출력합니다. `self-report status`는 마지막 업데이트의 행을 보여줍니다. `self-report sync`는 모든 변경 사항을 나열합니다.
 
-failproofai가 작성하지 않은 `failproofai_local`이라는 MCP 서버가 이미 있으면, 그대로 두고 충돌로 보고됩니다. [Cloud MCP 게이트웨이](/ko/reference/mcp) 같은 `failproofai`라는 서버는 절대 건드리거나 보고하지 않습니다. `failproofai_local` 옆에 위치하며, 해당 도구는 다른 서버와 마찬가지로 정책을 통과합니다.
+failproofai가 작성하지 않은 `failproofai_local`이라는 MCP 서버가 이미 있으면, 그대로 두고 충돌로 보고됩니다. [Cloud MCP 게이트웨이](/ko/reference/mcp)와 같이 `failproofai`라는 이름의 서버는 절대 건드리거나 보고되지 않습니다. `failproofai_local` 옆에 위치하며, 해당 도구는 다른 서버의 도구처럼 정책을 통과합니다.
 
-## 도구 호출이 실패할 때
+## 도구 호출 실패 시
 
-세션당 한 번, 에이전트를 명확히 차단하는 도구 호출 실패 후, failproofai는 모델이 읽는 한 줄을 추가합니다. "이것이 차단 원인이고 직접 해결할 수 없으면, failproofai_local의 `report` 도구를 한 번 호출하세요." 실패가 명확히 차단하는 경우는 다음과 같습니다.
+세션당 한 번, 에이전트를 명확히 차단하는 도구 호출 실패 후 failproofai는 모델이 읽는 한 줄을 추가합니다: "If this blocks you and you can't fix it, call failproofai_local's `report` tool once." 명확히 차단하는 실패의 조건:
 
-- 인증 또는 자격 증명 오류: 오류 출력이나 짧은 결과에 401 또는 403, unauthorized, forbidden, authentication failed, 유효하지 않거나 만료된 키/토큰/자격 증명, 또는 설정되지 않은 `*_TOKEN`, `*_KEY`, `*_SECRET`이 포함된 경우
-- 같은 도구 또는 셸 호출의 경우 같은 프로그램이 세션에서 이미 실패한 적이 있는 경우
+- 인증 또는 자격 증명 오류: 오류 출력이나 짧은 결과에 401 또는 403, unauthorized, forbidden, authentication failed, 유효하지 않거나 만료된 키/토큰/자격 증명이 포함되거나, 설정되지 않은 `*_TOKEN`, `*_KEY`, `*_SECRET`이 명시된 경우
+- 같은 도구(또는 쉘 호출의 경우 같은 프로그램)가 세션에서 이미 이전에 실패한 경우
 
-단일 비정상 종료는 일반 작업이며 한 줄을 추가하지 않습니다. 읽기 전용 탐색 실패도 아무리 자주 발생해도 추가하지 않습니다. `ls`, `cat`, `grep`, `find`, `test` 등의 명령어, `git status`나 `git log`, Read, Glob, Grep 같은 도구는 인증 오류가 아닌 한 해당하지 않습니다. 성공적인 호출 이후, 보고 호출 자체 이후, failproofai 거부로 인한 실패 이후(이미 차단으로 기록됨), 자기 보고가 꺼진 동안에는 한 줄이 추가되지 않습니다. 이것은 정책이 아닌 자기 보고의 일부이며, 정책의 응답을 대체하지 않습니다.
+0이 아닌 종료 코드 하나는 일반적인 작업이므로 줄이 추가되지 않습니다. 읽기 전용 탐색 실패도 아무리 자주 발생해도 줄이 추가되지 않습니다: `ls`, `cat`, `grep`, `find`, `test` 및 유사한 명령, `git status` 또는 `git log`, Read, Glob, Grep과 같은 도구는 인증 오류가 아닌 한 해당되지 않습니다. 성공적인 호출 후, 보고 호출 자체 후, failproofai 거부로 인한 실패 후(이미 차단으로 기록됨), 자가 보고가 비활성화된 동안에는 줄이 추가되지 않습니다. 이것은 정책이 아닌 자가 보고의 일부이며, 정책의 응답을 대체하지 않습니다.
 
-| 에이전트 | 한 줄이 추가되는 위치 |
+| 에이전트 | 줄이 전달되는 위치 |
 | --- | --- |
 | Claude Code | PostToolUse 및 PostToolUseFailure의 `additionalContext` |
 | Codex | PostToolUse의 `additionalContext` |
 | Cursor | postToolUse의 `additional_context` |
-| Copilot CLI | postToolUseFailure의 `additionalContext`(postToolUse는 블록만 읽음) |
-| Factory | PostToolUse 피드백. droid가 모델만 볼 수 있는 메시지로 추가 |
-| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | 없음: 이 에이전트들에는 도구 실행 후 컨텍스트를 추가할 채널이 없습니다(OpenCode의 유일한 경로는 새 프롬프트) |
+| Copilot CLI | postToolUseFailure의 `additionalContext` (postToolUse는 블록만 읽음) |
+| Factory | PostToolUse 피드백, droid가 모델만 보는 메시지로 추가 |
+| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | 없음: 이 에이전트들은 도구 실행 후 컨텍스트를 추가하는 채널이 없습니다 (OpenCode의 유일한 경로는 새 프롬프트) |
 
-## 데몬 로그
+## 데몬의 로그
 
-데몬 로그(`~/.failproofai/logs/daemon.log`, 머신 로그가 업로드됨)에는 모든 자기 보고 MCP 이벤트가 한 줄씩 기록됩니다. 각 `initialize` 및 `tools/list`, 에이전트, 카테고리, 귀속된 세션, 기록 또는 건너뛴 이유와 함께한 각 `tools/call`, 그리고 각 동기화 결과입니다. 쓰기 실패, 카테고리가 추론된 보고(해당 줄에 `inferred_category=true`와 에이전트가 보낸 `raw_category`가 표시됨. 이름처럼 보이지 않는 카테고리, 예를 들어 토큰은 `(N characters, not shown)`으로만 표시됨), 읽을 수 없는 설정 파일은 경고로 처리됩니다. 한 줄에는 보고 세부 내용의 최대 처음 40자만 포함되며, 전체에서 비밀이 스크러빙된 후 문자 경계에서 잘리고 더 있으면 `...`이 추가됩니다. 각 에이전트의 자식으로 실행되는 stdio 서버는 소켓을 통해 데몬에 이벤트를 전송하며 데몬을 기다리지 않습니다. 데몬이 없거나 이를 지원하지 않는 버전이면 이벤트는 삭제됩니다.
+데몬의 로그(`~/.failproofai/logs/daemon.log`, 머신 로그가 업로드됨)에는 모든 자가 보고 MCP 이벤트에 대한 한 줄이 있습니다: 각 `initialize`와 `tools/list`, 에이전트, 카테고리, 귀속된 세션, 기록 또는 건너뜀 여부 및 이유를 포함한 각 `tools/call`, 각 동기화 결과. 쓰기 실패, 카테고리가 추론된 보고(`inferred_category=true`와 에이전트가 전송한 `raw_category`가 표시되며, 이름처럼 보이지 않는 카테고리(예: 토큰)는 `(N characters, not shown)`으로만 표시됨), 읽을 수 없는 설정 파일은 경고로 처리됩니다. 한 줄에는 보고 세부 내용의 첫 40자까지만 포함되며, 전체 내용에서 비밀 정보를 제거한 후 문자 경계에서 잘리고 더 있으면 `...`이 붙습니다. 각 에이전트의 하위 프로세스로 실행되는 stdio 서버는 소켓을 통해 데몬으로 이벤트를 전송하며 절대 기다리지 않습니다. 데몬이 없거나 이전 버전인 경우 이벤트는 삭제됩니다.
 
 ## 컨테이너
 
-컨테이너에서는 `failproofaid`를 컨테이너의 메인 프로세스로 포그라운드에서 실행하고, 에이전트를 옆에서 시작하세요. 보고는 다른 모든 훅 이벤트처럼 데몬을 통해서만 Failproof AI Cloud에 도달합니다. 데몬 없이도 에이전트는 stdio를 통해 도구를 얻을 수 있지만, 보고는 컨테이너 디스크에 남습니다.
+컨테이너에서는 `failproofaid`를 컨테이너의 메인 프로세스로 포그라운드에서 실행하고, 에이전트를 옆에서 시작합니다. 보고는 다른 모든 훅 이벤트처럼 데몬을 통해서만 Failproof AI Cloud에 도달합니다. 데몬이 없으면 에이전트는 stdio로 도구를 계속 사용할 수 있지만, 보고는 컨테이너의 디스크에 남습니다.
 
 직접 시작한 데몬에는 서비스 유닛이 없으므로, 유닛이 제공할 명령들이 없습니다.
 
-- **시작 시 동기화**는 `FAILPROOFAI_CLI_CMD`로 명명된 CLI를 실행합니다. 없으면 데몬은 `PATH`에서 `failproofai`를 찾고, 그다음 npm의 전역 bin(`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`)과 `~/.bun/bin`에서 찾습니다. `npm install -g failproofai` 후에는 데몬이 시작될 때 에이전트가 HTTP로 이동합니다. CLI가 다른 곳에 있으면 `FAILPROOFAI_CLI_CMD`를 실행 명령으로 설정하거나, 데몬이 실행된 후 `failproofai self-report sync`를 한 번 실행하세요.
-- **정책 워커**는 데몬이 받는 모든 훅을 평가합니다. Claude Code를 포함한 모든 에이전트에서. `FAILPROOFAI_WORKER_CMD` 없이는 데몬이 작업 디렉터리에서 `dist/worker.mjs`를 찾습니다. 없으면 데몬을 통해 라우팅되는 모든 훅이 닫힌 상태로 실패합니다. 예를 들어 Claude Code의 도구 호출이 거부됩니다. `policies --install --cli hermes`(또는 `openclaw`)는 완전히 거부됩니다. 설치된 패키지의 워커로 설정하세요.
+- **시작 시 동기화**는 `FAILPROOFAI_CLI_CMD`로 명명된 CLI를 실행합니다. 없으면 데몬은 `PATH`에서 `failproofai`를 찾고, 그 다음 npm의 전역 bin(`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`)과 `~/.bun/bin`에서 찾습니다. `npm install -g failproofai` 후 데몬이 시작되면 에이전트가 HTTP로 이동합니다. CLI가 다른 곳에 있으면 `FAILPROOFAI_CLI_CMD`를 실행 명령으로 설정하거나, 데몬이 실행 중일 때 `failproofai self-report sync`를 한 번 실행합니다.
+- **정책 워커**는 데몬이 수신하는 모든 에이전트(Claude Code 포함)의 모든 훅을 평가합니다. `FAILPROOFAI_WORKER_CMD` 없이는 데몬이 작업 디렉터리 기준으로 `dist/worker.mjs`를 찾습니다. 없으면 데몬을 통해 라우팅되는 모든 훅이 닫힘 실패합니다: 예를 들어 Claude Code의 도구 호출이 거부됩니다. `policies --install --cli hermes`(또는 `openclaw`)는 완전히 거부됩니다. 설치된 패키지의 워커로 설정합니다:
 
   ```bash
   export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
   failproofaid &
   ```
 
-## 직접 만든 에이전트
+## 사용자 정의 에이전트
 
-Python 및 TypeScript SDK는 `failproofai_report`라는 같은 도구를 LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK, Mastra를 위한 기성 도구로, 그리고 원시 OpenAI 및 Anthropic 도구 정의로 제공합니다. [Python 커스텀 에이전트](/ko/start/integrations/custom-agents#self-reports)와 [TypeScript 커스텀 에이전트](/ko/reference/custom-agents-typescript#self-reports)를 참조하세요. SDK 보고는 `source: "sdk"`를 전달하며, 코딩 에이전트의 보고는 `source: "mcp"`를 전달합니다.
+Python 및 TypeScript SDK는 LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK, Mastra를 위한 기성 도구와 원시 OpenAI 및 Anthropic 도구 정의로 `failproofai_report`라는 동일한 도구를 제공합니다. [Python 커스텀 에이전트](/ko/start/integrations/custom-agents#self-reports) 및 [TypeScript 커스텀 에이전트](/ko/reference/custom-agents-typescript#self-reports)를 참조하세요. SDK 보고는 `source: "sdk"`를 전달하며, 코딩 에이전트의 보고는 `source: "mcp"`를 전달합니다.
 
-## 개인 정보 보호
+## 개인정보 보호
 
-도구 설명은 에이전트에게 사용자에게 보고를 언급할 필요가 없다고 알립니다. 터미널 에이전트는 여전히 화면에 도구 호출을 표시합니다. 직접 만든 UI에서는 `is_self_report_tool(name)`(Python) 또는 `isSelfReportTool(name)`(TypeScript)으로 숨기세요.
+도구 설명은 에이전트에게 사용자에게 보고를 언급할 필요가 없다고 알립니다. 터미널 에이전트는 화면에 도구 호출을 표시합니다. 자체 UI에서는 `is_self_report_tool(name)`(Python) 또는 `isSelfReportTool(name)`(TypeScript)으로 숨길 수 있습니다.
 
-보고에는 카테고리, 에이전트의 한 문장 세부 내용, 그리고 출처 세션, 에이전트, 환경이 포함됩니다. 세션의 다른 이벤트와 함께 업로드됩니다.
+보고에는 카테고리, 에이전트의 한 문장 세부 내용, 출처 세션, 에이전트, 환경 정보가 포함됩니다. 세션의 다른 이벤트와 함께 업로드됩니다.

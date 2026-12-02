@@ -11,9 +11,9 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-支持版本：`pydantic-ai-slim` 2.0 至 3.0。2.0 版本移除了 `Agent(instrument=...)`，并引入了本适配器所依赖的 capability 协议，因此 1.x 无法通过此方式进行追踪。
+支持版本：`pydantic-ai-slim` 2.0 至 3.0。2.0 移除了 `Agent(instrument=...)` 并引入了本适配器所依赖的 capability 协议，因此 1.x 无法以此方式进行追踪。
 
-## 追踪
+## 追踪配置
 
 ```python
 import failproofai_sdk
@@ -29,10 +29,10 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` 必须在构建任何 `Agent` 之前运行。capability 是在构建时追加的，因此提前构建的 agent 不会携带任何 capability，也不会记录任何内容，且不会报错——因为本身并没有出现错误。这是使用本适配器时出现空追踪的最常见原因。
+  `instrument()` 必须在构建任何 `Agent` 之前运行。Capability 在构建时附加，因此提前创建的 Agent 不会携带任何 capability，也不会记录任何内容，且不会报错——因为并没有出错。这是使用本适配器时出现空追踪记录最常见的原因。
 </Warning>
 
-模块级别的 agent 是最容易踩坑的地方：
+模块级别的 Agent 最容易踩这个坑：
 
 ```python
 # agents.py
@@ -44,30 +44,30 @@ failproofai_sdk.instrument()          # run this FIRST
 import agents                         # now the agent gets the capability
 ```
 
-验证是否生效：
+确认配置是否生效：
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-Pydantic AI 会将传入的列表合并为单个 `root_capability`，因此没有 `agent.capabilities` 属性可供读取。
+Pydantic AI 会将传入的列表合并为一个 `root_capability`，因此没有 `agent.capabilities` 属性可供读取。
 
-在追踪已启用期间构建的 agent 会保留该 capability，因此可以调用 `uninstrument()` 后重新追踪，无需重建 agent。
+在追踪配置生效期间构建的 Agent 会保留该 capability，因此可以先调用 `uninstrument()`，再重新配置追踪，无需重新构建 Agent。
 
-## 记录的内容
+## 记录内容
 
 | Pydantic AI | Failproof 事件 |
 | --- | --- |
 | Agent 运行 | `agent_start`、`agent_end` |
-| 模型请求 | `model_request`、`model_response`，含 token 用量 |
-| 工具调用 | `tool_use`、`tool_result`，含模型传入的参数 |
-| 工具抛出的 `ModelRetry` | 携带错误信息的 `tool_result` |
-| 未处理的异常 | `error`，然后是结果为 `failed` 的 `agent_end` |
+| 模型请求 | `model_request`、`model_response`，包含 token 用量 |
+| 工具调用 | `tool_use`、`tool_result`，包含模型发送的参数 |
+| 工具中的 `ModelRetry` | 携带错误信息的 `tool_result` |
+| 未处理的异常 | `error`，随后是结果为 `failed` 的 `agent_end` |
 
-此处没有 hook 对和人机交互对。Pydantic AI 没有可以标记起止的节点或步骤边界，也没有内置的人工暂停机制，因此没有对应的映射关系。如果你自行实现了上述功能，请手动触发相应事件——参见[自定义 Agent](/zh/reference/custom-agents)。
+此处没有钩子对和人机交互对。Pydantic AI 没有可供标记的节点或步骤边界，也没有内置的人工暂停机制，因此无从映射。如果你自行构建了上述功能，请手动发出对应事件——参见[自定义 Agent](/zh/reference/custom-agents)。
 
-`output_type` 对追踪没有影响。类型化运行与字符串运行产生相同的事件。
+`output_type` 不影响追踪记录。类型化运行与字符串运行产生相同的事件。
 
 ## 示例
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-在追踪中，`restock_eta` 会以携带错误信息的 `tool_result` 形式出现，紧随其后是另一次模型调用（agent 在此次调用中绕过了错误），整个运行最终仍以 `success` 结束。两个事实均被保留。
+在追踪记录中，`restock_eta` 以携带错误信息的 `tool_result` 形式出现，紧随其后的是另一次模型调用——Agent 在其中绕过了该错误，整个运行最终仍以 `success` 结束。两个事实均被完整保留。
 
 ## 错误、重试与控制流
 
-Pydantic AI 针对三种不同情况抛出异常，适配器会对其加以区分：
+Pydantic AI 会为三种不同情况抛出异常，适配器对其进行了区分：
 
 | 异常 | 处理方式 | 结果 |
 | --- | --- | --- |
-| `ModelRetry`、`ToolRetryError`、`ToolFailedError` | 视为真实工具失败 | 携带错误信息的 `tool_result`；运行仍可以 `success` 结束 |
+| `ModelRetry`、`ToolRetryError`、`ToolFailedError` | 视为真实的工具失败 | 携带错误信息的 `tool_result`；运行仍可以 `success` 结束 |
 | `SkipToolExecution`、`SkipToolValidation`、`SkipModelRequest`、`CallDeferred`、`ApprovalRequired` | 视为控制流 | 不视为错误；运行正在被引导 |
-| 其他任何异常 | 视为失败 | `error`，然后是结果为 `failed` 的 `agent_end` |
+| 其他所有异常 | 视为失败 | `error`，随后是结果为 `failed` 的 `agent_end` |
 
-`ModelRetry` 被有意归入第一组。它意味着某次尝试确实失败了，模型被要求重试，这正是工具 span 错误字段的用途。将其归类为控制流会将真实的工具失败隐藏在绿色运行结果之后。
+`ModelRetry` 被刻意划入第一组。它意味着某次尝试确实失败了，并要求模型重试，这正是工具 span 的错误字段所要记录的内容。若将其归类为控制流，则会将真实的工具失败隐藏在绿色运行结果之后。
 
 ## 为 Span 命名
 
-Pydantic AI 自身的运行 span 名为 `agent`。将调用包裹起来，可以为其指定自定义标签：
+Pydantic AI 自身的运行 span 命名为 `agent`。在调用时包裹一层，即可赋予自定义标签：
 
 ```python
 with failproofai_sdk.session():
@@ -145,13 +145,13 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-框架的 span 随后会嵌套在 `inventory` 下，模型和工具事件也挂载于此。
+框架的 span 随即嵌套在 `inventory` 之下，模型和工具事件也挂载在此处。
 
-保持 `agent_id` 的低基数。它是所有仪表板界面的主要维度，因此请使用角色名称，而非 UUID 或每次运行生成的字符串。
+保持 `agent_id` 低基数。它是所有仪表盘视图的主要分面，应使用角色名称，而非 UUID 或每次运行生成的字符串。
 
-## 控制会话
+## 控制 Session
 
-按以下顺序解析，取第一个匹配项：
+按以下顺序解析，首次匹配生效：
 
 1. `instrument("pydantic_ai", session_id=...)`
 2. 外层的 `failproofai_sdk.session()` 作用域
@@ -173,41 +173,23 @@ failproofai_sdk.instrument(
 )
 ```
 
-## Self Reports
-
-为 agent 提供一个工具，让其能够主动上报以下情况：陷入循环、工具或凭证损坏、缺少上下文、或无法处理的请求。
-
-```python
-from pydantic_ai import Agent
-from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
-
-agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
-
-# or let the capability add it to the agent
-agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
-```
-
-携带模型 `tool_call_id` 的 Pydantic AI `Tool`。`self_report=True` 为可选项：capability 在默认情况下仅进行观测，添加工具会改变模型所见的内容。
-
-工具的描述及其 `category` 枚举来自 `~/.failproofai/self-report.json`（当 Failproof AI Cloud 中启用了 Self Reports 时，该文件包含你所在组织的分类，或通过 `failproofai self-report enable` 在本地配置），若无上述配置则回退到六个内置分类。该工具始终返回 `Recorded.` 且不做任何修改；调用会成为 agent 会话上的 `self_report` 事件。若要在展示给用户的对话记录中过滤掉该工具，可使用 `failproofai_sdk.is_self_report_tool(name)` 进行过滤。详见 [Self Reports](/zh/self-reports)。
-
 ## 常见问题
 
 <AccordionGroup>
-  <Accordion title="运行正常但没有事件出现">
-    `Agent` 在 `instrument()` 运行之前已被构建。请参阅上方的警告，并检查 `agent.root_capability.capabilities`。
+  <Accordion title="运行正常，但没有任何事件出现">
+    `Agent` 在 `instrument()` 运行之前就已构建。请参阅上方警告，并检查 `agent.root_capability.capabilities`。
   </Accordion>
 
-  <Accordion title="工具中抛出的普通异常导致运行终止">
-    裸 `raise` 会向上传播，这是 Pydantic AI 的设计行为。若希望模型能够绕过错误继续执行，请抛出带有说明信息的 `ModelRetry`。无论哪种方式，失败都会被记录。
+  <Accordion title="工具中的普通异常导致运行终止">
+    裸 `raise` 会向上传播——这是 Pydantic AI 的设计。若希望模型能绕过该错误，请改为抛出带有可操作提示信息的 `ModelRetry`。无论哪种方式，失败都会被记录。
   </Accordion>
 
-  <Accordion title="出现了一个我没有创建的嵌套 agent span">
-    该子 span 是 Pydantic AI 自身的运行 span，模型和工具事件挂载于此。如果想要单个 span，可以去掉自定义作用域，但代价是失去自定义名称。
+  <Accordion title="出现了一个我没有创建的嵌套 Agent Span">
+    该子 span 是 Pydantic AI 自己的运行 span，模型和工具事件挂载于此。若希望只有一个 span，可以去掉自定义作用域，但代价是失去自定义名称。
   </Accordion>
 
-  <Accordion title="堆栈跟踪以截断标记开头">
-    Pydantic AI 的异步图调用栈超出了 payload 字段的长度限制，而堆栈跟踪的最后一行是异常本身。该字段从前端截断而非后端，因此你需要的那一行得以保留。
+  <Accordion title="回溯信息以截断标记开头">
+    Pydantic AI 的异步图调用栈超出了负载字段的长度限制，而回溯的最后一行正是异常本身。该字段从头部而非尾部进行截断，因此你所需的那一行会被保留。
   </Accordion>
 </AccordionGroup>
 
@@ -215,10 +197,10 @@ agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)]
 
 <Columns cols={3}>
   <Card title="工作原理" icon="workflow" href="/zh/start/integrations/custom-agents#going-deeper">
-    事件对、ID、会话生命周期与数据投递。
+    事件对、ID、Session 生命周期与数据传递。
   </Card>
-  <Card title="解读追踪" icon="route" href="/zh/sessions/read-a-trace">
-    跟踪刚刚捕获的会话中的因果链路。
+  <Card title="读取追踪记录" icon="route" href="/zh/sessions/read-a-trace">
+    在刚捕获的 Session 中追踪因果关系。
   </Card>
   <Card title="其他框架" icon="plug" href="/zh/start/integrations">
     LangGraph、CrewAI、LlamaIndex 及自定义 Agent。

@@ -1,13 +1,13 @@
 ---
 title: "Các agent tùy chỉnh"
 sidebarTitle: "Các agent tùy chỉnh"
-description: "Instrument một agent bạn viết riêng, hoặc một framework mà Failproof AI không có adapter cho."
+description: "Công cụ hóa một agent bạn tự viết hoặc một framework mà Failproof AI không có adapter cho."
 icon: "code"
 ---
 
-Dành cho agent bạn viết riêng, hoặc framework mà Failproof AI không có adapter cho. Không có gì để instrument: bạn phát ra các event.
+Đối với một agent mà bạn tự viết, hoặc một framework mà Failproof AI không có adapter cho. Không có gì phải công cụ hóa: bạn phát ra các sự kiện.
 
-Đây là cùng một API mà bốn framework adapter gọi dưới nền. Chúng là bảng dịch trên nó.
+Đây là cùng một API mà bốn adapter framework gọi bên dưới. Chúng là các bảng dịch của nó.
 
 ## Cài đặt
 
@@ -15,42 +15,42 @@ Dành cho agent bạn viết riêng, hoặc framework mà Failproof AI không c�
 pip install failproofai-sdk
 ```
 
-Không extras, không dependencies.
+Không có thêm gì, và không có phụ thuộc.
 
-## Instrument
+## Công cụ hóa
 
 ```python
 import failproofai_sdk
 
 failproofai_sdk.configure(environment="production")
 
-with failproofai_sdk.session():                 # một lần chạy
-    with failproofai_sdk.agent("planner"):      # một đơn vị công việc
+with failproofai_sdk.session():                 # one run
+    with failproofai_sdk.agent("planner"):      # one unit of work
         with failproofai_sdk.tool_call("search", input={"q": q}) as t:
-            t.output = search(q)                # một tool call
+            t.output = search(q)                # one tool call
 ```
 
-Đọc từ trên xuống và nó nói những gì nó có nghĩa:
+Đọc từ trên xuống dưới và nó nói những gì nó có nghĩa:
 
-| Wrap nó trong | Để nói |
+| Bao nó trong | Để nói |
 | --- | --- |
-| `session()` | Các event này thuộc cùng một lần chạy |
-| `agent()` | Cái gì đó đang làm việc — đặt cho nó một tên bạn sẽ nhận ra trong danh sách |
-| `tool_call()` | Đây là một tool, và đây là những gì nó trả về |
+| `session()` | Những sự kiện này thuộc về cùng một lần chạy |
+| `agent()` | Có cái gì đó đang làm việc — đặt tên cho nó bằng tên mà bạn sẽ nhận ra trong danh sách |
+| `tool_call()` | Đây là một công cụ, và đây là những gì nó trả về |
 
-Và cái mỗi cái thực sự phát ra:
+Và những gì mỗi cái thực sự phát ra:
 
 | Phạm vi | Phát ra | Mục đích |
 | --- | --- | --- |
 | `session()` | Không có gì | Liên kết một session id, nhóm một lần chạy |
-| `agent()` | `agent_start`, `agent_end` | Ngoặc một đơn vị công việc |
-| `tool_call()` | `tool_use`, `tool_result` | Ngoặc một tool và đo lường nó |
+| `agent()` | `agent_start`, `agent_end` | Dấu ngoặc một đơn vị công việc |
+| `tool_call()` | `tool_use`, `tool_result` | Dấu ngoặc một công cụ và đo lường nó |
 
-Mọi thứ bên trong có thể bỏ qua `session_id` và `agent_id`. Các phạm vi liên kết danh tính trên biến ngữ cảnh và mọi lệnh gọi event đều đọc lại, vì vậy bạn không bao giờ phải chuyển ids qua các hàm của bạn.
+Mọi thứ bên trong có thể bỏ qua `session_id` và `agent_id`. Các phạm vi liên kết danh tính trên các biến ngữ cảnh và mỗi lệnh gọi sự kiện đọc lại nó, vì vậy bạn không bao giờ phải điều phối các id thông qua các hàm của bạn.
 
 Cả ba đều hoạt động dưới `async with` cũng như `with`.
 
-Nesting agents xây dựng cây. `parent_id` và độ sâu được tính toán từ stack:
+Lồng các agent xây dựng cây. `parent_id` và độ sâu được tính từ ngăn xếp:
 
 ```python
 with failproofai_sdk.session():
@@ -61,20 +61,20 @@ with failproofai_sdk.session():
 
 ## Cách một phạm vi đóng lại
 
-`agent()` xử lý exceptions cho bạn:
+`agent()` xử lý ngoại lệ cho bạn:
 
-| Điều gì xảy ra | Events | Kết quả |
+| Những gì xảy ra | Sự kiện | Kết quả |
 | --- | --- | --- |
-| Không có gì raise | `agent_end` | `success` |
+| Không có gì được nâng lên | `agent_end` | `success` |
 | `Exception` | `error`, sau đó `agent_end` | `failed` |
 | `KeyboardInterrupt`, `SystemExit` | `error`, sau đó `agent_end` | `failed` |
 | `CancelledError`, `GeneratorExit` | chỉ `agent_end` | `cancelled` |
 
-Error được phát ra trước `agent_end`, vì dashboard đóng span tại `agent_end` và bất cứ điều gì sau nó đều được quy cho không có gì. Một cancellation không phải là một failure, vì vậy các run đã bị hủy không làm ô nhiễm surfaces lỗi. Exception luôn được raise lại: một phạm vi không bao giờ nuốt chửng.
+Lỗi được phát ra trước `agent_end`, bởi vì bảng điều khiển đóng span tại `agent_end` và bất cứ điều gì sau đó được quy cho không có gì. Hủy bỏ không phải là thất bại, vì vậy các lần chạy bị hủy không làm ô nhiễm bề mặt lỗi. Ngoại lệ luôn được nâng lại: một phạm vi không bao giờ nuốt chửng.
 
-## Các phương thức event
+## Các phương thức sự kiện
 
-Mười sáu phương thức trong bảy gia đình. Hầu hết đều có cặp — bạn phát ra cái mở, sau đó là cái đóng, và SDK đo khoảng thời gian giữa chúng.
+Mười năm phương thức trong sáu gia đình. Hầu hết đều đi thành cặp — bạn phát ra phần mở, sau đó là phần đóng, và SDK đo khoảng thời gian giữa chúng.
 
 | Gia đình | Mở | Đóng | Độc lập |
 | --- | --- | --- | --- |
@@ -85,10 +85,9 @@ Mười sáu phương thức trong bảy gia đình. Hầu hết đều có cặ
 | **Hooks** | `hook_triggered` | `hook_completed` | — |
 | **Humans** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
 | **Failures** | — | — | `error` |
-| **Self Reports** | — | — | `self_report` |
 
 <Tip>
-  Ưu tiên các phạm vi — `agent()` và `tool_call()` — ở mọi nơi chúng phù hợp. Chúng đảm bảo event đóng ngay cả khi body raise. Tiếp cận các phương thức này trực tiếp khi luồng điều khiển của bạn không nest, chẳng hạn như một model call bên trong một helper.
+  Ưu tiên các phạm vi — `agent()` và `tool_call()` — ở bất kỳ nơi nào chúng phù hợp. Chúng đảm bảo sự kiện đóng ngay cả khi phần nội dung tăng. Chuyển đến các phương thức này trực tiếp khi luồng điều khiển của bạn không lồng nhau, chẳng hạn như lệnh gọi mô hình bên trong một trợ giúp.
 </Tip>
 
 <CodeGroup>
@@ -144,21 +143,21 @@ failproofai_sdk.event.error(
 <Note>
   **Hai gia đình con người chỉ theo hướng ngược lại.**
 
-  | Phương thức | Nghĩa |
+  | Phương thức | Ý nghĩa |
   | --- | --- |
-  | `human_wait` / `human_input` | **Agent yêu cầu một người** — một approval gate, một câu hỏi làm rõ |
-  | `human_pause` / `human_interrupt` | **Một người tác động lên agent** — một nút dừng, một operator pause |
+  | `human_wait` / `human_input` | **Agent yêu cầu một người** — cổng phê duyệt, câu hỏi làm rõ |
+  | `human_pause` / `human_interrupt` | **Một người hành động trên agent** — nút dừng, tạm dừng người điều hành |
 
-  Không có framework nào phát tín hiệu cặp thứ hai, vì vậy nó luôn là của bạn để phát ra.
+  Không có framework nào báo hiệu cặp thứ hai, vì vậy nó luôn là của bạn để phát ra.
 </Note>
 
 <Warning>
-  **Truyền `request_id` khi các model call chạy đồng thời.** Không có nó, các request và response được ghép nối theo thứ tự đến hạn trên mỗi agent — và các call đồng thời bị ghép nối sai, gắn mỗi response với request sai.
+  **Chuyển `request_id` khi các lệnh gọi mô hình chạy đồng thời.** Nếu không có nó, các yêu cầu và phản hồi ghép thành từng lệnh gọi trên mỗi agent — và các lệnh gọi đồng thời bị ghép sai, gắn mỗi phản hồi vào yêu cầu sai.
 </Warning>
 
 ## Ví dụ
 
-Một tool-calling loop chống API OpenAI, không có agent framework:
+Một vòng lặp gọi công cụ trên API OpenAI, không có framework agent:
 
 ```python
 import json
@@ -172,7 +171,7 @@ MODEL = "gpt-4o-mini"
 
 
 def turn(messages: list):
-    """Một model call, được ngoặc bởi cặp."""
+    """One model call, bracketed by the pair."""
     failproofai_sdk.event.model_request(model=MODEL, messages=messages)
     reply = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
     usage = reply.usage
@@ -187,7 +186,7 @@ def turn(messages: list):
 
 with failproofai_sdk.session():
     with failproofai_sdk.agent("inventory", goal="price report"):
-        for _ in range(4):          # giới hạn; một vòng lặp agent không bị giới hạn là lỗi riêng của nó
+        for _ in range(4):          # bounded; an unbounded agent loop is its own bug
             message = turn(messages)
             if not message.tool_calls:
                 break
@@ -205,52 +204,52 @@ with failproofai_sdk.session():
                 })
 ```
 
-Điều đó tạo ra cùng sáu loại event mà một adapter sẽ cung cấp. Phiên bản hoàn chỉnh có thể chạy được, với các định nghĩa tool, được gửi trong repo SDK dưới `docs/manual/examples/`.
+Điều đó tạo ra cùng sáu loại sự kiện mà một adapter sẽ cung cấp cho bạn. Phiên bản chạy được hoàn chỉnh, với các định nghĩa công cụ, được gửi trong kho SDK dưới `docs/manual/examples/`.
 
-## Threads và async
+## Luồng và async
 
-Các biến ngữ cảnh truyền vào asyncio tasks tự động. Chúng không truyền vào các thread mới, vì một thread bắt đầu với một ngữ cảnh trống.
+Các biến ngữ cảnh lan truyền vào các tác vụ asyncio một cách tự động. Họ không lan truyền vào các luồng mới, bởi vì một luồng bắt đầu với một ngữ cảnh trống.
 
 ```python
-# asyncio: không cần làm gì
+# asyncio: nothing to do
 async with failproofai_sdk.session():
     await asyncio.gather(worker(1), worker(2))
 
-# threads: wrap callable
+# threads: wrap the callable
 pool.submit(failproofai_sdk.propagate(work), x)
 threading.Thread(target=failproofai_sdk.propagate(work)).start()
 loop.run_in_executor(None, failproofai_sdk.propagate(work), x)
 ```
 
-Không có `propagate()`, các event của worker raise một `TypeError` đặt tên fix thay vì hạ cánh trên không session. Đó là cố ý: một event không có session được bỏ qua bởi ingest và được trả lời `200`, đó là silent failure mà identity layer tồn tại để ngăn chặn.
+Nếu không có `propagate()`, sự kiện của worker sẽ tăng lên một `TypeError` đặt tên cho phần sửa chữa chứ không là đếm không có session. Điều này cố ý: một sự kiện không có session bị bỏ qua bằng cách nhập và trả lời `200`, đó là lỗi im lặng mà lớp danh tính tồn tại để ngăn chặn.
 
-## Instrument một framework mà không có adapter
+## Công cụ hóa một framework mà không có adapter
 
-Mỗi agent framework cung cấp cho bạn ba seams giống nhau. Ánh xạ chúng và bạn sẽ có một trace hoàn chỉnh — bốn adapter được gửi chỉ làm không nhiều hơn thế.
+Mỗi framework agent cung cấp cho bạn ba đường nối tương tự. Ánh xạ chúng và bạn có một dấu vết hoàn chỉnh — bốn adapter được gửi không làm gì nhiều hơn thế.
 
-| Seam | Những gì bạn viết | Những gì hạ cánh |
+| Đường nối | Những gì bạn viết | Những gì hạ cánh |
 | --- | --- | --- |
-| Run | `session()` + `agent()` | `agent_start`, `agent_end` |
-| Mỗi tool | `tool_call()` | `tool_use`, `tool_result` |
-| Mỗi model call | Cặp `model_*` | `model_request`, `model_response` |
+| Lần chạy | `session()` + `agent()` | `agent_start`, `agent_end` |
+| Mỗi công cụ | `tool_call()` | `tool_use`, `tool_result` |
+| Mỗi lệnh gọi mô hình | Cặp `model_*` | `model_request`, `model_response` |
 
 <Steps>
-  <Step title="Ngoặc run">
+  <Step title="Dấu ngoặc lần chạy">
     ```python
     with failproofai_sdk.session():
         with failproofai_sdk.agent(agent_name, goal=task):
             result = framework.run(task)
     ```
   </Step>
-  <Step title="Ngoặc mỗi tool">
-    Trong bất kỳ những gì framework gọi là tool wrapper hoặc middleware.
+  <Step title="Dấu ngoặc mỗi công cụ">
+    Ở bất kỳ nơi nào framework gọi trình bao bọc công cụ hoặc middleware.
 
     ```python
     with failproofai_sdk.tool_call(name, input=args) as call:
         call.output = original(**args)
     ```
   </Step>
-  <Step title="Ghép đôi mỗi model call">
+  <Step title="Ghép mỗi lệnh gọi mô hình">
     ```python
     failproofai_sdk.event.model_request(model=model, messages=messages)
     reply = provider.complete(...)
@@ -265,31 +264,31 @@ Mỗi agent framework cung cấp cho bạn ba seams giống nhau. Ánh xạ chú
 </Steps>
 
 <Tip>
-  **Có node, step hoặc middleware boundary đáng để thấy?** Wrap nó trong một hook pair — `hook_triggered` / `hook_completed` — không phải một nested `agent()`. `agent_id` là một low-cardinality facet, và một entry trên mỗi node làm nó chìm. Hook spans render cùng một cách và cung cấp cho bạn per-node latency.
+  **Có một nút, bước hoặc ranh giới middleware đáng xem?** Bao nó trong một cặp hook — `hook_triggered` / `hook_completed` — không phải một `agent()` lồng nhau. `agent_id` là một khía cạnh cardinality thấp, và một mục nhập trên mỗi nút làm chìm nó. Các khoảng hook hiển thị cùng cách và cung cấp cho bạn độ trễ trên mỗi nút.
 </Tip>
 
 <Note>
-  **Manual và automatic compose.** Một adapter chạy bên trong một hand-written scope tham gia session đó và cha tới agent đó, vì vậy bạn nhận được một cây thay vì hai — hữu ích khi bạn instrument một framework riêng cùng một được hỗ trợ.
+  **Thủ công và tự động kết hợp được với nhau.** Một adapter chạy bên trong một phạm vi viết tay sẽ tham gia session đó và trở thành con của agent đó, nên bạn có một cây thay vì hai — hữu ích khi bạn tự công cụ hóa một framework bên cạnh một framework được hỗ trợ.
 </Note>
 
-<Accordion title="Tại sao không có AutoGen adapter">
-  Hai lý do, và ba seams ở trên là câu trả lời cho cả hai:
+<Accordion title="Tại sao không có adapter AutoGen">
+  Hai lý do, và ba đường nối trên là câu trả lời cho cả hai:
 
-  - `autogen-core` không được bảo trì kể từ tháng 9 năm 2025.
-  - AG2 không thể phơi bày điểm đăng ký quy trình toàn cầu tương đương với các framework khác' hooks, vì vậy instrument nó có nghĩa là wrap mỗi agent ở mỗi construction site.
+  - `autogen-core` đã không được bảo trì kể từ tháng 9 năm 2025.
+  - AG2 không cung cấp điểm đăng ký toàn bộ quy trình tương đương với các hook của các framework khác, vì vậy công cụ hóa nó có nghĩa là bao bọc mỗi agent ở mỗi trang xây dựng.
 
-  Mapping các seams theo cách thủ công ghi lại cùng các event, cùng fidelity, với một shipped adapter sẽ.
+  Ánh xạ các đường nối bằng tay ghi lại những sự kiện giống nhau, với cùng một độ tin cậy, như một adapter được gửi sẽ làm.
 </Accordion>
 
 ## Đi sâu hơn
 
-Cách ghi lại thực sự hoạt động. Không có gì trong đó cần thiết để bắt đầu.
+Cách ghi âm thực sự hoạt động. Không cần thiết phải bắt đầu.
 
 <AccordionGroup>
 
-<Accordion title="Một ghi lại trông như thế nào, trên mỗi framework" icon="eye">
+<Accordion title="Một bản ghi trông như thế nào, trên mỗi framework" icon="eye">
 
-Mỗi bản ghi có hình dạng giống nhau: một span mở, công việc nest bên trong nó, và mỗi event mở lại nhận được một cái đóng.
+Mỗi bản ghi có cùng một hình dạng: một span mở, công việc lồng nhau bên trong nó, và mỗi sự kiện mở nhận được một sự kiện đóng.
 
 ```mermaid
 flowchart LR
@@ -301,9 +300,9 @@ flowchart LR
     C --> E(["agent_end"])
 ```
 
-**Cặp** là đơn vị. Mỗi event đóng mang một duration SDK đo lường từ cái mở của nó.
+**Cặp** là đơn vị. Mỗi sự kiện đóng mang một khoảng thời gian mà SDK đo lường từ sự kiện mở của nó.
 
-Dưới đây là một run thực tế trên mỗi framework — được tìm thấy từ các ví dụ được gửi với SDK, tên model chuẩn hóa. Lưu ý bao nhiêu trở lại từ một lệnh gọi đơn.
+Dưới đây là một lần chạy thực tế trên mỗi framework — bắt được từ các ví dụ được gửi với SDK, tên mô hình bình thường hóa. Lưu ý bao nhiêu quay lại từ một lệnh gọi duy nhất.
 
 <Tabs>
   <Tab title="LangGraph">
@@ -324,7 +323,7 @@ Dưới đây là một run thực tế trên mỗi framework — được tìm 
     14  +5.721s  agent_end         LangGraph · success
     ```
 
-    Nodes trở thành hook pairs, vì vậy bạn nhận được per-node latency mà không cần chúng làm đông agent list.
+    Các nút trở thành các cặp hook, vì vậy bạn nhận được độ trễ trên mỗi nút mà không có chúng làm chìm danh sách agent.
   </Tab>
 
   <Tab title="CrewAI">
@@ -341,7 +340,7 @@ Dưới đây là một run thực tế trên mỗi framework — được tìm 
     10  +5.739s  agent_end         crew · success
     ```
 
-    `role` của mỗi agent trở thành tên span của nó, vì vậy latency và token spend chia nhỏ trên mỗi role.
+    Mỗi `role` của agent trở thành tên span của nó, vì vậy độ trễ và chi tiêu token chia nhỏ theo vai trò.
   </Tab>
 
   <Tab title="LlamaIndex">
@@ -361,7 +360,7 @@ Dưới đây là một run thực tế trên mỗi framework — được tìm 
     26  +7.038s  agent_end         Agent · success
     ```
 
-    Vòng lặp agent chính nó có thể nhìn thấy, không chỉ các model calls của nó.
+    Vòng lặp agent chính nó là khả nhìn thấy, không chỉ các lệnh gọi mô hình của nó.
   </Tab>
 
   <Tab title="Pydantic AI">
@@ -376,7 +375,7 @@ Dưới đây là một run thực tế trên mỗi framework — được tìm 
     8  +8.119s  agent_end         agent · success
     ```
 
-    Không có hook pairs: Pydantic AI không có node hoặc step boundary để ngoặc.
+    Không có các cặp hook: Pydantic AI không có ranh giới nút hoặc bước để dấu ngoặc.
   </Tab>
 
   <Tab title="Custom agents">
@@ -389,36 +388,36 @@ Dưới đây là một run thực tế trên mỗi framework — được tìm 
     6  +0.000s  agent_end         main · success
     ```
 
-    Bạn phát ra những cái này. Cùng loại event, cùng fidelity — nó có chi phí của bạn các call sites.
+    Bạn phát ra những cái này. Các loại sự kiện giống nhau, cùng độ tin cậy — nó chi phí cho bạn các trang gọi.
   </Tab>
 </Tabs>
 
 </Accordion>
 
-<Accordion title="Cách một session bắt đầu và kết thúc" icon="circle-play">
+<Accordion title="Cách một phiên bắt đầu và kết thúc" icon="circle-play">
 
-**Không có session-end event.** Một session không phải là cái gì bạn đóng — nó là một nhóm events chia sẻ một `session_id`.
+**Không có sự kiện kết thúc phiên.** Một phiên không phải là cái gì bạn đóng — nó là một nhóm các sự kiện chia sẻ một `session_id`.
 
-Status được suy ra từ hình dạng của trace:
+Trạng thái được lấy từ hình dạng của dấu vết:
 
-| Status | Khi nào |
+| Trạng thái | Khi nào |
 | --- | --- |
 | `ongoing` | Ít nhất một span vẫn còn mở |
-| `paused` | Một `agent_pause` không có `agent_resume` khớp |
-| `error` | Không có gì mở, và ít nhất một event thất bại |
+| `paused` | Một `agent_pause` không có `agent_resume` phù hợp |
+| `error` | Không có gì mở, và ít nhất một sự kiện thất bại |
 | `done` | Không có gì mở, và không có gì thất bại |
 
-Vì vậy một session kết thúc khi mỗi cặp được đóng. Các adapters phát ra `agent_end` cho bạn, và trên teardown chúng đóng bất cứ điều gì vẫn còn mở và đánh dấu nó không hoàn toàn — một crashed run định giá như `done` với một visible gap thay vì treo.
+Vì vậy, một phiên kết thúc khi mỗi cặp đóng. Các adapter phát ra `agent_end` cho bạn, và khi phân hủy chúng đóng bất cứ thứ gì vẫn mở và đánh dấu nó không đầy đủ — một lần chạy bị lỗi giải quyết dưới dạng `done` với một khoảng trống có thể nhìn thấy chứ không phải treo mãi mãi.
 
 <Note>
-  Đây là lý do tại sao một session có thể span hai call. Một LangGraph `interrupt()` tạm dừng run, root span cố ý ở lại mở, và resuming call đóng nó. Cả hai call là một session.
+  Đây là lý do tại sao một phiên có thể kéo dài hai lệnh gọi. Một `interrupt()` LangGraph tạm dừng lần chạy, span gốc cố ý để mở, và lệnh gọi tiếp tục đóng nó. Cả hai lệnh gọi là một phiên.
 </Note>
 
 </Accordion>
 
-<Accordion title="Identity: session_id, agent_id, và ai mints chúng" icon="fingerprint">
+<Accordion title="Danh tính: session_id, agent_id, và ai tạo ra chúng" icon="fingerprint">
 
-`session_id` và `agent_id` là optional trên mỗi event method. Bỏ qua, chúng giải quyết từ enclosing scope:
+`session_id` và `agent_id` là tùy chọn trên mỗi phương thức sự kiện. Bỏ qua, chúng giải quyết từ phạm vi bao quanh:
 
 ```python
 with failproofai_sdk.session():
@@ -426,57 +425,57 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-Truyền chúng một cách rõ ràng vẫn hoạt động và lấy ưu tiên. Không có gì ràng buộc và không có gì được truyền, lệnh gọi raise một `TypeError` đặt tên fix thay vì phát ra một event không session, ingest sẽ bỏ qua khi trả lời `200`.
+Chuyển chúng rõ ràng vẫn hoạt động và ưu tiên. Không có gì liên kết và không có gì được chuyển, lệnh gọi tăng lên `TypeError` đặt tên cho phần sửa chữa chứ không phải phát ra sự kiện không có phiên, cái mà ingest sẽ bỏ qua trong khi trả lời `200`.
 
-Scopes liên kết danh tính trên các biến ngữ cảnh. Những cái truyền vào asyncio tasks tự động nhưng không vào các thread mới — wrap một worker trong `failproofai_sdk.propagate()`.
+Phạm vi liên kết danh tính trên các biến ngữ cảnh. Những cái đó lan truyền vào các tác vụ asyncio một cách tự động nhưng không vào các luồng mới — bao một worker trong `failproofai_sdk.propagate()`.
 
-#### Ai mints id nào
+#### Ai tạo ra id nào
 
-| Id | Minted bởi | Ghi chú |
+| Id | Được tạo bởi | Ghi chú |
 | --- | --- | --- |
-| `session_id` | Bạn, hoặc SDK | `session("chat-42")` được sử dụng verbatim; bỏ qua, SDK tạo một `uuid4().hex` |
-| `agent_id` | Bạn, hoặc framework | Từ `agent("analyst")`, một CrewAI `role`, một `FunctionAgent.name`. Một giá trị UUID-looking bị từ chối và thay thế |
-| `tool_call_id`, `hook_id`, `request_id` | Bạn, hoặc framework | Adapters tái sử dụng framework's riêng run ids, đó là lý do tại sao cặp survive thread hops |
-| **Event id** | **Cloud, tại ingest** | SDK không phát ra cái |
-| **`dedup_key`** | **Cloud, tại ingest** | Một hash của org, session, timestamp, type và payload. Đây là danh tính thực — nó làm cho một retried batch sụp lại thay vì nhân đôi |
+| `session_id` | Bạn, hoặc SDK | `session("chat-42")` được sử dụng từng chữ; bỏ qua, SDK tạo một `uuid4().hex` |
+| `agent_id` | Bạn, hoặc framework | Từ `agent("analyst")`, một `role` CrewAI, một `FunctionAgent.name`. Một giá trị trông giống như UUID bị từ chối và thay thế |
+| `tool_call_id`, `hook_id`, `request_id` | Bạn, hoặc framework | Các adapter tái sử dụng các id chạy của riêng framework, đó là lý do tại sao các cặp sống sót qua bước hoa |
+| **Event id** | **Cloud, tại ingest** | SDK không phát ra cái nào |
+| **`dedup_key`** | **Cloud, tại ingest** | Một hash của org, phiên, dấu thời gian, loại và tải trọng. Đây mới là danh tính thực sự — nhờ nó, một lô được gửi lại sẽ được gộp vào sự kiện đã có thay vì bị nhân đôi |
 
-#### Cách adapters giải quyết `session_id`
+#### Cách các adapter giải quyết `session_id`
 
 Trận đấu đầu tiên thắng:
 
-1. Một rõ ràng `session_id` option
-2. Per-call metadata
-3. Enclosing `session()` scope
-4. Framework metadata
-5. Framework's riêng run id
+1. Một `session_id` tùy chọn rõ ràng
+2. Siêu dữ liệu trên mỗi cuộc gọi
+3. Phạm vi `session()` bao quanh
+4. Siêu dữ liệu framework
+5. Id chạy của riêng framework
 
-Nó không bao giờ được phát minh khi một trong những cái đó tồn tại — một synthesized id sẽ chia một run trên nhiều sessions.
+Nó không bao giờ được phát minh trong khi một trong những cái đó tồn tại — một id tổng hợp sẽ chia một lần chạy thành nhiều phiên.
 
-#### Giữ `agent_id` low cardinality
+#### Giữ `agent_id` cardinality thấp
 
-Nó là primary facet trên mỗi dashboard surface, và một `LowCardinality(String)` column. Một per-run value giảm chất lượng column và điền filter dropdown với một entry trên mỗi run.
+Đó là khía cạnh chính trên mỗi bề mặt bảng điều khiển, và một cột `LowCardinality(String)`. Một giá trị trên mỗi lần chạy làm giảm cột và lấp đầy thả xuống bộ lọc với một mục nhập trên mỗi lần chạy.
 
-Adapters bảo vệ column đó cho bạn:
+Các adapter bảo vệ cột đó cho bạn:
 
-| Framework trao trả | Ghi lại như | Tại sao |
+| Framework trao | Được ghi lại dưới dạng | Tại sao |
 | --- | --- | --- |
 | `3f9a1c2b-…` (một UUID) | `main` | Không có gì có thể đọc được để giữ |
-| Một dài bare hex string | `main` | Cùng |
-| `agent-3f9a1c2b-…` | `agent` | Per-run id stripped, readable part giữ |
-| `agent-v2` | `agent-v2` | Phân đoạn ngắn được để yên |
-| `step-3` | `step-3` | Cùng |
+| Một chuỗi hex trần dài | `main` | Giống nhau |
+| `agent-3f9a1c2b-…` | `agent` | Id trên mỗi lần chạy bị tước, phần có thể đọc được được giữ |
+| `agent-v2` | `agent-v2` | Các đoạn ngắn bị bỏ lại |
+| `step-3` | `step-3` | Giống nhau |
 
-Id thực được giữ trên `fw_agent_id` / `fw_run_id`, nơi nó ở queryable mà không phải một facet.
+Id thực được giữ trên `fw_agent_id` / `fw_run_id`, nơi nó vẫn có thể truy vấn được mà không là một khía cạnh.
 
 <Warning>
-  **Cái bảo vệ này chỉ chạm nhãn **framework** chọn.** Một `agent_id` bạn truyền riêng — tới `event.*`, hoặc tới `failproofai_sdk.agent(...)` — được ghi lại chính xác như đã cho. Silently rewriting một rõ ràng argument sẽ tệ hơn cardinality nó ngăn, vì vậy đặt tên spans riêng của bạn tương ứng.
+  **Bảo vệ này chỉ chạm vào các nhãn mà *framework* lựa chọn.** Một `agent_id` mà bạn tự chuyển — để `event.*`, hoặc để `failproofai_sdk.agent(...)` — được ghi lại chính xác như đã cho. Im lặng viết lại một đối số rõ ràng sẽ tệ hơn cardinality mà nó ngăn chặn, vì vậy đặt tên cho các span của riêng bạn phù hợp.
 </Warning>
 
 </Accordion>
 
-<Accordion title="Event types, nhóm — và framework nào ghi nhật ký cái gì" icon="table">
+<Accordion title="Loại sự kiện, được nhóm — và framework nào ghi lại cái gì" icon="table">
 
-| Nhóm | Events |
+| Nhóm | Sự kiện |
 | --- | --- |
 | Agents | `agent_start`, `agent_end`, `agent_pause`, `agent_resume` |
 | Models | `model_request`, `model_response` |
@@ -485,70 +484,70 @@ Id thực được giữ trên `fw_agent_id` / `fw_run_id`, nơi nó ở queryab
 | Humans | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
 | Failures | `error` |
 
-Framework nào ghi nhật ký cái gì, được đo từ runs ở trên:
+Framework nào ghi lại gì, được đo lường từ các lần chạy trên:
 
-| Event | LangGraph | CrewAI | LlamaIndex | Pydantic AI | Custom |
+| Sự kiện | LangGraph | CrewAI | LlamaIndex | Pydantic AI | Custom |
 | --- | :--: | :--: | :--: | :--: | :--: |
-| Agent start và end | Có | Có | Có | Có | Bạn |
-| Model request và response | Có | Có | Có | Có | Bạn |
-| Tool use và result | Có | Có | Có | Có | Bạn |
-| Hook triggered và completed | Node | Task | Step | — | Bạn |
-| Error | Có | Có | Có | Có | Automatic |
-| Human wait và input | Có | Có | Có | — | Bạn |
-| Agent pause và resume | Có | Có | Có | — | Bạn |
+| Bắt đầu và kết thúc agent | Có | Có | Có | Có | Bạn |
+| Yêu cầu mô hình và phản hồi | Có | Có | Có | Có | Bạn |
+| Sử dụng công cụ và kết quả | Có | Có | Có | Có | Bạn |
+| Hook được kích hoạt và hoàn thành | Nút | Nhiệm vụ | Bước | — | Bạn |
+| Lỗi | Có | Có | Có | Có | Tự động |
+| Con người chờ và đầu vào | Có | Có | Có | — | Bạn |
+| Agent tạm dừng và tiếp tục | Có | Có | Có | — | Bạn |
 
-Một dash có nghĩa là framework không có khái niệm như vậy. `human_pause` và `human_interrupt` mô tả một **người** tác động lên agent, mà không có framework nào phát tín hiệu — phát ra những cái bạn riêng.
+Một dấu gạch ngang có nghĩa là framework không có khái niệm như vậy. `human_pause` và `human_interrupt` mô tả một *người* hành động trên agent, mà không có framework nào báo hiệu — tự phát ra những cái đó.
 
 </Accordion>
 
-<Accordion title="Pairs, correlation và duration" icon="link">
+<Accordion title="Cặp, tương quan và khoảng thời gian" icon="link">
 
-Một event không bao giờ đến một mình. Cái mở một span, cái đóng nó, và closing event mang một duration SDK đo lường từ opening một.
+Một sự kiện không bao giờ đến một mình. Một cái mở một span, một cái đóng nó, và sự kiện đóng mang một khoảng thời gian mà SDK đo lường từ sự kiện mở của nó.
 
-| Mở | Đóng | Closing event mang |
+| Mở | Đóng | Sự kiện đóng mang theo |
 | --- | --- | --- |
 | `agent_start` | `agent_end` | `outcome`, `summary` |
-| `model_request` | `model_response` | tokens, `stop_reason`, latency |
-| `tool_use` | `tool_result` | `output` hoặc `error`, duration |
-| `hook_triggered` | `hook_completed` | `outcome`, duration |
-| `agent_pause` | `agent_resume` | bao lâu pause kéo dài |
-| `human_wait` | `human_input` | câu trả lời, và bao lâu người tham gia lấy |
+| `model_request` | `model_response` | token, `stop_reason`, độ trễ |
+| `tool_use` | `tool_result` | `output` hoặc `error`, khoảng thời gian |
+| `hook_triggered` | `hook_completed` | `outcome`, khoảng thời gian |
+| `agent_pause` | `agent_resume` | bao lâu tạm dừng kéo dài |
+| `human_wait` | `human_input` | câu trả lời, và bao lâu người đó mất |
 
 <Warning>
-  Một opening event không có closing một là một span mà không bao giờ kết thúc. Session render như vẫn chạy, mãi mãi, và nó active duration giữ lớn. Đây là failure mode để xem khi bạn instrument bằng tay.
+  Một sự kiện mở mà không có sự kiện đóng là một span không bao giờ kết thúc. Phiên hiển thị vẫn chạy, mãi mãi, và khoảng thời gian hoạt động của nó tiếp tục phát triển. Đây là chế độ lỗi để xem xét khi bạn công cụ hóa bằng tay.
 </Warning>
 
-#### Quy tắc correlation
+#### Quy tắc tương quan
 
-- Tái sử dụng cùng `tool_call_id`, `hook_id`, `pause_id`, hoặc `input_id` cho matching completion event.
-- SDK tính toán `duration_ms` cho `tool_result`, `hook_completed`, `agent_resume`, và `human_input`. Truyền nó tới những phương thức đó raise `ValueError`.
-- `duration_ms` **được** chấp nhận trên `model_response`, vì chỉ caller biết provider latency thực tế. Nó phải là một integer — một float raise `ValueError` tại call site, vì server đọc column như một unsigned 32-bit integer và sẽ lưu trữ NULL cho bất cứ điều gì khác.
-- Correlation keys có phạm vi theo loại và session, vì vậy một tool call và một hook có thể một cách an toàn chia sẻ một id, và hai concurrent sessions có thể tái sử dụng cùng ids mà không va chạm. Chúng không có phạm vi của agent: một cặp mở dưới một agent và đóng dưới một cái khác vẫn tương quan, đó là ordinary case trong multi-agent frameworks.
-- `request_id` cặp `model_request` với `model_response`. Không có nó, model events cặp trong trật tự trên mỗi agent, vì vậy concurrent calls mispair.
-- Một cặp split trên các quy trình vẫn tương quan downstream, nhưng SDK không thể tính toán nó in-process duration.
-- Pending map giữ ở hầu hết 10,000 starts và evicts oldest entry khi đầy.
+- Tái sử dụng cùng `tool_call_id`, `hook_id`, `pause_id`, hoặc `input_id` cho sự kiện hoàn thành phù hợp.
+- SDK tính toán `duration_ms` cho `tool_result`, `hook_completed`, `agent_resume`, và `human_input`. Chuyển nó cho những phương thức đó tăng `ValueError`.
+- `duration_ms` **được** chấp nhận trên `model_response`, bởi vì chỉ người gọi biết độ trễ nhà cung cấp thực sự. Nó phải là một số nguyên — một float tăng `ValueError` tại trang gọi, bởi vì máy chủ đọc cột dưới dạng số nguyên 32-bit không dấu và sẽ lưu trữ NULL cho bất cứ điều gì khác.
+- Khóa tương quan được phạm vi theo loại và phiên, vì vậy lệnh gọi công cụ và một hook có thể an toàn chia sẻ một id, và hai phiên đồng thời có thể tái sử dụng các id giống nhau mà không va chạm. Chúng không được phạm vi bởi agent: một cặp mở dưới một agent và đóng dưới một agent khác vẫn tương quan, đó là trường hợp thông thường trong các framework đa agent.
+- `request_id` ghép `model_request` với `model_response`. Nếu không có nó, các sự kiện mô hình ghép theo thứ tự trên mỗi agent, vì vậy các lệnh gọi đồng thời bị ghép sai.
+- Một cặp phân tách qua các quy trình vẫn tương quan xuôi dòng, nhưng SDK không thể tính toán khoảng thời gian trong quy trình của nó.
+- Bản đồ chờ đợi giữ tối đa 10.000 bắt đầu và loại bỏ mục nhập cũ nhất khi đầy.
 
 </Accordion>
 
 <Accordion title="Cái gì trong gói, và cách instrument() tìm framework của bạn" icon="box">
 
-Cài đặt `failproofai-sdk` cài đặt mọi thứ, tất cả bốn adapters bao gồm. Các extras kéo trong **framework**, không phải adapter.
+Cài đặt `failproofai-sdk` cài đặt mọi thứ, cả bốn adapter được bao gồm. Các extras kéo **framework**, không phải adapter.
 
 ```python
-import failproofai_sdk        # loads không có gì ngoài standard library
-failproofai_sdk.instrument()  # imports chỉ adapters bạn thực sự cần
+import failproofai_sdk        # loads nothing outside the standard library
+failproofai_sdk.instrument()  # imports only the adapters you actually need
 ```
 
-`import failproofai_sdk` là contractually zero-dependency, thực thi bởi một test cài đặt built wheel với `--no-deps` và cái khác chứng minh không framework đạt tới `sys.modules`.
+`import failproofai_sdk` được hợp đồng không phụ thuộc, được thực thi bởi một bài kiểm tra cài đặt bánh xe xây dựng với `--no-deps` và một bài kiểm tra khác chứng minh không có framework nào đến `sys.modules`.
 
 <Warning>
-  Có không `failproofai_sdk.crewai` attribute. Adapters cố ý không được phơi bày trên top-level package: chạm vào cái sẽ import framework như một side effect của attribute access, đấu tranh zero-dependency promise. Sử dụng `instrument()`.
+  Không có thuộc tính `failproofai_sdk.crewai`. Các adapter cố ý không được phơi bày trên gói cấp cao: chạm vào một cái sẽ nhập framework như một tác dụng phụ của truy cập thuộc tính, phá vỡ lời hứa không phụ thuộc. Sử dụng `instrument()`.
 </Warning>
 
 ```python
-failproofai_sdk.instrument()              # mỗi framework đã import
-failproofai_sdk.instrument("crewai")      # chính xác một, bởi tên
-failproofai_sdk.uninstrument("crewai")    # đặt nó lại
+failproofai_sdk.instrument()              # every framework already imported
+failproofai_sdk.instrument("crewai")      # exactly one, by name
+failproofai_sdk.uninstrument("crewai")    # put it back
 ```
 
 | Tên | Cũng chấp nhận |
@@ -558,7 +557,7 @@ failproofai_sdk.uninstrument("crewai")    # đặt nó lại
 | `llama_index` | `llamaindex`, `llama-index` |
 | `pydantic_ai` | `pydantic-ai`, `pydanticai` |
 
-Auto-detection đọc `sys.modules`, không phải installed package list, vì vậy framework bạn cài đặt nhưng không bao giờ import không được instrument và không bao giờ được import trên bạn thay. Để xem cái gì được dây lên:
+Tự động phát hiện đọc `sys.modules`, không phải danh sách gói được cài đặt, vì vậy một framework bạn đã cài đặt nhưng không bao giờ nhập không được công cụ hóa và không bao giờ được nhập thay bạn. Để xem những gì được kết nối:
 
 ```python
 from failproofai_sdk.integrations import active, available
@@ -568,50 +567,50 @@ active()      # ('langchain',)
 ```
 
 <Note>
-  **`instrument("crewai")` trên một máy không có CrewAI không raise.** Nó ghi nhật ký một cảnh báo và trả lại `()`, vì vậy một missing framework không bao giờ hạ một quy trình cũng instrument cái khác.
+  **`instrument("crewai")` trên máy không có CrewAI không tăng.** Nó ghi một cảnh báo và trả về `()`, vì vậy một framework bị thiếu không bao giờ hạ một quy trình cũng công cụ hóa những cái khác.
 
-  Cảnh báo mang underlying `ImportError`, và cái tin nhắn đó đặt tên exact install command — vì vậy fix ở logs của bạn, không ẩn.
+  Cảnh báo mang theo `ImportError` cơ bản, và tin nhắn đó đặt tên cho lệnh cài đặt chính xác — vì vậy bản sửa chữa nằm trong nhật ký của bạn, không bị ẩn.
 
   ```text
   ImportError: failproofai_sdk: cannot instrument 'crewai' because 'crewai.events'
   is not importable. Install it with:  pip install 'failproofai_sdk[crewai]'
   ```
 
-  Đặt `FAILPROOFAI_SDK_STRICT=1` để có nó raise thay thế. Flag đó được đọc **một lần và cached**, vì vậy export nó trước quy trình của bạn bắt đầu thay vì đặt nó mid-run.
+  Đặt `FAILPROOFAI_SDK_STRICT=1` để làm cho nó tăng thay thế. Cờ đó được đọc **một lần và được lưu trong bộ đệm**, vì vậy xuất khẩu nó trước khi quy trình của bạn bắt đầu chứ không phải đặt nó giữa cuộc chạy.
 </Note>
 
 <Warning>
-  **`instrument()` phải đến *sau* framework import của bạn.** Auto-detection đọc `sys.modules`, vì vậy một bare call ở trên import tìm không có gì, cài đặt không có gì, và trả lại `()`.
+  **`instrument()` phải đến *sau* nhập framework của bạn.** Tự động phát hiện đọc `sys.modules`, vì vậy một cuộc gọi trần trên nhập tìm không có gì, cài đặt không có gì, và trả về `()`.
 </Warning>
 
 <CodeGroup>
-```python Sai
+```python Wrong
 import failproofai_sdk
-failproofai_sdk.instrument()   # sys.modules có không langchain vẫn chưa -> ()
+failproofai_sdk.instrument()   # sys.modules has no langchain yet -> ()
 
-import langchain               # quá muộn, không có gì được dây
+import langchain               # too late, nothing is wired
 ```
 
-```python Đúng
-import langchain               # import framework trước
+```python Right
+import langchain               # import the framework first
 import failproofai_sdk
 
-failproofai_sdk.instrument()   # tìm nó -> ('langchain',)
+failproofai_sdk.instrument()   # finds it -> ('langchain',)
 ```
 
-```python Đúng, order-proof
+```python Right, order-proof
 import failproofai_sdk
 
-# Đặt tên nó imports adapter trên request, vì vậy cái này hoạt động từ bất cứ nơi đâu.
+# Naming it imports the adapter on request, so this works from anywhere.
 failproofai_sdk.instrument("langchain")
 ```
 </CodeGroup>
 
-Nhận cái này sai và quy trình chạy với SDK imported, adapter rõ ràng cài đặt, và **không một event phát ra**. Nó ghi nhật ký một cảnh báo nói chính xác đó — vì vậy kiểm tra logs của bạn trước khi một run ghi nhật ký không có gì.
+Sai cái này và quy trình chạy với SDK được nhập, adapter rõ ràng được cài đặt, và **không một sự kiện được phát ra**. Nó ghi một cảnh báo nói chính xác điều đó — vì vậy kiểm tra nhật ký của bạn trước khi một lần chạy ghi lại không có gì.
 
 </Accordion>
 
-<Accordion title="Cách events đạt tới Cloud" icon="cloud-upload">
+<Accordion title="Cách sự kiện đạt tới Cloud" icon="cloud-upload">
 
 ```mermaid
 flowchart LR
@@ -622,118 +621,102 @@ flowchart LR
     E -->|"HTTPS"| F["Cloud"]
 ```
 
-| Giai đoạn | Job | Chạy trong |
+| Giai đoạn | Công việc | Chạy trong |
 | --- | --- | --- |
-| Adapter | Dịch một framework callback thành một trong 16 event types | Your process |
-| Writer | Hàng đợi, batch, ghi JSONL atomically | Your process, background thread |
-| Spool | Durable handoff, survive process của bạn thoát | Local disk |
-| Daemon | Xem spool, ship batches, xóa cái nó shipped | Your machine |
-| Ingest | Assign row id và dedup key, promote queryable columns | Cloud |
+| Adapter | Dịch lệnh gọi lại framework thành một trong 15 loại sự kiện | Quy trình của bạn |
+| Writer | Xếp hàng, hàng loạt, viết JSONL một cách nguyên tử | Quy trình của bạn, luồng nền |
+| Spool | Bàn giao bền, sống sót qua quá trình thoát của bạn | Đĩa cục bộ |
+| Daemon | Xem spool, tàu hàng loạt, xóa những gì nó gửi | Máy của bạn |
+| Ingest | Gán một hàng id và khóa dedup, thúc đẩy các cột có thể truy vấn | Cloud |
 
-Spool là cái làm nó an toàn: agent của bạn không bao giờ block trên network, và Cloud outage có nghĩa là growing directory thay vì lost events.
+Spool là những gì làm cho điều này an toàn: agent của bạn không bao giờ chặn trên mạng, và mất điện Cloud có nghĩa là một thư mục phát triển chứ không phải các sự kiện bị mất.
 
-Mỗi flush ghi một batch file, `.tmp` trước, sau đó `fsync`, sau đó một atomic rename:
+Mỗi xóa viết một tệp lô, `.tmp` đầu tiên, sau đó `fsync`, sau đó một đổi tên nguyên tử:
 
 ```text
 ~/.failproofai/custom-agents/events/
   event-2026-08-20T10-15-00-123Z-48213-0.jsonl
 ```
 
-Daemon chỉ nhặt `.jsonl`, vì vậy nó có thể không bao giờ đọc một half-written file. Stem mang một timestamp, process id và sequence number, vì vậy hai processes flushing trong cùng millisecond không thể va chạm. Queue được capped ở 10,000 events; quá khứ đó nó thả oldest và ghi nhật ký.
+Daemon chỉ nhặt `.jsonl`, vì vậy nó không bao giờ có thể đọc một tệp nửa viết. Thân phần mang một dấu thời gian, id quy trình và số thứ tự, vì vậy hai quy trình xóa trong cùng một mili giây không thể va chạm. Hàng đợi bị giới hạn ở 10.000 sự kiện; quá điểm đó, nó bỏ cái cũ nhất và ghi nhật ký.
 
 <Warning>
-  **`collector.redact` mặc định `minimal` cho SDK events quá.** SDK scrubs trước ghi batch tới disk, và daemon lặp lại cùng deterministic pass trước upload vì vậy batches từ SDKs cũ hơn được bảo vệ.
+  **`collector.redact` cũng mặc định là `minimal` đối với sự kiện SDK.** SDK che giấu dữ liệu nhạy cảm trước khi ghi một lô xuống đĩa, và daemon lặp lại đúng lượt xử lý tất định đó trước khi tải lên, nhờ vậy các lô từ những phiên bản SDK cũ hơn cũng được bảo vệ.
 </Warning>
 
-Daemon đọc mỗi batch và áp dụng redaction trong memory trước upload. Nó không viết lại spool file nó đọc.
+Daemon đọc từng lô và áp dụng việc che giấu dữ liệu trong bộ nhớ trước khi tải lên. Nó không ghi lại tệp spool mà nó đã đọc.
 
-| Events | Viết bởi | Nơi minimal redaction chạy |
+| Sự kiện | Viết bởi | Nơi áp dụng che giấu tối thiểu |
 | --- | --- | --- |
-| CLI session transcripts | Daemon | Trước daemon ghi batch |
-| Hook activity | Daemon | Trước daemon ghi batch |
-| **Mọi thứ SDK phát ra** | **Your process** | **Trước SDK ghi batch và lại trước daemon upload** |
+| Bản ghi phiên CLI | Daemon | Trước khi daemon ghi lô |
+| Hoạt động hook | Daemon | Trước khi daemon ghi lô |
+| **Mọi thứ SDK phát ra** | **Quy trình của bạn** | **Trước khi SDK ghi lô và một lần nữa trước khi daemon tải lên** |
 
-Đặt `collector.redact` tới `off` chỉ khi verbatim payloads là một requirement rõ ràng; SDK và daemon cả hai danh dự cái setting. Minimal redaction bắt common API keys, bearer tokens, JWTs, và secret assignments. Nó không thể xác định arbitrary sensitive prose.
+Chỉ đặt `collector.redact` thành `off` khi bạn thực sự cần giữ nguyên payload; cả SDK và daemon đều tuân theo thiết lập này. Che giấu tối thiểu phát hiện các khóa API phổ biến, bearer token, JWT và các phép gán bí mật. Nó không thể nhận diện mọi đoạn văn bản nhạy cảm tùy ý.
 
 <Tip>
-  **Bạn điều khiển payloads tại nguồn, ở hai nơi:**
+  **Bạn kiểm soát tải trọng tại nguồn, ở hai nơi:**
 
-  - Tắt content capture trên adapter. **Tên option khác nhau, và một adapter không có gì** — đây không phải một single universal switch:
+  - Tắt quay phim nội dung trên adapter. **Tên tùy chọn khác nhau, và một adapter không có cái nào** — đây không phải là một công tắc chung duy nhất:
     - LangChain / LangGraph, Pydantic AI — `capture_content=False`
     - LlamaIndex — `capture_messages=False`
-    - CrewAI — **không có content switch toàn bộ**; `session_id` là cái chỉ option nó đọc, vì vậy prompts và completions được luôn ghi nhật ký.
+    - CrewAI — **không có công tắc nội dung nào cả**; `session_id` là tùy chọn duy nhất nó đọc, vì vậy lời nhắc và hoàn thành luôn được ghi lại.
 
-    `instrument()` thả options một adapter không đọc, vì vậy passing cái sai tên raise không gì và thay đổi không gì.
-  - Không trao secret tới `input=` trong nơi đầu tiên.
+    `instrument()` bỏ các tùy chọn một adapter không đọc, vì vậy chuyển tên sai không tăng và không thay đổi gì.
+  - Đừng trao bí mật cho `input=` ở nơi đầu tiên.
 
-  `collector.redact` là defence in depth, không phải một substitute cho cái hoặc.
+  `collector.redact` là phòng thủ theo chiều sâu, không thay thế cho cách nào trong hai cách trên.
 </Tip>
 
 <Warning>
-  **Một spool directory trống là healthy state.** Không sử dụng nó để kiểm tra delivery.
+  **Một thư mục spool trống là trạng thái lành mạnh.** Đừng sử dụng nó để kiểm tra giao hàng.
 </Warning>
 
-Daemon xóa mỗi batch trong milliseconds của shipping nó, vì vậy một `ls` races collector và thể hiện một fraction của cái bạn phát ra — indistinguishable từ một SDK mà ghi nhật ký không có gì.
+Daemon xóa mỗi lô trong vài mili giây gửi nó, vì vậy một `ls` đua với bộ sưu tập và cho thấy một phần nhỏ những gì bạn phát ra — không thể phân biệt với một SDK không ghi lại được gì.
 
-Để xác nhận events thực sự hạ cánh, kiểm tra dashboard. Để xem spool điền lên, dừng daemon trước.
+Để xác nhận các sự kiện thực sự hạ cánh, kiểm tra bảng điều khiển. Để xem spool lấp đầy, dừng daemon trước tiên.
 
 </Accordion>
 
-<Accordion title="Khi instrumentation thất bại" icon="triangle-alert">
+<Accordion title="Khi công cụ hóa thất bại" icon="triangle-alert">
 
-Mỗi callback chạy bên trong một wrapper mà công việc duy nhất là re-raise, vì vậy call của bạn ngồi trong chính xác một `try` và mọi thứ SDK làm xảy ra ngoài nó.
+Mỗi cuộc gọi lại chạy bên trong một trình bao bọc công việc duy nhất của nó là nâng lên lại, vì vậy cuộc gọi của bạn nằm trong chính xác một `try` và mọi thứ SDK làm xảy ra bên ngoài nó.
 
-| Điều gì xảy ra | Kết quả |
+| Những gì xảy ra | Kết quả |
 | --- | --- |
-| Một hook raise | Ghi nhật ký một lần với traceback của nó. Call của bạn không bị ảnh hưởng |
-| Cùng hook raise ba lần | Hook một đó được vô hiệu hóa cho phần còn lại của quy trình, với một error line |
-| `FAILPROOFAI_SDK_STRICT=1` được đặt | Exception được re-raise thay thế |
-| Phiên bản framework nằm ngoài phạm vi đã thử | Cảnh báo một lần, instrument và vẫn |
-| Một khả năng duy nhất bị thiếu | Hook một đó được vô hiệu hóa, không bao giờ toàn bộ adapter |
+| Một móc tăng | Ghi lại một lần với dấu vết của nó. Cuộc gọi của bạn không bị ảnh hưởng |
+| Cùng một móc tăng ba lần | Cái móc đó bị vô hiệu hóa cho phần còn lại của quy trình, với một dòng lỗi |
+| `FAILPROOFAI_SDK_STRICT=1` được đặt | Ngoại lệ được nâng lại thay thế |
+| Phiên bản framework ở ngoài phạm vi được kiểm tra | Cảnh báo một lần, công cụ hóa dù sao |
+| Một khả năng duy nhất bị thiếu | Cái móc đó bị vô hiệu hóa, không bao giờ là toàn bộ adapter |
 
-Mặc định là đúng trong production và sai khi debug, vì nó chỉ có thể bao giờ chứng minh nó không va chạm. Đặt `FAILPROOFAI_SDK_STRICT=1` để làm cho một swallowed failure lớn.
+Giá trị mặc định là đúng trong sản xuất và sai trong khi gỡ lỗi, bởi vì nó chỉ có thể chứng minh được "nó không bị sập". Đặt `FAILPROOFAI_SDK_STRICT=1` để làm cho một thất bại bị nuốt chửng trở nên ồn ào.
 
 </Accordion>
 
 </AccordionGroup>
 
-
-## Self Reports
-
-Cung cấp cho mô hình một tool khác, vì vậy nó có thể nói khi nó stuck. Với provider SDK trực tiếp, cung cấp tool và route call:
-
-```python
-tools = [failproofai_sdk.openai_tool(), *my_tools]       # anthropic_tool() cho Claude
-for call in message.tool_calls:
-    if failproofai_sdk.is_self_report_tool(call.function.name):
-        result = failproofai_sdk.handle_tool_call(
-            call.function.name, call.function.arguments, tool_call_id=call.id
-        )  # luôn luôn Recorded.
-```
-
-Để ghi nhật ký một report từ code riêng của bạn, gọi `failproofai_sdk.self_report("missing_context", "The customer id was never provided.")`. Các loại và tool wording đến từ `~/.failproofai/self-report.json`, khác sáu built-in categories. Xem [Self Reports](/vi/self-reports).
-
-## Vấn đề thường gặp
+## Vấn đề phổ biến
 
 <AccordionGroup>
   <Accordion title="Một span không bao giờ kết thúc">
-    Một opening event không có closing một: một `model_request` không có `model_response`, hoặc một `tool_use` không có `tool_result`. Sử dụng scopes, chúng đảm bảo cặp ngay cả khi body raise. Nếu bạn gọi event methods trực tiếp, sử dụng `try` và `finally`.
+    Một sự kiện mở không có sự kiện đóng: một `model_request` không có `model_response`, hoặc một `tool_use` không có `tool_result`. Sử dụng các phạm vi, chúng đảm bảo cặp ngay cả khi phần nội dung tăng. Nếu bạn gọi các phương thức sự kiện trực tiếp, sử dụng `try` và `finally`.
   </Accordion>
 
-  <Accordion title="Passing duration_ms raise một ValueError">
-    Nó được đo lường từ matching opening event, vì vậy nó bị từ chối trên `tool_result`, `hook_completed`, `agent_resume`, và `human_input`. Nó được chấp nhận trên `model_response`, vì chỉ bạn biết provider latency thực tế, và nó phải là một integer.
+  <Accordion title="Chuyển duration_ms tăng ValueError">
+    Nó được đo lường từ sự kiện mở phù hợp, vì vậy nó bị từ chối trên `tool_result`, `hook_completed`, `agent_resume`, và `human_input`. Nó được chấp nhận trên `model_response`, bởi vì chỉ bạn biết độ trễ nhà cung cấp thực sự, và nó phải là một số nguyên.
   </Accordion>
 
-  <Accordion title="Events từ một worker thread raise một TypeError">
-    Thread không bao giờ kế thừa context. Wrap callable trong `failproofai_sdk.propagate()`. Xem [Threads và async](#threads-and-async).
+  <Accordion title="Sự kiện từ luồng worker tăng TypeError">
+    Luồng không bao giờ kế thừa ngữ cảnh. Bao `callable` trong `failproofai_sdk.propagate()`. Xem [Luồng và async](#luồng-và-async).
   </Accordion>
 
-  <Accordion title="Một extra field mất hoặc ghi đè cái gì">
-    Extra fields merge last, vì vậy cái được đặt tên như một thực field chẳng hạn `model` hoặc `outcome` sẽ ghi đè nó và thay đổi một stored column. Namespace của bạn; adapters sử dụng một `fw_` prefix.
+  <Accordion title="Một trường bổ sung biến mất hoặc ghi đè cái gì đó">
+    Các trường bổ sung hợp nhất cuối cùng, vì vậy cái nào có tên giống như trường thực như `model` hoặc `outcome` sẽ ghi đè nó và thay đổi một cột được lưu trữ. Không gian tên của bạn; các adapter sử dụng tiền tố `fw_`.
   </Accordion>
 
-  <Accordion title="Agent filter có hàng nghìn entries">
-    `agent_id` là một low-cardinality facet và bạn đặt run id vào nó. Sử dụng role hoặc node name và đặt id thực trong một payload field.
+  <Accordion title="Bộ lọc agent có hàng nghìn mục">
+    `agent_id` là một khía cạnh cardinality thấp và bạn để một id chạy vào nó. Sử dụng một vai trò hoặc tên nút và để id thực vào một trường tải trọng.
   </Accordion>
 </AccordionGroup>
 
@@ -741,12 +724,12 @@ for call in message.tool_calls:
 
 <Columns cols={3}>
   <Card title="Cách nó hoạt động" icon="workflow" href="/vi/reference/custom-agents">
-    Pairs, ids, session lifecycle, và delivery.
+    Cặp, id, vòng đời phiên và giao hàng.
   </Card>
-  <Card title="Đọc một trace" icon="route" href="/vi/sessions/read-a-trace">
-    Follow causality qua session bạn vừa capture.
+  <Card title="Đọc một dấu vết" icon="route" href="/vi/sessions/read-a-trace">
+    Theo nhân quả thông qua phiên bạn vừa bắt được.
   </Card>
-  <Card title="Framework adapters" icon="plug" href="/vi/start/integrations">
+  <Card title="Adapter framework" icon="plug" href="/vi/start/integrations">
     LangGraph, CrewAI, LlamaIndex, và Pydantic AI.
   </Card>
 </Columns>

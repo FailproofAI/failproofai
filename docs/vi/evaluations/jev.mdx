@@ -1,28 +1,28 @@
 ---
 title: "Jev evaluations"
-description: "Dùng Jev để chấm điểm một phiên làm việc hoàn tất so với một câu hỏi có câu trả lời đã biết."
+description: "Dùng Jev để chấm điểm một phiên làm việc hoàn tất dựa trên một câu hỏi với các câu trả lời đã biết."
 icon: "list-checks"
 ---
 
-Một Jev evaluation đọc **một phiên làm việc hoàn tất** và đưa ra một điểm từ 0 đến 1. Sử dụng nó khi câu trả lời đã được biết trước, chẳng hạn như "Khách hàng có thể hiện sự khẩn trương không?" hoặc "Khách hàng bực bội đến mức nào?" Nó giúp bạn tìm ra các mẫu hình trên nhiều lần chạy; nó không dừng lại một lệnh gọi công cụ. Đối với các quyết định được đưa ra **trước khi** một công cụ chạy, hãy dùng [Jev policies](/vi/policies/jev).
+Một đánh giá Jev đọc một **phiên làm việc hoàn tất** và cho ra một điểm từ 0 đến 1. Dùng nó khi biết trước câu trả lời, chẳng hạn "Khách hàng đã thể hiện sự cấp thiết?" hoặc "Khách hàng bực bội đến mức nào?" Nó giúp bạn tìm ra các mô hình trong suốt các lần chạy; nó không dừng lại một lệnh gọi công cụ. Để đưa ra quyết định **trước** khi một công cụ chạy, hãy dùng [Jev policies](/vi/policies/jev).
 
-## Tạo một evaluation trong bảng điều khiển
+## Tạo một cái trong bảng điều khiển
 
-1. Mở **analyse → checks → new evaluation** và chọn **decision model** trong **how should it score?**.
-2. Mô tả một câu hỏi và các câu trả lời có thể có của nó. Ví dụ: "Agent có hứa hoàn tiền trước khi kiểm tra chính sách hoàn tiền không? Trả lời có hoặc không." Trên **review**, kiểm tra **question** và ý nghĩa của **yes means** và **no means**; một decision model luôn đưa ra một điểm.
+1. Mở **analyse → checks → new evaluation** và chọn **decision model** dưới **how should it score?**.
+2. Mô tả một câu hỏi và các câu trả lời có thể. Ví dụ: "Agent đã hứa hoàn tiền trước khi kiểm tra chính sách hoàn tiền không? Trả lời có hoặc không." Trên **review**, kiểm tra **question** và **yes means** và **no means**; một decision model luôn cho ra một điểm.
 3. [Thử nó](/vi/evaluations/test) trên các phiên gần đây, sau đó [triển khai nó](/vi/evaluations/deploy). Các phiên hoàn tất mới sẽ được chấm điểm; [backfill](/vi/evaluations/deploy#score-sessions-you-already-have) nếu bạn cũng cần lịch sử.
 
-![Mẫu tạo eval được chia sẻ, nơi bạn mô tả một câu hỏi có câu trả lời cố định, xem xét bản nháp và triển khai sau khi thử nghiệm. Ví dụ được hiển thị là một code evaluation; một câu hỏi Jev sử dụng quy trình tạo giống nhau.](/images/dashboard/eval-authoring-draft.png)
+![Mẫu tác giả đánh giá dùng chung, nơi bạn mô tả một câu hỏi với câu trả lời cố định, xem xét bản nháp, và triển khai sau khi kiểm tra. Ví dụ được hiển thị là một đánh giá mã; một câu hỏi Jev sử dụng quy trình tác giả giống nhau.](/images/dashboard/eval-authoring-draft.png)
 
-Khi failproof dự thảo, nó có thể chọn giữa **code**, một **decision model** (Jev) và một [**llm as judge**](/vi/evaluations/judge). Kiểm tra lựa chọn của nó trước khi triển khai. Jev đưa ra một điểm mà không cần lý do bằng văn bản; hãy chọn một judge khi bạn cần một lời giải thích. Xem [Jev evaluation reference](/vi/reference/jev-evaluations) để biết các loại câu hỏi và giới hạn điểm.
+Khi nó soạn thảo, failproof có thể chọn giữa **code**, một **decision model** (Jev), và một [**llm as judge**](/vi/evaluations/judge). Kiểm tra lựa chọn của nó trước khi triển khai. Jev cho ra một điểm mà không cần lý luận chi tiết; hãy chọn một judge khi bạn cần một lời giải thích. Xem [Jev evaluation reference](/vi/reference/jev-evaluations) để biết các loại câu hỏi và giới hạn điểm.
 
 ## Đọc các điểm
 
-Mở **analyse → checks → evals** và chọn evaluation để vẽ biểu đồ kết quả theo agent và thời gian. Từ một terminal, Cloud CLI có thể đọc các kết quả tương tự:
+Mở **analyse → checks → evals** và chọn đánh giá để vẽ biểu đồ kết quả theo agent và thời gian. Từ một terminal, Cloud CLI có thể đọc các kết quả tương tự:
 
 ```bash
 fp evals --since 7d
 fp evals --aggregate --since 7d
 ```
 
-Từ một terminal, `fp evaluators` tạo và triển khai Jev evaluations và `fp evals` đọc kết quả của chúng. Xem [Cloud CLI reference](/vi/reference/cloud-cli#evaluations) để biết cả hai.
+Từ một terminal, `fp evaluators` tác giả và triển khai các đánh giá Jev và `fp evals` đọc kết quả của chúng. Xem [Cloud CLI reference](/vi/reference/cloud-cli#evaluations) cho cả hai.

@@ -1,30 +1,28 @@
 ---
 title: "Lokale Konfiguration"
-description: "Steuerung von Policy-Geltungsbereichen, Parametern, benutzerdefinierten Dateien und gerätespezifischen Failproof AI-Einstellungen."
+description: "Steuern Sie Policy-Scope, Parameter, benutzerdefinierte Dateien und maschinenweite Failproof AI-Einstellungen."
 icon: "file-cog"
 ---
 
-Failproof AI trennt, was ein Repository committen kann – Hook-Verdrahtung, Policy-Parameter, benutzerdefinierte Policies –, von gerätespezifischem Zustand wie Zugangsdaten, installierten Packs und dem Daemon.
+Failproof AI trennt, was ein Repository committen kann – Hook-Verdrahtung, Policy-Parameter, benutzerdefinierte Policies – von Maschinenzustand wie Anmeldedaten, installierten Packs und dem Daemon.
 
-## Geltungsbereich auswählen
+## Scope auswählen
 
-Ein Geltungsbereich legt fest, wo die Hooks verdrahtet werden und in welche Konfigurationsdatei Parameter und benutzerdefinierte Policy-Pfade geschrieben werden:
+Ein Scope legt fest, wo die Hooks verdrahtet werden und in welche Konfigurationsdatei Sie Parameter und benutzerdefinierte Policy-Pfade schreiben:
 
-- **User** gilt projektübergreifend auf diesem Gerät.
+- **User** gilt projektübergreifend auf dieser Maschine.
 - **Project** gehört zum Repository und kann committet werden.
-- **Local** überschreibt ein Projekt für einen bestimmten Benutzer und sollte in .gitignore aufgenommen werden.
+- **Local** überschreibt ein Projekt für einen Benutzer und sollte gitignoriert bleiben.
 
 ```bash
-failproofai policies --install --cli claude --scope project   # wire hooks for this repository
-failproofai policies --install --cli claude --scope user      # or for every project on this machine
+failproofai policies --install --cli claude --scope project   # Hooks für dieses Repository verdrahten
+failproofai policies --install --cli claude --scope user      # oder für jedes Projekt auf dieser Maschine
 failproofai policies
 ```
 
-Nicht jedes Harness unterstützt den Local-Scope; die CLI lehnt einen Scope ab, den das ausgewählte Harness nicht darstellen kann.
+Nicht jedes Harness unterstützt den Local-Scope; die CLI lehnt einen Scope ab, den das gewählte Harness nicht abbilden kann.
 
-Hooks im Project-Scope führen `npx -y failproofai` aus, sodass die committete Datei keinen maschinenbezogenen Pfad enthält (Pi ist eine Ausnahme: seine Projektdatei verweist auf die Extension innerhalb des installierten Pakets). npx führt ein `failproofai` aus, das das Projekt bereitstellt, bevor das installierte verwendet wird: `node_modules/.bin/failproofai` im Projekt oder einem übergeordneten Verzeichnis, oder ein `failproofai`-Eintrag im `bin`-Feld der `package.json` des Projekts. Es wendet außerdem die `.npmrc` des Projekts sowie die eigene `~/.npmrc` an. `block-failproofai-commands` verweigert Agent-Befehle und Dateibearbeitungen, die `node_modules/.bin/failproofai` schreiben oder ein Verzeichnis in einen `node_modules/.bin` einfügen. Es verweigert keine Abhängigkeitsinstallation oder eine Bearbeitung von `package.json` bzw. `.npmrc`, da jede davon ersetzen kann, was der Hook ausführt. Es liest einen Befehl so, wie er geschrieben ist, und wie die Shell ihn expandiert, einschließlich der sed-Skripte, Patches und curl-Konfigurationen, die der Befehl benennt – es kann jedoch keinen Pfad erkennen, den ein Befehl erst zur Laufzeit berechnet: einen, der aus einer Pipe oder Datei gelesen wird (`read`, `xargs`), einen, den eine gesourcte Datei setzt, einen, den ein Tool aus seiner eigenen Konfiguration bezieht (`~/.curlrc`, `~/.wgetrc`), oder einen, den ein von einem Interpreter ausgeführtes Skript schreibt (`python -c`, `node -e`, `awk`). Hooks im User-Scope, die `failproofai config` installiert, führen die installierte CLI über ihren absoluten Pfad aus – ein Repository entscheidet also nicht, welche CLI sie verwenden: Wo ein Agent seine eigene Durchsetzung nicht aus einem Repository heraus ändern darf, sollten die User-Scope-Hooks installiert bleiben.
-
-Welche Pack-Policies aktiv sind, unterliegt **keinem** Geltungsbereich. Der Schalter wird zusammen mit dem installierten Pack gespeichert, sodass `failproofai policies add <name>` eine Policy geräteweit aktiviert, unabhängig von `--scope`.
+Welche Pack-Policies aktiviert sind, ist **nicht** scoped. Die Einstellung wird beim installierten Pack gespeichert, sodass `failproofai policies add <name>` eine Policy für die gesamte Maschine aktiviert, unabhängig von `--scope`.
 
 | Scope | Policy-Konfigurationsdatei |
 | --- | --- |
@@ -32,17 +30,17 @@ Welche Pack-Policies aktiv sind, unterliegt **keinem** Geltungsbereich. Der Scha
 | Local | `<project>/.failproofai/policies-config.local.json` |
 | User | `~/.failproofai/policies-config.json` |
 
-Policy-Parameter verwenden den ersten Scope, der Parameter für die betreffende Policy definiert, in der Reihenfolge project → local → user. Explizite benutzerdefinierte Policy-Pfade verwenden den ersten Scope, der sie definiert.
+Policy-Parameter verwenden den ersten Scope, der Parameter für diese Policy definiert, in der Reihenfolge Project → Local → User. Explizite benutzerdefinierte Policy-Pfade verwenden den ersten Scope, der sie definiert.
 
 ## Policy-Parameter konfigurieren
 
 <Tabs>
   <Tab title="Dashboard">
-    Öffnen Sie die Policy im lokalen Dashboard, bearbeiten Sie die unterstützten Parameter und speichern Sie im ausgewählten Scope. Führen Sie eine passende und eine nicht passende Agent-Aktion aus und überprüfen Sie dann die Entscheidung unter **Policies → Activity**.
+    Öffnen Sie die Policy im lokalen Dashboard, bearbeiten Sie die unterstützten Parameter und speichern Sie im gewählten Scope. Führen Sie eine passende und eine nicht passende Agent-Aktion aus und prüfen Sie die Entscheidung unter **Observe → policy**.
 
   </Tab>
   <Tab title="CLI">
-    Bearbeiten Sie die `policies-config.json` des ausgewählten Scopes und führen Sie dann `failproofai policies` aus: Es warnt bei einem `policyParams`-Eintrag, der eine Policy benennt, die kein installiertes Pack enthält. Die Schlüssel innerhalb eines Eintrags werden nicht geprüft; überprüfen Sie deren Schreibweise daher anhand der folgenden Tabelle.
+    Bearbeiten Sie die `policies-config.json` des gewählten Scopes und führen Sie anschließend `failproofai policies` aus: Es warnt vor einem `policyParams`-Eintrag, der eine Policy benennt, die kein installiertes Pack enthält. Die Schlüssel innerhalb eines Eintrags werden nicht geprüft – vergleichen Sie daher deren Schreibweise mit der nachfolgenden Tabelle.
 
     ```json
     {
@@ -81,24 +79,24 @@ Jede Policy validiert ihre eigenen Parametertypen.
 | `require-no-conflicts-before-stop` | `baseBranch` | `string`, `"main"` |
 
 <Warning>
-  Ein Allow-Pattern erweitert, was ein Agent tun darf. Testen Sie die genaue Tokenisierung und Befehlsvarianten im Ziel-Harness, bevor Sie es flächendeckend einsetzen.
+  Ein Allow-Pattern erweitert, was ein Agent tun darf. Testen Sie die genaue Tokenisierung und Befehlsvarianten auf dem Ziel-Harness, bevor Sie es flächendeckend einsetzen.
 </Warning>
 
-## Die gerätespezifischen Dateien verstehen
+## Die Maschinendateien verstehen
 
 `~/.failproofai` enthält separate Dateien für separate Vertrauensgrenzen:
 
 | Pfad | Zweck |
 | --- | --- |
-| `config.json` | Nicht-geheime Daemon-, Audit- und Telemetrieeinstellungen |
-| `credentials.json` | Cloud-Zugangsdaten; mit ausschließlichen Eigentümerberechtigungen gespeichert |
+| `config.json` | Nicht-geheime Daemon-, Audit- und Telemetrie-Einstellungen |
+| `credentials.json` | Cloud-Anmeldedaten; gespeichert mit Nur-Eigentümer-Berechtigungen |
 | `policies-config.json` | User-Scope-Parameter und explizite benutzerdefinierte Policy-Pfade |
-| `policies/` | Benutzer-Convention-Policies, installierte Packs mit deren aktiven Policies sowie von der Cloud verwaltete Policy-Artefakte |
+| `policies/` | Benutzer-Konventions-Policies, installierte Packs und welche ihrer Policies aktiv sind, sowie Cloud-verwaltete Policy-Artefakte |
 | `hook-activity/` | Lokales Policy-Entscheidungsprotokoll |
-| `state/` | Daemon-Spool, Health, Pause und Laufzeitzustand |
+| `state/` | Daemon-Spool, Zustand, Pause und Laufzeitstatus |
 
-Verwenden Sie `FAILPROOFAI_HOME`, um das gesamte gerätespezifische Layout für einen Container oder einen isolierten Test zu verlagern. Verlagern Sie einzelne Zustandsverzeichnisse nicht unabhängig voneinander.
+Verwenden Sie `FAILPROOFAI_HOME`, um das gesamte Maschinen-Layout für einen Container oder einen isolierten Test zu verlagern. Verlegen Sie keine einzelnen Statusverzeichnisse unabhängig voneinander.
 
 <Warning>
-  Committen Sie niemals `credentials.json`. Committen Sie Projekt-Policy-Konfigurationen und Projekt-Convention-Policies erst nach einer Überprüfung als Enforcement-Code.
+  Committen Sie niemals `credentials.json`. Committen Sie Projekt-Policy-Konfigurationen und Projekt-Konventions-Policies nur, nachdem Sie diese als Durchsetzungscode geprüft haben.
 </Warning>

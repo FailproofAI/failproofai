@@ -11,7 +11,7 @@ icon: "/images/frameworks/llamaindex.svg"
 pip install 'failproofai-sdk[llamaindex]'
 ```
 
-Hỗ trợ: `llama-index-core` phiên bản 0.14.23 đến 0.15. 0.14.23 là phiên bản nơi workflow stream bắt đầu mang theo các sự kiện agent được gõ mà adapter này đọc. Dưới đó, cả tên mô hình và cấu trúc agent đều bị mất.
+Hỗ trợ: `llama-index-core` 0.14.23 đến 0.15. Phiên bản 0.14.23 là phiên bản nơi workflow stream bắt đầu mang theo các sự kiện agent được gõ mà adapter này đọc. Bên dưới nó, tên mô hình và cấu trúc agent đều bị mất.
 
 ## Instrument
 
@@ -32,19 +32,19 @@ async def main():
 asyncio.run(main())
 ```
 
-API agent của LlamaIndex là async. Mọi scope hoạt động dưới `async with` cũng như `with` và tạo ra các sự kiện giống hệt nhau.
+API agent của LlamaIndex là async. Mỗi phạm vi hoạt động dưới cả `async with` và `with` và tạo ra các sự kiện giống hệt nhau.
 
-`instrument()` gắn một event handler và một span handler vào global dispatcher của LlamaIndex. Cùng nhau, chúng làm cho agent loop trở nên hiển thị, không chỉ các lệnh gọi mô hình của nó.
+`instrument()` gắn một event handler và một span handler vào global dispatcher của LlamaIndex. Cùng nhau, chúng làm cho vòng lặp agent có thể nhìn thấy được, không chỉ các model call của nó.
 
 <Warning>
-  Nếu không có một đối số bổ sung trên LLM của bạn, mọi số lượng token trong trace của bạn đều là null. Xem [Token counts](#token-counts) bên dưới.
+  Nếu không có một đối số bổ sung trên LLM của bạn, mọi token count trong trace của bạn sẽ là null. Xem [Token counts](#token-counts) bên dưới.
 </Warning>
 
-## Số lượng token
+## Token counts
 
-`FunctionAgent` gọi `astream_chat`, và `llama-index-llms-openai` không gửi `stream_options={"include_usage": True}` khi nó stream. Nhà cung cấp do đó không bao giờ gửi usage chunk, và không có gì để bất kỳ instrumentation nào đọc.
+`FunctionAgent` gọi `astream_chat`, và `llama-index-llms-openai` không gửi `stream_options={"include_usage": True}` khi nó streaming. Do đó, nhà cung cấp không bao giờ gửi usage chunk, và không có gì để bất kỳ instrumentation nào đọc.
 
-Đây là hành vi LlamaIndex upstream. Chọn tham gia trên LLM của bạn:
+Đây là hành vi upstream của LlamaIndex. Opt in trên LLM của bạn:
 
 ```python
 from llama_index.llms.openai import OpenAI
@@ -55,14 +55,14 @@ llm = OpenAI(
 )
 ```
 
-Được đo lường trên cùng một lần chạy và mô hình:
+Được đo lường trên cùng một run và mô hình:
 
 | | Input tokens | Output tokens |
 | --- | --- | --- |
-| Nếu không | `null` | `null` |
-| Nếu có | 148 | 17 |
+| Không có | `null` | `null` |
+| Có | 148 | 17 |
 
-Các cuộc gọi không stream (`llm.chat`, `llm.achat`) báo cáo cách sử dụng mà không cần cấu hình. Chỉ đường dẫn streaming, là đường dẫn agent mặc định, cần điều này.
+Các lệnh gọi không streaming (`llm.chat`, `llm.achat`) báo cáo usage mà không cần cấu hình. Chỉ đường dẫn streaming, là đường dẫn agent mặc định, cần điều này.
 
 ## Những gì được ghi lại
 
@@ -74,15 +74,15 @@ Các cuộc gọi không stream (`llm.chat`, `llm.achat`) báo cáo cách sử d
 | LLM chat start and end | `model_request`, `model_response` |
 | `FunctionTool.call` span | `tool_use`, `tool_result` |
 | Retrieval start and end | `tool_use`, `tool_result`, output summarized |
-| Embeddings | Nothing, unless `embeddings=True` |
-| A tool waiting on a person | `human_wait`, `agent_pause`, then `agent_resume`, `human_input` |
-| `AgentWorkflow` handoff | A nested `agent_start`, `agent_end` per agent, parented to the workflow |
-| Exception | `error`, then `agent_end` with outcome `failed`, and `agent_end.summary` naming it |
-| `handler.cancel_run()` | `agent_end` with outcome `cancelled` and no `error` — a stop button is not a failure |
+| Embeddings | Không có, trừ khi `embeddings=True` |
+| Một tool đang đợi một người | `human_wait`, `agent_pause`, sau đó `agent_resume`, `human_input` |
+| `AgentWorkflow` handoff | Một nested `agent_start`, `agent_end` cho mỗi agent, parented đến workflow |
+| Exception | `error`, sau đó `agent_end` với outcome `failed`, và `agent_end.summary` đặt tên cho nó |
+| `handler.cancel_run()` | `agent_end` với outcome `cancelled` và không có `error` — một nút dừng không phải là thất bại |
 
-`agent_id` là `FunctionAgent.name` khi bạn đặt một cái, và tên class workflow nếu không. Dưới một `AgentWorkflow`, mỗi agent lấy một lượt nhận được span lồng riêng của nó dưới workflow, vì vậy một handoff đọc như hai agent thay vì một.
+`agent_id` là `FunctionAgent.name` khi bạn đặt một, còn không thì là tên lớp workflow. Dưới một `AgentWorkflow`, mỗi agent nhận được lượt lần lượt có span nested riêng của nó dưới workflow, vì vậy handoff được đọc thành hai agent chứ không phải một.
 
-Output retrieval được tóm tắt thay vì được đổ ra. Một retriever trả về các documents, và lưu trữ chúng trong payload sẽ đặt corpus của bạn vào events store một lần cho mỗi truy vấn. Thay vào đó, số lượng, phạm vi điểm số và các đoạn được cắt ngắn được giữ lại.
+Output retrieval được tóm tắt thay vì được dump. Một retriever trả về các tài liệu, và lưu trữ chúng trong payload sẽ đặt corpus của bạn vào event store một lần cho mỗi truy vấn. Thay vào đó, số lượng, phạm vi điểm số và các đoạn trích bị cắt ngắn được giữ lại.
 
 ## Ví dụ
 
@@ -133,17 +133,17 @@ async def main():
 asyncio.run(main())
 ```
 
-Agent loop xuất hiện trong trace như các cặp hook: `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool`, và `aggregate_tool_results`. Chúng là vòng lặp riêng của framework, vì vậy chúng là hooks thay vì agents, giữ cho `agent_id` có ý nghĩa.
+Vòng lặp agent xuất hiện trong trace dưới dạng các cặp hook: `init_run`, `setup_agent`, `run_agent_step`, `parse_agent_output`, `call_tool`, và `aggregate_tool_results`. Đây là vòng lặp của chính framework, vì vậy chúng là hooks chứ không phải agents, điều này giữ `agent_id` có ý nghĩa.
 
-## Đặt tên span của bạn
+## Đặt tên cho spans của bạn
 
-`agent_id` là `FunctionAgent.name` khi bạn đặt một cái, và tên class workflow nếu không.
+`agent_id` là `FunctionAgent.name` khi bạn đặt một, còn không thì là tên lớp workflow.
 
 ```python
 FunctionAgent(name="city_analyst", tools=[...], llm=llm)   # agent_id = "city_analyst"
 ```
 
-Trong một `AgentWorkflow`, tên đó cũng là những gì mỗi handoff được ghi lại dưới đó:
+Trong một `AgentWorkflow`, tên đó cũng là tên mà mỗi handoff được ghi lại dưới:
 
 ```text
 AgentWorkflow            parent span
@@ -152,20 +152,20 @@ AgentWorkflow            parent span
 └─ city_analyst          turn 3  — a new turn, not a reopened one
 ```
 
-Vì vậy `agent_id` cho bạn biết **agent nào** đã thực hiện công việc và `parent_id` cho bạn biết **workflow nào** nó thuộc về. Một agent chuyển lại quyền kiểm soát sau này mở một lượt thứ hai thay vì mở lại lượt đầu tiên của nó.
+Vì vậy, `agent_id` cho bạn biết **agent nào** đã làm công việc và `parent_id` cho bạn biết **workflow nào** nó thuộc về. Một agent trao lại quyền kiểm soát sau này sẽ mở một lượt thứ hai chứ không phải mở lại lượt đầu tiên của nó.
 
-Bao bọc lần chạy để ghi đè nó, hoặc để nhóm nhiều agents dưới một parent:
+Bọc lệnh run để ghi đè nó, hoặc để nhóm nhiều agent dưới một parent:
 
 ```python
 async with failproofai_sdk.agent("research", goal="compare two cities"):
     await agent.run(...)
 ```
 
-Giữ `agent_id` ở độ cardinality thấp. Nó là facet chính trên mọi bề mặt dashboard, vì vậy hãy sử dụng tên vai trò hoặc workflow, không bao giờ UUID hoặc chuỗi per-run.
+Giữ `agent_id` là low cardinality. Đây là facet chính trên mọi bề mặt dashboard, vì vậy hãy sử dụng tên vai trò hoặc workflow, không bao giờ UUID hoặc chuỗi per-run.
 
 ## Kiểm soát session
 
-Adapter này **không có tùy chọn `session_id`**. Session đến từ scope bao quanh, nếu không là một `uuid4().hex` được tạo cho mỗi workflow run:
+Adapter này **không có tùy chọn `session_id`**. Session được lấy từ phạm vi bao quanh, hoặc là `uuid4().hex` được tạo cho mỗi workflow run:
 
 ```python
 async with failproofai_sdk.session(f"chat-{user_id}"):
@@ -190,16 +190,16 @@ failproofai_sdk.instrument(
 
 | Tùy chọn | Lý do bạn muốn thay đổi nó |
 | --- | --- |
-| `embeddings` | Bật chỉ khi gỡ lỗi latency hoặc chi phí embedding. Một bản dựng index hàng loạt là hàng ngàn cuộc gọi và sẽ chôn dấu timeline. |
-| `steps` | Tắt nếu bạn chỉ muốn các sự kiện model và tool và thấy agent loop ồn ào. |
-| `capture_messages` | Tắt cho dữ liệu được quy định. Mọi payload ngừng được ghi lại — prompts, hoàn thành của mô hình, đối số tool và giá trị trả về, input và output của workflow-step, truy vấn retrieval, mục tiêu của agent và câu trả lời cuối cùng của nó. Cấu trúc, timings, tokens và outcomes vẫn được ghi lại. |
-| `capture_limit` | Các ký tự được giữ lại cho mỗi giá trị được capture trước khi cắt ngắn. Tăng nó lên khi RAG prompt hoặc context được retrieve xuất hiện bị cắt. |
-| `stale_after` | Giây trước khi một **leaf** bị bỏ — một streaming response mà không ai sử dụng, một model hoặc tool span có close không bao giờ đến — được force-closed, để session sắp xếp thay vì đọc `ongoing` mãi mãi. Nó **không** đóng một run bị bỏ: một workflow có task bị hủy mà không dispatcher thấy một exit giữ `agent_start` của nó mở cho đến `uninstrument()`. |
-| `reaper_interval` | Tần suất quét. Đặt thành `0` để vô hiệu hóa reaper hoàn toàn. |
+| `embeddings` | Bật khi debug embedding latency hoặc cost. Một bulk index build là hàng ngàn lệnh gọi và sẽ che phủ timeline. |
+| `steps` | Tắt nếu bạn chỉ muốn model và tool events và thấy agent loop tạo nhiều tiếng ồn. |
+| `capture_messages` | Tắt cho regulated data. Mọi payload dừng được ghi lại — prompts, model completion, tool arguments và return values, workflow-step input và output, retrieval queries, agent goal và final answer. Cấu trúc, timings, tokens, và outcomes vẫn được ghi lại. |
+| `capture_limit` | Ký tự được giữ lại cho mỗi captured value trước khi truncation. Nâng lên khi RAG prompt hoặc retrieved context đang tới bị cắt. |
+| `stale_after` | Giây trước khi một abandoned **leaf** — một streaming response không ai tiêu thụ, một model hoặc tool span mà close không bao giờ tới — bị force-closed, để session settle thay vì đọc `ongoing` mãi mãi. Nó **không** đóng một abandoned run chính nó: một workflow có tác vụ bị hủy mà không có dispatcher thấy exit giữ `agent_start` mở cho đến `uninstrument()`. |
+| `reaper_interval` | Sweep frequency. Đặt thành `0` để vô hiệu hóa reaper hoàn toàn. |
 
-## Con người trong vòng lặp
+## Human in the loop
 
-Được capture khi sự chờ đợi xảy ra bên trong một tool:
+Được ghi lại khi wait xảy ra bên trong một tool:
 
 ```python
 async def ask_human(question: str) -> str:
@@ -208,55 +208,40 @@ async def ask_human(question: str) -> str:
     return response.answer
 ```
 
-`ctx.wait_for_event` trong một plain workflow step không được capture. Runtime bắt dấu drop trước khi nó đến dispatcher, vì vậy step thoát và chạy lại sau với không có tín hiệu để key một pause trên. Mô hình FunctionAgent, mà LlamaIndex có tài liệu, chờ bên trong một tool và được capture đầy đủ.
+`ctx.wait_for_event` trong một plain workflow step không được ghi lại. Runtime bắt drop trước khi nó tới dispatcher, vì vậy step exits và re-runs sau này mà không có signal để key một pause. FunctionAgent pattern, mà LlamaIndex documents, waits bên trong một tool và được ghi lại đầy đủ.
 
-## Báo cáo tự thân
-
-Cung cấp cho agent một tool để nói nó bị kẹt: vòng lặp, một tool hoặc credential bị hỏng, missing context, một request nó không thể làm.
-
-```python
-from llama_index.core.agent.workflow import FunctionAgent
-from failproofai_sdk.integrations.llama_index import self_report_tool
-
-agent = FunctionAgent(name="researcher", llm=llm, tools=[search, self_report_tool()])
-```
-
-Một `FunctionTool`. Trong khi adapter được cài đặt, báo cáo đó đáp xuống agent có tool span gọi nó; nếu không đáp xuống `failproofai_sdk.session()` bao quanh.
-
-Mô tả của tool và enum `category` của nó đến từ `~/.failproofai/self-report.json` (các danh mục của tổ chức bạn khi Self Reports bật trong Failproof AI Cloud, hoặc đặt cục bộ bằng `failproofai self-report enable`), và quay lại sáu danh mục tích hợp. Nó luôn trả lời `Recorded.` và không thay đổi bất cứ điều gì; cuộc gọi trở thành sự kiện `self_report` trên session của agent. Để giữ nó ngoài bảng điểm bạn hiển thị cho người dùng, lọc trên `failproofai_sdk.is_self_report_tool(name)`. Xem [Self Reports](/vi/self-reports).
-
-## Các vấn đề thường gặp
+## Vấn đề thường gặp
 
 <AccordionGroup>
-  <Accordion title="Mọi số lượng token đều null">
+  <Accordion title="Mọi token count đều là null">
     Thêm `additional_kwargs={"stream_options": {"include_usage": True}}` vào LLM của bạn. Xem [Token counts](#token-counts).
   </Accordion>
 
-  <Accordion title="Usage được điền nhưng các cột token trống">
-    LlamaIndex không có trường usage tiêu chuẩn. Adapter cố gắng một số hình dạng đã biết, và một integration đặt tên các bộ đếm của nó cái gì đó mới sẽ không khớp với bất kỳ cái nào trong số chúng.
+  <Accordion title="Usage được điền nhưng các token columns trống">
+    LlamaIndex không có usage field tiêu chuẩn. Adapter cố gắng sử dụng nhiều hình dạng đã biết, và một integration đặt tên các bộ đếm của nó thành cái gì mới sẽ không khớp với bất kỳ cái nào trong số chúng.
 
-    Raw dict luôn gửi, vì vậy hãy kiểm tra `usage` trong payload để xem nhà cung cấp của bạn gọi chúng là gì.
+    Raw dict luôn ship, vì vậy hãy kiểm tra `usage` trong payload để xem nhà cung cấp của bạn gọi chúng là gì.
 
-    Một `usage` được điền kèm theo các cột token trống là cố ý — nó tốt hơn một số sai tự tin.
+    Một `usage` được điền kèm theo các token columns trống là cố ý — nó tốt hơn một số sai lệch tự tin.
   </Accordion>
 
-  <Accordion title="Timeline đầy setup_agent và parse_agent_output">
-    Đó là FunctionAgent loop, một set cho mỗi lần lặp. Lọc theo tên hook trên dashboard. Những timings step này thường là lý do để sử dụng adapter này thay vì một adapter chỉ model.
+  <Accordion title="Timeline full của setup_agent và parse_agent_output">
+    Đó là FunctionAgent loop, một set cho mỗi iteration. Filter by hook name trên dashboard. Step timings này thường là lý do để sử dụng adapter này thay vì một model-only.
   </Accordion>
 
   <Accordion title="Không có gì được ghi lại">
-    Kiểm tra theo thứ tự này: `instrument()` chạy trước lần chạy; có một `async with failproofai_sdk.session():` xung quanh `await`; `llama-index-core` là 0.14.23 hoặc mới hơn; `FAILPROOFAI_SDK_STRICT=1` đặt, vì vậy một hook bị giảm chất lượng tăng thay vì bị nuốt chửng.
+    Kiểm tra theo thứ tự này: `instrument()` chạy trước run; có một `async with failproofai_sdk.session():` xung quanh `await`; `llama-index-core` là 0.14.23 hoặc mới hơn; `FAILPROOFAI_SDK_STRICT=1` set, vì vậy một degraded hook raises thay vì bị swallowed.
   </Accordion>
 </AccordionGroup>
 
 ## Tiếp theo
 
 <Columns cols={3}>
-  <Card title="Cách thức hoạt động" icon="workflow" href="/vi/start/integrations/custom-agents#going-deeper">
+  <Card title="Cách nó hoạt động" icon="workflow" href="/vi/start/integrations/custom-agents#going-deeper">
     Pairs, ids, session lifecycle, và delivery.
   </Card>
   <Card title="Đọc một trace" icon="route" href="/vi/sessions/read-a-trace">
-    Theo nguyên nhân qua session bạn vừa capture.
+    Theo causality qua session bạn vừa capture.
   </Card>
   <Card title="Các framework khác" icon="plug" href="/vi/start/integrations">
     LangGraph, CrewAI, Pydantic AI, và custom agents.

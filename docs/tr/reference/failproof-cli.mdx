@@ -1,23 +1,23 @@
 ---
 title: "Failproof AI CLI"
-description: "Hook'ları kurun, yerel politikaları yönetin, Bulut'a bağlanın ve yerel daemon'u çalıştırın."
+description: "Kancaları yükleyin, yerel politikaları yönetin, Cloud'a bağlanın ve yerel daemon'ı çalıştırın."
 icon: "terminal"
 ---
 
-Yerel CLI'yi `npm install -g failproofai` ile kurun. Hiçbir argüman olmadan çalıştırarak yerel politika panosunu açın.
+`npm install -g failproofai` ile yerel CLI'yi yükleyin. Hiçbir argüman olmadan çalıştırarak yerel politika göstergesini açın.
 
-Paket Node.js 20.9 veya daha yeni sürümünü gerektirir. Bun 1.3 veya daha yeni sürümü geliştirme ve kaynak kurulumları için desteklenir. `failproofai configure` ve `failproofai setup` komutları `failproofai config` için takma adlardır. `failproofai policy`, `failproofai pack` ve `failproofai p` komutlarının tümü `failproofai policies` yazılımlarıdır — paketler ve tekil politikalar daha önce üç komut olup şimdi birdir. Eski yazılımlar hala çalışır, iki istisna dışında: `pack list <source>` artık `policies show <source>` olur ve `pack build` artık `publish` olur.
+Paket Node.js 20.9 veya daha yeni bir sürüm gerektirir. Bun 1.3 veya daha yeni sürüm geliştirme ve kaynak yüklemeleri için desteklenir. `failproofai configure` ve `failproofai setup`, `failproofai config` için diğer adlardır. `failproofai policy`, `failproofai pack` ve `failproofai p` hepsi `failproofai policies` yazımlarıdır — paketler ve tek politikalar daha önce üç komut iken şimdi birdir. Eski yazımlar hala çalışır, iki istisna dışında: `pack list <source>` artık `policies show <source>` olmuştur ve `pack build` artık `publish` olmuştur.
 
-## Makineyi kur
+## Bir makineyi kurun
 
-CLI'yi kurun, ardından makine anahtarını kabuğa okuyun. `read -s` onu yankı yapmayan bir istemde alır, böylece hiçbir komutta görünmez:
+CLI'yi yükleyin, ardından makine anahtarını kabuğa okuyun. `read -s`, komutta asla görünmeyecek şekilde yankılanmayan bir komut isteminde alır:
 
 ```bash
 npm install -g failproofai
 read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
 ```
 
-Ardından makineyi ayarlayın ve ne zorlayacağını seçin:
+Daha sonra makineyi kurun ve ne uygulayacağını seçin:
 
 ```bash
 failproofai config
@@ -25,118 +25,92 @@ failproofai policies add FailproofAI/policies
 failproofai config --status
 ```
 
-`failproofai config` tüm kurulumun bütünüdür: `failproofaid` hizmetini kurar (kök kez — bir terminal'de sudo şifrenizi sorar ve kur bitmeden süresi dolduysa tekrar sorar; terminal olmadan `sudo -n` kullanır ve hiçbir zaman istemi göstermez), her agent CLI'ye hook'ları bağlar ve Bulut'a bağlanır. Terminal olmadan — CI, konteyner, onu yöneten bir agent — sormak yerine uygular ve yapması istenen herhangi bir şey olmamışsa 1 ile çıkar.
+`failproofai config` kurulumun tamamıdır: `failproofaid` hizmetini yükler (kök bir kez, `sudo -n` aracılığıyla — asla etkileşimli bir parola istemi değil), bulduğu her ajan CLI'ye kancaları bağlar ve bir anahtar mevcut olduğunda Cloud'a bağlanır. Terminal olmadan — CI, bir konteyner, onu yöneten bir ajan — sormak yerine uygular ve yapması istenen herhangi bir şey olmazsa 1 ile çıkar.
 
-Bir terminal'de, henüz bağlı olmayan bir makinedeki **Bulut'a bağlan** adımı hemen **FailproofAI Bulut'a giriş yap**ı başlatır; diğer seçenekler için Tab'a basın, **API anahtarını yapıştır** veya **Açık kaynağı kullan**. Giriş yapmak bir bağlantı açar — veya SSH'da veya ekran olmadan yazdırır, herhangi bir cihazda açmak için — orada kaydolur veya oturum açarsınız, bir kuruluş seçer veya oluşturursunuz ve makineyi yetkilendirirsiniz; terminal onayı kendiliğinden alır ve kimin onayladığını ve hangi kuruluş için onayladığını gösterir. Anahtar yalnızca kurulum bittiğinde, daemon yüklendikten sonra oluşturulur. Çalışan bir anahtarla zaten bağlı olan bir makinede, adım ilk olarak **Mevcut bağlantıyı koru** içeren bir menüdür, bu nedenle kurulumu yeniden çalıştırmak hiçbir zaman tarayıcıyı kendiliğinden açmaz; artık çalışmayan kaydedilmiş bir anahtar hemen tekrar giriş yapmaya başlar ve nedenini söyler. Tekrar giriş yapmak yeni bir anahtar oluşturur ve eski anahtarı iptal edene kadar çalışır bırakır. Tarayıcı girişinden önceki bir Bulut bunu söyler ve diğer seçenekleri sunar.
+Hiçbir politika seçmez. Bu ikinci komutun işidir ve onsuz yeni yapılandırılan bir makine yalnızca her zaman açık olan korumayı uygular.
 
-**Hiçbir** politika seçer. Bu ikinci komutun işidir ve onsuz yeni yapılandırılan bir makine her zaman açık olan koruma dışında hiçbir şeyi zorlama.
-
-Ortam değişkenini `--token` öncesinde tercih edin: bir komut satırı argümanı kutumdaki her kullanıcı tarafından `ps` ile okunabilir. Bu değişkenin koruduğu tek şeydir — herhangi bir komuta yazılan bir anahtar, `export` dahil, yine de kabuk geçmişine iner, bu nedenle yukarıda `read -s` ile okunur. CI'da bunu gizli deposundan ayarlayın ve kabuk izlemeyi (`set -x`) kapalı tutun, ya da iz onu yazdırır.
+Ortam değişkenini `--token`'e tercih edin: komut satırı argümanı kutudaki her kullanıcı tarafından `ps` aracılığıyla okunabilir. Bu değişkenin koruduğu tek şeydir — herhangi bir komuta yazılan bir anahtar, `export` dahil, kabuk geçmişine düşer; bu nedenle yukarıda `read -s` ile okunur. CI'de, bunu gizli mağazadan ayarlayın ve kabuk izlemesini (`set -x`) kapalı tutun veya izleme bunu yazdırır.
 
 <Warning>
-  `--connect <url>` **zaten kurulmuş** bir makineyi kaydeder. Kayıt başarılı olur olmaz döner — daemon'u kurmaz ve hiçbir hook'u bağlamaz. Henüz kurulmamış bir makinede düz `failproofai config` komutunu (ya da `failproofai config --token <key>`) kullanın, aksi takdirde hiçbir şey toplamıp zorlayamadığı halde bağlı olarak okunacaktır.
+  `--connect <url>` **zaten kurulmuş** bir makineyi kaydeder. Kayıt başarılı olur olmaz döner — daemon'ı yüklemez ve hiçbir kancayı bağlamaz. Henüz kurulmamış bir makinede düz `failproofai config` (veya `failproofai config --token <key>`) kullanın, aksi takdirde hiçbir şey toplamadığı ve uygulamadığı halde bağlı olarak okunur.
 </Warning>
 
-Yerel politika panosunu açmak için `failproofai` komutunu hiçbir argüman olmadan çalıştırın.
+Yerel politika göstergesini açmak için `failproofai`'yi hiçbir argüman olmadan çalıştırın.
 
 | Komut | Sonuç |
 | --- | --- |
-| `failproofai config` | Makineyi ayarlayın: agentler, daemon ve Bulut — tarayıcı üzerinden giriş yapın, bir anahtar yapıştırın ya da açık kaynağı tutun. Makinedeki her agent aynı zamanda onu [FailproofAI becerilerine](https://github.com/FailproofAI/skills) işaret eden küçük bir `failproofai` becerisini de alır |
-| `failproofai config --token <key>` | Bir geçişte kurup bağlanın, hiçbir şey sormayın. `jev:evaluate` taşıyan bir anahtar aynı zamanda [Jev'i FailproofAI Bulut üzerinden](/tr/reference/jev-cloud) gözlem modunda açar; `jev.json` zaten mevcut olmadıkça veya `--no-transcripts` verilmedikçe |
-| `failproofai config --connect <url>` | **Zaten** kurulmuş bir makineyi kaydeder — daemon yok, hook yok |
-| `failproofai config --status` | Bağlantı, daemon, teslimat ve duraklatma durumunu gösterin |
-| `failproofai policies` | Yerleşik, özel, kural, paket ve Bulut tarafından yönetilen politikaları listeleyin |
-| `failproofai policies --install` | Agent CLI'lerinize hook'ları bağlayın. Kendi başına hiçbir politikayı etkinleştirmez |
-| `failproofai policies add <name>` | Bir politikayı etkinleştirin — yerleşik bir veya kurulan bir paketten `<pack-id>:<name>` |
+| `failproofai config` | Makineyi kurun: ajanlar, daemon ve bir anahtar mevcut olduğunda Cloud |
+| `failproofai config --token <key>` | Tek seferde kurun ve bağlanın, hiçbir şey sormayarak |
+| `failproofai config --connect <url>` | **Zaten** kurulmuş bir makineyi kaydedin — daemon yok, kanca yok |
+| `failproofai config --status` | Bağlantı, daemon, teslimat ve duraklama durumunu gösterin |
+| `failproofai policies` | Yerleşik, özel, kural, paket ve Cloud tarafından yönetilen politikaları listeleyin |
+| `failproofai policies --install` | Ajan CLI'lerinize kancaları bağlayın. Kendisinde hiçbir politikayı etkinleştirmez |
+| `failproofai policies add <name>` | Bir politikayı etkinleştirin — yerleşik veya yüklenmiş paketten `<pack-id>:<name>` |
 | `failproofai policies remove <name>` | Bir politikayı devre dışı bırakın, aynı adlandırma |
-| `failproofai policies --uninstall` | Politikaları devre dışı bırakın ya da harness hook'larını kaldırın |
-| `failproofai policies show <owner>/<repo>` | Bir paket taşıdığını, manifesto'sından okunan, almadan önce |
-| `failproofai policies show <owner>/<repo> --releases` | Yayımladığı her sürüm ve burada olan sürüm |
-| `failproofai policies add <source>` | GitHub sürümünden bir politika paketini kurun; etiket almayan yenisini alır ve sabitler |
-| `failproofai publish` | Kendi politikalarınızı bir paket olarak gönderin; `--init` başlamak için birini yazar ve `--min-cli-version <version>` onu kurabilen en eski CLI'yi ayarlar ([Bir paketteki Jev denetimlerini](/tr/policies/publish-a-pack#jev-checks-in-a-pack)) |
+| `failproofai policies --uninstall` | Politikaları devre dışı bırakın veya ağı kanca çıkarın |
+| `failproofai policies show <owner>/<repo>` | Bir paket ne taşıdığını, manifestinden okuyun, almadan önce |
+| `failproofai policies show <owner>/<repo> --releases` | Yayımladığı her sürüm ve burada hangisi olduğu |
+| `failproofai policies add <source>` | Bir politika paketini GitHub yayınından yükleyin; hiçbir etiket en yenisini alır ve sabitler |
+| `failproofai publish` | Kendi politikalarınızı bir paket olarak gönderin; `--init` başlamak için bir tane yazıyor |
 | `failproofai policies remove <publisher/name>` | Bir paketi kaldırın |
-| `failproofai audit` | Yerel agent geçmişini tarayın ve yerel denetim görünümünü açın |
-| `failproofai audit --schedule [days] --email <address>` | Yinelenen yerel taramaları zamanlanı e-posta bulguları gönderin |
-| `failproofai audit --status` | Rapor adresini, aralığı ve sonraki zamanlanı taramayı gösterin |
-| `failproofai audit --no-schedule` | Denetim geçmişini silmeden yinelenen taramaları durdurun |
-| `failproofai harness list` | Ek yakalama yollarını listeleyin |
-| `failproofai otel status` | İsteğe bağlı [OpenTelemetry raporlamasını](/tr/reference/otel) inceleyin |
-| `failproofai jev --url <url> --key-stdin` | Jev'i bir adımda ayarlayın; sağlayıcı URL'nin ana bilgisayarından alınır |
-| `failproofai jev setup --provider <kind> --key-stdin` | [Jev](/tr/reference/jev-providers) aracı aramaları kendi uç noktanız ve anahtarınız aracılığıyla yargılamaya izin verin |
-| `failproofai jev setup --provider failproofai` | Jev aracı aramaları [FailproofAI Bulut üzerinden](/tr/reference/jev-cloud) yargılamaya izin verin, bu makinenin Bulut anahtarı ile |
-| `failproofai jev setup --mode <m>` | Jev'in modunu değiştirin: `enforce`, `observe` veya `off` (config tutar, Jev sormayı durdur) |
-| `failproofai jev status` | Jev config'ini, izinlerini ve son geri dönüşlerini gösterin; asla anahtarı değil |
-| `failproofai jev test` | Bir canlı Jev isteği gönderin ve gecikme süresi ve sürümünü gösterin; hook'lar için cevap geç olduğunda veya yanlış olduğunda 1 ile çıkın |
-| `failproofai jev models` | Model kimlikleri `GET <base>/models` söyler uç noktanın sunduğu listeleyin |
-| `failproofai jev remove` | Jev'i kapatın; hook'lar regex politikalarını tamamen önceden çalıştırır |
-| `failproofai flush --wait` | Mevcut olay spoolu teslimat edin |
-| `failproofai backfill --since 30d` | Önceden geçen geçmişi tekrar okuyun |
-| `failproofai config --pause [duration]` | Bir yerel oturumu varsayılan olarak 30 dakika, en fazla 8 saat için duraklatın |
-| `failproofai config --resume` | Duraklatılmış bir yerel oturuma devam edin; tüm duraklama lamalarını temizlemek için `--all` ekleyin |
-| `failproofai update` | Paket göçlerini tamamlayın ve daemon'u güncelleyin |
-| `failproofai migrate --dry-run` | Bekleyen ev-düzen göçlerini önizleyin ya da çalıştırın |
-| `failproofai uninstall` | Hook'ları, `failproofai` becerisini ve paketi kaldırmadan önce daemon'u kaldırın |
-| `failproofai --version` | Kurulan paket sürümünü yazdırın |
-| `failproofai --help` | Komutları ve küresel kullanımı gösterin |
-| `failproofai help <command>` | Bir komutun seçeneklerini ve örneklerini gösterin, `failproofai <command> --help` ile aynı |
-| `failproofai <command> --no-color` | Renksiz yazdırın, `NO_COLOR=1` ile aynı; herhangi bir komuttan önce veya sonra gider |
+| `failproofai audit` | Yerel ajan geçmişini tarayın ve yerel denetim görünümünü açın |
+| `failproofai audit --schedule [days] --email <address>` | Tekrarlayan yerel taramaları planlayın ve bulgularını e-postayla gönderin |
+| `failproofai audit --status` | Rapor adresini, aralığı ve sonraki planlanan taramayı gösterin |
+| `failproofai audit --no-schedule` | Denetim geçmişini silmeden tekrarlayan taramaları durdurun |
+| `failproofai harness list` | Ekstra yakalama yollarını listeleyin |
+| `failproofai flush --wait` | Geçerli olay spool'unu teslim edin |
+| `failproofai backfill --since 30d` | Daha önce geçen geçmişi yeniden okuyun |
+| `failproofai config --pause [duration]` | Bir yerel oturumu varsayılan olarak 30 dakika, en fazla 8 saat duraklatın |
+| `failproofai config --resume` | Duraklatılmış bir yerel oturumu sürdürün; tüm duraklamaları temizlemek için `--all` ekleyin |
+| `failproofai update` | Paket göçlerini tamamlayın ve daemon'ı güncelleyin |
+| `failproofai migrate --dry-run` | Bekleyen ana düzen göçlerini önizleyin veya çalıştırın |
+| `failproofai uninstall` | Paketi kaldırmadan önce kancaları ve daemon'ı kaldırın |
+| `failproofai --version` | Yüklenmiş paket sürümünü yazdırın |
+| `failproofai --help` | Komutları ve genel kullanımı gösterin |
 
 ## Yapılandırma bayrakları
 
 | Bayrak | Kullanım |
 | --- | --- |
-| `--token <key>` | Etkileşimsiz olarak kurup bağlanın; `FAILPROOFAI_CLOUD_TOKEN` adresinden de okuyun |
-| `--oss` | Bulut bağlantısı olmadan açık kaynağı kullanın; mevcut bağlantı olduğu gibi bırakılır |
-| `--agents <a,b>` | Bu ajanları veya `all` izleyin, sormayın |
-| `--url <url>` | `app.befailproof.ai` dışında bir yere bağlanın; `FAILPROOFAI_CLOUD_URL` adresinden de okuyun |
-| `--connect <url>` | Yalnızca kydı, zaten kurulmuş bir makinede. Daemon ve her hook'u atlar |
-| `--machine-id <id>` | `--connect` için Makine Kimliği; kararlı bir Kimliğe varsayılan olur |
-| `--machine-label <name>` | Kendi başına, **zaten bağlı** bir makineyi yeniden adlandırın; asla kurulumu çalıştırmaz. `--token` ile, o ad altında bağlanın; `FAILPROOFAI_CLOUD_TOKEN` içinde ayarlanan bir anahtar yeterli değildir, çünkü `--machine-label` olmadan `--token` yeniden adlandırmadır. `--oss` veya `--agents` ile, zaten bağlı bir makineyi yeniden adlandırın ve kurulmamış birinde reddedilir: `--oss` hiçbir zaman bağlanmaz ve `--agents` bağlanmak için bir anahtar ya da etkileşimli Bulut oturum açması gerektirir |
-| `--no-transcripts` | Transkript içeriği olmadan kararları gönderin ve Bulut Jev'i açmayın, bu kontrol edilen her aracı araması ve son istemi gönderer; FailproofAI Bulut üzerinden çalışan bir `jev.json` kaldırılır |
-| `--disconnect` | Bulut politikası çekmelerini ve olay teslimatını durdurun. Ayrıca Bulut Jev anahtarını ve FailproofAI Bulut'u adlandıran bir `jev.json` öğesini kaldırır; kendi Jev kurulumunuz yerinde bırakılır |
-| `--status` | Mevcut makine durumunu gösterin |
-| `--pause [duration]` | Mevcut dizindeki en yeni oturumu duraklatın; saniye, dakika veya saat kabul eder ve 30 dakikaya varsayılan olur |
-| `--resume` | Eşleşen bir duraklama erken sonlandırın |
-| `--session <id>` | Duraklama veya devam etme için açık bir oturumu hedefleyin |
-| `--all` | `--resume` ile, her aktif duraklama öğesini sonlandırın |
+| `--token <key>` | Etkileşimli olmayan şekilde kurun ve bağlanın; ayrıca `FAILPROOFAI_CLOUD_TOKEN` adresinden okuyun |
+| `--url <url>` | `app.befailproof.ai` dışında bir yere bağlanın; ayrıca `FAILPROOFAI_CLOUD_URL` adresinden okuyun |
+| `--connect <url>` | Zaten kurulmuş bir makinede yalnızca kaydedin. Daemon ve her kancayı atlar |
+| `--machine-id <id>` | Sabit makine kimliğini ayarlayın |
+| `--machine-label <name>` | **Zaten bağlı** olan bir makineyı yeniden adlandırın. Kendi başına asla kurulum çalıştırmaz, bu nedenle `failproofai config` sonrasında verin, kurulum sırasında değil |
+| `--no-transcripts` | Transkript içeriği olmadan kararları gönderin |
+| `--disconnect` | Cloud politikası çekişlerini ve olay teslimatını durdurun |
+| `--status` | Geçerli makine durumunu gösterin |
+| `--pause [duration]` | Geçerli dizindeki en yeni oturumu duraklatın; saniye, dakika veya saat kabul eder ve varsayılan olarak 30 dakikadır |
+| `--resume` | Eşleşen bir duraklamayı erken bitirine |
+| `--session <id>` | Duraklatma veya sürdürme için açık oturum belirleyin |
+| `--all` | `--resume` ile, her etkin duraklamayı bitirine |
 
-Yerel duraklamalar yerleşik, özel, kural ve paket politikalarını bir oturum için askıya alır. Her zaman sona erer, en fazla bir çalıştırmada ilk duraklamadan 8 saat sonra ve Bulut tarafından yönetilen politikaları veya `block-failproofai-commands` devre dışı bırakmaz, bu her zaman açıktır ve kendisi devre dışı bırakılamaz veya duraklatılamaz. Bu koruma, enstrüman edilen bir aracının kendisini duraklatmanın doğrudan yollarını reddeder: `failproofai config --pause` çalıştırması veya `~/.failproofai/state/sessions/` altında duraklama dosyasını yazması. Komutları okur, bir script çalıştırıldığında ne yaptığını değil, bu nedenle aracı yazıp daha sonra çalıştıran bir script yine de aynı duruma ulaşabilir. Duraklama dosyası sınırlı bir kullanım süresine ve başına bir dakikadan fazla olmayan bir başlangıca göre denetlenir, bunu kimin yazdığına değil.
+Yerel duraklamalar yerleşik, özel, kural ve paket politikalarını bir oturum için askıya alır. Her zaman sona erer ve Cloud tarafından yönetilen politikaları devre dışı bırakmaz. Her zaman açık olan ve kendisi devre dışı bırakılamayan veya duraklatılamayan `block-failproofai-commands`, bir enstrümente edilen ajanın bu kaçış penceresini kendisi kullanmasını engeller.
 
 ## Politika bayrakları
 
 | Bayrak | Kullanım |
 | --- | --- |
-| `--install`, `-i` | Harness hook'larını kurun. Ardından adlar bu politikaları etkinleştirir; yok sayılsa, hiçbir politika değişikliği |
-| `--uninstall`, `-u` | Politikaları devre dışı bırakın ya da hook'ları kaldırın |
-| `--cli <names...>` | Bir veya daha fazla desteklenen harness hedefleyin |
-| `--scope user\|project\|local\|all` | Yapılandırma kapsamını seçin; `all` kaldırma için |
+| `--install`, `-i` | Ağ kancalarını yükleyin. Bundan sonraki adlar bu politikaları etkinleştirir; yok ise, hiçbir politika değişikliği |
+| `--uninstall`, `-u` | Politikaları devre dışı bırakın veya kancaları kaldırın |
+| `--cli <names...>` | Desteklenen bir veya daha fazla ağlarını hedefleyin |
+| `--scope user\|project\|local\|all` | Yapılandırma kapsamını seçin; `all` kaldırmak içindir |
 | `--beta` | Beta politikalarını dahil edin |
-| `--custom`, `-c <path>` | `--install` ile özel bir politika dosyasını doğrulayın ve yükleyin; tekrarlanabilir. `--uninstall -c` her özel politika dosyasını kaldırır |
-| `--policy`, `--only <a,b>` | Bir paketten yalnızca bu politikaları kurun |
-| `--category <x,y>` | Bir paketten yalnızca bu kategorileri kurun |
-| `--all` | Her politikayı listeleyin; bir paket ile tümünü kurun |
-| `--releases` | `show` ile bir paketin sürümlerini ve kurulan sürümü listeleyin |
+| `--custom`, `-c <path>` | Özel bir politika dosyasını doğrulayın ve yükleyin; tekrarlanabilir |
 
 ## Teslimat ve bakım bayrakları
 
 | Komut | Bayraklar |
 | --- | --- |
-| `backfill` | `--since <30d\|6m\|1y\|YYYY-MM-DD>`, `--agents <a,b>`, `--dry-run` |
+| `backfill` | `--since <30d\|6m\|YYYY-MM-DD>`, `--dry-run` |
 | `flush` | `--wait`, `--timeout <seconds>` |
 | `update` | `--no-daemon` |
 | `migrate` | `--dry-run` |
-| `uninstall` | `--purge`, `--dry-run`, `--yes` (`-y`) |
+| `uninstall` | `--purge`, `--dry-run`, `--yes` |
 
-### Harness başına geri doldurma
+`failproofai update`, `npm install -g failproofai@latest` sonrasında çalıştırılmalıdır; ana düzen göçlerini gerçekleştirir, eşleşen daemon ikilisini yükler ve hizmeti yeniden başlatır. `--no-daemon` yalnızca düzen göçünü gerçekleştirir.
 
-`backfill` Bulut'a bağlı bir makinede toplayıcının zaten okuduğu geçmişi yeniden gönderir. `--since` çoğu harness için pencereyi ayarlar, iki istisna dışında:
-
-- **Goose, OpenCode ve Devin** `--since` ne söylüyorsa da tüm geçmişlerini gönderir: geçmişleri toplayıcının zaman penceresi olmadan okuduğu bir veritabanında yaşar, bu nedenle `--dry-run` bunları tüm oturumlar olarak raporlar.
-- **Hermes** geçmişi `backfill` tarafından yeniden gönderilmez.
-
-`failproofai update` `npm install -g failproofai@latest` çalıştırıldıktan sonra çalıştırılmalıdır; ev-düzen göçlerini gerçekleştirir, eşleşen daemon ikilisini kurar ve hizmeti yeniden başlatır. Daha sonra FailproofAI kullanan her Hermes profilini bağlı yerel eklentiye taşır ve profil başına bir satır yazdırır. `--no-daemon` daemon adımını atlar. `update` daemon değiştirilemediğinde, bir göç başarısız olduğunda veya Hermes profili göç edilemediğinde (örneğin çalışan daemon yerel eklentiyi sunamadığında, bu durumda kabuk hook'ları yerinde bırakılır) sıfır olmayan bir değerle çıkar.
-
-## Harness yolları
+## Ağ yolları
 
 ```text
 failproofai harness list [harness]
@@ -144,11 +118,11 @@ failproofai harness add-path <harness> [label=]<path>
 failproofai harness remove-path <harness> <path-or-label>
 ```
 
-Desteklenen harness adları `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity` ve `goose` öğeleridir.
+Desteklenen ağ adları `claude`, `codex`, `copilot`, `cursor`, `opencode`, `pi`, `hermes`, `openclaw`, `factory`, `devin`, `antigravity` ve `goose` olur.
 
-Etiketler iki kök aynı projenin kopyalarını içerdiğinde türetilmiş agent kimliklerini ad alanıdır. Çakışan kökler ve yinelenen etiketler yinelenen toplama veya imleç bozulmasını önlemek için reddedilir. Ekstra yol yapılandırması daemon yeniden başlatması olmadan yeniden yükler.
+Etiketler, iki kök aynı projenin kopyalarını içerdiğinde türetilen ajan kimliklerinin ad alanlarını verir. Çakışan kökler ve yinelenen etiketler, yinelenen koleksiyon veya imleç bozulmasını önlemek için reddedilir. Ekstra yol yapılandırması, daemon yeniden başlaması olmadan yeniden yüklenir.
 
-Konteyner ortamları dosya-yapılandırılmış ekstra yolları `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` adında virgülle ayrılmış bir değişken ile değiştirebilir, örneğin:
+Konteyner ortamları, dosyada yapılandırılmış ekstra yolları, `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` adlı virgülle ayrılmış bir değişkenle değiştirebilir; örneğin:
 
 ```bash
 export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/openclaw-b"
@@ -156,36 +130,30 @@ export FAILPROOFAI_OPENCLAW_EXTRA_PATHS="user1=/srv/openclaw-a,user2=/srv/opencl
 
 ## Ortam değişkenleri
 
-Kalıcı makine davranışı için yapılandırma dosyalarını kullanın. Ortam değişkenleri konteynerler, testler ve bir işlem için en kullanışlıdır.
+Kalıcı makine davranışı için yapılandırma dosyalarını kullanın. Ortam değişkenleri konteynerler, testler ve bir süreç için en kullanışlıdır.
 
 | Değişken | Kullanım |
 | --- | --- |
-| `FAILPROOFAI_CLOUD_TOKEN` | `--token` yerine Bulut anahtarı. Bunu tercih edin: bir argüman kutudaki her kullanıcı tarafından `ps` ile okunabilir. `read -s` ile veya CI gizli deposundan ayarlayın, hiçbir zaman komutu anahtarla yazarak, her iki durumda da kabuk geçmişine iner |
-| `FAILPROOFAI_CLOUD_URL` | `--url` yerine Bulut URL'si. Daemon'un okuduğu aynı değişken |
-| `FAILPROOFAI_HOME` | Tüm `~/.failproofai` düzenini yeniden konumlandırın |
-| `FAILPROOFAI_LOG_LEVEL` | Yerel günlük ayrıntı düzeyini ayarlayın |
-| `FAILPROOFAI_HOOK_LOG_FILE` | Hook tanılamalarını seçilen dosyaya yazın |
+| `FAILPROOFAI_CLOUD_TOKEN` | Cloud anahtarı, `--token` yerine. Bunu tercih edin: bir argüman, kutudaki her kullanıcı tarafından `ps` aracılığıyla okunabilir. Bunu `read -s` ile veya CI gizli mağazasından ayarlayın, asla anahtarı bir komuta yazarak, hangi durumda da kabuk geçmişine düşer |
+| `FAILPROOFAI_CLOUD_URL` | Cloud URL'si, `--url` yerine. Daemon'ın okuduğu aynı değişken |
+| `FAILPROOFAI_HOME` | Tüm `~/.failproofai` düzenini taşıyın |
+| `FAILPROOFAI_LOG_LEVEL` | Yerel günlük ayrıntısını ayarlayın |
+| `FAILPROOFAI_HOOK_LOG_FILE` | Kanca tanılamalarını seçili bir dosyaya yazın |
 | `FAILPROOFAI_TELEMETRY_DISABLED=1` | Bu işlem için anonim telemetriyi devre dışı bırakın |
 | `FAILPROOFAI_NO_FIRST_RUN=1` | Etkileşimli ilk çalıştırma kurulumunu atlayın |
 | `FAILPROOFAI_NO_AUTO_AUDIT=1` | Kurulum sonrası yerel denetimi atlayın |
-| `FAILPROOFAI_LLM_BASE_URL` | LLM politikaları tarafından kullanılan OpenAI-uyumlu uç noktasını geçersiz kılın |
+| `FAILPROOFAI_LLM_BASE_URL` | LLM politikaları tarafından kullanılan OpenAI uyumlu uç noktayı geçersiz kılın |
 | `FAILPROOFAI_LLM_API_KEY` | LLM politikaları tarafından kullanılan API anahtarını sağlayın |
 | `FAILPROOFAI_LLM_MODEL` | LLM politikaları tarafından kullanılan modeli seçin |
-| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | Özel politika modülü yüklemesini sınırlandırın |
-| `FAILPROOFAI_NO_DOWNLOAD=1` | Paket ve daemon ikililerini getirmeyi reddedin; kurulan şey zorlama tutmaya devam eder |
-| `FAILPROOFAI_PACK_BASE_URL` | `github.com` yerine bir aynadan paketler getirin |
-| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Bir harness için yapılandırılmış ekstra yakalama yollarını değiştirin |
-| `NO_COLOR` | Renkli terminal çıktısını devre dışı bırakın; `--no-color` bir komut için aynı şeyi yapar |
+| `FAILPROOFAI_POLICY_LOAD_TIMEOUT_MS` | Özel politika modülü yüklenmesini sınırlandırın |
+| `FAILPROOFAI_NO_DOWNLOAD=1` | Paketleri ve daemon ikililerini getirmeyi reddedin; yüklü olanlar uygulamaya devam eder |
+| `FAILPROOFAI_PACK_BASE_URL` | `github.com` yerine bir yansıdan paketleri getirin |
+| `FAILPROOFAI_<HARNESS>_EXTRA_PATHS` | Bir ağ için yapılandırılmış ekstra yakalama yollarını değiştirin |
+| `NO_COLOR` | Renkli terminal çıktısını devre dışı bırakın |
 
-`CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME` ve `OPENCLAW_HOME` gibi aracı özel ev değişkenleri Failproof AI'ın bu harness için yerel oturumları keşfettiği yeri geçersiz kılar.
+`CLAUDE_PROJECTS_PATH`, `CURSOR_HOME`, `HERMES_HOME` ve `OPENCLAW_HOME` gibi ajana özel ana değişkenler, Failproof AI'nin bu ağ için yerel oturumları nerede keşfettiğini geçersiz kılar.
 
-## Aracı hook ayarları
-
-Ajanlar CLI'lerinin failproofai'nin hook'larını yükledikleri dosyaları düzenleyemezler: Claude Code'un `~/.claude/` ve herhangi bir projenin `.claude/` içinde `settings*.json` öğeleri, Codex'in `hooks.json` ve `config.toml` öğeleri ve diğer desteklenen ajanların hook ve eklenti dosyaları, ayrıca bir sembolik bağlantı aracılığıyla ulaştıklarında. Orada bir satır her politikayı kapatabilir — Claude Code'da, en yüksek öncelikli ayarlar dosyasında `"disableAllHooks": true` anahtarı ayarlar, ancak yalnızca yönetilen ayarlar yönetilen ayarların kurduğu hook'ları kapatabilir — `block-failproofai-commands` dosya araçlarından ve kabuktan gelen bu yazmaları reddeder. Bir kabuk komutunu metni tarafından yargılar, bu nedenle daha önce yazılan ve daha sonra çalıştırılan bir script görülmez. Bu koruma bu dosyaları okumayı kısıtlamaz; bir okuma reddedilirse, opt-in `block-read-outside-cwd` politikası onu reddetti. Bunları kendiniz veya `failproofai policies --install` ve `--uninstall` ile değiştirin.
-
-`failproofai config --status` failproofai'nin Claude Code hook'larını kapatacak bir `disableAllHooks` bildirir ve onu ayarlayan dosyayı adlandırır.
-
-## Makineyi güvenli bir şekilde duraklatın ya da kaldırın
+## Bir makineyi güvenli bir şekilde duraklatın veya kaldırın
 
 ```bash
 failproofai config --pause
@@ -193,9 +161,9 @@ failproofai config --status
 failproofai config --resume
 ```
 
-Yerel oturum duraklaması Bulut tarafından yönetilen politikaları devre dışı bırakmaz. Bulut dağıtımlarını Bulut'ta **düzelt → politikaları dağıt** öğesinden geri yükleyin. Dağıtım başı problem ise.
+Yerel oturum duraklaması Cloud tarafından yönetilen politikaları devre dışı bırakmaz. Cloud dağıtımlarını Cloud uygulama iş akışı aracılığıyla geri yükleyin; sorun rollout'ün kendisiyse.
 
-npm paketini kaldırmadan önce yüklü hook'ları ve daemon'u kaldırın:
+npm paketini kaldırmadan önce, yüklenmiş kancaları ve daemon'ı kaldırın:
 
 ```bash
 failproofai uninstall --dry-run
@@ -203,8 +171,8 @@ failproofai uninstall --yes
 npm rm -g failproofai
 ```
 
-Sürüme özel ayrıntılar için `failproofai <command> --help` komutunu çalıştırın.
+Sürüme özel ayrıntılar için `failproofai <command> --help` çalıştırın.
 
 <Warning>
-  `npm rm -g failproofai` öncesinde `failproofai uninstall` komutunu çalıştırın; npm kurulan agent hook'larını, `failproofai` becerisini veya daemon hizmetini kaldırmaz.
+  `npm rm -g failproofai` öncesinde `failproofai uninstall` çalıştırın; npm yüklenmiş ajan kancalarını veya daemon hizmetini kaldırmaz.
 </Warning>

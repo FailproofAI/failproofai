@@ -1,20 +1,20 @@
 ---
 title: "אירועים וקונפיגורציה"
-description: "הפניה למודל האירועים, סביבות, אחסון מקומי וגבולות קונפיגורציה."
+description: "התייחסות למודל האירוע, סביבות, אחסון מקומי וגבולות קונפיגורציה."
 icon: "list-tree"
 ---
 
 ## משפחות אירועים
 
-- התחלה, סיום, השהיה וחידוש של Agent
-- בקשה והתגובה של מודל
-- שימוש בכלים ותוצאה
-- Hook שהופעל והושלם
-- המתנה אנושית, קלט, השהיה והפרעה
+- התחלת Agent, סיום, השהיה וחזרה
+- בקשת Model ותגובה
+- שימוש בכלי וממוצא
+- Hook שעוברת הפעלה והשלמה
+- מתן זמן לאדם, קלט, השהיה והפרעה
 - שגיאות מפורשות
-- דוחות עצמיים (`self_report`): agent שאומר שהוא תקוע
+- דוחות עצמיים (`self_report`): agent אומר שהוא תקוע
 
-כל אירוע נושא בעתו חותם זמן, מזהה session, מזהה agent, סוג אירוע וסביבה. שדות ספציפיים לאירוע מכילים נתוני מודל, כלי, קורלציה, תוצאה, תוכן, משך זמן או שגיאה.
+כל אירוע נושא חותמת זמן, מזהה session, מזהה agent, סוג אירוע וסביבה. שדות ספציפיים לאירוע מכילים נתוני model, כלי, קורלציה, תוצאה, תוכן, משך זמן או שגיאה.
 
 ### האירוע `self_report`
 
@@ -22,35 +22,35 @@ icon: "list-tree"
 
 | שדה | ערך |
 | --- | --- |
-| `category` | הקטגוריה שהAgent בחר, מתועדת כפי שניתנה גם אם היא אינה ברשימה |
-| `detail` | התיאור במשפט אחד של Agent למה חוסם אותו, עד 2,000 תווים, חתוך בין מילים (מילה אחת ארוכה יותר קוראת `[detail cut]`); `""` כאשר לא נתן |
-| `source` | `mcp` מ-agent קידוד (ה-hook שלו או ה-MCP server של failproofai), `sdk` מ-SDK של Python או TypeScript |
-| `tool_call_id` | ה-id של המודל להקשר, כאשר ידוע |
-| `integration` | ה-coding agent שממנו הגיע, כמו `claude` או `hermes` (לא מוגדר על ידי ה-SDKs) |
+| `category` | הקטגוריה שהAgent בחר, מתועדת כפי שניתנה גם אם היא לא ברשימה |
+| `detail` | תיאור משפט אחד של Agent למה הוא חסום, לכל היותר 2,000 תווים, חתוך בין מילים (מילה אחת ארוכה יותר קוראת `[detail cut]`); `""` כשלא נתן אחד |
+| `source` | `mcp` מ-coding agent (hook שלו או MCP server של failproofai), `sdk` מ-SDK של Python או TypeScript |
+| `tool_call_id` | המזהה של model עבור הקריאה, כשידוע |
+| `integration` | coding agent שהוא הגיע ממנו, כגון `claude` או `hermes` (לא מוגדר על ידי SDKs) |
 
-דוח שה-MCP server מתעד בעצמו מיוחס לה-session החדש ביותר של agent זה באותה תיקיית עבודה בתוך 6 שעות האחרונות, אחרת ל-session `unattributed`.
+דוח שה-MCP server מתעד בעצמו מיוחס ל-session החדש ביותר של agent זה באותו ספריית עבודה בתוך 6 שעות האחרונות, אחרת ל-session `unattributed`.
 
-## בדיקת חוזה אירוע
+## בדוק חוזה אירוע
 
 <Tabs>
   <Tab title="Dashboard">
     1. פתח **trace → live events**.
-    2. קבע חלון זמן קצר והסנן לפי סביבה, agent וסוג אירוע.
-    3. בחר אירוע כדי להבחן בשדות מנורמלים ובעומס הגולמי שלו, ואז פתח את ה-session שלו כדי לראות את ההקשר של ההוצאה לפועל.
-    4. אם משך זמן המצמודים חסר, וודא שאירועי ההתחלה וההשלמה משתמשים באותו מזהה קורלציה.
+    2. קבע חלון זמן קצר וסנן לפי סביבה, agent וסוג אירוע.
+    3. בחר באירוע כדי לבדוק את שדותיו המנורמלים והעומס הגולמי שלו, ואז פתח את ה-session שלו כדי לראות את הקשר ההוצאה לפועל.
+    4. אם משך זמן מזוווג חסר, בדוק שאירועי התחלה והשלמה משתמשים באותו מזהה קורלציה.
 
-    השתמש בזרם Events כדי לצמצם את הנתונים לריצה אחת של agent ובדוק את שדות האירוע המנורמלים.
+    השתמש ב-Events stream כדי לצמצם את הנתונים לריצה אחת של agent ובדוק את שדות האירוע המנורמלים.
 
-    ![זרם Live Events עם מסננים לסביבה, agent, session וסוג אירוע.](/images/dashboard/events-stream.png)
+    ![ה-Events stream עם סננים לסביבה, agent, session וסוג אירוע.](/images/dashboard/events-stream.png)
 
-    לאחר מכן עקוב אחר האירוע ל-session שלו. ה-trace מציג מה קרה מיד לפני ואחרי זה, וזה הכרחי כאשר ה-payload לבדו אינו ברור.
+    ואז עקוב אחר האירוע ל-session שלו. ה-trace מציג מה קרה מייד לפני ואחרי זה, וזה הכרחי כאשר ה-payload לבדו עמביגואי.
 
-    ![ה-session trace המקושר המשמש לבדיקת האירוע בהקשר ההוצאה לפועל.](/images/dashboard/session-detail.png)
+    ![ה-session trace המקושרת המשמשת לבדיקת האירוע בהקשר הוצאה לפועל.](/images/dashboard/session-detail.png)
 
-    השווה מזהי קורלציה וחותמות זמן בשתי התצוגות כאשר אירוע או משך זמן המצמודים חסר.
+    השווה בין מזהי קורלציה וחותמות זמן בשתי הדעות כאשר אירוע מזוווג או משך זמן חסרים.
   </Tab>
   <Tab title="CLI">
-    גלה ערכי מסנן חוקיים, ואז קבל עומסי אירוע מלאים עבור session אחד:
+    גלה ערכי סנן תקפים, ואז קבל עומס אירוע מלא עבור session אחד:
 
     ```bash
     fp list event_types
@@ -62,23 +62,23 @@ icon: "list-tree"
       --full
     ```
 
-    השתמש ב-`fp --json events ... --fields ts,event_type,session_id,payload` לבדיקה קריאה על ידי מכונה.
+    השתמש ב-`fp --json events ... --fields ts,event_type,session_id,payload` לבדיקה קריאה-למכונה.
   </Tab>
 </Tabs>
 
 ## שדות SDK שמורים
 
-אל תשתמש ב-`timestamp`, `session_id`, `agent_id`, `type` או `environment` כשדות Python SDK מותאמים. משכי אירוע המצמודים כמו משך זמן של תוצאת כלי מחושבים על ידי ה-SDK ולא ניתן לספק אותם ידנית.
+אל תשתמש ב-`timestamp`, `session_id`, `agent_id`, `type` או `environment` כשדות Python SDK מותאמים. משכי זמן של אירועים מזווגים כגון משך זמן של תוצאת כלי מחושבים על ידי ה-SDK ולא ניתן לספק אותם ידנית.
 
 ## גבולות מקומיים
 
-- מצב Failproof AI משכן תחת `~/.failproofai` אלא אם הוגדר אחרת במפורש.
-- `failproofai-sdk` תמיד מטפל תחת `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` משנה מקום לאותו בית; הקטע `custom-agents` תמיד מצורף, כך שלא ניתן להציב את ה-spool מחוץ לו. רק ה-SDK שלו `configure(base_dir=...)` כותב במקומות אחרים. `AGENTEYE_HOME` נקרא על ידי `agenteye-collector` הישן יותר כדי לבחור מה לצפות, ולא עוד משפיע היכן ה-SDK כותב.
-- תווים של סביבה ניתן להגדיר דרך קונפיגורציה של SDK או `AGENTEYE_ENVIRONMENT`.
-- אישורי Daemon מאוחסנים בנפרד מהגדרות שאינן סודיות.
-- `~/.failproofai/self-report.json` מחזיק את הגדרת [Self Reports](/he/self-reports) האפקטיבית שכל קורא משתמש בה: ה-MCP server של ה-daemon, `failproofai mcp`, שני ה-SDKs, ו-`failproofai self-report status`. Self Reports פועל כברירת מחדל: קובץ חסר פירושו on עם הקטגוריות ברירת המחדל, למעט במכונה המחוברת ל-Failproof AI Cloud, שם זה פירושו off עד ש-`failproofaid` כותב את הקובץ מהגדרת הארגון שלך. קובץ שלא ניתן לנתח פירושו off.
+- מצב Failproof AI חי תחת `~/.failproofai` אלא אם צוין אחרת במפורש.
+- `failproofai-sdk` תמיד ממשמש תחת `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` מעביר את הבית הזה; הקטע `custom-agents` תמיד מופץ, כך שלא ניתן להנחות את ה-spool מחוצה לו. רק ה-SDK שלו `configure(base_dir=...)` כותב במקום אחר. `AGENTEYE_HOME` נקרא על ידי `agenteye-collector` הישן יותר כדי לבחור מה לצפות, וכבר לא משפיע על היכן ה-SDK כותב.
+- תוויות סביבה יכולות להיות מוגדרות דרך קונפיגורציה SDK או `AGENTEYE_ENVIRONMENT`.
+- דיגום daemon מאוחסן בנפרד מהגדרות שאינן סודיות.
+- `~/.failproofai/self-report.json` מחזיק את הגדרת [Self Reports](/he/self-reports) האפקטיבית שכל קורא משתמש בה: MCP server של daemon, `failproofai mcp`, שני ה-SDKs, ו-`failproofai self-report status`. Self Reports פעיל כברירת מחדל: קובץ חסר פירושו פעיל עם הקטגוריות ברירת המחדל, וקובץ שלא ניתן לנתח פירושו כבוי. מכונה המחוברת ל-Failproof AI Cloud תמיד פעילה, מה שגם הקובץ לא אומר.
 
-השתמש בשמות סביבה יציבים בעלי ערך נמוך. פסיקים אינם נתמכים בתוויות סביבה של daemon.
+השתמש בשמות סביבה יציבים וקטגוריה נמוכה. פסיקים אינם נתמכים בתוויות סביבת daemon.
 
 ### `self-report.json`
 
@@ -94,17 +94,17 @@ icon: "list-tree"
 }
 ```
 
-`source` הוא `cloud` כאשר `failproofaid` כתב אותו מהגדרת הארגון שלך, או `local` כאשר failproofai כתב אותו על מכונה זו: `policies --install` ו-`config` כותבים אותו on כאשר הוא חסר, ו-`failproofai self-report enable` או `disable` כותבים אותו מחדש. הקובץ כתוב בצורה אטומית עם mode 0644, כך שתהליכי agent הפועלים כחשבון אחר יכולים לקרוא אותו. `FAILPROOFAI_HOME` משנה מקום אותו עם שאר `~/.failproofai`, ו-`FAILPROOFAI_SELF_REPORT_PORT`, קרא כאשר ה-daemon מתחיל, מגדיר את היציאה.
+`source` הוא `cloud` כאשר `failproofaid` כתב אותו מהגדרת הארגון שלך, או `local` כאשר failproofai כתב אותו במכונה זו: `policies --install` ו-`config` כותבים אותו כשהוא חסר, ו-`failproofai self-report enable` או `disable` כותבים אותו מחדש. הקובץ כתוב באופן אטומי עם mode 0644, כך שתהליכי agent שפועלים כחשבון אחר יכולים לקרוא אותו. `FAILPROOFAI_HOME` מעביר אותו עם שאר `~/.failproofai`, ו-`FAILPROOFAI_SELF_REPORT_PORT`, קרא כאשר ה-daemon מתחיל, מגדיר את הפורט.
 
-## שינוי תווית סביבה
+## שנה תווית סביבה
 
 <Tabs>
   <Tab title="Dashboard">
-    תוויות סביבה מוקצות על ידי ה-SDK הפולט או ה-Failproof daemon. לאחר שינוי אחד, פתח **trace → sessions** והשתמש במסנן הסביבה כדי לאשר שה-sessions החדשות נושאות את הערך החדש. ה-sessions הקיימים שומרים על הסביבה המקורית שלהם.
+    תוויות סביבה מוקצות על ידי ה-SDK הפולט או ה-Failproof daemon. לאחר שינוי אחד, פתח **trace → sessions** והשתמש בסנן הסביבה כדי לאשר שסשנים חדשים נושאים את הערך החדש. סשנים קיימים שומרים על הסביבה המקורית שלהם.
 
   </Tab>
   <Tab title="CLI">
-    עבור `failproofai-sdk`, קונפיגור את הסביבה בקוד או עם משתנה הסביבה הקדום שלו. הפעל מחדש את קונפיגורציית daemon כאשר משנים הגדרות ברמת מכונה.
+    עבור `failproofai-sdk`, הגדר את הסביבה בקוד או עם משתנה הסביבה המורשה שלו. הפעל מחדש קונפיגורציית daemon בעת שינוי הגדרות ברמת המכונה.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

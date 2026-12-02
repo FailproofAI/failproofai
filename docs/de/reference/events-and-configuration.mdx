@@ -1,56 +1,56 @@
 ---
 title: "Events und Konfiguration"
-description: "Referenz für das Event-Modell, Umgebungen, lokale Speicherung und Konfigurationsgrenzen."
+description: "Referenz für das Ereignismodell, Umgebungen, lokalen Speicher und Konfigurationsgrenzen."
 icon: "list-tree"
 ---
 
-## Event-Familien
+## Ereignisfamilien
 
-- Agent-Start, -Ende, -Pause und -Fortsetzung
+- Agent-Start, -Ende, -Pause und -Wiederaufnahme
 - Modellanfrage und -antwort
-- Werkzeugnutzung und -ergebnis
+- Werkzeugnutzung und Ergebnis
 - Hook ausgelöst und abgeschlossen
 - Menschliches Warten, Eingabe, Pause und Unterbrechung
 - Explizite Fehler
-- Selbstberichte (`self_report`): ein Agent meldet, dass er feststeckt
+- Selbstberichte (`self_report`): Ein Agent meldet, dass er feststeckt
 
-Jedes Event enthält einen Zeitstempel, eine Sitzungs-ID, eine Agent-ID, einen Event-Typ und eine Umgebung. Event-spezifische Felder enthalten Modell-, Werkzeug-, Korrelations-, Ergebnis-, Inhalts-, Dauer- oder Fehlerdaten.
+Jedes Ereignis enthält einen Zeitstempel, eine Sitzungs-ID, eine Agenten-ID, einen Ereignistyp und eine Umgebung. Ereignisspezifische Felder enthalten Modell-, Werkzeug-, Korrelations-, Ergebnis-, Inhalts-, Dauer- oder Fehlerdaten.
 
-### Das `self_report`-Event
+### Das `self_report`-Ereignis
 
-Wird geschrieben, wenn ein Agent das [Self Reports](/de/self-reports)-Werkzeug aufruft. Neben den allgemeinen Feldern enthält es:
+Wird geschrieben, wenn ein Agent das [Self Reports](/de/self-reports)-Werkzeug aufruft. Zusätzlich zu den gemeinsamen Feldern enthält es:
 
 | Feld | Wert |
 | --- | --- |
-| `category` | Die vom Agenten gewählte Kategorie, genau so aufgezeichnet, wie sie angegeben wurde – auch wenn sie nicht auf der Liste steht |
-| `detail` | Die Ein-Satz-Beschreibung des Agenten, was ihn blockiert, höchstens 2.000 Zeichen, zwischen Wörtern abgeschnitten (ein einzelnes längeres Wort wird als `[detail cut]` angezeigt); `""` wenn keine Beschreibung angegeben wurde |
-| `source` | `mcp` von einem Coding-Agent (seinem Hook oder failproofais MCP-Server), `sdk` vom Python- oder TypeScript-SDK |
-| `tool_call_id` | Die ID des Modells für den Aufruf, wenn bekannt |
-| `integration` | Der Coding-Agent, von dem er stammt, z. B. `claude` oder `hermes` (von den SDKs nicht gesetzt) |
+| `category` | Die vom Agenten gewählte Kategorie, genau so wie angegeben, auch wenn sie nicht auf der Liste steht |
+| `detail` | Die Ein-Satz-Beschreibung des Agenten, was ihn blockiert – maximal 2.000 Zeichen, zwischen Wörtern abgeschnitten (ein einzelnes längeres Wort erscheint als `[detail cut]`); `""` wenn keine Angabe gemacht wurde |
+| `source` | `mcp` von einem Coding-Agenten (dessen Hook oder failproofais MCP-Server), `sdk` vom Python- oder TypeScript-SDK |
+| `tool_call_id` | Die ID des Modells für den Aufruf, sofern bekannt |
+| `integration` | Der Coding-Agent, von dem es stammt, z. B. `claude` oder `hermes` (von den SDKs nicht gesetzt) |
 
-Ein Bericht, den der MCP-Server selbst aufzeichnet, wird der neuesten Sitzung dieses Agenten im selben Arbeitsverzeichnis innerhalb der letzten 6 Stunden zugeordnet – andernfalls der Sitzung `unattributed`.
+Ein Bericht, den der MCP-Server selbst erfasst, wird der neuesten Sitzung dieses Agenten im selben Arbeitsverzeichnis innerhalb der letzten 6 Stunden zugeordnet, andernfalls der Sitzung `unattributed`.
 
-## Einen Event-Vertrag prüfen
+## Einen Ereignisvertrag inspizieren
 
 <Tabs>
   <Tab title="Dashboard">
-    1. **Trace → Live-Events** öffnen.
-    2. Ein kurzes Zeitfenster setzen und nach Umgebung, Agent und Event-Typ filtern.
-    3. Ein Event auswählen, um seine normalisierten Felder und die rohe Nutzlast zu prüfen, dann die Sitzung öffnen, um den Ausführungskontext zu sehen.
-    4. Wenn eine zugehörige Dauer fehlt, sicherstellen, dass Start- und Abschlussevent dieselbe Korrelations-ID verwenden.
+    1. Öffnen Sie **Trace → Live Events**.
+    2. Legen Sie ein kurzes Zeitfenster fest und filtern Sie nach Umgebung, Agent und Ereignistyp.
+    3. Wählen Sie ein Ereignis aus, um seine normalisierten Felder und die rohe Nutzlast zu inspizieren. Öffnen Sie dann die zugehörige Sitzung, um den Ausführungskontext zu sehen.
+    4. Wenn eine zugehörige Dauer fehlt, stellen Sie sicher, dass Start- und Abschlussereignisse dieselbe Korrelations-ID verwenden.
 
-    Den Events-Stream nutzen, um die Daten auf einen einzelnen Agent-Lauf einzugrenzen und die normalisierten Event-Felder zu prüfen.
+    Verwenden Sie den Ereignisstrom, um die Daten auf einen einzelnen Agentenlauf einzugrenzen und die normalisierten Ereignisfelder zu inspizieren.
 
-    ![Der Live-Events-Stream mit Filtern für Umgebung, Agent, Sitzung und Event-Typ.](/images/dashboard/events-stream.png)
+    ![Der Live-Ereignisstrom mit Filtern für Umgebung, Agent, Sitzung und Ereignistyp.](/images/dashboard/events-stream.png)
 
-    Anschließend dem Event in seine Sitzung folgen. Der Trace zeigt, was unmittelbar davor und danach passiert ist – das ist notwendig, wenn die Nutzlast allein mehrdeutig ist.
+    Folgen Sie dem Ereignis dann in seine Sitzung. Der Trace zeigt, was unmittelbar davor und danach passiert ist – das ist notwendig, wenn die Nutzlast allein mehrdeutig ist.
 
-    ![Der verknüpfte Sitzungs-Trace zum Prüfen des Events im Ausführungskontext.](/images/dashboard/session-detail.png)
+    ![Der verknüpfte Sitzungs-Trace zum Inspizieren des Ereignisses im Ausführungskontext.](/images/dashboard/session-detail.png)
 
-    Korrelations-IDs und Zeitstempel in beiden Ansichten vergleichen, wenn ein zugehöriges Event oder eine Dauer fehlt.
+    Vergleichen Sie Korrelations-IDs und Zeitstempel in beiden Ansichten, wenn ein gekoppeltes Ereignis oder eine Dauer fehlt.
   </Tab>
   <Tab title="CLI">
-    Gültige Filterwerte ermitteln, dann vollständige Event-Nutzlasten für eine Sitzung abrufen:
+    Ermitteln Sie gültige Filterwerte und rufen Sie dann vollständige Ereignis-Nutzlasten für eine Sitzung ab:
 
     ```bash
     fp list event_types
@@ -62,23 +62,23 @@ Ein Bericht, den der MCP-Server selbst aufzeichnet, wird der neuesten Sitzung di
       --full
     ```
 
-    `fp --json events ... --fields ts,event_type,session_id,payload` für maschinenlesbare Prüfung verwenden.
+    Verwenden Sie `fp --json events ... --fields ts,event_type,session_id,payload` für maschinenlesbare Inspektion.
   </Tab>
 </Tabs>
 
 ## Reservierte SDK-Felder
 
-`timestamp`, `session_id`, `agent_id`, `type` oder `environment` dürfen nicht als benutzerdefinierte Python-SDK-Felder verwendet werden. Zugehörige Event-Dauern wie die Werkzeugergebnis-Dauer werden vom SDK berechnet und können nicht manuell angegeben werden.
+Verwenden Sie `timestamp`, `session_id`, `agent_id`, `type` oder `environment` nicht als benutzerdefinierte Python-SDK-Felder. Gekoppelte Ereignisdauern wie die Dauer eines Werkzeugergebnisses werden vom SDK berechnet und können nicht manuell angegeben werden.
 
 ## Lokale Grenzen
 
-- Der Failproof AI-Zustand liegt unter `~/.failproofai`, sofern nicht explizit anders konfiguriert.
-- `failproofai-sdk` speichert immer unter `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` verschiebt diesen Heimatordner; das Segment `custom-agents` wird immer angehängt, daher kann der Spool-Ordner nicht außerhalb davon platziert werden. Nur das eigene `configure(base_dir=...)` des SDKs schreibt woanders hin. `AGENTEYE_HOME` wird vom älteren `agenteye-collector` gelesen, um festzustellen, was überwacht werden soll, und beeinflusst nicht mehr, wohin das SDK schreibt.
-- Umgebungsbezeichnungen können über die SDK-Konfiguration oder `AGENTEYE_ENVIRONMENT` gesetzt werden.
-- Daemon-Anmeldedaten werden getrennt von nicht geheimen Einstellungen gespeichert.
-- `~/.failproofai/self-report.json` enthält die wirksame [Self Reports](/de/self-reports)-Einstellung, die alle Leser verwenden: der MCP-Server des Daemons, `failproofai mcp`, beide SDKs und `failproofai self-report status`. Self Reports ist standardmäßig aktiviert: Eine fehlende Datei bedeutet aktiviert mit den Standardkategorien – außer auf einem Rechner, der mit Failproof AI Cloud verbunden ist; dort bedeutet es deaktiviert, bis `failproofaid` die Datei aus der Einstellung Ihrer Organisation schreibt. Eine Datei, die nicht geparst werden kann, bedeutet deaktiviert.
+- Der Failproof AI-Status liegt unter `~/.failproofai`, sofern nicht explizit anders konfiguriert.
+- `failproofai-sdk` speichert immer unter `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` verschiebt dieses Heimatverzeichnis; das Segment `custom-agents` wird immer angehängt, sodass der Spool nicht außerhalb davon platziert werden kann. Nur das eigene `configure(base_dir=...)` des SDKs schreibt an einen anderen Ort. `AGENTEYE_HOME` wird vom älteren `agenteye-collector` gelesen, um festzulegen, was beobachtet wird, und hat keinen Einfluss mehr darauf, wohin das SDK schreibt.
+- Umgebungsbezeichnungen können über die SDK-Konfiguration oder `AGENTEYE_ENVIRONMENT` festgelegt werden.
+- Daemon-Anmeldeinformationen werden getrennt von nicht geheimen Einstellungen gespeichert.
+- `~/.failproofai/self-report.json` enthält die effektive [Self Reports](/de/self-reports)-Einstellung, die alle Leser verwenden: den MCP-Server des Daemons, `failproofai mcp`, beide SDKs und `failproofai self-report status`. Self Reports ist standardmäßig aktiviert: Eine fehlende Datei bedeutet aktiviert mit den Standardkategorien, und eine Datei, die nicht geparst werden kann, bedeutet deaktiviert. Eine mit Failproof AI Cloud verbundene Maschine ist immer aktiviert, unabhängig vom Dateiinhalt.
 
-Stabile, low-cardinality-Umgebungsbezeichnungen verwenden. Kommas werden in Daemon-Umgebungsbezeichnungen nicht unterstützt.
+Verwenden Sie stabile Umgebungsbezeichnungen mit geringer Kardinalität. Kommas werden in Daemon-Umgebungsbezeichnungen nicht unterstützt.
 
 ### `self-report.json`
 
@@ -94,17 +94,17 @@ Stabile, low-cardinality-Umgebungsbezeichnungen verwenden. Kommas werden in Daem
 }
 ```
 
-`source` ist `cloud`, wenn `failproofaid` die Datei aus der Einstellung Ihrer Organisation geschrieben hat, oder `local`, wenn failproofai sie auf diesem Rechner geschrieben hat: `policies --install` und `config` schreiben sie bei Fehlen, und `failproofai self-report enable` oder `disable` überschreiben sie. Die Datei wird atomar mit dem Modus 0644 geschrieben, damit Agent-Prozesse, die unter einem anderen Konto laufen, sie lesen können. `FAILPROOFAI_HOME` verschiebt sie zusammen mit dem Rest von `~/.failproofai`, und `FAILPROOFAI_SELF_REPORT_PORT`, das beim Start des Daemons gelesen wird, setzt den Port.
+`source` ist `cloud`, wenn `failproofaid` es aus den Einstellungen Ihrer Organisation geschrieben hat, oder `local`, wenn failproofai es auf diesem Rechner geschrieben hat: `policies --install` und `config` schreiben es, wenn es fehlt, und `failproofai self-report enable` oder `disable` überschreiben es. Die Datei wird atomar mit Modus 0644 geschrieben, sodass Agentenprozesse, die unter einem anderen Konto laufen, sie lesen können. `FAILPROOFAI_HOME` verschiebt sie zusammen mit dem Rest von `~/.failproofai`, und `FAILPROOFAI_SELF_REPORT_PORT`, das beim Start des Daemons gelesen wird, legt den Port fest.
 
 ## Eine Umgebungsbezeichnung ändern
 
 <Tabs>
   <Tab title="Dashboard">
-    Umgebungsbezeichnungen werden vom ausgebenden SDK oder Failproof-Daemon vergeben. Nach einer Änderung **Trace → Sitzungen** öffnen und den Umgebungsfilter verwenden, um zu bestätigen, dass neue Sitzungen den neuen Wert tragen. Bestehende Sitzungen behalten ihre ursprüngliche Umgebung.
+    Umgebungsbezeichnungen werden vom ausgebenden SDK oder Failproof-Daemon vergeben. Öffnen Sie nach einer Änderung **Trace → Sessions** und verwenden Sie den Umgebungsfilter, um zu bestätigen, dass neue Sitzungen den neuen Wert tragen. Bestehende Sitzungen behalten ihre ursprüngliche Umgebung.
 
   </Tab>
   <Tab title="CLI">
-    Für `failproofai-sdk` die Umgebung im Code oder mit der zugehörigen Legacy-Umgebungsvariable konfigurieren. Daemon-Konfiguration erneut ausführen, wenn Einstellungen auf Rechnerebene geändert werden.
+    Konfigurieren Sie bei `failproofai-sdk` die Umgebung im Code oder mit der zugehörigen Legacy-Umgebungsvariable. Führen Sie die Daemon-Konfiguration erneut aus, wenn Sie maschinenweite Einstellungen ändern.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

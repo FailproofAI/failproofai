@@ -1,7 +1,7 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "Instrument typed agents, tools, model calls, and retries."
+description: "Trang bị cho các agent được gõ kiểu dữ liệu, công cụ, lệnh gọi mô hình và thử lại."
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
@@ -11,16 +11,16 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-Hỗ trợ: `pydantic-ai-slim` 2.0 đến 3.0. Phiên bản 2.0 đã loại bỏ `Agent(instrument=...)` và giới thiệu giao thức capability mà adapter này được xây dựng dựa trên, vì vậy phiên bản 1.x không thể được instrument theo cách này.
+Hỗ trợ: `pydantic-ai-slim` phiên bản 2.0 đến 3.0. Phiên bản 2.0 đã loại bỏ `Agent(instrument=...)` và giới thiệu giao thức khả năng mà adapter này được xây dựng dựa trên, vì vậy phiên bản 1.x không thể được trang bị theo cách này.
 
-## Instrument
+## Trang bị
 
 ```python
 import failproofai_sdk
 from pydantic_ai import Agent
 
 failproofai_sdk.configure(environment="production")
-failproofai_sdk.instrument()          # before constructing any Agent
+failproofai_sdk.instrument()          # trước khi xây dựng bất kỳ Agent nào
 
 agent = Agent("openai:gpt-4o-mini", system_prompt="Be terse.")
 
@@ -29,45 +29,45 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` phải chạy trước khi bạn tạo một `Agent`. Capability được thêm vào tại thời điểm xây dựng, vì vậy một agent được xây dựng sớm hơn sẽ không có bất kỳ capability nào và không ghi lại bất cứ điều gì, không có lỗi nào vì không có gì xảy ra sai. Đây là nguyên nhân phổ biến nhất dẫn đến trace trống rỗng với adapter này.
+  `instrument()` phải chạy trước khi bạn xây dựng một `Agent`. Khả năng được thêm vào tại thời điểm xây dựng, vì vậy một agent được xây dựng trước đó sẽ không có khả năng này và không ghi lại gì, mà không có lỗi vì không có gì sai. Đây là nguyên nhân phổ biến nhất gây ra trace rỗng với adapter này.
 </Warning>
 
-Các agent ở mức module là nơi vấn đề này xảy ra:
+Các agent ở phạm vi module là nơi gặp phải vấn đề này:
 
 ```python
 # agents.py
-agent = Agent("openai:gpt-4o-mini")   # constructed at import time
+agent = Agent("openai:gpt-4o-mini")   # được xây dựng tại thời điểm import
 
 # main.py
 import failproofai_sdk
-failproofai_sdk.instrument()          # run this FIRST
-import agents                         # now the agent gets the capability
+failproofai_sdk.instrument()          # chạy cái này TRƯỚC
+import agents                         # bây giờ agent nhận được khả năng này
 ```
 
-Xác nhận rằng nó hoạt động:
+Xác nhận rằng nó đã có hiệu lực:
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-Pydantic AI hợp nhất danh sách bạn truyền vào một `root_capability` duy nhất, vì vậy không có thuộc tính `agent.capabilities` để đọc.
+Pydantic AI hợp nhất danh sách bạn truyền thành một `root_capability` duy nhất, vì vậy không có thuộc tính `agent.capabilities` để đọc.
 
-Các agent được xây dựng trong khi instrument sẽ giữ lại capability, vì vậy bạn có thể `uninstrument()` và instrument lại mà không cần xây dựng lại chúng.
+Các agent được xây dựng trong khi được trang bị sẽ giữ lại khả năng này, vì vậy bạn có thể `uninstrument()` và trang bị lại mà không cần xây dựng lại chúng.
 
 ## Những gì được ghi lại
 
-| Pydantic AI | Failproof event |
+| Pydantic AI | Sự kiện Failproof |
 | --- | --- |
 | Agent run | `agent_start`, `agent_end` |
-| Model request | `model_request`, `model_response`, với token usage |
-| Tool call | `tool_use`, `tool_result`, với các argument mà model gửi |
-| `ModelRetry` từ một tool | `tool_result` mang một lỗi |
-| Unhandled exception | `error`, sau đó `agent_end` với outcome `failed` |
+| Model request | `model_request`, `model_response`, với mức sử dụng token |
+| Tool call | `tool_use`, `tool_result`, với các đối số mà mô hình đã gửi |
+| `ModelRetry` từ một công cụ | `tool_result` mang theo lỗi |
+| Ngoại lệ không được xử lý | `error`, sau đó `agent_end` với kết quả `failed` |
 
-Không có hook pair ở đây và cũng không có human-in-the-loop pair. Pydantic AI không có node hoặc step boundary để tạo khung và không có built-in human pause, vì vậy không có gì để ánh xạ. Nếu bạn xây dựng bất kỳ cái nào, hãy phát ra các event tự mình — xem [Custom agents](/vi/reference/custom-agents).
+Không có cặp hook và không có cặp human-in-the-loop ở đây. Pydantic AI không có ranh giới node hoặc step để đặt trong dấu ngoặc và không có pause cho người dùng tích hợp, vì vậy không có gì để ánh xạ. Nếu bạn xây dựng một trong hai cái, hãy phát ra các sự kiện tự mình — xem [Custom agents](/vi/reference/custom-agents).
 
-`output_type` không ảnh hưởng gì đến trace. Một typed run và một string run tạo ra các event giống nhau.
+`output_type` không tạo ra sự khác biệt đối với trace. Một lần chạy được gõ kiểu dữ liệu và một lần chạy chuỗi ký tự tạo ra các sự kiện tương tự.
 
 ## Ví dụ
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-Trong trace, `restock_eta` xuất hiện như một `tool_result` mang một lỗi, tiếp theo là một model call khác nơi agent hoạt động xung quanh nó, và run vẫn kết thúc với `success`. Cả hai sự kiện này đều được giữ lại.
+Trong trace, `restock_eta` xuất hiện như một `tool_result` mang theo lỗi, tiếp theo là một lệnh gọi mô hình khác nơi agent giải quyết vấn đề đó, và lần chạy vẫn kết thúc với `success`. Cả hai sự kiện đều được ghi lại.
 
-## Lỗi, retries, và control flow
+## Lỗi, thử lại và luồng điều khiển
 
-Pydantic AI đưa ra ngoại lệ cho ba điều khác nhau, và adapter tách chúng:
+Pydantic AI nâng cao ngoại lệ cho ba điều khác nhau, và adapter tách chúng:
 
-| Exception | Treated as | Result |
+| Ngoại lệ | Được coi là | Kết quả |
 | --- | --- | --- |
-| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | A real tool failure | `tool_result` với một lỗi; run có thể vẫn kết thúc với `success` |
-| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | Control flow | Không phải là một lỗi; run đang được điều hướng |
-| Anything else | A failure | `error`, sau đó `agent_end` với outcome `failed` |
+| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | Một thất bại công cụ thực sự | `tool_result` với lỗi; lần chạy vẫn có thể kết thúc `success` |
+| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | Luồng điều khiển | Không phải lỗi; lần chạy đang được điều hướng |
+| Bất cứ điều gì khác | Một thất bại | `error`, sau đó `agent_end` với kết quả `failed` |
 
-`ModelRetry` được đặt vào nhóm đầu tiên có ý định. Nó có nghĩa là một nỗ lực thực sự đã thất bại và model được yêu cầu thử lại, đó là mục đích của error field của tool span. Phân loại nó như control flow sẽ ẩn các tool failure thực sự đằng sau một run màu xanh.
+`ModelRetry` nằm trong nhóm đầu tiên một cách cố ý. Điều này có nghĩa là một nỗ lực thực sự đã thất bại và mô hình được yêu cầu thử lại, đó là những gì trường lỗi của span công cụ dành cho. Phân loại nó như luồng điều khiển sẽ che giấu các thất bại công cụ thực sự đằng sau một lần chạy thành công.
 
-## Đặt tên cho spans của bạn
+## Đặt tên cho span của bạn
 
-Span run của Pydantic AI được đặt tên là `agent`. Bọc cuộc gọi để cung cấp cho nó một nhãn mà bạn chọn:
+Span chạy của Pydantic AI được đặt tên là `agent`. Bao quanh lệnh gọi để đặt cho nó một tên bạn chọn:
 
 ```python
 with failproofai_sdk.session():
@@ -145,69 +145,51 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-Span của framework sau đó nằm bên dưới `inventory`, và đó là nơi các model và tool event nằm.
+Span của framework sau đó lồng trong `inventory`, và đó là nơi các sự kiện mô hình và công cụ được ghi lại.
 
-Giữ `agent_id` ở cardinality thấp. Nó là facet chính trên mọi bề mặt dashboard, vì vậy hãy sử dụng tên vai trò, không bao giờ sử dụng UUID hoặc string mỗi run.
+Giữ `agent_id` có thẻ lực thấp. Nó là khía cạnh chính trên mọi bề mặt bảng điều khiển, vì vậy hãy sử dụng tên vai trò, không bao giờ sử dụng UUID hoặc chuỗi mỗi lần chạy.
 
-## Kiểm soát session
+## Kiểm soát phiên
 
-Được giải quyết theo thứ tự này, kết quả khớp đầu tiên sẽ chiến thắng:
+Được giải quyết theo thứ tự này, kết quả phù hợp đầu tiên thắng:
 
 1. `instrument("pydantic_ai", session_id=...)`
-2. The enclosing `failproofai_sdk.session()` scope
-3. `conversation_id` của run, sau đó `run_id` của nó
-4. Một generated `uuid4().hex`
+2. Phạm vi `failproofai_sdk.session()` bao quanh
+3. `conversation_id` của lần chạy, sau đó là `run_id` của nó
+4. Một `uuid4().hex` được tạo
 
 ```python
 with failproofai_sdk.session(f"chat-{user_id}"):
     agent.run_sync("...")
 ```
 
-## Tùy chọn
+## Các tùy chọn
 
 ```python
 failproofai_sdk.instrument(
     "pydantic_ai",
-    session_id=None,          # pin every run to one session id
-    capture_content=True,     # False drops prompts and completions from payloads
+    session_id=None,          # ghim mọi lần chạy vào một id phiên
+    capture_content=True,     # False loại bỏ lời nhắc và hoàn thành từ payload
 )
 ```
 
-## Self Reports
-
-Cung cấp cho agent một tool để nói rằng nó đang bị kẹt: vòng lặp, một tool hoặc credential bị hỏng, bối cảnh bị thiếu, một yêu cầu mà nó không thể làm.
-
-```python
-from pydantic_ai import Agent
-from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
-
-agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
-
-# or let the capability add it to the agent
-agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
-```
-
-Một Pydantic AI `Tool` mang `tool_call_id` của model. `self_report=True` là opt-in: capability nếu không chỉ quan sát, và thêm một tool thay đổi những gì model thấy.
-
-Mô tả tool và enum `category` của nó đến từ `~/.failproofai/self-report.json` (các category của tổ chức bạn khi Self Reports bật trong Failproof AI Cloud, hoặc đặt cục bộ với `failproofai self-report enable`), và quay lại sáu category được xây dựng sẵn. Nó luôn trả lời `Recorded.` và không thay đổi gì; cuộc gọi trở thành một `self_report` event trên session của agent. Để giữ nó ra khỏi một transcript bạn hiển thị cho người dùng, hãy lọc trên `failproofai_sdk.is_self_report_tool(name)`. Xem [Self Reports](/vi/self-reports).
-
-## Vấn đề thường gặp
+## Các vấn đề phổ biến
 
 <AccordionGroup>
-  <Accordion title="Run hoạt động nhưng không có event nào xuất hiện">
-    `Agent` đã được xây dựng trước khi `instrument()` chạy. Xem cảnh báo ở trên, và kiểm tra `agent.root_capability.capabilities`.
+  <Accordion title="Lần chạy hoạt động nhưng không có sự kiện nào xuất hiện">
+    `Agent` được xây dựng trước khi `instrument()` chạy. Xem cảnh báo ở trên và kiểm tra `agent.root_capability.capabilities`.
   </Accordion>
 
-  <Accordion title="Một ngoại lệ đơn thuần trong một tool làm hỏng run">
-    Một bare `raise` lan truyền; đó là thiết kế của Pydantic AI. Để cho model hoạt động xung quanh nó, hãy raise `ModelRetry` với một thông điệp mà nó có thể hành động. Failure được ghi lại dù bằng cách nào.
+  <Accordion title="Một ngoại lệ thuần túy trong công cụ làm hỏng lần chạy">
+    Một `raise` trần trụi sẽ lan truyền; đó là thiết kế của Pydantic AI. Để cho phép mô hình giải quyết vấn đề đó, hãy nâng cao `ModelRetry` với một thông báo mà nó có thể hành động. Thất bại được ghi lại dù bằng cách nào.
   </Accordion>
 
-  <Accordion title="Có một nested agent span mà tôi không tạo ra">
-    Child đó là span run riêng của Pydantic AI, và đó là nơi các model và tool event nằm. Bỏ scope của riêng bạn nếu bạn muốn một single span, với chi phí của tên tùy chỉnh.
+  <Accordion title="Có một span agent lồng nhau mà tôi không tạo ra">
+    Đó là span chạy của Pydantic AI, và đó là nơi các sự kiện mô hình và công cụ được ghi lại. Thả phạm vi của riêng bạn nếu bạn muốn một span duy nhất, với chi phí là tên tùy chỉnh.
   </Accordion>
 
-  <Accordion title="Tracebacks bắt đầu bằng một truncation marker">
-    Async graph stack của Pydantic AI dài hơn limit của payload field, và dòng cuối cùng của traceback là exception chính nó. Field này được cắt từ front hơn là back, vì vậy dòng bạn cần sẽ sống sót.
+  <Accordion title="Traceback bắt đầu với dấu cắt ngắn">
+    Ngăn xếp đồ thị không đồng bộ của Pydantic AI dài hơn giới hạn trường payload, và dòng cuối cùng của traceback là ngoại lệ tự nó. Trường này được cắt ngắn từ phía trước chứ không phải từ phía sau, vì vậy dòng bạn cần sẽ được giữ lại.
   </Accordion>
 </AccordionGroup>
 
@@ -215,12 +197,12 @@ Mô tả tool và enum `category` của nó đến từ `~/.failproofai/self-rep
 
 <Columns cols={3}>
   <Card title="Cách hoạt động" icon="workflow" href="/vi/start/integrations/custom-agents#going-deeper">
-    Pairs, ids, session lifecycle, và delivery.
+    Các cặp, ID, vòng đời phiên và giao hàng.
   </Card>
   <Card title="Đọc trace" icon="route" href="/vi/sessions/read-a-trace">
-    Theo nguyên nhân qua phiên bạn vừa capture.
+    Theo dõi nhân quả thông qua phiên bạn vừa chụp.
   </Card>
   <Card title="Các framework khác" icon="plug" href="/vi/start/integrations">
-    LangGraph, CrewAI, LlamaIndex, và custom agents.
+    LangGraph, CrewAI, LlamaIndex và các agent tùy chỉnh.
   </Card>
 </Columns>

@@ -6,10 +6,7 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-dark.png" />
-  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-light.png" alt="failproof ai" width="320" />
-</picture>
+<img src="https://d2wq11aau0arks.cloudfront.net/failproof/fa_updated_full.svg" alt="failproof ai" width="220" />
 
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily?language=TypeScript" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
@@ -24,38 +21,26 @@
 
 **Çeviriler:** [简体中文](../../docs/i18n/README.zh.md) · [日本語](../../docs/i18n/README.ja.md) · [한국어](../../docs/i18n/README.ko.md) · [Español](../../docs/i18n/README.es.md) · [Português](../../docs/i18n/README.pt-br.md) · [Deutsch](../../docs/i18n/README.de.md) · [Français](../../docs/i18n/README.fr.md) · [Русский](../../docs/i18n/README.ru.md) · [हिन्दी](../../docs/i18n/README.hi.md) · [Türkçe](../../docs/i18n/README.tr.md) · [Tiếng Việt](../../docs/i18n/README.vi.md) · [Italiano](../../docs/i18n/README.it.md) · [العربية](../../docs/i18n/README.ar.md) · [עברית](../../docs/i18n/README.he.md)
 
-## Hiçbir zaman başarısız olmayan ajanlar yayınlayın.
-
-Ajanınız yanlış dizinde `rm -rf` komutunu çalıştırdı. `.env` dosyasını bağlamına okudu. Aynı bozuk çağrıyı kırk dakika boyunca yeniden denedi ve ardından görevin yapıldığını söyledi.
-**Failproof ajanınızın çalışma zamanında bulunur ve ateşlediği her hook olayını dinler**: oturum başlangıcı, her prompt, her araç çağrısı ve sonucu, alt ajanlar çalışmaya başlama,
-bağlam kompakt hale getirilmek üzere, durdurmayı denediği an. **Bunlardan herhangi birine harekete geçebilir**: kötü eylemi yürütülmeden engelle, ajanı çalışırken yönlendir veya erken çıkıştan sonra işe geri gönder. Ardından her başarısızlıktan öğrenir, böylece ajanınızın koruması her çalıştırmayla daha iyi hale gelir.
-
-**%37 → %69** bir politikanın tanıdığı başarısızlıklardaki görev başarısı. Aynı model, fine-tuning yok
-([FIRE çalışması](https://befailproof.ai/research/runtime-policies/))<br />
-**~0.7 ms** sıcak yoldaki bir Rust daemon'undan politika başına p50<br />
-**12 ajan koruması**, bir politika API'si: Claude Code, Codex, Cursor, Hermes, OpenClaw ve daha fazlası
-
-Açık kaynak ve ücretsiz başlama. CLI'yı yükleyin, Failproof Cloud'a bağlanın ve ilk denetim ajanlarınızın gerçek geçmişinde çalışır.
+**Aracılarınızın çalıştığı her ortam için gözlemlenebilirlik ve zorlama.**
+Aracılarınız nerede çalışırsa çalışsın, biz onu görebiliriz — ve hayır diyebiliriz. Failproof, 12 aracı ortamına bağlanır — Claude Code ve Codex gibi kodlama CLI'ları, Hermes gibi sohbet ağ geçitleri, OpenClaw gibi kendi kendine barındırılan asistanlar — her çalıştırmayı yakalar ve yürütülmeden önce tehlikeli araç çağrılarını engeller. 39 yerleşik ilke. Sıfır gecikme. Yerel olarak çalışır.
 
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/readme-arch-hq.gif" alt="Failproof AI iş başında" width="800" />
+  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/readme-arch-hq.gif" alt="Failproof AI uygulamada" width="800" />
 </p>
 
 ---
 
-## Desteklenen koruması
+## Desteklenen ortamlar
 
-İki sınıfta on iki koruma: on kodlama CLI'si ve iki sohbet ve asistan ağ geçidi (Hermes, OpenClaw).
+İki sınıfta on iki ortam — on kodlama CLI'ı ve iki sohbet ve asistan ağ geçidi (Hermes, OpenClaw). Tüm ortamlar arasında bir ilke API'ı ve bir oturum geçmişi. Bir ilkenin *engelleyebileceği* ortama özgüdür: bir araç çağrısını çalıştırmadan önce durdurmak tüm on ikide doğrulanır, oturum sonu kapıları sekizde açılır. [Ortama özgü matris](https://docs.befailproof.ai/reference/harnesses#enforcement-capability), her birinin hangi olayları onurlandırdığını listeler.
 
-Herhangi bir framework veya hiçbir framework olmadan kendi ajanınızı mı oluşturuyorsunuz? Çalıştırmaları [Python SDK](https://docs.befailproof.ai/reference/custom-agents) veya
-[TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript) aracılığıyla raporlayın,
-bu size izleme, oturumlar, değerlendirmeler ve denetim imkânı sağlar. Orada zorlamak için kendi çalışma zamanınızda bir hook'a ihtiyacınız vardır. [Bizimle iletişime geçin](mailto:support@befailproof.ai) ve bunu eşleştireceğiz.
+Bunlardan hiçbirinde çalışmayan aracılar [Python SDK](https://docs.befailproof.ai/reference/custom-agents) aracılığıyla raporlanır; bu size izleme, oturumlar ve denetimler verir. Orada zorlama, kendi çalışma zamanınıza bir kanca takılmasını gerektirir — [bizimle iletişime geçin](mailto:support@befailproof.ai) ve biz onu eşleştireceğiz.
 
-{/* A 6-column table instead of inline <img> runs: table columns never re-wrap,
-     so the grid stays 2×6 at any window width (scrolling on very narrow screens
-     instead of collapsing into ragged orphan rows). */}
+{/* Satır içi <img> çalışmalarının yerine 6 sütunlu bir tablo: tablo sütunları hiçbir zaman yeniden kaydırılmaz,
+     bu nedenle ızgara herhangi bir pencere genişliğinde 2×6 kalır (çok dar ekranlarda kaydırma
+     bunun yerine düzensiz yetim satırlara çökmek). */}
 <table align="center">
   <tr>
     <td align="center" width="96">
@@ -147,74 +132,44 @@ bu size izleme, oturumlar, değerlendirmeler ve denetim imkânı sağlar. Orada 
   </tr>
 </table>
 
----
-
-## Başlayın: ajanlarınızın nerede başarısız olduğunu bulun, sonra durdurun
+## Yükleme
 
 ```sh
 npm install -g failproofai
-failproofai config                # ajanları hook'layın, Failproof Cloud'a bağlanın (ücretsiz)
-failproofai backfill --since 7d   # diskte zaten olan son haftanın çalışmalarını getirin
+failproofai config                             # aracılarınızı ve daemon'u bağlayın
+failproofai policies add FailproofAI/policies  # neleri uygulayacağınızı seçin
+failproofai                                    # localhost:8020 üzerinde kontrol paneli
 ```
 
-1. **Bağlan.** `failproofai config` bu makinedeki her ajanı bulur, her birine hook'lar, arka plan daemon'unu başlatır ve sizi tarayıcıda Failproof Cloud'a kaydeder. Henüz hesap yok mu? Orada ücretsiz plan üzerinde bir tane oluşturun.
-2. **Geri doldur.** Ajanlarınız haftalar boyunca çalışıyor ve bu geçmiş zaten bu makinede. `failproofai backfill --since 7d` son yedi günü
-([desteklenen koruması için](https://docs.befailproof.ai/reference/failproof-cli#backfill-per-harness))
-gönderir, böylece boş bir panonunun yerine gerçek kanıtlarla başlarsınız.
-3. **Denetim.** Çalışmalar geldikleri anda Cloud ilk denetimi kendi başına başlatır. Oturumlarınızı okur, ne gitmişse isimlendirilen başarısızlık modlarına böler ve her birini kanıtlayan oturumlarla birlikte bir **insight**'a dönüştürür. Ücretsiz plan aylık denetimleri içerir.
-4. **Ajanlarınız için oluşturulan politikaları takın.** Bir insight'ı açın ve **bunu engelle →** tuşuna basın.
-Failproof tam olarak bu başarısızlık için bir politika taslağı oluşturur ve ajanlarınızın kendi geçmiş araç çağrılarına karşı test eder. Daha sonra her makineye yukarıya alır, önce izleyerek veya hemen zorlayarak.
+Kurulum, kancaları bağlar ve **hiçbir** ilke seçmez — ikinci komut, makinede güvenlik duvarları koyan şeydir ve herhangi bir paket aynı şekilde yazılır
+(`failproofai policies add <owner>/<repo>`; `policies show <owner>/<repo>` önce birini okur). Terminal olmadan `failproofai config` çalıştırın — CI, bir konteyner, onu yöneten bir aracı — ve sorular sormak yerine uygular. Hiçbir zaman kurulmamış bir makinede, başka herhangi bir komut önce aynı sihirbazı çalıştırır; bunu `FAILPROOFAI_NO_FIRST_RUN=1` ile devre dışı bırakın.
 
-CI, bir kapsayıcı ayarlıyorsanız veya bir ajanın kurulumu çalıştırmasına izin veriyorsanız, `failproofai config` kimseye sorulacak kimse olmadığını fark eder ve uyarı olmadan varsayılanları uygular.
+Bir paket gelene kadar, uygulamayı yapan tek şey `block-failproofai-commands`, her zaman açık olan ve kapatılamayan veya duraklatılamayan şeydir: zorlamayı duraklatabilecek bir aracı, diğer her ilkeyi açabilir.
 
 ---
 
-## Bir politika, her koruma
+## Neyi engeller
 
-Her koruma kendi lehçesini konuşur:
-- Claude Code bir JSON kararı okurken, Factory'nin droid yalnızca çıkış kodu 2'de durur.
-- Cursor başka bir dönüşü `followup_message` ile zorlayarak başlatır.
-- OpenCode ve OpenClaw hiç shell hook'ları yoktur, yalnızca işlem içi eklentileri vardır ve Hermes bir yerel Python eklentisi yükler.
-- Hatta shell aracının da altı adı vardır: `Bash`, `terminal`, `Execute`, `shell`,
-`run_command`, `exec`.
+| İlke | Neyi engeller |
+|---|---|
+| `block-env-files` | `.env` ve diğer gizli dosyaların okunması |
+| `warn-repeated-tool-calls` | Aracının aynı çağrıda döngüye girmesi |
+| `block-sudo` | Ayrıcalık yükseltme |
+| `warn-destructive-sql` | `DROP`, `TRUNCATE`, sınırlanmamış `DELETE` |
+| `block-terraform` / `block-kubectl` | Canlı altyapıya gözden geçirilmemiş değişiklikler |
+| `block-rm-rf` | Özyinelemeli dosya silme |
+| `block-force-push` / `block-push-master` | `git push --force`, `main` üzerine doğrudan itme |
 
-Failproof tüm bunları çevirir:
-- Her olay 29'lu bir kanonik sete eşlenir (`SessionStart`, `UserPromptSubmit`,
-`PreToolUse`, `PostToolUse`, `SubagentStop`, `PreCompact`, `Stop`, …).
-- Her araç adı ve argümanı bir kanonik forma eşlenir.
-- Her karar tam olarak bu koruma'nın uyduğu şekle geri çevrilir.
+Bu komutların hepsi çağrısı çalıştırmadan önce kapıdan geçer, bu nedenle tüm on iki ortamda geçerlidirler. İlk dördü, bir aracı çağrı yapabilen herhangi bir araçla geçerlidir; sonuncu üçü geliştirici favorileridir — kodlama CLI'ları en derin kapladığımız ortam sınıfıdır. `sanitize-*` ailesi ayrıdır: bir araç döndükten sonra çalışır, bu nedenle bağlamdan onu tutmak yerine araç çıktısında bir gizli kodunu bildirir.
 
-Böylece bir kez `Bash`'e karşı yazılan politika Claude Code, Codex, Hermes ve Goose'da aynı komutu engeller. Bir dönüş sonu kapısı aracılığıyla çalışan ajanı her dönüş sonu hook'una sahip korumayla işe geri gönderir.
-
-Her sözleşme bu CLI'ye karşı doğrulanır ve sabitlenir, bu kapabilite matrisinin test süitinin her iddiayı karşı denetlediği şey üzerinde doğrulanır. Bir araç çalıştırılmadan önce engelleme on iki korumanın tamamında doğrulanır; dönüş sonu kapıları sekizde. [Koruma başına matris](https://docs.befailproof.ai/reference/harnesses#enforcement-capability)
-her birinin hangi olayları onurlandırdığını tam olarak gösterir.
+→ [Tüm 39 yerleşik ilke](https://docs.befailproof.ai/policies/packs)
 
 ---
 
-## Ajanlarınız için yazılan politikalar
+## Kendi ilkeleriniz
 
-Bir politika bu olaylardan herhangi birini dinleyebilir. Bir araç çağrısından önce komutu tamamen engelleyebilir. Bir prompt geldiğinde bağlam ekleyebilir. Ajan durdurmayı denediğinde işi bitirmesi için geri gönderebilir. Ne karar verirse versin, ajana neden olduğu söylenir. İki tür politika vardır ve bunları karıştırabilirsiniz:
-
-- **Kod.** Tam olarak kontrol edebileceğiniz her şey için düz JavaScript: yollar, komutlar,
-argümanlar, limitler. Bu sadece koddur, bu nedenle kendi modelinizi de çağırabilir.
-- **Karar modeli.** Her çağrı hakkında Jev, hızlı sınıflandırıcımız, kullanıcının gerçekten istediğine karşı yanıtladığı düz İngilizce evet/hayır soruları. İstediğiniz `rm -rf build/` geçer; bir plana sızan `rm -rf ~` geçmez. Hiçbir regex'in yapamadığı yargı çağrıları için kullanın.
-
-**Her ikisini de yazmak zorunda değilsiniz.** Failproof onları sizin için yazar. Cloud'da bir insight'ı açın ve **bunu engelle →**'ye basın veya kuralı bir cümlede açıklayın. Failproof politikayı taslaklandırır, ajanlarınızın kendi geçmiş araç çağrılarına karşı test eder ve her makineye yukarıya alır, önce izleyerek veya hemen zorlayarak.
-
-Bir politikanın yakalayabileceği ve bunun hakkında yapabileceği birkaç örnek:
-
-| Örnek | Neyi yakalar | Yapan |
-|---|---|---|
-| `block-env-files` | `.env` ve diğer gizli dosyaların okuması | **Engeller** |
-| `block-kubectl` | Canlı altyapı değişiklikleri incelemesi yapılmadan | **Engeller** |
-| `warn-destructive-sql` | `DROP`, `TRUNCATE`, sınırsız `DELETE` | Ajana **uyarır** ve karar vermesine izin verir |
-| `warn-repeated-tool-calls` | Ajan aynı bozuk çağrıda döngü oluşturuyor | Ajana **uyarır** ve yaklaşımı değiştirmesini söyler |
-| `no-refunds-over-limit` *(sizin)* | Bir destek ajanı kendisine izin olmayan bir geri ödeme onaylıyor | Sizin karar verdiğiniz |
-| `no-production-writes` *(sizin)* | Üretim yollarına dosya yazmaları ve düzenlemeleri (aşağıdaki kod; shell komutları kontrol edilmez) | **Engeller** |
-
-Kendiniz yazarak tercih ediyor musunuz? `.failproofai/policies/` içinde örneğin
-`no-production-writes-policies.mjs` olarak kaydedin ve otomatik olarak yüklenir
-([adlandırma kuralları](https://docs.befailproof.ai/reference/policy-sdk#convention-files)). İşleyin ve Failproof çalıştıran her takım arkadaşı ajanları bir sonraki çekişinde alır.
+`.failproofai/policies/` içine bir dosya bırakın — otomatik olarak yüklenir, bayrak gerekmez.
+Onu işleyin ve tüm takım bir sonraki çekişte onu alır.
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -223,103 +178,81 @@ customPolicies.add({
   name: "no-production-writes",
   match: { events: ["PreToolUse"] },
   fn: async (ctx) => {
-    if (!["Write", "Edit"].includes(ctx.toolName ?? "")) return allow();
     if (ctx.toolInput?.file_path?.includes("production"))
-      return deny("Üretim yollarına yazma işlemleri engellenir.");
+      return deny("Üretim yollarına yazma engellenir.");
     return allow();
   },
 });
 ```
 
-Her politika üç karardan birini döndürür: `allow()`, `deny(message)` veya
-`instruct(message)`. Son biri sessiz bir süper güç. Ajanı bir duvara çarpmak yerine, onu yönlendirir ("durdurmadan önce testleri çalıştır", "hazırlık veritabanını kullan") ve ajan kendi başına yolunu düzeltir.
+Her ilke için kullanılabilir üç karar:
 
-→ [Politika yazın](https://docs.befailproof.ai/policies/editor) ·
-[Karar modeli politikaları](https://docs.befailproof.ai/policies/jev) ·
-[Daha fazla örnek](https://docs.befailproof.ai/policies/packs)
-
----
-
-## Kendi başlarına çalışan ajanlar için oluşturulmuş
-
-Hiçbir maliyeti olmayan bir denetim her olayda, her zaman çalışabilir. İşte bu, bir ajana daha az otorite değil daha fazla otorite vermenizi sağlayan şey:
-
-- **Submilisaniye, her olayda.** `failproofaid`, sahibine ait Unix soketinin arkasında önceden ısıtılmış politika çalışanı olan bir Rust daemon'udur. Eskiden ~700 ms maliyeti olan bir denetim şimdi p50'de ~0.7 ms alır, böylece politikalar her oturumun her olayını izleyebilir ve ajan hiçbir şey hissetmez. [Oraya nasıl vardığımız →](https://befailproof.ai/blog/sub-millisecond-agent-enforcement/)
-- **Her zaman açık, siz olmadığınız zaman da.** Önyüklemeden sistem hizmeti olarak çalışır, oturum açmanız gerekmez. Gecelik işler, cron çalıştırması ve ayrılmış oturumlar terminal'deki aynı korumayı alırlar.
-- **Bir daemon, her zaman senkronize.** Aynı işlem her çalıştırmayı Cloud'a gönderir ve politikalarınızı güncel tutar, bu nedenle onayladığınız bir politika yeniden dağıtım olmadan her makineye ulaşır.
-- **Ajanlar ne zaman sıkışıp kaldıklarını söylerler.** [Self Reports](https://docs.befailproof.ai/self-reports)
-her ajana döngü oluşturma, bozuk bir kimlik bilgisi, eksik bağlam veya yapamadığı bir istek için bir `report` aracı verir. Hiçbir politika çağrıyı engelleyemez ve her rapor oturumuna iner, bu nedenle ajanların her transkripti okumadan sıkışıp kaldığını görürsünüz. Varsayılan olarak açıktır; `failproofai self-report disable` (veya Cloud anahtarı) kapatır.
-
----
-
-## Failproof Cloud: kendini geliştiren bir koruma
-
-Jenerik koruma rayları herkese karşı yazılır. Failproof Cloud **sizin için** oluşturulur, **ajanınızın kendi izlerinden**, bir ajan çalıştırsanız da yüz çalıştırsanız da.
-
-Her çalıştırma ajanınızın etrafındaki korumasını daha iyi hale getiren bir döngüyü besler:
-
-1. **İz.** Her prompt, model çağrısı, araç çağrısı ve sonucu, canlı ve yeniden oynatılabilir, paralel alt ajanlar kendi şeritlerinde, gecikme, maliyet ve bağlam pencereleri, ve bunların tümü üzerinden SQL.
-2. **Denetim.** Denetimler oturumlarınızı bir zamanlamaya göre okur ve ne gitmişse isimlendirilen başarısızlık modlarına böler: ajanınıza özgü döngüler, yanlış araçlar ve sessiz bırakılıp gidilişler. Her biri kanıtlayan oturumlarla desteklenen bir **insight** haline gelir.
-3. **Kontrol.** Bir insight'ı bir eval'a dönüştürün ve her yeni oturum kod, karar modeli, bir LLM hakim veya bir ajan tarafından puanlanır. Başarısızlık geri geldiğinde, uyarılar Slack, e-posta veya imzalı webhook üzerinde sizinize ulaşır.
-4. **Düzelt.** **Bunu engelle →**'ye basın ve Failproof tam olarak bu başarısızlık için politika yazacaktır. Politikayı ajanınızın geçmiş araç çağrılarına karşı test eder ve sonra yukarıya alır, önce izleyerek veya hemen zorlayarak.
-5. **Tekrarla.** Sonraki denetim o başarısızlığın artık gerçekleşemeyeceği izlerde çalışır ve sonrakini bulur.
-
-Model hiçbir zaman değişmez. Etrafındaki koruma her başarısızlıktan öğrenir. Bu [FIRE çalışmasının](https://befailproof.ai/research/runtime-policies/) arkasındaki fikir, bir ajanın başarısızlıklarından türetilen politikaların görev başarısını tanıdıkları başarısızlıklarda **%37'den %69'a** alır. Aynı model, fine-tuning yok.
-
-> "Denetimler, nasıl çalıştığımızı değiştiren parçaydı. Şimdi daha az olayımız, daha az hesaplama atığımız ve daha hızlı gemiyi çıkarıyoruz."
-> — Pratheep Velicherla, CTO, Testsigma
-
-**Failproof ajanından** ajanınız hakkında düz İngilizce'de herhangi bir şey sorun veya aynı verileri [MCP sunucusu](https://docs.befailproof.ai/reference/mcp),
-[Slack](https://docs.befailproof.ai/reference/slack) ve `fp` CLI aracılığıyla kendi araçlarınıza çekin.
-
-Ücretsiz plan üzerinde bir ajanla başlayın: ayda 5.000 çalıştırma, kart yok. Kendi kümenizde kendi kendine barındırma Enterprise planında mevcuttur.
-
-→ [Ücretsiz başla](https://app.befailproof.ai) ·
-[Fiyatlandırma](https://befailproof.ai/pricing) ·
-[Hızlı başlangıç](https://docs.befailproof.ai/start/quickstart) ·
-[Demo kitabı](https://befailproof.ai/get-a-demo)
-
----
-
-## Dokümantasyon
-
-| Başlayın | |
+| Karar | Etki |
 |---|---|
-| [Hızlı başlangıç](https://docs.befailproof.ai/start/quickstart) | Kurun, bir koruma bağlayın, ilk çalıştırmayı görün |
-| [Konseptler](https://docs.befailproof.ai/start/concepts) | Hook sistemi nasıl çalışır |
-| [Desteklenen koruması](https://docs.befailproof.ai/reference/harnesses) | Hepsi 12, ve her birinin neleri zorlayabileceği |
+| `allow()` | İşleme izin ver |
+| `deny(message)` | Engelle — ileti aracıya geri gider |
+| `instruct(message)` | Geçmesine izin ver, ancak aracının sonraki komutuna bağlam ekle |
+
+→ [İlke yaz](https://docs.befailproof.ai/policies/editor)
+
+---
+
+## Gözlemlenebilirlik
+
+Zorlama bir yarısıdır. Diğer yarısı, aracının gerçekten ne yaptığını görmektir.
+
+`failproofai`yi argument olmadan çalıştırın ve `localhost:8020` üzerinde makinenizde zaten olan çalıştırma geçmişini okuyan bir kontrol paneli sunar — hesap yok, kaydolma yok, hiçbir şey kutunun dışına çıkmaz. Oturum listesini, her çalıştırmanın içinde model çağrılarının, araç çağrılarının ve kanca kararlarının sırasını, neyin engellendiğini ve ilkenin aracıya ne söylediğini alırsınız ve risky modelleri taradığınız ve onları durdurmak için ilkeler önerdiği çevrimdışı bir denetim (`failproofai audit`).
+
+→ [Yerel kontrol paneli](https://docs.befailproof.ai/reference/local-dashboard) ·
+[İz oku](https://docs.befailproof.ai/sessions/read-a-trace) ·
+[Yerel denetim](https://docs.befailproof.ai/audits/local-audit)
+
+**Failproof AI Gözlemlenebilirliği**, aynı veri modelinin barındırılan tarafıdır, bir filo genelinde aracılar çalıştıran takımlar için: her ortamın her çalıştırması tek bir yerde, paralel alt-aracıların kendi şeritlerinde olduğu bir yürütme grafiği, modeller, araçlar ve kancalar için p50/p95/p99 gecikme, modele göre maliyet ve bağlam-penceresi izleme, hata izleme, kendi izleriiniz üzerinde SQL paylaşılabilir panolarla, kendi hizmetiniz tarafından puanlanan değerlendirmeler, yinelenen başarısızlıkları kanıta dayalı bulgulara dönüştüren planlanan denetimler ve uyarılar Slack, e-posta veya imzalı bir webhook'a yönlendirilir. Kendi kümenizde kendi kendine barındırma, Enterprise planında mevcuttur.
+
+→ [Oturumlar](https://docs.befailproof.ai/sessions/overview) ·
+[Denetimler](https://docs.befailproof.ai/audits/overview) ·
+[Demo kitapla](https://befailproof.ai/get-a-demo)
+
+---
+
+## Belgeler
+
+| Başlat | |
+|---|---|
+| [Hızlı başlangıç](https://docs.befailproof.ai/start/quickstart) | Yükle, bir ortamı bağla, ilk çalıştırmayı gör |
+| [Konseptler](https://docs.befailproof.ai/start/concepts) | Kanca sistemi nasıl çalışır |
+| [Desteklenen ortamlar](https://docs.befailproof.ai/reference/harnesses) | Tüm 12 ve her birinin neleri uygulayabileceği |
 
 | Gözlemle | |
 |---|---|
-| [Oturumlar](https://docs.befailproof.ai/sessions/overview) | Bir çalıştırmayı takip edin: modeller, araçlar, hatalar, gecikme |
-| [Bir izi oku](https://docs.befailproof.ai/sessions/read-a-trace) | Yürütme grafiği size ne anlatıyor |
-| [Denetimler](https://docs.befailproof.ai/audits/overview) | Birçok oturum arasında başarısızlık desenleri bulun |
-| [Değerlendirmeler](https://docs.befailproof.ai/evaluations/overview) | Her oturumu kod, karar modeli veya LLM hâkim ile puanlayın |
+| [Oturumlar](https://docs.befailproof.ai/sessions/overview) | Bir çalıştırmayı takip et: modeller, araçlar, hatalar, gecikme |
+| [İz oku](https://docs.befailproof.ai/sessions/read-a-trace) | Yürütme grafiği sana ne söylüyor |
+| [Denetimler](https://docs.befailproof.ai/audits/overview) | Birçok oturum arasında başarısızlık modellerini bul |
+| [Yerel kontrol paneli](https://docs.befailproof.ai/reference/local-dashboard) | `localhost:8020`, hesap gerekli değil |
 
-| Zorla | |
+| Uygula | |
 |---|---|
-| [Politika yazın](https://docs.befailproof.ai/policies/editor) | Bir insight'tan, bir cümleden veya kodda |
-| [Karar modeli politikaları](https://docs.befailproof.ai/policies/jev) | Jev çağrıları kullanıcının sorduğu şeye karşı değerlendirir |
-| [Yapılandırma](https://docs.befailproof.ai/policies/local-configuration) | Config kapsamları, birleştirme kuralları ve politika parametreleri |
+| [İlke paketleri](https://docs.befailproof.ai/policies/packs) | Failproof AI ilkeleri ve ilke merkezi'nden paketler |
+| [İlke yaz](https://docs.befailproof.ai/policies/editor) | Bir denetimden veya kodda |
+| [Yapılandırma](https://docs.befailproof.ai/policies/local-configuration) | Konfigürasyon kapsamları, birleştirme kuralları ve ilke parametreleri |
 
-| Kendi ajanınızı enstrüman edin | |
+| Kendi aracınızı enstrüman edin | |
 |---|---|
-| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | Koruma olmayan bir ajandan çalıştırmaları raporlayın |
-| [TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript) | Aynı olaylar Node ajanından |
-| [Policy SDK](https://docs.befailproof.ai/reference/policy-sdk) | `allow` / `deny` / `instruct` referansı |
+| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | Ortamı olmayan bir aracıdan çalıştırmaları raporla |
+| [İlke SDK](https://docs.befailproof.ai/reference/policy-sdk) | `allow` / `deny` / `instruct` referansı |
 
 ---
 
 ## Lisans
 
-MIT ve [Commons Clause](https://commonsclause.com/) ile — iç ve kişisel kullanım için ücretsiz; failproofai'nın ticari yeniden satışı ayrı bir anlaşma gerektirir. Tam metin için [LICENSE](../../LICENSE) bölümüne bakın.
+MIT [Commons Clause](https://commonsclause.com/) — dahili ve kişisel kullanım için ücretsiz; failproofai'in ticari yeniden satışı ayrı bir anlaşma gerektirir. Tam metin için [LİSANS](../../LICENSE) bölümüne bakın.
 
 ---
 
-## Katkı
+## Katkıda bulunma
 
-[CONTRIBUTING.md](../../CONTRIBUTING.md) adresine bakın. Yeni politikalar, uç durumlar ve çeviriler hoş geldiniz.
+[CONTRIBUTING.md](../../CONTRIBUTING.md) bölümüne bakın. Yeni ilkeler, edge case'ler ve çeviriler hepsi hoş geldiniz.
 
 ---
 
-❤️ ile [befailproof.ai](https://befailproof.ai) tarafından SF ve Bengaluru'da oluşturulmuştur.
+SF ve Bengaluru'da [befailproof.ai](https://befailproof.ai) tarafından ❤️ ile inşa edildi.

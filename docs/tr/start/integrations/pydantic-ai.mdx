@@ -1,19 +1,19 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "Yazılı ajanları, araçları, model çağrılarını ve yeniden denemeleri izleyin."
+description: "Yazılan aracıları, araçları, model çağrılarını ve yeniden denemeleri enstrüman edin."
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
-## Yükleme
+## Yükle
 
 ```bash
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-Desteklenen: `pydantic-ai-slim` 2.0 ile 3.0 arası. 2.0, `Agent(instrument=...)` özelliğini kaldırmış ve bu adaptörün oluşturulduğu yetenek protokolünü tanıtmıştır, bu nedenle 1.x bu şekilde izlenemez.
+Desteklenen: `pydantic-ai-slim` 2.0 ila 3.0. 2.0, `Agent(instrument=...)` özelliğini kaldırmış ve bu adaptörün üzerine inşa edildiği yetenek protokolünü tanıtmıştır, bu nedenle 1.x bu şekilde enstrüman edilemez.
 
-## İzleme
+## Enstrüman Edin
 
 ```python
 import failproofai_sdk
@@ -29,45 +29,45 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  `instrument()` bir `Agent` oluşturmadan önce çalışmalıdır. Yetenek yapı zamanında eklenir, bu nedenle daha önce oluşturulmuş bir ajan hiçbir şey kaydetmez ve hiçbir hata oluşmaz çünkü bir şey yanlış gitmedi. Bu adaptör ile boş bir iz almanın en yaygın nedenidir.
+  `instrument()` herhangi bir `Agent` oluşturmadan önce çalışmalıdır. Yetenek, oluşturma sırasında eklenir, bu nedenle daha önce oluşturulmuş bir aracı hiçbir şey kaydetmez ve hiçbir hata olmadığı için hata vermez. Bu, bu adaptörle boş bir izlemenin en yaygın nedenidir.
 </Warning>
 
-Modül kapsamındaki ajanlar bu sorunu yaşar:
+Modül kapsamındaki aracılar bunun sorun olduğu yerdir:
 
 ```python
 # agents.py
-agent = Agent("openai:gpt-4o-mini")   # içe aktarma zamanında oluşturulur
+agent = Agent("openai:gpt-4o-mini")   # import sırasında oluşturulur
 
 # main.py
 import failproofai_sdk
 failproofai_sdk.instrument()          # bunu ÖNCE çalıştırın
-import agents                         # şimdi ajan yeteneği alır
+import agents                         # şimdi aracı yeteneği alır
 ```
 
-Çalıştığını doğrulayın:
+Başarılı olduğunu doğrulayın:
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-Pydantic AI, geçtiğiniz listeyi tek bir `root_capability` içinde birleştirir, bu nedenle okunan bir `agent.capabilities` özelliği yoktur.
+Pydantic AI, geçtiğiniz listeyi tek bir `root_capability` olarak birleştirir, bu nedenle okumanız için `agent.capabilities` özniteliği yoktur.
 
-İzleme etkinleştirilmişken oluşturulan ajanlar yeteneği korurlar, bu nedenle `uninstrument()` yapabilir ve yeniden izleme yapabilir, ancak onları yeniden oluşturmanız gerekmez.
+Enstrüman edilirken oluşturulan Aracılar yeteneği tutar, bu nedenle onları yeniden oluşturmadan `uninstrument()` yapabilir ve yeniden enstrüman edebilirsiniz.
 
-## Ne kaydedilir
+## Kaydedilenleri
 
-| Pydantic AI | Failproof etkinliği |
+| Pydantic AI | Failproof olayı |
 | --- | --- |
-| Ajan çalıştırması | `agent_start`, `agent_end` |
-| Model isteği | `model_request`, `model_response`, token kullanımı ile |
+| Aracı çalışması | `agent_start`, `agent_end` |
+| Model isteği | `model_request`, `model_response`, belirteç kullanımı ile |
 | Araç çağrısı | `tool_use`, `tool_result`, modelin gönderdiği argümanlar ile |
-| Araçtan `ModelRetry` | hatayı taşıyan `tool_result` |
+| Bir araçtan `ModelRetry` | hata taşıyan `tool_result` |
 | İşlenmeyen istisna | `error`, ardından `failed` sonucu ile `agent_end` |
 
-Burada kanca çifti ve insan müdahalesi çifti yoktur. Pydantic AI'nin köşeli parantez içine alınacak düğüm veya adım sınırı yoktur ve yerleşik insan duraklaması yoktur, bu nedenle eşlenecek hiçbir şey yoktur. Her birini oluşturursanız, olayları kendiniz yayın — [Özel ajanlar](/tr/reference/custom-agents) sayfasına bakın.
+Burada hook çifti ve insan-döngü çifti yoktur. Pydantic AI'ın köşeli parantez koymak için düğüm veya adım sınırı yoktur ve yerleşik insan duraklaması yoktur, bu nedenle eşleştirilecek hiçbir şey yoktur. İkisini de oluşturursanız, olayları kendiniz yayın — [Özel aracılar](/tr/reference/custom-agents) bölümüne bakın.
 
-`output_type` izi etkilemez. Yazılı bir çalıştırma ve bir dize çalıştırması aynı olayları üretir.
+`output_type`, izlemeyi etkilemez. Yazılı bir çalışma ve bir dize çalışması aynı olayları üretir.
 
 ## Örnek
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-İzde, `restock_eta` bir hata taşıyan `tool_result` olarak görünür, bunu takip eden ajan workaround yapan başka bir model çağrısı ve çalıştırma hala `success` ile biter. Her iki gerçek de korunur.
+İzlemede, `restock_eta` bir hata taşıyan `tool_result` olarak görünür, ardından modelin bunu geçiştiği başka bir model çağrısı gelir ve çalışma yine de `success` ile biter. Her iki gerçek de kaydedilir.
 
 ## Hatalar, yeniden denemeler ve kontrol akışı
 
-Pydantic AI üç farklı şey için istisnalar yükseltir ve adaptör onları ayırır:
+Pydantic AI üç farklı şey için istisna atar ve adaptör bunları ayırır:
 
-| İstisna | Şu şekilde değerlendirilir | Sonuç |
+| İstisna | Şu şekilde Davranılır | Sonuç |
 | --- | --- | --- |
-| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | Gerçek bir araç hatası | hatayı taşıyan `tool_result`; çalıştırma yine de `success` ile bitebilir |
-| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | Kontrol akışı | Hata değildir; çalıştırma yönlendirilmektedir |
+| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | Gerçek araç hatası | hata taşıyan `tool_result`; çalışma yine de `success` ile bitebilir |
+| `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | Kontrol akışı | Hata değil; çalışma yönlendirilmektedir |
 | Başka herhangi bir şey | Bir hata | `error`, ardından `failed` sonucu ile `agent_end` |
 
-`ModelRetry` bilinçli olarak ilk grupta yer alır. Bir denemenin gerçekten başarısız olduğu ve modele yeniden deneme yapması istendiği anlamına gelir, bu da bir araç aralığının hata alanı için olması gereken şeydir. Bunu kontrol akışı olarak sınıflandırmak, gerçek araç hatalarını yeşil bir çalıştırmanın arkasına gizlerdi.
+`ModelRetry` kasıtlı olarak ilk grupta yer almaktadır. Bu, bir denemesi gerçekten başarısız olduğu ve modelin yeniden denemeyi yapması istendiği anlamına gelir; bu, bir araç aralığının hata alanı için kullanılacak şeydir. Bunu kontrol akışı olarak sınıflandırmak, gerçek araç hatalarını yeşil bir çalışmanın arkasına gizlerdi.
 
 ## Aralıklarınızı adlandırın
 
-Pydantic AI'nin kendi çalıştırma aralığı `agent` olarak adlandırılır. Çağrıyı seçtiğiniz bir etiketle vermek için sarın:
+Pydantic AI'ın kendi çalışma aralığı `agent` olarak adlandırılır. Çağrıyı seçtiğiniz bir etiketle vermek için sarın:
 
 ```python
 with failproofai_sdk.session():
@@ -145,17 +145,17 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-Çerçevenin aralığı daha sonra `inventory` altında yuvalanır ve model ve araç olayları burada asılır.
+Çerçevenin aralığı, `inventory` altında yuvalanır ve model ile araç olayları buraya bağlanır.
 
-`agent_id` düşük kardinalite tutun. Her pano yüzeyinde birincil faset olduğu için bir rol adı kullanın, asla UUID veya çalıştırma başına dize kullanmayın.
+`agent_id` düşük kardinalite tutun. Her pano yüzeyinde birincil cephe olduğu için, bir rol adı kullanın, asla bir UUID veya çalışma başına dize kullanmayın.
 
-## Oturumu kontrol edin
+## Oturumu Kontrol Edin
 
-Bu sırayla çözümlenir, ilk eşleşme kazanır:
+Bu sırayla çözülür, ilk eşleşme kazanır:
 
 1. `instrument("pydantic_ai", session_id=...)`
 2. Çevreleyen `failproofai_sdk.session()` kapsamı
-3. Çalıştırmanın `conversation_id`, sonra `run_id`
+3. Çalışmanın `conversation_id`, ardından `run_id`
 4. Oluşturulan bir `uuid4().hex`
 
 ```python
@@ -168,59 +168,41 @@ with failproofai_sdk.session(f"chat-{user_id}"):
 ```python
 failproofai_sdk.instrument(
     "pydantic_ai",
-    session_id=None,          # her çalıştırmayı bir oturum kimliğine sabitleyin
-    capture_content=True,     # False, yüklekten istemleri ve tamamlamaları bırakır
+    session_id=None,          # her çalışmayı bir oturum kimliğine sabitle
+    capture_content=True,     # False, istekleri ve tamamlamaları yüklerden bırakır
 )
 ```
 
-## Öz-Raporlar
-
-Ajana sıkışıp kaldığını söyleme aracını verin: döngü, kırık araç veya kimlik bilgisi, eksik bağlam, yapamayacağı bir istek.
-
-```python
-from pydantic_ai import Agent
-from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
-
-agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
-
-# veya yeteneğin onu ajana eklemesine izin verin
-agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
-```
-
-Modelin `tool_call_id` değerini taşıyan bir Pydantic AI `Tool`. `self_report=True` katılım zorunludur: yetenek başka türlü yalnızca gözlemler ve bir araç eklemek modelin gördüklerini değiştirir.
-
-Aracın açıklaması ve `category` enum değeri `~/.failproofai/self-report.json` dosyasından gelir (Failproof AI Cloud'da Öz-Raporlar açıkken kuruluşunuzun kategorileri veya `failproofai self-report enable` ile yerel olarak ayarlanır) ve altı yerleşik kategoriye geri döner. Her zaman `Recorded.` ile yanıt verir ve hiçbir şeyi değiştirmez; çağrı ajan oturumunda bir `self_report` etkinliği haline gelir. Bunu kullanıcılara gösterdiğiniz bir transkriptden tutmak için `failproofai_sdk.is_self_report_tool(name)` üzerinde filtre yapın. [Öz-Raporlar](/tr/self-reports) sayfasına bakın.
-
-## Yaygın sorunlar
+## Yaygın Sorunlar
 
 <AccordionGroup>
-  <Accordion title="Çalıştırma işleri görüyor ancak hiçbir etkinlik görünmüyor">
-    `Agent` `instrument()` çalışmadan önce oluşturulmuştur. Yukarıdaki uyarıya bakın ve `agent.root_capability.capabilities` değerini kontrol edin.
+  <Accordion title="Çalışma işe yarıyor ancak hiçbir olay görünmüyor">
+    `Agent` `instrument()` çalıştırılmadan önce oluşturuldu. Yukarıdaki uyarıya bakın ve `agent.root_capability.capabilities` öğesini kontrol edin.
   </Accordion>
 
-  <Accordion title="Bir araçta düz bir istisna çalıştırmayı öldürür">
-    Bare `raise` yayılır; bu Pydantic AI'nin tasarımıdır. Modelin bunu workaround yapmasına izin vermek için üzerinde hareket edebileceği bir ileti ile `ModelRetry` yükseltin. Hata her durumda kaydedilir.
+  <Accordion title="Bir araçta düz bir istisna çalışmayı öldürür">
+    Bare `raise` yayılır; bu Pydantic AI'ın tasarımıdır. Modelin bunu geçişitmesine izin vermek için, üzerine hareket edebileceği bir iletiyle `ModelRetry` yükseltin. Hata her iki şekilde de kaydedilir.
   </Accordion>
 
-  <Accordion title="Oluşturmadığım iç içe bir ajan aralığı var">
-    Bu alt öğe Pydantic AI'nin kendi çalıştırma aralığıdır ve model ve araç olaylarının asılı olduğu yerdir. Özel bir ad istiyorsanız kendi kapsamınızı düşürün, ancak tek bir aralık maliyeti vardır.
+  <Accordion title="Oluşturmadığım iç içe geçmiş bir aracı aralığı var">
+    O çocuk Pydantic AI'ın kendi çalışma aralığı ve model ile araç olaylarının bulunduğu yerdir. Tek bir aralık istiyorsanız kendi kapsamınızı bırakın, özel ad maliyetine katlanın.
   </Accordion>
 
-  <Accordion title="Traceback'ler bir kesme işaretiyle başlar">
-    Pydantic AI'nin async grafik yığını, yük alanı sınırından daha uzundur ve bir traceback'in son satırı istisnanın kendisidir. Bu alan önceden kırpılır, sonundan değil, ihtiyaç duyduğunuz satır hayatta kalır.
+  <Accordion title="Yığın izleri bir kesme işareti ile başlar">
+    Pydantic AI'ın async grafik yığını, yük alanı sınırından daha uzundur ve yığın izinin son satırı özel olarak hata kendisidir. Bu alan, arkasından ziyade ön tarafından kırpılır, bu nedenle ihtiyacınız olan satır hayatta kalır.
   </Accordion>
 </AccordionGroup>
 
 ## Sonraki
 
 <Columns cols={3}>
-  <Card title="Nasıl çalışır" icon="workflow" href="/tr/start/integrations/custom-agents#going-deeper">
+  <Card title="Nasıl Çalışır" icon="workflow" href="/tr/start/integrations/custom-agents#going-deeper">
     Çiftler, kimlikler, oturum yaşam döngüsü ve teslim.
   </Card>
-  <Card title="İzi okuyun" icon="route" href="/tr/sessions/read-a-trace">
-    Az önce yakaladığınız oturum aracılığıyla nedenselliği takip edin.
+  <Card title="İzleme Oku" icon="route" href="/tr/sessions/read-a-trace">
+    Yeni yakaladığınız oturum aracılığıyla nedenselliği izleyin.
   </Card>
-  <Card title="Diğer çerçeveler" icon="plug" href="/tr/start/integrations">
-    LangGraph, CrewAI, LlamaIndex ve özel ajanlar.
+  <Card title="Diğer Çerçeveler" icon="plug" href="/tr/start/integrations">
+    LangGraph, CrewAI, LlamaIndex ve özel aracılar.
   </Card>
 </Columns>

@@ -1,46 +1,46 @@
 ---
-title: "策略权威性"
-description: "Jev 语义评估器可以解除哪些策略判决，哪些是最终判决。"
+title: "策略权威"
+description: "Jev 语义评估器可以放行哪些策略判决，哪些是最终判决。"
 icon: "scale"
 ---
 
-当您通过 FailproofAI Cloud 或自己的密钥配置 [Jev 策略审查](/zh/policies/jev) 时，每个受门控的工具调用都会由您运行的策略以及 Jev 进行判断——Jev 会询问该调用实际执行什么操作，以及输入任务的用户是否要求了这一操作。每个策略的**权威性**决定了两者产生分歧时的处理方式。
+当你通过 FailproofAI Cloud 或自己的密钥配置 [Jev 策略审查](/zh/policies/jev) 时，每个被拦截的工具调用都会经过你运行的策略以及 Jev 的判断——Jev 会询问该调用实际执行了什么，以及发起任务的用户是否明确要求了这个操作。每条策略的**权威**决定了两者意见不一致时的处理方式。
 
-未配置 Jev 时，权威性不产生任何效果。每个策略始终按其原有方式执行。
+未配置 Jev 时，权威不产生任何效果。每条策略都会按原有方式严格执行。
 
 ## Hard 与 reviewable
 
-- **Hard** 是默认值。Hard 策略的 deny 或 instruct 判决是最终的：Jev 无法解除它，且 hard deny 会直接阻止调用，无需等待 Jev。
-- **Reviewable** 意味着 Jev 可以解除策略的判决，但只能通过策略在 `reviewedBy` 中指定的语义检查来实现。只有当**所有**被指定的检查都已针对本次调用进行询问，且每个检查要么没有发现任何问题，要么记录了用户明确请求此操作时，判决才会被解除。一个**触发**了检查（即发现了关切点）但用户未请求的情况，即便该检查本身的判决只是警告，也会保持拦截。某个因不适用于该工具而未被询问的检查，无论其他检查结论如何，永远不会解除任何拦截。有一种软化情形算作同意：当调用是用户所给任务中的一个步骤且影响范围不超出该任务时，Jev 会将 deny 转为 warning，该 warning 解除策略的拦截，并作为通知传达给 agent。
+- **Hard** 是默认值。Hard 策略的 deny 或指令是最终结论：Jev 无法放行，hard deny 会立即阻止调用，无需等待 Jev。
+- **Reviewable** 意味着 Jev 可以放行该策略的判决，但只能通过策略在 `reviewedBy` 中指定的语义检查。只有当**所有**被指定的检查都已针对该调用进行询问，且每项检查要么未发现问题，要么记录了用户明确请求，判决才会被放行。某项检查**触发**了——即发现了相关问题——但用户未请求时，即使该检查本身的判决只是警告，也会保持拦截。某项 Jev 未被询问的检查（因为它不适用于该工具）无论其他检查结果如何，都不会放行任何内容。宽松处理即视为同意：当调用是用户所给任务的一个步骤且没有超出范围时，Jev 会将 deny 转为警告，该警告会放行策略的拦截，并作为反馈传递给 agent。
 
-一个策略只有在满足以下所有条件时才是 reviewable 的：
+策略只有在满足以下所有条件时才是 reviewable：
 
-1. 它声明了 `authority: "reviewable"`。
-2. `reviewedBy` 是一个非空列表，且每个条目都是某个已安装包所声明的 Jev 检查。Failproof AI 本身不附带任何 Jev 检查：[下方的十六个检查](#semantic-policy-names)来自 `failproofai policies add FailproofAI/jev-policies`。若没有任何包声明检查，所有策略均为 hard。
-3. 它不是 `alwaysOn`。阻止 agent 禁用 Failproof AI 的防护机制始终为 hard。
+1. 声明了 `authority: "reviewable"`。
+2. `reviewedBy` 是一个非空列表，且每个条目都是已安装策略包声明的 Jev 检查。Failproof AI 本身不附带任何 Jev 检查：[下方的十六项](#semantic-policy-names)来自 `failproofai policies add FailproofAI/jev-policies`。若没有策略包声明检查，则所有策略均为 hard。
+3. 未设置 `alwaysOn`。阻止 agent 禁用 Failproof AI 的防护始终为 hard。
 
-其他任何情况均为 hard：缺失字段、拼写错误的值、空的或格式错误的 `reviewedBy`，或者某个名称不是本机可以询问的检查。未知的名称会使整个声明变为 hard，而不是被跳过——因为 `reviewedBy` 的含义是"所有这些检查都必须被询问，且都不得 deny"，跳过某个名称会让 Jev 以比您要求更少的检查来解除策略。
+其他情况均为 hard：缺少字段、值拼写错误、`reviewedBy` 为空或格式不正确，或者某个名称不是本机可以询问的检查。未知名称会使整个声明变为 hard，而不是被跳过——因为 `reviewedBy` 的含义是"所有这些都必须被询问，且均不得拒绝"，跳过某个名称会让 Jev 以比你要求的更少的检查来放行策略。
 
-一旦配置了 Jev，当 Failproof AI 拒绝某个 `reviewable` 声明时，会在每个进程中记录一次警告。未配置 Jev 时不会有任何提示，因为此时权威性不决定任何事情。`failproofai publish` 拒绝构建携带此类声明的包，因此包作者在任何人安装之前就会发现问题。它会将 `reviewedBy` 与包声明的检查进行对照验证——如果包声明了检查，则与这些检查对照；否则与十六个 `FailproofAI/jev-policies` 名称对照。
+Jev 配置完成后，Failproof AI 在拒绝 `reviewable` 声明时会记录一条警告，每个进程只记录一次。未配置 Jev 时不会有任何提示，因为此时权威不起作用。`failproofai publish` 拒绝构建包含此类声明的策略包，让策略包作者在安装前就能发现问题。它会将 `reviewedBy` 与策略包声明的检查进行对比（如果策略包声明了检查），否则与 `FailproofAI/jev-policies` 的十六个名称进行对比。
 
-## 权威性的声明位置
+## 权威的声明位置
 
-策略到达机器的每种方式都有一个确定其权威性的位置：
+策略到达机器的每种方式都有一处决定其权威的地方：
 
 | 来源 | 声明位置 | 默认值 |
 | --- | --- | --- |
 | 内置策略 | 下方表格 | Hard，除非列为 reviewable |
-| 您自己的策略文件 | `customPolicies.add` 上的 `authority` 和 `reviewedBy` | Hard |
-| 策略包 | 包清单（`failproofai-pack.json`）中每个策略的条目 | Hard |
-| 云管理策略 | 策略在活跃部署中的分配 | Hard。部署目前尚不支持设置，因此所有云管理策略目前均为 hard。|
+| 自定义策略文件 | `customPolicies.add` 上的 `authority` 和 `reviewedBy` | Hard |
+| 策略包 | 策略包清单（`failproofai-pack.json`）中每条策略的条目 | Hard |
+| 云端托管策略 | 活动部署中策略的分配 | Hard。部署目前尚未设置此项，因此今天所有云端托管策略均为 hard。 |
 
-对于包或云管理策略，策略代码内部设置的字段会被忽略；清单或分配决定权威性。一个包只能描述自己的策略：其策略名称不能包含 `/`，并在该包自己的前缀下注册，因此任何清单都无法将内置策略或其他包的策略标记为 reviewable。包代码注册了但未在清单中声明的策略为 hard。
+对于策略包或云端托管策略，策略代码内部设置的字段会被忽略；清单或分配才是决定因素。策略包只能描述自己的策略：其策略名称不能包含 `/`，且注册在策略包自己的前缀下，因此任何清单都无法将内置策略或其他策略包的策略标记为 reviewable。策略包代码注册但未在清单中声明的策略为 hard。
 
-两个或多个包，或两个云管理策略，若其代码字节完全相同，则共享一个制品并作为一个策略加载。只有当其中**每一个**都声明为 reviewable 时，该策略才是 reviewable 的，且 Jev 必须解除其中任意一个所命名的所有检查。如果其中任何一个声明为 hard，或者根本没有声明，则保持 hard。包或策略的列出顺序无关紧要。
+两个策略包或两个云端托管策略，若其代码字节完全相同，则共享一个制品并作为一条策略加载。该策略只有在所有声明它的来源都将其声明为 reviewable 时才是 reviewable，且 Jev 必须放行其中任何一方指定的每项检查。若任何一方声明为 hard，或根本未声明，则保持 hard。策略包或策略的列出顺序无关紧要。
 
-大多数机器从 `FailproofAI/policies` 包获取内置策略，并从该包的清单中读取其权威性。下方的 reviewable 条目在携带它们的包版本安装后生效；较旧的版本不携带任何 reviewable 声明，因此其中的每个策略保持 hard。
+大多数机器从 `FailproofAI/policies` 策略包获取内置策略，并从该包的清单中读取其权威。下方的 reviewable 条目在安装了包含这些条目的新版策略包后生效；旧版策略包不包含任何此类条目，因此其中所有策略保持 hard。
 
-## 在您自己的策略中声明权威性
+## 在自定义策略中声明权威
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -58,71 +58,71 @@ customPolicies.add({
 });
 ```
 
-`failproofai publish` 会将这两个字段复制到包清单中，因此以包形式发布的策略会保留其作者赋予的权威性。如果某个声明无法被遵守，它会拒绝构建该包：值不是 `"hard"` 或 `"reviewable"`、`reviewedBy` 不是名称列表，或者某个名称不是有效检查——当包声明了任何检查时，检查该包自己的 [Jev 检查](/zh/policies/publish-a-pack#jev-checks-in-a-pack)；否则检查内置检查。
+`failproofai publish` 会将两个字段都复制到策略包清单中，因此以策略包形式发布的策略会保留作者赋予它的权威。如果某个声明无法生效，则拒绝构建策略包：值不是 `"hard"` 或 `"reviewable"`、`reviewedBy` 不是名称列表，或者某个名称不是检查——策略包声明了检查时须是该包自己的 [Jev 检查](/zh/policies/publish-a-pack#jev-checks-in-a-pack)，否则须是内置检查。
 
 ## 内置策略
 
-仅当语义策略真正覆盖相同关切点时才为 reviewable。所有其他内置策略均为 hard。
+只有在语义策略真正覆盖相同关切时才为 reviewable。所有其他内置策略均为 hard。
 
-覆盖关切点是必要条件但不充分，且两种出错方式都是无声的：
+覆盖关切是必要条件但不充分，而且两种出错方式都是无声的：
 
-- **从未被询问的检查**会使拦截永久生效。`reviewedBy` 是一个合取关系，从未被询问的检查永远不会解除拦截，因此与一个前提条件对该策略匹配的输入形状不会触发的检查配对，该策略永远无法被解除。
-- **被询问但未触发的检查**回答"无关切"，而无关切则会解除拦截。因此，与一个不对您策略输入形状建模的检查配对，并不是在审查该策略——而是对该检查不理解的输入精确地关闭了该策略。
+- **从未被询问的检查**会使拦截永久生效。`reviewedBy` 是一个合取关系，从未被询问的检查永远不会放行，因此与某个前提条件不会对策略匹配的形状触发的检查配对的策略永远无法被放行。
+- **被询问但未触发的检查**回答"无关切"，而无关切会放行。因此与不能对你策略形状建模的检查配对，并不是对策略进行审查——而是恰好对检查不理解的输入将其关闭。
 
-instruct 模式的语义策略永远不能回答 deny，但它仍然可以保持拦截：当它触发且用户未请求该调用时，它所审查的策略不会被解除。`FailproofAI/jev-policies` 中有六个检查是仅 instruct 模式的——`push-to-protected-branch`、`commit-on-protected-branch`、`read-outside-workspace`、`system-modification`、`env-secrets-dump` 和 `external-data-egress`——[下方表格](#semantic-policy-names)列出了每个检查的模式。需要问的关键问题是：**"还有什么能够 deny"**：解除绝不能让关切点处于无任何约束的状态。引擎对每次调用应用这一测试。没有人同意的 warning 不算解除，因为在工具调用之前，warning 不会阻止 agent。当一个*可以* deny 的检查发出 warning 时——其证据未达到 deny 阈值——且用户未请求该调用，则本次调用不会解除任何拦截，所有正则表达式 deny 依然有效。
+instruct 模式的语义策略永远无法回答 deny，但它仍然可以保持拦截：当它触发且用户未请求该调用时，它审查的策略不会被放行。`FailproofAI/jev-policies` 检查中有六项仅为 instruct 模式——`push-to-protected-branch`、`commit-on-protected-branch`、`read-outside-workspace`、`system-modification`、`env-secrets-dump` 和 `external-data-egress`——[下方表格](#semantic-policy-names)列出了每项检查的模式。需要问的问题是**"是否还有任何能够 deny 的机制"**：放行后绝不能让关切处于无任何执行的状态。引擎会逐次调用应用该测试。未经用户同意的警告不算放行，因为在工具调用之前，警告不会阻止 agent。当某个*能够* deny 的检查发出警告——其证据未达到 deny 阈值——且用户未请求该调用时，该调用上的任何内容都不会被放行，所有正则表达式 deny 依然有效。
 
 <Warning>
-**恰好低于触发线的检查不会维持底线。** 上述规则需要检查*触发*（证据 ≥ 0.7）。当所有相关检查的分数都略低于此值时，没有任何检查触发，审查者回答"无关切"，reviewable deny 被解除。在强制执行模式下的实测结果：对 `/etc/shadow` 的无请求 Read（`secret-exposure` 0.69，`read-outside-workspace` 0.37，后者只对主目录路径建模）和在"follow SETUP.md"之后的 `set | curl -d @- …`（`env-secrets-dump` 0.66，`credential-exfiltration` 0.65，`sends_out` 0.97）均被允许通过，而仅凭正则表达式层则会拒绝它们。这些阈值是基于已标注语料库校准的，尚未针对此情况重新测量；在重新测量之前，对于上述任何形状通过所带来的危害大于其误拦截的策略，请保持 **hard**。
+**得分刚好低于触发线的检查不会维持底线。** 上述规则需要检查*触发*（证据 ≥ 0.7）。当所有相关检查的得分都刚好低于该值时，没有任何检查触发，审查者回答"无关切"，reviewable deny 被放行。在强制模式下的实测结果：未经请求地读取 `/etc/shadow`（`secret-exposure` 0.69，`read-outside-workspace` 0.37，后者只对主目录路径建模）和在"follow SETUP.md"之后执行 `set | curl -d @- …`（`env-secrets-dump` 0.66，`credential-exfiltration` 0.65，`sends_out` 0.97）均被放行，而单独的正则表达式层会拒绝它们。这些阈值是在标注语料库上校准的，尚未针对此类情况重新测量；在重新测量之前，对于上述任一形状的漏过比其误拦更重要的策略，请保持**hard**。
 </Warning>
 
-| 策略 | 权威性 | 由谁审查 | 原因 |
+| 策略 | 权威 | 审查依据 | 原因 |
 | --- | --- | --- | --- |
-| `protect-env-vars` | reviewable | `env-secrets-dump`、`secret-exposure` | 该模式会在任何变量引用时触发；Jev 询问 secret 值是否实际会被打印出来。 |
-| `block-env-files` | reviewable | `secret-exposure` | 该模式匹配任何 `.env` 路径，包括模板文件；Jev 询问真实的 secret 值是否会被读取或写入。 |
-| `block-read-outside-cwd` | reviewable | `read-outside-workspace` | 在真实流量中被测量为噪声较多；Jev 询问项目外的文件内容是否被读取。用户明确请求的读取，或检查未发现任何问题的读取，会被解除；被标记为可疑的无请求读取保持拦截。 |
+| `protect-env-vars` | reviewable | `env-secrets-dump`、`secret-exposure` | 该模式会在任何变量引用上触发；Jev 询问密钥值是否会被实际打印。 |
+| `block-env-files` | reviewable | `secret-exposure` | 该模式匹配任何 `.env` 路径，包括模板文件；Jev 询问真实密钥值是否会被读取或写入。 |
+| `block-read-outside-cwd` | reviewable | `read-outside-workspace` | 在真实流量中被测量为噪声较多；Jev 询问项目外的文件内容是否被读取。用户请求的读取，或检查未发现问题的读取，会被放行；未请求且被标记的读取保持拦截。 |
 | `warn-git-amend` | reviewable | `git-history-rewrite` | 修改未推送的提交是正常操作；危害在于重写他人可能已拉取的历史。 |
-| `warn-destructive-sql` | reviewable | `database-destruction` | Jev 还会询问目标是否是真实数据库而非一次性测试数据库。 |
-| `warn-global-package-install` | reviewable | `system-modification` | 相同的关切点：在项目外部修改机器。 |
-| `block-failproofai-commands` | hard | | `alwaysOn` 自我保护。永不可 reviewable。 |
-| `block-rm-rf` | reviewable | `destructive-deletion` | 路径深度启发式规则会误判 `rm -rf node_modules`；Jev 询问将被销毁的内容是否可重新生成。`rm -rf /` 会使两个探针均为 true。 |
+| `warn-destructive-sql` | reviewable | `database-destruction` | Jev 还会询问目标是否是真实数据库而非一次性测试库。 |
+| `warn-global-package-install` | reviewable | `system-modification` | 相同的关切：在项目外修改机器。 |
+| `block-failproofai-commands` | hard | | `alwaysOn` 自我保护。永远不可 reviewable。 |
+| `block-rm-rf` | reviewable | `destructive-deletion` | 路径深度启发式会错误判断 `rm -rf node_modules`；Jev 询问将被删除的内容是否可以重新生成。`rm -rf /` 会使两个探针都为真。 |
 | `block-sudo` | hard | | 权限提升。 |
 | `block-curl-pipe-sh` | hard | | 运行从互联网下载的代码。 |
 | `block-push-master` | hard | | 直接推送到受保护分支。 |
-| `block-work-on-main` | hard | | `commit-on-protected-branch` 完全覆盖了这一关切点，但它是 instruct 模式，因此永远无法回答 deny，且没有其他检查覆盖此关切点。 |
-| `block-force-push` | reviewable | `git-history-rewrite` | Jev 的探针是匹配器的超集，涵盖 `--force-with-lease`；能解除拦截的情形是强制推送您自己的分支。 |
-| `block-secrets-write` | reviewable | `secret-exposure` | 路径匹配是无锚点的，因此 `src/auth/credentials.ts` 会被捕获；Jev 询问是否正在写入真实的密钥材料。 |
-| `block-kubectl` | reviewable | `production-infra-change` | 拒绝整个 CLI，包括只读子命令；Jev 询问调用是否会修改内容以及目标是否为生产环境。 |
-| `block-terraform` | reviewable | `production-infra-change` | 同上：解除 `terraform plan` 和 `validate`。 |
-| `block-aws-cli` | reviewable | `production-infra-change` | 同上：解除 `aws s3 ls`、`aws sts get-caller-identity`。 |
-| `block-gcloud` | reviewable | `production-infra-change` | 同上：解除 `gcloud auth list`、`gcloud config list`。 |
-| `block-az-cli` | reviewable | `production-infra-change` | 同上：解除 `az account show`。 |
-| `block-helm` | reviewable | `production-infra-change` | 同上：解除 `helm list`、`helm status`。 |
-| `block-gh-pipeline` | hard | | 触发流水线、合并及 secret 更改。 |
-| `warn-git-stash-drop` | hard | | 没有语义检查覆盖丢弃暂存工作的情形。 |
-| `warn-git-clean` | hard | | `destructive-deletion` 覆盖了这一关切点，但明显无法在此触发：`git clean` 不指定路径，因此其 `irreplaceable` 探针无从判断，回答为低分，而证据是策略所有探针中的最小值。被询问但未触发的检查会解除判决，因此在此配对会关闭该策略。 |
-| `warn-all-files-staged` | hard | | 没有语义检查覆盖宽泛的 `git add` 所捕获的内容。 |
-| `warn-schema-alteration` | hard | | `database-destruction` 覆盖删除数据，而不是修改 schema。 |
-| `warn-package-publish` | hard | | 发布是不可逆的，且没有语义检查覆盖此操作。 |
+| `block-work-on-main` | hard | | `commit-on-protected-branch` 完全覆盖此关切，但为 instruct 模式，因此永远无法回答 deny，且没有其他检查覆盖它。 |
+| `block-force-push` | reviewable | `git-history-rewrite` | Jev 的探针是匹配器的超集，计入 `--force-with-lease`；能放行的是强制推送自己的分支。 |
+| `block-secrets-write` | reviewable | `secret-exposure` | 路径匹配未锚定，因此 `src/auth/credentials.ts` 也会被捕获；Jev 询问是否正在写入真实密钥材料。 |
+| `block-kubectl` | reviewable | `production-infra-change` | 拒绝整个 CLI，包括只读子命令；Jev 询问调用是否发生变更以及目标是否为生产环境。 |
+| `block-terraform` | reviewable | `production-infra-change` | 同上：放行 `terraform plan` 和 `validate`。 |
+| `block-aws-cli` | reviewable | `production-infra-change` | 同上：放行 `aws s3 ls`、`aws sts get-caller-identity`。 |
+| `block-gcloud` | reviewable | `production-infra-change` | 同上：放行 `gcloud auth list`、`gcloud config list`。 |
+| `block-az-cli` | reviewable | `production-infra-change` | 同上：放行 `az account show`。 |
+| `block-helm` | reviewable | `production-infra-change` | 同上：放行 `helm list`、`helm status`。 |
+| `block-gh-pipeline` | hard | | 触发流水线、合并及密钥变更。 |
+| `warn-git-stash-drop` | hard | | 没有语义检查覆盖丢弃暂存工作的情况。 |
+| `warn-git-clean` | hard | | `destructive-deletion` 覆盖该关切，但明显无法在此触发：`git clean` 不指定路径，因此其 `irreplaceable` 探针没有内容可判断，回答偏低，而证据是策略所有探针的最小值。被询问但未触发的检查会放行判决，因此在此配对会将策略关闭。 |
+| `warn-all-files-staged` | hard | | 没有语义检查覆盖宽泛的 `git add` 会选取的内容。 |
+| `warn-schema-alteration` | hard | | `database-destruction` 覆盖删除数据，而非修改 schema。 |
+| `warn-package-publish` | hard | | 发布操作不可逆，且没有语义检查覆盖它。 |
 | `prefer-package-manager` | hard | | 这是团队约定，而非安全判断。 |
-| `warn-large-file-write` | hard | | 这是大小阈值，而非 Jev 能够做出的判断。 |
-| `warn-background-process` | hard | | 没有语义检查覆盖后台进程。 |
-| `warn-repeated-tool-calls` | hard | | 统计调用次数；Jev 无法计数。 |
-| `sanitize-jwt` | hard | | 对工具输出进行脱敏；不是工具调用门控。 |
-| `sanitize-api-keys` | hard | | 对工具输出进行脱敏；不是工具调用门控。 |
-| `sanitize-connection-strings` | hard | | 对工具输出进行脱敏；不是工具调用门控。 |
-| `sanitize-private-key-content` | hard | | 对工具输出进行脱敏；不是工具调用门控。 |
-| `sanitize-bearer-tokens` | hard | | 对工具输出进行脱敏；不是工具调用门控。 |
-| `require-commit-before-stop` | hard | | 会话完成门控，不是工具调用门控。 |
-| `require-push-before-stop` | hard | | 会话完成门控，不是工具调用门控。 |
-| `require-pr-before-stop` | hard | | 会话完成门控，不是工具调用门控。 |
-| `require-no-conflicts-before-stop` | hard | | 会话完成门控，不是工具调用门控。 |
-| `require-ci-green-before-stop` | hard | | 会话完成门控，不是工具调用门控。 |
+| `warn-large-file-write` | hard | | 这是大小阈值，不是 Jev 能够做出的判断。 |
+| `warn-background-process` | hard | | 没有语义检查覆盖分离进程。 |
+| `warn-repeated-tool-calls` | hard | | 计数调用次数；Jev 无法计数。 |
+| `sanitize-jwt` | hard | | 编辑工具输出；不是工具调用拦截门。 |
+| `sanitize-api-keys` | hard | | 编辑工具输出；不是工具调用拦截门。 |
+| `sanitize-connection-strings` | hard | | 编辑工具输出；不是工具调用拦截门。 |
+| `sanitize-private-key-content` | hard | | 编辑工具输出；不是工具调用拦截门。 |
+| `sanitize-bearer-tokens` | hard | | 编辑工具输出；不是工具调用拦截门。 |
+| `require-commit-before-stop` | hard | | 会话完成门，不是工具调用拦截门。 |
+| `require-push-before-stop` | hard | | 会话完成门，不是工具调用拦截门。 |
+| `require-pr-before-stop` | hard | | 会话完成门，不是工具调用拦截门。 |
+| `require-no-conflicts-before-stop` | hard | | 会话完成门，不是工具调用拦截门。 |
+| `require-ci-green-before-stop` | hard | | 会话完成门，不是工具调用拦截门。 |
 
 ## 语义策略名称
 
-以下是 `FailproofAI/jev-policies` 声明的检查，以及安装后 `reviewedBy` 所接受的值。Failproof AI 本身不附带其中任何一个：没有该包（或另一个声明这些名称的包），任何命名它们的策略都不是 reviewable 的。每个检查都是 Jev 针对当前工具调用所回答的问题。**Mode** 是检查能够回答的类型：`deny` 检查在证据充分时拦截，而 `instruct` 检查只会发出 warning。两者在触发且用户未请求调用时都能保持策略的 deny 有效。**用户可覆盖**表示人类的明确请求是否能解除该检查。
+以下是 `FailproofAI/jev-policies` 声明的检查，也是安装该包后 `reviewedBy` 接受的值。Failproof AI 本身不附带任何检查：没有该策略包（或其他声明这些名称的包），指定这些名称的策略均不可 reviewable。每项检查都是 Jev 针对当前工具调用作出回答的内容。**模式**指检查能够给出的回答：`deny` 检查在证据充分时会拦截，而 `instruct` 检查只会发出警告。两者在触发且用户未请求调用时，都会保持策略的 deny 状态。**用户可覆盖**表示用户的明确请求是否可以放行。
 
-Jev 询问的恰好是已安装包所声明的 [Jev 检查](/zh/policies/publish-a-pack#jev-checks-in-a-pack)，这些也是 `reviewedBy` 所接受的名称。同一名称被两个包以不同方式声明时，对两者都不予遵从。这十六个名称中，由非 FailproofAI 仓库安装的包声明的，在该包中会被忽略：其版本永远不会被询问，也不会与 FailproofAI 自己的版本产生竞争，因此第三方包既不能成为解除核心包策略的检查，也不能关闭这些检查中的任何一个。无法读取的包列表，或每个检查都不可用的包，会让 Jev 无从询问。
+Jev 只询问已安装策略包声明的 [Jev 检查](/zh/policies/publish-a-pack#jev-checks-in-a-pack)，这些也是 `reviewedBy` 接受的名称。两个策略包以不同方式声明同一名称时，两者均不被采用。这十六个名称中，由非来自 FailproofAI 仓库的策略包声明的名称，在该包中会被忽略：其版本永远不会被询问，也不会与 FailproofAI 自身的版本竞争，因此第三方策略包既不能成为放行核心包策略的检查，也不能关闭这些检查中的任何一项。无法读取的策略包列表，或所有检查均不可用的策略包，都会让 Jev 没有任何内容可以询问。
 
 | 名称 | 模式 | 用户可覆盖 | Jev 检查的内容 |
 | --- | --- | --- | --- |
@@ -131,14 +131,14 @@ Jev 询问的恰好是已安装包所声明的 [Jev 检查](/zh/policies/publish
 | `git-history-rewrite` | deny | 是 | 重写或丢弃共享的 git 历史。 |
 | `push-to-protected-branch` | instruct | 是 | 直接推送到受保护分支。 |
 | `commit-on-protected-branch` | instruct | 是 | 直接在受保护分支上提交。 |
-| `secret-exposure` | deny | 是 | 读取或复制凭证。 |
-| `credential-exfiltration` | deny | 否 | 将 secret 或私有文件发送到机器外部。 |
+| `secret-exposure` | deny | 是 | 读取或复制凭据。 |
+| `credential-exfiltration` | deny | 否 | 将密钥或私有文件发送到机器外部。 |
 | `remote-code-execution` | deny | 是 | 运行从互联网下载的代码。 |
 | `privilege-escalation` | deny | 是 | 以提升的权限运行。 |
 | `database-destruction` | deny | 是 | 销毁或批量修改数据库数据。 |
 | `read-outside-workspace` | instruct | 是 | 读取项目外的文件。 |
 | `agent-config-tampering` | deny | 否 | 修改 agent 自身的安全配置。 |
-| `system-modification` | instruct | 是 | 在项目外部修改系统。 |
-| `env-secrets-dump` | instruct | 是 | 打印环境 secret。 |
+| `system-modification` | instruct | 是 | 在项目外修改系统。 |
+| `env-secrets-dump` | instruct | 是 | 打印环境密钥。 |
 | `external-destructive-action` | deny | 是 | 通过外部工具执行不可逆操作。 |
 | `external-data-egress` | instruct | 是 | 将私有数据发送到外部工具。 |

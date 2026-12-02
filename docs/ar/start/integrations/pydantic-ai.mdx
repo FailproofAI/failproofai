@@ -1,7 +1,7 @@
 ---
 title: "Pydantic AI"
 sidebarTitle: "Pydantic AI"
-description: "أداة تشخيص للوكلاء المكتوبة والأدوات واستدعاءات النماذج وإعادة المحاولات."
+description: "أدوات تجسيد العملاء المكتوبة والأدوات واستدعاءات النموذج والمحاولات المتكررة."
 icon: "/images/frameworks/pydantic-ai.svg"
 ---
 
@@ -11,16 +11,16 @@ icon: "/images/frameworks/pydantic-ai.svg"
 pip install 'failproofai-sdk[pydantic-ai]'
 ```
 
-مدعوم: `pydantic-ai-slim` 2.0 إلى 3.0. أزال 2.0 `Agent(instrument=...)` وقدم بروتوكول الإمكانية الذي بُني عليه هذا المحول، لذا لا يمكن تشخيص 1.x بهذه الطريقة.
+مدعوم: `pydantic-ai-slim` 2.0 إلى 3.0. أزال الإصدار 2.0 `Agent(instrument=...)` وأدخل بروتوكول الإمكانيات الذي يُبنى عليه هذا المحول، لذلك لا يمكن تجسيد 1.x بهذه الطريقة.
 
-## التشخيص
+## التجسيد
 
 ```python
 import failproofai_sdk
 from pydantic_ai import Agent
 
 failproofai_sdk.configure(environment="production")
-failproofai_sdk.instrument()          # قبل إنشاء أي Agent
+failproofai_sdk.instrument()          # قبل بناء أي Agent
 
 agent = Agent("openai:gpt-4o-mini", system_prompt="Be terse.")
 
@@ -29,31 +29,31 @@ with failproofai_sdk.session():
 ```
 
 <Warning>
-  يجب أن يعمل `instrument()` قبل إنشاء `Agent`. تُضاف الإمكانية عند الإنشاء، لذا الوكيل المبني في وقت مبكر لا يحمل أي شيء ولا يسجل شيئًا، بدون خطأ لأن لا شيء حدث خطأ. هذا هو السبب الأكثر شيوعًا للتتبع الفارغ مع هذا المحول.
+  يجب أن يتم تشغيل `instrument()` قبل بناء `Agent`. تُضاف الإمكانية عند البناء، لذا فإن وكيل مبني مسبقاً لا يحمل أي إمكانية ولا يسجل شيئاً، بدون خطأ لأنه لم يحدث شيء خاطئ. هذا هو السبب الأكثر شيوعاً للحصول على تتبع فارغ مع هذا المحول.
 </Warning>
 
-الوكلاء على نطاق الوحدة هو حيث يحدث هذا:
+الوكلاء في نطاق الوحدة هم حيث يحدث المشكلة:
 
 ```python
 # agents.py
-agent = Agent("openai:gpt-4o-mini")   # تم إنشاؤه في وقت الاستيراد
+agent = Agent("openai:gpt-4o-mini")   # مبني في وقت الاستيراد
 
 # main.py
 import failproofai_sdk
-failproofai_sdk.instrument()          # قم بتشغيل هذا أولاً
+failproofai_sdk.instrument()          # شغل هذا أولاً
 import agents                         # الآن يحصل الوكيل على الإمكانية
 ```
 
-تأكد من أنها اشتغلت:
+تأكد من أنه نجح:
 
 ```python
 print([type(c).__name__ for c in agent.root_capability.capabilities])
 # ['FailproofAI', 'ToolSearch', 'PendingMessageDrainCapability']
 ```
 
-يدمج Pydantic AI القائمة التي تمررها في `root_capability` واحد، لذا لا توجد سمة `agent.capabilities` للقراءة.
+يدمج Pydantic AI القائمة التي تمررها في `root_capability` واحد، لذا لا توجد خاصية `agent.capabilities` للقراءة.
 
-الوكلاء المبنيون أثناء التشخيص يحتفظون بالإمكانية، لذا يمكنك استدعاء `uninstrument()` وإعادة التشخيص دون إعادة بنائهم.
+الوكلاء المبنيون أثناء التجسيد يحافظون على الإمكانية، لذا يمكنك `uninstrument()` وإعادة التجسيد دون إعادة بناء.
 
 ## ما يتم تسجيله
 
@@ -61,13 +61,13 @@ print([type(c).__name__ for c in agent.root_capability.capabilities])
 | --- | --- |
 | تشغيل الوكيل | `agent_start`, `agent_end` |
 | طلب النموذج | `model_request`, `model_response`، مع استخدام الرموز |
-| استدعاء الأداة | `tool_use`, `tool_result`، مع الحجج التي أرسلها النموذج |
+| استدعاء الأداة | `tool_use`, `tool_result`، مع المعاملات التي أرسلها النموذج |
 | `ModelRetry` من أداة | `tool_result` يحمل خطأ |
-| استثناء غير معالج | `error`، ثم `agent_end` مع النتيجة `failed` |
+| استثناء غير معالج | `error`، ثم `agent_end` بنتيجة `failed` |
 
-لا توجد زوج hook ولا زوج للتدخل البشري هنا. ليس لدى Pydantic AI حد عقدة أو خطوة للتقويس وليس لديها توقف بشري مدمج، لذا لا يوجد شيء للربط. إذا بنيت أيًا منهما، أرسل الأحداث بنفسك — انظر [Custom agents](/ar/reference/custom-agents).
+لا توجد زوج خطاف ولا زوج موارد بشرية هنا. Pydantic AI لا يحتوي على حد عقدة أو خطوة ليتم وضع قوس حوله ولا توقف بشري مدمج، لذا لا يوجد شيء للتعيين. إذا بنيت أياً منهما، أطلق الأحداث بنفسك — انظر [Custom agents](/ar/reference/custom-agents).
 
-`output_type` لا يحدث فرقًا في التتبع. التشغيل المكتوب والتشغيل النصي ينتجان نفس الأحداث.
+`output_type` لا يختلف عن التتبع. تشغيل مكتوب وتشغيل سلسلة ينتجان نفس الأحداث.
 
 ## مثال
 
@@ -121,23 +121,23 @@ with failproofai_sdk.session():
         )
 ```
 
-في التتبع، تظهر `restock_eta` كـ `tool_result` يحمل خطأ، متبوعة باستدعاء نموذج آخر حيث يعمل الوكيل حوله، ولا يزال التشغيل ينتهي بـ `success`. يتم الاحتفاظ بكلا الواقعتين.
+في التتبع، تظهر `restock_eta` كـ `tool_result` تحمل خطأ، متبوعة باستدعاء نموذج آخر حيث يعمل الوكيل حوله، والتشغيل ينتهي بـ `success`. يتم الاحتفاظ بالحقائق.
 
-## الأخطاء وإعادة المحاولات والتحكم في التدفق
+## الأخطاء والمحاولات المتكررة والتحكم في التدفق
 
 يرفع Pydantic AI استثناءات لثلاثة أشياء مختلفة، والمحول يفصل بينها:
 
-| الاستثناء | يتم معاملته كـ | النتيجة |
+| الاستثناء | يُعتبر | النتيجة |
 | --- | --- | --- |
-| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | فشل أداة حقيقي | `tool_result` مع خطأ؛ لا يزال بإمكان التشغيل أن ينتهي بـ `success` |
+| `ModelRetry`, `ToolRetryError`, `ToolFailedError` | فشل أداة حقيقي | `tool_result` مع خطأ؛ التشغيل قد ينتهي بـ `success` |
 | `SkipToolExecution`, `SkipToolValidation`, `SkipModelRequest`, `CallDeferred`, `ApprovalRequired` | تحكم في التدفق | ليس خطأ؛ يتم توجيه التشغيل |
-| أي شيء آخر | فشل | `error`، ثم `agent_end` مع النتيجة `failed` |
+| أي شيء آخر | فشل | `error`، ثم `agent_end` بنتيجة `failed` |
 
-`ModelRetry` في المجموعة الأولى بقصد. يعني أن محاولة فشلت بحقيقة وطُلب من النموذج المحاولة مرة أخرى، وهذا ما يخصه حقل الخطأ في عرض الأداة. تصنيفها كتحكم في التدفق سيخفي فشل أداة حقيقي خلف تشغيل أخضر.
+`ModelRetry` في المجموعة الأولى عن قصد. يعني أن محاولة فشلت بحقيقة وطُلب من النموذج المحاولة مجدداً، وهذا هو المقصود من حقل خطأ نطاق الأداة. تصنيفها كتحكم في التدفق سيخفي أخطاء الأداة الحقيقية خلف تشغيل أخضر.
 
-## أسماء امتدادات الخطوات
+## سمّ امتدادات الأحداث الخاصة بك
 
-امتداد التشغيل الخاص بـ Pydantic AI يُسمى `agent`. لف الاستدعاء لإعطاؤه علامة اخترتها:
+امتداد التشغيل الخاص بـ Pydantic AI نفسه باسم `agent`. قم بالتفاف الاستدعاء لإعطاؤه تسمية اخترتها:
 
 ```python
 with failproofai_sdk.session():
@@ -145,18 +145,18 @@ with failproofai_sdk.session():
         agent.run_sync("...")
 ```
 
-امتداد الإطار ثم يتداخل تحت `inventory`، وهنا حيث تتدلى أحداث النموذج والأداة.
+امتداد الإطار ثم يتداخل تحت `inventory`، وهذا هو المكان الذي يتعلق به أحداث النموذج والأداة.
 
-احتفظ بـ `agent_id` بكثافة منخفضة. إنه الجانب الأساسي على كل سطح لوحة معلومات، لذا استخدم اسم دور، أبدًا UUID أو سلسلة لكل تشغيل.
+احتفظ بـ `agent_id` بتنوع منخفض. إنه الجانب الأساسي على كل سطح لوحة معلومات، لذا استخدم اسم دور، لا تستخدم UUID أو سلسلة لكل تشغيل.
 
 ## التحكم في الجلسة
 
-تم حلها بهذا الترتيب، أول تطابق يفوز:
+تم حلها بهذا الترتيب، أولى المطابقات تفوز:
 
 1. `instrument("pydantic_ai", session_id=...)`
-2. نطاق `failproofai_sdk.session()` المغلق
-3. `conversation_id` التشغيل، ثم `run_id`
-4. `uuid4().hex` مولد
+2. نطاق `failproofai_sdk.session()` المضمن
+3. `conversation_id` للتشغيل، ثم `run_id` الخاص به
+4. معرف UUID مولّد `uuid4().hex`
 
 ```python
 with failproofai_sdk.session(f"chat-{user_id}"):
@@ -169,45 +169,27 @@ with failproofai_sdk.session(f"chat-{user_id}"):
 failproofai_sdk.instrument(
     "pydantic_ai",
     session_id=None,          # ثبّت كل تشغيل على معرف جلسة واحد
-    capture_content=True,     # False يسقط التعليمات والإكمالات من الأحمال
+    capture_content=True,     # False يسقط المطالبات والإكمالات من الحمولات
 )
 ```
-
-## التقارير الذاتية
-
-أعط الوكيل أداة للقول بأنه عالق: حلقة، أداة معطلة أو بيانات اعتماد، سياق مفقود، طلب لا يستطيع القيام به.
-
-```python
-from pydantic_ai import Agent
-from failproofai_sdk.integrations.pydantic_ai import FailproofAI, self_report_tool
-
-agent = Agent("openai:gpt-5.6-sol", tools=[self_report_tool()])
-
-# أو دع الإمكانية تضيفها إلى الوكيل
-agent = Agent("openai:gpt-5.6-sol", capabilities=[FailproofAI(self_report=True)])
-```
-
-Pydantic AI `Tool` يحمل `tool_call_id` النموذج. `self_report=True` اختياري: الإمكانية خلاف ذلك تراقب فقط، وإضافة أداة تغير ما يراه النموذج.
-
-وصف الأداة وعدد `category` الخاص بها يأتي من `~/.failproofai/self-report.json` (فئات مؤسستك عندما تكون التقارير الذاتية مفعلة في Failproof AI Cloud، أو تعيينها محليًا باستخدام `failproofai self-report enable`)، وترجع إلى ست فئات مدمجة. وتجيب دائمًا بـ Recorded. وتغيير لا شيء؛ ينبثق الاستدعاء حدث `self_report` على جلسة الوكيل. للاحتفاظ به خارج النص الذي تظهره للمستخدمين، قم بالتصفية على `failproofai_sdk.is_self_report_tool(name)`. انظر [Self Reports](/ar/self-reports).
 
 ## المشاكل الشائعة
 
 <AccordionGroup>
-  <Accordion title="التشغيل يعمل لكن لا توجد أحداث">
-    تم إنشاء `Agent` قبل تشغيل `instrument()`. انظر التحذير أعلاه، وتحقق من `agent.root_capability.capabilities`.
+  <Accordion title="التشغيل يعمل ولكن لا تظهر أحداث">
+    تم بناء `Agent` قبل تشغيل `instrument()`. انظر التحذير أعلاه، وتحقق من `agent.root_capability.capabilities`.
   </Accordion>
 
   <Accordion title="استثناء عادي في أداة يقتل التشغيل">
-    `raise` العارية تنتشر؛ هذا هو تصميم Pydantic AI. للسماح للنموذج بالعمل حوله، ارفع `ModelRetry` برسالة يمكنه التصرف بناءً عليها. يتم تسجيل الفشل على أي حال.
+    تنتشر `raise` العارية؛ هذا هو تصميم Pydantic AI. للسماح للنموذج بالعمل حوله، ارفع `ModelRetry` برسالة يمكنه التصرف بناءً عليها. يتم تسجيل الفشل بأي حال.
   </Accordion>
 
-  <Accordion title="يوجد امتداد وكيل متداخل لم أنشئه">
-    هذا الطفل هو امتداد التشغيل الخاص بـ Pydantic AI، وهنا حيث تتدلى أحداث النموذج والأداة. أسقط نطاقك الخاص إذا كنت تريد امتدادًا واحدًا، على حساب الاسم المخصص.
+  <Accordion title="هناك امتداد وكيل متداخل لم أنشئه">
+    هذا الطفل هو امتداد التشغيل الخاص بـ Pydantic AI، وهذا هو المكان الذي يتعلق به أحداث النموذج والأداة. أسقط نطاقك الخاص إذا كنت تريد امتداداً واحداً، على حساب الاسم المخصص.
   </Accordion>
 
-  <Accordion title="Tracebacks تبدأ بعلامة اقتطاع">
-    مكدس الرسم البياني غير المتزامن في Pydantic AI أطول من حد حقل الحمل، والسطر الأخير من traceback هو الاستثناء نفسه. يتم قص هذا الحقل من الأمام وليس من الخلف، لذا السطر الذي تحتاجه ينجو.
+  <Accordion title="Tracebacks تبدأ برمز اختزال">
+    رسم بياني غير المتزامن من Pydantic AI أطول من حد حقل الحمولة، والسطر الأخير من التتبع هو الاستثناء نفسه. يتم قص هذا الحقل من الأمام وليس من الخلف، لذا يبقى السطر الذي تحتاجه.
   </Accordion>
 </AccordionGroup>
 
@@ -217,10 +199,10 @@ Pydantic AI `Tool` يحمل `tool_call_id` النموذج. `self_report=True` ا
   <Card title="كيف يعمل" icon="workflow" href="/ar/start/integrations/custom-agents#going-deeper">
     الأزواج والمعرفات ودورة حياة الجلسة والتسليم.
   </Card>
-  <Card title="اقرأ تتبعًا" icon="route" href="/ar/sessions/read-a-trace">
-    تابع السببية عبر الجلسة التي التقطتها للتو.
+  <Card title="قراءة تتبع" icon="route" href="/ar/sessions/read-a-trace">
+    اتبع السببية من خلال الجلسة التي التقطتها للتو.
   </Card>
   <Card title="أطر عمل أخرى" icon="plug" href="/ar/start/integrations">
-    LangGraph وCrewAI وLlamaIndex والوكلاء المخصصين.
+    LangGraph و CrewAI و LlamaIndex والوكلاء المخصصين.
   </Card>
 </Columns>

@@ -8,10 +8,7 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-dark.png" />
-  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/assets/logos/failproof-light.png" alt="failproof ai" width="320" />
-</picture>
+<img src="https://d2wq11aau0arks.cloudfront.net/failproof/fa_updated_full.svg" alt="failproof ai" width="220" />
 
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily?language=TypeScript" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/69722?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-69722" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/69722/daily" alt="FailproofAI%2Ffailproofai | Trendshift" width="250" height="55"/></a>
@@ -26,38 +23,21 @@
 
 **תרגומים:** [简体中文](../../docs/i18n/README.zh.md) · [日本語](../../docs/i18n/README.ja.md) · [한국어](../../docs/i18n/README.ko.md) · [Español](../../docs/i18n/README.es.md) · [Português](../../docs/i18n/README.pt-br.md) · [Deutsch](../../docs/i18n/README.de.md) · [Français](../../docs/i18n/README.fr.md) · [Русский](../../docs/i18n/README.ru.md) · [हिन्दी](../../docs/i18n/README.hi.md) · [Türkçe](../../docs/i18n/README.tr.md) · [Tiếng Việt](../../docs/i18n/README.vi.md) · [Italiano](../../docs/i18n/README.it.md) · [العربية](../../docs/i18n/README.ar.md) · [עברית](../../docs/i18n/README.he.md)
 
-## שלח אג'נטים שלעולם לא נכשלים.
-
-האג'נט שלך הפעיל `rm -rf` בספרייה הלא נכונה. הוא קרא את `.env` לתוך ההקשר שלו. הוא בילה 
-ארבעים דקות בחזרה על אותו קול שבור, ואז אמר לך שהמשימה הושלמה.
-**Failproof חי בזמן הריצה של האג'נט שלך ושומע כל אירוע hook שהוא משדר**: הסשן מתחיל, כל prompt, כל קול כלי והתוצאה שלו, תת-אג'נטים צפים, 
-הקשר עמוד לפי עמוד, הרגע שהוא מנסה להפסיק. **הוא יכול לפעול על כל אחד מהם**: חסום את הפעולה הרעה לפני שהיא מתבצעת, הנחה את האג'נט באמצע הריצה, או שלח אותו חזרה לעבודה כשהוא מסיים מוקדם. ואז הוא לומד מכל כישלון, כך שהרתיעה של האג'נט שלך משתפרת עם כל ריצה.
-
-**37% → 69%** הצלחת משימה בכישלונות שמדיניות הכירה. אותו מודל, ללא 미-tuning
-([FIRE study](https://befailproof.ai/research/runtime-policies/))<br />
-**~0.7 ms** p50 לכל בדיקת מדיניות, מתוך Rust daemon בנתיב חם<br />
-**12 רתיעות אג'נט**, ממשק API מדיניות אחד: Claude Code, Codex, Cursor, Hermes, OpenClaw ועוד
-
-קוד פתוח וחינמי להתחלה. התקן את CLI, התחבר לענן Failproof, והביקורת הראשונה שלך מתחילה בהיסטוריית האג'נטים שלך האמיתית.
+**ניטור והטלת אכיפה על כל מנוף שבו מריצים Agents.** בכל מקום שבו מריצים את Agents שלך, אנחנו רואים את זה — ואנחנו יכולים להגיד לא. Failproof מתחבר ל-12 מנופי agents — CLIs קוד כמו Claude Code ו-Codex, שערי צ'אט כמו Hermes, assistants בעצמאות עצמית כמו OpenClaw — לוכדים כל הרצה וחוסמים קריאות כלים מסוכנות לפני ביצוע. 39 מדיניות מובנות. זליגה אפס. פועל ברמה מקומית.
 
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/readme-arch-hq.gif" alt="Failproof AI בפעולה" width="800" />
+  <img src="https://raw.githubusercontent.com/FailproofAI/failproofai/main/readme-arch-hq.gif" alt="Failproof AI in action" width="800" />
 </p>
 
 ---
 
-## רתיעות נתמכות
+## מנופים נתמכים
 
-שתים עשרה רתיעות בשתי מחלקות: עשרה CLIs קידוד ושתיים שערים של צ'ט וסייע
-(Hermes, OpenClaw).
+שנים עשר מנופים בשתי מחלקות — עשרה CLIs קוד, ושני שערי צ'אט ו-assistant (Hermes, OpenClaw). API מדיניות אחד והיסטוריית הפעלה אחת על כולם. מה שמדיניות יכולה לחסום הוא לפי מנוף: עצירת קריאת כלים לפני ביצוע מתוודאת בכל שנים עשר, שערי קצה הרצה בשמונה. ה[מטריצה לפי מנוף](https://docs.befailproof.ai/reference/harnesses#enforcement-capability) רשמת את האירועים שכל אחד מהם מכבד.
 
-בונה את האג'נט שלך, בכל framework או ללא framework? דווח על הריצות שלו דרך
-[Python SDK](https://docs.befailproof.ai/reference/custom-agents) או
-[TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript),
-שנותנים לך זימון, סשנים, הערכות וביקורות. אכיפה שם צריכה hook בזמן הריצה שלך.
-[דבר איתנו](mailto:support@befailproof.ai) ואנחנו נעמיד אותה.
+Agents שפועלים בשום אחד מהם דיווח דרך [ה-Python SDK](https://docs.befailproof.ai/reference/custom-agents), שנותן לך ניתוח, הפעלות וביקורות. אכיפה שם צריכה ווי בסביבת ההרצה שלך — [דברו איתנו](mailto:support@befailproof.ai) ואנחנו נמפה אותה.
 
 {/* A 6-column table instead of inline <img> runs: table columns never re-wrap,
      so the grid stays 2×6 at any window width (scrolling on very narrow screens
@@ -153,96 +133,42 @@
   </tr>
 </table>
 
----
-
-## להתחיל: מצא איפה האג'נטים שלך נכשלים, ואז עצור את זה
+## התקנה
 
 ```sh
 npm install -g failproofai
-failproofai config                # hook the agents שלך, התחבר לענן Failproof (חינם)
-failproofai backfill --since 7d   # הביא את שבוע האחרון של ריצות כבר בדיסק
+failproofai config                             # חוט את ה-agents שלך ו-daemon
+failproofai policies add FailproofAI/policies  # בחר מה להטיל
+failproofai                                    # לוח בקרה ב-localhost:8020
 ```
 
-1. **התחבר.** `failproofai config` מוצא כל אג'נט במכונה זו, hook לכל אחד,
-   מתחיל את ה-daemon ברקע, ומחתם אתך לענן Failproof בדפדפן שלך. עדיין ללא חשבון? קח אחד בדיוק שם, בתוכנית החינמית.
-2. **מלא את הפערים.** האג'נטים שלך התחילו לרוץ במשך שבועות, והיסטוריה זו כבר בדיסק
-   זה. `failproofai backfill --since 7d` שולח את שבעת הימים האחרונים
-   ([for supported harnesses](https://docs.befailproof.ai/reference/failproof-cli#backfill-per-harness)),
-   כך שתתחיל עם ראיות אמיתיות במקום לוח מחוונים ריק.
-3. **ביקורת.** ברגע שריצות נחתות, Cloud מתחילה את הביקורת הראשונה שלך בעצמה. זה קורא
-   את הסשנים שלך, מקבץ מה שהשתבש לתוך מצבי כישלון בעלי שם, והופך כל אחד לתוך **insight**, עם הסשנים שמוכיחים את זה. התוכנית החינמית כוללת ביקורות
-   בכל חודש.
-4. **חבר מדיניות שנבנתה עבור האג'נטים שלך.** פתח insight והכה **prevent this →**.
-   Failproof מעבר מדיניות לאותו כישלון מדויק ובודק אותה כנגד עבר כלי
-   קריאות של האג'נטים שלך. אתה אז מתפרש אותה לכל מכונה, צופה קודם או אכיפה
-   מיד.
+ההגדרה מתחברת את ההוקים ובוחרת אפס מדיניות — הפקודה השנייה הזו היא מה שמוציא מגבלות על המכונה, וכל חבילה מוקלדת באותו אופן (`failproofai policies add <owner>/<repo>`; `policies show <owner>/<repo>` קורא אחת ראשונה). הרץ `failproofai config` ללא טרמינל — CI, קונטיינר, agent שמנהל אותה — וזה מיישם במקום לשאול. על מכונה שלא הוגדרה מעולם, כל פקודה אחרת מריץ את אותה אשף קודם; השבת את זה עם `FAILPROOFAI_NO_FIRST_RUN=1`.
 
-הגדרת CI, container, או הנחת אג'נט להפעיל את ההתקנה? `failproofai config`
-מבחין שאין אחד לשאול ומחיל את ברירות המחדל ללא הנחיות.
+עד שחבילה תגיע, הדבר היחיד שמטיל אכיפה הוא `block-failproofai-commands`, שתמיד פועל ולא ניתן להשבתה או השהיה: agent שיכול להשהות אכיפה יכול להשבית כל מדיניות אחרת.
 
 ---
 
-## מדיניות אחת, כל רתיעה
+## מה זה עוצר
 
-כל רתיעה דוברת ניב שלה:
-- Claude Code קורא פסק דין JSON, בעוד שה-droid של Factory עוצר רק בקוד יציאה 2.
-- Cursor מכריח תור נוסף עם `followup_message`.
-- OpenCode ו-OpenClaw אין להם hooks shell בכלל, רק plugins in-process, ו-Hermes
-  טוען plugin Python מקורי.
-- אפילו לכלי shell יש שישה שמות: `Bash`, `terminal`, `Execute`, `shell`,
-  `run_command`, `exec`.
+| מדיניות | מה זה חוסם |
+|---|---|
+| `block-env-files` | קריאות של קבצי `.env` וקבצי סוד אחרים |
+| `warn-repeated-tool-calls` | ה-agent לולאה בקריאה זהה |
+| `block-sudo` | הסלמת הרשאות |
+| `warn-destructive-sql` | `DROP`, `TRUNCATE`, `DELETE` ללא גבול |
+| `block-terraform` / `block-kubectl` | שינויים שלא זוקפו לתשומת לב לתשתיות חיות |
+| `block-rm-rf` | מחיקת קבצים רקורסיבית |
+| `block-force-push` / `block-push-master` | `git push --force`, דחיפות ישירות ל-`main` |
 
-Failproof תורגם את כל זה:
-- כל אירוע מפות על קבוצה קנונית אחת של 29 (`SessionStart`, `UserPromptSubmit`,
-  `PreToolUse`, `PostToolUse`, `SubagentStop`, `PreCompact`, `Stop`, …).
-- כל שם כלי וטיעון מפות על צורה קנונית אחת.
-- כל פסק דין מתורגם חזרה לצורה המדויקת שרתיעה זו מציית.
+כל אחת מהן משער את הקריאה *לפני* ביצוע, כך שהן מחזיקות בכל שנים עשר מנופים. ארבע הראשונות חלות על כל agent שיכול לקרוא לכלי; שלושת האחרונים הם המועדפים של המפתחים — CLIs קוד הם מחלקת המנוף שאנו מכסים בעומק. משפחת `sanitize-*` נפרדת: היא רצה לאחר שכלי חוזר, כך שהיא מדווחת על סוד בפלט כלים ולא שומרת אותה מהקשר.
 
-אז מדיניות שנכתבה פעם כנגד `Bash` חוסמת את אותו פקודה ב-Claude Code, Codex,
-Hermes ו-Goose. שער "הפעל את הבדיקות לפני שתעצור" שולח את האג'נט חזרה לעבודה על
-כל רתיעה שיש לה hook turn-end.
-
-כל חוזה מאומת כנגד CLI זה וקבוע, עם מה שהוא אומת, ב-
-מטריקס יכולת שחד הבדיקה בודק כל טענה כנגד. חסימה לפני קול כלי מאומתת על כל שתים עשרה רתיעות; שערים turn-end
-על שמונה. [מטריקס per-harness](https://docs.befailproof.ai/reference/harnesses#enforcement-capability)
-מראה בדיוק אילו אירועים כל אחד כובד.
+→ [כל 39 מדיניות מובנות](https://docs.befailproof.ai/policies/packs)
 
 ---
 
-## מדיניות, כתובה עבור האג'נטים שלך
+## המדיניויות שלך
 
-מדיניות יכולה להאזין לכל אחד מאירועים אלה. לפני קול כלי, היא יכולה לחסום את הפקודה
-בגלוי. כאשר prompt מגיע, היא יכולה להוסיף הקשר. כאשר האג'נט מנסה להפסיק, היא
-יכולה לשלוח אותו חזרה כדי לסיים את העבודה. כל מה שהוא מחליט, האג'נט נאמר למה. יש
-שני סוגי מדיניות, ואתה יכול לערבב אותם:
-
-- **Code.** JavaScript רגיל, לכל דבר שתוכל לבדוק בדיוק: נתיבים, פקודות,
-  טיעונים, מגבלות. זה רק קוד, כך שהוא יכול להתקשר למודל שלך משלך גם כן.
-- **Decision model.** שאלות כן/לא בשפה אנגלית רגילה שJev, המסווג המהיר שלנו,
-  עונה עליהן לכל קול כנגד מה שהמשתמש בעצם ביקש. ה-`rm -rf build/`
-  שביקשת עובר דרך; ה-`rm -rf ~` שחמקה לתוכנית לא. השתמש בו
-  לקריאות השיפוט שאף regex לא יכול לעשות.
-
-**אתה לא צריך לכתוב אף אחד מהם.** Failproof כותב אותם עבורך. פתח insight ב-
-Cloud והכה **prevent this →**, או תאר את הכלל בחיתוך. Failproof מעבר
-מדיניות, בודק אותה כנגד עבר כלי קריאות של האג'נטים שלך, ומתפרש אותה לכל
-מכונה, צפיית ראשונה או אכיפה מיד.
-
-כמה דוגמאות של מה שמדיניות יכולה לתפוס, ומה היא עושה בעניין זה:
-
-| דוגמה | מה היא תופסת | עושה |
-|---|---|---|
-| `block-env-files` | קריאות של `.env` ו-files סודות אחרים | **חוסמת** |
-| `block-kubectl` | שינויים לא סקור לתשתית חיה | **חוסמת** |
-| `warn-destructive-sql` | `DROP`, `TRUNCATE`, unbounded `DELETE` | **מוזהרת** את האג'נט ונותנת לו להחליט |
-| `warn-repeated-tool-calls` | האג'נט לופ על אותו קול נכשל | **מוזהרת** את האג'נט לשנות גישה |
-| `no-refunds-over-limit` *(שלך)* | אג'נט תמיכה מאשר החזר שהוא לא מורשה | כל מה שתחליט |
-| `no-production-writes` *(שלך)* | כתיבת קבצים עריכה לנתיבי ייצור (הקוד למטה; פקודות shell לא בדוקות) | **חוסמת** |
-
-עדיף לכתוב אחד בעצמך? שמור אותו ב-`.failproofai/policies/` כמו,
-`no-production-writes-policies.mjs` וזה טוען באופן אוטומטי
-([naming rules](https://docs.befailproof.ai/reference/policy-sdk#convention-files)). Commit
-זה, וכל חברים שלך שהאג'נטים שלהם מפעילים Failproof קבל אותו ב-pull הבא שלהם.
+השלך קובץ לתוך `.failproofai/policies/` — הוא טוען באופן אוטומטי, לא צריך דגלים. התחייב אותו והצוות כולו מקבל אותו בדחיפה הבאה.
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -251,7 +177,6 @@ customPolicies.add({
   name: "no-production-writes",
   match: { events: ["PreToolUse"] },
   fn: async (ctx) => {
-    if (!["Write", "Edit"].includes(ctx.toolName ?? "")) return allow();
     if (ctx.toolInput?.file_path?.includes("production"))
       return deny("Writes to production paths are blocked.");
     return allow();
@@ -259,81 +184,33 @@ customPolicies.add({
 });
 ```
 
-כל מדיניות חוזרת על אחת משלוש החלטות: `allow()`, `deny(message)`, או
-`instruct(message)`. האחרון הוא הכוח העל כתום שלנו. במקום לסדוק את האג'נט
-לקיר, היא מנחה אותו ("הפעל את הבדיקות לפני שתעצור", "השתמש בנתונים בשלב ביניים")
-והאג'נט מתקן קורס בעצמו.
+שלוש החלטות זמינות לכל מדיניות:
 
-→ [כתוב מדיניות](https://docs.befailproof.ai/policies/editor) ·
-[Decision-model policies](https://docs.befailproof.ai/policies/jev) ·
-[עוד דוגמאות](https://docs.befailproof.ai/policies/packs)
+| החלטה | השפעה |
+|---|---|
+| `allow()` | התר את הפעולה |
+| `deny(message)` | חסום אותה — ההודעה חוזרת ל-agent |
+| `instruct(message)` | תן לזה לעבור, אבל הוסף הקשר להנחיה הבאה של ה-agent |
 
----
-
-## בנוי עבור אג'נטים שרצים בעצמם
-
-בדיקה שעולה כלום יכולה לרוץ על כל אירוע, כל הזמן. זה מה שמאפשר לך
-הנח אג'נט עוד עצמאות, לא פחות:
-
-- **תת-אלפית שנייה, על כל אירוע.** `failproofaid` הוא Rust daemon עם עובד
-  מדיניות חם מראש מאחורי unix socket owner-only. בדיקה שעלתה ~700 ms כעת
-  לוקח ~0.7 ms בـ p50, כך שמדיניות יכולה לראות כל אירוע של כל סשן והאג'נט
-  לעולם לא מרגיש את זה. [איך קיבלנו שם →](https://befailproof.ai/blog/sub-millisecond-agent-enforcement/)
-- **תמיד על, אפילו כשאתה לא.** זה רץ כשירות מערכת מ-boot, ללא
-  כניסה צריכה. עבודות בלילה, cron רצים וסשנים מנוותקים קבל את אותה הגנה
-  כמו זה בטרמינל שלך.
-- **daemon אחד, תמיד בסנכרון.** אותו תהליך משלחנות כל ריצה לענן ו-keeps
-  המדיניויות שלך עדכניות, כך שמדיניות שאתה מאשר מגעת לכל מכונה ללא
-  redeploy.
-- **אג'נטים שאומרים כשהם תקועים.** [Self Reports](https://docs.befailproof.ai/self-reports)
-  נותן לכל אג'נט `report` כלי עבור looping, אישור שבור, הקשר חסר או בקשה
-  שהוא לא יכול לעשות. אין מדיניות יכולה לחסום את הקול, וכל דוח נוחת על
-  הסשן שלו, כך שתראה היכן אג'נטים תקועים ללא קריאה כל תמלול. זה על
-  כברירת מחדל; `failproofai self-report disable` (או ענן switch) הופכת את זה off.
+→ [כתוב מדיניות](https://docs.befailproof.ai/policies/editor)
 
 ---
 
-## Failproof Cloud: רתיעה שמשפרת את עצמה
+## ניטור
 
-משמרות גנריות כתובות לכל אחד's agent. Failproof Cloud בנוי עבור
-**שלך**, מ-**עקבות של האג'נט שלך**, בין אם אתה מפעיל אג'נט אחד או מאה.
+אכיפה היא חצי אחד. החצי השני הוא לראות מה ה-agent בעצם עשה.
 
-כל ריצה מזין לולאה שעושה את הרתיעה סביב האג'נט שלך טוב יותר:
+הרץ `failproofai` ללא טיעונים וזה משרת לוח בקרה ב-`localhost:8020` קורא את היסטוריית ההרצה כבר על המכונה שלך — אין חשבון, אין הרשמה, כלום עוזב את הקופסה. אתה מקבל רשימת הפעלות, סדר קריאות מודל, קריאות כלים והחלטות ווי בתוך כל הרצה, מה שנחסם ומה המדיניות אמרה ל-agent, וביקורת במצב לא מקוון (`failproofai audit`) שסורקת את ההיסטוריה שלך לדפוסים מסוכנים ומציעה מדיניויות לעצור אותם.
 
-1. **Trace.** כל prompt, מודל קול, קול כלי וגם תוצאה, חי וניתן לשיחזור, עם
-   תת-אג'נטים מקבילים על הנתיבים שלהם, זמן פקידות, עלות וחלונות הקשר, ו-SQL
-   על כל זה.
-2. **Audit.** ביקורות קורא את הסשנים שלך בלוח זמנים וקובץ מה שהשתבש ל-
-   מצבי כישלון בעלי שם: הלולאות, כלים לא נכונים ו-quiet give-ups שהם ספציפיים לאג'נט שלך. כל אחד הופך ל**insight**, תמך על ידי הסשנים שמוכיחים את זה.
-3. **Check.** הפוך insight לביקורת שדירוג כל סשן חדש עבורו, על ידי
-   קוד, מודל הוויתור, שופט LLM או אג'נט. כאשר הכישלון חוזר,
-   התראות להגיע לך על Slack, דוא"ל או חתום webhook.
-4. **Fix.** הכה **prevent this →** ו-Failproof כתב את המדיניות לאותו כישלון מדויק. זה
-   בודק את המדיניות כנגד קול כלי עבר של האג'נט שלך, ואז מתפרש אותה,
-   צפיית ראשונה או אכיפה מיד.
-5. **Repeat.** הביקורת הבאה רצה על עקבות שבהם לא יכול להיות שהכישלון הזה קורה
-   עוד, ומוצא את הבא.
+→ [לוח בקרה מקומי](https://docs.befailproof.ai/reference/local-dashboard) ·
+[קרא עקבול](https://docs.befailproof.ai/sessions/read-a-trace) ·
+[ביקורת מקומית](https://docs.befailproof.ai/audits/local-audit)
 
-המודל לעולם לא משתנה. הרתיעה סביבו לומד מכל כישלון. זו הרעיון
-מאחורי [FIRE study](https://befailproof.ai/research/runtime-policies/) שלנו, איפה
-מדיניויות שהפיקו מכישלונות של אג'נט לקחו הצלחת משימה מ-**37% ל-69%** על
-הכישלונות שהם הכירו. אותו מודל, ללא micro-tuning.
+**Failproof AI Observability** היא הצד המארח של אותו מודל נתונים, לצוותים שמריצים agents על פני צי: כל הרצה מכל מנוף במקום אחד, גרף ביצוע עם תת-agents מקביל בנתיבים שלהם, p50/p95/p99 latency עבור מודלים, כלים וווי, עלות לכל מודל וניתוח חלון הקשר, ניתוח שגיאות, SQL על העקבול שלך עם לוחות משתפים, הערכות הניקוד על ידי השירות שלך, ביקורות מתוזמנות שהופכות כשלים חוזרים להוכחות מרוכזות, והתראות שנמשלחו ל-Slack, דוא״ל או webhook חתום. Self-hosting בקלסטר שלך זמין בתוכנית Enterprise.
 
-> מדיניות "הביקורות היו החלק ששינה את הדרך שלנו פעל. אנחנו עכשיו יש פחות
-> אירוע, פחות בזבוז קומפיוטציה, וספינה מהירה יותר."
-> — Pratheep Velicherla, CTO, Testsigma
-
-שאל את **failproof agent** כל דבר על האג'נט שלך בשפה אנגלית רגילה, או משוך
-את אותם נתונים לכלים שלך דרך [MCP server](https://docs.befailproof.ai/reference/mcp),
-[Slack](https://docs.befailproof.ai/reference/slack) וה-`fp` CLI.
-
-התחל עם אג'נט אחד בתוכנית החינמית: 5,000 ריצות חודשיות, אין כרטיס. Self-hosting בתוך
-הקלטר שלך זמין בתוכנית Enterprise.
-
-→ [התחל חינם](https://app.befailproof.ai) ·
-[Pricing](https://befailproof.ai/pricing) ·
-[Quickstart](https://docs.befailproof.ai/start/quickstart) ·
-[Book a demo](https://befailproof.ai/get-a-demo)
+→ [הפעלות](https://docs.befailproof.ai/sessions/overview) ·
+[ביקורות](https://docs.befailproof.ai/audits/overview) ·
+[הזמן הדגמה](https://befailproof.ai/get-a-demo)
 
 ---
 
@@ -341,44 +218,43 @@ customPolicies.add({
 
 | התחל | |
 |---|---|
-| [Quickstart](https://docs.befailproof.ai/start/quickstart) | התקן, חבר רתיעה, ראה את הריצה הראשונה |
-| [Concepts](https://docs.befailproof.ai/start/concepts) | איך מערכת hook פועלת |
-| [Supported harnesses](https://docs.befailproof.ai/reference/harnesses) | כל 12, ומה כל אחד יכול אכוף |
+| [Quickstart](https://docs.befailproof.ai/start/quickstart) | התקן, חבר מנוף, ראה את ההרצה הראשונה |
+| [מושגים](https://docs.befailproof.ai/start/concepts) | איך מערכת הווי עובדת |
+| [מנופים נתמכים](https://docs.befailproof.ai/reference/harnesses) | כל 12, וכל אחד יכול להטיל |
 
-| תצפית | |
+| שקוף | |
 |---|---|
-| [Sessions](https://docs.befailproof.ai/sessions/overview) | עקוב אחר ריצה: מודלים, כלים, שגיאות, זמן פקידות |
-| [Read a trace](https://docs.befailproof.ai/sessions/read-a-trace) | מה גרף הביצוע אומר לך |
-| [Audits](https://docs.befailproof.ai/audits/overview) | מצא דפוסי כישלון על פני סשנים רבים |
-| [Evaluations](https://docs.befailproof.ai/evaluations/overview) | ניקוד כל סשן עם קוד, מודל הוויתור או שופט LLM |
+| [הפעלות](https://docs.befailproof.ai/sessions/overview) | עקוב אחרי הרצה: מודלים, כלים, שגיאות, latency |
+| [קרא עקבול](https://docs.befailproof.ai/sessions/read-a-trace) | מה גרף הביצוע אומר לך |
+| [ביקורות](https://docs.befailproof.ai/audits/overview) | מצא דפוסי כשל על פני הפעלות רבות |
+| [לוח בקרה מקומי](https://docs.befailproof.ai/reference/local-dashboard) | `localhost:8020`, אין צורך בחשבון |
 
-| אכוף | |
+| הטל | |
 |---|---|
-| [Write a policy](https://docs.befailproof.ai/policies/editor) | מתוך insight, מתוך חיתוך, או בקוד |
-| [Decision-model policies](https://docs.befailproof.ai/policies/jev) | Jev שופט קריאות כנגד מה שהמשתמש ביקש |
-| [Configuration](https://docs.befailproof.ai/policies/local-configuration) | סקופים קונפיג, כללי מיזוג וברמות מדיניות |
+| [חבילות מדיניות](https://docs.befailproof.ai/policies/packs) | מדיניויות Failproof AI, וחבילות מחוב המדיניות |
+| [כתוב מדיניות](https://docs.befailproof.ai/policies/editor) | מביקורת, או בקוד |
+| [הגדרה](https://docs.befailproof.ai/policies/local-configuration) | היקפי הגדרה, כללי מיזוג ופרמטרים של מדיניות |
 
-| כלי מודים של האג'נט שלך | |
+| כלי את ה-agent שלך | |
 |---|---|
-| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | דוח ריצות מאג'נט עם אפילו רתיעה |
-| [TypeScript SDK](https://docs.befailproof.ai/reference/custom-agents-typescript) | אותם אירועים מ-Node agent |
-| [Policy SDK](https://docs.befailproof.ai/reference/policy-sdk) | `allow` / `deny` / `instruct` reference |
+| [Python SDK](https://docs.befailproof.ai/reference/custom-agents) | דווח על הרצות מ-agent ללא מנוף |
+| [Policy SDK](https://docs.befailproof.ai/reference/policy-sdk) | הפניית `allow` / `deny` / `instruct` |
 
 ---
 
 ## רישיון
 
-MIT עם [Commons Clause](https://commonsclause.com/) — חינם לשימוש פנימי וישיר; מכירה מסחרית של failproofai עצמו דורש הסכם נפרד. ראה [LICENSE](../../LICENSE) לקבל את הטקסט המלא.
+MIT עם [Commons Clause](https://commonsclause.com/) — חינם לשימוש פנימי ואישי; מכירת הטלות מחדש של failproofai עצמה דורשת הסכם נפרד. ראה [LICENSE](../../LICENSE) לטקסט המלא.
 
 ---
 
 ## תרומה
 
-ראה [CONTRIBUTING.md](../../CONTRIBUTING.md). מדיניויות חדשות, מקרי קצה, ותרגומים כולם ברוכים.
+ראה [CONTRIBUTING.md](../../CONTRIBUTING.md). מדיניויות חדשות, מקרי קצה, ותרגומים כולם מוזמנים.
 
 ---
 
-בנוי בחיבה על ידי [befailproof.ai](https://befailproof.ai) ב-SF ו-Bengaluru.
+בנוי עם ❤️ על ידי [befailproof.ai](https://befailproof.ai) ב-SF ובנגלור.
 
 
 </div>

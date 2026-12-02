@@ -1,43 +1,43 @@
 ---
 title: "Phân tích cảm xúc"
-description: "Tìm các tin nhắn thể hiện sự bực dọc, bối rối và chỉnh sửa bằng điểm cảm xúc Jev."
+description: "Tìm các tin nhắn thể hiện sự bực dọc, khó hiểu và sửa chữa bằng điểm cảm xúc Jev."
 icon: "smile"
 ---
 
-Jev chấm điểm mỗi tin nhắn mà người dùng gửi cho agent của bạn từ 0 đến 100 cho bốn cảm xúc — **tức giận**, **bực dọc**, **vui vẻ** và **bối rối** — cũng như ba tín hiệu về hiệu suất của agent:
+Jev đánh giá từng tin nhắn mà người dùng gửi cho các agents của bạn theo thang điểm 0 đến 100 cho bốn cảm xúc — **tức giận**, **bực dọc**, **vui vẻ** và **khó hiểu** — cùng ba tín hiệu về hiệu suất của agent:
 
-- **Chỉnh sửa**: người dùng nói rằng agent đã làm sai điều gì đó.
-- **Giải quyết**: người dùng xác nhận rằng agent đã giải quyết vấn đề của họ.
-- **Hoài nghi**: người dùng đặt câu hỏi về độ chính xác của câu trả lời từ agent hoặc liệu nó có thực sự hoạt động hay không.
+- **Sửa chữa**: người dùng nói rằng agent đã làm sai điều gì đó.
+- **Giải quyết**: người dùng xác nhận agent đã giải quyết vấn đề của họ.
+- **Hoài nghi**: người dùng đặt câu hỏi về tính đúng đắn của câu trả lời từ agent hoặc liệu agent có thực hiện công việc đó hay không.
 
-Sử dụng phân tích cảm xúc để tìm các cuộc trò chuyện nơi mọi người đang mất kiên nhẫn, những agent bị người dùng liên tục chỉnh sửa, và những câu trả lời có hiệu quả tốt. Đây là chức năng chấm điểm tích hợp sẵn của Jev; bạn không cần phải tạo bất kỳ đánh giá nào. Để tạo câu hỏi trả lời cố định của riêng bạn, [tạo một đánh giá Jev](/vi/evaluations/jev).
+Sử dụng phân tích cảm xúc để tìm các cuộc hội thoại nơi mọi người đang mất kiên nhẫn, các agents mà họ liên tục sửa chữa, và các phản hồi được đón nhận tốt. Đây là tính năng tính điểm Jev tích hợp sẵn; bạn không cần phải tạo một đánh giá. Để tạo câu hỏi trả lời cố định của riêng bạn, [tạo một đánh giá Jev](/vi/evaluations/jev).
 
 <Note>
-  Phân tích cảm xúc bị tắt cho đến khi quản trị viên bật nó cho tổ chức. Jev tạo một yêu cầu chấm điểm cho mỗi tin nhắn và nhận tin nhắn đó cùng với câu trả lời của agent trước khi chấm. Chấm điểm sử dụng ngân sách mô hình của tổ chức bạn.
+  Phân tích cảm xúc bị tắt cho đến khi quản trị viên bật nó cho tổ chức. Jev thực hiện một yêu cầu tính điểm cho mỗi tin nhắn và nhận tin nhắn đó cùng với phản hồi của agent trước khi nhận. Tính điểm sử dụng ngân sách mô hình của tổ chức bạn.
 </Note>
 
 ## Bật nó lên
 
-1. Đi tới **cài đặt → chung**.
-2. Dưới **phép đo**, bật **cảm xúc con người** và xác nhận.
+1. Đi tới **settings → general**.
+2. Dưới **measurements**, bật **human sentiment** và xác nhận.
 
-Các tin nhắn từ ngày cuối cùng sẽ được chấm điểm trước. Sau đó, các tin nhắn mới sẽ được chấm điểm trong vòng một hoặc hai phút sau khi đến.
+Các tin nhắn từ ngày hôm qua được tính điểm trước tiên. Sau đó, các tin nhắn mới được tính điểm trong vòng một hoặc hai phút sau khi đến.
 
-## Tìm cuộc trò chuyện để xem xét
+## Tìm một cuộc hội thoại để xem xét
 
-Mở **theo dõi → cảm xúc**. Lọc theo thời gian, môi trường, agent hoặc ID phiên. Tiêu đề hiển thị số tin nhắn và phiên, cho thấy có bao nhiêu tin nhắn được **đánh dấu**, và ghi tên tín hiệu hàng đầu. Một tin nhắn được đánh dấu khi điểm tức giận, bực dọc, chỉnh sửa, bối rối hoặc hoài nghi đạt 35 trên 100.
+Mở **trace → sentiment**. Lọc theo thời gian, môi trường, agent hoặc ID phiên. Header hiển thị số lượng tin nhắn và phiên, cho biết có bao nhiêu tin nhắn được **đánh dấu**, và liệt kê tín hiệu hàng đầu. Một tin nhắn được đánh dấu khi điểm tức giận, bực dọc, sửa chữa, khó hiểu hoặc hoài nghi đạt 35 trên 100.
 
-![Bảng điều khiển Cảm xúc hiển thị số tin nhắn và phiên, tin nhắn được đánh dấu, và điểm Jev theo thời gian.](/images/dashboard/sentiment-overview.png)
+![Bảng điều khiển Sentiment hiển thị số lượng tin nhắn và phiên, các tin nhắn được đánh dấu, và điểm Jev theo thời gian.](/images/dashboard/sentiment-overview.png)
 
-Sử dụng **Điểm theo thời gian** để so sánh các tín hiệu. Chọn các điểm để hiển thị, sau đó chọn một điểm để xem các tin nhắn trong khoảng thời gian đó. Bảng **Theo agent** cho thấy nơi tín hiệu được tập trung. Trong **Tin nhắn**, sắp xếp theo điểm âm mạnh nhất hoặc chọn một điểm duy nhất. Mở một tin nhắn trong phiên của nó để đọc cuộc trò chuyện xung quanh trước khi quyết định điều gì đã thất bại.
+Sử dụng **Score over time** để so sánh các tín hiệu. Chọn các điểm để hiển thị, sau đó chọn một điểm để xem các tin nhắn trong khoảng thời gian đó. Bảng **By agent** cho biết tín hiệu tập trung ở đâu. Trong **Messages**, sắp xếp theo điểm âm mạnh nhất hoặc chọn một điểm duy nhất. Mở một tin nhắn trong phiên của nó để đọc cuộc hội thoại xung quanh trước khi quyết định điều gì không thành công.
 
-![Danh sách tin nhắn Cảm xúc được sắp xếp theo điểm âm mạnh nhất, với liên kết tới mỗi phiên nguồn.](/images/dashboard/sentiment-messages.png)
+![Danh sách tin nhắn Sentiment được sắp xếp theo điểm âm mạnh nhất, với liên kết tới mỗi phiên nguồn.](/images/dashboard/sentiment-messages.png)
 
-## Những tin nhắn nào được chấm điểm
+## Những tin nhắn nào được tính điểm
 
 Chỉ những tin nhắn mà người dùng viết:
 
-- Tin nhắn mà agent tùy chỉnh của bạn ghi nhận là đầu vào của con người bằng SDK.
-- Lời nhắc được gõ vào Claude Code, Codex, OpenCode, pi, Hermes và OpenClaw, khi bảng ghi lại phiên được gửi (mặc định). Công việc lên lịch, hướng dẫn được tiêm, chuyển giao agent con và văn bản khác mà thời gian chạy của agent viết không được chấm điểm. Và không có các lần chạy không tương tác như `claude -p`, `codex exec` và `hermes -z`: một script đã viết những lời nhắc đó, không phải người dùng.
+- Tin nhắn mà các agents tùy chỉnh của bạn ghi lại dưới dạng thông tin đầu vào của con người với SDK.
+- Các lời nhắc được gõ vào Claude Code, Codex, OpenCode, pi, Hermes và OpenClaw, khi các bản ghi lại phiên được gửi (mặc định). Các công việc được lập lịch, hướng dẫn được tiêm, chuyển giao agent con và văn bản khác mà chính runtime của agent viết không được tính điểm. Cũng không có các lần chạy không tương tác như `claude -p`, `codex exec` và `hermes -z`: một script đã viết những lời nhắc đó, chứ không phải một người.
 
-Chấm điểm đánh giá các từ riêng của người dùng. Một hướng dẫn ngắn gọn, thẳng thắn như "sửa lại" không được tính là tức giận, và đặt câu hỏi không được tính là bối rối. Một yêu cầu mới không phải là chỉnh sửa, và lời cảm ơn riêng lẻ không được tính là đã giải quyết.
+Tính điểm đánh giá các từ riêng của người dùng. Một hướng dẫn ngắn gọn, thô bạo như "fix it" không được tính là sự tức giận, và đặt câu hỏi không được tính là sự khó hiểu. Một yêu cầu mới không phải là sửa chữa, và lời cảm ơn một mình không tính là giải quyết.

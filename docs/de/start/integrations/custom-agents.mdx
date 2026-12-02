@@ -5,9 +5,9 @@ description: "Instrumentiere einen selbst geschriebenen Agenten oder ein Framewo
 icon: "code"
 ---
 
-Für Agenten, die du selbst geschrieben hast, oder für Frameworks, für die Failproof AI keinen Adapter bereitstellt. Es gibt nichts zu instrumentieren: Du sendest die Events direkt.
+Für einen selbst geschriebenen Agenten oder ein Framework, für das Failproof AI keinen Adapter hat. Es ist nichts zu instrumentieren: Du sendest die Events selbst.
 
-Das ist dieselbe API, die die vier Framework-Adapter intern verwenden. Sie sind lediglich Übersetzungsschichten darüber.
+Das ist dieselbe API, die die vier Framework-Adapter im Hintergrund nutzen. Sie sind lediglich Übersetzungsschichten darüber.
 
 ## Installation
 
@@ -30,23 +30,23 @@ with failproofai_sdk.session():                 # ein Durchlauf
             t.output = search(q)                # ein Tool-Aufruf
 ```
 
-Von oben nach unten gelesen, erklärt sich jede Ebene von selbst:
+Von oben nach unten gelesen, sagt es genau das, was es bedeutet:
 
-| Einschließen mit | Bedeutung |
+| Umschließen mit | Bedeutet |
 | --- | --- |
 | `session()` | Diese Events gehören zum selben Durchlauf |
-| `agent()` | Etwas erledigt Arbeit – gib ihm einen Namen, den du in einer Liste wiedererkennen würdest |
-| `tool_call()` | Dies ist ein Tool-Aufruf, und das ist sein Ergebnis |
+| `agent()` | Etwas erledigt Arbeit – gib ihm einen Namen, den du in einer Liste erkennen würdest |
+| `tool_call()` | Das ist ein Tool, und hier ist sein Rückgabewert |
 
-Und was jede Ebene tatsächlich sendet:
+Und was jeder Scope tatsächlich sendet:
 
 | Scope | Sendet | Zweck |
 | --- | --- | --- |
-| `session()` | Nichts | Bindet eine Session-ID und gruppiert einen Durchlauf |
+| `session()` | Nichts | Bindet eine Session-ID, gruppiert einen Durchlauf |
 | `agent()` | `agent_start`, `agent_end` | Klammert eine Arbeitseinheit ein |
-| `tool_call()` | `tool_use`, `tool_result` | Klammert einen Tool-Aufruf ein und misst ihn |
+| `tool_call()` | `tool_use`, `tool_result` | Klammert ein Tool ein und misst es |
 
-Alles innerhalb kann `session_id` und `agent_id` weglassen. Die Scopes binden die Identität an Kontextvariablen, und jeder Event-Aufruf liest sie von dort – du musst IDs nie durch deine Funktionen durchreichen.
+Alles darin kann `session_id` und `agent_id` weglassen. Die Scopes binden die Identität auf Kontextvariablen, und jeder Event-Aufruf liest sie zurück – du musst IDs nie durch deine Funktionen durchreichen.
 
 Alle drei funktionieren sowohl mit `async with` als auch mit `with`.
 
@@ -59,36 +59,35 @@ with failproofai_sdk.session():
             ...
 ```
 
-## Wie ein Scope geschlossen wird
+## Wie ein Scope schließt
 
-`agent()` behandelt Ausnahmen für dich:
+`agent()` behandelt Exceptions für dich:
 
 | Was passiert ist | Events | Ergebnis |
 | --- | --- | --- |
-| Keine Ausnahme | `agent_end` | `success` |
+| Keine Exception | `agent_end` | `success` |
 | `Exception` | `error`, dann `agent_end` | `failed` |
 | `KeyboardInterrupt`, `SystemExit` | `error`, dann `agent_end` | `failed` |
-| `CancelledError`, `GeneratorExit` | Nur `agent_end` | `cancelled` |
+| `CancelledError`, `GeneratorExit` | nur `agent_end` | `cancelled` |
 
-Der Fehler wird vor `agent_end` gesendet, weil das Dashboard den Span bei `agent_end` schließt und alles danach keinem Span mehr zugeordnet wird. Eine Stornierung ist kein Fehler, daher verschmutzen abgebrochene Durchläufe die Fehleransicht nicht. Die Ausnahme wird immer erneut ausgelöst: Ein Scope schluckt sie niemals.
+Der Fehler wird vor `agent_end` gesendet, weil das Dashboard den Span bei `agent_end` schließt und alles danach keinem Span mehr zugeordnet wird. Eine Stornierung ist kein Fehler, daher verschmutzen abgebrochene Durchläufe die Fehlerübersicht nicht. Die Exception wird immer erneut ausgelöst: Ein Scope verschluckt sie nie.
 
 ## Die Event-Methoden
 
-Sechzehn Methoden in sieben Familien. Die meisten kommen als Paare – du sendest den Öffner, dann den Schließer, und das SDK misst die Zeitspanne dazwischen.
+Fünfzehn Methoden in sechs Familien. Die meisten kommen paarweise – du sendest den Öffner, dann den Schließer, und das SDK misst den Span dazwischen.
 
 | Familie | Öffnet | Schließt | Eigenständig |
 | --- | --- | --- | --- |
-| **Agents** | `agent_start` | `agent_end` | — |
+| **Agenten** | `agent_start` | `agent_end` | — |
 | | `agent_pause` | `agent_resume` | — |
-| **Models** | `model_request` | `model_response` | — |
+| **Modelle** | `model_request` | `model_response` | — |
 | **Tools** | `tool_use` | `tool_result` | — |
 | **Hooks** | `hook_triggered` | `hook_completed` | — |
-| **Humans** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
-| **Failures** | — | — | `error` |
-| **Self Reports** | — | — | `self_report` |
+| **Menschen** | `human_wait` | `human_input` | `human_pause`, `human_interrupt` |
+| **Fehler** | — | — | `error` |
 
 <Tip>
-  Bevorzuge die Scopes – `agent()` und `tool_call()` – wo immer sie passen. Sie garantieren das schließende Event, auch wenn der Body eine Ausnahme wirft. Greife direkt auf diese Methoden zurück, wenn dein Kontrollfluss keine Verschachtelung erlaubt, z. B. bei einem Modellaufruf innerhalb einer Hilfsfunktion.
+  Bevorzuge die Scopes – `agent()` und `tool_call()` – wo immer sie passen. Sie garantieren das schließende Event, auch wenn der Body eine Exception wirft. Greife direkt auf diese Methoden zurück, wenn dein Kontrollfluss nicht verschachtelt ist, z. B. bei einem Modellaufruf innerhalb eines Hilfsfunktions.
 </Tip>
 
 <CodeGroup>
@@ -149,16 +148,16 @@ failproofai_sdk.event.error(
   | `human_wait` / `human_input` | Der **Agent hat eine Person gefragt** – ein Freigabe-Gate, eine Rückfrage |
   | `human_pause` / `human_interrupt` | Eine **Person hat auf den Agenten eingewirkt** – ein Stopp-Button, eine Operator-Pause |
 
-  Kein Framework signalisiert das zweite Paar – du musst es daher immer selbst senden.
+  Kein Framework signalisiert das zweite Paar – das musst du immer selbst senden.
 </Note>
 
 <Warning>
-  **Übergib `request_id`, wenn Modellaufrufe gleichzeitig laufen.** Ohne sie werden Anfragen und Antworten in Ankunftsreihenfolge pro Agent gepaart – und gleichzeitige Aufrufe werden falsch gepaart, sodass jede Antwort der falschen Anfrage zugeordnet wird.
+  **Übergib `request_id`, wenn Modellaufrufe parallel laufen.** Ohne sie werden Anfragen und Antworten in Eingangsreihenfolge pro Agent gepaart – und parallele Aufrufe werden falsch gepaart, sodass jede Antwort der falschen Anfrage zugeordnet wird.
 </Warning>
 
 ## Beispiel
 
-Eine Tool-Calling-Schleife gegen die OpenAI-API, ohne Agent-Framework:
+Eine Tool-Calling-Schleife gegen die OpenAI API, ohne Agent-Framework:
 
 ```python
 import json
@@ -172,7 +171,7 @@ MODEL = "gpt-4o-mini"
 
 
 def turn(messages: list):
-    """Ein Modellaufruf, eingeschlossen vom Paar."""
+    """Ein Modellaufruf, eingerahmt durch das Paar."""
     failproofai_sdk.event.model_request(model=MODEL, messages=messages)
     reply = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
     usage = reply.usage
@@ -187,7 +186,7 @@ def turn(messages: list):
 
 with failproofai_sdk.session():
     with failproofai_sdk.agent("inventory", goal="price report"):
-        for _ in range(4):          # begrenzt; eine unbegrenzte Agentenschleife ist ein eigener Fehler
+        for _ in range(4):          # begrenzt; eine unbegrenzte Agent-Schleife ist ein eigener Fehler
             message = turn(messages)
             if not message.tool_calls:
                 break
@@ -205,44 +204,46 @@ with failproofai_sdk.session():
                 })
 ```
 
-Das erzeugt dieselben sechs Event-Typen, die ein Adapter liefern würde. Die vollständige, ausführbare Version mit den Tool-Definitionen liegt im SDK-Repository unter `docs/manual/examples/`.
+Das erzeugt dieselben sechs Event-Typen, die ein Adapter liefern würde. Die vollständige
+ausführbare Version inklusive Tool-Definitionen liegt im SDK-Repository unter
+`docs/manual/examples/`.
 
-## Threads und async
+## Threads und Async
 
-Kontextvariablen werden automatisch in asyncio-Tasks übertragen. In neue Threads werden sie nicht übertragen, weil ein Thread mit einem leeren Kontext startet.
+Kontextvariablen werden automatisch in asyncio-Tasks übertragen. In neue Threads werden sie nicht übertragen, da ein Thread mit einem leeren Kontext startet.
 
 ```python
 # asyncio: nichts zu tun
 async with failproofai_sdk.session():
     await asyncio.gather(worker(1), worker(2))
 
-# Threads: den Callable einwickeln
+# Threads: Callable einwickeln
 pool.submit(failproofai_sdk.propagate(work), x)
 threading.Thread(target=failproofai_sdk.propagate(work)).start()
 loop.run_in_executor(None, failproofai_sdk.propagate(work), x)
 ```
 
-Ohne `propagate()` lösen die Events des Workers einen `TypeError` aus, der den Fix benennt, anstatt ohne Session zu landen. Das ist bewusst so: Ein Event ohne Session wird beim Ingest übersprungen und mit `200` beantwortet – das ist genau der stille Fehler, den die Identitätsschicht verhindern soll.
+Ohne `propagate()` wirft das Worker-Event einen `TypeError`, der den Fix benennt, anstatt auf keiner Session zu landen. Das ist beabsichtigt: Ein Event ohne Session wird beim Ingest übersprungen und mit `200` beantwortet – das ist genau der stille Fehler, den die Identitätsschicht verhindern soll.
 
 ## Ein Framework ohne Adapter instrumentieren
 
-Jedes Agent-Framework bietet dieselben drei Ansatzpunkte. Bilde sie ab und du hast einen vollständigen Trace – die vier mitgelieferten Adapter tun nichts anderes.
+Jedes Agent-Framework gibt dir dieselben drei Nahtpunkte. Mappe sie und du hast eine vollständige Trace – die vier mitgelieferten Adapter tun nichts anderes.
 
-| Ansatzpunkt | Was du schreibst | Was landet |
+| Der Nahtpunkt | Was du schreibst | Was landet |
 | --- | --- | --- |
 | Der Durchlauf | `session()` + `agent()` | `agent_start`, `agent_end` |
 | Jedes Tool | `tool_call()` | `tool_use`, `tool_result` |
 | Jeder Modellaufruf | Das `model_*`-Paar | `model_request`, `model_response` |
 
 <Steps>
-  <Step title="Den Durchlauf einschließen">
+  <Step title="Den Durchlauf einrahmen">
     ```python
     with failproofai_sdk.session():
         with failproofai_sdk.agent(agent_name, goal=task):
             result = framework.run(task)
     ```
   </Step>
-  <Step title="Jedes Tool einschließen">
+  <Step title="Jedes Tool einrahmen">
     In was auch immer das Framework als Tool-Wrapper oder Middleware bezeichnet.
 
     ```python
@@ -265,31 +266,31 @@ Jedes Agent-Framework bietet dieselben drei Ansatzpunkte. Bilde sie ab und du ha
 </Steps>
 
 <Tip>
-  **Gibt es eine Node-, Step- oder Middleware-Grenze, die es wert ist, sichtbar zu sein?** Wickle sie in ein Hook-Paar – `hook_triggered` / `hook_completed` – nicht in ein verschachteltes `agent()`. `agent_id` ist eine Low-Cardinality-Facette, und ein Eintrag pro Node überflutet sie. Hook-Spans werden genauso dargestellt und liefern dir Latenzen pro Node.
+  **Hast du eine Node-, Step- oder Middleware-Grenze, die es wert ist, sichtbar zu sein?** Wickle sie in ein Hook-Paar – `hook_triggered` / `hook_completed` – und nicht in ein verschachteltes `agent()`. `agent_id` ist eine Facette mit niedriger Kardinalität, und ein Eintrag pro Node überfüllt sie. Hook-Spans werden genauso dargestellt und geben dir Latenz pro Node.
 </Tip>
 
 <Note>
-  **Manuell und automatisch lassen sich kombinieren.** Ein Adapter, der innerhalb eines handgeschriebenen Scopes läuft, schließt sich dieser Session an und wird dem Agenten untergeordnet – du erhältst einen Baum statt zwei, was nützlich ist, wenn du ein Framework selbst neben einem unterstützten instrumentierst.
+  **Manuell und automatisch komponieren.** Ein Adapter, der innerhalb eines manuell erstellten Scopes läuft, schließt sich dieser Session an und wird diesem Agenten untergeordnet – du bekommst einen Baum statt zwei. Das ist nützlich, wenn du ein Framework selbst instrumentierst, das neben einem unterstützten läuft.
 </Note>
 
 <Accordion title="Warum es keinen AutoGen-Adapter gibt">
-  Zwei Gründe, und die drei obigen Ansatzpunkte sind die Antwort auf beide:
+  Zwei Gründe, und die drei Nahtpunkte oben sind die Antwort auf beide:
 
   - `autogen-core` wird seit September 2025 nicht mehr gepflegt.
-  - AG2 bietet keinen prozessweiten Registrierungspunkt, der dem der anderen Frameworks entspricht, sodass die Instrumentierung bedeutet, jeden Agenten an jeder Konstruktionsstelle einzuwickeln.
+  - AG2 bietet keinen prozessweiten Registrierungspunkt, der dem Hook-System der anderen Frameworks entspricht – die Instrumentierung erfordert daher das Einwickeln jedes Agenten an jeder Konstruktionsstelle.
 
-  Die Ansatzpunkte von Hand abzubilden erfasst dieselben Events mit derselben Genauigkeit wie ein mitgelieferter Adapter.
+  Das manuelle Mappen der Nahtpunkte zeichnet dieselben Events mit derselben Genauigkeit auf wie ein mitgelieferter Adapter.
 </Accordion>
 
 ## Tiefer eintauchen
 
-Wie die Aufzeichnung tatsächlich funktioniert. Nichts davon ist erforderlich, um loszulegen.
+Wie die Aufzeichnung tatsächlich funktioniert. Nichts davon ist nötig, um loszulegen.
 
 <AccordionGroup>
 
-<Accordion title="Wie eine Aufzeichnung aussieht, pro Framework" icon="eye">
+<Accordion title="Wie eine Aufzeichnung pro Framework aussieht" icon="eye">
 
-Jede Aufzeichnung hat dieselbe Form: Ein Span öffnet sich, Arbeit verschachtelt sich darin, und jedes öffnende Event erhält ein schließendes.
+Jede Aufzeichnung hat dieselbe Form: Ein Span öffnet sich, Arbeit wird darin verschachtelt, und jedes öffnende Event bekommt ein schließendes.
 
 ```mermaid
 flowchart LR
@@ -301,9 +302,9 @@ flowchart LR
     C --> E(["agent_end"])
 ```
 
-Das **Paar** ist die Einheit. Jedes schließende Event trägt eine Dauer, die das SDK ab dem öffnenden Event misst.
+Das **Paar** ist die Einheit. Jedes schließende Event trägt eine Dauer, die das SDK vom öffnenden Event an misst.
 
-Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, die mit dem SDK ausgeliefert werden, Modellname normalisiert. Beachte, wie viel ein einziger Aufruf zurückliefert.
+Unten ist ein realer Durchlauf pro Framework – aufgenommen aus den Beispielen, die mit dem SDK mitgeliefert werden, Modellname normalisiert. Beachte, wie viel von einem einzigen Aufruf zurückkommt.
 
 <Tabs>
   <Tab title="LangGraph">
@@ -324,7 +325,7 @@ Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, d
     14  +5.721s  agent_end         LangGraph · success
     ```
 
-    Nodes werden zu Hook-Paaren, sodass du Latenzen pro Node erhältst, ohne die Agentenliste zu überfüllen.
+    Nodes werden zu Hook-Paaren, sodass du Latenz pro Node erhältst, ohne die Agentenliste zu überfüllen.
   </Tab>
 
   <Tab title="CrewAI">
@@ -341,7 +342,7 @@ Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, d
     10  +5.739s  agent_end         crew · success
     ```
 
-    Die `role` jedes Agenten wird zu seinem Span-Namen, sodass sich Latenz und Token-Verbrauch pro Rolle aufschlüsseln lassen.
+    Die `role` jedes Agenten wird zu seinem Span-Namen, sodass Latenz und Token-Verbrauch pro Rolle aufgeschlüsselt werden.
   </Tab>
 
   <Tab title="LlamaIndex">
@@ -361,7 +362,7 @@ Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, d
     26  +7.038s  agent_end         Agent · success
     ```
 
-    Die Agentenschleife selbst ist sichtbar, nicht nur ihre Modellaufrufe.
+    Die Agent-Schleife selbst ist sichtbar, nicht nur ihre Modellaufrufe.
   </Tab>
 
   <Tab title="Pydantic AI">
@@ -376,7 +377,7 @@ Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, d
     8  +8.119s  agent_end         agent · success
     ```
 
-    Keine Hook-Paare: Pydantic AI hat keine Node- oder Step-Grenzen, die eingeschlossen werden könnten.
+    Keine Hook-Paare: Pydantic AI hat keine Node- oder Step-Grenzen zum Einrahmen.
   </Tab>
 
   <Tab title="Custom agents">
@@ -399,7 +400,7 @@ Nachfolgend ein echter Durchlauf pro Framework – erfasst aus den Beispielen, d
 
 **Es gibt kein Session-End-Event.** Eine Session ist nichts, das du schließt – sie ist eine Gruppe von Events, die eine `session_id` teilen.
 
-Der Status wird aus der Form des Traces abgeleitet:
+Der Status wird aus der Form der Trace abgeleitet:
 
 | Status | Wann |
 | --- | --- |
@@ -408,15 +409,15 @@ Der Status wird aus der Form des Traces abgeleitet:
 | `error` | Nichts ist offen, und mindestens ein Event ist fehlgeschlagen |
 | `done` | Nichts ist offen, und nichts ist fehlgeschlagen |
 
-Eine Session endet also, wenn jedes Paar geschlossen ist. Die Adapter senden `agent_end` für dich, und beim Beenden schließen sie alles noch Offene und markieren es als unvollständig – ein abgestürzter Durchlauf wird als `done` mit einer sichtbaren Lücke abgeschlossen, anstatt hängenzubleiben.
+Eine Session endet also, wenn jedes Paar geschlossen ist. Die Adapter senden `agent_end` für dich, und beim Teardown schließen sie alles noch Offene und markieren es als unvollständig – ein abgestürzter Durchlauf wird als `done` mit einer sichtbaren Lücke abgeschlossen, statt hängen zu bleiben.
 
 <Note>
-  Deshalb kann eine Session zwei Aufrufe umspannen. Ein LangGraph-`interrupt()` pausiert den Durchlauf, der Root-Span bleibt bewusst offen, und der wiederaufnehmende Aufruf schließt ihn. Beide Aufrufe gehören zu einer Session.
+  Deshalb kann eine Session zwei Aufrufe umspannen. Ein LangGraph `interrupt()` pausiert den Durchlauf, der Root-Span bleibt absichtlich offen, und der fortsetzende Aufruf schließt ihn. Beide Aufrufe gehören zu einer Session.
 </Note>
 
 </Accordion>
 
-<Accordion title="Identität: session_id, agent_id und wer sie prägt" icon="fingerprint">
+<Accordion title="Identität: session_id, agent_id und wer sie vergibt" icon="fingerprint">
 
 `session_id` und `agent_id` sind bei jeder Event-Methode optional. Werden sie weggelassen, werden sie aus dem umschließenden Scope aufgelöst:
 
@@ -426,35 +427,35 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-Sie explizit zu übergeben funktioniert weiterhin und hat Vorrang. Ist nichts gebunden und nichts übergeben, löst der Aufruf einen `TypeError` aus, der den Fix benennt, anstatt ein Event ohne Session zu senden, das beim Ingest übersprungen und mit `200` beantwortet würde.
+Sie explizit zu übergeben funktioniert weiterhin und hat Vorrang. Wenn nichts gebunden und nichts übergeben wurde, wirft der Aufruf einen `TypeError`, der den Fix benennt, anstatt ein Event ohne Session zu senden, das beim Ingest übersprungen und mit `200` beantwortet werden würde.
 
-Scopes binden Identität an Kontextvariablen. Diese werden automatisch in asyncio-Tasks übertragen, aber nicht in neue Threads – wickle einen Worker in `failproofai_sdk.propagate()` ein.
+Scopes binden die Identität auf Kontextvariablen. Diese werden automatisch in asyncio-Tasks übertragen, aber nicht in neue Threads – wickle einen Worker in `failproofai_sdk.propagate()` ein.
 
-#### Wer welche ID prägt
+#### Wer welche ID vergibt
 
-| ID | Geprägt von | Hinweise |
+| ID | Vergeben von | Hinweise |
 | --- | --- | --- |
-| `session_id` | Du oder das SDK | `session("chat-42")` wird wörtlich übernommen; weggelassen generiert das SDK einen `uuid4().hex` |
-| `agent_id` | Du oder das Framework | Aus `agent("analyst")`, einer CrewAI-`role`, einem `FunctionAgent.name`. Ein UUID-ähnlicher Wert wird abgelehnt und ersetzt |
-| `tool_call_id`, `hook_id`, `request_id` | Du oder das Framework | Adapter verwenden die eigenen Run-IDs des Frameworks wieder, weshalb Paare Thread-Wechsel überleben |
-| **Event-ID** | **Cloud, beim Ingest** | Das SDK sendet keine |
-| **`dedup_key`** | **Cloud, beim Ingest** | Ein Hash aus Org, Session, Zeitstempel, Typ und Payload. Das ist die echte Identität – sie lässt einen wiederholten Batch zusammenfallen, anstatt ihn zu duplizieren |
+| `session_id` | Dir oder dem SDK | `session("chat-42")` wird direkt verwendet; weggelassen generiert das SDK ein `uuid4().hex` |
+| `agent_id` | Dir oder dem Framework | Aus `agent("analyst")`, einer CrewAI-`role`, einem `FunctionAgent.name`. Ein UUID-ähnlicher Wert wird abgelehnt und ersetzt |
+| `tool_call_id`, `hook_id`, `request_id` | Dir oder dem Framework | Adapter verwenden die eigenen Run-IDs des Frameworks wieder, weshalb Paare Thread-Wechsel überleben |
+| **Event-ID** | **Cloud beim Ingest** | Das SDK sendet keine |
+| **`dedup_key`** | **Cloud beim Ingest** | Ein Hash aus Org, Session, Timestamp, Typ und Payload. Das ist die echte Identität – sie sorgt dafür, dass ein wiederholter Batch zusammengefasst statt dupliziert wird |
 
 #### Wie Adapter `session_id` auflösen
 
-Erster Treffer gewinnt:
+Der erste Treffer gewinnt:
 
 1. Eine explizite `session_id`-Option
-2. Per-Call-Metadaten
+2. Metadaten pro Aufruf
 3. Der umschließende `session()`-Scope
 4. Framework-Metadaten
 5. Die eigene Run-ID des Frameworks
 
-Sie wird nie erfunden, solange einer dieser Fälle zutrifft – eine synthetisierte ID würde einen Durchlauf auf mehrere Sessions aufteilen.
+Sie wird nie erfunden, solange eines davon existiert – eine synthetisierte ID würde einen Durchlauf auf mehrere Sessions aufteilen.
 
 #### `agent_id` niedrig halten
 
-Sie ist die primäre Facette auf jeder Dashboard-Oberfläche und eine `LowCardinality(String)`-Spalte. Ein Pro-Durchlauf-Wert verschlechtert die Spalte und füllt das Filter-Dropdown mit einem Eintrag pro Durchlauf.
+Sie ist die primäre Facette auf jeder Dashboard-Ansicht und eine `LowCardinality(String)`-Spalte. Ein Wert pro Durchlauf degradiert die Spalte und füllt das Filter-Dropdown mit einem Eintrag pro Durchlauf.
 
 Adapter schützen diese Spalte für dich:
 
@@ -462,14 +463,14 @@ Adapter schützen diese Spalte für dich:
 | --- | --- | --- |
 | `3f9a1c2b-…` (eine UUID) | `main` | Nichts Lesbares zu behalten |
 | Ein langer reiner Hex-String | `main` | Dasselbe |
-| `agent-3f9a1c2b-…` | `agent` | Per-Durchlauf-ID entfernt, lesbarer Teil beibehalten |
+| `agent-3f9a1c2b-…` | `agent` | Pro-Durchlauf-ID entfernt, lesbarer Teil behalten |
 | `agent-v2` | `agent-v2` | Kurze Segmente werden unverändert gelassen |
 | `step-3` | `step-3` | Dasselbe |
 
-Die echte ID wird auf `fw_agent_id` / `fw_run_id` aufbewahrt, wo sie abfragbar bleibt, ohne eine Facette zu sein.
+Die echte ID wird auf `fw_agent_id` / `fw_run_id` behalten, wo sie abfragbar bleibt, ohne eine Facette zu sein.
 
 <Warning>
-  **Diese Schutzmaßnahme betrifft nur Labels, die das *Framework* gewählt hat.** Eine `agent_id`, die du selbst übergibst – an `event.*` oder an `failproofai_sdk.agent(...)` – wird genau so aufgezeichnet. Ein explizites Argument stillschweigend umzuschreiben wäre schlimmer als die Kardinalität, die es verhindern soll – benenne deine eigenen Spans entsprechend.
+  **Diese Schutzmaßnahme betrifft nur Labels, die das *Framework* gewählt hat.** Eine `agent_id`, die du selbst übergibst – an `event.*` oder an `failproofai_sdk.agent(...)` – wird genau so aufgezeichnet. Ein explizites Argument stillschweigend umzuschreiben wäre schlimmer als die Kardinalität, die es verhindert – benenne deine eigenen Spans entsprechend.
 </Warning>
 
 </Accordion>
@@ -478,32 +479,32 @@ Die echte ID wird auf `fw_agent_id` / `fw_run_id` aufbewahrt, wo sie abfragbar b
 
 | Gruppe | Events |
 | --- | --- |
-| Agents | `agent_start`, `agent_end`, `agent_pause`, `agent_resume` |
-| Models | `model_request`, `model_response` |
+| Agenten | `agent_start`, `agent_end`, `agent_pause`, `agent_resume` |
+| Modelle | `model_request`, `model_response` |
 | Tools | `tool_use`, `tool_result` |
 | Hooks | `hook_triggered`, `hook_completed` |
-| Humans | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
-| Failures | `error` |
+| Menschen | `human_wait`, `human_input`, `human_pause`, `human_interrupt` |
+| Fehler | `error` |
 
 Welches Framework was aufzeichnet, gemessen aus den obigen Durchläufen:
 
 | Event | LangGraph | CrewAI | LlamaIndex | Pydantic AI | Custom |
 | --- | :--: | :--: | :--: | :--: | :--: |
-| Agent start und end | Ja | Ja | Ja | Ja | Du |
-| Model request und response | Ja | Ja | Ja | Ja | Du |
-| Tool use und result | Ja | Ja | Ja | Ja | Du |
-| Hook triggered und completed | Node | Task | Step | — | Du |
+| Agent Start und End | Ja | Ja | Ja | Ja | Du |
+| Model Request und Response | Ja | Ja | Ja | Ja | Du |
+| Tool Use und Result | Ja | Ja | Ja | Ja | Du |
+| Hook Triggered und Completed | Node | Task | Step | — | Du |
 | Error | Ja | Ja | Ja | Ja | Automatisch |
-| Human wait und input | Ja | Ja | Ja | — | Du |
-| Agent pause und resume | Ja | Ja | Ja | — | Du |
+| Human Wait und Input | Ja | Ja | Ja | — | Du |
+| Agent Pause und Resume | Ja | Ja | Ja | — | Du |
 
-Ein Strich bedeutet, dass das Framework kein solches Konzept kennt. `human_pause` und `human_interrupt` beschreiben eine *Person*, die auf den Agenten einwirkt – das signalisiert kein Framework, diese Events musst du selbst senden.
+Ein Strich bedeutet, das Framework kennt dieses Konzept nicht. `human_pause` und `human_interrupt` beschreiben eine *Person*, die auf den Agenten einwirkt – das signalisiert kein Framework. Diese musst du selbst senden.
 
 </Accordion>
 
 <Accordion title="Paare, Korrelation und Dauer" icon="link">
 
-Ein Event trifft nie allein ein. Eines öffnet einen Span, eines schließt ihn, und das schließende Event trägt eine Dauer, die das SDK ab dem öffnenden Event misst.
+Ein Event kommt nie allein. Eines öffnet einen Span, eines schließt ihn, und das schließende Event trägt eine Dauer, die das SDK vom öffnenden Event an misst.
 
 | Öffnet | Schließt | Das schließende Event trägt |
 | --- | --- | --- |
@@ -511,44 +512,44 @@ Ein Event trifft nie allein ein. Eines öffnet einen Span, eines schließt ihn, 
 | `model_request` | `model_response` | Tokens, `stop_reason`, Latenz |
 | `tool_use` | `tool_result` | `output` oder `error`, Dauer |
 | `hook_triggered` | `hook_completed` | `outcome`, Dauer |
-| `agent_pause` | `agent_resume` | Wie lange die Pause dauerte |
-| `human_wait` | `human_input` | Die Antwort und wie lange die Person brauchte |
+| `agent_pause` | `agent_resume` | Wie lange die Pause gedauert hat |
+| `human_wait` | `human_input` | Die Antwort und wie lange die Person gebraucht hat |
 
 <Warning>
-  Ein öffnendes Event ohne schließendes ist ein Span, der nie endet. Die Session wird als noch laufend dargestellt, für immer, und ihre aktive Dauer wächst weiter. Das ist der Fehlermodus, auf den du bei manueller Instrumentierung achten solltest.
+  Ein öffnendes Event ohne schließendes ist ein Span, der nie endet. Die Session wird als noch laufend angezeigt, für immer, und ihre aktive Dauer wächst weiter. Das ist der Fehlerfall, auf den du achten musst, wenn du manuell instrumentierst.
 </Warning>
 
 #### Korrelationsregeln
 
 - Verwende dieselbe `tool_call_id`, `hook_id`, `pause_id` oder `input_id` für das passende Abschlussevent.
-- Das SDK berechnet `duration_ms` für `tool_result`, `hook_completed`, `agent_resume` und `human_input`. Diese dort zu übergeben löst `ValueError` aus.
-- `duration_ms` **wird** bei `model_response` akzeptiert, weil nur der Aufrufer die echte Provider-Latenz kennt, und es muss ein Integer sein – ein Float löst `ValueError` an der Aufrufstelle aus, weil der Server die Spalte als vorzeichenlosen 32-Bit-Integer liest und für alles andere NULL speichern würde.
-- Korrelationsschlüssel sind nach Art und Session begrenzt, sodass ein Tool-Aufruf und ein Hook sicher dieselbe ID teilen können, und zwei gleichzeitige Sessions können dieselben IDs ohne Kollision wiederverwenden. Sie sind nicht nach Agent begrenzt: Ein Paar, das unter einem Agenten geöffnet und unter einem anderen geschlossen wird, korreliert trotzdem – das ist der normale Fall in Multi-Agent-Frameworks.
-- `request_id` paart `model_request` mit `model_response`. Ohne sie werden Model-Events der Reihe nach pro Agent gepaart, sodass gleichzeitige Aufrufe falsch gepaart werden.
-- Ein Paar, das über Prozesse aufgeteilt ist, korreliert noch downstream, aber das SDK kann seine In-Process-Dauer nicht berechnen.
-- Die Pending-Map hält höchstens 10.000 Starts und verdrängt den ältesten Eintrag, wenn sie voll ist.
+- Das SDK berechnet `duration_ms` für `tool_result`, `hook_completed`, `agent_resume` und `human_input`. Es an diese Methoden zu übergeben wirft einen `ValueError`.
+- `duration_ms` **wird** bei `model_response` akzeptiert, weil nur der Aufrufer die echte Provider-Latenz kennt. Es muss ein Integer sein – ein Float wirft am Aufrufpunkt einen `ValueError`, da der Server die Spalte als vorzeichenlosen 32-Bit-Integer liest und sonst NULL speichern würde.
+- Korrelationsschlüssel sind nach Art und Session begrenzt, sodass ein Tool-Aufruf und ein Hook sicher dieselbe ID teilen dürfen, und zwei parallele Sessions dieselben IDs wiederverwenden können, ohne zu kollidieren. Sie sind nicht nach Agent begrenzt: Ein Paar, das unter einem Agenten geöffnet und unter einem anderen geschlossen wird, korreliert trotzdem – das ist der Normalfall in Multi-Agent-Frameworks.
+- `request_id` paart `model_request` mit `model_response`. Ohne sie werden Model-Events in Reihenfolge pro Agent gepaart, sodass parallele Aufrufe falsch gepaart werden.
+- Ein über Prozesse hinweg aufgeteiltes Paar korreliert noch auf der Serverseite, aber das SDK kann seine In-Process-Dauer nicht berechnen.
+- Die Pending-Map hält maximal 10.000 Starts und entfernt den ältesten Eintrag, wenn sie voll ist.
 
 </Accordion>
 
 <Accordion title="Was im Paket steckt und wie instrument() dein Framework findet" icon="box">
 
-Das Installieren von `failproofai-sdk` installiert alles, alle vier Adapter eingeschlossen. Die Extras ziehen das **Framework** nach, nicht den Adapter.
+Die Installation von `failproofai-sdk` installiert alles, alle vier Adapter inklusive. Die Extras ziehen das **Framework** nach, nicht den Adapter.
 
 ```python
 import failproofai_sdk        # lädt nichts außerhalb der Standardbibliothek
 failproofai_sdk.instrument()  # importiert nur die Adapter, die du tatsächlich brauchst
 ```
 
-`import failproofai_sdk` ist vertraglich abhängigkeitsfrei, durchgesetzt durch einen Test, der das gebaute Wheel mit `--no-deps` installiert, und einen weiteren, der beweist, dass kein Framework `sys.modules` erreicht.
+`import failproofai_sdk` ist vertraglich abhängigkeitsfrei, erzwungen durch einen Test, der das gebaute Wheel mit `--no-deps` installiert, und einen weiteren, der beweist, dass kein Framework `sys.modules` erreicht.
 
 <Warning>
-  Es gibt kein `failproofai_sdk.crewai`-Attribut. Adapter werden absichtlich nicht im Top-Level-Paket exponiert: Eines anzufassen würde das Framework als Nebeneffekt eines Attributzugriffs importieren und das Versprechen der Abhängigkeitsfreiheit brechen. Verwende `instrument()`.
+  Es gibt kein `failproofai_sdk.crewai`-Attribut. Adapter werden absichtlich nicht am Top-Level-Paket exponiert: Darauf zuzugreifen würde das Framework als Nebeneffekt des Attributzugriffs importieren und das Null-Abhängigkeits-Versprechen brechen. Verwende `instrument()`.
 </Warning>
 
 ```python
 failproofai_sdk.instrument()              # jedes bereits importierte Framework
-failproofai_sdk.instrument("crewai")      # genau eines, beim Namen
-failproofai_sdk.uninstrument("crewai")    # zurücksetzen
+failproofai_sdk.instrument("crewai")      # genau eines, nach Name
+failproofai_sdk.uninstrument("crewai")    # rückgängig machen
 ```
 
 | Name | Akzeptiert auch |
@@ -558,7 +559,7 @@ failproofai_sdk.uninstrument("crewai")    # zurücksetzen
 | `llama_index` | `llamaindex`, `llama-index` |
 | `pydantic_ai` | `pydantic-ai`, `pydanticai` |
 
-Die automatische Erkennung liest `sys.modules`, nicht die installierte Paketliste – ein Framework, das du installiert, aber nie importiert hast, wird nicht instrumentiert und nie in deinem Namen importiert. Um zu sehen, was verdrahtet ist:
+Die Auto-Erkennung liest `sys.modules`, nicht die Liste installierter Pakete – ein installiertes, aber nie importiertes Framework wird nicht instrumentiert und nie in deinem Namen importiert. Um zu sehen, was verdrahtet ist:
 
 ```python
 from failproofai_sdk.integrations import active, available
@@ -568,20 +569,20 @@ active()      # ('langchain',)
 ```
 
 <Note>
-  **`instrument("crewai")` auf einem Rechner ohne CrewAI löst keine Ausnahme aus.** Es protokolliert eine Warnung und gibt `()` zurück, sodass ein fehlendes Framework nie einen Prozess zum Absturz bringt, der auch andere instrumentiert.
+  **`instrument("crewai")` auf einer Maschine ohne CrewAI wirft keine Exception.** Es loggt eine Warnung und gibt `()` zurück, sodass ein fehlendes Framework nie einen Prozess zum Absturz bringt, der auch andere instrumentiert.
 
-  Die Warnung enthält den zugrunde liegenden `ImportError`, und diese Meldung nennt den genauen Installationsbefehl – der Fix steckt also in deinen Logs, nicht versteckt.
+  Die Warnung enthält den zugrunde liegenden `ImportError`, und diese Meldung nennt den genauen Installationsbefehl – die Lösung steht also in deinen Logs, nicht versteckt.
 
   ```text
   ImportError: failproofai_sdk: cannot instrument 'crewai' because 'crewai.events'
   is not importable. Install it with:  pip install 'failproofai_sdk[crewai]'
   ```
 
-  Setze `FAILPROOFAI_SDK_STRICT=1`, damit stattdessen eine Ausnahme ausgelöst wird. Dieses Flag wird **einmalig gelesen und gecacht** – exportiere es daher vor dem Prozessstart, nicht mittendrin.
+  Setze `FAILPROOFAI_SDK_STRICT=1`, damit stattdessen eine Exception ausgelöst wird. Dieses Flag wird **einmal gelesen und gecacht**, also exportiere es vor dem Start deines Prozesses, statt es mittendrin zu setzen.
 </Note>
 
 <Warning>
-  **`instrument()` muss *nach* dem Framework-Import aufgerufen werden.** Die automatische Erkennung liest `sys.modules` – ein bloßer Aufruf vor dem Import findet nichts, installiert nichts und gibt `()` zurück.
+  **`instrument()` muss *nach* deinem Framework-Import kommen.** Die Auto-Erkennung liest `sys.modules`, also findet ein bloßer Aufruf vor dem Import nichts, installiert nichts und gibt `()` zurück.
 </Warning>
 
 <CodeGroup>
@@ -602,12 +603,12 @@ failproofai_sdk.instrument()   # findet es -> ('langchain',)
 ```python Right, order-proof
 import failproofai_sdk
 
-# Den Namen anzugeben importiert den Adapter auf Anfrage, funktioniert also von überall.
+# Den Namen anzugeben importiert den Adapter auf Anfrage, also funktioniert das überall.
 failproofai_sdk.instrument("langchain")
 ```
 </CodeGroup>
 
-Machst du das falsch, läuft der Prozess mit importiertem SDK, scheinbar installiertem Adapter und **keinem einzigen gesendeten Event**. Es protokolliert eine Warnung, die genau das besagt – prüfe also zuerst deine Logs, wenn ein Durchlauf nichts aufzeichnet.
+Machst du das falsch, läuft der Prozess mit importiertem SDK, scheinbar installiertem Adapter und **keinem einzigen gesendeten Event**. Es loggt eine Warnung, die genau das sagt – also prüfe zuerst deine Logs, wenn ein Durchlauf nichts aufzeichnet.
 
 </Accordion>
 
@@ -618,133 +619,117 @@ flowchart LR
     A["Dein Agent"] --> B["Adapter"]
     B --> C["Writer<br/>In-Memory-Queue"]
     C -->|"alle 0,5s"| D["Spool<br/>JSONL auf Disk"]
-    D --> E["Failproof daemon"]
+    D --> E["Failproof Daemon"]
     E -->|"HTTPS"| F["Cloud"]
 ```
 
 | Stufe | Aufgabe | Läuft in |
 | --- | --- | --- |
-| Adapter | Übersetzt einen Framework-Callback in einen von 16 Event-Typen | Dein Prozess |
-| Writer | Reiht ein, bündelt, schreibt JSONL atomar | Dein Prozess, Hintergrund-Thread |
-| Spool | Dauerhafter Übergabepunkt, überlebt das Beenden deines Prozesses | Lokale Disk |
-| Daemon | Beobachtet den Spool, versendet Batches, löscht Versendetes | Dein Rechner |
-| Ingest | Vergibt Row-ID und Dedup-Key, fördert abfragbare Spalten | Cloud |
+| Adapter | Übersetzt einen Framework-Callback in einen von 15 Event-Typen | Dein Prozess |
+| Writer | Reiht in Warteschlange, bündelt, schreibt JSONL atomar | Dein Prozess, Hintergrund-Thread |
+| Spool | Dauerhafter Übergabepunkt, überlebt den Prozessabbruch | Lokale Disk |
+| Daemon | Beobachtet den Spool, verschickt Batches, löscht Versendetes | Deine Maschine |
+| Ingest | Weist Row-ID und Dedup-Key zu, befördert abfragbare Spalten | Cloud |
 
-Der Spool macht das sicher: Dein Agent blockiert nie auf das Netzwerk, und ein Cloud-Ausfall bedeutet ein wachsendes Verzeichnis statt verlorener Events.
+Der Spool macht das Ganze sicher: Dein Agent blockiert nie auf das Netzwerk, und ein Cloud-Ausfall bedeutet ein wachsendes Verzeichnis statt verlorener Events.
 
-Jeder Flush schreibt eine Batch-Datei, erst `.tmp`, dann `fsync`, dann ein atomares Umbenennen:
+Jeder Flush schreibt eine Batch-Datei: zuerst `.tmp`, dann `fsync`, dann ein atomares Umbenennen:
 
 ```text
 ~/.failproofai/custom-agents/events/
   event-2026-08-20T10-15-00-123Z-48213-0.jsonl
 ```
 
-Der Daemon liest nur `.jsonl`, kann also nie eine halb geschriebene Datei lesen. Der Dateiname enthält einen Zeitstempel, eine Prozess-ID und eine Sequenznummer, sodass zwei Prozesse, die in derselben Millisekunde flushen, nicht kollidieren können. Die Queue ist auf 10.000 Events begrenzt; darüber hinaus werden die ältesten verworfen und protokolliert.
+Der Daemon liest nur `.jsonl`, kann also nie eine halb geschriebene Datei lesen. Der Dateiname trägt Timestamp, Prozess-ID und Sequenznummer, sodass zwei Prozesse, die in derselben Millisekunde flushen, nicht kollidieren können. Die Queue ist auf 10.000 Events begrenzt; darüber hinaus werden die ältesten gelöscht und geloggt.
 
 <Warning>
-  **`collector.redact` ist auch für SDK-Events standardmäßig `minimal`.** Das SDK bereinigt vor dem Schreiben eines Batches auf Disk, und der Daemon wiederholt denselben deterministischen Durchlauf vor dem Upload, sodass Batches älterer SDKs geschützt sind.
+  **`collector.redact` steht auch für SDK-Events standardmäßig auf `minimal`.** Das SDK bereinigt die Daten, bevor es einen Batch auf die Disk schreibt, und der Daemon wiederholt denselben deterministischen Durchlauf vor dem Upload, sodass auch Batches älterer SDKs geschützt sind.
 </Warning>
 
-Der Daemon liest jeden Batch und wendet die Bereinigung im Speicher vor dem Upload an. Er schreibt die gelesene Spool-Datei nicht neu.
+Der Daemon liest jeden Batch und wendet die Bereinigung vor dem Upload im Arbeitsspeicher an. Die gelesene Spool-Datei schreibt er nicht um.
 
-| Events | Geschrieben von | Wo minimale Bereinigung läuft |
+| Events | Geschrieben von | Wo die minimale Bereinigung läuft |
 | --- | --- | --- |
-| CLI-Session-Transkripte | Der Daemon | Bevor der Daemon den Batch schreibt |
-| Hook-Aktivität | Der Daemon | Bevor der Daemon den Batch schreibt |
-| **Alles, was das SDK sendet** | **Dein Prozess** | **Bevor das SDK den Batch schreibt und erneut vor dem Daemon-Upload** |
+| CLI-Session-Transkripte | Dem Daemon | Bevor der Daemon den Batch schreibt |
+| Hook-Aktivität | Dem Daemon | Bevor der Daemon den Batch schreibt |
+| **Alles, was das SDK sendet** | **Deinem Prozess** | **Bevor das SDK den Batch schreibt, und erneut vor dem Upload durch den Daemon** |
 
-Setze `collector.redact` nur dann auf `off`, wenn verbatim Payloads eine explizite Anforderung sind; SDK und Daemon respektieren diese Einstellung. Die minimale Bereinigung erkennt gängige API-Keys, Bearer-Tokens, JWTs und Secret-Zuweisungen. Beliebig sensible Prosa kann sie nicht erkennen.
+Setze `collector.redact` nur dann auf `off`, wenn unveränderte Payloads ausdrücklich gefordert sind; SDK und Daemon halten sich beide an diese Einstellung. Die minimale Bereinigung erkennt gängige API-Keys, Bearer-Tokens, JWTs und Zuweisungen von Secrets. Beliebigen sensiblen Fließtext kann sie nicht erkennen.
 
 <Tip>
   **Du kontrollierst Payloads an der Quelle, an zwei Stellen:**
 
-  - Schalte die Inhaltserfassung am Adapter aus. **Der Optionsname unterscheidet sich, und ein Adapter hat keinen** – das ist kein universeller Schalter:
+  - Schalte Content-Capture am Adapter aus. **Der Optionsname unterscheidet sich, und ein Adapter hat keinen** – das ist kein universeller Schalter:
     - LangChain / LangGraph, Pydantic AI — `capture_content=False`
     - LlamaIndex — `capture_messages=False`
-    - CrewAI — **kein Inhalts-Schalter überhaupt**; `session_id` ist die einzige Option, die er liest – Prompts und Completions werden immer aufgezeichnet.
+    - CrewAI — **kein Content-Schalter**; `session_id` ist die einzige Option, die es liest – Prompts und Completions werden also immer aufgezeichnet.
 
-    `instrument()` ignoriert Optionen, die ein Adapter nicht liest – der falsche Name löst nichts aus und ändert nichts.
-  - Übergib das Geheimnis erst gar nicht an `input=`.
+    `instrument()` ignoriert Optionen, die ein Adapter nicht liest, sodass das Übergeben des falschen Namens nichts auslöst und nichts ändert.
+  - Gib das Geheimnis von vornherein nicht an `input=` weiter.
 
-  `collector.redact` ist Tiefenverteidigung, kein Ersatz für beides.
+  `collector.redact` ist ein Baustein der gestaffelten Verteidigung (Defense in Depth), aber kein Ersatz für beides.
 </Tip>
 
 <Warning>
   **Ein leeres Spool-Verzeichnis ist der gesunde Zustand.** Verwende es nicht zur Lieferungsüberprüfung.
 </Warning>
 
-Der Daemon löscht jeden Batch innerhalb von Millisekunden nach dem Versand, sodass ein `ls` gegen den Collector wetteifert und nur einen Bruchteil der gesendeten Events zeigt – ununterscheidbar von einem SDK, das nichts aufgezeichnet hat.
+Der Daemon löscht jeden Batch innerhalb von Millisekunden nach dem Versenden, sodass ein `ls` mit dem Collector um die Wette läuft und nur einen Bruchteil der gesendeten Events zeigt – nicht zu unterscheiden von einem SDK, das nichts aufgezeichnet hat.
 
-Prüfe das Dashboard, um zu bestätigen, dass Events tatsächlich angekommen sind. Um den Spool beim Füllen zu beobachten, stoppe den Daemon zuerst.
+Um zu bestätigen, dass Events tatsächlich angekommen sind, prüfe das Dashboard. Um den Spool beim Füllen zu beobachten, stoppe den Daemon zuerst.
 
 </Accordion>
 
 <Accordion title="Wenn die Instrumentierung fehlschlägt" icon="triangle-alert">
 
-Jeder Callback läuft innerhalb eines Wrappers, dessen einzige Aufgabe es ist, weiterzuleiten – dein Aufruf sitzt in genau einem `try` und alles, was das SDK tut, passiert außerhalb davon.
+Jeder Callback läuft innerhalb eines Wrappers, dessen einzige Aufgabe es ist, weiterzuwerfen – dein Aufruf sitzt also in genau einem `try`, und alles, was das SDK tut, geschieht außerhalb davon.
 
 | Was passiert | Ergebnis |
 | --- | --- |
-| Ein Hook löst aus | Einmalig mit Traceback protokolliert. Dein Aufruf ist unbeeinträchtigt |
-| Derselbe Hook löst dreimal aus | Dieser eine Hook wird für den Rest des Prozesses deaktiviert, mit einer Fehlerzeile |
-| `FAILPROOFAI_SDK_STRICT=1` ist gesetzt | Die Ausnahme wird stattdessen erneut ausgelöst |
+| Ein Hook wirft | Einmalig mit Traceback geloggt. Dein Aufruf ist nicht betroffen |
+| Derselbe Hook wirft dreimal | Dieser eine Hook ist für den Rest des Prozesses deaktiviert, mit einer Fehlerzeile |
+| `FAILPROOFAI_SDK_STRICT=1` ist gesetzt | Die Exception wird stattdessen weitergegeben |
 | Eine Framework-Version liegt außerhalb des getesteten Bereichs | Einmalige Warnung, Instrumentierung trotzdem |
-| Eine einzelne Fähigkeit fehlt | Dieser eine Hook wird deaktiviert, nie der gesamte Adapter |
+| Eine einzelne Fähigkeit fehlt | Nur dieser eine Hook ist deaktiviert, nie der gesamte Adapter |
 
-Das Standardverhalten ist richtig in der Produktion und falsch beim Debuggen, weil es nur beweisen kann, dass es nicht abgestürzt ist. Setze `FAILPROOFAI_SDK_STRICT=1`, um einen verschluckten Fehler laut zu machen.
+Der Standard ist in Produktion richtig und beim Debuggen falsch, weil er nur beweisen kann „es ist nicht abgestürzt". Setze `FAILPROOFAI_SDK_STRICT=1`, um einen verschluckten Fehler laut zu machen.
 
 </Accordion>
 
 </AccordionGroup>
 
-
-## Self Reports
-
-Gib dem Modell noch ein weiteres Tool, damit es melden kann, wenn es nicht weiterkommt. Mit einem Provider-SDK direkt bietest du das Tool an und leitest den Aufruf weiter:
-
-```python
-tools = [failproofai_sdk.openai_tool(), *my_tools]       # anthropic_tool() für Claude
-for call in message.tool_calls:
-    if failproofai_sdk.is_self_report_tool(call.function.name):
-        result = failproofai_sdk.handle_tool_call(
-            call.function.name, call.function.arguments, tool_call_id=call.id
-        )  # immer "Recorded."
-```
-
-Um einen Bericht aus deinem eigenen Code aufzuzeichnen, rufe `failproofai_sdk.self_report("missing_context", "The customer id was never provided.")` auf. Die Kategorien und die Formulierung des Tools stammen aus `~/.failproofai/self-report.json`, ansonsten aus sechs integrierten Kategorien. Siehe [Self Reports](/de/self-reports).
-
 ## Häufige Probleme
 
 <AccordionGroup>
   <Accordion title="Ein Span endet nie">
-    Ein öffnendes Event hat kein schließendes: ein `model_request` ohne `model_response` oder ein `tool_use` ohne `tool_result`. Verwende die Scopes, die das Paar auch dann garantieren, wenn der Body eine Ausnahme wirft. Wenn du die Event-Methoden direkt aufrufst, verwende `try` und `finally`.
+    Ein öffnendes Event hat kein schließendes: ein `model_request` ohne `model_response` oder ein `tool_use` ohne `tool_result`. Verwende die Scopes, die das Paar auch dann garantieren, wenn der Body eine Exception wirft. Wenn du die Event-Methoden direkt aufrufst, verwende `try` und `finally`.
   </Accordion>
 
-  <Accordion title="duration_ms übergeben löst einen ValueError aus">
-    Es wird ab dem passenden öffnenden Event gemessen und daher bei `tool_result`, `hook_completed`, `agent_resume` und `human_input` abgelehnt. Bei `model_response` wird es akzeptiert, weil nur du die echte Provider-Latenz kennst, und es muss ein Integer sein.
+  <Accordion title="duration_ms übergeben wirft einen ValueError">
+    Es wird vom passenden öffnenden Event an gemessen und wird daher bei `tool_result`, `hook_completed`, `agent_resume` und `human_input` abgelehnt. Bei `model_response` wird es akzeptiert, weil nur du die echte Provider-Latenz kennst, und es muss ein Integer sein.
   </Accordion>
 
-  <Accordion title="Events aus einem Worker-Thread lösen einen TypeError aus">
-    Der Thread hat den Kontext nie geerbt. Wickle den Callable in `failproofai_sdk.propagate()` ein. Siehe [Threads und async](#threads-and-async).
+  <Accordion title="Events aus einem Worker-Thread werfen einen TypeError">
+    Der Thread hat den Kontext nie geerbt. Wickle das Callable in `failproofai_sdk.propagate()` ein. Siehe [Threads und Async](#threads-und-async).
   </Accordion>
 
   <Accordion title="Ein zusätzliches Feld ist verschwunden oder hat etwas überschrieben">
-    Zusätzliche Felder werden zuletzt zusammengeführt, sodass eines, das wie ein echtes Feld benannt ist – z. B. `model` oder `outcome` –, es überschreiben und eine gespeicherte Spalte ändern würde. Verwende einen Namespace; die Adapter nutzen das Präfix `fw_`.
+    Zusätzliche Felder werden zuletzt zusammengeführt, sodass eines mit dem Namen eines echten Feldes wie `model` oder `outcome` dieses überschreiben und eine gespeicherte Spalte verändern würde. Verwende einen Namespace; die Adapter nutzen das Präfix `fw_`.
   </Accordion>
 
   <Accordion title="Der Agenten-Filter hat Tausende von Einträgen">
-    `agent_id` ist eine Low-Cardinality-Facette, und du hast eine Run-ID hineingesteckt. Verwende einen Rollen- oder Node-Namen und lege die echte ID in ein Payload-Feld.
+    `agent_id` ist eine Facette mit niedriger Kardinalität, und du hast eine Run-ID hineingespeichert. Verwende eine Rolle oder einen Node-Namen und leg die echte ID in ein Payload-Feld.
   </Accordion>
 </AccordionGroup>
 
 ## Weiter
 
 <Columns cols={3}>
-  <Card title="Wie es funktioniert" icon="workflow" href="/de/reference/custom-agents">
+  <Card title="So funktioniert es" icon="workflow" href="/de/reference/custom-agents">
     Paare, IDs, Session-Lebenszyklus und Zustellung.
   </Card>
-  <Card title="Einen Trace lesen" icon="route" href="/de/sessions/read-a-trace">
-    Folge der Kausalität durch die soeben erfasste Session.
+  <Card title="Eine Trace lesen" icon="route" href="/de/sessions/read-a-trace">
+    Folge der Kausalität durch die soeben aufgezeichnete Session.
   </Card>
   <Card title="Framework-Adapter" icon="plug" href="/de/start/integrations">
     LangGraph, CrewAI, LlamaIndex und Pydantic AI.

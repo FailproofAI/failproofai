@@ -642,6 +642,7 @@ def test_help_command(home, runner):
         assert g in out
     assert out.index("ESSENTIALS") < out.index("OBSERVE") < out.index("MANAGE") < out.index("TOOLS")
     assert "sessions" in out and "EXAMPLES" in out
+    assert "by email" not in result.output and "emailed" not in result.output  # no emailed-code login
 
 
 def test_insecure_threads_verify_into_client_context():

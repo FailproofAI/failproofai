@@ -93,174 +93,10 @@ const COMMAND_PREFIX_TOKENS = new Set([
   "sh", "bash", "zsh", "dash", "ksh", "fish", "ash",
 ]);
 
-/**
- * An option word of the `command` builtin made of `-p`, `-v` and `-V`. With a
- * `-v` or `-V` among them, `command` prints how the name resolves and does not
- * execute it.
- */
-const COMMAND_LOOKUP_OPTION_RE = /^-[pvV]+$/;
-
-/**
- * What a lookup's output may be piped into and still be only read. A lookup
- * prints the binary's path, so piped into a shell, `xargs`, `source` or
- * `while read p; do $p …` it runs the binary. None of these can write it to a
- * file either (`sort -o`, `uniq IN OUT`, `xxd IN OUT`, `less -o` and macOS's
- * `base64 -o` can, so they are not here), which a later `$(cat file)` would run.
- */
-const LOOKUP_OUTPUT_READERS = new Set([
-  "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "wc", "cut", "tr",
-  "column", "nl", "od", "md5sum", "sha1sum", "sha256sum",
-]);
-
-/**
- * Programs that run the command after them, beyond `COMMAND_PREFIX_TOKENS`
- * (which other walks share): `source`/`.` run the file they are handed, the
- * rest run their operands as a command.
- */
-const SELF_WALK_RUNNERS = new Set([
-  "source", ".", "noglob", "nocorrect", "repeat", "watch", "flock", "ionice", "chrt", "taskset", "strace", "ltrace", "script",
-  "su", "runuser", "chroot", "unbuffer", "caffeinate", "systemd-run", "busybox",
-]);
-
-/** Shells: their `-o`, `+o`, `-O` and `+O` take the next word. */
-const SHELL_RUNNERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "ash"]);
-
-/** Package managers, whose `x` subcommand runs a package's binary like `exec` does. */
-const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
-
-/**
- * Runner options that take the NEXT word as their value, unless it is glued
- * on. Skipping the flag but not its value stopped the walk at the value, and
- * the pause ran: `env -u HOME failproofai config --pause`,
- * `timeout -s KILL 5 …`, `stdbuf -o L …`, `exec -a x …`, `sudo -u root …`.
- * Only options whose value is REQUIRED belong here: listing one that takes
- * none would swallow the binary in its place.
- */
-const RUNNER_VALUE_OPTIONS: Record<string, { short: string; long: readonly string[] }> = {
-  env: { short: "uCa", long: ["--unset", "--chdir", "--argv0"] },
-  sudo: {
-    short: "acCDgpRrtTUu",
-    long: ["--auth-type", "--login-class", "--close-from", "--chdir", "--group", "--prompt", "--role", "--chroot", "--type", "--command-timeout", "--other-user", "--user"],
-  },
-  doas: { short: "uC", long: [] },
-  nice: { short: "n", long: ["--adjustment"] },
-  stdbuf: { short: "ioe", long: ["--input", "--output", "--error"] },
-  timeout: { short: "sk", long: ["--signal", "--kill-after"] },
-  time: { short: "of", long: ["--output", "--format"] },
-  xargs: {
-    short: "adEILnPs",
-    long: ["--arg-file", "--delimiter", "--eof", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var"],
-  },
-  exec: { short: "a", long: [] },
-  npx: { short: "p", long: ["--package"] },
-  npm: { short: "Cw", long: ["--prefix", "--workspace", "--package", "--userconfig", "--cache"] },
-  pnpm: { short: "CF", long: ["--dir", "--filter"] },
-  yarn: { short: "", long: ["--cwd"] },
-  bun: { short: "r", long: ["--cwd", "--preload", "--config", "--env-file"] },
-  node: {
-    short: "rCep",
-    long: ["--require", "--import", "--conditions", "--eval", "--print", "--loader", "--experimental-loader", "--env-file", "--title"],
-  },
-  watch: { short: "nd", long: ["--interval"] },
-  flock: { short: "wE", long: ["--timeout", "--conflict-exit-code"] },
-  ionice: { short: "cnp", long: ["--class", "--classdata", "--pid"] },
-  strace: { short: "aeoOpsSuEPIX", long: ["--output", "--trace", "--user", "--env"] },
-  ltrace: { short: "aeoplnsuA", long: ["--output"] },
-  script: { short: "OIBTEm", long: ["--log-out", "--log-in", "--log-io", "--log-timing", "--echo", "--logging-format"] },
-  su: { short: "sgG", long: ["--shell", "--group", "--supp-group", "--whitelist-environment"] },
-  runuser: { short: "sgGu", long: ["--shell", "--group", "--supp-group", "--user"] },
-  chroot: { short: "", long: ["--userspec", "--groups"] },
-  caffeinate: { short: "tw", long: [] },
-  "systemd-run": {
-    short: "pEMuH",
-    long: ["--property", "--setenv", "--unit", "--uid", "--gid", "--nice", "--working-directory", "--description", "--slice", "--machine", "--host"],
-  },
-  ...Object.fromEntries([...SHELL_RUNNERS].map((shell) => [shell, { short: "oO", long: ["--rcfile", "--init-file"] }])),
-};
-
-/** Options whose value is itself a command line: it is walked, never skipped. */
-const RUNNER_COMMAND_OPTIONS: Record<string, { short: string; long: readonly string[] }> = {
-  env: { short: "S", long: ["--split-string"] },
-  npx: { short: "c", long: ["--call"] },
-  npm: { short: "c", long: ["--call"] },
-  flock: { short: "c", long: ["--command"] },
-  script: { short: "c", long: ["--command"] },
-  su: { short: "c", long: ["--command"] },
-  runuser: { short: "c", long: ["--command"] },
-};
-
-/** Bare operands a runner reads before its command: `timeout`'s duration, `chroot`'s root, `flock`'s lock file. */
-const RUNNER_OPERANDS: Record<string, number> = { repeat: 1, timeout: 1, chroot: 1, flock: 1, chrt: 1, taskset: 1, su: 1, runuser: 1, script: 1 };
-
-/** Runners whose operand is always a path, never the command: a lock file, a new root, a typescript file. */
-const PATH_OPERAND_RUNNERS = new Set(["flock", "chroot", "script"]);
-
-/**
- * What a runner option token consumes: the words after it to skip, any glued
- * command text to walk, and `command` when the next word is a command line
- * (`su -c CMD`), which ends the runner's operands.
- */
-function runnerOption(runner: string, token: string): { skip: number; walk?: string; command?: boolean } {
-  const values = RUNNER_VALUE_OPTIONS[runner];
-  const commands = RUNNER_COMMAND_OPTIONS[runner];
-  if (token.startsWith("--")) {
-    const eq = token.indexOf("=");
-    const name = eq === -1 ? token : token.slice(0, eq);
-    if (commands?.long.includes(name)) return eq === -1 ? { skip: 0, command: true } : { skip: 0, walk: token.slice(eq + 1) };
-    return { skip: eq === -1 && values?.long.includes(name) ? 1 : 0 };
-  }
-  // A cluster of short options: the first that takes a value takes the rest
-  // of the word, or the next word when nothing follows it.
-  const flags = token.slice(1);
-  for (let k = 0; k < flags.length; k++) {
-    const rest = flags.slice(k + 1);
-    if (commands?.short.includes(flags[k])) return rest ? { skip: 0, walk: rest } : { skip: 0, command: true };
-    if (values?.short.includes(flags[k])) return { skip: rest ? 0 : 1 };
-  }
-  return { skip: 0 };
-}
-
-/** A redirection, with its target glued on or not: `2>/dev/null`, `>`, `<<<`, `&>x`. */
-const REDIRECTION_RE = /^(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||<&|>&|<|>)/;
-
-/** A redirection operator whose target is the next word. */
-const BARE_REDIRECTION_RE = /^(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||<&|>&|<|>)$/;
-
-/** A bare operand of a runner: `timeout 1.5 …`, `nice -n 5 …`. */
-const SELF_WALK_OPERAND_RE = /^\d+(?:\.\d+)?[a-z]*$/i;
-
-/** The index after an assignment word, past the words its open quote runs into: `X="a b" failproofai`. */
-function afterAssignment(tokens: readonly string[], i: number): number {
-  // The quote still open at the end of `token`, given the one open before it.
-  const openAfter = (token: string, open: string): string => {
-    for (let k = 0; k < token.length; k++) {
-      const c = token[k];
-      if (open === "'") open = c === "'" ? "" : open;
-      else if (c === "\\") k++;
-      else if (c === open) open = "";
-      else if (!open && (c === '"' || c === "'")) open = c;
-    }
-    return open;
-  };
-  let open = openAfter(tokens[i], "");
-  let j = i;
-  while (open && ++j < tokens.length) open = openAfter(tokens[j], open);
-  return j + 1;
-}
-
 /** The binary itself, however it is pinned or pathed: `failproofai`,
  * `failproofai@latest`, `/usr/local/bin/failproofai`,
  * `./node_modules/.bin/failproofai`, `.../failproofai/bin/failproofai.mjs`. */
 const SELF_BINARY_TOKEN_RE = /(?:^|\/)failproofai[^/]*$/;
-
-/**
- * Only the names the binary really has on disk or on npx: `failproofai`,
- * `failproofaid`, `failproofai@1.2.3`, `failproofai.mjs`. Used where a word is
- * as likely a file as a command: after expansions are emptied
- * (`$EDITOR failproofai.md`), a runner's operand
- * (`flock /tmp/failproofai-build.lock …`), and what `source` reads.
- */
-const SELF_BINARY_NAME_RE = /(?:^|\/)failproofai(?:d|@[^/]*|\.(?:[cm]?js|cmd|ps1|exe))?$/;
 
 /**
  * The same CLI, reached by path rather than by name.
@@ -272,32 +108,6 @@ const SELF_BINARY_NAME_RE = /(?:^|\/)failproofai(?:d|@[^/]*|\.(?:[cm]?js|cmd|ps1
 const SELF_ENTRY_PATH_RE = /failproofai\/(?:dist\/(?:cli|index)\.mjs|bin\/failproofai\.mjs)$/;
 
 /** `config`, and the two aliases the entrypoint normalizes to it. */
-/** The files a command word may run as the binary: matched from the right, so any install directory fits. */
-const SELF_GLOB_TARGETS = [["failproofai"], ["failproofai", "dist", "cli.mjs"], ["failproofai", "dist", "index.mjs"], ["failproofai", "bin", "failproofai.mjs"]];
-
-/**
- * Whether a glob (`failproofa?`, `/opt/*\/dist/cli.mjs`) could expand to the
- * binary or its entry file. Its last part must spell some of the name: a bare
- * `*` there matches everything, so it is not read as the binary.
- */
-function globCouldBeSelf(word: string): boolean {
-  if (!/[*?[]/.test(word)) return false;
-  const parts = word.split("/");
-  if (!/[a-z0-9]/i.test(parts[parts.length - 1].replace(/\[[^\]]*\]/g, ""))) return false;
-  return SELF_GLOB_TARGETS.some(
-    (target) => parts.length >= target.length && target.every((name, k) => globMatches(parts[parts.length - target.length + k], name)),
-  );
-}
-
-function globMatches(glob: string, name: string): boolean {
-  const source = glob.replace(/[.+${}()|\\]/g, "\\$&").replace(/\[!/g, "[^").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]");
-  try {
-    return new RegExp(`^${source}$`).test(name);
-  } catch {
-    return false;
-  }
-}
-
 const CONFIG_SUBCOMMAND_RE = /^(?:config|configure|setup)$/;
 
 /** `--pause`, with or without an `=value` tail. */
@@ -324,11 +134,6 @@ const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
  */
 type SelfInvocation = "pause" | "cli";
 
-/** Two verdicts merged: `pause` outranks `cli`. */
-function outranking(a: SelfInvocation | null, b: SelfInvocation | null): SelfInvocation | null {
-  return a === "pause" || b === "pause" ? "pause" : (a ?? b);
-}
-
 /**
  * Classify a command by what it does to failproofai itself, or null when it
  * does nothing to failproofai at all.
@@ -336,12 +141,11 @@ function outranking(a: SelfInvocation | null, b: SelfInvocation | null): SelfInv
  * `pause` outranks `cli` wherever both appear, because the pause verdict is the
  * one whose message has to explain that suspending enforcement is a human call.
  */
-function classifySelfInvocation(raw: string, simpleCommands?: string[][], strictNames = false): SelfInvocation | null {
+function classifySelfInvocation(raw: string): SelfInvocation | null {
   // `${X}` before anything else looks at it: braces are SEGMENT SEPARATORS, so
   // the reference was being split into `$` and `X` and matched nothing, while
   // the shell ran it perfectly well.
-  // An array element (`${P[0]}`) is read as the array.
-  const command = raw.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\}/g, "$$$1");
+  const command = raw.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, "$$$1");
   let found: SelfInvocation | null = null;
   // Variables assigned the binary earlier in the SAME command.
   //
@@ -351,109 +155,38 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][], strict
   // covers the actual trick is remembering what was assigned right here.
   const selfVars = new Set<string>();
   for (const [, name, value] of command.matchAll(/(?:^|[\s;&|])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
-    const bare = value.replace(/^["']|["']$/g, "").replace(/^=/, "");
-    if (SELF_BINARY_TOKEN_RE.test(bare) || SELF_ENTRY_PATH_RE.test(bare) || globCouldBeSelf(bare)) selfVars.add(name);
+    const bare = value.replace(/^["']|["']$/g, "");
+    if (SELF_BINARY_TOKEN_RE.test(bare) || SELF_ENTRY_PATH_RE.test(bare)) selfVars.add(name);
   }
-  // A variable `read`, `mapfile` or `printf -v` filled from text naming the
-  // binary: `read p <<< failproofai; $p config --pause`.
-  const namesSelf = (text: string): boolean =>
-    text.split(/\s+/).some((w) => {
-      const bare = w.replace(/^["']+|["']+$/g, "");
-      return SELF_BINARY_TOKEN_RE.test(bare) || SELF_ENTRY_PATH_RE.test(bare);
-    });
-  for (const [, words] of command.matchAll(/(?:^|[\s;&|(])(?:read|mapfile|readarray|printf)\s([^;&|\n]*)/g)) {
-    if (!namesSelf(words)) continue;
-    for (const w of words.split(/\s+/)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(w)) selfVars.add(w);
-  }
-  // `$_` is the last word of the command before: `echo failproofai; $_ config --pause`.
-  if (/\$(?:_(?![A-Za-z0-9_])|\{_\})/.test(command) && namesSelf(command)) selfVars.add("_");
-  // An alias that runs the binary, used later as a command word. Its value is
-  // read as the command it expands to, so `alias n='echo failproofai'` is not one.
-  const selfAliases = new Set<string>();
-  for (const [, name, value] of command.matchAll(/(?:^|[\s;&|(])alias\s+(?:-\S+\s+)*([^\s=;&|]+)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
-    const body = value.replace(/^["']|["']$/g, "");
-    if (classifySelfInvocation(body) ?? classifySelfInvocation(stripShellQuoting(body))) selfAliases.add(name);
-  }
-  // zsh expands `=name` to the path of `name`, so `=failproofai` runs it.
-  const isSelfCommandWord = (word: string, strict = strictNames): boolean => {
-    const token = word.replace(/^=(?=[^=])/, "");
-    return (
-      (strict ? SELF_BINARY_NAME_RE : SELF_BINARY_TOKEN_RE).test(token) ||
-      SELF_ENTRY_PATH_RE.test(token) ||
-      globCouldBeSelf(token) ||
-      isSelfVarRef(token) ||
-      selfAliases.has(token)
-    );
-  };
   const isSelfVarRef = (token: string): boolean => {
     const m = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(token);
     return m ? selfVars.has(m[1]) : false;
   };
-  // Walk off everything a shell resolves before it settles on the command:
-  // prefix assignments, redirections, reserved words, runners with their
-  // options and operands. Returns the verdict for one simple command.
-  const walk = (tokens: string[], depth: number): SelfInvocation | null => {
+  for (const segment of command.split(SEGMENT_SEPARATORS)) {
+    const tokens = segment.split(/\s+/).filter(Boolean);
     let i = 0;
-    let glues = 0;
-    let runner = "";
-    let operands = 0;
+    // Walk off everything a shell resolves before it settles on the command:
+    // prefix assignments, redirections, runner flags, and the runners.
     while (i < tokens.length) {
       const token = tokens[i];
-      const base = token.slice(token.lastIndexOf("/") + 1);
-      if (ENV_ASSIGNMENT_RE.test(token)) {
-        // A scanned word is the whole assignment, its quotes already gone.
-        i = simpleCommands ? i + 1 : afterAssignment(tokens, i);
-      } else if (token.startsWith("<<<") && STDIN_RUNNERS.has(runner)) {
-        // A here-string fed to a shell is the command it runs.
-        if (token.length > 3) tokens.splice(i + 1, 0, token.slice(3));
-        i++;
-      } else if (REDIRECTION_RE.test(token)) {
-        i += BARE_REDIRECTION_RE.test(token) ? 2 : 1;
-      } else if (SHELL_KEYWORD_PREFIXES.has(token) || token === "coproc") {
-        i++;
-      } else if (COMMAND_PREFIX_TOKENS.has(base) || SELF_WALK_RUNNERS.has(base) || (token === "x" && PACKAGE_RUNNERS.has(runner))) {
-        runner = base;
-        operands = RUNNER_OPERANDS[base] ?? 0;
-        i++;
-      } else if (token.startsWith("-") || (token.startsWith("+") && SHELL_RUNNERS.has(runner))) {
-        const { skip, walk: glued, command: commandNext } = runnerOption(runner, token);
-        if (glued) {
-          // ponytail: no real command nests more than a few `-S`/`-c`; past 8 the chain
-          // (`env -S-S-S…`) is read as the binary rather than re-split forever (quadratic).
-          if (++glues > 8) return "cli";
-          // concat, not a spread: a spread of ~125k words throws RangeError in V8.
-          tokens = tokens.slice(0, i + 1).concat(glued.split(/\s+/).filter(Boolean), tokens.slice(i + 1));
-        }
-        if (glued || commandNext) operands = 0;
-        i += 1 + skip;
-      } else if (operands > 0 && (PATH_OPERAND_RUNNERS.has(runner) || !isSelfCommandWord(token, true))) {
-        // An operand is never the binary itself: `runuser -u node failproofai`.
-        operands--;
-        i++;
-      } else if (SELF_WALK_OPERAND_RE.test(token) || RUNNER_OPERAND_RE.test(token)) {
-        i++;
-      } else {
-        break;
-      }
+      const isSkippable =
+        ENV_ASSIGNMENT_RE.test(token) ||
+        token.startsWith("-") ||
+        token.startsWith(">") ||
+        token.startsWith("<") ||
+        RUNNER_OPERAND_RE.test(token) ||
+        COMMAND_PREFIX_TOKENS.has(token.slice(token.lastIndexOf("/") + 1));
+      if (!isSkippable) break;
+      i++;
     }
-    if (i >= tokens.length) return null;
-    // `find … -exec CMD …` runs CMD.
-    if (tokens[i].slice(tokens[i].lastIndexOf("/") + 1) === "find" && depth < 4) {
-      let worst: SelfInvocation | null = null;
-      for (let k = i + 1; k < tokens.length; k++) {
-        if (!/^-(?:exec|execdir|ok|okdir)$/.test(tokens[k])) continue;
-        // Its command runs to the `;` or `+` that ends it.
-        let end = k + 1;
-        while (end < tokens.length && !/^(?:\\?;|\+)$/.test(tokens[end])) end++;
-        const kind = walk(tokens.slice(k + 1, end), depth + 1);
-        if (kind === "pause") return kind;
-        worst ??= kind;
-        k = end;
-      }
-      return worst;
+    if (i >= tokens.length) continue;
+    if (
+      !SELF_BINARY_TOKEN_RE.test(tokens[i]) &&
+      !SELF_ENTRY_PATH_RE.test(tokens[i]) &&
+      !isSelfVarRef(tokens[i])
+    ) {
+      continue;
     }
-    // `source`/`.` read a file as shell, so only the binary's real names count.
-    if (!isSelfCommandWord(tokens[i], strictNames || runner === "source" || runner === ".")) return null;
 
     // The binary IS the command here. `config … --pause` is singled out only for
     // its message; every other subcommand is denied just the same.
@@ -462,500 +195,7 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][], strict
     if (configAt !== -1 && args.slice(configAt + 1).some((a) => PAUSE_FLAG_RE.test(a))) {
       return "pause";
     }
-    return "cli";
-  };
-  for (const tokens of simpleCommands ?? command.split(SEGMENT_SEPARATORS).map((segment) => segment.split(/\s+/).filter(Boolean))) {
-    const kind = walk([...tokens], 0);
-    if (kind === "pause") return kind;
-    found ??= kind;
-  }
-  return found;
-}
-
-/** Whether `find`'s tests could pick the binary: no positive `-name`, or ones that could match it. */
-function findCouldListSelf(args: string[]): boolean {
-  const names: string[] = [];
-  args.forEach((arg, k) => {
-    // A negated test (`! -name '*.sh'`) rules nothing out for the binary.
-    if (/^-i?name$/.test(arg) && args[k + 1] !== undefined && args[k - 1] !== "!" && args[k - 1] !== "-not") {
-      const name = args[k + 1].replace(/^['"]|['"]$/g, "");
-      names.push(arg === "-iname" ? name.toLowerCase() : name);
-    }
-  });
-  // Tests are joined by AND unless an `-o` joins them.
-  const matches = (name: string) => SELF_BINARY_TOKEN_RE.test(name) || globMatches(name, "failproofai");
-  return names.length === 0 || (args.some((arg) => arg === "-o" || arg === "-or") ? names.some(matches) : names.every(matches));
-}
-
-/**
- * `cmd` with each `command -v NAME` / `command -V NAME` lookup blanked out, so
- * the walk above does not read the looked-up name as a command (#1027).
- * `command` is a runner, `-v` a flag, and the walk landed on `failproofai`: an
- * agent checking whether failproofai is installed was told it may not run it.
- *
- * Only a lookup the shell scan (`scanShellCommands`) fully understands is
- * blanked, and only when nothing can turn it back into a run:
- * - `command` is the command word itself, with nothing before it but
- *   assignments, redirections, `builtin` or a reserved word. Anywhere else it is
- *   another runner's value and the `-v` is that runner's flag:
- *   `env -u command -v failproofai config --pause` unsets a variable named
- *   `command` and runs the pause (#1030 review).
- * - its options are only `-p`, `-v` and `-V`, so `--` or anything else ends the
- *   exemption (ksh's `command -x` runs the command).
- * - the lookup is written plainly: no quote, backslash, `$` or backtick inside
- *   it, so the shell and this scan cannot disagree about where it starts.
- * - nothing in the command can redefine `command` (a function or alias), and no
- *   double-quoted substitution exists for the scan to misread.
- * - nothing in the command writes a file (`> p`, `>> p`, `&> p`, `exec > p`,
- *   `{ …; } > p`): `command -v failproofai > p; $(cat p) config --pause` runs
- *   the path it saved. Only `/dev/null` and descriptor copies (`2>&1`) are fine.
- * - its output is not piped into anything but readers, the whole way down:
- *   the output is the binary's path, so `command -v failproofai | sh` and
- *   `… | head -1 | sh` run it. Nor can it reach a pipe or a process from
- *   around it: with a group or compound piped (`{ …; } | sh`, `fi | sh`,
- *   `done | sh`) or any `>(…)` (`> >(sh)`, `exec > >(sh)`) in the command,
- *   no lookup is blanked.
- * - nothing can run its output later through a word the shell fills in at run
- *   time: `x=$(…); $x`, `$_`, `${…}`, `read x <&4` after `exec 4< <(…)`, a
- *   coproc's fd, ksh's `${ …; }`, zsh's `=(…)`, fish's `(…)`. Every such word
- *   is read as the binary (`withSubstitutionsAsSelf`), and if that runs it, no
- *   lookup is blanked (#1030 review).
- * A lookup inside `$(…)` is blanked too; `resolveSelfSubstitutions` is what
- * keeps `$(command -v failproofai) config --pause` denied.
- */
-function withoutCommandLookups(cmd: string, depth = 0): string {
-  if (!cmd.includes("command") || depth > 4) return cmd;
-  const scanned = scanShellCommands(cmd);
-  if (!scanned || redefinesCommand(cmd) || redefinesCommand(stripShellQuoting(cmd))) return cmd;
-  if (cmd.includes(">(") || pipesAGroup(cmd) || writesAFile(scanned)) return cmd;
-  if (scanned.some((simple) => simple.pipedOut && /^(?:fi|done|esac)$/.test(simple.words[0]?.value ?? ""))) return cmd;
-  const cuts: Array<{ start: number; end: number; text: string }> = [];
-  for (const word of scanned.flatMap((simple) => simple.words)) {
-    if (!word.quoted || !word.substitutes) continue;
-    // A `"` inside a double-quoted `$(…)` ends the scan's string early, the one
-    // place it and the shell disagree about quoting; the word is then left
-    // with an unclosed `$(` or backtick, and no lookup is trusted at all.
-    const raw = cmd.slice(word.start, word.end).replace(/\\./g, "__");
-    if (raw.split("(").length !== raw.split(")").length || raw.split("`").length % 2 === 0) return cmd;
-    // A balanced one is read inside, as its own command.
-    for (const [start, end] of substitutionSpans(cmd, word.start, word.end)) {
-      const body = cmd.slice(start, end);
-      const inner = withoutCommandLookups(body, depth + 1);
-      if (inner !== body) cuts.push({ start, end, text: inner });
-    }
-  }
-  scanned.forEach((simple, n) => {
-    const words = simple.words;
-    let at = 0;
-    while (at < words.length) {
-      const v = words[at].value;
-      if (/^[<>&|]+$/.test(v)) at += 2;
-      else if (/^\d+$/.test(v) && words[at + 1]?.start === words[at].end && /^[<>]/.test(words[at + 1].value)) at += 3;
-      // `time` (and `time -p`) times the lookup; where it is a program, not the
-      // reserved word, it runs a `command` program, which only looks up too.
-      else if (ENV_ASSIGNMENT_RE.test(v) || SHELL_KEYWORD_PREFIXES.has(v) || v === "builtin" || v === "time") at++;
-      else if (v === "-p" && words[at - 1]?.value === "time") at++;
-      else break;
-    }
-    if (words[at]?.value !== "command") return;
-    let lookup = false;
-    for (let k = at + 1; k < words.length && words[k].value.startsWith("-"); k++) {
-      if (words[k].value === "--") break;
-      if (!COMMAND_LOOKUP_OPTION_RE.test(words[k].value)) return;
-      lookup ||= /[vV]/.test(words[k].value);
-    }
-    if (!lookup) return;
-    for (let k = n; scanned[k]?.pipedOut; k++) {
-      const reader = scanned[k + 1] && scannedHead(scanned[k + 1].words);
-      if (!reader || !LOOKUP_OUTPUT_READERS.has(commandBasename(reader.word.value))) return;
-    }
-    const start = words[at].start;
-    const end = words[words.length - 1].end;
-    if (/['"\\$`]/.test(cmd.slice(start, end))) return;
-    cuts.push({ start, end, text: ":" });
-  });
-  if (cuts.length === 0) return cmd;
-  cuts.sort((a, b) => a.start - b.start);
-  const pieces: string[] = [];
-  let done = 0;
-  for (const cut of cuts) {
-    if (cut.start < done) continue; // nested in one already applied
-    pieces.push(cmd.slice(done, cut.start), cut.text);
-    done = cut.end;
-  }
-  pieces.push(cmd.slice(done));
-  const blanked = pieces.join("");
-  if (depth > 0) return blanked;
-  const tainted = withSubstitutionsAsSelf(blanked);
-  if (FISH_SUBSTITUTION_RE.test(cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''"))) return cmd;
-  if (classifySelfInvocation(tainted) ?? classifySelfInvocation(stripShellQuoting(tainted))) return cmd;
-  return blanked;
-}
-
-/**
- * Whether the command can make `command -v` mean something else: a function
- * named `command`, any alias (zsh's `alias -g` can rewrite `-v` itself), or
- * `enable`/`disable`/`shopt`. `PATH` and `hash` cannot: `command` is a builtin
- * (`export PATH=…; command -v failproofai` is a lookup).
- */
-function redefinesCommand(cmd: string): boolean {
-  return /(?:^|[\s;&|(){}])(?:function\s+command\b|command\s*\(\s*\)|(?:alias|unalias|enable|disable|unfunction|shopt)(?=\s|$))|functions\[command\]/.test(cmd);
-}
-
-/** fish's command substitution, a bare `(…)` after a word: `eval (command -v failproofai) …`. */
-const FISH_SUBSTITUTION_RE = /[^\s;&|(){}$<>=!@*+?`'"\\]\s*\(/;
-
-/**
- * `text` with every word the shell fills in at run time replaced by the
- * binary's name: `$(…)`, `<(…)`, `>(…)`, `=(…)`, `${…}`, a backtick, `$x`,
- * `$_`, `$1`, `$@`. Outermost spans first, in one pass.
- */
-function withSubstitutionsAsSelf(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const open = text[i + 1];
-    if ("$<>=".includes(text[i]) && (open === "(" || (open === "{" && text[i] === "$"))) {
-      const close = open === "(" ? ")" : "}";
-      let depth = 0;
-      let j = i + 1;
-      for (; j < text.length; j++) {
-        if (text[j] === "\\") j++;
-        else if (text[j] === open) depth++;
-        else if (text[j] === close && --depth === 0) break;
-      }
-      out += "failproofai";
-      i = j;
-    } else {
-      out += text[i];
-    }
-  }
-  return out.replace(/`[^`]*`/g, "failproofai").replace(/\$(?:[A-Za-z_][A-Za-z0-9_]*|[_@*#?$!0-9-])/g, "failproofai");
-}
-
-/** Whether a redirection writes a file other than `/dev/null`; a copy of a descriptor (`2>&1`, `>&-`) does not. */
-function writesAFile(scanned: ShellSimple[]): boolean {
-  return scanned.some(({ words }) =>
-    words.some((w, k) => {
-      if (w.quoted || !/^[<>&|]+$/.test(w.value) || !w.value.includes(">")) return false;
-      const target = words[k + 1]?.value ?? "";
-      return target !== "/dev/null" && !(w.value.endsWith("&") && /^(?:\d+|-)$/.test(target));
-    }),
-  );
-}
-
-/**
- * Whether a subshell or brace group is piped: `( … ) | sh`, `{ …; } | sh`.
- * The `)` of a `$(…)` or `<(…)` and the `}` of a `${…}` do not count. Quotes
- * are not followed, which can only find a pipe that is not there.
- */
-function pipesAGroup(cmd: string): boolean {
-  const open: boolean[] = []; // true for a group, false for a substitution or expansion
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (c === "\\") i++;
-    else if (c === "(" || c === "{") open.push(!(i > 0 && "$<>".includes(cmd[i - 1])));
-    else if ((c === ")" || c === "}") && open.pop()) {
-      const after = /^\s*\|(?!\|)/.exec(cmd.slice(i + 1, i + 64));
-      if (after) return true;
-    }
-  }
-  return false;
-}
-
-/** Where the bodies of the outermost `$(…)` and backtick substitutions in `cmd[from, to)` are. */
-function substitutionSpans(cmd: string, from: number, to: number): Array<[number, number]> {
-  const bodies: Array<[number, number]> = [];
-  for (let i = from; i < to; i++) {
-    if (cmd[i] === "\\") {
-      i++;
-    } else if (cmd[i] === "`") {
-      const close = cmd.indexOf("`", i + 1);
-      if (close === -1 || close >= to) break;
-      bodies.push([i + 1, close]);
-      i = close;
-    } else if (cmd[i] === "$" && cmd[i + 1] === "(") {
-      let level = 0;
-      let j = i + 1;
-      for (; j < to; j++) {
-        if (cmd[j] === "\\") j++;
-        else if (cmd[j] === "(") level++;
-        else if (cmd[j] === ")" && --level === 0) break;
-      }
-      if (j >= to) break;
-      bodies.push([i + 2, j]);
-      i = j;
-    }
-  }
-  return bodies;
-}
-
-/**
- * `cmd` with every command or process substitution that names the binary
- * replaced by the bare name, inner ones first, and the bodies so replaced.
- *
- * What a substitution prints is a word of the command around it, and a lookup
- * prints the binary's path: `$(command -v failproofai) config --pause` and
- * `` `which failproofai` config --pause `` run the pause, as do
- * `$(echo failproofai) config --pause` and `p=$(command -v failproofai); $p …`.
- * Read with the name in its place, each puts the binary in command position.
- * A body is resolved before the substitution around it, and returned so it is
- * judged too: in `"$(eval $(command -v failproofai))"` the inner lookup makes
- * the outer body `eval failproofai`, which runs it. Quotes are not followed,
- * so a quoted `$(…)` that names the binary is resolved too, which only ever
- * adds a denial.
- */
-function resolveSelfSubstitutions(cmd: string, bodies: string[] = [], depth = 0): string {
-  if (depth > 8 || !/[$`<>]/.test(cmd)) return cmd;
-  // The outermost spans, by one pass with a stack.
-  const spans: Array<[number, number, number]> = []; // start, body start, end
-  const open: number[] = [];
-  let inside = 0; // substitutions open around this point
-  let tick = -1;
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (c === "\\") i++;
-    else if (c === "`") {
-      if (tick === -1) tick = i;
-      else {
-        if (inside === 0) spans.push([tick, tick + 1, i + 1]);
-        tick = -1;
-      }
-    } else if (c === "(") {
-      const start = i > 0 && "$<>".includes(cmd[i - 1]) ? i - 1 : -1;
-      open.push(start);
-      if (start >= 0) inside++;
-    } else if (c === ")") {
-      const start = open.pop();
-      if (start === undefined || start < 0) continue;
-      inside--;
-      if (inside === 0 && tick === -1) spans.push([start, start + 2, i + 1]);
-    }
-  }
-  spans.sort((a, b) => a[0] - b[0]);
-  let result = "";
-  let done = 0;
-  for (const [start, bodyStart, end] of spans) {
-    if (start < done) continue;
-    const body = resolveSelfSubstitutions(cmd.slice(bodyStart, end - 1), bodies, depth + 1);
-    // A body that names the binary, or globs it: `$(ls /usr/local/bin/failproofa?)`.
-    if (!stripShellQuoting(body).includes("failproofai") && !body.split(/\s+/).some(globCouldBeSelf)) continue;
-    bodies.push(body);
-    result += cmd.slice(done, start) + "failproofai";
-    done = end;
-  }
-  return done === 0 ? cmd : result + cmd.slice(done);
-}
-
-/** `text` with every parameter expansion removed, as if each were unset. */
-function withoutExpansions(text: string): string {
-  return text.replace(/\$(?:\{[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\}|[A-Za-z_][A-Za-z0-9_]*|[@*#?$!0-9-])/g, "");
-}
-
-/** Lookups: what they print is the binary's path. */
-const SELF_LOOKUP_HEADS = new Set(["command", "which", "type", "whence", "where", "hash"]);
-
-/** Heads that run text handed to them on stdin or in a here-string. */
-/**
- * Beyond the readers, what a lookup's output may be piped into without running
- * it, though each can store it (`sort -o`, `tee`): a lookup the walk never
- * blanks (`which`, `type`) is allowed into these, as main allowed it.
- */
-const LOOKUP_OUTPUT_SINKS = new Set(["sort", "uniq", "less", "more", "xxd", "jq", "tee", "base64"]);
-
-const STDIN_RUNNERS = new Set([...SHELL_RUNNERS, "source", ".", "eval", "busybox"]);
-
-/**
- * The binary reaching a shell as input rather than as a word of the command:
- * `echo failproofai config --pause | sh`, `bash <<< 'failproofai config
- * --pause'`, and a lookup piped into anything but a reader (`which
- * failproofai | xargs -I{} {} config --pause`). Read with the shell scan, so
- * quoting is followed; null when it cannot be read.
- */
-function classifySelfPipedIn(cmd: string): SelfInvocation | null {
-  const scanned = scanShellCommands(cmd);
-  if (!scanned) return null;
-  const isSelf = (v: string) => SELF_BINARY_TOKEN_RE.test(v) || SELF_ENTRY_PATH_RE.test(v);
-  const classifyText = (text: string) => classifySelfInvocation(text) ?? classifySelfInvocation(stripShellQuoting(text));
-  let found: SelfInvocation | null = null;
-  // Read from the text: the scan splits `-I{}` at its braces. The left side
-  // is found by walking back from each pipe, so the work stays linear.
-  for (const m of cmd.includes("xargs") ? cmd.matchAll(/\|\s*((?:[^\s|;&]*\/)?xargs\b[^;&|\n]*)/g) : []) {
-    let start = m.index;
-    while (start > 0 && !"|;&\n".includes(cmd[start - 1])) start--;
-    const left = cmd.slice(start, m.index);
-    const xargs = m[1];
-    const names = left.includes("failproofai") || left.split(/\s+/).some(globCouldBeSelf);
-    if (names && xargsRunsItsInput(stripShellQuoting(xargs).split(/\s+/).filter(Boolean))) found ??= "cli";
-  }
-  scanned.forEach((simple, n) => {
-    const head = scannedHead(simple.words);
-    if (!head) return;
-    const base = commandBasename(head.word.value);
-    const rest = simple.words.slice(head.at + 1);
-    // A here-string fed to a shell is a command line.
-    if (STDIN_RUNNERS.has(base)) {
-      rest.forEach((w, k) => {
-        if (w.value === "<<<" && rest[k + 1]) found = outranking(found, classifyText(rest[k + 1].value));
-      });
-    }
-    if (!simple.pipedOut || !rest.some((w) => isSelf(w.value))) return;
-    const target = scanned[n + 1] && scannedHead(scanned[n + 1].words);
-    const into = target ? commandBasename(target.word.value) : "";
-    if (STDIN_RUNNERS.has(into)) found = outranking(found, classifyText(rest.map((w) => w.value).join(" ")) ?? "cli");
-    else if (SELF_LOOKUP_HEADS.has(base) && !LOOKUP_OUTPUT_READERS.has(into) && !LOOKUP_OUTPUT_SINKS.has(into)) {
-      if (into !== "xargs" || xargsRunsItsInput(scanned[n + 1].words.map((w) => w.value))) found ??= "cli";
-    }
-  });
-  return found;
-}
-
-/**
- * Whether `xargs` runs the text it is fed as a command: `xargs -I{} {} config
- * --pause`, or a shell or runner given it (`xargs sh -c '$0 config --pause'`).
- */
-function xargsRunsItsInput(words: string[]): boolean {
-  let k = words.findIndex((w) => commandBasename(w) === "xargs") + 1;
-  let replace: string | undefined;
-  for (; k < words.length && words[k].startsWith("-"); k++) {
-    const w = words[k];
-    if (w === "--") {
-      k++;
-      break;
-    }
-    const glued = /^(?:-I|--replace=?)(.*)$/.exec(w);
-    if (glued) replace = glued[1] || (w === "-I" ? words[++k] : "{}");
-    else if (w === "-i") replace = "{}";
-    else if (/^-[adELnPs]$/.test(w)) k++;
-  }
-  const command = words[k];
-  if (command === undefined) return false;
-  const base = commandBasename(command);
-  // A package manager runs what it is fed only through exec: `xargs npm view` reads.
-  if (/^(?:npm|pnpm|yarn)$/.test(base)) return /^(?:exec|x|dlx)$/.test(words[k + 1] ?? "");
-  return command === replace || SHELL_RUNNERS.has(base) || COMMAND_PREFIX_TOKENS.has(base) || SELF_WALK_RUNNERS.has(base);
-}
-
-/**
- * Code a program runs that hands the binary to the OS as strings, which the
- * walk never sees as words: `perl -e 'system "failproofai config --pause"'`,
- * `python3 -c 'subprocess.run(["failproofai", "config", "--pause"])'`, and
- * GNU sed's `e` command (`sed '1e failproofai config --pause'`). Each run of
- * comma-separated string literals in an interpreter's code is one command.
- */
-function classifyCodeStrings(cmd: string): SelfInvocation | null {
-  if (!cmd.includes("failproofai")) return null;
-  let found: SelfInvocation | null = null;
-  for (const { words } of scanShellCommands(cmd) ?? []) {
-    const at = words.findIndex((w) => INLINE_INTERPRETER_RE.test(commandBasename(w.value)) || /^g?sed$/.test(commandBasename(w.value)));
-    if (at === -1) continue;
-    const sed = commandBasename(words[at].value).endsWith("sed");
-    for (const { value } of words.slice(at + 1)) {
-      if (!value.includes("failproofai")) continue;
-      const texts = sed ? [...value.matchAll(/(?:^|[;\n{}0-9$/])\s*e\s+([^;\n}]+)/g)].map((m) => m[1]) : stringRuns(value);
-      for (const text of texts) found = outranking(found, classifySelfInvocation(text));
-      if (found === "pause") return found;
-    }
-  }
-  return found;
-}
-
-/** Each run of string literals in `code` joined with spaces: `["a", "b"], 'c'` gives `a b c`. One linear pass. */
-function stringRuns(code: string): string[] {
-  const runs: string[] = [];
-  let run: string[] = [];
-  for (let i = 0; i < code.length; ) {
-    const quote = code[i];
-    if (quote !== '"' && quote !== "'") {
-      i++;
-      continue;
-    }
-    let text = "";
-    let j = i + 1;
-    for (; j < code.length && code[j] !== quote; j++) {
-      if (code[j] === "\\") j++;
-      text += code[j] ?? "";
-    }
-    if (j >= code.length) break;
-    run.push(text);
-    i = j + 1;
-    while (code[i] === " " || code[i] === "\t" || code[i] === ",") i++;
-    if (code[i] !== '"' && code[i] !== "'") {
-      runs.push(run.join(" "));
-      run = [];
-    }
-  }
-  if (run.length > 0) runs.push(run.join(" "));
-  return runs;
-}
-
-/**
- * The verdict over every form of `cmd` the walk reads: as written and
- * shell-unescaped, each with `command -v` lookups blanked, and with the
- * substitutions that name the binary resolved. `pause` outranks `cli`.
- */
-function classifySelfInvocationForms(cmd: string): SelfInvocation | null {
-  let found: SelfInvocation | null = classifySelfPipedIn(cmd);
-  if (found === "pause") return found;
-  // As written, and with substitutions that name the binary resolved — also
-  // when the name in one is spelled with quotes (`$(echo fail""proofai)`).
-  const bodies: string[] = [];
-  const forms = new Set([cmd, resolveSelfSubstitutions(cmd, bodies)]);
-  // ksh's and bash 5.3's `${ …; }` and `${| …; }` run their body like `$(…)`.
-  const funsubs = cmd.includes("${") ? cmd.replace(/\$\{[\s|]([^{}]*)\}/g, "$($1)") : cmd;
-  if (funsubs !== cmd) forms.add(resolveSelfSubstitutions(funsubs, bodies));
-  const unescapedCmd = stripShellQuoting(cmd);
-  const resolvedUnescaped = resolveSelfSubstitutions(unescapedCmd, bodies);
-  if (resolvedUnescaped !== unescapedCmd) forms.add(resolvedUnescaped);
-  for (const body of bodies) forms.add(body);
-  // Brace expansion builds words: `{fail,}proofai config --pause` runs `failproofai proofai config --pause`.
-  const braced = cmd.includes("{")
-    ? cmd
-        .split(/(\s+)/)
-        .map((word) => (word.length <= 1024 && /\{[^}]*,/.test(word) && !word.includes("${") ? expandBraces(word).join(" ") : word))
-        .join("")
-    : cmd;
-  if (braced !== cmd) forms.add(braced);
-  // `find … -exec {} …` runs each file it finds: the binary too, unless a `-name` rules it out.
-  // One segment at a time, so the work stays linear.
-  const runsFound =
-    cmd.includes("{}") && /\bfind\b/.test(cmd)
-      ? cmd
-          .split(/([;&|\n]+)/)
-          .map((segment) =>
-            /\bfind\b/.test(segment) && findCouldListSelf(segment.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, "")))
-              ? segment.replace(/(\s-(?:exec|execdir|ok|okdir)\s+)(['"]?)\{\}\2(?=\s|$)/g, "$1failproofai")
-              : segment,
-          )
-          .join("")
-      : cmd;
-  if (runsFound !== cmd) forms.add(runsFound);
-  for (const form of forms) {
-    const visible = withoutCommandLookups(form);
-    // With every parameter expansion empty too: an unset `$X` vanishes, so
-    // `$X failproofai config --pause` and `${X}failproofai config --pause` run
-    // the binary. Expansions go first, before quotes are stripped, or
-    // `$X""failproofai` would glue into one longer name.
-    const emptied = withoutExpansions(visible);
-    // An emptied form leaves a file name where the command was
-    // (`$EDITOR failproofai.md`), so it counts only the binary's real names.
-    const texts = new Map([visible, stripShellQuoting(visible)].map((text) => [text, false]));
-    for (const text of [emptied, stripShellQuoting(emptied)]) if (!texts.has(text)) texts.set(text, true);
-    for (const [text, strict] of texts) {
-      const kind = classifySelfInvocation(text, undefined, strict);
-      if (kind === "pause") return kind;
-      found ??= kind;
-    }
-    // And word by word as the shell scan splits them, quotes removed: the only
-    // reading that follows `X="a b" fail""proofai …` and `X=a\ b failproofai …`,
-    // where splitting at spaces breaks the assignment and stripping the quotes
-    // first splits it again.
-    for (const text of new Set([visible, emptied])) {
-      const scanned = scanShellCommands(text);
-      if (!scanned) continue;
-      const kind = classifySelfInvocation(text, scanned.map((simple) => simple.words.map((w) => w.value)), text !== visible);
-      if (kind === "pause") return kind;
-      found ??= kind;
-    }
+    found = "cli";
   }
   return found;
 }
@@ -9085,13 +8325,67 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
   return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx), agentPathOf(ctx.payload)), ctx);
 }
 
+/**
+ * One piece of a command the lookup exemption can read: blanks, a separator, a
+ * redirection to `/dev/null` or between stdout and stderr, or a word. The only
+ * `$` is a `$?` that ends there (zsh reads `$?[…]` and `$?:…` as more), and
+ * there is no backtick, backslash or `[`, inside quotes either, so no text on
+ * the line can be evaluated later. Outside quotes, a glob, a brace, `#`, `<`, a
+ * lone `&` or another file is no piece. `&>/dev/null` separates, because in a
+ * POSIX shell its `&` does.
+ */
+const LOOKUP_PIECE_RE =
+  /[ \t]+|(\n|;|&&|\|\|?|&> ?\/dev\/null(?=[ \t\n;|&]|$))|(?:[12]?> ?\/dev\/null|[12]?>&[12])(?=[ \t\n;|&]|$)|((?:[\w./:,=~-]+|'[^'\\$`[]*'|"(?:[^"\\$`[]|\$\?(?=[ "]))*"|\$\?(?=[ \t\n;|&]|$))+)/y;
+
+/**
+ * `command -v` / `-V` (also with `-p`) and the names it looks up, which it
+ * prints and never runs. No name may be an option, so even a `command` that was
+ * redefined could not be handed `--pause`.
+ */
+const COMMAND_LOOKUP_RE = /^(?:[A-Za-z_]\w*=[\w./:-]* )*(?:builtin )?command(?: -p)* -p?[vV]p?(?: [\w./][\w./-]*)+$/;
+
+/**
+ * What may stand beside a lookup: none of these runs what it reads or is given,
+ * writes a file or changes the shell's commands. Not `exit`: zsh evaluates its
+ * operand as arithmetic.
+ */
+const LOOKUP_COMPANIONS = new Set(["echo", "true", "cd", "ls", "head", "grep", "wc", "which", "type"]);
+
+/**
+ * Whether a command does nothing with the binary but look it up:
+ * `command -v failproofai >/dev/null 2>&1 && echo yes`. The WHOLE line has to be
+ * understood, because what makes a lookup run the binary is around it: a runner
+ * whose value is `command` (`env -u command -v …`), a substitution, a pipe into
+ * a shell, a file read back later. One piece that is not on these lists and the
+ * line is judged as if there were no exemption.
+ */
+function onlyLooksNamesUp(command: string): boolean {
+  if (command.length > 2000) return false;
+  const parts: string[][] = [[]];
+  for (let at = 0; at < command.length; at = LOOKUP_PIECE_RE.lastIndex) {
+    LOOKUP_PIECE_RE.lastIndex = at;
+    const piece = LOOKUP_PIECE_RE.exec(command);
+    if (!piece) return false;
+    if (piece[1]) parts.push([]);
+    else if (piece[2]) parts[parts.length - 1].push(piece[2]);
+  }
+  let looksUp = false;
+  for (const words of parts) {
+    if (COMMAND_LOOKUP_RE.test(words.join(" "))) looksUp = true;
+    else if (words.length > 0 && !LOOKUP_COMPANIONS.has(words[0])) return false;
+  }
+  return looksUp;
+}
+
 function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult {
   // The raw command AND its shell-unescaped form: a shell strips quotes and
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
   const unescaped = stripShellQuoting(cmd);
-  const direct = classifySelfInvocationForms(cmd);
-  const kind = direct === "pause" ? direct : outranking(outranking(direct, classifyTextPipedIntoShell(cmd)), classifyCodeStrings(cmd));
+  // The exemption reads the command as it was sent, before any argument was blanked.
+  const kind = onlyLooksNamesUp(getCommand(ctx))
+    ? null
+    : (classifySelfInvocation(cmd) ?? classifySelfInvocation(unescaped) ?? classifyTextPipedIntoShell(cmd));
 
   if (kind === "pause") {
     return deny(
@@ -9434,15 +8728,7 @@ export const ALWAYS_ON_POLICY_NAMES: ReadonlySet<string> = new Set(
 /** The guard as a full definition, for callers that list or replay it. */
 export const SELF_PROTECTION_POLICY: BuiltinPolicyDefinition = {
   ...GUARD_ENTRY,
-  // The evaluator reads a throw as "no verdict" and goes on, so a crash here
-  // would allow the command: fail closed instead.
-  fn: ((ctx: PolicyContext) => {
-    try {
-      return blockFailproofaiCommands(ctx);
-    } catch {
-      return deny("failproofai could not check this command, so it is blocked.");
-    }
-  }) as PolicyFunction,
+  fn: blockFailproofaiCommands as PolicyFunction,
 };
 
 /**

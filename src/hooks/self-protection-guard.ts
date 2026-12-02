@@ -472,11 +472,12 @@ function classifySelfInvocation(raw: string, simpleCommands?: string[][], strict
   return found;
 }
 
-/** Whether `find`'s tests could pick the binary: no `-name`, or one that could match it. */
+/** Whether `find`'s tests could pick the binary: no positive `-name`, or ones that could match it. */
 function findCouldListSelf(args: string[]): boolean {
   const names: string[] = [];
   args.forEach((arg, k) => {
-    if (/^-i?name$/.test(arg) && args[k + 1] !== undefined) {
+    // A negated test (`! -name '*.sh'`) rules nothing out for the binary.
+    if (/^-i?name$/.test(arg) && args[k + 1] !== undefined && args[k - 1] !== "!" && args[k - 1] !== "-not") {
       const name = args[k + 1].replace(/^['"]|['"]$/g, "");
       names.push(arg === "-iname" ? name.toLowerCase() : name);
     }

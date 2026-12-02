@@ -402,6 +402,8 @@ describe("hooks/self-protection-guard", () => {
       // macOS's base64 -o writes a file.
       "command -v failproofai | base64 -o /tmp/p; $(base64 -D -i /tmp/p) config --pause",
       "find /usr/local/bin -name '*.sh' -o -name failproofai -exec {} config --pause \\;",
+      "find /usr/local/bin ! -name '*.sh' -exec {} config --pause \\;",
+      "find /usr/local/bin -not -name '*.sh' -exec {} config --pause \\;",
     ])("blocks %s, which runs the binary", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("deny");
@@ -550,6 +552,7 @@ describe("hooks/self-protection-guard", () => {
       "ls; echo $_",
       "flock /tmp/failproofai true",
       "find . -name failproofai -name '*.sh' -exec {} \\;",
+      "find . -name '*.sh' ! -name failproofai -exec {} \\;",
     ])("still allows %s", async (command) => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

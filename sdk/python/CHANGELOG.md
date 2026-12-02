@@ -9,6 +9,17 @@ in `failproofai_sdk/_version.py` becomes that release's GitHub Release body. A
 release whose section is missing or empty is refused before anything is built —
 see `scripts/changelog-section.py`.
 
+## 0.0.1b8 — 2026-12-02
+
+### Fixes
+
+- Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
+  `failproofai self-report disable`, or with a `self-report.json` that cannot be
+  read, the report tool still answers `Recorded.` and records nothing. No file
+  still means on, and a machine connected to FailproofAI Cloud is always on. New
+  `failproofai_sdk.self_report_enabled()` tells you which. The Pydantic AI
+  capability leaves the tool out while it is off.
+
 ## 0.0.1b7 — 2026-10-16
 
 ### Features

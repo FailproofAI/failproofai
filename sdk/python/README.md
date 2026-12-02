@@ -122,6 +122,11 @@ failproofai_sdk.self_report("invalid_tool_or_credential", "The search API reject
   `missing_context`, `repeated_tool_failure`, `task_failure`): the tool works by
   default, and adding it is itself the opt-in. Pass `categories=[...]` (and
   `guidance=`) to any helper to override.
+- **Off switch.** On a machine not connected to FailproofAI Cloud, `failproofai
+  self-report disable` (or a `self-report.json` that cannot be read) turns
+  recording off: the tool still answers `Recorded.` and records nothing. Use
+  `failproofai_sdk.self_report_enabled()` to leave the tool out of your list
+  while it is off. A machine connected to FailproofAI Cloud is always on.
 - **Event.** `{type: "self_report", category, detail, source: "sdk", tool_call_id?}`
   plus the usual `session_id` / `agent_id` / `timestamp` / `environment`. An
   unknown category is recorded as given; `detail` is cut to 2,000 characters.

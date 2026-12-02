@@ -8,6 +8,17 @@ Headings are `## <version> — <YYYY-MM-DD>`, and the section matching the versi
 in `src/version.ts` becomes that release's GitHub Release body. A release whose
 section is missing or empty is refused before anything is built.
 
+## 0.0.1-beta.4 — 2026-12-02
+
+### Fixes
+
+- Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
+  `failproofai self-report disable`, or with a `self-report.json` that cannot be
+  read, the report tool still answers `Recorded.` and records nothing. No file
+  still means on, and a machine connected to FailproofAI Cloud is always on. New
+  `failproofai.selfReportEnabled()` tells you which. Always false in the
+  Edge build.
+
 ## 0.0.1-beta.3 — 2026-11-24
 
 ### Features

@@ -640,9 +640,12 @@ class FailproofAI(AbstractCapability):
 
         Opt-in, never default: adding a tool changes what the model sees, and
         this capability is otherwise pure observation. Built per agent, so the
-        categories are the ones in `self-report.json` when the agent is built.
+        categories are the ones in `self-report.json` when the agent is built,
+        and left out while Self Reports is off on this machine.
         """
-        if not self.self_report:
+        from failproofai_sdk import _self_report
+
+        if not self.self_report or not _self_report.self_report_enabled():
             return None
         from pydantic_ai.toolsets import FunctionToolset
 

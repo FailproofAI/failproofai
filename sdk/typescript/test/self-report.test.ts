@@ -348,6 +348,76 @@ describe("event.selfReport and selfReport()", () => {
   });
 });
 
+describe("off, obeyed except on a machine connected to Cloud", () => {
+  const saved = { url: process.env.FAILPROOFAI_CLOUD_URL, creds: process.env.FAILPROOFAI_CLOUD_CREDENTIALS };
+  beforeEach(() => {
+    delete process.env.FAILPROOFAI_CLOUD_URL;
+    delete process.env.FAILPROOFAI_CLOUD_CREDENTIALS;
+  });
+  afterEach(() => {
+    if (saved.url === undefined) delete process.env.FAILPROOFAI_CLOUD_URL;
+    else process.env.FAILPROOFAI_CLOUD_URL = saved.url;
+    if (saved.creds === undefined) delete process.env.FAILPROOFAI_CLOUD_CREDENTIALS;
+    else process.env.FAILPROOFAI_CLOUD_CREDENTIALS = saved.creds;
+  });
+  const put = (name: string, text: string) => writeFileSync(join(home, name), text);
+  const reportEveryWay = () => {
+    failproofai.selfReport("looping", "direct", { sessionId: "s" });
+    expect(failproofai.handleToolCall("failproofai_report", { category: "looping", detail: "x" }, { sessionId: "s" })).toBe(
+      "Recorded.",
+    );
+  };
+
+  it.each(['{"version":1,"enabled":false}', "{broken", "[]", '{"version":2,"enabled":true}'])(
+    "records nothing and still answers: %s",
+    async (text) => {
+      put("self-report.json", text);
+      expect(failproofai.selfReportEnabled()).toBe(false);
+      reportEveryWay();
+      expect(await reports()).toHaveLength(0);
+    },
+  );
+
+  it("is on with no file, and with an enabled one", async () => {
+    expect(failproofai.selfReportEnabled()).toBe(true);
+    put("self-report.json", '{"version":1,"enabled":true}');
+    expect(failproofai.selfReportEnabled()).toBe(true);
+    reportEveryWay();
+    expect(await reports()).toHaveLength(2);
+  });
+
+  it.each([["false", false], ["true", true], ['"x"', true]])("no file, config switch %s", (value, on) => {
+    put("config.json", `{"selfReport":{"enabled":${value}}}`);
+    expect(failproofai.selfReportEnabled()).toBe(on);
+  });
+
+  it.each([
+    ["env", "", ""],
+    ["credentials", "credentials.json", '{"cloud":{"url":"u"}}'],
+    ["broken credentials", "credentials.json", "{"],
+    ["legacy file", "cloud.json", "{}"],
+    ["named file", "c.json", "{}"],
+  ])("is always on when connected: %s", async (how, name, text) => {
+    put("self-report.json", '{"version":1,"enabled":false}');
+    put("config.json", '{"selfReport":{"enabled":false}}');
+    if (how === "env") process.env.FAILPROOFAI_CLOUD_URL = "https://cloud.example";
+    else put(name, text);
+    if (how === "named file") process.env.FAILPROOFAI_CLOUD_CREDENTIALS = join(home, name);
+    expect(failproofai.selfReportEnabled()).toBe(true);
+    reportEveryWay();
+    expect(await reports()).toHaveLength(2);
+  });
+
+  it("obeys off with credentials that hold no Cloud entry, and in open source mode", () => {
+    put("self-report.json", '{"version":1,"enabled":false}');
+    put("credentials.json", '{"llm":{}}');
+    expect(failproofai.selfReportEnabled()).toBe(false);
+    put("credentials.json", '{"cloud":{"url":"u"}}');
+    put("config.json", '{"mode":{"kind":"oss"}}');
+    expect(failproofai.selfReportEnabled()).toBe(false);
+  });
+});
+
 describe("the settings file", () => {
   it("is disabled, with the default categories, when the file is missing", () => {
     expect(failproofai.selfReportSettingsPath()).toBe(join(home, "self-report.json"));

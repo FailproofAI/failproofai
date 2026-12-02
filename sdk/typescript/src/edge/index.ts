@@ -284,6 +284,11 @@ export function selfReportSettings(): {
   return { enabled: false, source: null, categories: defaultCategories(), guidance: null, mcp: null, updatedAt: null };
 }
 
+/** Nothing is recorded here, so never. */
+export function selfReportEnabled(): boolean {
+  return false;
+}
+
 export function selfReportSettingsPath(): string {
   return "~/.failproofai/self-report.json";
 }

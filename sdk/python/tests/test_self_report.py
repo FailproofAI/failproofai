@@ -581,3 +581,76 @@ def test_importing_the_package_reads_no_settings(monkeypatch):
         "import failproofai_sdk\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Off: obeyed, except on a machine connected to FailproofAI Cloud
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def off_cloud(home, monkeypatch):
+    monkeypatch.delenv("FAILPROOFAI_CLOUD_URL", raising=False)
+    monkeypatch.delenv("FAILPROOFAI_CLOUD_CREDENTIALS", raising=False)
+    return home
+
+
+def _report_every_way():
+    fp.self_report("looping", "direct", session_id="s")
+    assert fp.handle_tool_call(fp.openai_tool()["function"]["name"], '{"category":"looping","detail":"x"}') == "Recorded."
+    assert _self_report.record_framework_call("looping", "x", session_id="s") == "Recorded."
+
+
+OFF_FILES = [{"version": 1, "enabled": False}, "{broken", "[]", {"version": 2, "enabled": True}]
+
+
+@pytest.mark.parametrize("body", OFF_FILES)
+def test_off_records_nothing_and_still_answers(off_cloud, recorded, body):
+    write_settings(off_cloud, body)
+    assert fp.self_report_enabled() is False
+    _report_every_way()
+    assert recorded == []
+
+
+def test_no_file_is_on_and_an_enabled_file_is_on(off_cloud, recorded):
+    assert fp.self_report_enabled() is True
+    _report_every_way()
+    write_settings(off_cloud, {"version": 1, "enabled": True})
+    _report_every_way()
+    assert len(recorded) == 6
+
+
+@pytest.mark.parametrize("block, on", [({"enabled": False}, False), ({"enabled": True}, True), ("x", True)])
+def test_no_file_and_the_config_switch(off_cloud, block, on):
+    (off_cloud / "config.json").write_text(json.dumps({"selfReport": block}))
+    assert fp.self_report_enabled() is on
+
+
+@pytest.mark.parametrize("how", ["env", "creds", "broken-creds", "legacy", "override"])
+def test_connected_to_cloud_is_always_on(off_cloud, recorded, monkeypatch, how):
+    write_settings(off_cloud, {"version": 1, "enabled": False})
+    (off_cloud / "config.json").write_text('{"selfReport": {"enabled": false}}')
+    if how == "env":
+        monkeypatch.setenv("FAILPROOFAI_CLOUD_URL", "https://cloud.example")
+    elif how == "override":
+        (off_cloud / "c.json").write_text("{}")
+        monkeypatch.setenv("FAILPROOFAI_CLOUD_CREDENTIALS", str(off_cloud / "c.json"))
+    else:
+        name, text = {
+            "creds": ("credentials.json", '{"cloud": {"url": "u"}}'),
+            "broken-creds": ("credentials.json", "{"),
+            "legacy": ("cloud.json", "{}"),
+        }[how]
+        (off_cloud / name).write_text(text)
+    assert fp.self_report_enabled() is True
+    _report_every_way()
+    assert len(recorded) == 3
+
+
+@pytest.mark.parametrize("name, text", [("credentials.json", '{"llm": {}}'), ("config.json", '{"mode": {"kind": "oss"}}')])
+def test_not_connected_obeys_off(off_cloud, name, text):
+    if name == "config.json":
+        (off_cloud / "credentials.json").write_text('{"cloud": {"url": "u"}}')
+    (off_cloud / name).write_text(text)
+    write_settings(off_cloud, {"version": 1, "enabled": False})
+    assert fp.self_report_enabled() is False

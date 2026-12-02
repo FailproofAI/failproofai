@@ -247,7 +247,7 @@ def self_report_enabled() -> bool:
             return not (isinstance(block, dict) and block.get("enabled") is False)
         if not isinstance(data, dict):
             return False
-        version = data.get("version", 1)
+        version = data.get("version")
         # `type() is int`: `True == 1`, and the CLI and daemon refuse a boolean.
         return type(version) is int and version == 1 and data.get("enabled") is True
     except Exception:  # noqa: BLE001 - e.g. no resolvable home directory: the default

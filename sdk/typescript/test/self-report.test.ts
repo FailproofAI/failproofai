@@ -368,7 +368,7 @@ describe("off, obeyed except on a machine connected to Cloud", () => {
     );
   };
 
-  it.each(['{"version":1,"enabled":false}', "{broken", "[]", '{"version":2,"enabled":true}', '{"version":null,"enabled":true}', '{"version":true,"enabled":true}', '{"version":"1","enabled":true}'])(
+  it.each(['{"version":1,"enabled":false}', "{broken", "[]", '{"version":2,"enabled":true}', '{"enabled":true}', '{"version":null,"enabled":true}', '{"version":true,"enabled":true}', '{"version":"1","enabled":true}'])(
     "records nothing and still answers: %s",
     async (text) => {
       put("self-report.json", text);
@@ -598,6 +598,7 @@ describe("the raw tool helpers", () => {
 
   it("resolves a call against the org's list: its first category when nothing matches", async () => {
     writeSettings({
+      version: 1,
       enabled: true,
       categories: [
         { name: "data_gap", description: "Data is missing." },

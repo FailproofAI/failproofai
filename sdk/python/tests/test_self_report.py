@@ -291,7 +291,7 @@ def test_a_tool_call_with_no_category_is_filed_under_the_inferred_one(recorded, 
 
 
 def test_a_tool_call_resolves_against_the_orgs_list_or_the_tools_own(recorded, home):
-    write_settings(home, {"enabled": True, "categories": [
+    write_settings(home, {"version": 1, "enabled": True, "categories": [
         {"name": "data_gap", "description": "Data is missing."},
         {"name": "blocked", "description": "Blocked."},
     ]})
@@ -606,6 +606,7 @@ OFF_FILES = [
     "{broken",
     "[]",
     {"version": 2, "enabled": True},
+    {"enabled": True},
     {"version": True, "enabled": True},
     {"version": None, "enabled": True},
     {"version": "1", "enabled": True},

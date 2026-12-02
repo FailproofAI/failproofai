@@ -777,5 +777,13 @@ def test_the_email_flag_sends_nothing_and_says_so(home, runner, flag, signed_in)
     assert not anything.called
 
 
+def test_the_email_flag_says_so_with_an_api_key_set_too(home, runner, monkeypatch):
+    monkeypatch.setenv("FP_API_KEY", "ak_test")
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"])
+    assert result.exit_code == 2
+    assert "emailed codes were removed" in result.stderr
+    assert runner.invoke(app, ["--base-url", BASE, "login"]).exit_code == 2  # still refused without it
+
+
 def test_the_email_flag_is_not_in_the_help(home, runner):
     assert "--email" not in runner.invoke(app, ["login", "--help"]).output

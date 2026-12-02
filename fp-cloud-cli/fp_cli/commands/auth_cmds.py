@@ -299,14 +299,14 @@ def login(
     * `fp --base-url https://dash.internal --insecure login` — self-signed / internal dashboard
     """
     state: AppState = ctx.obj
+    if email is not None:  # first: with a key set too, this is what the caller has to change
+        raise click.UsageError(_EMAIL_REMOVED)
     deny_in_key_mode(
         state,
         "login",
         "it signs a human in and saves the session, and an API key already IS the "
         "credential — there is nothing to sign in as",
     )
-    if email is not None:
-        raise click.UsageError(_EMAIL_REMOVED)
     # Already signed in with a still-valid session? Don't silently start a second login —
     # but DO honor an explicit `--org` that differs from the active one: it switches the tenant
     # on the existing session (no re-auth). `--force` overrides everything. Otherwise, just

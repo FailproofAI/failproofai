@@ -368,7 +368,7 @@ describe("off, obeyed except on a machine connected to Cloud", () => {
     );
   };
 
-  it.each(['{"version":1,"enabled":false}', "{broken", "[]", '{"version":2,"enabled":true}'])(
+  it.each(['{"version":1,"enabled":false}', "{broken", "[]", '{"version":2,"enabled":true}', '{"version":null,"enabled":true}', '{"version":true,"enabled":true}', '{"version":"1","enabled":true}'])(
     "records nothing and still answers: %s",
     async (text) => {
       put("self-report.json", text);

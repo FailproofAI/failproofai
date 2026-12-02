@@ -391,7 +391,7 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   );
   lines.push(`Settings:   ${selfReportSettingsFile()}`);
   lines.push(
-    settings.source === "cloud"
+    selfReportCloudEnrolled()
       ? "Always on:  this machine is connected to FailproofAI Cloud"
       : settings.enabled
         ? "Turn off:   `failproofai self-report disable`"

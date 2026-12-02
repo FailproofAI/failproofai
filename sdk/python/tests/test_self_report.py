@@ -601,7 +601,15 @@ def _report_every_way():
     assert _self_report.record_framework_call("looping", "x", session_id="s") == "Recorded."
 
 
-OFF_FILES = [{"version": 1, "enabled": False}, "{broken", "[]", {"version": 2, "enabled": True}]
+OFF_FILES = [
+    {"version": 1, "enabled": False},
+    "{broken",
+    "[]",
+    {"version": 2, "enabled": True},
+    {"version": True, "enabled": True},
+    {"version": None, "enabled": True},
+    {"version": "1", "enabled": True},
+]
 
 
 @pytest.mark.parametrize("body", OFF_FILES)

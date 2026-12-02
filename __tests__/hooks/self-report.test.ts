@@ -1010,6 +1010,15 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(r.lines.join("\n")).toContain("Always on:");
   });
 
+  it("status after a disconnect, with the cloud file still there, does not say it is always on", async () => {
+    const file = writeEffectiveSelfReport({ enabled: false });
+    writeFileSync(join(home, "self-report.json"), JSON.stringify({ ...file, source: "cloud", enrolment: "left" }));
+    const r = await runSelfReportCommand(["status"], deps);
+    expect(r.lines[0]).toBe("Self Reports: off");
+    expect(r.lines.join("\n")).not.toContain("Always on:");
+    expect(r.lines.join("\n")).toContain("`failproofai self-report enable`");
+  });
+
   it("status with a malformed settings file says it is off", async () => {
     writeFileSync(join(home, "self-report.json"), "{not json");
     const r = await runSelfReportCommand(["status"], deps);

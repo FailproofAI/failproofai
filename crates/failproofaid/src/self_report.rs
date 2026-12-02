@@ -147,9 +147,10 @@ pub fn apply(
     let previous = sr::read_settings(path);
     let mut next = effective(desired, port, now_rfc3339());
     next.enrolment = Some(enrolment.to_string());
-    // A response without the block (the server could not read the org's
-    // setting) says nothing about the categories: keep this enrolment's own.
-    if desired.is_none()
+    // A response with no block, or only `enabled` (the server could not read
+    // the org's setting), says nothing about the categories: keep this
+    // enrolment's own.
+    if desired.is_none_or(|d| d.categories.is_none() && d.guidance.is_none())
         && let Some(kept) = previous
             .as_ref()
             .filter(|p| p.source == "cloud" && p.enrolment.as_deref() == Some(enrolment))
@@ -759,6 +760,12 @@ mod tests {
                 written: false,
                 needs_sync: false
             }
+        );
+        // Nor does one with only `enabled`.
+        assert!(
+            !apply(&path, Some(&on), 4400, "enrolment-a")
+                .unwrap()
+                .written
         );
         let s = sr::read_settings(&path).unwrap();
         assert!(s.enabled);

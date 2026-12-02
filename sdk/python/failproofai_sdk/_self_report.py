@@ -245,7 +245,11 @@ def self_report_enabled() -> bool:
         if state == "missing":
             block = config.get("selfReport")
             return not (isinstance(block, dict) and block.get("enabled") is False)
-        return isinstance(data, dict) and data.get("version", 1) == 1 and data.get("enabled") is True
+        if not isinstance(data, dict):
+            return False
+        version = data.get("version", 1)
+        # `type() is int`: `True == 1`, and the CLI and daemon refuse a boolean.
+        return type(version) is int and version == 1 and data.get("enabled") is True
     except Exception:  # noqa: BLE001 - e.g. no resolvable home directory: the default
         return True
 

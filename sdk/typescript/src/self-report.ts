@@ -170,7 +170,7 @@ export function selfReportEnabled(): boolean {
     const file = readJson(selfReportSettingsPath());
     if (file.state === "missing") return recordOf(config.selfReport)?.enabled !== false;
     const body = file.state === "ok" ? recordOf(file.value) : null;
-    return body !== null && (body.version ?? 1) === 1 && body.enabled === true;
+    return body !== null && (body.version === undefined || body.version === 1) && body.enabled === true;
   } catch {
     return true; // e.g. no resolvable home directory: the default
   }

@@ -16,7 +16,7 @@ see `scripts/changelog-section.py`.
 - Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
   `failproofai self-report disable`, or with a `self-report.json` that cannot be
   read, the report tool still answers `Recorded.` and records nothing. No file
-  still means on, and a machine connected to FailproofAI Cloud is always on. New
+  still means on, unless `config.json` sets `selfReport.enabled` to `false`, and a machine connected to FailproofAI Cloud is always on. New
   `failproofai_sdk.self_report_enabled()` tells you which. The Pydantic AI
   capability leaves the tool out while it is off.
 

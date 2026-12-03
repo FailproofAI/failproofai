@@ -18,6 +18,7 @@
  * The shim's plugin-side translation is unit-tested separately in
  * __tests__/hooks/opencode-plugin-shim.test.ts.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -31,6 +32,7 @@ import {
 } from "../helpers/hook-runner";
 import { OpenCodePayloads } from "../helpers/payloads";
 import { FAILPROOFAI_HOOK_MARKER } from "../../../src/hooks/types";
+import { hookActivityDir } from "../../../src/hooks/fp-home";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BINARY_PATH = resolve(REPO_ROOT, "bin/failproofai.mjs");
@@ -50,10 +52,13 @@ function createOpenCodeEnv(): { home: string; cwd: string; cleanup: () => void }
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 /**
@@ -179,7 +184,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("PreToolUse: block-sudo emits Claude-shape deny envelope", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         OpenCodePayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -196,7 +201,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("PreToolUse: harmless ls allows", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         OpenCodePayloads.preToolUse.bash("ls -la", env.cwd),
@@ -216,7 +221,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
     // fires when the binary sees the post-canonicalized Claude-shape payload.
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const result = runHook(
         "PreToolUse",
         OpenCodePayloads.preToolUse.read("/etc/passwd", env.cwd),
@@ -233,7 +238,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("Bash read of .opencode/plugins/failproofai.mjs is denied by the agent-settings guard", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".opencode", "plugins", "failproofai.mjs");
       const result = runHook(
         "PreToolUse",
@@ -251,7 +256,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("Bash read of .opencode/opencode.json is denied by the agent-settings guard", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const jsonPath = resolve(env.cwd, ".opencode", "opencode.json");
       const result = runHook(
         "PreToolUse",
@@ -267,7 +272,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("UserPromptSubmit canonicalization: allow when no policy matches", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         OpenCodePayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -282,7 +287,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
   it("activity entry tags decision with integration: opencode", () => {
     const env = createOpenCodeEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         OpenCodePayloads.preToolUse.bash("sudo rm -rf /", env.cwd),
@@ -293,7 +298,7 @@ describe("E2E: OpenCode integration — hook protocol", () => {
       // homedir(), and the test's runHook overrides HOME=env.home).
       // Fail explicitly if missing so an OpenCode activity-tagging regression
       // can't silently slip through with a no-op assertion.
-      const logPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const logPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(logPath)).toBe(true);
       const lines = readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean);
       const entries = lines.map((l) => JSON.parse(l));

@@ -5,6 +5,7 @@
  * binary as a subprocess (no mocks). Each test runs against an isolated
  * fixture HOME so we don't pollute the user's ~/.cursor/.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -18,6 +19,7 @@ import {
   assertCursorStopBlock,
 } from "../helpers/hook-runner";
 import { CursorPayloads } from "../helpers/payloads";
+import { hookActivityDir } from "../../../src/hooks/fp-home";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BINARY_PATH = resolve(REPO_ROOT, "bin/failproofai.mjs");
@@ -37,17 +39,20 @@ function createCursorEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Cursor integration — hook protocol", () => {
   it("preToolUse: block-sudo emits Cursor's flat {permission:'deny', user_message, agent_message} shape", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "preToolUse",
         CursorPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -64,7 +69,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("postToolUse: deny still emits Cursor's flat shape (no additionalContext wrapper)", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       // Build a JWT-shaped string at runtime so secret scanners don't flag the source.
       const jwtLike = [
         Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url"),
@@ -85,7 +90,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("Bash read of .cursor/hooks.json is denied by the agent-settings guard", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".cursor", "hooks.json");
       const result = runHook(
         "preToolUse",
@@ -101,7 +106,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("beforeSubmitPrompt → UserPromptSubmit canonicalization: allow when no policy matches", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "beforeSubmitPrompt",
         CursorPayloads.beforeSubmitPrompt("Just a normal user prompt", env.cwd),
@@ -116,13 +121,13 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("activity entry tags decision with integration: cursor and persists cwd", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "preToolUse",
         CursorPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
         { homeDir: env.home, cli: "cursor" },
       );
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
@@ -140,7 +145,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("sessionStart resolves cwd from workspace_roots when top-level cwd is absent", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "sessionStart",
         CursorPayloads.sessionStart(env.cwd),
@@ -148,7 +153,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
       );
       assertAllow(result);
 
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
@@ -165,7 +170,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("beforeSubmitPrompt resolves cwd from workspace_roots when top-level cwd is absent", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "beforeSubmitPrompt",
         CursorPayloads.beforeSubmitPrompt("normal prompt", env.cwd),
@@ -173,7 +178,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
       );
       assertAllow(result);
 
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
@@ -194,7 +199,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("stop deny emits {followup_message} JSON (Cursor stop force-retry shape)", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       // require-commit-before-stop denies when the cwd has uncommitted changes.
       // env.cwd has no .git/ at all, so the policy short-circuits to allow —
       // we need to plant uncommitted state. Same pattern as the Copilot Stop
@@ -229,7 +234,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
   it("subagentStop canonicalizes to SubagentStop and reaches the activity store", () => {
     const env = createCursorEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "subagentStop",
         CursorPayloads.subagentStop(env.cwd),
@@ -237,7 +242,7 @@ describe("E2E: Cursor integration — hook protocol", () => {
       );
       assertAllow(result);
 
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;

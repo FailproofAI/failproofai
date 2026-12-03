@@ -1,61 +1,172 @@
 name: Publish to npm
 
+# Two entry points, one pipeline:
+#   * `release: published` — the normal path. Cuts `latest` (or `beta` for a
+#     prerelease tag) and bumps `main` to the next development version.
+#   * `workflow_dispatch` — a manual build from any ref, including an unmerged
+#     feature branch. Note that GitHub runs the workflow file FROM THE SELECTED
+#     REF, so a fix to this file only applies to a branch dispatch once the
+#     branch carries it.
+#
+# The jobs run in a deliberate order: build the daemon binaries, attach them to
+# the GitHub Release, and only then publish to npm. The published CLI downloads
+# its `failproofaid` binary from that release tag at `failproofai config` time,
+# so the assets have to exist before the package that looks for them does.
+#
+# Prerelease builds (`beta`, `next`) are open to anyone GitHub already trusts
+# with write access; a STABLE release is restricted to the logins in
+# `STABLE_RELEASE_ACTORS` below. See the "Authorize stable release" step.
+#
+# AUTHENTICATION IS npm TRUSTED PUBLISHING (OIDC) — there is no NPM_TOKEN
+# secret. At each `npm publish` in the `publish` job, npm exchanges that job's
+# GitHub OIDC token for a short-lived token good for that one package, so
+# nothing long-lived exists to leak, expire or rotate. It rests on a one-time
+# setup that CANNOT be done from a PR: one trusted-publisher entry per package
+# on npmjs.com (package -> Settings -> Trusted publishing, or `npm trust github`
+# from npm 11.15+):
+#
+#     Publisher:        GitHub Actions
+#     Organization:     FailproofAI
+#     Repository:       failproofai
+#     Workflow:         publish.yml
+#     Environment:      npm-failproofai
+#     Allowed actions:  npm publish    <- tick it: entries created after
+#                                         2026-09-03 allow only `npm stage publish`
+#
+# for EVERY name this workflow publishes: `failproofai`, the four
+# `@failproofai/failproofaid-<os>-<arch>` packages (scripts/daemon-platforms.mjs)
+# and each alias in scripts/publish-aliases.mjs. A package with no matching
+# entry fails at its own `npm publish`, and three npm rules make that easy to
+# hit: nothing is checked when an entry is saved, a new entry expires unless a
+# publish uses it within 2 days, and an entry can only be created for a package
+# that already exists — so a NEW platform or alias has to be published once by
+# hand before this workflow can publish it.
+#
+# The environment is what a branch edit cannot reach. A dispatch runs the
+# dispatched ref's copy of this file, so every check in it can be deleted on a
+# branch, and npm matches only the workflow's FILENAME. The protection rules on
+# `npm-failproofai` (repo Settings -> Environments) are therefore the real gate
+# on who can publish: required reviewers, and/or deployment branches — which
+# must then admit the `v*` tags a release runs on, and any branch that should
+# still ship `next` builds. GitHub creates a missing environment implicitly,
+# WITHOUT protection rules, so set it up by hand.
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      dist_tag:
+        description: "npm dist-tag (auto: next from a branch, beta for a prerelease on main, else latest)"
+        type: choice
+        options:
+          - auto
+          - next
+          - beta
+          - latest
+        default: auto
+      dry_run:
+        description: "Build and validate everything, but publish nothing"
+        type: boolean
+        default: false
+
+# Two entry points can fire for the same version — a `release: published` and a
+# `workflow_dispatch` — and this pipeline is not safe to run twice at once.
+# Overlapping runs both pass the preflight's "this version is unpublished"
+# `npm view` check before either has published, and the "Bump version for next
+# development cycle" step then has both racing to push the same bump branch.
+# `ci.yml` serializes for the same reason; this one was the exception.
+#
+# NOT `cancel-in-progress`: a half-cancelled publish is the one outcome worse
+# than a queued one — the release assets attach before the npm publish, so a run
+# killed between them leaves a tag whose binaries exist and whose package does
+# not.
+# A CONSTANT group, not one keyed on `github.ref`. The two triggers this block
+# exists to serialize never share a ref — `release: published` runs as
+# `refs/tags/vX.Y.Z` and `workflow_dispatch` as `refs/heads/main` — so
+# `publish-${{ github.ref }}` put them in DIFFERENT groups and queued neither
+# behind the other, which is precisely the pair the comment above describes.
+# `npm view` reads through a cache documented to lag up to two minutes, so both
+# could pass the preflight's "this version is unpublished" check and proceed.
+# Nothing about this pipeline is per-ref anyway: the version-bump push races on
+# `main` whatever ref produced it.
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  # Everything cheap and fail-fast lives here: version resolution, the checks
+  # that refuse a burned version or an unauthorized stable release, and whether
+  # this ref even carries the daemon. There is no npm credential to check up
+  # front: trusted publishing has none to expire, and the OIDC exchange only
+  # happens inside each `npm publish` in the `publish` job.
+  preflight:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
+    timeout-minutes: 10
+    outputs:
+      publish_version: ${{ steps.version.outputs.publish_version }}
+      pkg_version: ${{ steps.version.outputs.pkg_version }}
+      dist_tag: ${{ steps.version.outputs.dist_tag }}
+      next_version: ${{ steps.version.outputs.next_version }}
+      tag: ${{ steps.version.outputs.tag }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
+      has_daemon: ${{ steps.daemon.outputs.has_daemon }}
+      dry_run: ${{ inputs.dry_run && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
         with:
-          bun-version: latest
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lockb') }}
-          restore-keys: bun-${{ runner.os }}-
-
-      - name: Install dependencies
-        uses: nick-fields/retry@v4
-        with:
-          max_attempts: 3
-          timeout_minutes: 5
-          command: bun install --frozen-lockfile
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "20"
+          node-version: "22"
           registry-url: "https://registry.npmjs.org"
 
       - name: Resolve version and dist-tag
         id: version
+        env:
+          DIST_TAG_INPUT: ${{ inputs.dist_tag || 'auto' }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
 
           # Determine the publish version
-          if [[ "${{ github.event_name }}" == "release" ]]; then
+          if [[ "$EVENT_NAME" == "release" ]]; then
             TAG_VERSION="${GITHUB_REF_NAME#v}"
             PUBLISH_VERSION="$TAG_VERSION"
           else
             PUBLISH_VERSION="$PKG_VERSION"
           fi
 
-          # Determine dist-tag
           if [[ "$PUBLISH_VERSION" == *-* ]]; then
+            IS_PRERELEASE=true
+          else
+            IS_PRERELEASE=false
+          fi
+
+          # Determine dist-tag. An explicit input always wins; `auto` keeps the
+          # historical rule (prerelease -> beta, stable -> latest) EXCEPT on a
+          # dispatch from a ref other than main, where it resolves to `next`.
+          # A branch build published at `beta` would move that tag to code that
+          # is not on main, and the next beta cut from main would then move it
+          # BACKWARDS — an upgrade that is really a downgrade for anyone
+          # tracking `failproofai@beta`.
+          if [[ "$DIST_TAG_INPUT" != "auto" && "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            DIST_TAG="$DIST_TAG_INPUT"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF_NAME" != "main" ]]; then
+            DIST_TAG="next"
+          elif [[ "$IS_PRERELEASE" == "true" ]]; then
             DIST_TAG="beta"
           else
             DIST_TAG="latest"
+          fi
+
+          # `latest` is what a bare `npm install failproofai` resolves to, so it
+          # may only ever come from main or from a published release.
+          if [[ "$DIST_TAG" == "latest" && "$EVENT_NAME" == "workflow_dispatch" && "$REF_NAME" != "main" ]]; then
+            echo "::error::Refusing to publish dist-tag 'latest' from ref '$REF_NAME'. Dispatch from main, or cut a release."
+            exit 1
           fi
 
           # Compute the next development version
@@ -77,40 +188,976 @@ jobs:
           echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
           echo "next_version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
           echo "pkg_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$PUBLISH_VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
           echo "Package.json version: $PKG_VERSION"
           echo "Publishing: $PUBLISH_VERSION (tag: $DIST_TAG)"
+          echo "Release tag: v$PUBLISH_VERSION (prerelease: $IS_PRERELEASE)"
           echo "Next version: $NEXT_VERSION"
+          echo "Dry run: $DRY_RUN"
+
+      # npm refuses to overwrite a published version, and the root package is
+      # the LAST thing this pipeline publishes — so without this check a burned
+      # version still runs the whole cross-compile matrix, attaches release
+      # assets, and publishes the four @failproofai/failproofaid-<os>-<arch>
+      # packages before dying on `E403 You cannot publish over the previously
+      # published versions`. That leaves four orphan platform packages on the
+      # registry at a version whose CLI is already published without pins to
+      # them, and the orphans cannot be unpublished after 72 hours. It is the
+      # exact failure a dispatch from a branch hits by default, because a
+      # workflow_dispatch has no version input: PUBLISH_VERSION is whatever
+      # package.json carries, and a feature branch's package.json is routinely
+      # a version that shipped long ago.
+      - name: Verify the version is unpublished
+        env:
+          PUBLISH_VERSION: ${{ steps.version.outputs.publish_version }}
+        run: |
+          if npm view "failproofai@$PUBLISH_VERSION" version >/dev/null 2>&1; then
+            echo "::error::failproofai@$PUBLISH_VERSION is already published — npm will reject it. Bump the version on a release-cut branch, or dispatch from a ref that carries an unpublished version."
+            exit 1
+          fi
+          echo "failproofai@$PUBLISH_VERSION is not on the registry yet."
+
+      # A stable release announces itself in Discord (the `announce` job at the
+      # bottom of this file) from the notes on the GitHub Release, falling back
+      # to CHANGELOG.md. With neither, it posts an announcement with no notes in
+      # it, to the channel where the most people are looking.
+      #
+      # Checked HERE because preflight is the one point in this pipeline where
+      # failing is nearly free: nothing is built, nothing is attached to the
+      # release, and nothing is on npm. The remedy is to write the release
+      # notes, or add the changelog heading, and re-run.
+      #
+      # Prereleases are exempt on purpose — they do not announce, and a beta cut
+      # to test a branch should not be blocked on release notes.
+      #
+      # `--check` rather than a grep: both formats are parsed by the code that
+      # also renders them, so a check here and the message that ships cannot
+      # disagree about what counts as notes.
+      - name: Verify this stable release has notes to announce
+        if: steps.version.outputs.is_prerelease == 'false'
+        env:
+          PUBLISH_VERSION: ${{ steps.version.outputs.publish_version }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: |
+          printf '%s' "$RELEASE_BODY" > "${RUNNER_TEMP}/release-body.md"
+          node scripts/release-announcement.mjs \
+            --version "$PUBLISH_VERSION" \
+            --notes-file "${RUNNER_TEMP}/release-body.md" \
+            --check
+
+      # Who may cut a STABLE release. Prereleases are deliberately open: a beta
+      # or a `next` build is how anyone with write access ships a branch for
+      # testing, and npm's `beta`/`next` tags are opt-in. A stable release is
+      # not — it is what a bare `npm install failproofai` resolves to — so it
+      # stays with the maintainers listed here.
+      #
+      # Two conditions count as stable, and both are gated:
+      #   * dist-tag `latest`, the tag a bare install follows; and
+      #   * a non-prerelease VERSION at any dist-tag, because publishing `1.0.0`
+      #     under `next` still claims that number on npm permanently and is one
+      #     `npm dist-tag add` away from being the stable release.
+      #
+      # `actor` and `triggering_actor` differ on a re-run: `actor` stays the
+      # user who started the original run while `triggering_actor` is whoever
+      # pressed re-run. Both must be authorized, so a maintainer's stable run
+      # cannot be re-driven by someone else. The check is deliberately NOT
+      # skipped for a dry run — the rule stays "stable implies maintainer",
+      # with no shape of this workflow that reaches npm unchecked.
+      #
+      # Scope, honestly stated: on a `workflow_dispatch` GitHub runs the
+      # workflow file FROM THE SELECTED REF, so this guard binds every ref that
+      # carries it, but a collaborator could push a branch with the step
+      # deleted and dispatch that. Making it tamper-proof means protection
+      # rules on the `npm-failproofai` environment that npm's trusted-publisher
+      # entries are bound to (see AUTHENTICATION at the top), which is a repo
+      # setting rather than a file — the guard here is the fast, legible half.
+      - name: Authorize stable release
+        if: >-
+          steps.version.outputs.dist_tag == 'latest' ||
+          steps.version.outputs.is_prerelease == 'false'
+        env:
+          # Space-separated GitHub logins, compared case-insensitively.
+          STABLE_RELEASE_ACTORS: NiveditJain
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+          PUBLISH_VERSION: ${{ steps.version.outputs.publish_version }}
+        run: |
+          ALLOWED_LC=$(printf '%s' "$STABLE_RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
+
+          for WHO in "$ACTOR" "$TRIGGERING_ACTOR"; do
+            WHO_LC=$(printf '%s' "$WHO" | tr '[:upper:]' '[:lower:]')
+            MATCHED=false
+            for ALLOWED in $ALLOWED_LC; do
+              if [[ "$ALLOWED" == "$WHO_LC" ]]; then
+                MATCHED=true
+                break
+              fi
+            done
+            if [[ "$MATCHED" != "true" ]]; then
+              # Both halves of the remediation are required together: a
+              # non-prerelease version trips the gate at ANY dist-tag, so
+              # switching to `beta`/`next` alone does not clear it.
+              echo "::error::Stable release refused: publishing $PUBLISH_VERSION at dist-tag '$DIST_TAG' is restricted to [$STABLE_RELEASE_ACTORS], but this run is attributed to '$WHO' (actor '$ACTOR', triggering actor '$TRIGGERING_ACTOR'). Publish a PRERELEASE version at a non-latest dist-tag such as 'beta' or 'next', or have an allowlisted maintainer run it."
+              exit 1
+            fi
+          done
+
+          echo "Stable release authorized for '$ACTOR' (triggered by '$TRIGGERING_ACTOR')."
+
+      # A ref without the Rust workspace (main, until the daemon lands) skips
+      # the whole binary half of the pipeline and publishes exactly as before.
+      - name: Detect the daemon workspace
+        id: daemon
+        run: |
+          if [ -f Cargo.toml ] && [ -d crates ]; then
+            echo "has_daemon=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_daemon=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Rust workspace on this ref — publishing the npm package only."
+          fi
+
+  # Builds the four platform binaries from this exact commit. Skipped entirely
+  # on a ref with no Rust workspace.
+  daemon:
+    needs: preflight
+    if: needs.preflight.outputs.has_daemon == 'true'
+    uses: ./.github/workflows/build-daemon.yml
+
+  # The CLI's own installable artifact. Deliberately NOT gated on has_daemon:
+  # a release should carry an installable `failproofai` whether or not that ref
+  # builds a daemon, and this is the only way to install the CLI without the
+  # npm registry (`npm i -g ./failproofai-<version>.tgz`).
+  cli-tarball:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      # `--ignore-scripts` for the reason `npm pack` below already gives: the
+      # `prepare` hook is `bun run build`, so a plain install fires a full
+      # Next.js build. Here it also fired the WRONG one — install runs before
+      # `npm version` sets the publish version, so `prepare` baked the old
+      # version into dist/ and the explicit Build step below then threw that
+      # work away and redid it. One build now, at the right version.
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          timeout_minutes: 5
+          command: bun install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # The tarball has to be packed at the version being published, not at
+      # whatever the ref happens to carry — a release from a tag bumps the
+      # version in the publish job, and an asset named for a different version
+      # than it contains is worse than no asset.
+      - name: Set publish version in package.json
+        if: needs.preflight.outputs.publish_version != needs.preflight.outputs.pkg_version
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+        run: |
+          npm version "$PUBLISH_VERSION" --no-git-tag-version
+          # The Hermes plugin manifest ships in the tarball; `hermes plugins
+          # list` shows its version, so it carries the published one too.
+          perl -pi -e 's/^version: .*/version: '"$PUBLISH_VERSION"'/' hermes-plugin/plugin.yaml
+
+      # Retried, because `bun --bun next build` is a demonstrated flake and this
+      # is a release. On 2026-08-19 it took a SIGSEGV inside bun 1.3.14 during
+      # the TypeScript phase of v1.0.1 — "oh no: Bun has crashed. This indicates
+      # a bug in Bun, not your code" — exited 132, and took the whole release
+      # down with it: release-assets, publish, verify-install and announce all
+      # skipped on a crash that had nothing to do with the code being shipped.
+      # The identical command had passed on the identical commit in ci.yml
+      # minutes earlier, which is the definition of a retryable failure.
+      #
+      # ci.yml's `build` job has wrapped this in 3 attempts since it was
+      # written. The release path — the one where a spurious failure costs the
+      # most — was the half without it.
+      - name: Build
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          timeout_minutes: 10
+          command: bun run build
+
+      - name: Pack the CLI tarball
+        run: |
+          # --ignore-scripts: the build above already ran, and `prepare` would
+          # fire a second full Next.js build for nothing.
+          npm pack --ignore-scripts
+          ls -l failproofai-*.tgz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: failproofai-tarball
+          path: failproofai-*.tgz
+          if-no-files-found: error
+
+  # Attaches the daemon binaries, the CLI tarball and their checksums to the
+  # GitHub Release BEFORE npm publishes, because that release is where an
+  # installed CLI fetches its daemon from when npm did not supply one.
+  release-assets:
+    needs: [preflight, daemon, cli-tarball]
+    # `daemon` is skipped on a ref with no Rust workspace, which must still
+    # attach the CLI tarball — but a daemon FAILURE has to stop the release,
+    # and a skipped dependency is what a failed one leaves behind.
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.cli-tarball.result == 'success' &&
+      (needs.daemon.result == 'success' || needs.daemon.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        if: needs.preflight.outputs.has_daemon == 'true'
+        with:
+          pattern: failproofaid-*
+          path: release-assets
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: failproofai-tarball
+          path: release-assets
+
+      - name: Assemble SHA256SUMS
+        working-directory: release-assets
+        env:
+          HAS_DAEMON: ${{ needs.preflight.outputs.has_daemon }}
+        run: |
+          : > SHA256SUMS
+          if [ "$HAS_DAEMON" = "true" ]; then
+            sha256sum failproofaid-*.gz >> SHA256SUMS
+            # The CLI refuses to install a binary it cannot match to a checksum,
+            # so a short list here is a broken release, not a partial one.
+            COUNT=$(grep -c . SHA256SUMS)
+            if [ "$COUNT" -ne 4 ]; then
+              echo "::error::Expected 4 platform binaries, found $COUNT"
+              exit 1
+            fi
+          fi
+          # Attached on every release, daemon or not.
+          if ! ls failproofai-*.tgz >/dev/null 2>&1; then
+            echo "::error::No CLI tarball to attach"
+            exit 1
+          fi
+          sha256sum failproofai-*.tgz >> SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attach assets to the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
+        run: |
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            # A dispatch from an unmerged branch creates its own tag at the
+            # dispatched commit — that tag is what makes the download URLs the
+            # CLI builds resolvable.
+            FLAGS=(--target "$GITHUB_SHA" --title "$TAG" --repo "$GITHUB_REPOSITORY")
+            if [[ "$PRERELEASE" == "true" ]]; then FLAGS+=(--prerelease); fi
+            gh release create "$TAG" release-assets/* "${FLAGS[@]}" \
+              --notes "Automated build of \`$TAG\` from \`$GITHUB_SHA\` (run $GITHUB_RUN_ID)."
+          fi
+
+      - name: Report dry run
+        if: ${{ inputs.dry_run }}
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: echo "::notice::Dry run — checksummed the CLI tarball and any platform binaries, attached nothing to $TAG."
+
+  publish:
+    needs: [preflight, daemon, cli-tarball, release-assets]
+    # Both daemon jobs are skipped on a ref with no Rust workspace, which must
+    # not block the npm publish. A FAILURE in either one must, though — and
+    # that is why `daemon` is checked explicitly rather than relied on through
+    # release-assets: a failed dependency leaves the dependent job `skipped`,
+    # which would otherwise read here as "nothing to do" and publish a package
+    # whose daemon binaries were never built. `cli-tarball` runs the same build
+    # this job publishes, so its failure is never "nothing to do" either.
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.cli-tarball.result == 'success' &&
+      (needs.daemon.result == 'success' || needs.daemon.result == 'skipped') &&
+      (needs.release-assets.result == 'success' || needs.release-assets.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Every trusted-publisher entry for a package this job publishes names this
+    # environment, so an OIDC token minted outside it cannot publish. Who may
+    # run in it is set by its protection rules in the repo settings, not here —
+    # see AUTHENTICATION at the top of this file.
+    environment: npm-failproofai
+    permissions:
+      contents: write
+      # For the version bump at the end, which opens its own pull request.
+      pull-requests: write
+      # Trusted publishing: each `npm publish` below exchanges this job's OIDC
+      # token for a short-lived token scoped to that one package, and signs the
+      # package's provenance with it. The permission is job-wide — any step can
+      # request a token, `bun run build` below included — which is why
+      # third-party code belongs in jobs without it (publish-failproofai-ts-sdk.yml
+      # publishes a tarball built elsewhere for this reason).
+      id-token: write
+    steps:
+      # Nothing before the npm publish needs a write credential. The version-bot
+      # App token minted here once made every release depend on that App: when
+      # it was removed, this job failed at its first step and nothing reached
+      # npm. The bump at the end now uses the job's own token, on a branch.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          # NOT persisted. The job's token can push branches and tags, and
+          # persisting it writes it into `.git/config` for the whole job, where
+          # `bun install`'s lifecycle scripts and the build below could read it.
+          # The bump step hands it to the one `git push` that needs it instead.
+          # `ci.yml` and `build-daemon.yml` are hardened the same way.
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      # `--ignore-scripts`: the explicit Build step below is the one that
+      # matters (it runs after the daemon platform packages are pinned into
+      # package.json), and `npm publish` already passes `--ignore-scripts` too.
+      # Nothing here depended on the `prepare` hook — it was a second full
+      # Next.js build per release.
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          timeout_minutes: 5
+          command: bun install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing needs npm 11.5.1 or later, and Node 22 bundles npm
+      # 10, which never attempts the OIDC exchange. npm is upgraded in place
+      # rather than moving the job to a newer Node, so the build below keeps
+      # running on the Node it always has.
+      - name: Upgrade npm for trusted publishing
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          timeout_minutes: 3
+          command: npm install -g npm@11
+
+      # Names the two failures trusted publishing would otherwise hide, before
+      # anything is published. An npm too old for the exchange and a job without
+      # `id-token: write` look the same from outside: npm falls back to
+      # setup-node's placeholder token and the registry refuses the publish
+      # without saying why. A missing or mismatched entry on npmjs.com cannot be
+      # checked from here — npm has no way to ask — so that one still surfaces
+      # at the first `npm publish`.
+      - name: Check trusted publishing prerequisites
+        run: |
+          NPM_VERSION=$(npm --version)
+          if ! printf '%s\n%s\n' 11.5.1 "$NPM_VERSION" | sort -V -C; then
+            echo "::error::npm $NPM_VERSION cannot publish through trusted publishing (OIDC); it needs 11.5.1 or later."
+            exit 1
+          fi
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "::error::This job cannot request an OIDC token, so npm has no credential to publish with. It needs 'permissions: id-token: write'."
+            exit 1
+          fi
+          echo "npm $NPM_VERSION, OIDC token available: publishing through trusted publishing."
 
       - name: Set publish version in package.json
-        if: steps.version.outputs.publish_version != steps.version.outputs.pkg_version
+        if: needs.preflight.outputs.publish_version != needs.preflight.outputs.pkg_version
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
         run: |
-          npm version "${{ steps.version.outputs.publish_version }}" --no-git-tag-version
-          echo "Updated package.json to ${{ steps.version.outputs.publish_version }}"
+          npm version "$PUBLISH_VERSION" --no-git-tag-version
+          perl -pi -e 's/^version: .*/version: '"$PUBLISH_VERSION"'/' hermes-plugin/plugin.yaml
+          echo "Updated package.json and hermes-plugin/plugin.yaml to $PUBLISH_VERSION"
+
+      # The four @failproofai/failproofaid-<platform> packages, from the same
+      # binaries the release gets. They MUST publish before the root package
+      # below, which pins them as optionalDependencies: an optional dependency
+      # npm cannot resolve is a 404 in every install, which is exactly how the
+      # first attempt at npm-shipping the daemon failed.
+      # Into RUNNER_TEMP, never the checkout. `npm publish` re-runs `prepare`,
+      # so the Next build happens again after this step, and its file tracing
+      # pulls the whole project root into `.next/standalone` — a dry run with
+      # these downloaded into the workspace shipped 16 MB of daemon `.gz`
+      # assets inside the published CLI tarball.
+      - name: Download the daemon binaries
+        if: needs.daemon.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: failproofaid-*
+          path: ${{ runner.temp }}/daemon-artifacts
+          merge-multiple: true
+
+      - name: Publish the failproofaid platform packages
+        if: needs.daemon.result == 'success'
+        env:
+          DIST_TAG: ${{ needs.preflight.outputs.dist_tag }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+          ARTIFACTS: ${{ runner.temp }}/daemon-artifacts
+        run: |
+          # --pin-root writes the four pins into package.json for the publish
+          # below. It runs in the same step as the publish that makes those
+          # names resolvable, so the two can never disagree. The version-bump
+          # step later does `git checkout -- package.json`, so this edit never
+          # reaches main. Staging defaults to the temp dir for the same reason
+          # the artifacts land there.
+          ARGS=(--artifacts "$ARTIFACTS" --dist-tag "$DIST_TAG" --version "$PUBLISH_VERSION" --pin-root)
+          if [[ "$DRY_RUN" == "true" ]]; then ARGS+=(--dry-run); fi
+          node scripts/build-daemon-packages.mjs "${ARGS[@]}"
+
+      # Built HERE, explicitly, rather than left to the `prepare` that
+      # `npm publish` would otherwise run for us.
+      #
+      # The rebuild itself is load-bearing and must stay: `bun build` INLINES
+      # `package.json`'s version into dist/cli.mjs and dist/worker.mjs, and
+      # `daemon-download.ts` constructs the GitHub Release URL from that
+      # version — so a tarball built before the `npm version` step above would
+      # ship a CLI that reports the wrong version and downloads its daemon from
+      # the wrong tag. Running it here rather than through `npm publish`'s own
+      # `prepare` is what once kept NPM_TOKEN out of a full Next build and every
+      # dependency it loads. Trusted publishing has no token to keep out, but
+      # its OIDC permission is job-wide and reaches this step too — see the note
+      # on this job's `permissions`.
+      #
+      # Order is unchanged — this still runs after `npm version` and after the
+      # daemon artifacts land in RUNNER_TEMP (never the checkout, so Next's file
+      # tracing cannot sweep them into `.next/standalone`).
+      # Retried for the same reason as cli-tarball's Build, and with more at
+      # stake: by this point the release assets are already attached, so a
+      # spurious bun crash here leaves a release advertising binaries whose
+      # package never shipped.
+      - name: Build the tarball contents
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          timeout_minutes: 10
+          command: bun run build
 
       - name: Publish
-        run: npm publish --provenance --tag ${{ steps.version.outputs.dist_tag }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ needs.preflight.outputs.dist_tag }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+        run: |
+          # --ignore-scripts: the build above already produced exactly what
+          # `prepare` would have, and re-running it would put a second full
+          # Next build inside the publish. The sibling `cli-tarball` job already
+          # packs with --ignore-scripts for this reason.
+          if [[ "$DRY_RUN" == "true" ]]; then
+            # --provenance is dropped here on purpose: attestation is a
+            # registry-side write that has nothing to validate in a dry run.
+            npm publish --dry-run --ignore-scripts --tag "$DIST_TAG"
+          else
+            npm publish --provenance --ignore-scripts --tag "$DIST_TAG"
+          fi
 
       - name: Publish alias packages
-        run: node scripts/publish-aliases.mjs --dist-tag ${{ steps.version.outputs.dist_tag }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ needs.preflight.outputs.dist_tag }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+        run: |
+          ARGS=(--dist-tag "$DIST_TAG")
+          if [[ "$DRY_RUN" == "true" ]]; then ARGS+=(--dry-run); fi
+          node scripts/publish-aliases.mjs "${ARGS[@]}"
 
-      - name: Bump version for next development cycle
-        if: steps.version.outputs.next_version != ''
+      # Every name above takes its version from the same PUBLISH_VERSION, so a
+      # run that completes is in lockstep by construction. This checks the
+      # thing construction cannot: that the REGISTRY ended up that way. The
+      # daemon story only works if `failproofai@V` and all four
+      # `@failproofai/failproofaid-<os>-<arch>@V` exist together — a version
+      # where the CLI resolved but a platform package did not is an install
+      # that 404s on an optionalDependency, and one where the platform
+      # packages landed but the CLI did not is four orphans nothing pins.
+      # Both halves of that split have already shipped once each (beta.1-3 and
+      # beta.0 respectively), from partial runs that each reported success.
+      # Publishes are not transactional and npm's own publish step can no-op on
+      # an already-published version, so the only way to know is to ask.
+      - name: Verify every package published at the same version
+        if: ${{ needs.preflight.outputs.dry_run != 'true' }}
         env:
-          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+          HAS_DAEMON: ${{ needs.preflight.outputs.has_daemon }}
+        run: |
+          NAMES=("failproofai")
+          if [[ "$HAS_DAEMON" == "true" ]]; then
+            for P in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+              NAMES+=("@failproofai/failproofaid-$P")
+            done
+          fi
+
+          # npm may accept a publish but keep a large package in asynchronous
+          # processing for much longer than normal registry propagation. The
+          # 1.0.6-beta.0 root package took 11m25s to become queryable after npm
+          # printed `+ failproofai@...`; the previous 3m40s window therefore
+          # reported a false version split and skipped install verification.
+          # Check every still-missing name in each round so several genuinely
+          # missing packages cannot multiply this bounded wait.
+          MISSING=("${NAMES[@]}")
+          for DELAY in 0 10 30 60 120 180 300 300; do
+            [[ "$DELAY" -gt 0 ]] && sleep "$DELAY"
+            STILL_MISSING=()
+            for NAME in "${MISSING[@]}"; do
+              if npm view "$NAME@$PUBLISH_VERSION" version --prefer-online >/dev/null 2>&1; then
+                echo "  ok  $NAME@$PUBLISH_VERSION"
+              else
+                STILL_MISSING+=("$NAME")
+              fi
+            done
+            MISSING=("${STILL_MISSING[@]}")
+            [[ ${#MISSING[@]} -eq 0 ]] && break
+          done
+
+          for NAME in "${MISSING[@]}"; do
+            echo "  MISSING  $NAME@$PUBLISH_VERSION"
+          done
+
+          if [[ ${#MISSING[@]} -gt 0 ]]; then
+            echo "::error::Version split on the registry — these are not published at $PUBLISH_VERSION: ${MISSING[*]}. Every package in a release must carry the same version."
+            exit 1
+          fi
+
+          # The pins are written at publish time, so a root package that
+          # resolved but points at a different version is a silent downgrade
+          # for the daemon half.
+          if [[ "$HAS_DAEMON" == "true" ]]; then
+            PINS=$(npm view "failproofai@$PUBLISH_VERSION" optionalDependencies --json)
+            BAD=$(node -e '
+              const pins = JSON.parse(process.argv[1] || "{}");
+              const want = process.argv[2];
+              const bad = Object.entries(pins)
+                .filter(([n]) => n.startsWith("@failproofai/failproofaid-"))
+                .filter(([, v]) => v !== want)
+                .map(([n, v]) => `${n}@${v}`);
+              if (Object.keys(pins).length === 0) bad.push("(no optionalDependencies at all)");
+              console.log(bad.join(", "));
+            ' "$PINS" "$PUBLISH_VERSION")
+            if [[ -n "$BAD" ]]; then
+              echo "::error::failproofai@$PUBLISH_VERSION pins daemon packages at the wrong version: $BAD"
+              exit 1
+            fi
+          fi
+
+          echo "All packages published at $PUBLISH_VERSION."
+
+      # The bump targets main unconditionally — it checks main out and branches
+      # from it — so it must never run for a build that did not come from main.
+      # A dispatch from a feature branch would otherwise propose rewriting main's
+      # version line to whatever that branch happens to carry.
+      #
+      # It lands through review: the commit goes to a `version-bump/` branch and
+      # scripts/push-version-bump.sh opens the pull request for it (see that
+      # script for why nothing in CI can push to main).
+      - name: Bump version for next development cycle
+        if: >-
+          needs.preflight.outputs.next_version != '' &&
+          needs.preflight.outputs.dry_run != 'true' &&
+          (github.event_name == 'release' || github.ref_name == 'main')
+        env:
+          NEXT_VERSION: ${{ needs.preflight.outputs.next_version }}
+          # Scoped to this step alone rather than persisted in `.git/config` for
+          # the whole job — see the checkout above.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          # The publish-version step may have left package.json and the Hermes
+          # plugin manifest modified.
+          git checkout -- package.json hermes-plugin/plugin.yaml
           git fetch origin main
           git checkout main
 
           npm version "$NEXT_VERSION" --no-git-tag-version
 
-          git add package.json
-          git commit -m "chore: bump version to $NEXT_VERSION [skip ci]"
-          git push origin main
+          # The Cargo workspace version has to move WITH package.json.
+          # `ci.yml`'s version-consistency job compares the two. When bump
+          # commits went straight to main with `[skip ci]`, a bump that touched
+          # only package.json left main red, and the failure surfaced on the
+          # next unrelated PR as "Version mismatch: Cargo.toml has <old>,
+          # expected <new>". Every release did this.
+          #
+          # Anchored to the [workspace.package] table rather than a bare
+          # `^version = `: the file has several `version = ` lines and only the
+          # first one under that heading is the workspace version.
+          perl -0pi -e 's/(\[workspace\.package\]\n(?:[^\[]*?\n)?version = ")[^"]*(")/${1}'"$NEXT_VERSION"'${2}/' Cargo.toml
+          CARGO_VERSION=$(perl -0ne 'print $1 if /\[workspace\.package\][^\[]*?version = "([^"]*)"/' Cargo.toml)
+          if [ "$CARGO_VERSION" != "$NEXT_VERSION" ]; then
+            echo "::error file=Cargo.toml::Failed to bump the Cargo workspace version (found '$CARGO_VERSION', wanted '$NEXT_VERSION')"
+            exit 1
+          fi
+          # Both crates carry `version.workspace = true`, so their lockfile
+          # entries move with it. Without this the tree is left with a
+          # Cargo.lock that disagrees with Cargo.toml, which fails any
+          # `--locked` build.
+          cargo update --workspace --offline || cargo update --workspace
+
+          # The Hermes plugin manifest's version moves with package.json for
+          # the same reason, checked by the same `ci.yml` job. It shipped as
+          # 1.0.6-beta.0 in every release through 1.0.9 before this line existed.
+          perl -pi -e 's/^version: .*/version: '"$NEXT_VERSION"'/' hermes-plugin/plugin.yaml
+          if ! grep -qx "version: $NEXT_VERSION" hermes-plugin/plugin.yaml; then
+            echo "::error file=hermes-plugin/plugin.yaml::Failed to bump the Hermes plugin version to '$NEXT_VERSION'"
+            exit 1
+          fi
+
+          git add package.json Cargo.toml Cargo.lock hermes-plugin/plugin.yaml
+          git commit -m "chore: bump version to $NEXT_VERSION"
+
+          bash scripts/push-version-bump.sh "version-bump/failproofai-$NEXT_VERSION" \
+            "chore: bump version to $NEXT_VERSION" \
+            "Opens $NEXT_VERSION on main after a release. Only version lines change: package.json, Cargo.toml, Cargo.lock and hermes-plugin/plugin.yaml."
+
+      - name: Note skipped bump
+        if: >-
+          needs.preflight.outputs.next_version != '' &&
+          (needs.preflight.outputs.dry_run == 'true' ||
+           (github.event_name != 'release' && github.ref_name != 'main'))
+        env:
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          echo "::notice::Left main's version untouched (ref '$REF_NAME', dry_run=$DRY_RUN). Main is bumped only by a release or a dispatch from main."
+
+  # The last word on whether a release actually reached users: a real
+  # `npm install` from the registry, on a clean runner, one per platform the
+  # daemon ships for.
+  #
+  # `npm view` (in the publish job) proves a manifest is queryable. It does not
+  # prove the tarball is fetchable, that npm's `os`/`cpu` filters resolve the
+  # right platform package on the machine it is meant for, that the executable
+  # bit survived publish -> install, or that the binary inside is the version
+  # the CLI beside it believes it is. Only an install proves those, and each
+  # one has its own failure mode a manifest query reads as healthy.
+  #
+  # A matrix is not optional here: npm installs the ONE platform package
+  # matching the runner's os/cpu and silently skips the other three, so a
+  # single-runner check can only ever verify a quarter of what shipped.
+  verify-install:
+    name: verify-install (${{ matrix.platform }})
+    needs: [preflight, publish]
+    if: ${{ needs.preflight.outputs.dry_run != 'true' }}
+    strategy:
+      fail-fast: false
+      # Same four legs as the build matrix, each on a runner native to its own
+      # target — a cross-installed package would not exercise the os/cpu filter
+      # that decides which binary a real user gets.
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-15-intel
+            platform: darwin-x64
+          - os: macos-15
+            platform: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # Deliberately the OLDEST Node this package claims to support
+      # (`engines.node: >=20.9.0`), while the build and publish jobs above run
+      # on 22. This job is the one that stands in for a user, and the users most
+      # likely to hit a runtime problem are the ones on the floor of that range
+      # — testing the install on the same Node that built it would prove
+      # nothing about them. Move this only when `engines.node` moves.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install the published CLI from the registry
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          # Same backoff as the registry check: immediate, then 10s / 30s / 1m
+          # / 2m. An install can 404 for a few seconds after a publish on a CDN
+          # edge that has not caught up.
+          INSTALLED=""
+          for DELAY in 0 10 30 60 120; do
+            [ "$DELAY" -gt 0 ] && sleep "$DELAY"
+            if npm install -g "failproofai@$PUBLISH_VERSION"; then
+              INSTALLED=1
+              break
+            fi
+            echo "install did not succeed yet; retrying"
+          done
+          if [ -z "$INSTALLED" ]; then
+            echo "::error::failproofai could not be installed from the registry on $PLATFORM at the published version."
+            exit 1
+          fi
+
+      - name: Verify the CLI runs and reports the published version
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+        run: |
+          # Not a formality: the package ships a bundled dist/cli.mjs, so a
+          # broken build publishes fine and fails at the first invocation.
+          REPORTED=$(failproofai --version)
+          printf 'failproofai --version -> %s\n' "$REPORTED"
+          case "$REPORTED" in
+            *"$PUBLISH_VERSION"*) ;;
+            *) echo "::error::Installed failproofai reports a different version than the one published."; exit 1 ;;
+          esac
+
+      - name: Verify the daemon binary arrived through the optional dependency
+        if: ${{ needs.preflight.outputs.has_daemon == 'true' }}
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          # Resolved the same way the CLI resolves it at runtime
+          # (npmPlatformBinaryPath in daemon-download.ts): from the installed
+          # failproofai package, so a package that exists on the registry but
+          # does not resolve for THIS machine still fails here.
+          ROOT=$(npm root -g)
+          PKG_DIR=$(node -e '
+            const { createRequire } = require("module");
+            const { dirname } = require("path");
+            const req = createRequire(process.argv[1] + "/failproofai/package.json");
+            process.stdout.write(dirname(req.resolve("@failproofai/failproofaid-" + process.argv[2] + "/package.json")));
+          ' "$ROOT" "$PLATFORM")
+          printf 'Platform package resolved at %s\n' "$PKG_DIR"
+
+          PKG_VERSION=$(node -p "require('$PKG_DIR/package.json').version")
+          if [ "$PKG_VERSION" != "$PUBLISH_VERSION" ]; then
+            echo "::error::The resolved platform package is not at the published version. The CLI rejects a mismatched platform package and falls back to the download, so this is a silent loss of the offline install path."
+            exit 1
+          fi
+
+          BIN=$(ls "$PKG_DIR"/bin/failproofaid*)
+          # npm records the executable bit in the tarball; if it did not
+          # survive publish -> install, the daemon is unlaunchable on a user's
+          # machine while every manifest still looks correct.
+          [ -x "$BIN" ] || { echo "::error::The installed daemon binary is not executable."; exit 1; }
+
+          REPORTED=$("$BIN" --version)
+          printf 'failproofaid --version -> %s\n' "$REPORTED"
+          case "$REPORTED" in
+            *"$PUBLISH_VERSION"*) ;;
+            *) echo "::error::The daemon binary reports a different version than the one published. The CLI builds its download URL from the npm version and the binary at that URL must agree."; exit 1 ;;
+          esac
+
+      - name: Summary
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: echo "::notice::$PLATFORM installs from the registry and carries a matching daemon."
+
+  # Tells people the release exists, in the one place they are: the #releases
+  # channel in Discord, pinging the "Notify: Releases" role.
+  #
+  # STABLE ONLY, and both halves of that are required rather than either:
+  #   * a prerelease VERSION is a beta, and `failproofai@beta` is opt-in — the
+  #     people tracking it do not need a role ping per build; and
+  #   * a stable version published at a dist-tag other than `latest` is NOT what
+  #     a bare `npm install failproofai` resolves to, so the announcement's
+  #     install line would be wrong on the one line anybody copies.
+  #
+  # No `always()` in the `if`: every job in `needs` must have SUCCEEDED. That is
+  # the point of announcing last — `verify-install` is what proves the release
+  # is actually installable on all four platforms, and a channel told to install
+  # something that 404s is worse than a channel told nothing.
+  #
+  # Failing this job does NOT unpublish anything and does not mean the release
+  # is broken. It is the last job in the pipeline and nothing depends on it; a
+  # red mark here means the announcement did not go out, and re-running the job
+  # is the whole remedy.
+  announce:
+    name: announce (discord)
+    needs: [preflight, publish, verify-install]
+    if: >-
+      needs.preflight.outputs.dry_run != 'true' &&
+      needs.preflight.outputs.is_prerelease == 'false' &&
+      needs.preflight.outputs.dist_tag == 'latest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Least privilege, declared rather than inherited. This job reads the tree
+    # and POSTs to a webhook — it writes nothing here — while holding a
+    # credential that can post to a public channel. Without a block it takes the
+    # repository or organization default, which may carry write scopes it has no
+    # use for.
+    permissions:
+      contents: read
+    steps:
+      # The default ref is right for both entry points: a `release: published`
+      # checks out the TAG, whose tree carries the `## <version>` section this
+      # reads, and a dispatch from main checks out main, which carries the
+      # version being published for the same reason preflight took it from
+      # there. The version-bump commit that lands on main earlier in this run
+      # does not touch CHANGELOG.md.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # The notes the maintainer wrote on the Releases page are what this
+      # release SAYS, so they are what gets announced; CHANGELOG.md is the
+      # fallback for an empty body and for a `workflow_dispatch`, which has no
+      # release event at all. See the module header in the script.
+      #
+      # Through the environment and onto disk, never onto a command line: the
+      # body is arbitrary markdown typed into a web form, and interpolating
+      # `${{ github.event.release.body }}` into a `run:` block would let a
+      # backtick or a `$(…)` in somebody's release notes execute in the release
+      # pipeline. `printf %s` also keeps a leading `-` from being read as a flag.
+      - name: Build the announcement
+        env:
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          # A role id is not a secret — it is visible to every member of the
+          # server — so it lives as a repository VARIABLE, where a wrong value
+          # can be read back off the config page instead of being masked out of
+          # every log that would show it. Read from `secrets` too, because
+          # "which one did I set it in" is otherwise a silent no-mention.
+          ROLE_ID: ${{ vars.DISCORD_RELEASE_ROLE_ID || secrets.DISCORD_RELEASE_ROLE_ID }}
+        run: |
+          printf '%s' "$RELEASE_BODY" > "${RUNNER_TEMP}/release-body.md"
+
+          ARGS=(
+            --version "$PUBLISH_VERSION"
+            --repo "$GITHUB_REPOSITORY"
+            --notes-file "${RUNNER_TEMP}/release-body.md"
+            --release-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            --out "${RUNNER_TEMP}/discord.json"
+          )
+          if [ -n "$ROLE_ID" ]; then
+            ARGS+=(--role-id "$ROLE_ID")
+          else
+            echo "::notice::No DISCORD_RELEASE_ROLE_ID set — announcing without the release-role mention."
+          fi
+          node scripts/release-announcement.mjs "${ARGS[@]}"
+
+      # The webhook is bound to ONE channel at creation time, so which channel
+      # this lands in is a property of the secret, not of this file: create the
+      # webhook in #releases (Channel -> Integrations -> Webhooks) and store its
+      # URL as DISCORD_RELEASE_WEBHOOK.
+      #
+      # Silently skipping an unset secret keeps a fork's release from going red
+      # over a channel it does not have. An actual POST failure does not skip —
+      # a webhook that was deleted, revoked or rate-limited is a real thing to
+      # fix, and the only way anyone learns it happened is this job.
+      - name: Post to the releases channel
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          PUBLISH_VERSION: ${{ needs.preflight.outputs.publish_version }}
+        run: |
+          if [ -z "$DISCORD_RELEASE_WEBHOOK" ]; then
+            echo "::notice::No DISCORD_RELEASE_WEBHOOK secret set — release announcement not posted."
+            exit 0
+          fi
+
+          PAYLOAD="${RUNNER_TEMP}/discord.json"
+          BODY="${RUNNER_TEMP}/discord-response.txt"
+          ERRLOG="${RUNNER_TEMP}/discord-curl.txt"
+
+          # A Discord webhook has NO idempotency key: every accepted POST
+          # creates another message, role ping and all. So a retry is only safe
+          # when the previous attempt is known not to have arrived, and the
+          # curl exit codes below are the ones that say so — a name that never
+          # resolved, a connection never made, a TLS handshake that failed
+          # before any body went out.
+          #
+          #    5 could not resolve proxy    6 could not resolve host
+          #    7 failed to connect         35 TLS connect error
+          #   60 TLS certificate problem
+          #
+          # Everything else is AMBIGUOUS — 28 (timeout), 52 (empty reply), 55
+          # and 56 (send/recv errors) can all happen after Discord accepted the
+          # message and only the response was lost — and is treated as final
+          # rather than retried, because a duplicate announcement is worse than
+          # a missing one that a human can re-run deliberately.
+          NEVER_SENT=" 5 6 7 35 60 "
+
+          for attempt in 1 2 3; do
+            rc=0
+            code="$(curl -sS --connect-timeout 10 --max-time 30 \
+                      -o "$BODY" -w '%{http_code}' \
+                      -X POST -H 'Content-Type: application/json' \
+                      --data-binary @"$PAYLOAD" "$DISCORD_RELEASE_WEBHOOK" 2>>"$ERRLOG")" || rc=$?
+
+            if [ "$rc" -ne 0 ]; then
+              case "$NEVER_SENT" in
+                *" $rc "*)
+                  echo "Discord webhook unreachable on attempt $attempt (curl exit $rc) — nothing was sent" >&2
+                  ;;
+                *)
+                  echo "::error::The package published successfully. The Discord announcement failed in a way that does not say whether it arrived (curl exit $rc), so it is NOT retried — a webhook has no idempotency key, and replaying a POST that Discord may already have accepted would announce the release twice with the role ping. Look in the releases channel: if nothing is there, re-run this job."
+                  exit 1
+                  ;;
+              esac
+            else
+              case "$code" in
+                200|204)
+                  echo "announced the release in Discord"
+                  exit 0
+                  ;;
+                429)
+                  # Discord answered, so no message was created. Safe to repeat.
+                  echo "Discord webhook rate-limited (429) on attempt $attempt" >&2
+                  ;;
+                5*)
+                  # Same: an error response means nothing was created.
+                  echo "Discord webhook returned HTTP $code on attempt $attempt" >&2
+                  ;;
+                4*)
+                  # A rejected payload is deterministic — two more identical
+                  # POSTs only delay the same error by ten seconds.
+                  echo "Discord rejected the payload with HTTP $code:" >&2
+                  head -c 500 "$BODY" >&2 || true
+                  echo >&2
+                  break
+                  ;;
+                *)
+                  echo "Discord webhook returned an unexpected HTTP $code on attempt $attempt" >&2
+                  ;;
+              esac
+            fi
+
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+
+          echo "::error::The package published successfully — only the Discord announcement failed, and every attempt was answered in a way that says it was never delivered. Nothing about the release needs re-doing; check DISCORD_RELEASE_WEBHOOK and re-run this job."
+          exit 1

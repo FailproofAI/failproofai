@@ -13,6 +13,9 @@
  * event's promise has resolved.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import type { AuditResult } from "../../src/audit/types";
 
 const resolvedEvents = new Set<string>();
@@ -32,7 +35,7 @@ vi.mock("../../src/audit/open-browser", () => ({ openWhenReady: h.openWhenReady 
 vi.mock("../../scripts/launch", () => ({ launch: h.launch }));
 vi.mock("../../lib/telemetry-id", () => ({ getInstanceId: () => "test-instance" }));
 
-import { runAuditCli } from "../../src/audit/cli";
+import { runAuditCli, runPostSetupAudit } from "../../src/audit/cli";
 
 function result(over: Partial<AuditResult>): AuditResult {
   return {
@@ -50,8 +53,18 @@ function result(over: Partial<AuditResult>): AuditResult {
 }
 
 let exitInfo: { code: number | undefined; resolvedAtExit: Set<string> } | null;
+let home: string;
+let prevHome: string | undefined;
 
 beforeEach(() => {
+  // A fresh home per test, because runAuditCli now takes a real cross-process
+  // lock under `run/`. Without this the suite would plant lockfiles in the
+  // developer's own ~/.failproofai — and the mocked process.exit throws instead
+  // of exiting, so the handle's exit hook never fires and one leaked lock would
+  // make every later test in the file lose the lock and report nothing.
+  prevHome = process.env.FAILPROOFAI_HOME;
+  home = mkdtempSync(resolve(tmpdir(), "fpai-audit-cli-"));
+  process.env.FAILPROOFAI_HOME = home;
   vi.clearAllMocks();
   resolvedEvents.clear();
   exitInfo = null;
@@ -79,6 +92,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  if (prevHome === undefined) delete process.env.FAILPROOFAI_HOME;
+  else process.env.FAILPROOFAI_HOME = prevHome;
+  rmSync(home, { recursive: true, force: true });
 });
 
 const names = () => h.trackHookEvent.mock.calls.map((c) => c[1] as string);
@@ -97,7 +113,8 @@ describe("failproofai audit telemetry", () => {
       total_hits: 2,
       findings: 0,
     });
-    expect(h.launch).toHaveBeenCalledWith("start");
+    // Audit's hand-off prints its own lines, so the dashboard starts with no launch screen.
+    expect(h.launch).toHaveBeenCalledWith("start", { screen: false });
     expect(exitInfo).toBeNull(); // happy path never exits — launch() keeps the process alive
   });
 
@@ -127,5 +144,95 @@ describe("failproofai audit telemetry", () => {
     expect(exitInfo?.code).toBe(1);
     // The fix: failed must have RESOLVED before the exit fired.
     expect(exitInfo?.resolvedAtExit.has("cli_audit_failed")).toBe(true);
+  });
+});
+
+/**
+ * The onboarding auto-audit — the FIRST audit any new user runs — previously
+ * emitted nothing at all, so first-run audits were invisible in PostHog while
+ * explicit `failproofai audit` runs reported normally.
+ */
+describe("post-setup (onboarding) audit telemetry", () => {
+  afterEach(() => {
+    delete process.env.FAILPROOFAI_NO_AUTO_AUDIT;
+  });
+
+  it("emits cli_audit_started then cli_audit_completed, tagged source=onboarding", async () => {
+    h.runAudit.mockResolvedValue(result({ eventsScanned: 100, totals: { hits: 2, projectsWithHits: 1 } }));
+
+    await runPostSetupAudit();
+
+    expect(names()).toEqual(["cli_audit_started", "cli_audit_completed"]);
+    expect(h.trackHookEvent).toHaveBeenCalledWith("test-instance", "cli_audit_started", {
+      source: "onboarding",
+    });
+    expect(h.trackHookEvent).toHaveBeenCalledWith("test-instance", "cli_audit_completed", {
+      source: "onboarding",
+      events_scanned: 100,
+      sessions_scanned: 3,
+      total_hits: 2,
+      findings: 0,
+    });
+  });
+
+  // source is what separates the onboarding run from a deliberate one in PostHog.
+  it("distinguishes itself from an explicit `failproofai audit` run", async () => {
+    h.runAudit.mockResolvedValue(result({}));
+
+    await runPostSetupAudit();
+    const onboarding = h.trackHookEvent.mock.calls.map((c) => (c[2] as { source: string }).source);
+
+    expect(new Set(onboarding)).toEqual(new Set(["onboarding"]));
+  });
+
+  it("emits cli_audit_failed when the scan throws, and still does not throw", async () => {
+    h.runAudit.mockRejectedValue(new TypeError("disk exploded"));
+
+    await expect(runPostSetupAudit()).resolves.toBeUndefined();
+
+    expect(names()).toEqual(["cli_audit_started", "cli_audit_failed"]);
+    expect(h.trackHookEvent).toHaveBeenCalledWith("test-instance", "cli_audit_failed", {
+      source: "onboarding",
+      error_type: "TypeError",
+      error_message: "disk exploded",
+    });
+  });
+
+  // Mirrors runAuditCli, which reports completed regardless of what it found —
+  // a fresh user with no agent history is exactly who we want counted.
+  it("still emits cli_audit_completed when there is no history to scan", async () => {
+    h.runAudit.mockResolvedValue(
+      result({ eventsScanned: 0, transcripts: { scanned: 0, skipped: 0, errors: 0, durationMs: 0 } }),
+    );
+
+    await runPostSetupAudit();
+
+    expect(names()).toEqual(["cli_audit_started", "cli_audit_completed"]);
+    expect(h.trackHookEvent).toHaveBeenCalledWith("test-instance", "cli_audit_completed", {
+      source: "onboarding",
+      events_scanned: 0,
+      sessions_scanned: 0,
+      total_hits: 0,
+      findings: 0,
+    });
+    // Nothing found — no point warming a cache or opening a dashboard.
+    expect(h.writeDashboardCache).not.toHaveBeenCalled();
+  });
+
+  it("emits nothing when the auto-audit is opted out", async () => {
+    process.env.FAILPROOFAI_NO_AUTO_AUDIT = "1";
+
+    await runPostSetupAudit();
+
+    expect(names()).toEqual([]);
+    expect(h.runAudit).not.toHaveBeenCalled();
+  });
+
+  it("never exits the process — onboarding must continue to the dashboard", async () => {
+    h.runAudit.mockResolvedValue(result({}));
+
+    await runPostSetupAudit();
+
+    expect(exitInfo).toBeNull();
   });
 });

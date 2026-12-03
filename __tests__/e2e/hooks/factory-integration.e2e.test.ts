@@ -9,6 +9,7 @@
  * on tool events); Stop is the exception — droid honors `{decision:"block"}`.
  * Verified live against droid v0.171.0.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -22,6 +23,7 @@ import {
   assertFactoryStopBlock,
 } from "../helpers/hook-runner";
 import { FactoryPayloads } from "../helpers/payloads";
+import { hookActivityDir } from "../../../src/hooks/fp-home";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BINARY_PATH = resolve(REPO_ROOT, "bin/failproofai.mjs");
@@ -40,17 +42,20 @@ function createFactoryEnv(): { home: string; cwd: string; cleanup: () => void } 
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Factory integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via EXIT CODE 2 + stderr (not JSON)", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         FactoryPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -65,7 +70,7 @@ describe("E2E: Factory integration — hook protocol", () => {
   it("PreToolUse: droid's `Execute` tool is canonicalized to Bash", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       // tool_name: "Execute" must map to Bash so block-sudo fires.
       const result = runHook(
         "PreToolUse",
@@ -81,7 +86,7 @@ describe("E2E: Factory integration — hook protocol", () => {
   it("PostToolUse: deny also uses exit-2 + stderr", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       const result = runHook(
         "PostToolUse",
         FactoryPayloads.postToolUse.bash(
@@ -100,7 +105,7 @@ describe("E2E: Factory integration — hook protocol", () => {
   it("Stop deny emits {decision:'block', reason} JSON (droid's turn-end retry shape)", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       // require-commit-before-stop denies when the cwd has uncommitted changes.
       execSync("git init -q && git config user.email t@t && git config user.name t && touch tracked && git add tracked && git commit -q -m initial && echo dirty > tracked", {
         cwd: env.cwd,
@@ -120,7 +125,7 @@ describe("E2E: Factory integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         FactoryPayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -135,13 +140,13 @@ describe("E2E: Factory integration — hook protocol", () => {
   it("activity entry tags decision with integration: factory", () => {
     const env = createFactoryEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         FactoryPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
         { homeDir: env.home, cli: "factory" },
       );
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;

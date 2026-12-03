@@ -1,12 +1,24 @@
 name: Translate Docs
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/*.mdx"
-      - "docs/**/*.mdx"
-      - "README.md"
+  # ON-DEMAND FALLBACK. The NIGHTLY translation moved off Actions to the local
+  # box for cost — runner minutes were its entire expense, and the LLM spend is
+  # identical wherever it runs. integration-suite/local/jobs/translate.sh is the
+  # job that replaced the schedule that used to live here; the box runs it at
+  # 02:00 local, and integration-suite/local/install.sh sets it up.
+  #
+  # This workflow stays dispatch-only: the cloud escape hatch for when the box
+  # is down, or when a clean cloud reproduction is wanted. Note that its
+  # Actions-cache state is SEPARATE from the box's cache file, so a dispatch
+  # may re-translate pages the box already has (costing a full pass, not a
+  # wrong result).
+  #
+  # History, since it explains the shape below: auto-translation once ran on
+  # every push to main that touched a translatable source, fanning the full
+  # 14-language matrix out per doc commit. Batching to one daily run coalesced
+  # a day's English-source edits, and the content-hash cache
+  # (scripts/translate-docs/.translation-cache.json) limits token spend to the
+  # documents whose source actually changed.
   workflow_dispatch:
     inputs:
       force:
@@ -27,13 +39,30 @@ jobs:
     outputs:
       languages: ${{ steps.langs.outputs.languages }}
     steps:
+      # The requested codes become the `translate` matrix, and that job holds
+      # the Anthropic credentials. So the input reaches this script through
+      # `env:` only: a `${{ }}` expression is pasted into the script's source
+      # before bash runs, and the old one ran whatever the dispatcher typed.
+      # Only supported codes go on, because each one is then used in shell
+      # steps, cache keys and artifact paths downstream.
       - id: langs
+        env:
+          LANGUAGES: ${{ inputs.languages }}
+          SUPPORTED: '["zh","ja","ko","es","pt-br","de","fr","ru","hi","tr","vi","it","ar","he"]'
         run: |
-          if [ -n "${{ inputs.languages }}" ]; then
-            echo "languages=$(echo '${{ inputs.languages }}' | jq -Rc 'split(",") | map(gsub("\\s"; ""))')" >> "$GITHUB_OUTPUT"
-          else
-            echo 'languages=["zh","ja","ko","es","pt-br","de","fr","ru","hi","tr","vi","it","ar","he"]' >> "$GITHUB_OUTPUT"
+          # Comma-separated; whitespace is ignored, as it always was.
+          REQUESTED="${LANGUAGES//[[:space:]]/}"
+          if [ -z "$REQUESTED" ]; then
+            echo "languages=$SUPPORTED" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          CODES=$(jq -cn --arg s "$REQUESTED" '$s | split(",") | map(select(. != "")) | unique')
+          UNSUPPORTED=$(jq -cn --argjson c "$CODES" --argjson s "$SUPPORTED" '$c - $s')
+          if [ "$CODES" = "[]" ] || [ "$UNSUPPORTED" != "[]" ]; then
+            echo "::error title=Unsupported language code::languages takes a comma-separated list of: $(jq -r 'join(",")' <<< "$SUPPORTED")"
+            exit 1
+          fi
+          echo "languages=$CODES" >> "$GITHUB_OUTPUT"
 
   translate:
     needs: prepare
@@ -41,9 +70,13 @@ jobs:
     strategy:
       fail-fast: false
       # Cap matrix fan-out so the LiteLLM proxy at ANTHROPIC_BASE_URL
-      # never sees the full 14-way burst. With 4 jobs x MAX_CONCURRENT=2
-      # = 8 simultaneous requests, well under the proxy's empirical
-      # connection-drop knee point (see scripts/translate-docs/cli.ts).
+      # never sees the full 14-way burst. With max-parallel 4 jobs x
+      # MAX_CONCURRENT=4 (the cli.ts default; the env block below does not set
+      # TRANSLATE_MAX_CONCURRENT) that is 16 simultaneous requests. A
+      # generation-time validation retry (TRANSLATE_MAX_ATTEMPTS) re-translates
+      # inside the worker's existing slot, so it lengthens that slot's
+      # wall-clock rather than adding a concurrent request — peak concurrency
+      # stays 16 no matter how many attempts a page needs.
       max-parallel: 4
       matrix:
         lang: ${{ fromJson(needs.prepare.outputs.languages) }}
@@ -54,16 +87,16 @@ jobs:
       FAILPROOFAI_TELEMETRY_DISABLED: "1"
 
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lockb') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - name: Install dependencies
@@ -71,15 +104,77 @@ jobs:
         # hook, which builds the full Next.js application once per language.
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # The old primary key was
+      # `translation-cache-${{ hashFiles('scripts/translate-docs/.translation-cache.json') }}`,
+      # which ALWAYS evaluated to the bare literal `translation-cache-`: the file
+      # is gitignored (.gitignore:68), so it is absent at checkout and
+      # `hashFiles` returns "". Every restore that ever worked was a
+      # `restore-keys` prefix match, and a total miss is indistinguishable from a
+      # hit — nothing fails, nothing warns, the job just spends nine minutes and
+      # a full LLM pass. Hence the explicit warning step below: a miss is the
+      # expensive case and it should say so in the run summary.
       - name: Restore translation cache
+        id: restore-cache
         uses: actions/cache/restore@v6
         with:
           path: scripts/translate-docs/.translation-cache.json
-          key: translation-cache-${{ hashFiles('scripts/translate-docs/.translation-cache.json') }}
-          restore-keys: translation-cache-
+          # Per language, newest-first, falling back to the merged entry that
+          # `consolidate` still writes. `github.run_id` is monotonic, so the
+          # prefix match returns this language's most recent fragment.
+          key: translation-cache-${{ matrix.lang }}-${{ github.run_id }}
+          restore-keys: |
+            translation-cache-${{ matrix.lang }}-
+            translation-cache-
+
+      # `matrix.lang` came from the dispatch input (see `prepare`), so in a
+      # script it is read from `env:`, never spliced in with `${{ }}`.
+      - name: Warn on translation cache miss
+        if: steps.restore-cache.outputs.cache-matched-key == ''
+        env:
+          DOC_LANG: ${{ matrix.lang }}
+        run: |
+          echo "::warning title=Translation cache MISS::${DOC_LANG} will re-translate every page (~9 runner-minutes and one full LLM pass)"
 
       - name: Translate ${{ matrix.lang }}
-        run: bun run translate --languages ${{ matrix.lang }} ${{ inputs.force == true && '--force' || '' }}
+        env:
+          DOC_LANG: ${{ matrix.lang }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          ARGS=(--languages "$DOC_LANG")
+          if [ "$FORCE" = "true" ]; then ARGS+=(--force); fi
+          bun run translate "${ARGS[@]}"
+
+      # Fail the language that actually broke, before its artifact is uploaded.
+      # `consolidate` re-runs this on the merged tree, but only after every
+      # language finished — attributing a failure there means reading 14 logs.
+      # This also covers broken image paths (see findBrokenAssetRefs), the class
+      # that shipped every logo broken in all 14 translated READMEs: valid MDX,
+      # valid YAML, so neither `mintlify validate` nor the MDX parse saw it.
+      - name: Validate translated pages parse and images resolve
+        run: bun run validate:mdx
+
+      # Save HERE, per language, in the job that produced the work and directly
+      # after the step that proved it good.
+      #
+      # The only save used to be `consolidate`'s, downstream of BOTH the matrix
+      # gate (`if: needs.translate.result == 'success'`) and `mintlify validate`.
+      # So one page failing validation in one language threw away the cache for
+      # all fourteen — Aug 6 lost ~110 minutes of completed translation to a
+      # single `ko` page — and a nav mismatch in consolidate did the same on
+      # Aug 12. Each fragment is already authoritative for its own language, so
+      # there is nothing a merge has to happen first for.
+      #
+      # The `cache-hit` guard is the same one `build-daemon.yml:137` carries, and
+      # it is load-bearing here for a specific reason: the key embeds
+      # `github.run_id`, which is REUSED when someone re-runs a failed job. On
+      # that second attempt the primary key already exists, so the restore above
+      # scores an exact hit and this save would collide with itself.
+      - name: Save translation cache fragment
+        if: steps.restore-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: scripts/translate-docs/.translation-cache.json
+          key: translation-cache-${{ matrix.lang }}-${{ github.run_id }}
 
       - name: Upload translated files
         uses: actions/upload-artifact@v7
@@ -88,7 +183,7 @@ jobs:
           path: |
             docs/${{ matrix.lang }}/
             docs/i18n/README.${{ matrix.lang }}.md
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload cache fragment
@@ -96,7 +191,7 @@ jobs:
         with:
           name: cache-${{ matrix.lang }}
           path: scripts/translate-docs/.translation-cache.json
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
           include-hidden-files: true
 
@@ -111,11 +206,11 @@ jobs:
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -127,12 +222,21 @@ jobs:
           merge-multiple: true
           path: docs
 
+      # The per-language jobs prune their own tree, but this job re-checks out
+      # main and *overlays* the artifacts — download-artifact only adds files,
+      # it never deletes — so any orphan committed on main is resurrected here.
+      # Prune again on the merged tree, which is what actually gets committed.
+      - name: Prune translations whose English source was deleted
+        run: >-
+          bun scripts/translate-docs/cli.ts --prune
+          --languages zh,ja,ko,es,pt-br,de,fr,ru,hi,tr,vi,it,ar,he
+
       - name: Update localized product navigation
         run: >-
           bun scripts/translate-docs/cli.ts --update-nav
           --languages zh,ja,ko,es,pt-br,de,fr,ru,hi,tr,vi,it,ar,he
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -143,7 +247,10 @@ jobs:
         working-directory: docs
         run: mintlify validate
 
-      - name: Validate translated MDX pages
+      # Parses every page AND checks that every image reference resolves on
+      # disk — a broken image path is valid MDX, so `mintlify validate` above
+      # passes it straight through to a reader's browser.
+      - name: Validate translated MDX pages and image references
         run: bun run validate:mdx
 
       - name: Download cache fragments

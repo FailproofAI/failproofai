@@ -11,7 +11,7 @@ import { getClaudeProjectsPath } from "./paths";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { logWarn, logError } from "./logger";
-import { formatDate } from "./format-date";
+import { formatDate, newestFirst } from "./format-date";
 
 export const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const PATH_TRAVERSAL_RE = /(^|[\\/])\.\.($|[\\/])/;
@@ -29,6 +29,20 @@ export interface ProjectFolder {
    * the same cwd has transcripts from more than one CLI; rendered as badges.
    */
   cli: ProjectCli[];
+  /**
+   * How many sessions this project holds.
+   *
+   * Only the GATEWAY producers (Hermes, OpenClaw) fill this in, because only
+   * they render as a folder tree where a collapsed row has to say how much is
+   * underneath it — and for them the count is free, since their grouping loop
+   * already visits every session. The cwd-based CLIs leave it undefined and the
+   * UI renders nothing, rather than a `0` that would read as "empty".
+   *
+   * Deliberately NOT filled for Claude: counting there needs an extra readdir
+   * per project folder, and a number that exists for some CLIs and not others
+   * would sum to a wrong-but-plausible total on a merged row.
+   */
+  sessionCount?: number;
 }
 
 export interface SessionFile {
@@ -120,17 +134,25 @@ function mergeProjectFolders(...sources: ProjectFolder[][]): ProjectFolder[] {
       }
       const mergedCli: ProjectCli[] = [...existing.cli];
       for (const c of f.cli) if (!mergedCli.includes(c)) mergedCli.push(c);
-      const newer = f.lastModified.getTime() > existing.lastModified.getTime() ? f : existing;
+      const newer = newestFirst(f.lastModified.getTime(), existing.lastModified.getTime()) < 0 ? f : existing;
       byName.set(f.name, {
         ...existing,
         cli: mergedCli,
         lastModified: newer.lastModified,
         lastModifiedFormatted: newer.lastModifiedFormatted,
+        // Spreading `existing` alone would silently keep only the FIRST source's
+        // count for a name several CLIs contribute to, so sum explicitly. Stays
+        // undefined unless at least one side reported a count — `0` would claim
+        // "no sessions" for producers that simply don't count.
+        sessionCount:
+          existing.sessionCount === undefined && f.sessionCount === undefined
+            ? undefined
+            : (existing.sessionCount ?? 0) + (f.sessionCount ?? 0),
       });
     }
   }
   const merged = Array.from(byName.values());
-  merged.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  merged.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   return merged;
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -9,7 +9,11 @@ import {
   getLanguageByCode,
   getModelForTier,
 } from "./config";
-import { getEnglishMdxPages, translateMdxPage } from "./mdx-translator";
+import {
+  getEnglishMdxPages,
+  translateMdxPage,
+  pruneOrphanedTranslations,
+} from "./mdx-translator";
 import { translateReadme } from "./readme-translator";
 import {
   getNavigationPageReferences,
@@ -33,6 +37,13 @@ const { values: args } = parseArgs({
     force: { type: "boolean", short: "f", default: false },
     "update-nav": { type: "boolean", default: false },
     validate: { type: "boolean", default: false },
+    prune: { type: "boolean", default: false },
+    "no-prune": { type: "boolean", default: false },
+    // Publish what succeeded instead of discarding it. One page failing used to
+    // exit 1, which made the box job die before its push — on 2026-08-18 that
+    // threw away 782 good translations (2.7M tokens) because ONE page overran
+    // the output limit. Opt-in, so CI and hand runs keep failing loudly.
+    "allow-partial": { type: "boolean", default: false },
     model: { type: "string", short: "m" },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -50,9 +61,13 @@ Options:
       --readme-only        Only translate the README
       --docs-only          Only translate Mintlify docs
       --dry-run            Show what would be translated without calling the API
+      --allow-partial      Exit 0 when SOME pages translated, listing the failures
+                           (default: any failure exits 1 and publishes nothing)
   -f, --force              Ignore cache, re-translate everything
       --update-nav         Regenerate docs.json navigation after translation
       --validate           Check all nav references resolve to files
+      --prune              Only delete translations whose English source is gone
+      --no-prune           Skip the prune step during a normal translation run
   -m, --model <model>      Claude model override (default: Sonnet for Tier 1, Haiku for Tier 2/3)
   -h, --help               Show this help
 
@@ -65,6 +80,7 @@ Examples:
   bun scripts/translate-docs/cli.ts --dry-run --tier 3    # Preview all translations
   bun scripts/translate-docs/cli.ts --validate            # Check nav references
   bun scripts/translate-docs/cli.ts --update-nav          # Regenerate docs.json
+  bun scripts/translate-docs/cli.ts --prune --tier 3      # Drop orphaned translations
 `);
   process.exit(0);
 }
@@ -132,6 +148,26 @@ async function main() {
     return;
   }
 
+  // Prune-only mode
+  if (args.prune) {
+    const langCodes = resolveLanguages();
+    const cache = readCache();
+    const pruned = pruneOrphanedTranslations(langCodes, {
+      dryRun: args["dry-run"],
+      cache,
+    });
+    for (const file of pruned) {
+      console.log(
+        `  ${args["dry-run"] ? "would remove" : "removed"}: ${file}`,
+      );
+    }
+    if (pruned.length > 0 && !args["dry-run"]) writeCache(cache);
+    console.log(
+      `\n${pruned.length} orphaned translation(s)${args["dry-run"] ? " would be" : ""} removed.`,
+    );
+    return;
+  }
+
   const langCodes = resolveLanguages();
   const isDryRun = args["dry-run"];
   const isForce = args.force;
@@ -196,6 +232,23 @@ async function main() {
 
   // Translate docs
   if (!args["readme-only"]) {
+    // Drop translations orphaned by an upstream English deletion before
+    // translating, so a stale locale page can never outlive its source.
+    if (!args["no-prune"]) {
+      const pruned = pruneOrphanedTranslations(langCodes, {
+        dryRun: isDryRun,
+        cache,
+      });
+      for (const file of pruned) {
+        console.log(`  ${isDryRun ? "would prune" : "pruned"}: ${file}`);
+      }
+      if (pruned.length > 0) {
+        console.log(
+          `${pruned.length} orphaned translation(s)${isDryRun ? " would be" : ""} removed.`,
+        );
+      }
+    }
+
     const pages = getEnglishMdxPages();
     const filteredPages = args.pages
       ? pages.filter((p) => {
@@ -222,7 +275,18 @@ async function main() {
         if (
           !isForce &&
           !isDryRun &&
-          isCached(cache, relPath, lang, pageContents.get(page)!)
+          isCached(cache, relPath, lang, pageContents.get(page)!) &&
+          // The cache records that a translation was PRODUCED, never that it
+          // EXISTS. Output lands on an unmerged auto-translate PR branch, so
+          // until that merges the checked-out tree lacks the file while the
+          // cache still says "done" — the page is never regenerated, and
+          // `--update-nav` (which reads the ENGLISH tree) emits a nav entry
+          // pointing at a file that is not there, so `mintlify validate` fails.
+          // That is non-convergent: a cache hit fails validation, and only a
+          // full cache MISS — 120 runner-minutes — produces a green run.
+          // Statting the output makes the cache self-healing against any
+          // "translated once, never landed" gap, whatever opened it.
+          existsSync(join(DOCS_DIR, lang, relPath))
         ) {
           cachedTasks.push(task);
         } else {
@@ -251,7 +315,7 @@ async function main() {
 
     // Translate uncached pages with concurrency limit
     if (uncachedTasks.length > 0) {
-      const taskResults = await runWithConcurrency(
+      await runWithConcurrency(
         uncachedTasks.map(({ page, relPath, lang }) => async () => {
           try {
             const result = await translateMdxPage(page, lang, {
@@ -299,7 +363,10 @@ async function main() {
       if (
         !isForce &&
         !isDryRun &&
-        isCached(cache, "README.md", lang, readmeSource)
+        isCached(cache, "README.md", lang, readmeSource) &&
+        // Same reason as the MDX branch above: cached means translated once,
+        // not present now.
+        existsSync(join(DOCS_DIR, "i18n", `README.${lang}.md`))
       ) {
         console.log(`  README.${lang}.md -> cached`);
         results.push({
@@ -373,8 +440,28 @@ async function main() {
   if (totalInput > 0) {
     console.log(`Total tokens: ${totalInput} input + ${totalOutput} output`);
   }
+  // Surface pages that needed a re-translation to pass validation, so a run
+  // that quietly retried does not read as a clean one in the job log.
+  const retried = translated.filter((r) => (r.attempts ?? 1) > 1);
+  if (retried.length > 0) {
+    console.log(`Retried: ${retried.length}`);
+  }
 
   if (errors.length > 0) {
+    // Printed either way — a partial run must never read as a clean one.
+    console.log(`\nFAILED PAGES (${errors.length}):`);
+    for (const e of errors) {
+      console.log(`  ${e.source} [${e.lang}]: ${e.error}`);
+    }
+    if (args["allow-partial"] && translated.length > 0) {
+      // A stable marker the box job greps for, so the failure reaches Slack and
+      // the PR body instead of being buried in a 700-line log.
+      console.log(
+        `\nPARTIAL RUN — ${translated.length} page(s) translated, ${errors.length} failed. ` +
+          `Publishing what succeeded.`,
+      );
+      return;
+    }
     process.exit(1);
   }
 }

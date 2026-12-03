@@ -22,6 +22,19 @@ describe("block-sudo allowPatterns", () => {
     assertAllow(result);
   });
 
+  // The spelling the compiled builtins also accepted. Policies now run from the
+  // installed pack (the fixture env installs it), and this allowance must
+  // survive that move rather than silently revert to denying.
+  it("honours an allowPattern saved under the namespaced failproofai/block-sudo key", () => {
+    const env = createFixtureEnv();
+    env.writeConfig({
+      enabledPolicies: ["block-sudo"],
+      policyParams: { "failproofai/block-sudo": { allowPatterns: ["sudo id"] } },
+    });
+    assertAllow(runHook("PreToolUse", Payloads.preToolUse.bash("sudo id", env.cwd), { homeDir: env.home }));
+    assertPreToolUseDeny(runHook("PreToolUse", Payloads.preToolUse.bash("sudo rm /etc/hosts", env.cwd), { homeDir: env.home }));
+  });
+
   it("blocks sudo command not matching the allowPattern", () => {
     const env = createFixtureEnv();
     env.writeConfig({

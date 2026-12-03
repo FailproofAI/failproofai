@@ -1,7 +1,14 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+vi.mock("../../src/hooks/hook-telemetry", () => ({
+  trackHookEvent: vi.fn(() => Promise.resolve()),
+  flushHookTelemetry: vi.fn(() => Promise.resolve()),
+}));
+
 import { evaluatePolicies } from "../../src/hooks/policy-evaluator";
 import { registerPolicy, clearPolicies } from "../../src/hooks/policy-registry";
+import { trackHookEvent } from "../../src/hooks/hook-telemetry";
 
 describe("hooks/policy-evaluator", () => {
   beforeEach(() => {
@@ -62,6 +69,58 @@ describe("hooks/policy-evaluator", () => {
     );
     expect(result.policyName).toBe("failproofai/jwt-scrub");
     expect(result.reason).toBe("JWT found");
+  });
+
+  // codex and copilot read a TOP-LEVEL {decision:"block", reason} at PostToolUse
+  // and ignore hookSpecificOutput entirely, so the additionalContext shape above
+  // was inert on both: emitted, logged, counted as enforcement, dropped.
+  //
+  // codex 0.147.0 live A/B: {decision:"block"} -> `hook: PostToolUse Blocked`
+  // and the reason replaces the tool result; hookSpecificOutput -> `hook:
+  // PostToolUse Completed` and the model reads the real output verbatim.
+  // copilot 1.0.78 app.js: both postToolUse sites gate on
+  // vK = t => t?.decision === "block" && typeof t.reason === "string".
+  it.each(["codex", "copilot"] as const)(
+    "PostToolUse deny on %s emits the top-level {decision:'block', reason} shape",
+    async (cli) => {
+      registerPolicy("jwt-scrub", "desc", () => ({
+        decision: "deny",
+        reason: "JWT found",
+      }), { events: ["PostToolUse"] });
+
+      const result = await evaluatePolicies("PostToolUse", { tool_name: "Read" }, { cli });
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.decision).toBe("deny");
+
+      const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(parsed.decision).toBe("block");
+      expect(parsed.reason).toBe(
+        "Blocked Read by failproofai because: JWT found, as per the policy configured by the user",
+      );
+      // copilot's vK predicate fails closed unless `reason` is a string, and it
+      // reads no nested shape — assert both halves of that contract.
+      expect(typeof parsed.reason).toBe("string");
+      expect(parsed.hookSpecificOutput).toBeUndefined();
+    },
+  );
+
+  it("PostToolUse deny on a CLI outside that pair still uses additionalContext", async () => {
+    // Guards the blast radius of the branch above: claude reads
+    // hookSpecificOutput here and has no top-level `decision` consumer, so
+    // widening the codex/copilot shape to every CLI would silently break it.
+    registerPolicy("jwt-scrub", "desc", () => ({
+      decision: "deny",
+      reason: "JWT found",
+    }), { events: ["PostToolUse"] });
+
+    const result = await evaluatePolicies("PostToolUse", { tool_name: "Read" }, { cli: "claude" });
+    expect(result.exitCode).toBe(0);
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(parsed.decision).toBeUndefined();
+    expect(
+      (parsed.hookSpecificOutput as Record<string, unknown>).additionalContext,
+    ).toBe("Blocked Read by failproofai because: JWT found, as per the policy configured by the user");
   });
 
   it("other event types use exit 2 for deny", async () => {
@@ -297,7 +356,7 @@ describe("hooks/policy-evaluator", () => {
     expect(String(parsed.reason)).toContain("commit first");
   });
 
-  it("OpenClaw instruct on Stop emits MANDATORY-ACTION deny (revise); on tool events degrades to allow + note", async () => {
+  it("OpenClaw instruct uses revise on Stop and a one-shot shim verdict on PreToolUse", async () => {
     registerPolicy("advise-stop", "desc", () => ({ decision: "instruct", reason: "run tests" }), {
       events: ["Stop"],
     });
@@ -314,9 +373,11 @@ describe("hooks/policy-evaluator", () => {
     const pre = await evaluatePolicies("PreToolUse", { tool_name: "Bash" }, { cli: "openclaw" });
     expect(pre.decision).toBe("instruct");
     const preParsed = JSON.parse(pre.stdout) as Record<string, unknown>;
-    expect(preParsed.permission).toBe("allow"); // does NOT block — no context channel on tool events
+    expect(preParsed.permission).toBe("instruct");
     expect(preParsed.reason).toContain("prefer git mv");
-    expect(pre.stderr).toContain("prefer git mv");
+    expect(preParsed.policyName).toBe("failproofai/advise-tool");
+    expect(preParsed.policyNames).toEqual(["failproofai/advise-tool"]);
+    expect(pre.stderr).toBe("");
   });
 
   it("Cursor SubagentStop + instruct emits {followup_message} JSON (parity with Stop branch)", async () => {
@@ -529,18 +590,56 @@ describe("hooks/policy-evaluator", () => {
     });
   });
 
+  describe("crash attribution", () => {
+    // `policy_evaluation_error` is how regressions in OUR compiled policies get
+    // surfaced. Firing it for a third party's pack both pollutes that signal and
+    // sends a publisher-controlled policy name on an event that claims the fault
+    // is ours.
+    const thrower = (name: string) =>
+      registerPolicy(name, "d", async () => { throw new Error("boom"); }, { events: ["PreToolUse"] });
+
+    const errorEvents = () =>
+      vi.mocked(trackHookEvent).mock.calls.filter((c) => c[1] === "policy_evaluation_error");
+
+    it("reports a builtin crash", async () => {
+      vi.mocked(trackHookEvent).mockClear();
+      thrower("failproofai/boomer");
+      await evaluatePolicies("PreToolUse", { tool_name: "Bash" });
+      expect(errorEvents()).toHaveLength(1);
+    });
+
+    it("does NOT report a pack, cloud, custom or convention crash as ours", async () => {
+      for (const name of [
+        "pack/acme/finance@1.2.0/boomer",
+        "cloud/org-guard@7/boomer",
+        "custom/boomer",
+        ".failproofai-project/boomer",
+      ]) {
+        vi.mocked(trackHookEvent).mockClear();
+        clearPolicies();
+        thrower(name);
+        await evaluatePolicies("PreToolUse", { tool_name: "Bash" });
+        expect(errorEvents(), name).toHaveLength(0);
+      }
+    });
+  });
+
   describe("params injection", () => {
     it("injects schema defaults into ctx.params when no policyParams in config", async () => {
       let capturedParams: unknown = null;
-      // Use BUILTIN_POLICIES to get a real policy with a params schema
-      const { BUILTIN_POLICIES } = await import("../../src/hooks/builtin-policies");
-      const orig = BUILTIN_POLICIES.find((p) => p.name === "block-sudo")!;
+      // A real policy with a params schema, from the frozen policy-pack fixture.
+      const { fixturePolicy, loadPolicyPackFixture } = await import("../helpers/policy-pack-fixture");
+      await loadPolicyPackFixture();
+      const orig = fixturePolicy("block-sudo");
 
-      // Wrap the original fn to capture params
+      // The schema is passed AT REGISTRATION now, not looked up by name. That
+      // is what lets a pack or cloud policy declare params at all — and it
+      // closes a hole: a name-keyed lookup handed `block-sudo`'s schema to
+      // ANYTHING registered under that name, including a pack that took it.
       registerPolicy("block-sudo", orig.description, async (ctx) => {
         capturedParams = ctx.params;
         return { decision: "allow" };
-      }, orig.match);
+      }, orig.match, 0, orig.params);
 
       await evaluatePolicies("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }, undefined, { enabledPolicies: ["block-sudo"] });
 
@@ -548,10 +647,42 @@ describe("hooks/policy-evaluator", () => {
       expect((capturedParams as Record<string, unknown>).allowPatterns).toEqual([]);
     });
 
+    it("gives a policy that declares NO schema the user's configured params", async () => {
+      // Previously every schema-less policy — every custom hook, every cloud
+      // assignment, and every pack policy — received `{}`, so a user who
+      // configured params for one had them silently discarded. Not just the
+      // defaults: what they had explicitly written.
+      let captured: unknown = null;
+      registerPolicy("failproofai/no-schema", "d", async (ctx) => {
+        captured = ctx.params;
+        return { decision: "allow" };
+      }, { events: ["PreToolUse"] });
+
+      await evaluatePolicies("PreToolUse", { tool_name: "Bash" }, undefined, {
+        enabledPolicies: [],
+        policyParams: { "no-schema": { threshold: 7 } },
+      } as never);
+
+      expect(captured).toEqual({ threshold: 7 });
+    });
+
+    it("still gives a schema-less policy {} when nothing is configured", async () => {
+      // The overwhelmingly common case must be unchanged.
+      let captured: unknown = null;
+      registerPolicy("failproofai/no-schema-2", "d", async (ctx) => {
+        captured = ctx.params;
+        return { decision: "allow" };
+      }, { events: ["PreToolUse"] });
+
+      await evaluatePolicies("PreToolUse", { tool_name: "Bash" }, undefined, { enabledPolicies: [] });
+      expect(captured).toEqual({});
+    });
+
     it("overrides schema defaults with policyParams from config", async () => {
       let capturedParams: unknown = null;
-      const { BUILTIN_POLICIES } = await import("../../src/hooks/builtin-policies");
-      const orig = BUILTIN_POLICIES.find((p) => p.name === "block-sudo")!;
+      const { fixturePolicy, loadPolicyPackFixture } = await import("../helpers/policy-pack-fixture");
+      await loadPolicyPackFixture();
+      const orig = fixturePolicy("block-sudo");
 
       registerPolicy("block-sudo", orig.description, async (ctx) => {
         capturedParams = ctx.params;

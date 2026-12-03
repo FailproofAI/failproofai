@@ -5,6 +5,7 @@
  * binary as a subprocess (no mocks). Each test runs against an isolated
  * fixture HOME so we don't pollute the user's ~/.copilot/.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -15,10 +16,11 @@ import {
   runHook,
   assertAllow,
   assertPreToolUseDeny,
-  assertPostToolUseDeny,
+  assertPostToolUseBlockDecision,
   assertCopilotStopBlock,
 } from "../helpers/hook-runner";
 import { CopilotPayloads } from "../helpers/payloads";
+import { hookActivityDir } from "../../../src/hooks/fp-home";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BINARY_PATH = resolve(REPO_ROOT, "bin/failproofai.mjs");
@@ -38,17 +40,20 @@ function createCopilotEnv(): { home: string; cwd: string; cleanup: () => void } 
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Copilot integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via hookSpecificOutput.permissionDecision", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         CopilotPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -63,7 +68,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("Bash read of .github/hooks/failproofai.json is denied by the agent-settings guard", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".github", "hooks", "failproofai.json");
       const result = runHook(
         "PreToolUse",
@@ -79,7 +84,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("Bash read of .copilot/hooks/failproofai.json is denied by the agent-settings guard", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".copilot", "hooks", "failproofai.json");
       const result = runHook(
         "PreToolUse",
@@ -92,10 +97,10 @@ describe("E2E: Copilot integration — hook protocol", () => {
     }
   });
 
-  it("PostToolUse: deny emits additionalContext (Claude-compatible JSON shape)", () => {
+  it("PostToolUse: deny emits a top-level {decision:\"block\"}, not additionalContext", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       // Build a JWT-shaped string at runtime to avoid embedding a contiguous
       // JWT literal in the source — secret scanners (and this repo's own
       // sanitize-jwt detector) flag committed JWTs even in test fixtures.
@@ -115,7 +120,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
         ),
         { homeDir: env.home, cli: "copilot" },
       );
-      assertPostToolUseDeny(result);
+      assertPostToolUseBlockDecision(result);
     } finally {
       env.cleanup();
     }
@@ -124,7 +129,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         CopilotPayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -139,13 +144,13 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("activity entry tags decision with integration: copilot", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         CopilotPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
         { homeDir: env.home, cli: "copilot" },
       );
-      const activityPath = resolve(env.home, ".failproofai", "cache", "hook-activity", "current.jsonl");
+      const activityPath = resolve(hookActivityDir(env.home), "current.jsonl");
       expect(existsSync(activityPath)).toBe(true);
       const lines = readFileSync(activityPath, "utf-8").trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
@@ -165,7 +170,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("blocks Bash listing of $HOME outside cwd under Copilot (regression for #293)", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       // Use /tmp as a path guaranteed to be outside env.cwd — env.cwd is
       // itself under /tmp via mkdtempSync, so any sibling path works.
       const outsidePath = "/etc";
@@ -189,7 +194,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("Stop deny emits {decision:'block', reason} JSON (Copilot agentStop retry shape)", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       // require-commit-before-stop denies when the cwd has uncommitted changes.
       // env.cwd has no .git/ at all, so the policy short-circuits to allow —
       // we need to plant uncommitted state. Easiest: init a real git repo with
@@ -218,7 +223,7 @@ describe("E2E: Copilot integration — hook protocol", () => {
   it("blocks `view` of a path outside cwd under Copilot (regression for #295)", () => {
     const env = createCopilotEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const outsidePath = "/etc";
       const result = runHook(
         "PreToolUse",
@@ -337,6 +342,59 @@ describe("E2E: Copilot integration — install/uninstall", () => {
       );
       const settings = JSON.parse(readFileSync(hooksPath, "utf-8")) as Record<string, unknown>;
       expect(settings.hooks).toBeUndefined();
+    } finally {
+      env.cleanup();
+    }
+  });
+});
+
+// #690: Copilot reports its subagent tool as `Agent` on the PascalCase hooks
+// failproofai registers. Payloads below are captured from Copilot CLI 1.0.117.
+describe("E2E: Copilot subagent tool reaches a Task policy (#690)", () => {
+  function writeTaskPolicy(cwd: string): void {
+    const policyPath = resolve(cwd, "no-subagents.mjs");
+    writeFileSync(
+      policyPath,
+      `import { customPolicies, deny } from "failproofai";
+customPolicies.add({
+  name: "no-subagents",
+  description: "Deny every subagent launch",
+  match: { events: ["PreToolUse"], toolNames: ["Task"] },
+  fn: async () => deny("subagents are not allowed here"),
+});
+`,
+    );
+    writeFileSync(
+      resolve(cwd, ".failproofai", "policies-config.json"),
+      JSON.stringify({ enabledPolicies: [], customPoliciesPath: policyPath }, null, 2),
+    );
+  }
+
+  it("a policy matching Task denies the task tool's PreToolUse (tool_name: Agent)", () => {
+    const env = createCopilotEnv();
+    try {
+      writeTaskPolicy(env.cwd);
+      const result = runHook("PreToolUse", CopilotPayloads.preToolUse.agent(env.cwd), {
+        homeDir: env.home,
+        cli: "copilot",
+      });
+      assertPreToolUseDeny(result);
+      const output = result.parsed?.hookSpecificOutput as Record<string, unknown>;
+      expect(String(output.permissionDecisionReason)).toContain("subagents are not allowed here");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("the same policy leaves the subagent's own Bash call alone", () => {
+    const env = createCopilotEnv();
+    try {
+      writeTaskPolicy(env.cwd);
+      const result = runHook("PreToolUse", CopilotPayloads.preToolUse.subagentBash(env.cwd), {
+        homeDir: env.home,
+        cli: "copilot",
+      });
+      assertAllow(result);
     } finally {
       env.cleanup();
     }

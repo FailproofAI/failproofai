@@ -10,11 +10,11 @@
  *   02 StrengthsSection — what it's great at
  *   03 QuirksSection — what slipped through
  *   04 HowToImproveSection — install / configure
- *   05 ComeBackBetterSection — reminder + perks
+ *   05 ComeBackBetterSection — spread the audit (invite)
  *
  * Empty / running states fall back to EmptyState and RunProgress.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAuditResultAction } from "@/app/actions/get-audit-result";
 import type { AuditResult, RunAuditOptions } from "@/src/audit/types";
 import { classifyAgent } from "@/src/audit/archetypes";
@@ -227,8 +227,6 @@ export function AuditDashboard({ initial, projectFromUrl, totalCatalogSize }: Pr
   const result = cache.status === "cached" ? cache.result : null;
   if (!result) return null;
   const cachedAt = cache.status === "cached" ? cache.cachedAt : null;
-  const params = cache.status === "cached" ? cache.params : undefined;
-
   /* ---- scanned but zero sessions --------------------------------- */
   if (result.transcripts.scanned === 0) {
     return (
@@ -290,6 +288,8 @@ function MainReport({
   const grade = gradeFor(score);
   const projectedGrade = gradeFor(projected);
   const strengths = useMemo(() => deriveStrengths(result), [result]);
+  /** Why policies were not checked, when the pinned pack could not be had. */
+  const notChecked = result.policyPack?.kind === "unavailable" ? result.policyPack.reason : null;
   const findings = useMemo(() => deriveFindings(result), [result]);
 
   // One pass over result.results: detectors triggered + missing prescribed
@@ -341,27 +341,48 @@ function MainReport({
       <AuditProgressStrip status={rerunStatus} onDismiss={onDismissRerun} />
       <div className="app-shell">
         <div className="report">
-          <AuditPoster
-            ref={posterRef}
-            archetypeKey={classification.archetype}
-            seed={classification.variantSeed}
-            score={score}
-            grade={grade}
-            missing={missing}
-            auditedAt={cachedAt ?? new Date().toISOString()}
-          />
-          <StrengthsSection strengths={strengths} />
+          {notChecked !== null ? (
+            // Without the policy pack only the guard and the audit detectors
+            // ran, so a score — and "strengths" read off the absence of hits —
+            // would present an unchecked history as a clean one.
+            <section className="audit-sec" data-screen-label="01 Not scored">
+              <div className="audit-sec-head">
+                <span className="audit-sec-eyebrow">
+                  <span className="ix">01</span>{"// not scored"}
+                </span>
+              </div>
+              <h2 className="audit-sec-title">policies were not checked</h2>
+              <p className="audit-sec-sub">
+                The policy pack could not be fetched ({notChecked}), so only the always-on guard and the
+                audit detectors ran. There is no score until a run can check policies. Run the audit again
+                once this machine can reach GitHub.
+              </p>
+            </section>
+          ) : (
+            <>
+              <AuditPoster
+                ref={posterRef}
+                archetypeKey={classification.archetype}
+                seed={classification.variantSeed}
+                score={score}
+                grade={grade}
+                missing={missing}
+                auditedAt={cachedAt ?? new Date().toISOString()}
+              />
+              <StrengthsSection strengths={strengths} />
+            </>
+          )}
           <QuirksSection findings={findings} />
-          <HowToImproveSection
-            result={result}
-            projected={projected}
-            projectedGrade={projectedGrade}
-          />
-          <ComeBackBetterSection
-            isRunning={isRunning}
-            onRerun={() => onRerun("return_section")}
-            score={score}
-          />
+          {notChecked === null && (
+            <>
+              <HowToImproveSection
+                result={result}
+                projected={projected}
+                projectedGrade={projectedGrade}
+              />
+              <ComeBackBetterSection score={score} />
+            </>
+          )}
         </div>
         <ReportFooter cachedAt={cachedAt} />
       </div>

@@ -15,6 +15,10 @@ use std::io::{self, Read, Write};
 /// allocation before a single byte of the body has even been read.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 
+/// Most of a body [`read_message`] allocates before any of it has arrived.
+/// A body no longer than this still takes a single allocation.
+const INITIAL_BODY_LEN: usize = 64 * 1024;
+
 #[derive(Debug)]
 pub enum FramingError {
     Io(io::Error),
@@ -73,7 +77,9 @@ pub fn write_message<W: Write, T: Serialize>(
 /// Reads one length-prefixed frame and deserializes it as `T`. Rejects the
 /// frame (without allocating a body buffer) if the declared length exceeds
 /// [`MAX_FRAME_LEN`], so a corrupt or adversarial length prefix can't be
-/// used to force a large allocation.
+/// used to force a large allocation. Below the cap, the buffer grows as the
+/// body arrives: it is at most [`INITIAL_BODY_LEN`] or twice the bytes
+/// received, whichever is larger, and never longer than the declared length.
 pub fn read_message<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<T, FramingError> {
     let mut len_bytes = [0u8; 4];
     reader.read_exact(&mut len_bytes)?;
@@ -84,8 +90,16 @@ pub fn read_message<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<T, F
             max: MAX_FRAME_LEN,
         });
     }
-    let mut body = vec![0u8; len as usize];
-    reader.read_exact(&mut body)?;
+    let len = len as usize;
+    let mut body = Vec::new();
+    while body.len() < len {
+        let received = body.len();
+        let target = len.min((received * 2).max(INITIAL_BODY_LEN));
+        // `reserve_exact`: plain growth can round the capacity up past `len`.
+        body.reserve_exact(target - received);
+        body.resize(target, 0);
+        reader.read_exact(&mut body[received..])?;
+    }
     let value = serde_json::from_slice(&body)?;
     Ok(value)
 }
@@ -173,5 +187,64 @@ mod tests {
         let mut cursor = Cursor::new(buf);
         let result: Result<Sample, _> = read_message(&mut cursor);
         assert!(matches!(result, Err(FramingError::Json(_))));
+    }
+
+    /// Hands out at most `step` bytes per read and records the largest buffer
+    /// it was asked to fill, i.e. how much the caller had allocated for bytes
+    /// that had not arrived yet.
+    struct RecordingReader {
+        data: Cursor<Vec<u8>>,
+        step: usize,
+        largest_request: usize,
+    }
+
+    impl RecordingReader {
+        fn new(data: Vec<u8>, step: usize) -> Self {
+            Self {
+                data: Cursor::new(data),
+                step,
+                largest_request: 0,
+            }
+        }
+    }
+
+    impl Read for RecordingReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.largest_request = self.largest_request.max(buf.len());
+            let n = buf.len().min(self.step);
+            self.data.read(&mut buf[..n])
+        }
+    }
+
+    #[test]
+    fn does_not_allocate_the_declared_length_before_the_body_arrives() {
+        let mut buf = MAX_FRAME_LEN.to_be_bytes().to_vec();
+        buf.extend_from_slice(&[b' '; 100]); // 100 bytes of a declared 16 MiB
+        let mut reader = RecordingReader::new(buf, usize::MAX);
+        let result: Result<Sample, _> = read_message(&mut reader);
+        assert!(
+            matches!(&result, Err(FramingError::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof)
+        );
+        assert!(
+            reader.largest_request <= INITIAL_BODY_LEN,
+            "asked for {} bytes after receiving 100",
+            reader.largest_request
+        );
+    }
+
+    #[test]
+    fn reads_a_large_body_in_short_reads_and_stops_at_the_frame_end() {
+        let msg = Sample {
+            a: 7,
+            b: "x".repeat(300_000),
+        };
+        let mut buf = Vec::new();
+        write_message(&mut buf, &msg).unwrap();
+        let frame_len = buf.len() as u64;
+        buf.extend_from_slice(b"next frame");
+        let mut reader = RecordingReader::new(buf, 1000);
+        let decoded: Sample = read_message(&mut reader).unwrap();
+        assert_eq!(decoded, msg);
+        assert_eq!(reader.data.position(), frame_len);
     }
 }

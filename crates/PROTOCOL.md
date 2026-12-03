@@ -43,6 +43,8 @@ Every message, in both directions, is:
 A declared length over `MAX_FRAME_LEN` (16 MiB) is rejected without
 allocating a body buffer for it — a hook payload is at most 1 MiB (see
 `handler.ts`'s own stdin cap), so 16 MiB is headroom, not an expected size.
+Below the cap, the body buffer grows as bytes arrive rather than being
+allocated at the declared length up front.
 
 ## Envelope
 

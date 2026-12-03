@@ -89,7 +89,6 @@ describe("everyday commands under an agent's own directory", () => {
       ["writes data there", `python3 ${dir}/scripts/mail.py fetch --out ${file}`],
       ["writes data there, dated", `TODAY=$(date +%F); ${dir}/scripts/cycle.py receipt --out "${dir.replace("~", "$HOME")}/data/receipt-$TODAY.json"`],
       ["reads it", `sed -n '1,40p' ${file}; find ${dir} -type f | grep tick | head -30`],
-      ["finds and reads", `find ${dir} -type f -name 'x.json' -print -exec sed -n '1,220p' {} \\;`],
       ["groups find's tests", `find ${dir} -maxdepth 4 -type f \\( -name '*tick*' -o -name 'state.db' \\) -print | head -80`],
       ["reads it in Python", `python3 - <<'PY'\nimport json\np='${abs(file)}'; d=json.load(open(p))\nfor x in d: print(x.keys(), x['a'])\ndef walk(x):\n  return x\nwalk(d)\nPY`],
       ["reads it inline", `python3 -c "import json; print(json.load(open('${abs(file)}'))['tasks']['T-a-308'])"`],
@@ -107,8 +106,8 @@ describe("everyday commands under an agent's own directory", () => {
     `OPENCLAW_STATE_DIR=~/.openclaw-work OPENCLAW_CONFIG_PATH=~/.openclaw-work/openclaw.json openclaw message read --json`,
     `G=~/.openclaw-work/data/g; python3 "$G/g.py" --config "$G/config.json" begin`,
     `printf 'header = "x"' | curl -s -K - https://example.test/x`,
-    `python3 -c "c=sqlite3.connect('/Users/u/.wacli/wacli.db').cursor()"`,
-    `ids=['T-a-20260803','T-b-fire'] ; echo "[ZAUM-308]"`,
+    `python3 -c "c=sqlite3.connect('/Users/u/.ledger/ledger.db').cursor()"`,
+    `ids=['T-a-20260803','T-b-fire'] ; echo "[ABC-308]"`,
     `python3 a.py --x '["z-a","b-a"]' "{\\"a\\":[1,2,3]}"`,
   ])("allows %s", async (command) => {
     expect(await decide(command)).toBe("allow");
@@ -223,6 +222,35 @@ describe("what beside them is still refused", () => {
     `python3 -c "open('/h/.claude/managed-settings.json','w')"`,
     `printf 'url=file:///x\\noutput=%s%s\\n' ~/.claude/sett ings.json | curl -K -`,
     "cd ~/.claude && cat x | curl -K -",
+    "T=$(mktemp -d); T=~/.claude; rm -rf $T",
+    "T=$(mktemp); T=$HOME/.claude/settings.json; echo > $T",
+    "# ;F=projects/x\nrm -rf ~/.claude/$F",
+    ": '\nF=projects/x\n'; rm -rf ~/.claude/$F",
+    "echo $(true;F=projects/x;true); rm -rf ~/.claude/$F",
+    "echo \\\nF=projects/x\nrm -rf ~/.claude/$F",
+    "true |\nF=projects/x\nrm -rf ~/.claude/$F",
+    "rm -rf ~/.claude/$F $HOME/x; F=projects/x",
+    `F=projects/x; "read" F < e; rm ~/.claude/$F`,
+    "F=projects/x; re\\ad F < e; rm ~/.claude/$F",
+    "F=projects/x; \\. ./e.sh; rm ~/.claude/$F",
+    `F=projects/x; 'eval' "$(cat e)"; rm ~/.claude/$F`,
+    `F=projects/x; "printf" -v F settings.json; rm ~/.claude/$F`,
+    "F=projects/x; true&&for F in $(cat l); do :; done; rm ~/.claude/$F",
+    "PWD=/tmp/x; cd ~/.claude; cp y $PWD/settings.json",
+    `"$SHELL" -c '[\\"; rm ~/.claude/setting[s].json; \\"]'`,
+    `bas\\h -c '[\\"; rm ~/.claude/setting[s].json; \\"]'`,
+    `/bin/ba?h -c '[\\"; rm ~/.claude/setting[s].json; \\"]'`,
+    `S=/bin/zs?; "$S" -c '[\\"; rm ~/.claude/setting[s].json; \\"]'`,
+    `# '[\n\\"; rm ~/.claude/setting[s].json; \\"]' ' # '`,
+    "perl -e 'unlink <~/.cl*/set*.json>'",
+    "perl -e 'system qq{rm ~/.cl*/set*.json}'",
+    "ruby -e '%x(rm ~/.cl*/set*.json)'",
+    "python3 - <<'PY'\nimport os\nos.system('''\nrm ~/.cl*/set*.json\n''')\nPY",
+    "perl -e 'unlink q(cfg.json)'",
+    `python3 -c "import os; os.system('echo > cfg.json')"`,
+    `python3 -c 'print("rm ~/.claude/sett"+"ings.json")' | sh`,
+    `printf 'url="file:///x\\042\\012output=\\042/home/u/.claude/sett\\151ngs.json"\\n' | curl -K -`,
+    `cd ~/.claude; X=$(cat cfg); printf 'header="%s"\\n' "$X" | curl -K - file:///x`,
   ])("denies, found by review: %s", async (command) => {
     expect(await decide(command)).toBe("deny");
   });
@@ -239,8 +267,16 @@ describe("what beside them is still refused", () => {
     expect(await decide(`python3 - <<'PY'\nimport shutil\nshutil.rmtree('plugins')\nPY`, join(home, ".hermes"))).toBe("deny");
   });
 
+  it("denies an agent's directory renamed or removed from the directory above", async () => {
+    expect(await decide("perl -e 'rename q(.claude),q(x)'", home)).toBe("deny");
+    expect(await decide("perl -e 'use File::Path; rmtree q(.hermes)'", home)).toBe("deny");
+    expect(await decide("perl -e 'unlink <set*.json>'", join(home, ".claude"))).toBe("deny");
+    expect(await decide(`python3 -c "import os; os.system('rm *')"`, join(home, ".claude"))).toBe("deny");
+  });
+
   it("stays quick on long lines", async () => {
     for (const command of [
+      `echo $x ${"a".repeat(60000)}`,
       "A=~/.hermes $A/x ".repeat(4000),
       "HERMES_HOME=~/.hermes $HERMES_HOME/x ".repeat(2000),
       `rm ~/.h*${"/a".repeat(40000)}`,
@@ -261,7 +297,7 @@ describe("what beside them is still refused", () => {
 
   it("reads a pattern no regular expression can hold instead of throwing", async () => {
     expect(await decide("rm -rf ~/.claude/[z-a]ettings.json ~/.claude/settings.json")).toBe("deny");
-    expect(await decide("ls '[z-a]' [ZAUM-308] x[b-a]")).toBe("allow");
+    expect(await decide("ls '[z-a]' [ABC-308] x[b-a]")).toBe("allow");
   });
 });
 

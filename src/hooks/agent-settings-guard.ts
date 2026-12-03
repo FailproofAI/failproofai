@@ -780,6 +780,8 @@ export function programNamesAgentSettings(program: string): boolean {
     if (/^\*{1,2}$/.test(parts[0] ?? "") && parts.length > 1 && !parts.includes("..") && !globMatchesProtectedLeaf(last)) continue;
     // The name must be whole and literal, with no way back up after it.
     if (parts.length === 0 || !isLiteralName(parts[0]) || parts.includes("..")) return true;
+    // A name that goes on in another string: `'~/.claude/sett' + 'ings.json'`.
+    if (parts.length === 1 && /^['"`]\s*(?:\+|%|\.|['"`])/.test(program.slice(end + rest.length, end + rest.length + 16))) return true;
     if (PROTECTED_FIRST_NAME_RE.test(parts[0]) || (/^\.gemini$/i.test(match[0]) && /^config$/i.test(parts[0]))) return true;
   }
   // Data under an agent directory, and a protected name or a step up beside it:

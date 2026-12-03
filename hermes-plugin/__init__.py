@@ -686,6 +686,11 @@ class FailproofAIPlugin:
         self, event: str, payload: Mapping[str, Any], timeout_ms: int | None = None
     ) -> PolicyVerdict:
         cwd = _string(payload.get("cwd")) or os.getcwd()
+        # The PATH the agent's commands run with: the always-on guard reads a
+        # bare `ls` or `grep` as the real tool only where this finds it.
+        path = os.environ.get("PATH", "")
+        if path:
+            payload = {**payload, "failproofai_agent_path": path}
         return evaluate_policy(
             event=event,
             payload=payload,

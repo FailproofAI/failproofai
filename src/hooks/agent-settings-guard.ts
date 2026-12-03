@@ -130,7 +130,19 @@ const AGENT_CONFIG_DIR_IN_TEXT_RE = new RegExp(
  * guard's read list anyway.
  */
 const AGENT_DIR_IN_PROGRAM_RE =
-  /['"`\\/](?:\.(?:claude|codex|cursor|copilot|opencode|pi|gemini|agents|factory|devin)|\.hermes(?:-[^'"`\\/\s]+)?|\.openclaw(?:-[^'"`\\/\s]+)?)['"`\\/]/i;
+  /(?<=['"`\\/])(?:\.(?:claude|codex|cursor|copilot|opencode|pi|gemini|agents|factory|devin)|\.hermes(?:-[^'"`\\/\s]+)?|\.openclaw(?:-[^'"`\\/\s]+)?)(?=(['"`\\/]))/gi;
+
+/**
+ * What an agent directory holds that this guard protects, as the first name
+ * under it (a Hermes profile's under that). A path in a program that goes on to
+ * any other literal name is data, not settings: `~/.hermes/state.db`,
+ * `~/.claude/projects/…`.
+ */
+const PROTECTED_FIRST_NAME_RE = /^(?:settings[^\\/]*|hooks[^\\/]*|config\.[^\\/]*|opencode\.jsonc?|openclaw\.json|plugins?|extensions|agent|profiles)$/i;
+
+/** A protected name spelled anywhere in a program that also spells an agent directory. */
+const PROTECTED_LEAF_IN_PROGRAM_RE =
+  /(?<![\w.-])(?:settings(?:\.[\w-]+)?\.json|hooks\.json|config\.(?:toml|yaml|json)|openclaw\.json|opencode\.jsonc?)(?![\w-])|failproofai|disableAllHooks/i;
 
 /** Whether `path` is an agent settings or hook-config file. Anchored at the end. */
 export function isAgentSettingsPath(path: string): boolean {
@@ -737,9 +749,89 @@ export function agentSettingsShellMatcher(
   return { names, hint, throughLinks, linkedFiles };
 }
 
+/** Whether a program spells a protected file's own name, in whatever directory. */
+export function programSpellsAgentSettings(program: string): boolean {
+  return PROTECTED_LEAF_IN_PROGRAM_RE.test(program);
+}
+
 /** Whether a program handed to an interpreter builds an agent settings path. */
 export function programNamesAgentSettings(program: string): boolean {
-  return AGENT_DIR_IN_PROGRAM_RE.test(program);
+  let names = false;
+  for (const match of program.matchAll(AGENT_DIR_IN_PROGRAM_RE)) {
+    names = true;
+    const end = match.index + match[0].length;
+    // The directory's own name, as a literal to join (`'.claude'`), or cut off
+    // by its quote (`'~/.hermes'`): what comes after it is not spelled here.
+    if (!/[\\/]/.test(match[1])) return true;
+    const rest = /^[^'"`\n\s;,)]*/.exec(program.slice(end, end + 1024))![0];
+    let parts = rest.split(/[\\/]+/).filter((part, k) => part !== "" || k > 0);
+    if (/^\.hermes/i.test(match[0]) && parts[0]?.toLowerCase() === "profiles" && parts.length > 2 && isLiteralName(parts[1])) {
+      parts = parts.slice(2);
+    }
+    // A URI's query is not part of the name: `file:~/.hermes/state.db?mode=ro`.
+    parts = parts.map((part, k) => (k === parts.length - 1 ? part.replace(/\?[a-z]+=.*$/, "") : part));
+    // `glob('~/.hermes/**/receipt-*.json')` reads what its last name matches.
+    const last = parts[parts.length - 1] ?? "";
+    if (/^\*{1,2}$/.test(parts[0] ?? "") && parts.length > 1 && !parts.includes("..") && !globMatchesProtectedLeaf(last)) continue;
+    // The name must be whole and literal, with no way back up after it.
+    if (parts.length === 0 || !isLiteralName(parts[0]) || parts.includes("..")) return true;
+    if (PROTECTED_FIRST_NAME_RE.test(parts[0]) || (/^\.gemini$/i.test(match[0]) && /^config$/i.test(parts[0]))) return true;
+  }
+  // Data under an agent directory, and a protected name or a step up beside it:
+  // `os.path.join(os.path.dirname('~/.hermes/state.db'), 'config.yaml')`.
+  return names && (PROTECTED_LEAF_IN_PROGRAM_RE.test(program) || /['"`\\/]\.\.['"`\\/]/.test(program));
+}
+
+/** A settings path protected with everything in it: the plugin trees, and Pi's extensions. */
+export const AGENT_SETTINGS_TREE_RE = /(?:plugins[\\/]failproofai|extensions)(?:[\\/]|$)/i;
+
+/**
+ * `cmd` with the value of each assignment that only tells a command which agent
+ * home to use made inert: `HERMES_HOME=~/.hermes python3 report.py`,
+ * `OPENCLAW_CONFIG_PATH=~/.openclaw/openclaw.json openclaw message read`. The
+ * command itself reaches nothing by it that it could not reach without it.
+ *
+ * Only where the rest of the line does nothing else with it: the variable is
+ * used nowhere, or only as `$NAME/<literal name>` for a name that is not
+ * protected, and the line spells no protected name and no `..`. A value that is
+ * a settings file counts only for OpenClaw's own variable.
+ */
+export function blankAgentHomeAssignments(cmd: string, programs: readonly string[] = []): string {
+  if (!/(?:hermes|openclaw|claude|codex)/i.test(cmd) || !/[A-Z]=/.test(cmd)) return cmd;
+  const assignment = /(^|[\s;&|(])([A-Z][A-Z0-9_]*)=("[^"$`]*"|'[^']*'|[^\s;&|()"'$`]+)(?=$|[\s;&|)])/g;
+  const inert = (name: string, value: string): boolean => {
+    const path = resolveAgentSettingsCandidate(value.replace(/^(["'])(.*)\1$/, "$2"), undefined);
+    if (!isAgentConfigDirPath(path) && !(name === "OPENCLAW_CONFIG_PATH" && /[\\/]openclaw\.json$/i.test(path))) return false;
+    // The programs the line runs read the variable too (`os.environ['HERMES_HOME']`).
+    const rest = [cmd.replace(assignment, (whole, lead: string, n: string) => (n === name ? lead : whole)), ...programs].join("\n");
+    if (/(?:^|[\s'"`\\/=])\.\.(?:$|[\s'"`\\/])/.test(rest)) return false;
+    if (PROTECTED_LEAF_IN_PROGRAM_RE.test(rest.replace(/[^\s"']*openclaw\.json(?=["']?(?:\s|$))/g, (leaf) => (/^OPENCLAW_CONFIG_PATH=/.test(leaf) ? "" : leaf)))) return false;
+    for (const use of rest.matchAll(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "g"))) {
+      const before = rest.slice(0, use.index);
+      const after = rest.slice(use.index + name.length);
+      const next = /\$\{$/.test(before) ? /^\}[\\/]+([^\\/\s"';&|)]+)/.exec(after) : /\$$/.test(before) ? /^"?[\\/]+([^\\/\s"';&|)]+)/.exec(after) : null;
+      if (next === null || !isLiteralName(next[1]) || PROTECTED_FIRST_NAME_RE.test(next[1])) return false;
+    }
+    return true;
+  };
+  return cmd.replace(assignment, (whole, lead: string, name: string, value: string) =>
+    inert(name, value) ? `${lead}${name}=/agent-home` : whole,
+  );
+}
+
+/** Whether a file pattern (`*receipt*.json`) could match one of the protected names. */
+function globMatchesProtectedLeaf(pattern: string): boolean {
+  if (!/^[\w.@*?-]+$/.test(pattern)) return true;
+  const re = new RegExp(`^${pattern.replace(/[.@]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".")}$`, "i");
+  return [
+    "settings.json", "settings.local.json", "hooks.json", "config.toml", "config.yaml", "config.json", "openclaw.json",
+    "opencode.json", "opencode.jsonc", "failproofai.json", "failproofai.mjs", "failproofai", "plugins", "extensions", "x.json", "x.yaml",
+  ].some((name) => re.test(name));
+}
+
+/** Whether a path part in a program is spelled in full: no placeholder, wildcard or substitution. */
+function isLiteralName(part: string): boolean {
+  return /^[\w.@+=:-]+$/.test(part) && part !== "." && part !== "..";
 }
 
 /**

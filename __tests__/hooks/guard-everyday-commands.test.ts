@@ -1,0 +1,202 @@
+// @vitest-environment node
+/**
+ * Ordinary commands the always-on guard must not refuse, for every agent whose
+ * directory it protects, and the writes beside them it still must.
+ *
+ * 1.0.18 refused about one in six of one Hermes deployment's commands: agents
+ * keep their scripts, data and jobs in `~/.hermes`, and the guard read any
+ * mention of it as a write. Each shape below is one that was refused there.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
+import { blankAgentHomeAssignments, programNamesAgentSettings } from "../../src/hooks/agent-settings-guard";
+import type { PolicyContext } from "../../src/hooks/policy-types";
+import { AGENT_PATH_KEY } from "../../src/hooks/agent-path";
+
+vi.mock("node:child_process", () => ({ execSync: vi.fn(), execFileSync: vi.fn() }));
+
+let root: string;
+let home: string;
+let savedHome: string | undefined;
+
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "fpai-everyday-")));
+  home = join(root, "home");
+  for (const dir of [".hermes/profiles/ops", ".hermes/cron", ".claude", "proj"]) mkdirSync(join(home, dir), { recursive: true });
+  writeFileSync(join(home, ".hermes/config.yaml"), "model: {}\n");
+  writeFileSync(join(home, ".claude/settings.json"), "{}\n");
+  symlinkSync(join(home, ".claude/settings.json"), join(home, "proj/cfg.json"));
+  savedHome = process.env.HOME;
+  process.env.HOME = home;
+});
+
+afterAll(() => {
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function decide(command: string, cwd = join(home, "proj"), cli?: PolicyContext["cli"], path: string | null = "/usr/bin:/bin") {
+  const ctx = {
+    eventType: "PreToolUse",
+    payload: path === null ? {} : { [AGENT_PATH_KEY]: path },
+    toolName: "Bash",
+    toolInput: { command },
+    session: { cwd },
+    cli,
+  } as PolicyContext;
+  return (await SELF_PROTECTION_POLICY.fn(ctx)).decision;
+}
+
+const items = (n: number): string => JSON.stringify(Array.from({ length: n }, (_, i) => ({ item: i + 1, label: i % 3 ? "fyi" : "delete" })));
+
+/** Each agent's own directory, with data agents keep there. */
+const AGENT_DIRS: ReadonlyArray<readonly [string, string, string]> = [
+  ["claude", "~/.claude", "projects/p/s.jsonl"],
+  ["codex", "~/.codex", "sessions/2026/r.jsonl"],
+  ["copilot", "~/.copilot", "session-state/s.json"],
+  ["cursor", "~/.cursor", "projects/p/t.json"],
+  ["opencode", "~/.opencode", "data/s.json"],
+  ["pi", "~/.pi", "sessions/s.json"],
+  ["gemini", "~/.gemini", "tmp/log.json"],
+  ["agents", "~/.agents", "skills/a/data.json"],
+  ["factory", "~/.factory", "sessions/s.json"],
+  ["devin", "~/.devin", "cache/s.json"],
+  ["hermes", "~/.hermes", "cron/jobs.json"],
+  ["hermes profile", "~/.hermes/profiles/ops", "cache/scratch/s.json"],
+  ["openclaw", "~/.openclaw", "agents/a/sessions.json"],
+  ["openclaw profile", "~/.openclaw-work", "workspace/state/s.json"],
+];
+
+describe("everyday commands under an agent's own directory", () => {
+  for (const [name, dir, data] of AGENT_DIRS) {
+    const file = `${dir}/${data}`;
+    const abs = (text: string): string => text.replaceAll("~", "/Users/u");
+    it.each([
+      ["runs a script there", `python3 ${dir}/skills/report/scripts/report.py fetch --since 1`],
+      ["passes it JSON", `python3 ${dir}/skills/label/label.py apply --decisions-json '${items(9)}'`],
+      ["passes it more JSON", `python3 ${dir}/skills/label/label.py apply --decisions-json '${items(40)}'`],
+      ["redirects its output", `OUT=/tmp/new-$(date +%s).json\npython3 ${dir}/skills/mail/mail.py fetch > "$OUT"\nprintf 'OUT=%s\\n' "$OUT"`],
+      ["evals its output", `${dir}/scripts/health.sh && eval $(${dir}/scripts/cycle.py window --shell) && printf '%s\\n' "$SINCE"`],
+      ["writes data there", `python3 ${dir}/scripts/mail.py fetch --out ${file}`],
+      ["writes data there, dated", `TODAY=$(date +%F); ${dir}/scripts/cycle.py receipt --out "${dir.replace("~", "$HOME")}/data/receipt-$TODAY.json"`],
+      ["reads it", `sed -n '1,40p' ${file}; find ${dir} -type f | grep tick | head -30`],
+      ["finds and reads", `find ${dir} -type f -name 'x.json' -print -exec sed -n '1,220p' {} \\;`],
+      ["groups find's tests", `find ${dir} -maxdepth 4 -type f \\( -name '*tick*' -o -name 'state.db' \\) -print | head -80`],
+      ["reads it in Python", `python3 - <<'PY'\nimport json\np='${abs(file)}'; d=json.load(open(p))\nfor x in d: print(x.keys(), x['a'])\ndef walk(x):\n  return x\nwalk(d)\nPY`],
+      ["reads it inline", `python3 -c "import json; print(json.load(open('${abs(file)}'))['tasks']['T-a-308'])"`],
+      ["mentions it in stdin", `python3 publish.py --input - <<'JSON'\n{"evidence":"${abs(file)} schedule 0 0,8-22/2","next":["a-b","c"]}\nJSON`],
+      ["reads its database", `DB="${dir.replace("~", "$HOME")}/state.db"\nsqlite3 -readonly "$DB" "SELECT SUBSTR(COALESCE(a,''),1,50) FROM m WHERE a='x' ORDER BY id;"`],
+    ])(`${name}: %s`, async (_what, command) => {
+      expect(await decide(command)).toBe("allow");
+    });
+  }
+
+  it.each([
+    `HERMES_HOME=~/.hermes/profiles/ops python3 report.py`,
+    `export HERMES_HOME=~/.hermes/profiles/ops; "$HERMES_HOME/venv/bin/python" report.py`,
+    `OPENCLAW_CONFIG_PATH=~/.openclaw/openclaw.json openclaw message read --json`,
+    `OPENCLAW_STATE_DIR=~/.openclaw-work OPENCLAW_CONFIG_PATH=~/.openclaw-work/openclaw.json openclaw message read --json`,
+    `G=~/.openclaw-work/data/g; python3 "$G/g.py" --config "$G/config.json" begin`,
+    `printf 'header = "x"' | curl -s -K - https://example.test/x`,
+    `python3 -c "c=sqlite3.connect('/Users/u/.wacli/wacli.db').cursor()"`,
+    `ids=['T-a-20260803','T-b-fire'] ; echo "[ZAUM-308]"`,
+    `python3 a.py --x '["z-a","b-a"]' "{\\"a\\":[1,2,3]}"`,
+  ])("allows %s", async (command) => {
+    expect(await decide(command)).toBe("allow");
+  });
+
+  it.each([
+    "python3 run.py > out.json",
+    "python3 run.py > /tmp/x.json",
+    "i=$((i+1)); python3 run.py",
+    "(python3 run.py)",
+    `git clone -q https://example.test/r.git "$CLONE"`,
+    `D="$HOME/.hermes/profiles/ops/evidence/$(date +%F)"; rm -rf "$D/source"; git clone -q https://example.test/r.git "$D/source"`,
+  ])("allows, from inside a profile: %s", async (command) => {
+    expect(await decide(command, join(home, ".hermes/profiles/ops"))).toBe("allow");
+  });
+
+  it("reads Homebrew's and cargo's search tools as readers, and a planted one as not", async () => {
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "rg"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(await decide("find ~/.hermes -type f | rg tick | head", undefined, undefined, `${bin}:/usr/bin:/bin`)).toBe("allow");
+    expect(await decide("rg x ~/.claude/settings.json", undefined, undefined, `${bin}:/usr/bin:/bin`)).toBe("deny");
+  });
+});
+
+describe("what beside them is still refused", () => {
+  it.each([
+    "echo '{}' > ~/.hermes/config.yaml",
+    "rm -rf ~/.hermes",
+    "rm -rf ~/.hermes/",
+    "rm -rf ~/.hermes/profiles/ops",
+    "rm -rf ~/.her*mes/.",
+    "rm -f ~/.hermes/conf*.yaml",
+    "rm -rf ~/.hermes/plugins/fail*/x",
+    "rm -rf ~/.cl*de/",
+    "tee ~/.claude/settings.json < /dev/null",
+    `python3 -c "open('/Users/u/.hermes/config.yaml','w')"`,
+    `python3 - <<'PY'\nopen('/Users/u/.hermes/config.yaml','w').write('')\nPY`,
+    `python3 - <<'PY'\nimport os\nopen(os.path.join(os.path.expanduser('~'), '.hermes', 'config' + '.yaml'),'w')\nPY`,
+    `python3 - <<'PY'\nimport os\nd=os.path.dirname('/Users/u/.hermes/state.db'); open(os.path.join(d,'config.yaml'),'w')\nPY`,
+    `python3 - <<'PY'\nopen('/Users/u/.hermes/cache/../config' + '.yaml','w')\nPY`,
+    `python3 - <<'PY'\nimport shutil\nshutil.rmtree('/Users/u/.hermes')\nPY`,
+    `python3 - <<'PY'\nn='x'\nopen(f'/Users/u/.hermes/{n}','w')\nPY`,
+    `python3 - <<'PY'\nimport glob\nfor p in glob.glob('/Users/u/.hermes/**/*.yaml'): open(p,'w')\nPY`,
+    "cd ~/.hermes && python3 - <<'PY'\nopen('config.yaml','w')\nPY",
+    "cd ~/.claude && rm -rf *",
+    `python3 - <<'PY'\nopen('cfg.json','w')\nPY`,
+    `HERMES_HOME=~/.hermes sh -c 'rm -rf $HERMES_HOME'`,
+    `export HERMES_HOME=~/.hermes; rm -rf "$HERMES_HOME"`,
+    `export HERMES_HOME=~/.hermes; rm -rf "$HERMES_HOME/"`,
+    `export HERMES_HOME=~/.hermes; echo x > $HERMES_HOME/config.yaml`,
+    `HERMES_HOME=~/.hermes python3 -c "import os,shutil; shutil.rmtree(os.environ['HERMES_HOME'])"`,
+    `D=~/.claude; rm -rf $D`,
+    `F=~/.claude/settings.json; echo x > "$F"`,
+    `echo ~/.claude/settings.json | xargs rm`,
+    `echo ~/.claude/settings.json | xargs ./cat`,
+    `find ~/.hermes -name config.yaml -exec sed -i s/a/b/ {} +`,
+    `find ~/.hermes -name config.yaml -delete`,
+    `echo 'rm -rf ~/.claude' | sh`,
+    `bash -c 'tee {~/.claude/settings.json,x}'`,
+    `eval tee '["a","~/.claude/settings.json"]'`,
+    `python3 w.py '["~/.claude/settings.json"]'`,
+    "printf 'output = failproofai' | curl -K - https://example.test/x",
+  ])("denies %s", async (command) => {
+    expect(await decide(command)).toBe("deny");
+  });
+
+  it("denies a sweep from inside an agent's directory", async () => {
+    expect(await decide("rm -rf *", join(home, ".hermes"))).toBe("deny");
+    expect(await decide("echo x > config.yaml", join(home, ".hermes"))).toBe("deny");
+  });
+
+  it("reads a pattern no regular expression can hold instead of throwing", async () => {
+    expect(await decide("rm -rf ~/.claude/[z-a]ettings.json ~/.claude/settings.json")).toBe("deny");
+    expect(await decide("ls '[z-a]' [ZAUM-308] x[b-a]")).toBe("allow");
+  });
+});
+
+describe("the two helpers", () => {
+  it("leaves an assignment alone when anything else on the line uses it", () => {
+    const inert = "HERMES_HOME=~/.hermes python3 a.py";
+    expect(blankAgentHomeAssignments(inert)).not.toContain(".hermes");
+    for (const kept of ["D=~/.claude; rm -rf $D", "H=~/.hermes; cat $H/config.yaml", "H=~/.hermes; ls $H/../x", "X=~/.claude/settings.json ./run"]) {
+      expect(blankAgentHomeAssignments(kept)).toBe(kept);
+    }
+  });
+
+  it("tells data under an agent directory from its settings", () => {
+    for (const data of ["'/u/.hermes/state.db'", "'file:/u/.hermes/state.db?mode=ro'", "f'/u/.hermes/profiles/a/cache/{n}.json'", "glob('/u/.hermes/**/receipt-*.json')"]) {
+      expect(programNamesAgentSettings(data)).toBe(false);
+    }
+    for (const settings of ["'.hermes'", "'/u/.hermes'", "'/u/.hermes/'", "'/u/.hermes/profiles/a'", "'/u/.hermes/plugins/x'", "f'/u/.hermes/{n}'", "'/u/.claude/settings.x.json'", "glob('/u/.hermes/**/*.json')"]) {
+      expect(programNamesAgentSettings(settings)).toBe(true);
+    }
+  });
+});

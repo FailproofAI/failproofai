@@ -2,6 +2,10 @@
 
 ## 1.0.20 — 2026-12-03
 
+### Fixes
+
+- A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
+
 ### Dependencies
 
 - Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)

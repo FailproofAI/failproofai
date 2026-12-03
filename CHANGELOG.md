@@ -2,6 +2,13 @@
 
 ## 1.0.20 — 2026-12-03
 
+### Fixes
+
+- The always-on guard no longer refuses ordinary commands under an agent's own directory, as 1.0.18 and 1.0.19 did: running a script kept in `~/.hermes`, reading or writing data there, naming one of its files in a program or in text, `HERMES_HOME=` or `OPENCLAW_CONFIG_PATH=` in front of a command, a Homebrew `rg` after a pipe, and any redirect from inside a Hermes profile. Writes to agent settings and hook files are still refused (#PRNUM)
+- The guard reads a quoted JSON argument as text, not as wildcards, so a long one is not refused (#PRNUM)
+- A bracket no regular expression can hold (`[ABC-308]`) no longer makes the guard throw, which let the command through unchecked (#PRNUM)
+- The Hermes and OpenClaw plugins send the agent's PATH, so the guard can tell a real `ls` or `grep` from one planted in its place (#PRNUM)
+
 ### Dependencies
 
 - Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)

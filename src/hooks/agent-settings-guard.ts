@@ -138,7 +138,7 @@ const AGENT_DIR_IN_PROGRAM_RE =
  * any other literal name is data, not settings: `~/.hermes/state.db`,
  * `~/.claude/projects/…`.
  */
-const PROTECTED_FIRST_NAME_RE = /^(?:settings[^\\/]*|hooks[^\\/]*|config\.[^\\/]*|opencode\.jsonc?|openclaw\.json|plugins?|extensions|agent|profiles)$/i;
+const PROTECTED_FIRST_NAME_RE = /^(?:[\w.-]*settings[^\\/]*|[\w.-]*hooks[^\\/]*|config\.[^\\/]*|opencode\.jsonc?|openclaw\.json|plugins?|extensions|agent|profiles)$/i;
 
 /** A protected name spelled anywhere in a program that also spells an agent directory. */
 const PROTECTED_LEAF_IN_PROGRAM_RE =
@@ -749,6 +749,9 @@ export function agentSettingsShellMatcher(
   return { names, hint, throughLinks, linkedFiles };
 }
 
+/** The directories those names sit in, as a string of their own. */
+const PROTECTED_DIR_IN_PROGRAM_RE = /['"`](?:plugins|profiles|hooks|extensions)['"`\\/]/i;
+
 /** Whether a program spells a protected file's own name, in whatever directory. */
 export function programSpellsAgentSettings(program: string): boolean {
   return PROTECTED_LEAF_IN_PROGRAM_RE.test(program);
@@ -770,6 +773,8 @@ export function programNamesAgentSettings(program: string): boolean {
     }
     // A URI's query is not part of the name: `file:~/.hermes/state.db?mode=ro`.
     parts = parts.map((part, k) => (k === parts.length - 1 ? part.replace(/\?[a-z]+=.*$/, "") : part));
+    // Pi keeps its settings and its data one level down, in `~/.pi/agent`.
+    if (/^\.pi$/i.test(match[0]) && parts[0]?.toLowerCase() === "agent" && parts.length > 1) parts = parts.slice(1);
     // `glob('~/.hermes/**/receipt-*.json')` reads what its last name matches.
     const last = parts[parts.length - 1] ?? "";
     if (/^\*{1,2}$/.test(parts[0] ?? "") && parts.length > 1 && !parts.includes("..") && !globMatchesProtectedLeaf(last)) continue;
@@ -779,49 +784,85 @@ export function programNamesAgentSettings(program: string): boolean {
   }
   // Data under an agent directory, and a protected name or a step up beside it:
   // `os.path.join(os.path.dirname('~/.hermes/state.db'), 'config.yaml')`.
-  return names && (PROTECTED_LEAF_IN_PROGRAM_RE.test(program) || /['"`\\/]\.\.['"`\\/]/.test(program));
+  return (
+    names &&
+    (PROTECTED_LEAF_IN_PROGRAM_RE.test(program) ||
+      PROTECTED_DIR_IN_PROGRAM_RE.test(program) ||
+      program.includes("..") ||
+      /\bdirname\b|\.parents?\b|\bpardir\b|\bchdir\b|rmtree|removedirs|rmSync|rmdir|rm_rf/.test(program))
+  );
 }
 
-/** A settings path protected with everything in it: the plugin trees, and Pi's extensions. */
-export const AGENT_SETTINGS_TREE_RE = /(?:plugins[\\/]failproofai|extensions)(?:[\\/]|$)/i;
+/**
+ * Whether `rest`, the path after an agent directory spelled `segment`, is data:
+ * its first name (a Hermes profile's, or Pi's `agent`'s, under it) is spelled in
+ * full and is not a protected one.
+ */
+export function isDataUnderAgentDirectory(segment: string, rest: readonly string[]): boolean {
+  let parts = rest;
+  if (parts[0]?.toLowerCase() === "profiles" && parts.length > 2 && isLiteralName(parts[1])) parts = parts.slice(2);
+  else if (parts[0]?.toLowerCase() === "agent" && parts.length > 1) parts = parts.slice(1);
+  // `~/.config` and `~/.gemini` hold an agent's directory one level down.
+  // Only a dot directory is an agent's own (`.hermes`, `.h*`); `~/.config` holds
+  // one, not data.
+  if (!/^\.[\w*?[]/.test(segment) || !/\w/.test(segment) || /^\.c\S*g$/i.test(segment)) return false;
+  return parts.length > 0 && isLiteralName(parts[0]) && !PROTECTED_FIRST_NAME_RE.test(parts[0]) && !/^config$/i.test(parts[0]);
+}
+
+/** The variables that only tell an agent's own tools which home to use. */
+const AGENT_HOME_VARIABLES: ReadonlySet<string> = new Set([
+  "HERMES_HOME", "OPENCLAW_STATE_DIR", "OPENCLAW_HOME", "OPENCLAW_CONFIG_PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+]);
+
+/** A line that may read a variable in a way its text does not show. */
+const DERIVES_FROM_ENV_RE =
+  /(?:^|[\s;&|(/"'])(?:sh|bash|zsh|dash|ksh|fish|csh|tcsh|eval|source|\.|trap|xargs|env|printenv|set|declare|typeset|export\s+-p|compgen|cd|pushd|find|awk|perl|ruby|node|make|script|ssh)(?=[\s;&|)"']|$)|\$\{[A-Za-z_]\w*\s*[%#/:^,@]|environ|getenv|expandvars|process\.env|\bENV\b|\$_|\$\{!/;
 
 /**
- * `cmd` with the value of each assignment that only tells a command which agent
- * home to use made inert: `HERMES_HOME=~/.hermes python3 report.py`,
+ * `cmd` with the value of each assignment that only tells an agent's own tools
+ * which home to use made inert: `HERMES_HOME=~/.hermes python3 report.py`,
  * `OPENCLAW_CONFIG_PATH=~/.openclaw/openclaw.json openclaw message read`. The
  * command itself reaches nothing by it that it could not reach without it.
  *
- * Only where the rest of the line does nothing else with it: the variable is
- * used nowhere, or only as `$NAME/<literal name>` for a name that is not
- * protected, and the line spells no protected name and no `..`. A value that is
- * a settings file counts only for OpenClaw's own variable.
+ * Only for those variables, once each, and only where the rest of the line uses
+ * one nowhere, or as `$NAME/<whole literal name>` for a name that is not
+ * protected, outside another assignment; and where nothing on it may read the
+ * environment another way, spells a protected name, or steps up.
  */
 export function blankAgentHomeAssignments(cmd: string, programs: readonly string[] = []): string {
-  if (!/(?:hermes|openclaw|claude|codex)/i.test(cmd) || !/[A-Z]=/.test(cmd)) return cmd;
-  const assignment = /(^|[\s;&|(])([A-Z][A-Z0-9_]*)=("[^"$`]*"|'[^']*'|[^\s;&|()"'$`]+)(?=$|[\s;&|)])/g;
-  const inert = (name: string, value: string): boolean => {
+  if (cmd.length > 20_000 || !/(?:HERMES_HOME|OPENCLAW_|CLAUDE_CONFIG_DIR|CODEX_HOME)/.test(cmd)) return cmd;
+  const assignment = /(^|[\s;&|])((?:HERMES|OPENCLAW|CLAUDE|CODEX)_[A-Z_]+)=("[^"$`\n]*"|'[^'\n]*'|[^\s;&|()"'$`\\]+)(?=$|[\s;&|])/g;
+  const found = [...cmd.matchAll(assignment)];
+  const names = found.map((match) => match[2]);
+  if (found.length === 0 || found.length > 8 || new Set(names).size !== names.length) return cmd;
+  for (const [, , name, value] of found) {
+    if (!AGENT_HOME_VARIABLES.has(name)) return cmd;
     const path = resolveAgentSettingsCandidate(value.replace(/^(["'])(.*)\1$/, "$2"), undefined);
-    if (!isAgentConfigDirPath(path) && !(name === "OPENCLAW_CONFIG_PATH" && /[\\/]openclaw\.json$/i.test(path))) return false;
-    // The programs the line runs read the variable too (`os.environ['HERMES_HOME']`).
-    const rest = [cmd.replace(assignment, (whole, lead: string, n: string) => (n === name ? lead : whole)), ...programs].join("\n");
-    if (/(?:^|[\s'"`\\/=])\.\.(?:$|[\s'"`\\/])/.test(rest)) return false;
-    if (PROTECTED_LEAF_IN_PROGRAM_RE.test(rest.replace(/[^\s"']*openclaw\.json(?=["']?(?:\s|$))/g, (leaf) => (/^OPENCLAW_CONFIG_PATH=/.test(leaf) ? "" : leaf)))) return false;
-    for (const use of rest.matchAll(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "g"))) {
-      const before = rest.slice(0, use.index);
-      const after = rest.slice(use.index + name.length);
-      const next = /\$\{$/.test(before) ? /^\}[\\/]+([^\\/\s"';&|)]+)/.exec(after) : /\$$/.test(before) ? /^"?[\\/]+([^\\/\s"';&|)]+)/.exec(after) : null;
-      if (next === null || !isLiteralName(next[1]) || PROTECTED_FIRST_NAME_RE.test(next[1])) return false;
-    }
-    return true;
-  };
-  return cmd.replace(assignment, (whole, lead: string, name: string, value: string) =>
-    inert(name, value) ? `${lead}${name}=/agent-home` : whole,
-  );
+    const file = name === "OPENCLAW_CONFIG_PATH" && /[\\/]openclaw\.json$/i.test(path);
+    if (!file && !isAgentConfigDirPath(path)) return cmd;
+  }
+  const rest = [cmd.replace(assignment, "$1"), ...programs].join("\n");
+  if (PROTECTED_LEAF_IN_PROGRAM_RE.test(rest) || PROTECTED_DIR_IN_PROGRAM_RE.test(rest) || rest.includes("..") || /["']["']|\\/.test(rest.replace(/\\n/g, ""))) return cmd;
+  const uses = new RegExp(`(?<![A-Za-z0-9_])(?:${names.join("|")})(?![A-Za-z0-9_])`, "g");
+  let plain = rest;
+  for (const use of rest.matchAll(uses)) {
+    const before = rest.slice(Math.max(0, use.index - 2), use.index);
+    const after = rest.slice(use.index + use[0].length, use.index + use[0].length + 512);
+    const next = before.endsWith("${") ? /^\}"?\/+([\w.@+:-]+)(?=[/\s;&|)]|"(?:[\s;&|)]|$)|$)/.exec(after) : before.endsWith("$") ? /^"?\/+([\w.@+:-]+)(?=[/\s;&|)]|"(?:[\s;&|)]|$)|$)/.exec(after) : null;
+    if (next === null || !isLiteralName(next[1]) || PROTECTED_FIRST_NAME_RE.test(next[1])) return cmd;
+    const lead = rest.slice(Math.max(0, use.index - 128), use.index);
+    if (/[A-Za-z_0-9\]]=["']?\$\{?$/.test(lead)) return cmd;
+  }
+  // Read without the substitutions that only make a name of their own.
+  plain = plain.replace(/\$\((?:mktemp|date)\b[^()`$]*\)/g, "x").replace(/(?<![A-Za-z0-9_])env(?==)/g, "x");
+  if (/\$\(|`/.test(plain) || DERIVES_FROM_ENV_RE.test(plain)) return cmd;
+  return cmd.replace(assignment, "$1$2=/agent-home");
 }
 
 /** Whether a file pattern (`*receipt*.json`) could match one of the protected names. */
 function globMatchesProtectedLeaf(pattern: string): boolean {
-  if (!/^[\w.@*?-]+$/.test(pattern)) return true;
+  // With an extension of its own, spelled: `*` and `ops` may be a directory.
+  if (!/^[\w.@*?-]*\w[\w.@*?-]*\.(?:json|jsonl|txt|md|csv|log|db|py|sh|html|tsv)$/.test(pattern)) return true;
   const re = new RegExp(`^${pattern.replace(/[.@]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".")}$`, "i");
   return [
     "settings.json", "settings.local.json", "hooks.json", "config.toml", "config.yaml", "config.json", "openclaw.json",

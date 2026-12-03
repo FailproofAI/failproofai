@@ -16,7 +16,7 @@ import { accessSync, constants as fsConstants, lstatSync, readFileSync, readdirS
 import { homedir } from "node:os";
 import type { PolicyContext, PolicyResult } from "./policy-types";
 import { allow, deny } from "./policy-helpers";
-import { AGENT_SETTINGS_ANYWHERE_ROOT, AGENT_SETTINGS_TREE_RE, agentCliSwitchesHooksOff, agentSettingsFromAnywhere, agentSettingsGlobCandidates, agentSettingsGlobDecoys, agentSettingsShellCwd, agentSettingsShellMatcher, agentSettingsWriteTarget, blankAgentHomeAssignments, physicalAgentPath, programNamesAgentSettings, programSpellsAgentSettings } from "./agent-settings-guard";
+import { AGENT_SETTINGS_ANYWHERE_ROOT, agentCliSwitchesHooksOff, agentSettingsFromAnywhere, agentSettingsGlobCandidates, agentSettingsGlobDecoys, agentSettingsShellCwd, agentSettingsShellMatcher, agentSettingsWriteTarget, blankAgentHomeAssignments, isAgentConfigDirPath, isDataUnderAgentDirectory, physicalAgentPath, programNamesAgentSettings, programSpellsAgentSettings } from "./agent-settings-guard";
 import type { BuiltinPolicyDefinition, PolicyFunction } from "./policy-types";
 import { POLICY_CATALOG } from "./policy-catalog";
 import { registerPolicy } from "./policy-registry";
@@ -1101,17 +1101,17 @@ function wordNamesTarget(word: string, target: ProtectedPathTarget): boolean {
   // equal `~/.failproofai` and was read as naming nothing. Naming a file INSIDE
   // the state is naming the state.
   const segments = word.split("/");
-  // Not for an agent's settings, where a file inside the directory is ordinary
-  // data unless it is one of the protected names: `"$HOME"/.hermes/data/x.json`
-  // is a pattern once `$HOME` is spliced, and its prefix is `~/.hermes`. The
-  // whole word counts there, and a prefix only when it is a tree protected
-  // whole. A `..` may climb back out, so a word with one is read as before.
-  if (target.globTrees && !segments.includes("..")) {
+  // Not for an agent's settings where the rest of the path is data: the name
+  // under the directory is spelled in full and is not a protected one.
+  // `"$HOME"/.hermes/data/x.json` is a pattern once `$HOME` is spliced, and its
+  // prefix is `~/.hermes`.
+  if (target.dataUnder && segments.length <= 64 && !segments.includes("..")) {
     const plain = segments.filter((segment, k) => segment !== "." && (segment !== "" || k === 0));
-    if (globPrefixNamesTarget(plain.join("/"), target)) return true;
-    const trees = { ...target, globCandidates: target.globTrees };
-    for (let end = 1; end < plain.length; end++) {
-      if (globPrefixNamesTarget(plain.slice(0, end).join("/"), trees)) return true;
+    for (let end = 1; end <= plain.length; end++) {
+      // A literal prefix of a longer path is not that path (`namesLiteral` reads it).
+      if (end < plain.length && !GLOB_METACHAR_RE.test(plain.slice(0, end).join("/"))) continue;
+      if (end < plain.length && target.dataUnder(plain[end - 1], plain.slice(end))) continue;
+      if (globPrefixNamesTarget(plain.slice(0, end).join("/"), target)) return true;
     }
     return false;
   }
@@ -1681,8 +1681,11 @@ function simpleCommandDestroys(
     return args.some((a, i) => {
       if (!FIND_EXEC_ACTIONS.has(a)) return false;
       const command = args[i + 1] ?? "";
-      // `sed` is read below, flags and script, as it is on a line of its own.
-      if (!SAFE_EXEC_COMMANDS.has(commandBasename(command)) && commandBasename(command) !== "sed") return true;
+      // `sed -n '1,220p' {}` prints lines and does nothing else.
+      if (!SAFE_EXEC_COMMANDS.has(commandBasename(command))) {
+        const printed = command === "sed" && args[i + 2] === "-n" && /^['"]?\d+(?:,(?:\d+|\$))?p['"]?$/.test(args[i + 3] ?? "") && args.slice(i + 4).every((word) => /^(?:\{\}|\\;?|;|\+)?$/.test(word));
+        if (!printed) return true;
+      }
       if (target.trustsCommand !== undefined && !target.trustsCommand(command, "", true)) return true;
       // The command's own options can make even the real reader run code:
       // `-exec /usr/bin/rg --pre ./preprocess.sh . {} \;` ran a project script
@@ -1948,10 +1951,8 @@ interface ProtectedPathTarget {
    * command it heads, or empty. Without it every name is trusted.
    */
   trustsCommand?(word: string, rawSimple: string, pathLookup?: boolean): boolean;
-  /** The target as read from no directory in particular, for a pattern that is only an unknown value. */
-  unknownGlob?: ProtectedPathTarget;
-  /** The candidates protected whole, any path inside included; set where the rest are files. */
-  globTrees?: readonly string[];
+  /** Whether a path that goes on from `segment` as `rest` is data, not one of the target's files. */
+  dataUnder?: (segment: string, rest: readonly string[]) => boolean;
   /**
    * Whether a word leads to the target through a symlink (relative to `cwd`
    * when relative). Asked of every word, ahead of `hint`, which reads only text.
@@ -2001,13 +2002,7 @@ function agentSettingsShellTarget(
     // A glob reaches a link's target too: `cp x /tmp/actual/prim*.json`.
     globCandidates: [...agentSettingsGlobCandidates(cwd, extraPaths), ...matcher.linkedFiles],
     globDecoys: agentSettingsGlobDecoys(cwd, GLOB_DECOYS),
-    unknownGlob: {
-      namesLiteral: matcher.names,
-      globCandidates: [...agentSettingsGlobCandidates(undefined, extraPaths), ...matcher.linkedFiles],
-      globDecoys: agentSettingsGlobDecoys(undefined, GLOB_DECOYS),
-      globTrees: [...agentSettingsGlobCandidates(undefined, extraPaths), ...matcher.linkedFiles].filter((path) => AGENT_SETTINGS_TREE_RE.test(path)),
-    },
-    globTrees: [...agentSettingsGlobCandidates(cwd, extraPaths), ...matcher.linkedFiles].filter((path) => AGENT_SETTINGS_TREE_RE.test(path)),
+    dataUnder: isDataUnderAgentDirectory,
     harmlessCommands: AGENT_SETTINGS_HARMLESS_COMMANDS,
     cwd,
     hint: matcher.hint,
@@ -4165,23 +4160,6 @@ function destroysProtectedPath(
     return false;
   };
 
-  // Variables the line itself sets, once, unconditionally and to a value it
-  // spells: a word built only from those is the one text judged above, so it is
-  // not read as a pattern as well (`G=~/.openclaw/data/g; run "$G/config.json"`).
-  const settled = new Set<string>();
-  if (target.unknownGlob) {
-    for (const [, name] of command.matchAll(/(?:^|[;\n])[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=/g)) {
-      if (assignedValues.get(name)?.length === 1 && Array.isArray(resolveVariable(name))) settled.add(name);
-    }
-  }
-  const readWordsOfKnownValue = (text: string): string =>
-    settled.size === 0
-      ? text
-      : text.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (ref, a: string | undefined, b: string | undefined) => {
-          const values = settled.has((a ?? b)!) ? resolvedValues((a ?? b)!) : null;
-          return values?.length === 1 && !/[\s$`]/.test(values[0]) ? values[0] : ref;
-        });
-
   const namesState = (text: string): boolean => {
     if (target.namesLiteral(text)) return true;
     // A word built by expansions, as each text the command says it may become:
@@ -4228,18 +4206,11 @@ function destroysProtectedPath(
     // line matches nothing, and it is the individual operand — `~/.failproof*`
     // — that would expand onto the state. Expansions are spliced first, so one
     // holding a space (`settings$( true ).json`) stays inside its word.
-    const spliced = spliceWordExpansions(readWordsOfKnownValue(text));
+    const spliced = spliceWordExpansions(text);
     // Where every wildcard is an expansion's unknown value (`"$OUT/x.json"`),
     // it aims at nothing: from inside an agent directory, where the bare-name
     // decoys go so `rm -rf *` is read as the sweep it is there, it is held to
     // the ordinary ones.
-    let unknownOnly: boolean | undefined;
-    const globAims = (word: string): boolean => {
-      if (!globNames(word)) return false;
-      if (target.unknownGlob === undefined || spliced === text) return true;
-      unknownOnly ??= !/[*?[]|[@+!]\(/.test(text.replace(/\$\(\([^()]*\)\)|\$\{[^}]*\}|\$\([^()]*\)/g, ""));
-      return !unknownOnly || globCouldNameTarget(word, target.unknownGlob);
-    };
     // A quoted or escaped name with a space in it is ONE word to the shell:
     // `> "my cfg.json"` writes through a link of that name.
     if (target.namesThroughLinks && /["'\\]/.test(text)) {
@@ -4258,8 +4229,8 @@ function destroysProtectedPath(
       const word = unquotedToken(token);
       // A bare operator is no path: resolved, `>` was the directory itself, and
       // every redirect was refused from inside an agent's own directory.
-      if (/^\d*[<>&|;(){}!]*$/.test(word)) return false;
-      if (globAims(word)) return true;
+      if (/^(?:\d*[<>]+[&|]?|[&|;(){}!]*)$/.test(word)) return false;
+      if (globNames(word)) return true;
       if (walkCwds.some((cwd) => target.namesThroughLinks?.(word, cwd))) return true;
       // A relative word lands where the shell stands: `settings.json` after
       // `cd ~/.claude`, `opencode` after `cd ~/.config`. Only words that could
@@ -4277,7 +4248,7 @@ function destroysProtectedPath(
           if (!cwdHinted && !target.hint!.test(form) && !/^\.{1,2}(?:\/\.{1,2})*\/?$/.test(form)) continue;
           if (target.namesLiteral(resolve(cwd, name))) return true;
         }
-        if (GLOB_METACHAR_RE.test(word) && !/^[-/~$]/.test(word) && globAims(resolve(cwd, word))) return true;
+        if (GLOB_METACHAR_RE.test(word) && !/^[-/~$]/.test(word) && globNames(resolve(cwd, word))) return true;
       }
       return false;
     });
@@ -7136,13 +7107,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         }
         if (depth >= MAX_CURL_CONFIG_DEPTH) return null;
         const text = instructionsIn(file);
-        if (text === null) {
-          // `-K -` reads options the line pipes in, the way a token is kept off
-          // the command line: refused only when the line could be aiming at
-          // the entry or the state, by name or by where it stands.
-          if (file !== "-" || depth > 0 || anywhereHere() || [at, ...alts].some((base) => base.lost) || /failproof|\.bin|\.pnpm/i.test(command) || isBinDir(".")) return null;
-          continue;
-        }
+        if (text === null) return null;
         bytes += text.length;
         if (bytes > MAX_INSTRUCTION_FILE_BYTES) return null;
         const nested = expandArgs(curlConfigArgs(text), depth + 1);
@@ -8422,50 +8387,96 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
 }
 
 /**
- * `cmd` without the heredocs it hands a Python, Node, Ruby or Perl to run, and
- * those programs. They are judged whole, as programs: read as shell as well,
- * every `x(y)` was a subshell, `for` a shell loop and `walk()` a function that
- * made each reader on the line untrusted.
+ * `cmd` without the Python, Node, Ruby and Perl programs it runs — heredocs and
+ * `-c` / `-e` — and those programs. They are judged whole, as programs: read as
+ * shell as well, every `x(y)` was a subshell, `for` a shell loop and `walk()` a
+ * function that made each reader on the line untrusted.
  *
- * Only a quoted delimiter, so the shell expands nothing in it, and only a
- * program that spells no protected name: one that does (`open('config.yaml',
- * 'w')` after a `cd`) keeps the full walk, which knows where the shell stands.
+ * Only where the lexer sees the interpreter as a command of the line, at its
+ * start; only text the shell expands nothing in; and only a program that spells
+ * no protected name and no pattern beside an agent's directory. Anything else
+ * keeps the full walk.
  */
-const INTERPRETER_INLINE_RE =
-  /((?:^|[\s;&|(])(?:[^\s;&|()'"]*\/)?(?:python[0-9.]*|node|ruby|perl)[ \t]+(?:-[A-Za-z]+[ \t]+)*-[ceE][ \t]*)('[^']*'|"(?:[^"\\]|\\[\s\S])*")/g;
-
-function takeInterpreterPrograms(cmd: string): { rest: string; bodies: string[] } {
+function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { rest: string; bodies: string[]; linked: boolean } {
   const bodies: string[] = [];
-  // A `-c` / `-e` program, where nothing on the line is run as shell again.
-  const inline = cmd.replace(INTERPRETER_INLINE_RE, (whole, open: string, quoted: string) => {
-    const body = quoted.slice(1, -1);
-    if (programSpellsAgentSettings(body) || (quoted[0] === '"' && /(?<!\\)(?:\\\\)*[$`]/.test(body))) return whole;
-    bodies.push(quoted[0] === '"' ? body.replace(/\\(["\\$`])/g, "$1") : body);
-    return `${open}${quoted[0]}${quoted[0]}`;
-  });
-  if (!cmd.includes("<<")) return { rest: inline, bodies };
-  const rest = inline.replace(
-    /((?:^|[\s;&|(])(?:[^\s;&|()]*\/)?(?:python[0-9.]*|node|ruby|perl)(?:[ \t]+[^\n<;&|]*)?<<-?[ \t]*(['"])([A-Za-z_]\w*)\2[^\n]*\n)([\s\S]*?)(\n[ \t]*\3(?=\n|$))/g,
-    (whole, open: string, _quote: string, _delimiter: string, body: string, close: string) => {
-      if (programSpellsAgentSettings(body)) return whole;
+  let linked = false;
+  const none = { rest: cmd, bodies, linked };
+  if (cmd.length > 200_000 || !INTERPRETER_WORD_RE.test(cmd)) return none;
+  // A line that redefines an interpreter runs something else by its name.
+  if (/(?:^|[\s;&|(])(?:python[0-9.]*|node|ruby|perl)\s*\(\s*\)|\bfunction\s|\balias\s/.test(cmd)) return none;
+  const lexed = lexShell(cmd);
+  const visible = (at: number): boolean => lexed.commandsOnly[at] === cmd[at];
+  const keeps = (body: string): boolean => {
+    linked ||= programReachesThroughLinks(body, target);
+    const reaches = programReachesTarget(body, target);
+    linked ||= reaches === "names";
+    return programSpellsAgentSettings(body) || reaches !== false;
+  };
+  const starts = /(^|[\n;|]|&&)([ \t]*(?:[A-Z_][A-Z0-9_]*=[^\s;&|()'"`$\\]+[ \t]+)*)((?:[\w./~@+-]*\/)?(?:python[0-9.]*|node|ruby|perl))(?=[ \t])/g;
+  let rest = "";
+  let from = 0;
+  for (const match of cmd.matchAll(starts)) {
+    const at = match.index + match[1].length + match[2].length;
+    if (at < from || !visible(at) || (match[1] === "\n" && cmd[match.index - 1] === "\\")) continue;
+    const tail = cmd.slice(at + match[3].length);
+    const inline = /^((?:[ \t]+-[A-Za-z]+)*?[ \t]+-[ceE][ \t]*)('[^']*'|"(?:[^"\\$`]|\\[\s\S])*")/.exec(tail);
+    if (inline) {
+      const quoted = inline[2];
+      const body = quoted[0] === '"' ? quoted.slice(1, -1).replace(/\\(["\\$`])/g, "$1") : quoted.slice(1, -1);
+      const open = at + match[3].length + inline[1].length;
+      if (keeps(body)) continue;
       bodies.push(body);
-      return open + close;
-    },
-  );
-  return { rest, bodies };
+      rest += `${cmd.slice(from, open)}'program'`;
+      from = open + quoted.length;
+      continue;
+    }
+    const line = /^([ \t][^\n<;&|#'"`$\\]*<<[ \t]*(['"])([A-Za-z_]\w*)\2([^\n]*)\n)/.exec(tail);
+    // What the program prints must not be run: `python3 <<'PY' | sh`.
+    if (!line || /<<|\|[^\n]*(?:\b(?:sh|bash|zsh|dash|ksh|fish|eval|source|xargs|parallel|python[0-9.]*|node|ruby|perl|ssh|sudo)\b)/.test(line[4])) continue;
+    const start = at + match[3].length + line[1].length;
+    const close = new RegExp(`(?:^|\n)${line[3]}(?=\n|$)`).exec(cmd.slice(start - 1));
+    if (!close) continue;
+    const end = start - 1 + close.index + (close[0].startsWith("\n") ? 1 : 0);
+    const body = cmd.slice(start, end);
+    if (!lexed.programBodies.some((known) => known.includes(body)) || keeps(body)) continue;
+    bodies.push(body);
+    rest += cmd.slice(from, start);
+    from = end;
+  }
+  return bodies.length === 0 ? { ...none, linked } : { rest: rest + cmd.slice(from), bodies, linked };
 }
+
+const INTERPRETER_WORD_RE = /(?:python|node|ruby|perl)/;
 
 /** Whether a string in a program leads to a settings file through a symlink. */
 function programReachesThroughLinks(program: string, target: ProtectedPathTarget): boolean {
   if (!target.namesThroughLinks) return false;
-  for (const [, , text] of program.matchAll(/(['"])([^'"\n]{1,512})\1/g)) {
+  for (const [, , text] of program.matchAll(/(['"`])([^'"`\n]{1,1024})\1/g)) {
     if (target.namesThroughLinks(text, target.cwd)) return true;
   }
   return false;
 }
 
+/**
+ * Whether a string in a program may reach the target some way other than by
+ * naming it: a pattern (`glob('~/.cl*\/set*.json')`, `os.system('rm ~/.cl*')`),
+ * relative to where the shell stands, or through a symlink.
+ */
+function programReachesTarget(program: string, target: ProtectedPathTarget): boolean | "names" {
+  const cwd = target.cwd;
+  const inAgentDir = cwd !== undefined && target.namesLiteral(cwd);
+  for (const [, , text] of program.matchAll(/(['"`])([^'"`\n]{1,2048})\1/g)) {
+    for (const word of text.split(/[\s;&|()<>]+/)) {
+      if (word === "") continue;
+      if (/[*?[{]/.test(word) && /[/\\~]\.[^/\\]*[*?[{]|^\.[^/\\]*[*?[{]/.test(word)) return true;
+      if (cwd !== undefined && isRelativeShellWord(word) && (word.includes("..") || inAgentDir) && target.namesLiteral(resolve(cwd, word))) return "names";
+    }
+  }
+  return false;
+}
+
 /** Words that read a quoted argument as shell again, where JSON's braces could still expand. */
-const RESHELL_WORD_RE = new RegExp(String.raw`(?<![\w./-])(?:[^\s;&|()]*/)?(?:${[...SHELL_HEADS].map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|csh|tcsh|xargs|parallel|env|sudo|doas|ssh)(?![\w-])`);
+const RESHELL_WORD_RE = new RegExp(String.raw`(?<![\w./-])(?:[^\s;&|()]*/)?(?:${[...SHELL_HEADS].map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|csh|tcsh|xargs|parallel|env|sudo|doas|ssh|trap|script|flock)(?![\w-])`);
 
 /**
  * `cmd` with the braces and brackets of each quoted JSON argument made inert.
@@ -8478,24 +8489,138 @@ const RESHELL_WORD_RE = new RegExp(String.raw`(?<![\w./-])(?:[^\s;&|()]*/)?(?:${
  * another shell is left as it is.
  */
 function maskJsonArguments(cmd: string): string {
-  if (!/["'][ \t\n]*[[{]/.test(cmd)) return cmd;
-  const quotes = /'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
-  if (RESHELL_WORD_RE.test(cmd.replace(quotes, "''"))) return cmd;
-  return cmd.replace(quotes, (quoted) => {
-    const inner = quoted.slice(1, -1);
-    if (!/^\s*[[{]/.test(inner)) return quoted;
-    if (quoted[0] === '"' && /(?<!\\)(?:\\\\)*[$`]/.test(inner)) return quoted;
-    try {
-      JSON.parse(quoted[0] === '"' ? inner.replace(/\\(["\\$`])/g, "$1") : inner);
-    } catch {
-      return quoted;
+  if (cmd.length > 64_000 || cmd.includes("<<") || !/["'][ \t\n]*[[{]/.test(cmd)) return cmd;
+  let out = "";
+  let outside = "";
+  for (let i = 0; i < cmd.length; ) {
+    const ch = cmd[i];
+    if (ch === "\\") {
+      out += cmd.slice(i, i + 2);
+      outside += "  ";
+      i += 2;
+      continue;
     }
-    return quoted[0] + inner.replace(/[[\]{}]/g, "_") + quoted[0];
-  });
+    if (ch !== "'" && ch !== '"') {
+      out += ch;
+      outside += ch;
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < cmd.length && cmd[end] !== ch) end += ch === '"' && cmd[end] === "\\" ? 2 : 1;
+    // A quote that never closes is not a word this can read.
+    if (end >= cmd.length) return cmd;
+    const inner = cmd.slice(i + 1, end);
+    out += ch + (isJsonText(inner) ? inner.replace(/[[\]{}]/g, "_") : inner) + ch;
+    outside += inner.length < 64 && /^[\w./-]+$/.test(inner) ? inner : " ";
+    i = end + 1;
+  }
+  return RESHELL_WORD_RE.test(outside) || /(?:^|[\s;&|(])\$/.test(outside) ? cmd : out;
+}
+
+/**
+ * `cmd` without each `curl -K -` fed by a `printf` that spells its options and
+ * sets only who asks for what: the way a token is kept off the command line.
+ * Every other config curl reads from a pipe is refused, as it was.
+ */
+function dropHeaderConfigs(cmd: string): string {
+  if (!/\|[ \t]*curl\b/.test(cmd) || /failproof|\.bin\b|\.pnpm/i.test(cmd)) return cmd;
+  return cmd.replace(
+    /((?:^|[\s;&|({])printf[ \t]+('[^'%]*(?:%s[^'%]*)*'|"[^"$`%]*(?:%s[^"$`%]*)*")((?:[ \t]+"\$\{?\w+\}?")*)[ \t]*\|[ \t]*curl\b[^\n|;&<>]{0,256}?)[ \t]-K[ \t]+-(?=[ \t;&|)}\n]|$)/g,
+    (whole, kept: string, text: string) => {
+      const lines = text.slice(1, -1).split(/\\n|\n/).filter((line) => line.trim() !== "");
+      return lines.length > 0 && lines.every((line) => /^[ \t]*-{0,2}(?:user|header|url|oauth2-bearer)[ \t]*[=:][ \t]*"[^"]*"[ \t]*$/.test(line)) ? kept : whole;
+    },
+  );
+}
+
+/** Anything that could set a variable again, or somewhere the text does not show. */
+const RESETS_VARIABLES_RE =
+  /(?:^|[\s;&|(])(?:source|\.|eval|read|mapfile|readarray|declare|typeset|local|getopts|wait|unset|let|trap|alias|function|env|sudo|su|doas)(?=[\s;&|)]|$)|printf\s+-v|\(\)|[A-Za-z_]\w*\[[^\]\n]*\]\+?=|\+=|\(\(|\$\{[A-Za-z_]\w*:?=/;
+
+/**
+ * `cmd` with `$HOME`, and each variable the line sets itself, written out where
+ * the shell would expand it: `D="$HOME/.hermes/profiles/ops/run-$(date)"` makes
+ * `rm -rf "$D/source"` a path the walk can read, where an unknown value is a
+ * pattern that may be anything.
+ *
+ * A variable counts when it is set once, as a statement of its own, before
+ * anything conditional, to text with no spaces, and nothing on the line could
+ * set it again.
+ */
+function readSettledVariables(cmd: string): string {
+  if (cmd.length > 64_000 || !cmd.includes("$") || RESETS_VARIABLES_RE.test(cmd)) return cmd;
+  const known = new Map<string, { value: string; from: number }>();
+  const counts = new Map<string, number>();
+  for (const [, name] of cmd.matchAll(/(?<![A-Za-z0-9_])([A-Za-z_]\w*)=/g)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [, name] of cmd.matchAll(/(?:^|[\s;(])(?:for|select)[ \t]+([A-Za-z_]\w*)/g)) counts.set(name, 2);
+  if (counts.size > 64) return cmd;
+  if (!/(?<![A-Za-z0-9_])HOME=/.test(cmd)) known.set("HOME", { value: homedir(), from: 0 });
+  let at = 0;
+  for (const line of cmd.split(/[;\n]/)) {
+    const from = at + line.length;
+    const set = /^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=("[^"`\\]*"|'[^'$`]*'|(?:[^\s"'`\\;&|()<>]|\$\([^()`"']*\))*)[ \t]*$/.exec(line);
+    at = from + 1;
+    if (set) {
+      // Only a path: a bare name is judged by the walk, from where it is used.
+      const value = withoutOuterQuotes(set[2]).replace(/^~(?=\/)/, set[2].startsWith("~") ? homedir() : "~");
+      const mktemp = /^\$\(mktemp(?:[ \t]+-d)?(?:[ \t]+\/(?:private\/)?(?:tmp|var)\/[\w./-]+)?[ \t]*\)$/.test(value);
+      const path = value.replace(/\$\(date(?:[ \t]+[-+%\w:]+)*\)|\$\{\w+\}/g, "");
+      // Not an agent's own directory: what a line derives from that (`$(dirname
+      // $D/x)`, `cd "$D/x/.."`) the walk follows by the variable.
+      if (mktemp) known.set(set[1], { value: "/tmp/mktemp", from });
+      else if (counts.get(set[1]) === 1 && path.includes("/") && !/[\s*?[\]{}~]|\$\(/.test(path) && !isAgentConfigDirPath(value)) known.set(set[1], { value, from });
+      if (known.size > 32) return cmd;
+      continue;
+    }
+    if (/(?:^|[ \t])(?:if|then|else|for|while|until|case|select|do|\{|coproc)(?=[ \t]|$)|&&|\|\||^[ \t]*\(|[({][ \t]*$/.test(line)) break;
+  }
+  let text = cmd;
+  for (let round = 0; round < 4; round++) {
+    let out = "";
+    let quote = "";
+    // Offsets move as values are written in, so a use is judged by the order of
+    // the text: a variable is never read before the round that writes its own.
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "\\" && quote !== "'") {
+        out += text.slice(i, i + 2);
+        i++;
+      } else if (quote === "" ? ch === "'" || ch === '"' : ch === quote) {
+        quote = quote === "" ? ch : "";
+        out += ch;
+      } else if (ch === "$" && quote !== "'") {
+        const ref = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(text.slice(i, i + 80));
+        const name = ref?.[1] ?? ref?.[2];
+        const set = name === undefined ? undefined : known.get(name);
+        if (ref && set && (round > 0 || i >= set.from)) {
+          out += set.value;
+          i += ref[0].length - 1;
+        } else out += ch;
+      } else out += ch;
+    }
+    if (out === text || out.length > 128_000) break;
+    text = out;
+  }
+  return text;
+}
+
+/** JSON, plain or with its quotes escaped, that holds nothing a shell could expand. */
+function isJsonText(text: string): boolean {
+  if (!/^\s*[[{]/.test(text) || /[$`]/.test(text)) return false;
+  for (const form of [text, text.replace(/\\(["\\])/g, "$1")]) {
+    try {
+      JSON.parse(form);
+      return true;
+    } catch {
+      // The other form.
+    }
+  }
+  return false;
 }
 
 function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyResult {
-  const cmd = maskJsonArguments(written);
+  const cmd = dropHeaderConfigs(maskJsonArguments(written));
   // The raw command AND its shell-unescaped form: a shell strips quotes and
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
@@ -8544,8 +8669,11 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
   // The unescaped pass is built from the MASKED command, so quoted arguments
   // stay one argument after their quotes come off.
   const settingsPaths = sessionAgentSettingsPaths(ctx);
-  const programs = takeInterpreterPrograms(cmd);
-  const settingsCmd = blankAgentHomeAssignments(programs.rest, programs.bodies);
+  const programs = takeInterpreterPrograms(
+    cmd,
+    agentSettingsShellTarget(agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd), settingsPaths),
+  );
+  const settingsCmd = blankAgentHomeAssignments(readSettledVariables(programs.rest), programs.bodies);
   const settingsTarget = agentSettingsShellTarget(
     agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd),
     settingsPaths,
@@ -8569,7 +8697,8 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
   let writesSettings: boolean;
   try {
     writesSettings =
-      programs.bodies.some((body) => settingsTarget.namesProgram!(body) || programReachesThroughLinks(body, settingsTarget)) ||
+      programs.linked ||
+      programs.bodies.some((body) => settingsTarget.namesProgram!(body)) ||
       destroysProtectedPath(settingsCmd, settingsTarget) ||
       destroysProtectedPath(maskedUnescaped, settingsTarget, 0, settingsLexed.splittable) ||
       (anywhereTarget !== null &&

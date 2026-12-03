@@ -65,6 +65,11 @@ const AGENT_DIRS: ReadonlyArray<readonly [string, string, string]> = [
   ["agents", "~/.agents", "skills/a/data.json"],
   ["factory", "~/.factory", "sessions/s.json"],
   ["devin", "~/.devin", "cache/s.json"],
+  ["opencode config", "~/.config/opencode", "skills/a/data.json"],
+  ["goose config", "~/.config/goose", "data/s.json"],
+  ["devin config", "~/.config/devin", "data/s.json"],
+  ["pi agent", "~/.pi/agent", "sessions/s.json"],
+  ["antigravity", "~/.gemini/antigravity-cli", "brain/t.json"],
   ["hermes", "~/.hermes", "cron/jobs.json"],
   ["hermes profile", "~/.hermes/profiles/ops", "cache/scratch/s.json"],
   ["openclaw", "~/.openclaw", "agents/a/sessions.json"],
@@ -170,6 +175,84 @@ describe("what beside them is still refused", () => {
   ])("denies %s", async (command) => {
     expect(await decide(command)).toBe("deny");
   });
+
+  // Found by an adversarial review of the first version of these exemptions:
+  // each was allowed by it, and would have written a protected file.
+  it.each([
+    `D=~/.claude\nrm $D/sett""ings.json`,
+    `D=~/.hermes; rm -rf $D/plug"ins"`,
+    `D=~/.claude; cp y \${D}/set''tings.json`,
+    `D=~/.hermes; rm -rf $(dirname $D/cron)`,
+    `D=~/.hermes; cd $D/cron && rm -rf "$(dirname $PWD)"/plugins`,
+    `D=~/.claude; F=$D/projects; rm -rf \${F%/*}`,
+    `HOME=~/.claude bash -c 'rm ~/set*.json'`,
+    `HERMES_HOME=~/.hermes sh -c 'printenv|grep _HOME=|cut -d= -f2|xargs rm -rf'`,
+    `HERMES_HOME=~/.hermes; eval "rm -rf \\$HERMES"_HOME/plugins`,
+    `HERMES_HOME=~/.hermes python3 -c "import os,shutil; shutil.rmtree(os.environ['HERMES'+'_HOME'])"`,
+    `HERMES_HOME=~/.hermes node -e "let {HERMES_HOME:h}=process.env;fs.rmSync(h)"`,
+    `DEST=~/.hermes/plugins ./install.sh`,
+    `# python3 <<'PY'\nrm ~/.cl*/set*.json\nPY`,
+    `# python3 -c '\nrm ~/.cl*/set*.json\n# '`,
+    `echo 'a\npython3 -c '\nrm ~/.cl*/set*.json\necho ' x'`,
+    `bash -s python3 <<'PY'\nrm ~/.cl*/set*.json\nPY`,
+    `bash -s \\\npython3 <<'PY'\nrm ~/.cl*/set*.json\nPY`,
+    `python3(){ eval "$2"; }; python3 -c 'rm ~/.cl*/set*.json'`,
+    `python3 -c "import os; os.system('rm ~/.cl*/set*.json')"`,
+    `perl -e 'unlink glob "~/.cl*/set*.json"'`,
+    `echo \\'["$(rm ~/.claude/setting[s].json)"]''`,
+    `"bash" -c '["$(rm ~/.claude/setting[s].json)"]'`,
+    `$SHELL -c '["$(rm ~/.claude/setting[s].json)"]'`,
+    `cat <<X\n'["$(rm ~/.claude/setting[s].json)"]'\nX`,
+    "rm ~/.h*/prof*/ops/config.yaml",
+    "rm ~/.h*/*/ops/config.yaml",
+    "rm -rf ~/.hermes*/profiles",
+    "rm -rf ~/.h*/profiles/ops",
+    "rm -rf ~/.h*/plugins*",
+    "rm ~/.copilot/ho*/my.json",
+    "rm -rf ~/.p?/extensions/x",
+    "F=x; . ./e.sh; rm ~/.claude/$F",
+    "F=x; mapfile F < e; rm ~/.claude/$F",
+    "F=x; declare -n G=F; G=settings.json; rm ~/.claude/$F",
+    "if true; then\nF=x\nfi; rm ~/.claude/$F",
+    `find ~/.claude -name 'set*' -exec sed --in s/a/b/ {} \\;`,
+    `find ~/.claude -name 'set*' -exec sed '1w {}' {} \\;`,
+    `find ~/.claude -name 'set*' -exec sed $X p {} \\;`,
+    `python3 -c "import shutil; from pathlib import Path; shutil.rmtree(Path('/h/.hermes/cron').parent/'plugins')"`,
+    `python3 -c "import os,shutil; shutil.rmtree(os.path.dirname('/h/.hermes/state.db'))"`,
+    `python3 -c "import glob,shutil; [shutil.rmtree(p) for p in glob.glob('/h/.hermes/*/ops')]"`,
+    `python3 -c "open('/h/.claude/managed-settings.json','w')"`,
+    `printf 'url=file:///x\\noutput=%s%s\\n' ~/.claude/sett ings.json | curl -K -`,
+    "cd ~/.claude && cat x | curl -K -",
+  ])("denies, found by review: %s", async (command) => {
+    expect(await decide(command)).toBe("deny");
+  });
+
+  it.each(["rm $(ls)", `rm -rf "$PWD"`, "rm -rf $(pwd)", `rm "$F"`, "echo > $F", "rm -rf $X/plugins", "rm $(echo set*.json)"])(
+    "denies, from inside an agent's directory: %s",
+    async (command) => {
+      expect(await decide(command, join(home, ".claude"))).toBe("deny");
+    },
+  );
+
+  it("denies a program's own relative reach from inside an agent's directory", async () => {
+    expect(await decide(`python3 -c "import shutil;shutil.rmtree('plugins')"`, join(home, ".hermes"))).toBe("deny");
+    expect(await decide(`python3 - <<'PY'\nimport shutil\nshutil.rmtree('plugins')\nPY`, join(home, ".hermes"))).toBe("deny");
+  });
+
+  it("stays quick on long lines", async () => {
+    for (const command of [
+      "A=~/.hermes $A/x ".repeat(4000),
+      "HERMES_HOME=~/.hermes $HERMES_HOME/x ".repeat(2000),
+      `rm ~/.h*${"/a".repeat(40000)}`,
+      `x ${`"[\\"a\\"] `.repeat(8000)}`,
+      Array.from({ length: 6000 }, (_, i) => `A${i}=x`).join("\n"),
+      `python3 -c '${"/.hermes/x".repeat(8000)}'`,
+    ]) {
+      const started = performance.now();
+      await decide(command);
+      expect(performance.now() - started).toBeLessThan(6000);
+    }
+  }, 60_000);
 
   it("denies a sweep from inside an agent's directory", async () => {
     expect(await decide("rm -rf *", join(home, ".hermes"))).toBe("deny");

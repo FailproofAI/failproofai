@@ -2,6 +2,10 @@
 
 ## 1.0.20 — 2026-12-03
 
+### Fixes
+
+- Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; anything deeper than 64 levels shows as `[nested too deeply to display]` (#1123)
+
 ### Dependencies
 
 - Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)

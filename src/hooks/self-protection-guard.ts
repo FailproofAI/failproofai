@@ -3085,7 +3085,12 @@ function sedScripts(rawSimple: string): string[] | null {
  * regex bounded to keep unclosed `${` linear also let an expansion longer than
  * its bound through unspliced. An unclosed one stays as written.
  */
-function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): string {
+function spliceWordExpansions(
+  text: string,
+  commandSubstitutionsOnly = false,
+  /** What stands for an expansion. */
+  as: (expansion: string, rest: string) => string = () => "*",
+): string {
   const spans: Array<[number, number]> = [];
   const stack: Array<{ close: string; start: number; expansion: boolean }> = [];
   // How many of those are expansions: asking the stack each time made literal
@@ -3139,7 +3144,7 @@ function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): s
   let pos = 0;
   for (const [start, end] of spans) {
     if (start < pos) continue;
-    out += text.slice(pos, start) + "*";
+    out += text.slice(pos, start) + as(text.slice(start, end), text.slice(end, end + 256));
     pos = end;
   }
   return out + text.slice(pos);
@@ -4156,6 +4161,48 @@ function destroysProtectedPath(
     return false;
   };
 
+  // Whether an expansion's value points nowhere in particular: not the
+  // directory the shell stands in, nor an agent's own.
+  const aimless = new Map<string, boolean>();
+  // A line that lists a directory into words: those are names in it.
+  const listsHere = LISTS_INTO_WORDS_RE.test(command);
+  const aimsAtNothing = (expansion: string, rest: string): boolean => {
+    // Data in the agent's own directory, its first name spelled:
+    // `$HERMES_HOME/source/x.py`. A protected name there is AIMLESS_REST_RE's.
+    if (/^\$\{?(?:HERMES_HOME|OPENCLAW_STATE_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME)\}?$/.test(expansion)) {
+      return /^"?\/(?:[\w-][\w.-]*)(?=[/\s"';&|)]|$)/.test(rest);
+    }
+    if (/PWD|pwd|dirname|realpath|readlink|_HOME|_DIR\b|CONFIG/.test(expansion)) return false;
+    if (!wordsAreWritten) return !listsHere && !/^(?:\$\(|`)\s*(?:echo|printf|cat|basename|git|head|tail|grep|sed|awk)\b/.test(expansion);
+    const name = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(expansion)?.[1];
+    if (name === undefined || SHELL_OWN_VARIABLES.has(name)) return false;
+    const values = assignedValues.get(name);
+    if (values === undefined) return /^(?:TMPDIR|RUNNER_TEMP)$/.test(name) && /^"?\/[\w.-]/.test(rest);
+    if (aimless.has(name)) return aimless.get(name)!;
+    // Given a value some other way as well: `F=/tmp/a; read F`.
+    if (new RegExp(`(?:^|[\\s;&|(])(?:read|mapfile|readarray|for|select|getopts|printf\\s+-v|declare|local|typeset|unset)\\b[^;&|\\n]*\\b${name}\\b`).test(command)) {
+      aimless.set(name, false);
+      return false;
+    }
+    // Every value begins with a directory spelled out that is no agent's.
+    const verdict = values.every((value) => {
+      // A value spelled out is judged as itself, where the variable is used.
+      if (!/[$`*?[\]{}]/.test(value) || /^%[sd]\\/.test(value)) return true;
+      // `"F=$F"`, as a line prints it, is the same value again.
+      if (value === `$${name}` || value === `\${${name}}`) return true;
+      if (/^\$\(mktemp(?:[ \t]+-d)?[ \t]*\)$/.test(value)) return true;
+      const path = value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, homedir());
+      const lead = /^(\/[\w./-]*\/)[\w.-]*(?:\$|$)/.exec(path)?.[1];
+      if (lead === undefined || value.includes("..")) return false;
+      if (!/\/\./.test(lead)) return true;
+      // Or a data directory of an agent's own: `~/.hermes/cache/run-$(date)`.
+      const own = /^.*?\/(\.hermes)\/(?:profiles\/[\w-]+\/)?(.+)$/.exec(lead);
+      return own !== null && !own[2].includes("/.") && isDataUnderAgentDirectory(own[1], own[2].split("/").filter(Boolean));
+    });
+    aimless.set(name, verdict);
+    return verdict;
+  };
+
   const namesState = (text: string): boolean => {
     if (target.namesLiteral(text)) return true;
     // A word built by expansions, as each text the command says it may become:
@@ -4202,11 +4249,8 @@ function destroysProtectedPath(
     // line matches nothing, and it is the individual operand — `~/.failproof*`
     // — that would expand onto the state. Expansions are spliced first, so one
     // holding a space (`settings$( true ).json`) stays inside its word.
-    const spliced = spliceWordExpansions(text);
-    // Where every wildcard is an expansion's unknown value (`"$OUT/x.json"`),
-    // it aims at nothing: from inside an agent directory, where the bare-name
-    // decoys go so `rm -rf *` is read as the sweep it is there, it is held to
-    // the ordinary ones.
+    // `. file` sources a file: the dot is a command there, not this directory.
+    const spliced = spliceWordExpansions(text.replace(/^\s*\.(?=\s)/, " "), false, (expansion, rest) => (aimsAtNothing(expansion, rest) ? `${AIMLESS_MARK}*` : `${UNKNOWN_MARK}*`));
     // A quoted or escaped name with a space in it is ONE word to the shell:
     // `> "my cfg.json"` writes through a link of that name.
     if (target.namesThroughLinks && /["'\\]/.test(text)) {
@@ -4222,11 +4266,18 @@ function destroysProtectedPath(
     }
     const here = walkCwds.filter((cwd): cwd is string => cwd !== undefined);
     return spliced.split(/\s+/).some((token) => {
-      const word = unquotedToken(token);
+      // A word an expansion begins may be a path from anywhere: joined to an
+      // agent's own directory its `*` was that whole directory, and every
+      // `"$RC"` was refused from inside one. Not when the rest of the word is a
+      // protected name (`"$D/config.yaml"`).
+      const pointsNowhere = /^(?:of=)?["'(]*\uE000/.test(token) && !AIMLESS_REST_RE.test(token);
+      const word = unquotedToken(token.replace(/[\uE000\uE001]/g, ""));
       // A bare operator is no path: resolved, `>` was the directory itself, and
       // every redirect was refused from inside an agent's own directory.
       if (/^(?:\d*[<>]+[&|]?|[&|;(){}!]*)$/.test(word)) return false;
-      if (globNames(word)) return true;
+      // Inside an agent's directory the bare-name decoys go, so `rm -rf *` is
+      // the sweep it is there. An unknown value is held to the ordinary ones.
+      if (pointsNowhere ? globNamesAnywhere(word) : globNames(word)) return true;
       if (walkCwds.some((cwd) => target.namesThroughLinks?.(word, cwd))) return true;
       // A relative word lands where the shell stands: `settings.json` after
       // `cd ~/.claude`, `opencode` after `cd ~/.config`. Only words that could
@@ -4244,10 +4295,32 @@ function destroysProtectedPath(
           if (!cwdHinted && !target.hint!.test(form) && !/^\.{1,2}(?:\/\.{1,2})*\/?$/.test(form)) continue;
           if (target.namesLiteral(resolve(cwd, name))) return true;
         }
-        if (GLOB_METACHAR_RE.test(word) && !/^[-/~$]/.test(word) && globNames(resolve(cwd, word))) return true;
+        if (!pointsNowhere && /^of=/.test(word) && globNames(resolve(cwd, word.slice(3)))) return true;
+        // Without the punctuation in front, as above.
+        const pattern = word.replace(/^[()'"`;<>&|,]+/, "");
+        if (!pointsNowhere && pattern !== "" && GLOB_METACHAR_RE.test(pattern) && !/^[-/~$]/.test(pattern) && globNames(resolve(cwd, pattern))) return true;
       }
       return false;
     });
+  };
+  const anywhere: ProtectedPathTarget = { ...target, globDecoys: [...GLOB_DECOYS, ...target.globDecoys] };
+  const anywhereVerdicts = new Map<string, boolean>();
+  const globNamesAnywhere = (word: string): boolean => {
+    let verdict = anywhereVerdicts.get(word);
+    if (verdict === undefined) anywhereVerdicts.set(word, (verdict = globCouldNameTarget(word, anywhere)));
+    return verdict;
+  };
+  // While true, an expansion whose value the line makes from something unread
+  // (`read f`, `for f in $(ls)`, `F=$(cat x)`) may be a relative name here:
+  // asked of what deletes or writes the word itself.
+  let wordsAreWritten = true;
+  const namesLoosely = (text: string): boolean => {
+    wordsAreWritten = false;
+    try {
+      return namesState(text);
+    } finally {
+      wordsAreWritten = true;
+    }
   };
 
   // Programs handed to an interpreter, judged whole (see INLINE_PROGRAM_RE).
@@ -4310,7 +4383,10 @@ function destroysProtectedPath(
     const pipeline = readable.slice(pipelineStart, pipelineEnd);
     const splitPipeline = splittable.slice(pipelineStart, pipelineEnd);
     if (!pipeline.trim()) continue;
-    const reachesState = namesState(pipeline) || cwdInState || cwdLost || loopCarriesState;
+    const mayWrite = namesState(pipeline) || cwdInState || cwdLost || loopCarriesState;
+    // Names listed in the agent's own directory are its settings' names.
+    if (PIPES_NAMES_TO_WRITER_RE.test(splitPipeline) && walkCwds.some((cwd) => cwd !== undefined && target.namesLiteral(cwd))) return true;
+    const reachesState = cwdInState || cwdLost || loopCarriesState || (mayWrite && (WRITES_ITS_WORDS_RE.test(splitPipeline) || namesLoosely(pipeline)));
     if (reachesState && LOOP_HEADER_RE.test(splitPipeline)) loopCarriesState = true;
     if (/(?:^|\s)done(?:\s|$)/.test(splitPipeline)) loopCarriesState = false;
 
@@ -4320,7 +4396,7 @@ function destroysProtectedPath(
     // `grep -r sudo ~/.failproofai 2>/dev/null` and
     // `cat ~/.failproofai/config.json > /tmp/backup.json` both denied, which is
     // exactly the diagnosis this guard must not block.
-    if (reachesState) {
+    if (mayWrite) {
       for (const [, redirected] of splitPipeline.matchAll(REDIRECT_TARGET_RE)) {
         if (namesHere(redirected.replace(/^["']|["']$/g, ""))) return true;
       }
@@ -8542,6 +8618,20 @@ function dropHeaderConfigs(cmd: string): string {
 /** Commands that could set a variable, read with every quote and backslash off. */
 const RESETS_VARIABLES_RE =
   /(?:^|[\s;&|(){}])(?:source|\.|eval|read|mapfile|readarray|declare|typeset|local|getopts|wait|unset|let|trap|alias|function|env|sudo|su|doas|builtin|command|exec|select)(?=[\s;&|)]|$)|\(\)|\(\(|\$\{\w+:?[=?]/;
+
+/** Stands in front of the `*` of an expansion that points nowhere in particular. */
+const AIMLESS_MARK = "\uE000";
+/** Stands in front of the `*` of any other expansion. */
+const UNKNOWN_MARK = "\uE001";
+/** A protected name, or a pattern, in the rest of a word an expansion begins. */
+const AIMLESS_REST_RE = /settings|hooks|config|failproof|openclaw|opencode|plugin|extension|profile|agent\b|\.\.|[?[\]{}]|(?<!\uE000|\/\uE001)\*/i;
+/** A directory's names made into words: `$(ls)`, `ls | xargs …`, `find … | while read f`. */
+const LISTS_INTO_WORDS_RE = /(?:\$\(|`|<\()\s*(?:\\?ls|dir|vdir|find|fd|compgen)\b|(?:^|[\s;&|(])(?:\\?ls|dir|vdir|find|fd|compgen)\b[^;&\n]*\|\s*(?:xargs|parallel|while|read|mapfile)\b|\bset\s+--\s/;
+/** Names piped to a command that deletes or writes them: `ls | xargs rm`. */
+const PIPES_NAMES_TO_WRITER_RE = /\|\s*(?:sudo\s+)?(?:\S*\/)?(?:xargs|parallel)\b[^|;&\n]*[\s/](?:rm|rmdir|unlink|shred|mv|cp|ln|tee|truncate|chmod|chown|sed|perl|touch|gzip|sh|bash|zsh)\b/;
+/** A command that deletes or writes the words it is given. */
+const WRITES_ITS_WORDS_RE =
+  /(?:^|[\s;&|(`"'/])(?:rm|rmdir|unlink|shred|srm|trash|mv|cp|install|ln|tee|truncate|dd|rsync|scp|chmod|chown|chflags|find|xargs|parallel|sed|perl|ed|ex|vi|vim|touch|tar|unzip|git|patch|curl|wget|sponge|dd|[gm]?awk|sort|yq|zip|gzip|gunzip|bzip2|xz|zstd|rename|mkfifo|mknod|split|csplit|shuf|uniq|xxd)(?=[\s;&|)"']|$)/;
 
 /** Variables the shell sets by itself. */
 const SHELL_OWN_VARIABLES: ReadonlySet<string> = new Set([

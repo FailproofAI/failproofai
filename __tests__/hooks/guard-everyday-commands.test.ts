@@ -255,6 +255,51 @@ describe("what beside them is still refused", () => {
     expect(await decide(command)).toBe("deny");
   });
 
+  it.each([
+    "ls | xargs rm",
+    "for f in *; do rm \"$f\"; done",
+    "for f in $(ls); do rm \"$f\"; done",
+    "ls | while read f; do : > \"$f\"; done",
+    "F=/tmp/a; read F; rm \"$F\"",
+    "F=$(ls | head -1); echo > \"$F\"",
+    "X=$(basename /a/settings.json); echo > \"$X\"",
+    "echo > \"${X:-settings.json}\"",
+    "echo > \"${E}settings.json\"",
+    "D=.; rm -rf \"$D\"",
+    "dd of=\"$F\" < /dev/null",
+    "sort -o \"$F\" /tmp/x",
+    "yq -i .a=1 $(ls)",
+    "gzip $(ls)",
+    "python3 -c \"import sys,os;os.remove(sys.argv[1])\" $(ls)",
+    "cd \"$X\" && rm *",
+  ])("denies, where the words are names in that directory: %s", async (command) => {
+    expect(await decide(command, join(home, ".claude"))).toBe("deny");
+  });
+
+  it.each(["rm -rf $HERMES_HOME", "rm -rf $HERMES_HOME/plugins", "echo > $HERMES_HOME/config.yaml", "rm -rf $HERMES_HOME/x/../config.yaml", "rm -rf $HERMES_HOME/*"])(
+    "denies, from inside the directory its variable names: %s",
+    async (command) => {
+      expect(await decide(command, join(home, ".hermes"))).toBe("deny");
+    },
+  );
+
+  // Where a gateway's cron runs: the agent's own directory.
+  it.each([
+    "eval $(~/.hermes/scripts/window.py --shell) && printf '%s\\n' \"$SINCE_TS\"",
+    "eval \"$(python3 ~/.hermes/scripts/window.py --shell)\"",
+    "python3 ~/.hermes/scripts/fetch.py > /tmp/a.json",
+    "X=/tmp/a.json; python3 ~/.hermes/scripts/fetch.py > \"$X\"",
+    "F=/tmp/new-$(date +%s).json\npython3 ~/.hermes/scripts/fetch.py > \"$F\"\nprintf 'F=%s\\n' \"$F\"",
+    "F=$(mktemp); python3 ~/.hermes/scripts/fetch.py > \"$F\"; rc=$?; echo \"$rc\"",
+    "python3 ~/.hermes/scripts/mail.py --category \"Job: Actions & Decision\"",
+    "for j in a@x b@y; do echo \"== $j\"; python3 ~/.hermes/scripts/read.py --jid \"$j\"; done",
+    "$HERMES_HOME/venv/bin/python \"$HERMES_HOME/source/skills/x.py\" list",
+    ". /tmp/window.env; python3 ~/.hermes/scripts/digest.py --until \"$UNTIL_TS\"",
+    "echo '{\"a\":\"(x/y).z\"}' | python3 ~/.hermes/scripts/put.py",
+  ])("allows, from inside ~/.hermes: %s", async (command) => {
+    expect(await decide(command, join(home, ".hermes"))).toBe("allow");
+  });
+
   it.each(["rm $(ls)", `rm -rf "$PWD"`, "rm -rf $(pwd)", `rm "$F"`, "echo > $F", "rm -rf $X/plugins", "rm $(echo set*.json)"])(
     "denies, from inside an agent's directory: %s",
     async (command) => {

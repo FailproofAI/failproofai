@@ -39,21 +39,6 @@ import {
   antigravityPathGuard,
   antigravityPathGuardActive,
 } from "./antigravity-path-guard";
-import {
-  TYPED_INPUT_GUARD_DESCRIPTION,
-  TYPED_INPUT_GUARD_MATCH,
-  TYPED_INPUT_GUARD_NAME,
-  typedInputGuardActive,
-  typedInputGuardFor,
-  typedShellInput,
-} from "./typed-shell-input";
-import {
-  CODEX_SESSION_GUARD_DESCRIPTION,
-  CODEX_SESSION_GUARD_MATCH,
-  CODEX_SESSION_GUARD_NAME,
-  codexCallOpensSession,
-  codexSessionGuardFor,
-} from "./codex-interactive-session";
 import { evaluatePolicies } from "./policy-evaluator";
 // Types only: the semantic (Jev) modules are loaded with a dynamic import, and
 // only once a Jev config exists, so an unconfigured machine never loads them.
@@ -86,7 +71,6 @@ import { selfReportFailureHint, selfReportSessionStartContext } from "./self-rep
 import { selfReportClaudeHookFromDevin } from "./self-report-devin";
 import { SELF_REPORT_AGENT_PID_KEY, selfReportAgentPidOf, selfReportMarkAgentPid } from "./self-report-ancestry";
 import { dirname, isAbsolute } from "node:path";
-import { markAgentPath } from "./agent-path";
 import { AGENT_ENV_KEY, agentEnvOf, markAgentEnv, withAgentEnv } from "./agent-env";
 import { deliveryHealth, deliveryHealthLine } from "./delivery-health";
 import { trackHookEvent, flushHookTelemetry } from "./hook-telemetry";
@@ -984,20 +968,6 @@ export async function evaluateHookEvent(
     if (canonicalInput !== rawInput) {
       parsed.tool_input = canonicalInput;
     }
-    // Text typed into a running shell (Codex `write_stdin`, Copilot
-    // `write_bash`) arrives outside `command`, the field every shell policy
-    // reads: moved there as the lines it runs, or refused below when it cannot
-    // be read as whole lines. See typed-shell-input.ts.
-    const typedInput = typedShellInput(cli, rawToolName, canonicalToolName, parsed.tool_input);
-    if (typedInput?.kind === "command") {
-      parsed.tool_input = { ...(parsed.tool_input as Record<string, unknown>), command: typedInput.command };
-    }
-    const unreadableTypedInput = typedInput?.kind === "unreadable" ? typedInput.why : undefined;
-    // Codex runs no hooks for what is typed into a shell it keeps open, so a
-    // Codex command that opens one is refused. See codex-interactive-session.ts.
-    const codexSession =
-      cli === "codex" ? codexCallOpensSession(canonicalEventType, canonicalToolName, parsed.tool_input) : null;
-
     // Extract session metadata from payload
     const sessionId = parsed.session_id as string | undefined;
     // An agent setup does not trace still gets its calls evaluated — only
@@ -1184,28 +1154,6 @@ export async function evaluateHookEvent(
           ANTIGRAVITY_PATH_GUARD_DESCRIPTION,
           antigravityPathGuard,
           ANTIGRAVITY_PATH_GUARD_MATCH,
-        );
-      }
-      // Typed text no shell policy could read is refused, outside the enabled
-      // set for the same reason, and only for the call that carries it.
-      if (
-        unreadableTypedInput !== undefined &&
-        canonicalEventType === "PreToolUse" &&
-        typedInputGuardActive(Boolean(activePause), cloudManagedPolicies)
-      ) {
-        registerPolicy(
-          TYPED_INPUT_GUARD_NAME,
-          TYPED_INPUT_GUARD_DESCRIPTION,
-          typedInputGuardFor(unreadableTypedInput),
-          TYPED_INPUT_GUARD_MATCH,
-        );
-      }
-      if (codexSession !== null && typedInputGuardActive(Boolean(activePause), cloudManagedPolicies)) {
-        registerPolicy(
-          CODEX_SESSION_GUARD_NAME,
-          CODEX_SESSION_GUARD_DESCRIPTION,
-          codexSessionGuardFor(codexSession),
-          CODEX_SESSION_GUARD_MATCH,
         );
       }
       // Recorded on every row once a machine is managed, whether or not a cloud
@@ -1777,7 +1725,7 @@ export async function handleHookEvent(
   // The agent process above this hook, for a Claude Code / Codex report call
   // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, markAgentEnv(markAgentPath(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload))),
+    eventType, cli, markAgentEnv(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)),
     agentSettingsPath === undefined ? undefined : { agentSettingsPath },
   );
 

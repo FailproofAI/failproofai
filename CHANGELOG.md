@@ -4,10 +4,8 @@
 
 ### Fixes
 
-- The always-on guard no longer refuses ordinary commands under an agent's own directory, as 1.0.18 and 1.0.19 did: running a script kept in `~/.hermes`, reading or writing data there, naming one of its files in a program or in text, `HERMES_HOME=` or `OPENCLAW_CONFIG_PATH=` in front of a command, a Homebrew `rg` after a pipe, and, from inside that directory, where a gateway's scheduled jobs run, a redirect to a path the line spells or sets, and a variable or `$(…)` whose value the line settles. Writes to agent settings and hook files are still refused (#1129)
-- The guard reads a quoted JSON argument as text, not as wildcards, so a long one is not refused (#1129)
-- A bracket no regular expression can hold (`[ABC-308]`) no longer makes the guard throw, which let the command through unchecked (#1129)
-- The Hermes and OpenClaw plugins send the agent's PATH, so the guard can tell a real `ls` or `grep` from one planted in its place (#1129)
+- The always-on guard (`block-failproofai-commands`) is 1.0.17's again: it refuses failproofai's own commands, uninstalling it, and changes to its own state, and nothing else. The checks 1.0.18 added for agents' settings and hook files, installed code and `node_modules/.bin`, which refused ordinary commands under an agent's own directory, are removed (#1129)
+- The Codex interactive-session guard and the check of text typed into a running shell, also added in 1.0.18, are removed: a command that opens a shell or REPL, and text sent to one, are no longer refused (#1129)
 
 ### Dependencies
 

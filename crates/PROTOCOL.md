@@ -73,12 +73,6 @@ each one, so none is ever taken from the payload the agent sent, and the
 daemon relays `stdin` untouched, so neither side needs a version bump: an
 older daemon carries them, and from an older client they are simply absent.
 
-- `failproofai_agent_path` (string, at most 16,384 characters): the client's
-  `PATH`, set only on a payload that names `grep`, `rg`, `jq`, `cat` or `tee`.
-  `block-failproofai-commands` decides whether a bare command word is the
-  standard tool from this PATH alone; without it (an older client, or the
-  Hermes and OpenClaw plugins, which call the daemon directly) nothing is
-  exempt.
 - `failproofai_report_agent_pid` (number): the agent process above the hook
   (the nearest that is not a shell or exec wrapper), on a Claude Code / Codex
   Self Reports call and on every agent's session-start and prompt events. The

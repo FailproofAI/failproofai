@@ -55,9 +55,6 @@ function baseMeta(payload, ctx, config, workspace) {
     session_id: c.sessionId ?? p.sessionId ?? c.sessionKey ?? p.sessionKey,
     tool_use_id: toolCallIdOf(p, c),
     cwd: workspace.resolveWorkspace(p, c, config) ?? process.cwd(),
-    // The PATH the agent's commands run with: the always-on guard reads a bare
-    // `ls` or `grep` as the real tool only where this finds it.
-    failproofai_agent_path: process.env.PATH,
     transcript_path: p.transcriptPath,
     stop_hook_active: p.stopHookActive === true,
     openclaw: {

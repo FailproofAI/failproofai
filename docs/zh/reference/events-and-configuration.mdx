@@ -12,45 +12,30 @@ icon: "list-tree"
 - Hook 触发与完成
 - 人工等待、输入、暂停和中断
 - 显式错误
-- 自报告（`self_report`）：agent 表示自身遇到阻塞
 
-每个事件均携带时间戳、会话 ID、agent ID、事件类型和环境信息。事件特定字段包含模型、工具、关联、结果、内容、耗时或错误数据。
-
-### `self_report` 事件
-
-当 agent 调用 [Self Reports](/zh/self-reports) 工具时写入。除公共字段外，还包含以下字段：
-
-| 字段 | 值 |
-| --- | --- |
-| `category` | agent 选择的类别，即使不在列表中也按原样记录 |
-| `detail` | agent 对阻塞原因的一句话描述，最多 2,000 个字符，按词截断（若单个词过长则显示 `[detail cut]`）；若未提供则为 `""` |
-| `source` | 来自编程 agent 时为 `mcp`（其 hook 或 failproofai 的 MCP 服务器），来自 Python 或 TypeScript SDK 时为 `sdk` |
-| `tool_call_id` | 模型为该调用分配的 ID（若已知） |
-| `integration` | 来源编程 agent 的标识，例如 `claude` 或 `hermes`（SDK 不设置此字段） |
-
-MCP 服务器自行记录的报告会归属于同一工作目录中最近 6 小时内该 agent 最新的会话，否则归属于 `unattributed` 会话。
+每个事件都包含时间戳、会话 ID、Agent ID、事件类型和环境信息。事件特定字段包含模型、工具、关联、结果、内容、持续时间或错误数据。
 
 ## 检查事件契约
 
 <Tabs>
-  <Tab title="Dashboard">
-    1. 打开 **trace → live events**。
-    2. 设置较短的时间窗口，并按环境、agent 和事件类型进行过滤。
-    3. 选择某个事件以检查其标准化字段和原始负载，然后打开其会话查看执行上下文。
-    4. 如果配对的耗时缺失，请验证开始和完成事件是否使用了相同的关联 ID。
+  <Tab title="控制台">
+    1. 打开 **Observe → Events**。
+    2. 设置较短的时间窗口，并按环境、Agent 和事件类型进行筛选。
+    3. 选择一个事件以检查其标准化字段和原始载荷，然后打开其会话查看执行上下文。
+    4. 如果缺少配对的持续时间，请确认开始事件和完成事件使用相同的关联 ID。
 
-    使用 Events 流将数据范围缩小到单次 agent 运行，并检查标准化事件字段。
+    使用事件流将数据缩小到单次 Agent 运行，并检查标准化事件字段。
 
-    ![带有环境、agent、会话和事件类型过滤器的实时 Events 流。](/images/dashboard/events-stream.png)
+    ![带有环境、Agent、会话和事件类型筛选器的实时事件流。](/images/dashboard/events-stream.png)
 
-    然后从事件跳转到其会话。Trace 视图显示该事件前后发生的内容，当仅凭负载难以判断时尤为必要。
+    然后跟随事件进入其会话。追踪视图显示该事件前后发生的内容，当载荷本身不明确时，这一信息尤为必要。
 
-    ![用于在执行上下文中检查事件的关联会话 trace。](/images/dashboard/session-detail.png)
+    ![用于在执行上下文中检查事件的关联会话追踪。](/images/dashboard/session-detail.png)
 
-    当配对事件或耗时缺失时，请在两个视图中对比关联 ID 和时间戳。
+    当配对事件或持续时间缺失时，请在两个视图中对比关联 ID 和时间戳。
   </Tab>
   <Tab title="CLI">
-    先查找有效的过滤条件值，再获取某个会话的完整事件负载：
+    先获取有效的筛选值，再拉取某个会话的完整事件载荷：
 
     ```bash
     fp list event_types
@@ -62,49 +47,32 @@ MCP 服务器自行记录的报告会归属于同一工作目录中最近 6 小�
       --full
     ```
 
-    使用 `fp --json events ... --fields ts,event_type,session_id,payload` 进行机器可读格式的检查。
+    使用 `fp --json events ... --fields ts,event_type,session_id,payload` 进行机器可读的检查。
   </Tab>
 </Tabs>
 
-## 保留的 SDK 字段
+## SDK 保留字段
 
-请勿将 `timestamp`、`session_id`、`agent_id`、`type` 或 `environment` 用作自定义 Python SDK 字段。工具结果耗时等配对事件的持续时间由 SDK 自动计算，不能手动提供。
+请勿将 `timestamp`、`session_id`、`agent_id`、`type` 或 `environment` 用作自定义 Python SDK 字段。工具结果持续时间等配对事件的持续时间由 SDK 自动计算，无法手动提供。
 
 ## 本地边界
 
-- Failproof AI 状态存储在 `~/.failproofai` 下，除非显式配置了其他路径。
-- `failproofai-sdk` 始终将数据写入 `~/.failproofai/custom-agents`。`FAILPROOFAI_HOME` 可重定位该主目录；`custom-agents` 路径段始终会被追加，因此写入目录不能位于其外部。只有 SDK 自身的 `configure(base_dir=...)` 才会写入其他位置。`AGENTEYE_HOME` 由旧版 `agenteye-collector` 读取以确定监控目标，不再影响 SDK 的写入位置。
+- Failproof AI 的状态默认存储在 `~/.failproofai` 下，除非明确配置了其他路径。
+- `failproofai-sdk` 始终在 `~/.failproofai/custom-agents` 下进行缓冲写入。`FAILPROOFAI_HOME` 可重新定位该主目录；`custom-agents` 段始终会被追加，因此缓冲目录无法置于其外部。只有 SDK 自身的 `configure(base_dir=...)` 才会写入其他位置。`AGENTEYE_HOME` 由旧版 `agenteye-collector` 读取以确定监控目标，不再影响 SDK 的写入位置。
 - 环境标签可通过 SDK 配置或 `AGENTEYE_ENVIRONMENT` 设置。
-- Daemon 凭证与非敏感设置分开存储。
-- `~/.failproofai/self-report.json` 保存所有读取方使用的有效 [Self Reports](/zh/self-reports) 设置：daemon 的 MCP 服务器、`failproofai mcp`、两个 SDK 以及 `failproofai self-report status`。Self Reports 默认开启：文件缺失表示以默认类别开启，文件无法解析表示关闭。已连接 Failproof AI Cloud 的机器始终处于开启状态，无论文件内容如何。
+- 守护进程凭据与非敏感设置分开存储。
 
-请使用稳定、低基数的环境名称。Daemon 环境标签不支持逗号。
+请使用稳定、低基数的环境名称。守护进程环境标签不支持逗号。
 
-### `self-report.json`
-
-```json
-{
-  "version": 1,
-  "enabled": true,
-  "source": "cloud",
-  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
-  "guidance": null,
-  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
-  "updatedAt": "2026-11-25T10:00:00Z"
-}
-```
-
-`source` 为 `cloud` 表示 `failproofaid` 根据您组织的设置写入，为 `local` 表示 failproofai 在本机写入：当文件缺失时，`policies --install` 和 `config` 会将其写为开启状态；`failproofai self-report enable` 或 `disable` 会重新写入该文件。文件以原子方式写入，权限为 0644，因此以其他账户运行的 agent 进程也可读取。`FAILPROOFAI_HOME` 会将其与 `~/.failproofai` 下的其他文件一同迁移；`FAILPROOFAI_SELF_REPORT_PORT` 在 daemon 启动时读取，用于设置端口。
-
-## 更改环境标签
+## 修改环境标签
 
 <Tabs>
-  <Tab title="Dashboard">
-    环境标签由发送方的 SDK 或 Failproof daemon 指定。更改后，打开 **trace → sessions**，使用环境过滤器确认新会话携带了新值。已有会话保留其原始环境标签。
+  <Tab title="控制台">
+    环境标签由发出事件的 SDK 或 Failproof 守护进程分配。修改后，打开 **Observe → Sessions** 并使用环境筛选器确认新会话携带了新值。已有会话将保留其原始环境标签。
 
   </Tab>
   <Tab title="CLI">
-    对于 `failproofai-sdk`，可在代码中或通过其旧版环境变量配置环境。更改机器级别设置时，请重新运行 daemon 配置。
+    对于 `failproofai-sdk`，可在代码中配置环境，也可使用其旧版环境变量。修改机器级别设置时，请重新运行守护进程配置。
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

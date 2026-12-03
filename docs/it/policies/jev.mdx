@@ -1,16 +1,16 @@
 ---
-title: "Politiche Jev"
+title: "Jev policies"
 description: "Aggiungi la revisione live di Jev alle chiamate di strumenti controllate, quindi ispezionala prima di applicare le sue decisioni."
 icon: "shield-check"
 ---
 
-Jev legge una chiamata di strumento rispetto a ciò che la persona ha chiesto all'agente di fare. Usalo quando una politica di corrispondenza di stringa blocca un lavoro valido o perde un'azione rischiosa che necessita di contesto. Risponde insieme alle tue politiche al gate `PreToolUse` o `PermissionRequest`. Per un punteggio **dopo** la fine di una sessione, usa [valutazioni Jev](/it/evaluations/jev).
+Jev legge una chiamata di strumento rispetto a ciò che la persona ha chiesto all'agente di fare. Usalo quando una policy di corrispondenza di stringhe blocca un lavoro valido o perde un'azione rischiosa che necessita di contesto. Risponde insieme alle tue policy al gate `PreToolUse` o `PermissionRequest`. Per un punteggio **dopo** la fine di una sessione, usa [Jev evaluations](/it/evaluations/jev).
 
-## Inizia in modalità di osservazione
+## Inizia in modalità osservazione
 
 Installa Failproof AI e allega hook a un [harness supportato](/it/reference/harnesses). Usa failproofai 1.0.8-beta.0 o successivo.
 
-Failproof AI non include controlli Jev. Installali come un pacchetto, altrimenti Jev non ha nulla da chiedere e non viene mai chiamato:
+Failproof AI non include controlli Jev. Installali come pack, altrimenti Jev non ha nulla da chiedere e non viene mai chiamato:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
@@ -18,7 +18,7 @@ failproofai policies add FailproofAI/jev-policies
 
 Quindi scegli come le richieste raggiungono Jev:
 
-| Percorso | Primo passo |
+| Route | Primo step |
 | --- | --- |
 | FailproofAI Cloud | Connettiti con una chiave **machine** con `jev:evaluate`. Su una macchina senza configurazione Jev, `failproofai config` attiva Jev in modalità osservazione. |
 | Il tuo provider | Nel dashboard locale, apri **Settings → Jev**, scegli il provider, incolla il suo token e seleziona **observe**. Oppure esegui `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
@@ -30,16 +30,16 @@ failproofai jev status
 failproofai jev test
 ```
 
-`test` controlla l'endpoint. Per verificare il percorso dell'hook, chiedi a un agente con hook di usare il suo strumento di lettura file su `README.md`. Conferma che la chiamata dello strumento appaia nella sessione, quindi ispeziona **Policies → Activity** nel [dashboard locale](/it/reference/local-dashboard#review-policy-activity). Il conteggio Jev in `status` dovrebbe aumentare. La modalità osservazione registra ciò che Jev avrebbe deciso mentre il risultato della politica esistente si applica ancora.
+`test` controlla l'endpoint. Per verificare il percorso dell'hook, chiedi a un agente hooked di usare il suo strumento di lettura file su `README.md`. Conferma che la chiamata di strumento appaia nella sessione, quindi ispeziona **Policies → Activity** nel [dashboard locale](/it/reference/local-dashboard#review-policy-activity). Il conteggio Jev in `status` dovrebbe aumentare. La modalità osservazione registra ciò che Jev avrebbe deciso mentre il tuo risultato di policy esistente continua ad applicarsi.
 
 ## Decidi quando applicare
 
-Una politica **hard** ha sempre l'ultima parola. Jev può cancellare un deny solo da una politica esplicitamente marcata **reviewable** e solo quando ha verificato la preoccupazione denominata di quella politica. Vedi [autorità della politica](/it/policies/authority) prima di fare affidamento su un'autorizzazione. Jev può anche avvertire o negare autonomamente. Se non può rispondere, il risultato della politica decide quella chiamata.
+Una policy **hard** ha sempre l'ultima parola. Jev può cancellare un deny solo da una policy esplicitamente contrassegnata **reviewable** e solo quando ha controllato il problema denominato di quella policy. Vedi [policy authority](/it/policies/authority) prima di fare affidamento su un'autorizzazione. Jev può anche avvertire o negare autonomamente. Se non può rispondere, il risultato della policy decide quella chiamata.
 
-Una volta che i risultati dell'osservazione sembrano corretti, passa alla modalità enforce in **Settings → Jev** oppure esegui:
+Una volta che i risultati dell'osservazione sembrano corretti, passa alla modalità enforce in **Settings → Jev** o esegui:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-Per URL del provider, chiavi Cloud, configurazione, fallback e dati inviati con ogni richiesta, consulta il [riferimento di integrazione Jev](/it/reference/jev).
+Per URL dei provider, chiavi Cloud, configurazione, fallback e dati inviati con ogni richiesta, vedi il [Jev integration reference](/it/reference/jev).

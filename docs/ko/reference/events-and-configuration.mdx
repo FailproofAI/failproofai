@@ -1,56 +1,41 @@
 ---
-title: "이벤트와 구성"
-description: "이벤트 모델, 환경, 로컬 스토리지, 구성 경계에 대한 레퍼런스입니다."
+title: "이벤트 및 구성"
+description: "이벤트 모델, 환경, 로컬 스토리지, 구성 경계에 대한 참조 문서입니다."
 icon: "list-tree"
 ---
 
 ## 이벤트 패밀리
 
-- 에이전트 시작, 종료, 일시정지, 재개
+- 에이전트 시작, 종료, 일시 중지, 재개
 - 모델 요청 및 응답
 - 도구 사용 및 결과
 - 훅 트리거 및 완료
-- 사람 대기, 입력, 일시정지, 중단
+- 사람 대기, 입력, 일시 중지, 중단
 - 명시적 오류
-- 셀프 리포트(`self_report`): 에이전트가 막혔다고 보고하는 경우
 
-모든 이벤트에는 타임스탬프, 세션 ID, 에이전트 ID, 이벤트 유형, 환경 정보가 포함됩니다. 이벤트별 필드에는 모델, 도구, 상관관계, 결과, 콘텐츠, 소요 시간, 오류 데이터가 담깁니다.
-
-### `self_report` 이벤트
-
-에이전트가 [Self Reports](/ko/self-reports) 도구를 호출할 때 기록됩니다. 공통 필드 외에 다음 필드를 포함합니다:
-
-| 필드 | 값 |
-| --- | --- |
-| `category` | 에이전트가 선택한 카테고리로, 목록에 없는 값이더라도 그대로 기록됩니다 |
-| `detail` | 에이전트가 한 문장으로 설명한 막힌 이유로, 최대 2,000자이며 단어 사이에서 잘립니다(단일 단어가 더 길 경우 `[detail cut]`으로 표시됩니다). 설명이 없으면 `""` |
-| `source` | 코딩 에이전트(훅 또는 failproofai의 MCP 서버)에서 오면 `mcp`, Python 또는 TypeScript SDK에서 오면 `sdk` |
-| `tool_call_id` | 알 수 있는 경우 모델이 해당 호출에 부여한 ID |
-| `integration` | 출처 코딩 에이전트 이름(예: `claude` 또는 `hermes`). SDK에서는 설정되지 않습니다 |
-
-MCP 서버가 직접 기록한 리포트는 동일한 작업 디렉터리에서 최근 6시간 이내에 열린 해당 에이전트의 가장 최신 세션에 귀속되며, 해당 세션이 없으면 `unattributed` 세션에 귀속됩니다.
+모든 이벤트에는 타임스탬프, 세션 ID, 에이전트 ID, 이벤트 유형, 환경 정보가 포함됩니다. 이벤트별 필드에는 모델, 도구, 상관관계, 결과, 콘텐츠, 지속 시간, 오류 데이터가 담깁니다.
 
 ## 이벤트 계약 검사
 
 <Tabs>
   <Tab title="대시보드">
-    1. **trace → live events**를 엽니다.
-    2. 짧은 시간 범위를 설정하고 환경, 에이전트, 이벤트 유형으로 필터링합니다.
-    3. 이벤트를 선택해 정규화된 필드와 원시 페이로드를 검사하고, 세션을 열어 실행 컨텍스트를 확인합니다.
-    4. 쌍을 이루는 소요 시간이 없다면, 시작 이벤트와 완료 이벤트가 동일한 상관관계 ID를 사용하는지 확인합니다.
+    1. **Observe → Events**를 엽니다.
+    2. 짧은 시간 범위를 설정하고 환경, 에이전트, 이벤트 유형별로 필터링합니다.
+    3. 이벤트를 선택하여 정규화된 필드와 원시 페이로드를 검사한 다음, 해당 세션을 열어 실행 컨텍스트를 확인합니다.
+    4. 쌍으로 연결된 지속 시간이 없는 경우, 시작 이벤트와 완료 이벤트가 동일한 상관관계 ID를 사용하는지 확인합니다.
 
-    이벤트 스트림을 사용해 데이터를 특정 에이전트 실행으로 좁히고 정규화된 이벤트 필드를 검사합니다.
+    Events 스트림을 사용하여 데이터를 단일 에이전트 실행으로 좁히고 정규화된 이벤트 필드를 검사합니다.
 
-    ![환경, 에이전트, 세션, 이벤트 유형 필터가 적용된 라이브 이벤트 스트림.](/images/dashboard/events-stream.png)
+    ![환경, 에이전트, 세션, 이벤트 유형 필터가 있는 실시간 Events 스트림.](/images/dashboard/events-stream.png)
 
-    그런 다음 이벤트를 통해 해당 세션으로 이동합니다. 트레이스는 이벤트 직전과 직후에 발생한 일을 보여주며, 페이로드만으로는 판단이 모호할 때 필요합니다.
+    그런 다음 이벤트에서 해당 세션으로 이동합니다. 트레이스는 이벤트 직전과 직후에 발생한 일을 보여주며, 페이로드만으로는 모호한 상황을 파악할 때 필수적입니다.
 
-    ![실행 컨텍스트에서 이벤트를 검사하는 데 사용하는 연결된 세션 트레이스.](/images/dashboard/session-detail.png)
+    ![실행 컨텍스트에서 이벤트를 검사하는 데 사용되는 연결된 세션 트레이스.](/images/dashboard/session-detail.png)
 
-    쌍을 이루는 이벤트나 소요 시간이 없을 때는 두 보기에서 상관관계 ID와 타임스탬프를 비교합니다.
+    쌍으로 연결된 이벤트나 지속 시간이 없는 경우, 두 보기 모두에서 상관관계 ID와 타임스탬프를 비교합니다.
   </Tab>
   <Tab title="CLI">
-    유효한 필터 값을 확인한 후 하나의 세션에 대한 전체 이벤트 페이로드를 가져옵니다:
+    유효한 필터 값을 확인한 다음, 하나의 세션에 대한 전체 이벤트 페이로드를 가져옵니다:
 
     ```bash
     fp list event_types
@@ -68,43 +53,26 @@ MCP 서버가 직접 기록한 리포트는 동일한 작업 디렉터리에서 
 
 ## 예약된 SDK 필드
 
-Python SDK의 커스텀 필드로 `timestamp`, `session_id`, `agent_id`, `type`, `environment`를 사용하지 마십시오. 도구 결과 소요 시간 등 쌍을 이루는 이벤트 소요 시간은 SDK가 계산하므로 수동으로 입력할 수 없습니다.
+`timestamp`, `session_id`, `agent_id`, `type`, `environment`는 Python SDK의 커스텀 필드로 사용하지 마십시오. 도구 결과 지속 시간 등 쌍으로 연결된 이벤트 지속 시간은 SDK에서 계산하므로 수동으로 제공할 수 없습니다.
 
 ## 로컬 경계
 
-- Failproof AI 상태는 명시적으로 다르게 구성하지 않는 한 `~/.failproofai` 아래에 저장됩니다.
-- `failproofai-sdk`는 항상 `~/.failproofai/custom-agents` 아래에 스풀링합니다. `FAILPROOFAI_HOME`은 해당 홈 경로를 변경하며, `custom-agents` 세그먼트는 항상 추가되므로 스풀을 그 외부에 둘 수 없습니다. SDK 자체의 `configure(base_dir=...)`만 다른 위치에 씁니다. `AGENTEYE_HOME`은 이전 `agenteye-collector`가 감시 대상을 선택할 때 읽는 값으로, 더 이상 SDK가 쓰는 위치에는 영향을 주지 않습니다.
+- Failproof AI 상태는 별도로 구성하지 않는 한 `~/.failproofai` 아래에 저장됩니다.
+- `failproofai-sdk`는 항상 `~/.failproofai/custom-agents` 아래에 스풀링됩니다. `FAILPROOFAI_HOME`은 해당 홈 디렉터리를 재배치하며, `custom-agents` 세그먼트는 항상 추가되므로 스풀을 그 밖에 배치할 수 없습니다. SDK 자체의 `configure(base_dir=...)`만 다른 위치에 씁니다. `AGENTEYE_HOME`은 구버전 `agenteye-collector`에서 감시 대상을 선택할 때 읽으며, 더 이상 SDK의 쓰기 위치에 영향을 주지 않습니다.
 - 환경 레이블은 SDK 구성 또는 `AGENTEYE_ENVIRONMENT`를 통해 설정할 수 있습니다.
 - 데몬 자격 증명은 비밀이 아닌 설정과 별도로 저장됩니다.
-- `~/.failproofai/self-report.json`에는 모든 리더가 사용하는 유효한 [Self Reports](/ko/self-reports) 설정이 저장됩니다: 데몬의 MCP 서버, `failproofai mcp`, 두 SDK, 그리고 `failproofai self-report status`가 이를 읽습니다. Self Reports는 기본적으로 활성화됩니다. 파일이 없으면 기본 카테고리와 함께 활성화된 것으로 간주하고, 파일을 파싱할 수 없으면 비활성화된 것으로 간주합니다. Failproof AI Cloud에 연결된 머신은 파일 내용에 관계없이 항상 활성화 상태입니다.
 
-안정적이고 카디널리티가 낮은 환경 이름을 사용하십시오. 쉼표는 데몬 환경 레이블에서 지원되지 않습니다.
-
-### `self-report.json`
-
-```json
-{
-  "version": 1,
-  "enabled": true,
-  "source": "cloud",
-  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
-  "guidance": null,
-  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
-  "updatedAt": "2026-11-25T10:00:00Z"
-}
-```
-
-`source`는 `failproofaid`가 조직 설정에서 파일을 작성한 경우 `cloud`, failproofai가 이 머신에서 로컬로 작성한 경우 `local`입니다. `policies --install`과 `config`는 파일이 없을 때 활성화 상태로 작성하고, `failproofai self-report enable` 또는 `disable`은 파일을 다시 씁니다. 파일은 모드 0644로 원자적으로 작성되므로 다른 계정으로 실행 중인 에이전트 프로세스도 읽을 수 있습니다. `FAILPROOFAI_HOME`은 `~/.failproofai`의 나머지와 함께 파일을 이동시키고, 데몬 시작 시 읽히는 `FAILPROOFAI_SELF_REPORT_PORT`는 포트를 설정합니다.
+안정적이고 카디널리티가 낮은 환경 이름을 사용하십시오. 데몬 환경 레이블에는 쉼표가 지원되지 않습니다.
 
 ## 환경 레이블 변경
 
 <Tabs>
   <Tab title="대시보드">
-    환경 레이블은 이를 발행하는 SDK 또는 Failproof 데몬이 지정합니다. 레이블을 변경한 후 **trace → sessions**를 열고 환경 필터를 사용해 새 세션에 새 값이 적용되는지 확인합니다. 기존 세션은 원래 환경을 그대로 유지합니다.
+    환경 레이블은 이벤트를 발생시키는 SDK 또는 Failproof 데몬이 할당합니다. 레이블을 변경한 후에는 **Observe → Sessions**를 열고 환경 필터를 사용하여 새 세션이 변경된 값을 가지는지 확인합니다. 기존 세션은 원래 환경을 유지합니다.
 
   </Tab>
   <Tab title="CLI">
-    `failproofai-sdk`의 경우 코드에서 환경을 구성하거나 레거시 환경 변수를 사용합니다. 머신 수준 설정을 변경할 때는 데몬 구성을 다시 실행합니다.
+    `failproofai-sdk`의 경우, 코드에서 또는 레거시 환경 변수를 통해 환경을 구성합니다. 머신 수준 설정을 변경할 때는 데몬 구성을 다시 실행합니다.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

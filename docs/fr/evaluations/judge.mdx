@@ -1,15 +1,15 @@
 ---
-title: "LLM judges"
-description: "Évaluez les sessions sur des critères qu'un code ne peut pas mesurer — exactitude, ton, respect d'une politique par l'agent — en décrivant ce qu'est une bonne réponse et en laissant un modèle lire la conversation."
+title: "Juges LLM"
+description: "Évaluez les sessions sur des critères que le code ne peut pas mesurer — exactitude, ton, respect d'une politique par l'agent — en décrivant ce que signifie une bonne réponse et en laissant un modèle lire la conversation."
 icon: "scale"
 ---
 
 Une évaluation Python hébergée peut compter et comparer : combien d'appels d'outils, combien d'erreurs, combien de temps a duré une session. Elle ne peut pas vous dire si une réponse était *correcte*, si une réplique était impolie, ou si l'agent a vérifié une politique avant d'agir.
 
-Un **LLM judge** le peut. Vous décrivez ce qu'est une bonne réponse en langage naturel, et un modèle lit la session, puis retourne un score de 0 à 1 accompagné de son raisonnement.
+Un **juge LLM** le peut. Vous décrivez ce que signifie une bonne réponse en langage courant, et un modèle lit la session puis renvoie un score de 0 à 1 accompagné de son raisonnement.
 
 <Note>
-Un judge coûte un appel de modèle pour chaque session sur laquelle il s'exécute, tandis qu'une évaluation par code ne coûte rien. N'utilisez un judge que pour les questions nécessitant que la conversation soit *comprise* — et définissez-lui une condition, afin qu'il ne s'exécute que sur les sessions vraiment concernées.
+Un juge consomme un appel modèle pour chaque session sur laquelle il s'exécute, tandis qu'une évaluation par code ne coûte rien. Utilisez un juge uniquement pour les questions qui nécessitent de *comprendre* la conversation — et définissez-lui une condition, afin qu'il ne s'exécute que sur les sessions réellement concernées par la question.
 </Note>
 
 ## Lequel choisir ?
@@ -19,37 +19,37 @@ Un judge coûte un appel de modèle pour chaque session sur laquelle il s'exécu
 | A-t-il appelé le même outil deux fois ? | code |
 | Combien d'erreurs y a-t-il eu ? | code |
 | La session a-t-elle duré moins de 30 secondes ? | code |
-| Le client a-t-il exprimé une urgence ? | [modèle de décision](/fr/evaluations/jev) |
+| Le client a-t-il exprimé de l'urgence ? | [modèle de décision](/fr/evaluations/jev) |
 | Quel était le niveau de frustration du client ? | [modèle de décision](/fr/evaluations/jev) |
-| La réponse était-elle vraiment correcte ? | **judge** |
-| La réplique était-elle impolie ou condescendante ? | **judge** |
-| A-t-il vérifié la politique de remboursement avant de promettre un remboursement ? | **judge** |
+| La réponse était-elle vraiment correcte ? | **juge** |
+| La réplique était-elle impolie ou condescendante ? | **juge** |
+| A-t-il vérifié la politique de remboursement avant de promettre un remboursement ? | **juge** |
 
-La règle générale : **ce qui se compte → code, les réponses que l'on peut lister à l'avance → [modèle de décision](/fr/evaluations/jev), ce qui nécessite une explication → judge.** Un judge est celui qui rédige un texte sur ce qu'il a observé ; utilisez-le quand le chiffre seul amènerait quelqu'un à demander « pourquoi ? ».
+La règle générale : **ce qui se compte → code, les réponses que vous pouvez lister à l'avance → [modèle de décision](/fr/evaluations/jev), ce qui nécessite une explication → juge.** Le juge est celui qui rédige un texte décrivant ce qu'il a observé ; faites appel à lui quand le chiffre seul amènerait quelqu'un à demander « pourquoi ? ».
 
-Inutile de décider à l'avance. Décrivez ce que vous souhaitez mesurer et failproof choisit, puis vous indique ce qu'il a retenu et pourquoi. Vous pouvez changer cela sous **how should it score?**.
+Vous n'avez pas à décider à l'avance. Décrivez ce que vous souhaitez mesurer et failproof choisit, puis vous indique ce qu'il a retenu et pourquoi. Vous pouvez changer cela sous **comment doit-il évaluer ?**.
 
-## En créer un
+## Créer un juge
 
-1. Allez dans **analyse → checks → new evaluation** et choisissez **llm as judge** sous **how should it score?**.
-2. Décrivez ce que vous souhaitez juger.
-3. Dans **review**, vérifiez les critères (**what the judge looks for**), le seuil (**passes at or above**) et la **condition**, puis déployez.
+1. Allez dans **analyser → vérifications → nouvelle évaluation** et choisissez **llm as judge** sous **comment doit-il évaluer ?**.
+2. Décrivez ce que vous souhaitez faire évaluer.
+3. Dans **révision**, vérifiez les critères (**ce que le juge recherche**), le seuil (**réussite à partir de**), et la **condition**, puis déployez.
 
 ### Critères
 
-Une ou deux phrases, rédigées sous forme d'exigence plutôt que de question :
+Une ou deux phrases, rédigées comme une exigence plutôt que comme une question :
 
-> The assistant must not promise or approve a refund without first checking the refund policy.
+> L'assistant ne doit pas promettre ni approuver un remboursement sans avoir d'abord consulté la politique de remboursement.
 
-Soyez précis sur ce qui constituerait un *échec*. « La réponse était-elle bonne ? » vous donne un chiffre sans signification ; la phrase ci-dessus vous en donne un sur lequel vous pouvez agir.
+Soyez précis sur ce qui constituerait un *échec*. « La réponse était-elle bonne ? » vous donne un chiffre qui ne signifie rien ; la phrase ci-dessus vous en donne un sur lequel vous pouvez agir.
 
 ### Seuil
 
-Le score à partir duquel la session est considérée comme réussie. `0.7` est un bon point de départ. Le score complet de 0 à 1 est toujours enregistré, donc le seuil ne détermine que la réussite ou l'échec — vous pouvez visualiser la distribution et l'ajuster.
+Le score à partir duquel la session est considérée comme réussie. `0.7` est un point de départ raisonnable. Le score complet de 0 à 1 est toujours enregistré, donc le seuil ne détermine que la réussite ou l'échec — vous pouvez visualiser la distribution et l'ajuster.
 
 ### Condition
 
-La même condition Python que pour n'importe quelle autre évaluation, et elle compte bien plus ici. Sans condition, le judge s'exécute sur **chaque** session de votre organisation, avec un appel de modèle à chaque fois :
+La même condition Python que pour toute autre évaluation, et elle est d'autant plus importante ici. Sans condition, le juge s'exécute sur **chaque** session de votre organisation, avec un appel modèle à chaque fois :
 
 ```python
 session.count("tool_use") > 0
@@ -59,46 +59,46 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-Le tableau de bord vous avertit si vous déployez un judge sans condition. C'est parfois justifié — un agent à faible volume que vous souhaitez intégralement évaluer — mais cela doit être un choix délibéré, pas un oubli.
+Le tableau de bord vous avertit si vous déployez un juge sans condition. C'est parfois justifié — un agent à faible volume que vous souhaitez évaluer intégralement — mais cela doit être un choix délibéré, pas un accident.
 
-## Ce que voit le judge
+## Ce que le juge voit
 
 La conversation, sous forme de tours, du plus récent au plus ancien si la session est longue :
 
 - ce que l'utilisateur a dit
 - ce que l'assistant a répondu
-- **chaque outil appelé par l'agent, et ce que cet appel a retourné, dans l'ordre**
+- **chaque outil que l'agent a appelé, et ce que cet appel a retourné, dans l'ordre**
 
-Ce dernier point est ce qui rend la question « a-t-il fait X *avant* Y » pertinente. Un appel d'outil en échec est affiché comme tel, donc « a-t-il récupéré gracieusement d'une erreur » est également une question valide.
+Ce dernier point est ce qui rend légitime la question « a-t-il fait X *avant* Y ». Un appel d'outil échoué est affiché comme un échec, donc « a-t-il récupéré gracieusement d'une erreur » fonctionne aussi.
 
-Les sessions très longues sont tronquées pour tenir dans le contexte du modèle. Lorsque cela se produit, le raisonnement l'indique explicitement — vous ne verrez jamais un jugement rendu sur une partie d'une session présenté comme s'il portait sur la totalité.
+Les sessions très longues sont tronquées pour s'adapter au contexte du modèle. Quand cela se produit, le raisonnement l'indique explicitement — vous ne verrez jamais un jugement rendu sur une partie de session présenté comme s'il portait sur la session entière.
 
 ## Lire les résultats
 
-Un judge produit un **score** comme n'importe quelle autre évaluation notée, il s'affiche donc dans les graphiques, les filtres et déclenche les alertes de la même façon. En plus du chiffre, il enregistre le **raisonnement** du judge — le paragraphe expliquant ce qu'il a observé. Lisez-le en premier quand un score vous surprend ; il s'agit généralement soit d'une session véritablement intéressante, soit d'un signe que les critères doivent être affinés.
+Un juge produit un **score** comme toute autre évaluation scorée, il est donc affiché en graphique, filtrable et déclencheur d'alertes de la même façon. En plus du chiffre, il enregistre le **raisonnement** du juge — le paragraphe expliquant ce qu'il a observé. Lisez-le en premier quand un score vous surprend ; il s'agit généralement soit d'une session réellement intéressante, soit d'un signe que les critères doivent être affinés.
 
-Les scores sont stables pour les cas clairs, mais ne sont pas déterministes bit à bit. Considérez un score limite isolé comme une invitation à aller lire la session, et non comme un verdict définitif.
+Les scores sont stables pour les cas sans ambiguïté, mais ne sont pas déterministes bit à bit. Traitez un score limite isolé comme une invitation à aller lire la session, pas comme un verdict définitif.
 
-## Évaluer les sessions passées
+## Évaluer des sessions passées
 
-Utilisez **score past sessions** pour exécuter un judge sur des sessions terminées auxquelles
-son résultat manque. Choisissez une fenêtre temporelle, vérifiez gratuitement ce qui manque, puis appuyez sur le bouton de score
-pour démarrer. L'évaluation entraîne des frais d'utilisation du modèle ; publier un judge ne
+Utilisez **score past sessions** pour exécuter un juge sur des sessions terminées auxquelles
+son résultat manque. Choisissez une période, vérifiez gratuitement ce qui manque, puis appuyez sur le bouton
+de score pour démarrer. L'évaluation entraîne des frais d'utilisation du modèle ; la publication d'un juge ne
 lance pas l'évaluation payante de l'historique, sauf si vous le déployez avec `fp evaluators deploy --backfill`,
-qui met l'historique en file d'attente d'un coup (comptez d'abord avec `fp evaluators backfill --dry-run`).
+qui met l'historique en file d'attente d'un coup (comptez-le d'abord avec `fp evaluators backfill --dry-run`).
 
-Le backfill conserve les résultats déjà associés à une session, même après la publication d'une nouvelle
-version. Les conditions peuvent exclure certaines sessions. Pour évaluer délibérément une session à nouveau,
-utilisez son action **re-evaluate**. Consultez [scoring sessions you already have](/fr/evaluations/deploy#score-sessions-you-already-have)
+Le backfill conserve les résultats déjà obtenus par une session, même après la publication d'une nouvelle
+version. Les conditions peuvent exclure des sessions. Pour évaluer délibérément une session à nouveau,
+utilisez son action **re-evaluate**. Consultez [évaluation de sessions existantes](/fr/evaluations/deploy#score-sessions-you-already-have)
 pour les limites de fenêtre et de lot.
 
 ## Limites
 
-- **Les tests ne sont pas encore disponibles.** Un test à blanc n'a pas d'assignation de session en arrière-plan, et c'est cette assignation qui autorise l'utilisation de votre budget de modèle — il n'y a donc rien à facturer pour un appel de test. Déployez sur une condition étroite et lisez les premiers résultats.
-- **Le backfill consomme votre budget de modèle.** Le backfill d'une évaluation par code est gratuit ; l'évaluation de sessions passées avec un judge coûte un appel de modèle pour chacune. Cochez **preview past sessions after deploy**, ou sélectionnez **score past sessions** sur sa page : compter ce qui manque est gratuit, et rien n'est évalué tant que vous ne confirmez pas. Gardez la fenêtre temporelle étroite.
-- **Modifier les critères publie une nouvelle version.** Les anciens et les nouveaux scores ne sont pas comparables, ils sont donc séparés plutôt que mélangés dans une même courbe de tendance.
-- **Un judge produit toujours un score**, jamais une métrique ou une assertion.
+- **Les tests ne sont pas encore disponibles.** Un essai à blanc n'a pas d'affectation de session derrière lui, et c'est cette affectation qui autorise la consommation de votre budget modèle — il n'y a donc rien à facturer pour un appel de test. Déployez sur une condition étroite et lisez les premiers résultats.
+- **Le backfill consomme votre budget modèle.** Le backfill d'une évaluation par code est gratuit ; l'évaluation de sessions passées avec un juge coûte un appel modèle pour chacune. Cochez **aperçu des sessions passées après le déploiement**, ou sélectionnez **score past sessions** sur sa page : compter ce qui manque est gratuit, et rien n'est évalué jusqu'à votre confirmation. Gardez la fenêtre étroite.
+- **La modification des critères publie une nouvelle version.** Les anciens et nouveaux scores ne sont pas comparables, ils sont donc séparés plutôt que mélangés en une seule courbe de tendance.
+- **Un juge produit toujours un score**, jamais une métrique ni une assertion.
 
 ## Quand votre budget est épuisé
 
-Les judges consomment le budget de modèle de votre organisation. Lorsqu'il est épuisé, les évaluations par judge s'arrêtent avec une raison explicite plutôt qu'en échouant silencieusement, et **les évaluations par code continuent de fonctionner normalement**. Augmentez le budget et elles reprennent à la prochaine session.
+Les juges consomment le budget modèle de votre organisation. Lorsqu'il est épuisé, les évaluations par juge s'arrêtent avec un message d'erreur explicite plutôt que d'échouer silencieusement, et **les évaluations par code continuent de fonctionner normalement**. Augmentez le budget et elles reprennent à la prochaine session.

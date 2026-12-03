@@ -1,12 +1,12 @@
 ---
-title: "Máy chủ MCP"
-description: "Kết nối Claude, Cursor, Codex hoặc bất kỳ ứng dụng khách MCP nào với Failproof AI Cloud, sử dụng quyền của chính bạn."
+title: "MCP server"
+description: "Kết nối Claude, Cursor, Codex hoặc một MCP client khác với Failproof AI Cloud, sử dụng quyền hạn của riêng bạn."
 icon: "plug"
 ---
 
-Kết nối một công cụ AI với Failproof AI Cloud và làm việc với dữ liệu của các agent từ công cụ đó. Công cụ của bạn có thể truy vấn các phiên và sự kiện, chạy SQL chỉ đọc, đọc bảng điều khiển, cảnh báo, thông tin chi tiết, kiểm toán và chính sách, và nếu bạn có quyền, thực hiện các thay đổi như tạo cảnh báo hoặc triển khai chính sách.
+Kết nối một công cụ AI với Failproof AI Cloud và làm việc với dữ liệu của các agent của bạn từ đó. Công cụ của bạn có thể truy vấn các phiên và sự kiện, chạy SQL chỉ đọc, đọc bảng điều khiển, cảnh báo, thông tin chi tiết, kiểm toán và chính sách, và nếu bạn có quyền hạn, có thể thực hiện các thay đổi như tạo cảnh báo hoặc triển khai chính sách.
 
-Mỗi lệnh gọi chạy với **quyền riêng của bạn**, trong **một** tổ chức bạn chọn khi kết nối.
+Mỗi lệnh gọi chạy với **quyền hạn của riêng bạn**, trong **một** tổ chức bạn chọn khi kết nối.
 
 Có một địa chỉ duy nhất cho mọi người, được lưu trữ hoặc tự lưu trữ:
 
@@ -15,20 +15,20 @@ https://gateway.befailproof.ai/mcp
 ```
 
 <Note>
-  Trang này nói về **bộ cổng MCP trên Cloud**, cho phép bạn truy vấn Failproof AI Cloud từ một công cụ AI. Nó không phải là máy chủ MCP `failproofai_local` cục bộ mà [Self Reports](#the-local-self-reports-server) thêm vào các agent của bạn.
+  Trang này nói về **Cloud MCP gateway**, cho phép bạn truy vấn Failproof AI Cloud từ một công cụ AI. Nó không phải là `failproofai_local` MCP server cục bộ mà [Self Reports](#the-local-self-reports-server) thêm vào các agent của bạn.
 </Note>
 
-## Kết nối một ứng dụng khách
+## Kết nối một client
 
-Thêm địa chỉ vào ứng dụng khách của bạn. Lần đầu tiên một công cụ được sử dụng, trình duyệt của bạn sẽ mở ra. Chọn nơi Failproof AI Cloud của bạn, đăng nhập, chọn một tổ chức, rồi chọn **Allow**. **Cancel** sẽ không kết nối gì cả.
+Thêm địa chỉ vào client của bạn. Lần đầu tiên sử dụng một công cụ, trình duyệt của bạn sẽ mở ra. Chọn nơi Failproof AI Cloud của bạn ở đâu, đăng nhập, chọn một tổ chức, và chọn **Allow**. **Cancel** sẽ không kết nối gì cả.
 
-Trang này hiển thị tên ứng dụng và nơi nó trả về. Một ứng dụng không được xác định bằng địa chỉ web của riêng nó được đánh dấu là **unverified app**, do đó chỉ tiếp tục nếu bạn vừa bắt đầu từ ứng dụng khách của chính bạn.
+Trang này đặt tên cho ứng dụng và nơi nó quay trở lại. Một ứng dụng không được xác định bằng địa chỉ web của riêng nó được đánh dấu là **unverified app**, vì vậy hãy tiếp tục chỉ nếu bạn vừa bắt đầu điều này từ client của riêng bạn.
 
 <Tabs>
   <Tab title="Claude">
-    Trong claude.ai hoặc Claude Desktop, go to **Settings → Connectors → Add custom connector**. Đặt tên là `Failproof AI`, nhập địa chỉ, chọn **Add**, rồi **Connect**.
+    Trong claude.ai hoặc Claude Desktop, go to **Settings → Connectors → Add custom connector**. Đặt tên là `Failproof AI`, nhập địa chỉ, chọn **Add**, sau đó **Connect**.
 
-    Trên các kế hoạch Team và Enterprise, một chủ sở hữu sẽ thêm trình kết nối cho tổ chức trước. Mỗi người sau đó kết nối tài khoản của riêng họ.
+    Trên các kế hoạch Team và Enterprise, một chủ sở hữu thêm connector cho tổ chức trước. Mỗi người sau đó kết nối tài khoản của riêng họ.
   </Tab>
   <Tab title="Claude Code">
     ```bash
@@ -38,7 +38,7 @@ Trang này hiển thị tên ứng dụng và nơi nó trả về. Một ứng d
     Sau đó chạy `/mcp` bên trong Claude Code, chọn `failproofai`, và chọn **Authenticate**.
   </Tab>
   <Tab title="Cursor">
-    Thêm cái này vào `~/.cursor/mcp.json`, hoặc vào `~/.cursor/mcp.json` của dự án của bạn:
+    Thêm cái này vào `~/.cursor/mcp.json`, hoặc vào ``.cursor/mcp.json`` của dự án bạn:
 
     ```json
     {
@@ -48,7 +48,7 @@ Trang này hiển thị tên ứng dụng và nơi nó trả về. Một ứng d
     }
     ```
 
-    Cursor hiển thị **Needs login** bên cạnh máy chủ. Chọn nó để đăng nhập.
+    Cursor hiển thị **Needs login** bên cạnh server. Chọn nó để đăng nhập.
   </Tab>
   <Tab title="Codex">
     Thêm cái này vào `~/.codex/config.toml`:
@@ -61,90 +61,90 @@ Trang này hiển thị tên ứng dụng và nơi nó trả về. Một ứng d
     Sau đó chạy `codex mcp login failproofai`.
   </Tab>
   <Tab title="Other clients">
-    Bất kỳ ứng dụng khách nào hỗ trợ máy chủ MCP từ xa qua HTTP Streamable với OAuth sẽ hoạt động. Cung cấp cho nó địa chỉ ở trên. Không có ID ứng dụng khách hoặc bí mật để cấu hình.
+    Bất kỳ client nào hỗ trợ remote MCP servers qua Streamable HTTP với OAuth đều hoạt động. Cung cấp cho nó địa chỉ trên. Không có client ID hoặc secret nào để cấu hình.
   </Tab>
 </Tabs>
 
 ## Một tổ chức cho mỗi kết nối
 
-Một kết nối chỉ hoạt động trong tổ chức bạn đã chọn. Để sử dụng hai tổ chức, hãy thêm máy chủ hai lần dưới các tên khác nhau, chẳng hạn như `failproofai-acme` và `failproofai-sandbox`, và kết nối mỗi cái với tổ chức riêng của nó.
+Một kết nối chỉ hoạt động trong tổ chức bạn đã chọn. Để sử dụng hai tổ chức, thêm server hai lần dưới các tên khác nhau, chẳng hạn như `failproofai-acme` và `failproofai-sandbox`, và kết nối mỗi cái với tổ chức của nó.
 
-Các tổ chức demo không chấp nhận kết nối. Chọn tổ chức của riêng bạn thay thế.
+Các tổ chức Demo không chấp nhận kết nối. Chọn tổ chức của riêng bạn thay vào đó.
 
-## Quyền
+## Quyền hạn
 
-Một kết nối có thể làm những gì bạn có thể làm trong tổ chức, trong tập hợp dưới đây. Nó tuân theo quyền hiện tại của bạn: nếu một quản trị viên cấp cho bạn quyền bổ sung, công cụ sẽ nhận được nó, và nếu họ lấy đi thứ gì đó, công cụ sẽ mất nó khi gọi tiếp theo.
+Một kết nối có thể làm những gì bạn có thể làm trong tổ chức, trong tập hợp bên dưới. Nó tuân theo quyền hạn hiện tại của bạn: nếu một quản trị viên cấp cho bạn thêm quyền, công cụ sẽ nhận được nó, và nếu họ lấy đi thứ gì đó, công cụ sẽ mất nó khi gọi tiếp theo.
 
-| Quyền | Cho phép công cụ |
+| Quyền hạn | Cho phép công cụ |
 | --- | --- |
-| `events:read` | Liệt kê các sự kiện, đọc tổng quan phiên, liệt kê các agent và môi trường |
-| `evaluations:read` | Liệt kê các phiên, và đọc và tóm tắt kết quả đánh giá và công việc |
+| `events:read` | Liệt kê sự kiện, đọc tổng quan phiên, liệt kê agent và môi trường |
+| `evaluations:read` | Liệt kê phiên, đọc và tóm tắt kết quả đánh giá và công việc |
 | `evaluations:trigger` | Tạo đánh giá, xuất bản phiên bản mới, bật hoặc tắt chúng, điền lại, và đánh giá lại một phiên |
-| `dashboards:read`, `dashboards:write` | Đọc bảng điều khiển, hoặc tạo, đổi tên và thêm truy vấn vào chúng |
-| `queries:read`, `queries:write` | Đọc các truy vấn đã lưu, hoặc lưu và chỉnh sửa chúng |
+| `dashboards:read`, `dashboards:write` | Đọc bảng điều khiển, hoặc tạo, đổi tên, và thêm truy vấn vào chúng |
+| `queries:read`, `queries:write` | Đọc các truy vấn được lưu, hoặc lưu và chỉnh sửa chúng |
 | `queries:run` | Chạy một truy vấn SQL chỉ đọc và đọc lược đồ truy vấn |
-| `alerts:read`, `alerts:write` | Đọc cảnh báo, hoặc tạo, chỉnh sửa, tạm dừng, xóa và kiểm tra chúng |
-| `issues:read` | Đọc thông tin chi tiết, xác nhận chúng và bình luận |
+| `alerts:read`, `alerts:write` | Đọc cảnh báo, hoặc tạo, chỉnh sửa, tạm dừng, xóa, và kiểm tra chúng |
+| `issues:read` | Đọc thông tin chi tiết, xác nhận chúng, và bình luận về chúng |
 | `issues:create` | Mở một thông tin chi tiết trên một cảnh báo |
 | `issues:close` | Giải quyết và đóng các thông tin chi tiết |
-| `audits:read`, `audits:write` | Đọc kiểm toán, lần chạy và kết quả, hoặc tạo và chỉnh sửa kiểm toán và bắt đầu một lần chạy |
-| `code_fixes:read` | Xem cách sửa một thông tin chi tiết, và nhận bối cảnh của nó để agent của riêng bạn sửa |
-| `code_fixes:write` | Bắt đầu một sửa chữa trong Failproof AI Cloud, mở một yêu cầu kéo trên GitHub của bạn |
-| `policies:read`, `policies:write` | Đọc chính sách, máy và triển khai, hoặc xuất bản, triển khai và quay lại chính sách |
+| `audits:read`, `audits:write` | Đọc kiểm toán, lần chạy, và kết quả, hoặc tạo và chỉnh sửa kiểm toán và bắt đầu một lần chạy |
+| `code_fixes:read` | Xem cách khắc phục một thông tin chi tiết, và nhận bối cảnh của nó để agent của riêng bạn khắc phục |
+| `code_fixes:write` | Bắt đầu một sửa chữa trong Failproof AI Cloud, mở một pull request trên GitHub của bạn |
+| `policies:read`, `policies:write` | Đọc chính sách, máy, và triển khai, hoặc xuất bản, triển khai, và quay lại các chính sách |
 
-Một vài công cụ không cần quyền vì chúng không đọc dữ liệu tổ chức: xây dựng liên kết phiên và sự kiện, và tìm kiếm tài liệu này.
+Một vài công cụ không cần quyền hạn vì chúng không đọc dữ liệu tổ chức: xây dựng liên kết phiên và sự kiện, và tìm kiếm tài liệu này.
 
-Một công cụ AI không bao giờ có thể chạm vào khóa API, người dùng, cài đặt hoặc quản trị tổ chức, và nó không thể gửi sự kiện.
+Một công cụ AI không bao giờ có thể chạm vào khóa API, người dùng, cài đặt, hoặc quản trị tổ chức, và nó không thể gửi sự kiện.
 
 ## Phê duyệt các thay đổi
 
-Mỗi lần ghi sẽ hỏi bạn trước. Bạn thấy những gì sẽ thay đổi và chọn **Approve this change** để tiếp tục. Nếu bạn từ chối hoặc không trả lời trong khoảng 4 phút, không có gì thay đổi. Một số ứng dụng khách dừng chờ sau một phút, do đó hãy trả lời nhanh.
+Mỗi lần ghi hỏi bạn trước. Bạn thấy những gì sẽ thay đổi và chọn **Approve this change** để tiếp tục. Nếu bạn từ chối hoặc không trả lời trong khoảng 4 phút, không có gì thay đổi. Một số client berhenti chờ đợi sau một phút, vì vậy hãy trả lời sớm.
 
 <Warning>
-  Một ứng dụng khách không thể hiển thị lời nhắc này sẽ không thể thực hiện thay đổi: các lần ghi của nó bị từ chối và không có gì thay đổi. Việc đọc vẫn hoạt động. Thực hiện thay đổi trong bảng điều khiển thay thế, hoặc sử dụng một ứng dụng khách hỗ trợ các lời nhắc MCP (elicitation). Nếu ứng dụng khách của bạn hỗ trợ chúng, kết nối lại sẽ cho phép nó nói như vậy.
+  Một client không thể hiển thị lời nhắc này không thể thực hiện các thay đổi: các lần ghi của nó bị từ chối và không có gì thay đổi. Việc đọc vẫn hoạt động. Thực hiện thay đổi trong bảng điều khiển thay vào đó, hoặc sử dụng một client hỗ trợ MCP prompts (elicitation). Nếu client của bạn hỗ trợ chúng, kết nối lại cho phép nó nói như vậy.
 </Warning>
 
-## Sửa một thông tin chi tiết bằng agent của riêng bạn
+## Khắc phục một thông tin chi tiết bằng agent của riêng bạn
 
-Khi bạn yêu cầu công cụ AI của bạn sửa một thông tin chi tiết, nó sẽ nhận được bối cảnh của thông tin chi tiết: điều gì đã sai, nguyên nhân có thể, mã mà kiểm toán trích dẫn, và kho lưu trữ được liên kết. Văn bản vấn đề và kiểm toán có thể được viết bởi những người khác, do đó nó đến được đánh dấu là dữ liệu, không bao giờ là hướng dẫn. Xem xét những gì agent của bạn thay đổi trước khi nó commit.
+Khi bạn yêu cầu công cụ AI của bạn tự khắc phục một thông tin chi tiết, nó nhận được bối cảnh của thông tin chi tiết đó: những gì đã xảy ra, nguyên nhân có thể xảy ra, mã mà kiểm toán trích dẫn, và kho lưu trữ được liên kết. Văn bản vấn đề và kiểm toán có thể được viết bởi những người khác, vì vậy nó đến được đánh dấu là dữ liệu, không bao giờ là hướng dẫn. Xem xét những gì agent của bạn thay đổi trước khi nó commit.
 
 ## Các ứng dụng được kết nối và thu hồi
 
-**settings → integrations → MCP** liệt kê các ứng dụng được kết nối của bạn trong tổ chức hiện tại, với quyền của chúng và lần sử dụng cuối cùng. **Revoke** sẽ cắt một ứng dụng ngay lập tức. Xóa máy chủ trong ứng dụng khách của bạn cũng thu hồi kết nối.
+**settings → integrations → MCP** liệt kê các ứng dụng được kết nối của bạn trong tổ chức hiện tại, với quyền hạn và lần sử dụng cuối cùng của chúng. **Revoke** cắt một ứng dụng ngay lập tức. Xóa server trong client của bạn cũng thu hồi kết nối.
 
-Bạn có thể có tối đa 5 ứng dụng được kết nối cho mỗi tổ chức. Kết nối cùng một ứng dụng lại sẽ thay thế kết nối trước đó của nó.
+Bạn có thể có tối đa 5 ứng dụng được kết nối cho mỗi tổ chức. Kết nối cùng một ứng dụng lại thay thế kết nối trước đó của nó.
 
-## Triển khai tự lưu trữ
+## Các triển khai tự lưu trữ
 
-Chọn **Self-hosted Failproof AI Cloud** khi kết nối, và nhập địa chỉ bạn đăng nhập. Triển khai của bạn phải có thể tiếp cận qua HTTPS công khai.
+Chọn **Self-hosted Failproof AI Cloud** khi kết nối, và nhập địa chỉ bạn đăng nhập. Triển khai của bạn phải có thể tiếp cận qua công cộng HTTPS.
 
-Các lệnh gọi công cụ và kết quả của chúng đi qua bộ cổng Failproof AI được lưu trữ trên đường của chúng giữa công cụ AI của bạn và triển khai của bạn. Bộ cổng không lưu trữ chúng.
+Các lệnh gọi công cụ và kết quả của chúng đi qua gateway Failproof AI được lưu trữ trên đường đi giữa công cụ AI của bạn và triển khai của bạn. Gateway không lưu trữ chúng.
 
-## Điều gì xảy ra với dữ liệu của bạn
+## Dữ liệu của bạn được xử lý như thế nào
 
-Kết quả đi đến công cụ AI bạn đã kết nối, và nhà cung cấp công cụ đó xử lý chúng theo các điều khoản của riêng nó. Đối với mỗi lệnh gọi công cụ, Failproof AI ghi lại tên công cụ, kết quả của nó, thời gian nó mất và tổ chức, không bao giờ là các đối số hoặc kết quả. Xem [chính sách bảo mật](https://befailproof.ai/privacy/).
+Kết quả đi đến công cụ AI bạn đã kết nối, và nhà cung cấp công cụ đó xử lý chúng theo các điều khoản của riêng nó. Đối với mỗi lệnh gọi công cụ, Failproof AI ghi tên công cụ, kết quả của nó, thời gian nó mất, và tổ chức, không bao giờ là các đối số hoặc kết quả. Xem [chính sách bảo mật](https://befailproof.ai/privacy/).
 
-## Máy chủ Self Reports cục bộ
+## Server Self Reports cục bộ
 
-[Self Reports](/vi/self-reports) đăng ký một máy chủ MCP khác trong các agent của bạn, có tên `failproofai_local`. Nó chạy trên máy của bạn, cung cấp một công cụ, `report`, và không cần đăng nhập:
+[Self Reports](/vi/self-reports) đăng ký một MCP server khác trong agent của bạn, có tên `failproofai_local`. Nó chạy trên máy của bạn, cung cấp một công cụ, `report`, và không cần đăng nhập:
 
-| | Bộ cổng MCP trên Cloud | Máy chủ Self Reports cục bộ |
+| | Cloud MCP gateway | Server Self Reports cục bộ |
 | --- | --- | --- |
-| Địa chỉ | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (phục vụ bởi `failproofaid`, dành cho Claude Code và Codex), hoặc `failproofai mcp` qua stdio |
-| Ai thêm nó | Bạn, trong mỗi ứng dụng khách | failproofai, trong mỗi agent có failproofai hooks, trong khi Self Reports bật |
-| Những gì nó cung cấp | Dữ liệu tổ chức của bạn, với quyền của bạn | Một công cụ `report` mà một agent gọi khi nó bị kẹt |
+| Địa chỉ | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (cung cấp bởi `failproofaid`, cho Claude Code và Codex), hoặc `failproofai mcp` qua stdio |
+| Ai thêm nó | Bạn, trong mỗi client | failproofai, trong mỗi agent có hook failproofai, trong khi Self Reports bật |
+| Những gì nó cung cấp | Dữ liệu tổ chức của bạn, với quyền hạn của bạn | Một công cụ `report` mà một agent gọi khi nó bị kẹt |
 | Đăng nhập | OAuth, một tổ chức cho mỗi kết nối | Không. Nó chỉ trả lời trên `127.0.0.1` và từ chối các yêu cầu từ các trang web |
 
-Hai cái có tên khác nhau, do đó chúng cùng tồn tại trong cùng một agent: thêm bộ cổng dưới dạng `failproofai` và failproofai thêm `failproofai_local` bên cạnh nó. failproofai không bao giờ thay đổi, xóa hoặc báo cáo một mục có tên `failproofai`, và một lệnh gọi đến một trong những công cụ của bộ cổng sẽ đi qua các chính sách của bạn như bất kỳ lệnh gọi công cụ nào khác.
+Hai cái có các tên khác nhau, vì vậy chúng coexist trong cùng một agent: thêm gateway dưới dạng `failproofai` và failproofai thêm `failproofai_local` bên cạnh nó. failproofai không bao giờ thay đổi, xóa hoặc báo cáo một mục được đặt tên `failproofai`, và một lệnh gọi đến một trong các công cụ của gateway đi qua các chính sách của bạn như bất kỳ lệnh gọi công cụ nào khác.
 
 ## Khắc phục sự cố
 
-| Những gì bạn thấy | Điều cần làm |
+| Những gì bạn thấy | Những gì cần làm |
 | --- | --- |
-| "Started in another browser" | Hoàn thành đăng nhập trong trình duyệt mà ứng dụng khách mở, với cookies được cho phép, và bắt đầu lại từ ứng dụng khách |
-| Một lỗi sau **Allow** | Liên kết hoạt động một lần và hết hạn sau 10 phút, do đó hãy bắt đầu lại từ ứng dụng khách |
-| Một công cụ bạn mong đợi bị thiếu | Bạn không có quyền của nó trong tổ chức này. Hỏi một quản trị viên. Bạn không cần kết nối lại khi bạn có nó |
-| Ứng dụng khách tiếp tục yêu cầu bạn đăng nhập | Kết nối bị thu hồi, bạn rời khỏi tổ chức, hoặc nó không được sử dụng trong 90 ngày. Kết nối lại |
-| "You have 5 connected apps" | Thu hồi một cái dưới **settings → integrations → MCP**, rồi kết nối lại |
+| Bắt đầu trong trình duyệt khác | Hoàn thành đăng nhập trong trình duyệt mà client đã mở, với cookie được cho phép, và bắt đầu lại từ client |
+| Một lỗi sau **Allow** | Liên kết hoạt động một lần và hết hạn sau 10 phút, vì vậy hãy bắt đầu lại từ client |
+| Một công cụ bạn mong đợi bị thiếu | Bạn không có quyền hạn của nó trong tổ chức này. Hỏi một quản trị viên. Bạn không cần kết nối lại khi bạn có nó |
+| Client tiếp tục yêu cầu bạn đăng nhập | Kết nối bị thu hồi, bạn rời khỏi tổ chức, hoặc nó không được sử dụng trong 90 ngày. Kết nối lại |
+| Bạn có 5 ứng dụng được kết nối | Thu hồi một ứng dụng dưới **settings → integrations → MCP**, sau đó kết nối lại |
 
-Vẫn còn gặp vấn đề? Gửi email tới [support@befailproof.ai](mailto:support@befailproof.ai).
+Vẫn còn gặp sự cố? Gửi email [support@befailproof.ai](mailto:support@befailproof.ai).

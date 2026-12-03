@@ -1,28 +1,28 @@
 ---
 title: "Jev 評価"
-description: "Jev を使って、既知の回答がある質問に対して完了済みセッションをスコアリングする。"
+description: "Jev を使用して、既知の回答がある質問に対して完了済みセッションを採点します。"
 icon: "list-checks"
 ---
 
-Jev 評価は**完了済みセッション**を読み込み、0 から 1 のスコアを返します。「顧客は緊急性を示していたか？」や「顧客はどの程度不満を抱いていたか？」など、あらかじめ回答がわかっている場合に使用します。複数の実行にわたってパターンを見つけるのに役立ちますが、ツール呼び出しを停止するわけではありません。ツールが実行される**前**の判断には、[Jev ポリシー](/ja/policies/jev) を使用してください。
+Jev 評価は**完了済みのセッション**を読み取り、0 から 1 のスコアを返します。「顧客は緊急性を示していたか？」や「顧客はどの程度不満を感じていたか？」のように、回答が事前にわかっている場合に使用します。複数の実行にわたるパターンを発見するのに役立ちますが、ツール呼び出しを停止するものではありません。ツールが実行される**前**の判断には、[Jev ポリシー](/ja/policies/jev)を使用してください。
 
 ## ダッシュボードで作成する
 
 1. **analyse → checks → new evaluation** を開き、**how should it score?** の下にある **decision model** を選択します。
-2. 1 つの質問とその候補回答を記述します。例：「エージェントは返金ポリシーを確認する前に返金を約束しましたか？はいまたはいいえで答えてください。」**review** 画面で、**question** と **yes means**・**no means** の内容を確認してください。decision model は常にスコアを返します。
-3. 最近のセッションで[テスト](/ja/evaluations/test)してから、[デプロイ](/ja/evaluations/deploy)します。新しい完了済みセッションがスコアリングされます。過去のデータも必要な場合は[バックフィル](/ja/evaluations/deploy#score-sessions-you-already-have)してください。
+2. 1 つの質問とその選択肢を記述します。例：「エージェントは返金ポリシーを確認する前に返金を約束しましたか？はいまたはいいえで答えてください。」**review** 画面で**質問**と**「はい」が意味すること**、**「いいえ」が意味すること**を確認してください。decision model は常にスコアを返します。
+3. 最近のセッションで[テスト](/ja/evaluations/test)してから、[デプロイ](/ja/evaluations/deploy)します。新しく完了したセッションが採点されます。過去のデータも必要な場合は[バックフィル](/ja/evaluations/deploy#score-sessions-you-already-have)してください。
 
-![共有の eval 作成フォーム。固定回答の質問を記述し、下書きを確認してテスト後にデプロイします。表示例はコード評価ですが、Jev の質問も同じ作成フローを使用します。](/images/dashboard/eval-authoring-draft.png)
+![共有の評価作成フォーム。固定回答の質問を記述し、下書きを確認してテスト後にデプロイします。表示されている例はコード評価ですが、Jev の質問も同じ作成フローを使用します。](/images/dashboard/eval-authoring-draft.png)
 
-下書き時に failproof は **code**、**decision model**（Jev）、および [**llm as judge**](/ja/evaluations/judge) のいずれかを選択できます。デプロイ前にその選択を確認してください。Jev は散文による推論なしにスコアを返します。説明が必要な場合は judge を選択してください。質問タイプとスコアの制限については、[Jev 評価リファレンス](/ja/reference/jev-evaluations) を参照してください。
+下書き作成時、failproof は **code**、**decision model**（Jev）、および [**llm as judge**](/ja/evaluations/judge) のいずれかを選択できます。デプロイ前にその選択を確認してください。Jev は散文的な推論なしにスコアを返します。説明が必要な場合は judge を選択してください。質問の種類やスコアの制限については、[Jev 評価リファレンス](/ja/reference/jev-evaluations)を参照してください。
 
 ## スコアを確認する
 
-**analyse → checks → evals** を開き、評価を選択するとエージェントおよび時間ごとの結果がグラフ表示されます。ターミナルから Cloud CLI を使用して同じ結果を確認することもできます：
+**analyse → checks → evals** を開き、評価を選択するとエージェントおよび時系列でグラフ表示されます。ターミナルから Cloud CLI で同じ結果を参照できます：
 
 ```bash
 fp evals --since 7d
 fp evals --aggregate --since 7d
 ```
 
-ターミナルから、`fp evaluators` は Jev 評価を作成・デプロイし、`fp evals` はその結果を読み込みます。両方の詳細については、[Cloud CLI リファレンス](/ja/reference/cloud-cli#evaluations) を参照してください。
+ターミナルから、`fp evaluators` は Jev 評価の作成とデプロイを行い、`fp evals` はその結果を読み取ります。両方のコマンドについては [Cloud CLI リファレンス](/ja/reference/cloud-cli#evaluations)を参照してください。

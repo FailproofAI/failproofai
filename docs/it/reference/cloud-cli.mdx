@@ -1,12 +1,10 @@
 ---
 title: "Failproof Cloud CLI"
-description: "Riferimento completo per l'interrogazione e l'amministrazione di Failproof AI Cloud con fp."
+description: "Riferimento completo per interrogare e amministrare Failproof AI Cloud con fp."
 icon: "cloud-cog"
 ---
 
-Usa `fp` per ispezionare la telemetria Cloud, gestire l'applicazione della policy gestita dal cloud (policy, implementazioni di flotte, decisioni guardrail) e gestire audit, risultati, problemi, avvisi, chiavi, utenti, query e impostazioni. Usa [`failproofai`](/it/reference/failproof-cli) per hook locali, policy, acquisizione e registrazione di machine.
-
-Puoi anche scrivere e implementare codice ospitato, valutatori LLM-judge e Jev, gestire dashboard, ispezionare il sentiment e usare l'agente failproof dal terminale.
+Usa `fp` per ispezionare la telemetria Cloud, gestire l'enforcement gestito dal cloud (politiche, distribuzioni di flotta, decisioni di guardrail) e gestire audit, findings, issues, alert, chiavi, utenti, query e impostazioni. Usa [`failproofai`](/it/reference/failproof-cli) per hook locali, politiche, acquisizione e registrazione di macchine.
 
 Installa la Cloud CLI rilasciata come strumento isolato:
 
@@ -15,7 +13,7 @@ uv tool install fp-cloud-cli
 fp version
 ```
 
-## Accesso
+## Accedi
 
 ```bash
 fp login
@@ -28,137 +26,30 @@ fp whoami
 fp [GLOBAL_OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-Le opzioni globali devono precedere il comando:
+Le opzioni globali devono venire prima del comando:
 
 ```bash
 fp --json sessions --since 24h
 ```
 
-Esegui `fp COMMAND --help` oppure `fp COMMAND SUBCOMMAND --help` per l'aiuto nel terminale.
+Esegui `fp COMMAND --help` o `fp COMMAND SUBCOMMAND --help` per l'aiuto in terminale.
 
 ## Comandi CLI
-
-### Creazione di un valutatore
-
-`fp evaluators` crea definizioni; `fp evals` legge i risultati. È richiesta un'istanza gestita abilitata (`fp evaluators instances`). La creazione necessita di `evaluations:trigger`; i test a secco delle sessioni e la profilazione dello schema necessitano anche di `events:read`.
-
-Il codice è un'unica espressione Python ristretta. Salva questo come `error_free.py`:
-
-```python
-EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
-```
-
-```bash
-fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
-fp --json evaluators dry-run --code error_free.py --session run-001
-fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
-fp --json evaluators list --key error_free --all
-```
-
-LLM judge:
-
-```bash
-fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
-fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
-fp --json sessions re-evaluate run-001
-fp --json sessions history run-001
-```
-
-Binario Jev e rubrica con valutazione:
-
-```bash
-fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
-fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
-fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
-```
-
-<Warning>
-La creazione abilita il valutatore. Deploy crea una nuova versione immutabile, quindi disabilita le versioni precedentemente abilitate. Un fallimento nel seguito lascia la nuova versione pubblicata: ispeziona `evaluators list --all` prima di riprovare.
-I test a secco di judge sono rifiutati da Cloud. I test a secco di Jev spendono il budget del modello.
-Il backfill copre valutatori di tipo code, judge e Jev e accetta al massimo 90 giorni; mette in coda solo le sessioni che un valutatore non ha ancora valutato. I backfill di judge e Jev spendono il budget del modello, quindi esegui prima `fp evaluators backfill --dry-run`.
-L'output umano mostra i risultati dei test a secco per sessione prima di creare/implementare.
-I preview non riusciti fermano la scrittura a meno che non passi esplicitamente `--force` dopo la revisione.
-</Warning>
-
-La bozza AI richiede `fp login` e scrive una spec accettata da create/deploy:
-
-```bash
-fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
-# Rivedi la chiave, la fonte e la condizione della bozza prima di abilitarla.
-fp --json evaluators create --file evaluator.json --dry-run-on run-001
-fp --json evaluators dry-run --file evaluator.json
-```
-
-| Comando | Opzioni / comportamento |
-| --- | --- |
-| `fp evaluators list` | `--key`, `--all` |
-| `fp evaluators show KEY[@VERSION]` | Fonte completa/busta |
-| `fp evaluators create` | `--key`, `--name`, `--version`, `--label` ripetuto, `--condition EXPR\|@file`, una fonte, `--dry-run-on` ripetuto, `--disabled`, `--force` esplicito per preview non riusciti |
-| `fp evaluators deploy KEY` | Stessi flag di origine; `--version`, `--backfill 7d` (qualsiasi tipo, 1–90 giorni), `--force`; le versioni numeriche auto-incrementano; KEY fornisce un file spec mancante `eval_key` |
-| `fp evaluators draft "intent"` | Sessione; `--kind code\|judge\|jev`, `--out` |
-| `fp evaluators dry-run` | Flag di origine o `--file`, `--session` ripetuto (massimo 10); nessuno = solo compilazione |
-| `fp evaluators enable\|disable KEY[@VERSION]` | Attiva/disattiva |
-| `fp evaluators label KEY[@VERSION]` | `--add` ripetuto, `--remove` |
-| `fp evaluators instances\|schema\|jobs` | Ispeziona flotta gestita/schema/job |
-| `fp evaluators backfill` | `--from`, `--to`, `--key`, `--dry-run`; code, judge e Jev |
-
-I flag per il codice sono `--code FILE|-`, `--result-kind score|metric|assertion`, `--timeout S`. I flag per judge sono `--judge --criteria TEXT`, `--step` ripetuto e `--threshold`. I flag per Jev sono `--jev noul --instructions --true --false` oppure `--jev score --instructions` con 3–5 valori `--level` distinti, peggiore per primo.
-Judge/Jev richiedono un punteggio; i threshold sono 0–1. I step del judge binario sono rifiutati.
-
-I file spec contengono esattamente `eval_key`, `display_name`, `eval_version`, `result_kind`, `labels`, `condition_source`, `evaluator_source`, `timeout_seconds`.
-L'`evaluator_source` di Judge/Jev è una stringa JSON con busta. Non includere ID di riga, stato abilitato o metadati di ragionamento AI. `--file` e i flag spec discreti sono esclusivi; deploy può ignorare la versione del file. I file di output non vengono mai sovrascritti.
-
-### Nuovi controlli dashboard
-
-Tutti i comandi accettano il global `--json`. I 404 di route sconosciute escono con 6 e "not available on this FailproofAI Cloud yet". I 404 di record mancanti escono anche con 6 ma segnalano che il record non è stato trovato. I comandi solo sessione negano la modalità key prima di HTTP (exit 2).
-
-I comandi umani usano riepiloghi e tabelle. Per export JSON grezzi, passa il global `--json` o salva con `--out FILE`; altrimenti gli export di query di sessione e JSON mostrano una vista leggibile. Gli export CSV rimangono in formato CSV semplice per il piping.
-
-| Comandi | Opzioni / note |
-| --- | --- |
-| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | Create `--name`, `--description`, `--file` definizione; update preserva i campi non menzionati |
-| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | Add `--query ID --chart TYPE --title`; config/geometria o layout tramite `--file` |
-| `fp sessions show\|export\|history\|re-evaluate ID` | Export `--out`; history è la cronologia delle valutazioni |
-| `fp sessions import FILE...` | Trascrizioni Claude Code, rollout Codex o event JSONL (`.gz` ok); `--format auto\|failproofai\|claude\|codex`, `--env`, `--dry-run`; necessita `events:add` |
-| `fp events latency` | `--since` |
-| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`; list `--limit`; messages `--session-id` |
-| `fp query compose "question"` | Sessione; `--run` |
-| `fp query export [ID]` | O `--sql`; `--format csv\|json`, `--out` |
-| `fp alerts recipients` / `fp alerts issues ID` | Issues può `--create --title --summary` oppure `--create --file` |
-| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`, `--body TEXT\|@file`, `--file` JSON; update `--enabled/--disabled` |
-| `fp policies author "intent" [--kind regex\|jev\|both]` | Sessione; bozza una policy dagli eventi della tua org, non pubblica mai |
-| `fp policies backtest [FILE_OR_ID]` | Sessione; regex riproduce il modulo; `jev`/`both` (pubblicato, o `--semantic checks.json`) stima gratuitamente, `--run [--sample N]` spende l'allowance Jev; `--kind`, `--hours`, `--agent-id`, `--env` |
-| `fp policies candidacy --issue ID` | Sessione; una policy potrebbe prevenire questo problema |
-| `fp issues facets` | Valori che i filtri della inbox possono assumere, con conteggi |
-| `fp agent brief` | Sessione; `--range 24h\|7d` |
-| `fp orgs create --name N [--slug S]` | Sessione; derive lo slug omesso, non cambia org |
-| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | Insiemi di permessi; create `--name --permission`; update sostituisci `--permission` o unisci `--add/--remove`; `--description`, `--file` |
-| `fp users delete ID` / `fp users defaults` | Cancellazione per id |
-| `fp usage windows` / `fp plan` / `fp plan claim OFFER` | `usage windows` necessita una chiave API; plan (offerte e trial) e claim richiedono una sessione firmata |
-| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 token |
-| `fp otel status` | Stato di acquisizione OpenTelemetry Cloud, non acquisizione locale. L'acquisizione è sempre attiva in Cloud |
-| `fp slack status\|disconnect` | Sessione |
-
-`fp agent ask` renderizza SQL artifact come tabelle/statistiche attraverso `queries:run`.
-Le approvazioni di scrittura mostrano il cambiamento proposto e chiedono conferma su un terminale. Gli script e `--json` declinano a meno che `--approve` non sia esplicito. Le forme JSON esistenti rimangono invariate quando nessun artifact viene restituito.
 
 ### Autenticazione
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp login` | Accedi da un collegamento che apri in un browser e seleziona un'organizzazione. | `--org`; `--force` |
+| `fp login` | Accedi con un codice monouso inviato via email e seleziona un'organizzazione. | `--email`, `-e`; `--org`; `--force` |
 | `fp logout` | Revoca e rimuovi la sessione utente salvata. | — |
-| `fp whoami` | Mostra l'identità attuale, la modalità di autenticazione, l'organizzazione e le autorizzazioni. | — |
+| `fp whoami` | Mostra l'identità corrente, la modalità di autenticazione, l'organizzazione e i permessi. | — |
 | `fp version` | Mostra la versione della CLI installata. | — |
-| `fp help` | Mostra l'aiuto del comando di livello superiore. | — |
+| `fp help` | Mostra l'aiuto dei comandi di livello superiore. | — |
 
 ```bash
-fp login
-fp login --org reliability-team
+fp login --email you@example.com --org reliability-team
 fp whoami
 ```
-
-`fp login` ti fornisce un collegamento, per accedere con il tuo browser o SSO, e lo apre (tramite SSH o senza display mostra solo il collegamento, e funziona da qualsiasi dispositivo); autorizzalo e il terminale finisce da solo. Quel terminale ottiene il tuo accesso in tutte le tue organizzazioni fino alla scadenza della sessione, quindi autorizza solo un collegamento che hai appena richiesto. Se l'accesso è iniziato su una rete diversa, ricevi un'email una volta che la sessione esiste, e la pagina ti avverte dove l'implementazione può dire. Senza terminale, o con `--json`, il collegamento va su stderr e il comando ti aspetta, fino a 10 minuti. Dove nessuno può aprire un collegamento, come in CI, usa una chiave API (`--api-key`) invece. Un'implementazione self-hosted troppo vecchia per avere link di accesso deve essere aggiornata prima.
 
 ### Eventi
 
@@ -166,24 +57,24 @@ fp whoami
 fp events [OPTIONS]
 ```
 
-Elenca i singoli eventi dell'agente. Il feed light predefinito esclude i payload grezzi; usa `--full` solo per un'indagine limitata.
+Elenca i singoli eventi dell'agente. Il feed leggero predefinito esclude i payload grezzi; usa `--full` solo per un'indagine limitata.
 
 | Opzione | Descrizione |
 | --- | --- |
-| `--limit`, `-n <n>` | Righe totali massime. Predefinito: `50`. |
+| `--limit`, `-n <n>` | Numero massimo totale di righe. Predefinito: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, o `7d`. |
 | `--from <timestamp>` / `--to <timestamp>` | Intervallo ISO 8601 UTC; sostituisce `--since`. |
-| `--env <value>` | Filtro di ambiente; ripeti o separa con virgole i valori. |
-| `--event-type <value>` | Filtro del tipo di evento; ripeti o separa con virgole i valori. |
-| `--agent-id <value>` | Filtro dell'agente; ripeti o separa con virgole i valori. |
-| `--session-id <value>` | Filtro della sessione; ripeti o separa con virgole i valori. |
-| `--search <text>` | Ricerca di testo del payload; ripetibile, con qualsiasi termine corrispondente. |
-| `--order asc\|desc` | Ordine temporale. Predefinito: più recente per primo. |
-| `--all` | Auto-paginazione fino a `--limit`. |
+| `--env <value>` | Filtro ambiente; ripeti o separato da virgola. |
+| `--event-type <value>` | Filtro tipo evento; ripeti o separato da virgola. |
+| `--agent-id <value>` | Filtro agente; ripeti o separato da virgola. |
+| `--session-id <value>` | Filtro sessione; ripeti o separato da virgola. |
+| `--search <text>` | Ricerca testo payload; ripetibile, con qualsiasi termine corrispondente. |
+| `--order asc\|desc` | Ordine temporale. Predefinito: più recente prima. |
+| `--all` | Paginazione automatica fino a `--limit`. |
 | `--cursor <token>` | Riprendi da un cursore opaco. |
 | `--page-size <n>` | Righe per richiesta con `--all`; massimo `200`. |
-| `--full` | Includi payload grezzi tramite l'endpoint evento più pesante. |
-| `--fields <csv>` | Restituisci solo i campi selezionati; richiedere `payload` abilita la modalità full. |
+| `--full` | Includi payload grezzi tramite l'endpoint dell'evento più pesante. |
+| `--fields <csv>` | Restituisci solo i campi selezionati; richiedere `payload` abilita la modalità completa. |
 
 ```bash
 fp events --session-id <session-id> --order asc --all --limit 10000
@@ -191,7 +82,7 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 ```
 
 <Note>
-  `--all` esegue la paginazione **fino a `--limit`**, che per impostazione predefinita è **50** — quindi `--all` da solo si ferma a 50 righe. Quando si ferma presto la risposta porta un `next_cursor` per riprendere da; `"next_cursor": null` significa che il feed è stato davvero esaurito.
+  `--all` pagina **fino a `--limit`**, che è predefinito a **50** — quindi `--all` da solo si ferma a 50 righe. Quando si ferma prima, la risposta contiene un `next_cursor` per riprendere; `"next_cursor": null` significa che il feed era realmente esaurito.
 </Note>
 
 ### Sessioni
@@ -202,19 +93,19 @@ fp sessions [OPTIONS]
 
 | Opzione | Descrizione |
 | --- | --- |
-| `--limit`, `-n <n>` | Righe totali massime. Predefinito: `50`. |
+| `--limit`, `-n <n>` | Numero massimo totale di righe. Predefinito: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, o `7d`. |
 | `--from <timestamp>` / `--to <timestamp>` | Intervallo ISO 8601 UTC; sostituisce `--since`. |
-| `--env <value>` | Filtro di ambiente; ripeti o separa con virgole i valori. |
-| `--status <value>` | `done`, `error`, o `timeout`; ripeti o separa con virgole i valori. |
-| `--agent-id <value>` | Abbina le sessioni che coinvolgono qualsiasi agente selezionato. |
-| `--session-id <value>` | Filtro della sessione; ripeti o separa con virgole i valori. |
-| `--all` | Auto-paginazione fino a `--limit`. |
+| `--env <value>` | Filtro ambiente; ripeti o separato da virgola. |
+| `--status <value>` | `done`, `error`, o `timeout`; ripeti o separato da virgola. |
+| `--agent-id <value>` | Abbina sessioni che coinvolgono un agente selezionato. |
+| `--session-id <value>` | Filtro sessione; ripeti o separato da virgola. |
+| `--all` | Paginazione automatica fino a `--limit`. |
 | `--cursor <token>` | Riprendi da un cursore opaco. |
 | `--page-size <n>` | Righe per richiesta con `--all`; massimo `200`. |
 | `--fields <csv>` | Restituisci solo i campi selezionati. |
 | `--full-ids` | Non abbreviare gli ID sessione nell'output del terminale. |
-| `--agents` | Espandi il roster dell'agente per le sessioni multi-agente. |
+| `--agents` | Espandi il roster agente per le sessioni multi-agente. |
 
 ### Valutazioni
 
@@ -224,11 +115,11 @@ fp evals [OPTIONS]
 
 | Opzione | Descrizione |
 | --- | --- |
-| `--aggregate` | Mostra totali e statistiche per punteggio invece di valutazioni individuali. |
-| `--limit`, `-n <n>` | Righe di elenco massime. Predefinito: `50`. |
-| `--since`, `--from`, `--to` | Seleziona l'intervallo di tempo. |
-| `--env`, `--status`, `--agent-id`, `--session-id` | Restringe a un solo valore esatto per filtro. |
-| `--score KEY:MIN..MAX` | Intervallo di punteggio; ripetibile e tutti gli intervalli devono corrispondere. |
+| `--aggregate` | Mostra i totali e le statistiche per punteggio invece delle valutazioni individuali. |
+| `--limit`, `-n <n>` | Numero massimo di righe dell'elenco. Predefinito: `50`. |
+| `--since`, `--from`, `--to` | Seleziona l'intervallo temporale. |
+| `--env`, `--status`, `--agent-id`, `--session-id` | Limita a un valore esatto per filtro. |
+| `--score KEY:MIN..MAX` | Intervallo punteggio; ripetibile e tutti gli intervalli devono corrispondere. |
 | `--all`, `--cursor`, `--page-size` | Controlla la paginazione dell'elenco. |
 | `--fields <csv>` | Restituisci solo i campi selezionati. |
 | `--full-ids` | Mostra gli ID sessione completi. |
@@ -243,10 +134,10 @@ fp errors [OPTIONS]
 | Opzione | Descrizione |
 | --- | --- |
 | `--aggregate` | Riassumi gli errori corrispondenti invece di elencare le righe. |
-| `--limit`, `-n <n>` | Righe di elenco massime. Predefinito: `50`. |
-| `--since`, `--from`, `--to` | Seleziona l'intervallo di tempo. |
-| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | Restringi la popolazione di errori. |
-| `--search <text>` | Ricerca il testo del payload; ripetibile. |
+| `--limit`, `-n <n>` | Numero massimo di righe dell'elenco. Predefinito: `50`. |
+| `--since`, `--from`, `--to` | Seleziona l'intervallo temporale. |
+| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | Limita la popolazione di errori. |
+| `--search <text>` | Ricerca testo payload; ripetibile. |
 | `--order asc\|desc` | Ordine temporale. |
 | `--all`, `--cursor`, `--page-size` | Controlla la paginazione dell'elenco. |
 | `--fields <csv>` | Restituisci solo i campi selezionati. |
@@ -256,40 +147,37 @@ fp errors [OPTIONS]
 
 | Comando | Scopo |
 | --- | --- |
-| `fp usage` | Mostra l'utilizzo per la finestra di misurazione attuale. |
+| `fp usage` | Mostra l'utilizzo per la finestra di misurazione corrente. |
 | `fp list envs` | Elenca gli ambienti osservati. |
 | `fp list agents` | Elenca gli ID agente osservati. |
 | `fp list event_types` | Elenca i tipi di evento. |
-| `fp list score_filters` | Elenca le chiavi di punteggio della valutazione. |
+| `fp list score_filters` | Elenca le chiavi di punteggio di valutazione. |
 | `fp list models` | Elenca i nomi dei modelli. |
 | `fp list hooks` | Elenca i nomi degli hook. |
-| `fp list tools` | Elenca i nomi degli strumenti. |
+| `fp list tools` | Elenca i nomi dei tool. |
 | `fp list error_types` | Elenca i tipi di errore. |
-| `fp list trigger_events` | Elenca gli eventi di trigger degli hook. |
-| `fp list eval_envs` | Elenca gli ambienti con risultati di valutazione. |
-| `fp list metric_keys` | Elenca le chiavi di metrica della valutazione. |
 
 ### Organizzazioni
 
 | Comando | Scopo |
 | --- | --- |
 | `fp orgs list` | Elenca le organizzazioni accessibili. |
-| `fp orgs switch [SLUG]` | Salva un'organizzazione attiva; chiede se omessa. |
+| `fp orgs switch [SLUG]` | Salva un'organizzazione attiva; chiede quando omesso. |
 | `fp orgs current` | Mostra l'organizzazione attiva. |
-| `fp orgs perms` | Mostra le tue autorizzazioni nell'organizzazione attiva. |
+| `fp orgs perms` | Mostra i tuoi permessi nell'organizzazione attiva. |
 
 ### Chiavi API
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
 | `fp keys list` | Elenca le chiavi dell'organizzazione. | `--show-id`; `--fields <csv>` |
-| `fp keys show NAME` | Mostra una chiave e le sue concessioni. | — |
-| `fp keys create NAME` | Crea una chiave e rivela il suo segreto una volta. | `--permission-set`; `--add`; `--remove` |
-| `fp keys update NAME` | Sostituisci l'insieme di autorizzazioni o modifica le concessioni. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp keys regenerate NAME` | Ruota il segreto e rivela la sostituzione una volta. | `--yes`, `-y` |
+| `fp keys show NAME` | Mostra una chiave e i suoi permessi. | — |
+| `fp keys create NAME` | Crea una chiave e rivela il suo segreto una sola volta. | `--permission-set`; `--add`; `--remove` |
+| `fp keys update NAME` | Sostituisci il set di permessi o aggiusta i permessi. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp keys regenerate NAME` | Ruota il segreto e rivela la sostituzione una sola volta. | `--yes`, `-y` |
 | `fp keys disable NAME` | Revoca permanentemente una chiave. | `--yes`, `-y` |
 
-I token di autorizzazione usano `resource:action`, come `events:add`. Ripeti `--add`, separa con virgole i token, o usa azioni puntate come `events:read.add`.
+I token di permesso usano `resource:action`, come `events:add`. Ripeti `--add`, separato da virgola i token, o usa azioni puntate come `events:read.add`.
 
 ### Query
 
@@ -300,7 +188,7 @@ I token di autorizzazione usano `resource:action`, come `events:add`. Ripeti `--
 | `fp query create NAME` | Salva una query. | `--sql <text\|@file>`; `--description` |
 | `fp query update NAME` | Aggiorna o rinomina una query. | `--name`; `--sql`; `--description`; `--yes`, `-y` |
 | `fp query delete NAME` | Elimina una query salvata. | `--yes`, `-y` |
-| `fp query run [NAME]` | Esegui una query salvata o SQL ad hoc. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
+| `fp query run [NAME]` | Esegui una query salvata o SQL ad-hoc. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
 | `fp query schema [TABLE]` | Elenca le tabelle interrogabili o ispeziona una tabella. | — |
 
 ### Utenti
@@ -308,57 +196,57 @@ I token di autorizzazione usano `resource:action`, come `events:add`. Ripeti `--
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
 | `fp users list` | Elenca i membri dell'organizzazione. | `--active-only`; `--show-id` |
-| `fp users show EMAIL` | Mostra un membro e le sue concessioni. | — |
+| `fp users show EMAIL` | Mostra un membro e i suoi permessi. | — |
 | `fp users create EMAIL` | Aggiungi un membro. | `--permission-set`; `--add`; `--remove` |
-| `fp users update EMAIL` | Cambia le concessioni di un membro. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | Rimuovi il membro da questa organizzazione. L'account e le altre organizzazioni rimangono intatti; invitali di nuovo per ripristinarli. | `--yes`, `-y` |
-| `fp users enable EMAIL` | Ritirato: Cloud ora risponde che la rimozione di un membro non disabilita più l'account e di invitarli di nuovo con `fp users create`. | `--yes`, `-y` |
+| `fp users update EMAIL` | Cambia i permessi di un membro. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp users disable EMAIL` | Disabilita l'accesso. | `--yes`, `-y` |
+| `fp users enable EMAIL` | Riabilita l'accesso. | `--yes`, `-y` |
 
 ### Impostazioni
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp settings list` | Elenca le impostazioni dell'organizzazione e i valori attuali. | — |
+| `fp settings list` | Elenca le impostazioni dell'organizzazione e i valori correnti. | — |
 | `fp settings schema` | Mostra i valori accettati e le descrizioni. | — |
 | `fp settings set KEY` | Cambia un'impostazione esistente. | esattamente uno di `--value`, `--json-value`, `--file`; `--yes`, `-y` opzionale |
 
-### Avvisi
+### Alert
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp alerts list` | Elenca le regole di avviso. | `--show-id` |
-| `fp alerts show NAME` | Mostra un avviso. | — |
-| `fp alerts create NAME` | Crea un avviso. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
-| `fp alerts update NAME` | Aggiorna o rinomina un avviso. | opzioni create più `--name`; `--yes`, `-y` |
-| `fp alerts delete NAME` | Elimina un avviso. | `--yes`, `-y` |
+| `fp alerts list` | Elenca le regole di alert. | `--show-id` |
+| `fp alerts show NAME` | Mostra un alert. | — |
+| `fp alerts create NAME` | Crea un alert. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
+| `fp alerts update NAME` | Aggiorna o rinomina un alert. | opzioni create più `--name`; `--yes`, `-y` |
+| `fp alerts delete NAME` | Elimina un alert. | `--yes`, `-y` |
 | `fp alerts test NAME` | Invia una notifica di test. | `--channels`; `--yes`, `-y` |
 
-Le severità degli avvisi sono `info`, `warning` e `critical`. I tipi di trigger sono `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound` e `per_event`. Gli intervalli di valutazione devono essere compresi tra 30 e 86.400 secondi.
+Le severità degli alert sono `info`, `warning` e `critical`. I tipi di trigger sono `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound` e `per_event`. Gli intervalli di valutazione devono essere tra 30 e 86.400 secondi.
 
 ### Audit
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
 | `fp audits list` | Elenca gli audit. | `--enabled-only`; `--show-id` |
-| `fp audits show NAME` | Mostra una definizione di audit e il suo stato. | — |
-| `fp audits create NAME` | Crea un audit e mette immediatamente in coda la sua prima esecuzione. | Vedi [opzioni create](#audit-create-options). |
+| `fp audits show NAME` | Mostra una definizione di audit e lo stato. | — |
+| `fp audits create NAME` | Crea un audit e metti subito in coda la sua prima esecuzione. | Vedi [opzioni di creazione](#opzioni-di-creazione-di-audit). |
 | `fp audits edit NAME` | Sostituisci le impostazioni di audit mantenendo i valori non specificati. | opzioni di definizione create; `--name`; `--yes`, `-y` |
-| `fp audits delete NAME` | Elimina un audit, i suoi risultati e la cronologia di esecuzione. | `--yes`, `-y` |
+| `fp audits delete NAME` | Elimina un audit, i suoi findings e la cronologia di esecuzione. | `--yes`, `-y` |
 | `fp audits run NAME` | Metti in coda un'esecuzione manuale. | — |
 | `fp audits runs NAME` | Elenca la cronologia di esecuzione. | `--limit`, `-n`; `--show-id` |
-| `fp audits context-show NAME` | Mostra il brief e lo stato di recupero dell'URL di riferimento. | — |
-| `fp audits context-set NAME` | Cambia il brief o gli URL di riferimento. | `--text`; `--text-file`; `--url`; `--clear-urls` |
-| `fp audits context-refresh NAME` | Ri-scarica gli URL di riferimento. | — |
-| `fp audits findings` | Elenca i risultati. | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
-| `fp audits finding FINDING_ID` | Mostra un risultato e le sue evidenze. | — |
-| `fp audits ack FINDING_ID` | Riconosci un risultato. | `--reason` |
+| `fp audits context-show NAME` | Mostra il testo breve e lo stato del recupero dell'URL di riferimento. | — |
+| `fp audits context-set NAME` | Cambia il testo breve o gli URL di riferimento. | `--text`; `--text-file`; `--url`; `--clear-urls` |
+| `fp audits context-refresh NAME` | Recupera di nuovo gli URL di riferimento. | — |
+| `fp audits findings` | Elenca i findings. | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
+| `fp audits finding FINDING_ID` | Mostra un finding e le sue evidenze. | — |
+| `fp audits ack FINDING_ID` | Riconosci un finding. | `--reason` |
 | `fp audits mute FINDING_ID` | Sopprimi un pattern ricorrente. | `--reason`; `--yes`, `-y` |
-| `fp audits dismiss FINDING_ID` | Contrassegna un pattern come non attuabile e supprimilo. | `--reason`; `--yes`, `-y` |
-| `fp audits resolve FINDING_ID` | Contrassegna un risultato come risolto senza soppressione futura. | `--yes`, `-y` |
-| `fp audits reopen FINDING_ID` | Restituisci un risultato alla coda attiva e cancella la soppressione. | — |
-| `fp audits assign FINDING_ID` | Imposta il proprietario del risultato. | `--to <email>` richiesto |
+| `fp audits dismiss FINDING_ID` | Contrassegna un pattern come non attuabile e supprimi. | `--reason`; `--yes`, `-y` |
+| `fp audits resolve FINDING_ID` | Contrassegna un finding come risolto senza soppressione futura. | `--yes`, `-y` |
+| `fp audits reopen FINDING_ID` | Restituisci un finding alla coda attiva e cancella la soppressione. | — |
+| `fp audits assign FINDING_ID` | Imposta il proprietario del finding. | required `--to <email>` |
 
-#### Opzioni create per audit
+#### Opzioni di creazione di audit
 
 ```bash
 fp audits create checkout-reliability \
@@ -373,120 +261,116 @@ fp audits create checkout-reliability \
 
 | Opzione | Descrizione |
 | --- | --- |
-| `--file <path>` | Basa la definizione su JSON, o usa `-` per stdin. I flag espliciti sovrascrivono i valori del file. |
-| `--description <text>` | Indica la domanda di fallimento o lo scopo. |
-| `--enabled` / `--disabled` | Avvia la pianificazione attiva o inattiva. Predefinito: abilitato. |
+| `--file <path>` | Basa la definizione su JSON, o usa `-` per stdin. I flag espliciti sostituiscono i valori del file. |
+| `--description <text>` | Dichiara la domanda o lo scopo del fallimento. |
+| `--enabled` / `--disabled` | Avvia la programmazione attiva o inattiva. Predefinito: abilitato. |
 | `--schedule-interval-secs <n>` | `3600`–`604800`. Predefinito: `86400`. |
 | `--schedule-anchor <timestamp>` | Fase UTC fissa in forma ISO 8601. Predefinito: prossime 09:00 UTC. |
 | `--window-mode since_last\|fixed` | Continua dopo l'ultima finestra completamente analizzata o ispeziona ripetutamente una finestra mobile. Predefinito: `since_last`. |
 | `--lookback-window-secs <n>` | `3600`–`7776000`. Predefinito: `604800`. |
-| `--scope '<json>'` | Filtra per `environments`, `agent_ids` o altri campi di ambito supportati. |
-| `--ignore-error-type <type>` | Escludi i tipi di errore; ripeti o separa con virgole. |
-| `--llm` / `--no-llm` | Abilita o disabilita l'analisi agentica. Predefinito: abilitato. |
-| `--top-k <n>` | Conserva risultati da `1` a `500`. Predefinito: `50`. |
-| `--sensitivity low\|medium\|high` | Imposta la sensibilità di segnalazione. Predefinito: `medium`. |
+| `--scope '<json>'` | Filtra per `environments`, `agent_ids` o altri campi di scope supportati. |
+| `--ignore-error-type <type>` | Escludi tipi di errore; ripeti o separato da virgola. |
+| `--llm` / `--no-llm` | Abilita o disabilita l'analisi agentiva. Predefinito: abilitato. |
+| `--top-k <n>` | Mantieni `1`–`500` findings. Predefinito: `50`. |
+| `--sensitivity low\|medium\|high` | Imposta la sensibilità del report. Predefinito: `medium`. |
 | `--channels '<json>'` | Array del canale di notifica. |
-| `--text <brief>` | Brief inline, massimo 8.192 caratteri. |
-| `--text-file <path>` | Leggi il brief da un file; mutuamente esclusivo con `--text`. |
+| `--text <brief>` | Testo breve inline, massimo 8.192 caratteri. |
+| `--text-file <path>` | Leggi il testo breve da un file; mutuamente esclusivo con `--text`. |
 | `--url <https-url>` | Aggiungi un riferimento HTTPS pubblico; ripeti fino a cinque volte. |
 
-Includi il contesto durante la creazione quando la prima esecuzione ne ha bisogno. La creazione impegna la definizione e il contesto insieme prima che inizi l'esecuzione in coda.
+Includi il contesto durante la creazione quando la prima esecuzione ne ha bisogno. La creazione impegna la definizione e il contesto insieme prima che l'esecuzione in coda inizi.
 
 <Note>
-  `fp audits run` è asincrono. Scruta `fp audits runs NAME` fino a quando l'ultima esecuzione avrà successo o fallirà prima di leggere i suoi risultati.
+  `fp audits run` è asincrono. Polling di `fp audits runs NAME` finché l'ultima esecuzione non riesce o fallisce prima di leggere i suoi findings.
 </Note>
 
-### Problemi
+### Issues
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp issues list` | Elenca i problemi. I problemi archiviati sono nascosti a meno che `--archived only` o `all`. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id`; filtri `--agent-id`, `--env`, `--machine`, `--source`, `--audit-id`, `--assignee` (email, `me`, `unassigned`), `--archived`, `--search`, `--since` |
-| `fp issues count` | Conta gli stati aperti o selezionati dei problemi. | `--state`; `--alert-id`; gli stessi filtri di `list` |
-| `fp issues show INCIDENT_ID` | Mostra i dettagli del problema, i commenti, gli abbonati e l'attività. | — |
-| `fp issues open` | Apri un problema manuale o collegato a un avviso. | `--summary` richiesto; opzionale `--title`, `--alert-id`, `--severity` |
-| `fp issues ack INCIDENT_ID` | Riconosci un problema. | — |
-| `fp issues assign INCIDENT_ID` | Sostituisci gli assegnatari; ometti l'opzione per cancellarli. | `--assignee` ripetibile |
-| `fp issues resolve INCIDENT_ID` | Risolvi un problema: il problema è risolto. Un risultato di audit ricorrente lo riapre. | `--yes`, `-y` |
-| `fp issues close INCIDENT_ID` | Chiudi un problema: hai finito con esso, risolto o no. Una ricorrenza non lo riapre. | `--yes`, `-y` |
-| `fp issues archive INCIDENT_ID` | Togli un problema dalla bacheca senza cambiare come è terminato. | — |
-| `fp issues unarchive INCIDENT_ID` | Rimetti sulla bacheca un problema archiviato. | — |
-| `fp issues clear` | Chiudi e archivia i problemi aperti di un audit e risolvi i risultati dietro di essi. I problemi cancellati rimangono chiusi; un pattern che ricorre apre un nuovo problema. Il comando accetta esattamente uno tra `--audit`, `--all-audits` o `--everything`, ma FailproofAI Cloud ora accetta solo `--audit` e risponde ai due ambiti più ampi con `422`. | `--audit` (o `--all-audits`, `--everything`); `--dry-run`; `--yes`, `-y` |
+| `fp issues list` | Elenca gli issue. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
+| `fp issues count` | Conta gli issue aperti o selezionati. | `--state` |
+| `fp issues show INCIDENT_ID` | Mostra i dettagli dell'issue, i commenti, gli abbonati e l'attività. | — |
+| `fp issues open` | Apri un issue manuale o collegato a un alert. | required `--summary`; optional `--title`, `--alert-id`, `--severity` |
+| `fp issues ack INCIDENT_ID` | Riconosci un issue. | — |
+| `fp issues assign INCIDENT_ID` | Sostituisci gli assegnati; ometti l'opzione per cancellarli. | repeatable `--assignee` |
+| `fp issues resolve INCIDENT_ID` | Risolvi un issue. | `--yes`, `-y` |
 | `fp issues comment-list INCIDENT_ID` | Elenca i commenti. | — |
-| `fp issues comment-add INCIDENT_ID` | Aggiungi un commento. | esattamente uno tra `--body`, `--file` |
+| `fp issues comment-add INCIDENT_ID` | Aggiungi un commento. | esattamente uno di `--body`, `--file` |
 | `fp issues comment-delete INCIDENT_ID COMMENT_ID` | Elimina un commento. | `--yes`, `-y` |
 | `fp issues subscribers INCIDENT_ID` | Elenca gli abbonati. | — |
-| `fp issues subscribe INCIDENT_ID` | Abbonati tu stesso o a un altro operatore. | `--email` |
+| `fp issues subscribe INCIDENT_ID` | Iscriviti tu stesso o un altro operatore. | `--email` |
 | `fp issues unsubscribe INCIDENT_ID` | Rimuovi un abbonamento. | `--email` |
 
-I problemi sono chiamati **insights** nella dashboard Cloud (**analyse → insights**). Gli stati dei problemi validi sono `firing`, `acknowledged`, `resolved` e `closed`. Le severità dei problemi standalone sono `info`, `warning` e `critical`.
+Gli stati di issue validi sono `firing`, `acknowledged` e `resolved`. Le severità degli issue autonomi sono `info`, `warning` e `critical`.
 
-### Agente failproof
+### Assistente Cloud
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp agent health` | Controlla la disponibilità e la configurazione dell'agente failproof. | — |
-| `fp agent models` | Elenca i modelli disponibili per l'agente failproof. | — |
+| `fp agent health` | Controlla la disponibilità e la configurazione dell'assistente. | — |
+| `fp agent models` | Elenca i modelli di assistente disponibili. | — |
 | `fp agent chats` | Elenca le chat salvate. | — |
-| `fp agent ask [MESSAGE]` | Avvia o continua una chat; legge stdin quando il messaggio è omesso. | `--chat`; `--model`; `--page-context`; `--approve` |
+| `fp agent ask [MESSAGE]` | Avvia o continua una chat; leggi stdin quando il messaggio è omesso. | `--chat`; `--model`; `--page-context` |
 | `fp agent show CHAT_ID` | Mostra una conversazione salvata. | — |
-| `fp agent rename CHAT_ID` | Rinomina una conversazione. | `--title` richiesto |
+| `fp agent rename CHAT_ID` | Rinomina una conversazione. | required `--title` |
 | `fp agent delete CHAT_ID` | Elimina una conversazione. | `--yes`, `-y` |
 
-### Policy
+### Politiche
 
-Versioni di policy gestite da Cloud. **Solo sessione** — ogni comando qui esce con `2` sotto una chiave API, prima di qualsiasi richiesta, perché questi sono intenzionalmente assenti da `/v1`.
+Versioni di politica gestite dal cloud. **Solo sessione** — ogni comando qui esce con `2` sotto una chiave API, prima di qualsiasi richiesta, perché questi sono percorsi di scrittura solo root deliberatamente assenti da `/v1`.
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp policies list` | Elenca le versioni di policy, con il tipo di ognuna (`regex`, `jev`, `both`) e i nomi dei controlli Jev. | `--json` |
-| `fp policies show POLICY_ID` | Mostra una policy, con il suo codice sorgente e i suoi controlli Jev. | — |
-| `fp policies publish NAME [PATH]` | Crea una versione: JavaScript (`regex`, l'impostazione predefinita), controlli Jev da un file JSON di dichiarazioni (`jev`), o entrambi, dove il JavaScript è revisabile dai suoi stessi controlli. | `--kind`; `--source`; `--semantic`; `--description`; `--no-verify` |
-| `fp policies enable POLICY_ID` | Aggiungila di nuovo a ogni implementazione da cui è stata rimossa, creando una nuova generazione su ognuna. | `--yes`, `-y` |
-| `fp policies disable POLICY_ID` | Rimuovila da ogni implementazione che la contiene, creando una nuova generazione su ognuna. | `--yes`, `-y` |
-| `fp policies delete POLICY_ID` | Elimina una versione di policy. | `--yes`, `-y` |
-| `fp policies test PATH` | Esegui una policy localmente su un contesto sintetico. Applica il filtro `match` di ogni policy, quindi una che non copre l'evento/strumento dato è segnalata come `skipped` piuttosto che eseguita. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | Bozza una policy con l'agente failproof; per impostazione predefinita stampa solo la bozza. Necessita `policies:write`. | `--out`; `--publish POLICY_ID` |
+| `fp policies list` | Elenca le versioni di politica. | `--json` |
+| `fp policies show POLICY_ID` | Mostra una politica, con il suo sorgente. | — |
+| `fp policies publish NAME PATH` | Crea una versione da un `.mjs` locale. | `--description`; `--no-verify` |
+| `fp policies enable POLICY_ID` | Aggiungila di nuovo a ogni distribuzione da cui è stata rimossa, creando una nuova generazione su ciascuna. | `--yes`, `-y` |
+| `fp policies disable POLICY_ID` | Rimuovila da ogni distribuzione che la contiene, creando una nuova generazione su ciascuna. | `--yes`, `-y` |
+| `fp policies delete POLICY_ID` | Elimina una versione di politica. | `--yes`, `-y` |
+| `fp policies test PATH` | Esegui una politica localmente contro un contesto sintetico. Applica il filtro `match` di ogni politica, quindi una che non copre l'evento/tool dato è segnalata come `skipped` piuttosto che eseguita. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
+| `fp policies compose PROMPT` | Bozza una politica con l'assistente. Richiede `policies:write`. | — |
 
 ### Flotta
 
-Quali machine eseguono quali policy. **Solo sessione**, stessa ragione di cui sopra.
+Quali macchine eseguono quali politiche. **Solo sessione**, per lo stesso motivo di cui sopra.
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp fleet list` | Elenca le machine registrate e la loro generazione di implementazione. | — |
-| `fp fleet show MACHINE_ID` | L'insieme di policy che una machine esegue attualmente, la modalità Jev che FailproofAI Cloud ne ha derivato, e gli errori di policy che ha segnalato. | — |
-| `fp fleet deploy MACHINE_ID` | **Sostituisce l'intero insieme di policy della machine.** Stampa il piano e chiede solo su un terminale interattivo senza `--json`. Jev è attivo per una machine mentre una policy `jev` o `both` è implementata su di essa; provane una con `:observe`. | `--add`; `--remove`; `--set`; `--target POLICY=INTEGRATION[/agt_ID]` (ambienti un'assegnazione per un'integrazione o un agente; ripeti per OR); `--all-agents POLICY` (cancella quell'ambito); `--create`; `--yes`, `-y` |
-| `fp fleet diff MACHINE_ID` | Confronta una machine con un'altra implementazione. | — |
-| `fp fleet history MACHINE_ID` | Implementazioni passate per una machine, con la modalità Jev che ognuna aveva. | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | Reintroduce l'insieme di policy di una generazione passata come una nuova generazione. | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID LABEL` | Dai a una machine un nome leggibile. Necessita `policies:write`. | — |
+| `fp fleet list` | Elenca le macchine registrate e la loro generazione di distribuzione. | — |
+| `fp fleet show MACHINE_ID` | Il set di politiche che una macchina esegue attualmente. | — |
+| `fp fleet deploy MACHINE_ID` | **Sostituisce l'intero set di politiche della macchina.** Stampa il piano e chiede solo su un terminale interattivo senza `--json`. | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
+| `fp fleet diff MACHINE_ID` | Confronta una macchina con un'altra distribuzione. | — |
+| `fp fleet history MACHINE_ID` | Distribuzioni passate per una macchina. | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | Ripristina il set di politiche di una generazione passata, come una nuova generazione. | `--yes`, `-y` |
+| `fp fleet rename MACHINE_ID` | Assegna un nome leggibile a una macchina. | required `--name` |
 
 ### Guardrail
 
-Cosa hanno fatto effettivamente l'applicazione della policy. **Solo sessione**, stessa ragione di cui sopra.
+Cosa ha fatto realmente l'enforcement. **Solo sessione**, per lo stesso motivo di cui sopra.
 
 | Comando | Scopo | Opzioni |
 | --- | --- | --- |
-| `fp guardrails summary` | Copertura, totali bloccati/valutati, una sparkline di negazione e la tabella per-policy. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
-| `fp guardrails timeline` | Decisioni raggruppate nella finestra, sommati su ogni fonte di policy. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails summary` | Copertura, totali bloccati/valutati, una scintilla di negazione e la tabella per politica. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails timeline` | Decisioni raggruppate sulla finestra, sommate su ogni fonte di politica. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
 
 ## Flag globali
 
 | Flag | Descrizione |
 | --- | --- |
-| `--json` | Emetti JSON leggibile da macchina. Gli errori includono il `request_id` della richiesta non riuscita. |
-| `--base-url <url>` | Usa una dashboard self-hosted o di sviluppo. Deve essere `https://`; il semplice `http://` è accettato solo per `localhost` e gli indirizzi di loopback. |
+| `--json` | Emetti JSON leggibile da macchina. |
+| `--base-url <url>` | Usa un dashboard self-hosted o di sviluppo. |
 | `--org <slug>` | Seleziona un'organizzazione per questa invocazione. |
 | `--token <token>` | Sostituisci il token di sessione utente salvato. |
 | `--api-key <key>` | Autentica l'automazione con una chiave API; mai salvata. |
 | `--timeout <seconds>` | Timeout HTTP; deve essere positivo. Predefinito: `30`. |
-| `--quiet`, `-q` | Sopprimi l'output di stato su stderr. |
+| `--quiet`, `-q` | Sopprimere l'output di stato su stderr. |
 | `--no-color` | Disabilita l'output colorato. |
-| `--insecure` / `--secure` | Disabilita o ripristina la verifica dei certificati TLS. |
-| `--version` | Stampa la versione isolata ed esci. |
+| `--insecure` / `--secure` | Disabilita o ripristina la verifica del certificato TLS. |
+| `--version` | Stampa la versione e esci. |
 | `--help`, `-h` | Mostra l'aiuto. |
 
-`--api-key` è destinato all'automazione. L'accesso, il cambio di organizzazione e i comandi dell'agente failproof richiedono una sessione utente.
+`--api-key` è inteso per l'automazione. L'accesso, il cambio di organizzazione e i comandi dell'assistente richiedono una sessione utente.
 
 ## Variabili di ambiente
 
@@ -498,16 +382,16 @@ Cosa hanno fatto effettivamente l'applicazione della policy. **Solo sessione**, 
 | `FP_API_KEY` | `--api-key` |
 | `FP_JSON` | `--json` |
 | `FP_INSECURE` | `--insecure` |
-| `FP_HOME` | Sposta la directory di configurazione della CLI (predefinito `~/.failproofai/fpcli`). |
+| `FP_HOME` | Riposiziona la directory di configurazione della CLI (predefinito `~/.failproofai/fpcli`). |
 | `FP_ANALYTICS_DISABLED` o `DO_NOT_TRACK` | Disabilita l'analisi anonima della CLI. |
 | `NO_COLOR` | Disabilita l'output colorato. |
 
-I flag espliciti sovrascrivono le variabili di ambiente, che sovrascrivono la configurazione salvata. In modalità chiave API, seleziona il tenant esplicitamente con `--org` o `FP_ORG`.
+I flag espliciti sostituiscono le variabili di ambiente, che sostituiscono la configurazione salvata. In modalità chiave API, seleziona il tenant esplicitamente con `--org` o `FP_ORG`.
 
 <Warning>
-  Le ortografie `AGENTEYE_*` di questi **non sono lette da `fp`** e non lo sono mai state — la CLI dichiara `FP_*` (`fp_cli/app.py`), e una variabile sconosciuta non è un errore. Impostare `AGENTEYE_DASHBOARD_URL` non reindirizza la CLI; viene ignorato e il comando viene eseguito silenziosamente contro la dashboard salvata.
+  Gli spelling `AGENTEYE_*` di questi **non sono letti da `fp`** e non lo sono mai stati — la CLI dichiara `FP_*` (`fp_cli/app.py`), e una variabile sconosciuta non è un errore. Impostare `AGENTEYE_DASHBOARD_URL` non reindirizza la CLI; viene ignorato e il comando silenziosamente viene eseguito contro il dashboard salvato invece.
 
-  `AGENTEYE_HOME` e `AGENTEYE_ENVIRONMENT` esistono ancora, ma appartengono al **collettore e all'SDK di telemetria**, non a questa CLI.
+  `AGENTEYE_HOME` e `AGENTEYE_ENVIRONMENT` esistono ancora, ma appartengono al **collector e all'SDK di telemetria**, non a questa CLI.
 </Warning>
 
 <Warning>

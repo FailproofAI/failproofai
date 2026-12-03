@@ -8,49 +8,34 @@ icon: "list-tree"
 
 - Démarrage, fin, pause et reprise d'un agent
 - Requête et réponse du modèle
-- Utilisation d'outil et résultat
+- Utilisation d'un outil et résultat
 - Hook déclenché et terminé
 - Attente humaine, saisie, pause et interruption
 - Erreurs explicites
-- Rapports automatiques (`self_report`) : un agent signalant qu'il est bloqué
 
-Chaque événement comporte un horodatage, un ID de session, un ID d'agent, un type d'événement et un environnement. Les champs propres à chaque événement contiennent des données de modèle, d'outil, de corrélation, de résultat, de contenu, de durée ou d'erreur.
-
-### L'événement `self_report`
-
-Écrit lorsqu'un agent appelle l'outil [Self Reports](/fr/self-reports). En plus des champs communs, il contient :
-
-| Champ | Valeur |
-| --- | --- |
-| `category` | La catégorie choisie par l'agent, enregistrée telle quelle même si elle ne figure pas dans la liste |
-| `detail` | La description en une phrase de ce qui bloque l'agent, au maximum 2 000 caractères, coupée entre les mots (un mot unique trop long affiche `[detail cut]`) ; `""` si aucune description n'a été fournie |
-| `source` | `mcp` pour un agent de codage (via son hook ou le serveur MCP de failproofai), `sdk` pour le SDK Python ou TypeScript |
-| `tool_call_id` | L'identifiant de l'appel attribué par le modèle, lorsqu'il est connu |
-| `integration` | L'agent de codage dont il provient, par exemple `claude` ou `hermes` (non défini par les SDKs) |
-
-Un rapport enregistré directement par le serveur MCP est attribué à la session la plus récente de cet agent dans le même répertoire de travail au cours des 6 dernières heures ; sinon, il est attribué à la session `unattributed`.
+Chaque événement contient un horodatage, un ID de session, un ID d'agent, un type d'événement et un environnement. Les champs propres à chaque événement contiennent des données relatives au modèle, à l'outil, à la corrélation, au résultat, au contenu, à la durée ou à l'erreur.
 
 ## Inspecter un contrat d'événement
 
 <Tabs>
   <Tab title="Tableau de bord">
-    1. Ouvrez **trace → événements en direct**.
+    1. Ouvrez **Observer → Événements**.
     2. Définissez une courte fenêtre temporelle et filtrez par environnement, agent et type d'événement.
     3. Sélectionnez un événement pour inspecter ses champs normalisés et sa charge utile brute, puis ouvrez sa session pour voir le contexte d'exécution.
     4. Si une durée associée est manquante, vérifiez que les événements de début et de fin utilisent le même ID de corrélation.
 
-    Utilisez le flux d'événements pour restreindre les données à une exécution d'agent et inspecter les champs d'événement normalisés.
+    Utilisez le flux d'événements pour réduire les données à une seule exécution d'agent et inspecter les champs d'événements normalisés.
 
     ![Le flux d'événements en direct avec des filtres pour l'environnement, l'agent, la session et le type d'événement.](/images/dashboard/events-stream.png)
 
-    Suivez ensuite l'événement dans sa session. La trace montre ce qui s'est passé immédiatement avant et après, ce qui est nécessaire lorsque la charge utile seule est ambiguë.
+    Ensuite, suivez l'événement jusqu'à sa session. La trace montre ce qui s'est passé immédiatement avant et après, ce qui est nécessaire lorsque la charge utile seule est ambiguë.
 
     ![La trace de session liée utilisée pour inspecter l'événement dans son contexte d'exécution.](/images/dashboard/session-detail.png)
 
     Comparez les ID de corrélation et les horodatages entre les deux vues lorsqu'un événement associé ou une durée est manquant.
   </Tab>
   <Tab title="CLI">
-    Découvrez les valeurs de filtre valides, puis récupérez les charges utiles complètes des événements pour une session :
+    Identifiez les valeurs de filtre valides, puis récupérez les charges utiles complètes des événements pour une session :
 
     ```bash
     fp list event_types
@@ -73,38 +58,21 @@ N'utilisez pas `timestamp`, `session_id`, `agent_id`, `type` ou `environment` co
 ## Limites locales
 
 - L'état de Failproof AI est stocké sous `~/.failproofai`, sauf configuration explicite contraire.
-- `failproofai-sdk` utilise toujours le répertoire de spool `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` déplace ce répertoire racine ; le segment `custom-agents` est toujours ajouté, ce qui empêche de placer le spool en dehors de celui-ci. Seul le `configure(base_dir=...)` propre au SDK écrit ailleurs. `AGENTEYE_HOME` est lu par l'ancien `agenteye-collector` pour choisir ce qu'il doit surveiller, et n'affecte plus l'emplacement d'écriture du SDK.
+- `failproofai-sdk` écrit toujours dans `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` déplace ce répertoire de base ; le segment `custom-agents` est toujours ajouté, il est donc impossible de placer le spool en dehors de celui-ci. Seul le `configure(base_dir=...)` du SDK écrit ailleurs. `AGENTEYE_HOME` est lu par l'ancien `agenteye-collector` pour choisir ce qu'il surveille et n'affecte plus l'emplacement d'écriture du SDK.
 - Les étiquettes d'environnement peuvent être définies via la configuration du SDK ou `AGENTEYE_ENVIRONMENT`.
-- Les identifiants du daemon sont stockés séparément des paramètres non secrets.
-- `~/.failproofai/self-report.json` contient le paramètre [Self Reports](/fr/self-reports) effectif utilisé par tous les lecteurs : le serveur MCP du daemon, `failproofai mcp`, les deux SDKs et `failproofai self-report status`. Self Reports est activé par défaut : un fichier manquant signifie activé avec les catégories par défaut, et un fichier illisible signifie désactivé. Une machine connectée à Failproof AI Cloud est toujours activée, quelle que soit la valeur du fichier.
+- Les identifiants du daemon sont stockés séparément des paramètres non sensibles.
 
-Utilisez des noms d'environnement stables à faible cardinalité. Les virgules ne sont pas prises en charge dans les étiquettes d'environnement du daemon.
-
-### `self-report.json`
-
-```json
-{
-  "version": 1,
-  "enabled": true,
-  "source": "cloud",
-  "categories": [{ "name": "looping", "description": "You keep repeating the same or circular steps without making progress." }],
-  "guidance": null,
-  "mcp": { "port": 4319, "url": "http://127.0.0.1:4319/mcp" },
-  "updatedAt": "2026-11-25T10:00:00Z"
-}
-```
-
-`source` vaut `cloud` lorsque `failproofaid` l'a écrit à partir du paramètre de votre organisation, ou `local` lorsque failproofai l'a écrit sur cette machine : `policies --install` et `config` l'activent s'il est absent, et `failproofai self-report enable` ou `disable` le réécrivent. Le fichier est écrit de manière atomique avec le mode 0644, afin que les processus agents s'exécutant sous un autre compte puissent le lire. `FAILPROOFAI_HOME` le déplace avec le reste de `~/.failproofai`, et `FAILPROOFAI_SELF_REPORT_PORT`, lu au démarrage du daemon, définit le port.
+Utilisez des noms d'environnement stables et à faible cardinalité. Les virgules ne sont pas prises en charge dans les étiquettes d'environnement du daemon.
 
 ## Modifier une étiquette d'environnement
 
 <Tabs>
   <Tab title="Tableau de bord">
-    Les étiquettes d'environnement sont attribuées par le SDK émetteur ou le daemon Failproof. Après en avoir modifié une, ouvrez **trace → sessions** et utilisez le filtre d'environnement pour confirmer que les nouvelles sessions portent bien la nouvelle valeur. Les sessions existantes conservent leur environnement d'origine.
+    Les étiquettes d'environnement sont assignées par le SDK émetteur ou le daemon Failproof. Après en avoir modifié une, ouvrez **Observer → Sessions** et utilisez le filtre d'environnement pour confirmer que les nouvelles sessions portent la nouvelle valeur. Les sessions existantes conservent leur environnement d'origine.
 
   </Tab>
   <Tab title="CLI">
-    Pour `failproofai-sdk`, configurez l'environnement dans le code ou via sa variable d'environnement héritée. Relancez la configuration du daemon lors de la modification des paramètres au niveau de la machine.
+    Pour `failproofai-sdk`, configurez l'environnement dans le code ou avec sa variable d'environnement héritée. Relancez la configuration du daemon lors de la modification des paramètres au niveau de la machine.
 
     ```bash
     export AGENTEYE_ENVIRONMENT=production-us-east

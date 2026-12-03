@@ -4,25 +4,25 @@ description: "השתמש ב-Jev כדי לתן ניקוד לסשן שהסתיים
 icon: "list-checks"
 ---
 
-הערכת Jev קוראת **סשן שהסתיים** ונותנת ניקוד בין 0 ל-1. השתמש בה כאשר התשובה ידועה מראש, כמו "האם הלקוח הביע דחיפות?" או "כמה היה הלקוח תסכול?" היא עוזרת לך למצוא דפוסים על פני הרצות; היא אינה עוצרת קריאת כלי. להחלטות שנעשות **לפני** שכלי מופעל, השתמש ב-[מדיניות Jev](/he/policies/jev).
+הערכת Jev קוראת **סשן שהסתיים** ותותנת ניקוד בין 0 ל-1. השתמש בה כאשר התשובה ידועה מראש, כמו "האם הלקוח הביע דחיפות?" או "כמה היה מתוסכל הלקוח?" זה עוזר לך למצוא דפוסים על פני הפעלות; זה לא עוצר קריאת כלי. עבור החלטות שנעשות **לפני** שכלי רץ, השתמש ב-[Jev policies](/he/policies/jev).
 
 ## צור אחד בלוח הבקרה
 
-1. פתח **analyse → checks → new evaluation** ובחר **decision model** תחת **how should it score?**.
-2. תאר שאלה אחת והתשובות האפשריות שלה. לדוגמה: "האם הסוכן הבטיח החזר כספי לפני בדיקת מדיניות ההחזרים? ענה כן או לא." ב**review**, בדוק את **question** ומה **yes means** ו**no means**; מודל החלטה תמיד נותן ניקוד.
-3. [נסה זאת](/he/evaluations/test) על סשנים אחרונים, ואז [הצגה לייצור](/he/evaluations/deploy). סשנים שהושלמו חדשים מקבלים ניקוד; [מלא עבור](/he/evaluations/deploy#score-sessions-you-already-have) אם אתה צריך גם היסטוריה.
+1. פתח את **analyse → checks → new evaluation** ובחר **decision model** תחת **how should it score?**.
+2. תאר שאלה אחת והתשובות האפשריות שלה. לדוגמה: "האם הסוכן הבטיח להחזיר כסף לפני בדיקת מדיניות ההחזרים? ענה כן או לא." ב-**review**, בדוק את **question** ומה **yes means** ו-**no means**; decision model תמיד נותן ניקוד.
+3. [נסה את זה](/he/evaluations/test) בסשנים אחרונים, ואז [פרוס אותו](/he/evaluations/deploy). סשנים שהושלמו חדשים מקבלים ניקוד; [backfill](/he/evaluations/deploy#score-sessions-you-already-have) אם אתה גם צריך היסטוריה.
 
-![טופס הערכה משותף, שבו אתה מתאר שאלה בתשובה קבועה, בודק את הטיוטה, ומצגה לייצור לאחר בדיקה. הדוגמה המוצגת היא הערכת קוד; שאלת Jev משתמשת באותה זרימת כתיבה.](/images/dashboard/eval-authoring-draft.png)
+![טופס authoring eval משותף, שבו אתה מתאר שאלה בתשובה קבועה, בודק את הטיוטה ופורס לאחר בדיקה. הדוגמה המוצגת היא הערכת קוד; שאלת Jev משתמשת באותו זרימת authoring.](/images/dashboard/eval-authoring-draft.png)
 
-כשהוא משרטט, failproof יכול לבחור בין **code**, **decision model** (Jev), ו-[**llm as judge**](/he/evaluations/judge). בדוק את בחירתו לפני הצגה לייצור. Jev נותן ניקוד ללא נימוק בעל פה; בחר שופט כאשר אתה צריך הסבר. ראה את [התייחסות הערכת Jev](/he/reference/jev-evaluations) לסוגי שאלות וגבולות ניקוד.
+כאשר הוא משרטט, failproof יכול לבחור בין **code**, **decision model** (Jev), וב-[**llm as judge**](/he/evaluations/judge). בדוק את הבחירה שלו לפני פריסה. Jev נותן ניקוד ללא נימוקים בפרוזה; בחר judge כאשר אתה צריך הסבר. ראה את [Jev evaluation reference](/he/reference/jev-evaluations) לסוגי שאלות וגבולות ניקוד.
 
 ## קרא את הניקודים
 
-פתח **analyse → checks → evals** ובחר את ההערכה כדי לתרשים את התוצאה לפי סוכן וזמן. מטרמינל, ה-Cloud CLI יכול לקרוא את אותן תוצאות:
+פתח את **analyse → checks → evals** ובחר את ההערכה כדי לשרטט את התוצאה לפי סוכן וזמן. מטרמינל, ה-Cloud CLI יכול לקרוא את אותן תוצאות:
 
 ```bash
 fp evals --since 7d
 fp evals --aggregate --since 7d
 ```
 
-מטרמינל, `fp evaluators` מחבר ומציג ערכות Jev ו-`fp evals` קורא את התוצאות שלהם. ראה את [התייחסות Cloud CLI](/he/reference/cloud-cli#evaluations) לשניהם.
+מטרמינל, `fp evaluators` משמש כ-author ופורס הערכות Jev ו-`fp evals` קורא את התוצאות שלהם. ראה את [Cloud CLI reference](/he/reference/cloud-cli#evaluations) לשניהם.

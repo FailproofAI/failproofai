@@ -1,80 +1,80 @@
 ---
 title: "Jev through FailproofAI Cloud"
-description: "Bulut makine anahtarları, bağlantı durumu, limitler ve FailproofAI Cloud aracılığıyla canlı Jev politika incelemesi için başarısızlık davranışı."
+description: "Bulut makine anahtarları, bağlantı durumu, limitler ve Jev politikası gerçek zamanlı incelemesi için başarısızlık davranışı."
 icon: "cloud"
 ---
 
-Bu, [Jev politikaları](/tr/policies/jev) için Bulut rota referansıdır. TypeSafe'in sınıflandırıcısı olan Jev, her araç çağrısını gerçekten istediğinize karşı okur ve politikalarınızla birlikte yanıt verir, asla onların yerine değil. **FailproofAI Cloud** aracılığıyla, bağlı bir makine zaten bağlandığı aynı anahtarla Jev kullanır: TypeSafe hesabı yok, ikinci anahtar yok, yapılandırılacak uç nokta yok. Her çağrı, kuruluşunuzun mevcut plan limitine yüklenir.
+Bu, [Jev politikaları](/tr/policies/jev) için Bulut rota referansıdır. TypeSafe'in sınıflandırıcısı olan Jev, her araç çağrısını aslında talep ettiğinize karşı okur ve politikalarınız yanında (onların yerine değil) yanıt verir. **FailproofAI Cloud** aracılığıyla, bağlı bir makine Jev'i zaten bağlandığı aynı anahtarla kullanır: TypeSafe hesabı yok, ikinci anahtar yok, yapılandırılacak uç nokta yok. Her çağrı kuruluşunuzun mevcut plan limitine yüklenir.
 
-Jev'in yaptığı her şey, [kendi anahtarını getir kurulumu](/tr/reference/jev-providers) ile değişmemiştir: sert politikalar nihai kalır, incelenebilir bir politikanın reddi yalnızca Jev'ten tam olarak o sorun hakkında sorulduğunda temizlenir ve herhangi bir başarısızlık o çağrı için düzenli ifade sonucuna geri döner.
+Jev'in yaptığı her şey [kendi anahtarını getir kurulumundan](/tr/reference/jev-providers) değişmemiştir: sıkı politikalar son kalır, incelenebilir bir politikanın reddi yalnızca Jev tam olarak o sorun hakkında sorulduğunda temizlenir ve herhangi bir başarısızlık o çağrı için regex sonucuna geri döner.
 
 <Note>
-**failproofai 1.0.8-beta.0** veya sonraki sürümü gerektirir. 1.0.7'nin Jev'i yoktur, 1.0.7 betalarının üzerinde sıralanmasına rağmen. Jev config olmadan hiçbir şey değişmez: kancalar her zaman olduğu gibi tam olarak düzenli ifade politikalarını çalıştırır.
+**failproofai 1.0.8-beta.0** veya sonrası gereklidir. 1.0.7'de Jev yoktur, 1.0.7 betalarının üzerine sıralanmış olsa da. Jev yapılandırması olmadan hiçbir şey değişmez: kancalar regex politikalarını her zaman olduğu gibi çalıştırır.
 </Note>
 
 ## Başlamadan önce
 
-Failproof AI'ı aracınızın çalıştığı makinede kurun ve kancalarını [desteklenen bir aparata](/tr/reference/harnesses) bağlayın. Sıfırdan başlıyorsanız, kanca kurulumuna kadar [hızlı başlangıçtan](/tr/start/quickstart) gidin. Yüklü CLI'ı `failproofai --version` ile kontrol edin; Jev'den önce tarihleniyorsa güncelleyin. Ayrıca kuruluşunuzun **ayarlar → api anahtarları** sayfasına erişmeniz gerekir, çünkü bir makine anahtarı oluşturmak için.
+FailproofAI'yi aracınızın çalıştığı makinede kurun ve kancalarını bir [desteklenen koşula](/tr/reference/harnesses) bağlayın. Sıfırdan başlıyorsanız, kanca kurulumuna kadar [hızlı başlangıç](/tr/start/quickstart) izleyin. Yüklü CLI'yi `failproofai --version` ile kontrol edin; Jev'den önce tarihleniyorsa güncelleyin. Ayrıca makine anahtarı oluşturmak için kuruluşunuzun **ayarlar → api anahtarları** sayfasına erişmeniz gerekir.
 
-Jev, `PreToolUse` veya `PermissionRequest` kapısında adlandırılmış araç çağrılarını gözden geçirir. Bir oturumdaki her olayı gözden geçirmez. Jev'in bir politika reddi temizlediğini görmek için, [incelenebilir](/tr/policies/authority) olarak işaretlenmiş yüklü bir politikaya ihtiyacınız vardır; diğer tüm politika reddleri nihai kalır.
+Jev, `PreToolUse` veya `PermissionRequest` kapısında adlandırılmış araç çağrılarını gözden geçirir. Oturumda her olayı gözden geçirmez. Jev'in bir politika reddi temizlemesini görmek için, [incelenebilir](/tr/policies/authority) olarak işaretlenmiş yüklü bir politikaya ihtiyacınız vardır; diğer tüm politika reddleri nihai kalır.
 
 ## Bunu açın
 
-1. **Jev ile bir anahtar oluşturun.** FailproofAI Cloud kontrol panelinde, **ayarlar → api anahtarları** öğesini açın ve **yeni anahtar** formunda, **failproofai çalıştıran bir makine** seçin. Bu, bir makinenin ihtiyaç duyduğu üç izni verir: `events:add` (etkinlik gönder), `policies:pull` (politika al) ve `jev:evaluate` (Jev, kuruluşunuzun planına yüklenir). Bir anahtar diğer ikisiz `jev:evaluate` taşıyamaz.
-2. **Makineyi** o anahtarla bağlayın. İstemde tek seferlik sırrını okuyun, ardından tam kurulum komutunu çalıştırın:
+1. **Jev ile bir anahtar oluşturun.** FailproofAI Cloud panosunda, **ayarlar → api anahtarları** açın ve **yeni anahtar** formunda, **failproofai çalıştıran bir makine** seçin. Bir makinenin ihtiyaç duyduğu üç izni verir: `events:add` (aktivite gönder), `policies:pull` (politika al) ve `jev:evaluate` (Jev, kuruluşunuzun planına yüklenir). Bir anahtar diğer ikisi olmadan `jev:evaluate` taşıyamaz.
+2. **Makineyi** o anahtarla bağlayın. Bir istemde bağlantısı tek seferlik sırını okuyun, ardından tam kurulum komutunu çalıştırın:
 
    ```bash
    read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
    failproofai config
    ```
 
-   `failproofai config`, daemon'ı kurar, bulduğu aracı CLI'ları için kancaları bağlar ve makineyi bağlanır. Ortam değişkeni anahtarı komutun argümanlarından ve kabuk geçmişinizden uzak tutar. Aparatınız daha sonra kurulmuşsa, [bunu açıkça bağlayın](/tr/start/quickstart).
+   `failproofai config` daemonu kurar, bulduğu aracı CLI'ler için kancaları bağlar ve makineyi bağlanır. Ortam değişkeni anahtarı komutun argümanlarından ve kabuk geçmişinizden uzak tutar. Koşul daha sonra kurulduysa, [onu açıkça bağlayın](/tr/start/quickstart).
 
-   Kuruluşunuz barındırılmış olanı yerine kendi FailproofAI Cloud'unu çalıştırıyorsa, adresini ekleyin: `--url https://<your dashboard host>` (veya `FAILPROOFAI_CLOUD_URL` dışarı aktarın). Bunu yapmazsa, anahtar barındırılan hizmete karşı kontrol edilir ve bağlantı başarısız olur. O ana bilgisayarın sertifikası özel bir CA'dan geliyorsa, CA'yı makinenin sistem güven deposuna (örneğin `update-ca-certificates` ile) kurun, yalnızca `NODE_EXTRA_CA_CERTS` değil: olayları gönderen ve politikaları çeken daemon sistem deposunu okur. [Sorun Giderme](/tr/reference/troubleshooting)'ye bakın.
+   Kuruluşunuz barındırılan yerine kendi FailproofAI Cloud'unu çalıştırıyorsa, adresini ekleyin: `--url https://<pano ana bilgisayarınız>` (veya `FAILPROOFAI_CLOUD_URL` dışa aktar). Olmadan anahtar barındırılan hizmete karşı kontrol edilir ve bağlantı başarısız olur. Bu ana bilgisayarın sertifikası özel bir CA'dan geliyorsa, CA'yı makinenin sistem güven deposuna kurun (örneğin `update-ca-certificates` ile), yalnızca `NODE_EXTRA_CA_CERTS` değil: olayları gönderen ve politikaları çeken daemon sistem deposunu okur. Bkz. [Sorun Giderme](/tr/reference/troubleshooting).
 
-Hepsi bu kadar. Bağlanma anahtarı depolar ve, makine **henüz** hiç Jev config'ine sahip olmadığında, FailproofAI Cloud için bir tane yazar. Makinenin ilk dağıtımından itibaren (yaklaşık 30 s içinde), FailproofAI Cloud modu ayarlar: Jev politikası ona dağıtılırken `enforce`, hiç biri yokken `off` (bkz. [Modu kim ayarlar](#who-sets-the-mode)). Çıktı bunu söyler:
+Bu kadar. Bağlanmak anahtarı depolar ve makine henüz **hiç** Jev yapılandırmasına sahip değilse, FailproofAI Cloud için bir tane yazar. Makinenin ilk dağıtımından itibaren (yaklaşık 30 sn içinde) FailproofAI Cloud modu ayarlar: Jev politikası buna dağıtılırken `enforce`, hiçbiri olmadığında `off` (bkz. [Modu kim ayarlar](#who-sets-the-mode)). Çıktı bunu söyler:
 
 ```text
   Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
 ```
 
-FailproofAI Cloud'da çalışan kontrolleri denetler. Makinede kendi kontrolleri eklemek için bir paket kurun:
+Kontroller FailproofAI Cloud dağıtımlarında çalıştırılır. Makinede kendi kontrolleri eklemek için, bir paket kurun:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-**`--no-transcripts` ile, bağlanma Jev'i açmaz.** Jev, her kontrol edilen araç çağrısını ve son istemi FailproofAI Cloud'a gönderir; bu, yalnızca kararlar gönderilmesi istenen bir bağlantıdan fazlasıdır. Anahtar yine de depolanır ve çıktı, Jev'in mevcut olduğunu ve bunu nasıl açacağını söyler:
+**`--no-transcripts` ile, bağlanmak Jev'i açmaz.** Jev, her kontrol edilen araç çağrısını ve son istemi FailproofAI Cloud'a gönderir, bu sadece kararlar bağlantısından daha fazladır. Anahtar hala depolanır ve çıktı Jev'in mevcut olduğunu ve bunu nasıl açacağını söyler:
 
 ```bash
 failproofai jev setup --provider failproofai
 ```
 
-Ayrıca FailproofAI Cloud aracılığıyla Jev'i **kapatır**. FailproofAI Cloud'da çalışan bir `jev.json` (transkriptler açıkken daha önceki bir bağlantı tarafından bırakılan) `config --disconnect` öğesinin kullandığı aynı kuralla kaldırılır ve çıktı, Cloud aracılığıyla Jev'in bu makinede kapalı kaldığını söyler. Kendi Jev uç noktanız için bir `jev.json`, olduğu gibi bırakılır ve siz de kapatılan bir FailproofAI Cloud'a (`--mode off`) bırakılır.
+Aynı zamanda FailproofAI Cloud aracılığıyla Jev'i **kapatır**. FailproofAI Cloud'u çalıştıran bir `jev.json` (transkriptler açıkken önceki bir bağlantıdan kalan), `config --disconnect`'in kullandığı aynı kuralla kaldırılır ve çıktı Jev via FailproofAI Cloud'un bu makinede açık kaldığını söyler. Kendi Jev uç noktanız için bir `jev.json` olduğu gibi bırakılır ve bunu kapattığınız FailproofAI Cloud biri de (`--mode off`).
 
 <Warning>
-Bağlanma **asla var olan** `~/.failproofai/jev.json` öğesinin üzerine yazılmaz. Zaten kendi Jev uç noktanızı kullanıyorsanız, kullanılmaya devam eder ve çıktı dosyasının yapılandırıldığı gibi bırakıldığını söyler — ve, o dosya Jev'i kapalı bıraktığında (reddedildi veya kapatıldı), bunu ve nasıl düzeltileceğini söyler. O makineyi FailproofAI Cloud'a geçirmek için, `failproofai jev setup --provider failproofai` komutunu çalıştırın.
+Bağlanmak **asla** mevcut `~/.failproofai/jev.json`'ı üzerine yazmaz. Zaten kendi Jev uç noktanızı kullanıyorsanız, kullanılmaya devam edilir ve çıktı dosyanın yapılandırıldığı gibi bırakıldığını söyler — ve, o dosya Jev'i kapalı bıraktığında (reddedildi veya kapatıldı), bunu söyler ve nasıl düzeltileceğini söyler. Bu makineyi FailproofAI Cloud'a geçirmek için, `failproofai jev setup --provider failproofai` komutunu çalıştırın.
 </Warning>
 
 ## Modu kim ayarlar
 
-FailproofAI Cloud'a bağlı bir makinede, **FailproofAI Cloud, Jev modunu ayarlar**; makinede hiçbir şey yapmaz:
+FailproofAI Cloud'a bağlı bir makinede, **FailproofAI Cloud Jev modunu ayarlar**; makinede hiçbir şey yapmaz:
 
-- Makinede dağıtılan herhangi bir Jev (veya düzenli ifade + Jev) politikası varken `enforce`: bu politikaların hedefledediği bir aracıdan gelen her kontrol edilen araç çağrısı, FailproofAI Cloud'a gider; burada kontrolleri, orada yüklü paketlerin kontrolleriyle birlikte sorar. Cloud Jev politikasının hedeflemediği bir aracıdan gelen çağrı, kendi paket kontrolü olmayan, hiç gönderilmez. `enforce` modunda, Jev'in kendi reddi kontrolleri çağrıları bloklamakla birlikte, gözden geçirdikleri düzenli ifade kararlarını da temizler.
-- Hiç biri yokken `off`: Jev hiç yoktur, `jev.json` ne söylerse söylesin.
+- Herhangi bir Jev (veya regex + Jev) politikası makineye dağıtılırken `enforce`: bu politikaların hedefledikleri bir aracıdan gelen her kontrol edilen araç çağrısı FailproofAI Cloud'a gider, bu da kontrolleri orada kurulan paketlerin kontrolleriyle birlikte sorar. Bulut Jev politikası tarafından hedeflenmeyen bir aracıdan bir çağrı, kendi paket kontrolü olmayan, hiç gönderilmez. `enforce` içinde, Jev'in kendi reddi kontrolleri çağrıları bloklar ve gözden geçirdikleri regex kararlarını temizler.
+- Hiçbiri olmadığında `off`: Jev yok, `jev.json` ne söylerse söylesin.
 
-Jev politikasını hareket etmeden önce denemek için, **observe** etkisiyle dağıtın: kontrolleri yine sorulur ve ne yapmış olacakları **fix → activity** altında **would-have** olarak kaydedilir, ancak asla çağrıyı bloklamaz ve hiçbirini temizlemez. `failproofai jev setup --mode` ve yerel kontrol panelinin **Settings → Jev** seçeneği, modun FailproofAI Cloud tarafından yönetildiğini söyler ve hiçbir şeyi değiştirmez. `jev.json`, başka bir sağlayıcıyı ad belirtse bile, Cloud'un kontrolleri için kullanılmaz. `failproofai config --disconnect`, Jev'i makinenin kendi `jev.json` öğesine geri döndürür.
+Jev politikasını hareket etmeden önce denemek için, bunu **observe** etkisiyle dağıtın: kontrolleri hala sorulur ve ne yapacakları **fix → activity**'de **would-have** olarak kaydedilir, ancak asla bir çağrıyı bloklamaz ve asla birini temizlemez. `failproofai jev setup --mode` ve yerel panonun **Ayarlar → Jev** anahtarları modu FailproofAI Cloud tarafından yönetildiğini söyler ve hiçbir şeyi değiştirmez. `jev.json` Cloud'un kontrolleri için kullanılmaz, başka bir sağlayıcı adı verse bile. `failproofai config --disconnect` Jev'i makinenin kendi `jev.json`'ına geri verir.
 
-`failproofai jev status` ardından `Jev checks run on FailproofAI Cloud (mode: enforce)` değerini söyler. Ayrıca her `both` politikasını gözden geçiren kontrolleri adlandırır. Filo sayfası, modlu bir makinenin neden sorabilmeyeceğini gösterir:
+`failproofai jev status` ardından `Jev checks run on FailproofAI Cloud (mode: enforce)` der. Ayrıca her `both` politikasını gözden geçiren kontrolleri adlandırır. Filo sayfası, mod içeren bir makinenin neden soramadığını gösterir:
 
-- `transcripts_disabled`: makine `--no-transcripts` ile bağlandı, bu asla Jev'i açmadı.
+- `transcripts_disabled`: makine `--no-transcripts` ile bağlandı, bu asla Jev'i açmaz.
 - `jev_unconfigured`: makinenin anahtarı `jev:evaluate` taşımaz.
-- `jev_rate_limited`: FailproofAI Cloud, kuruluşunuzun Jev hız sınırı için makinenin bazı çağrılarını reddetti ve bu çağrılar yalnızca düzenli ifade politikaları tarafından karara bağlandı.
-- `jev_unavailable`: birkaç çağrı üst üste başarısız oldu, bu nedenle makine FailproofAI Cloud'un Jev'ini bir kerede bir dakika geçer. Kendi başına yeniden dener.
+- `jev_rate_limited`: FailproofAI Cloud, kuruluşunuzun Jev hız sınırı için makinenin bazı çağrılarını reddetti ve bu çağrılar yalnızca regex politikaları tarafından karara bağlandı.
+- `jev_unavailable`: birkaç çağrı sırayla başarısız oldu, bu nedenle makine FailproofAI Cloud'un Jev'inin üzerini atlıyor bir kez bir dakika. Kendi başına yeniden dener.
 
-FailproofAI Cloud 5 saniye içinde yanıt vermezse, düzenli ifade politikaları tek başına karar verir, herhangi bir Jev kesintisi için olduğu gibi. Üst üste 3 başarısızlıktan sonra makine, Cloud kesintisinin her araç çağrısını yavaşlatmaması için bir kerede bir dakika soruyor.
+FailproofAI Cloud 5 saniye içinde yanıt vermezse, regex politikaları yalnız karar verir, herhangi bir Jev kesintisi için olduğu gibi. Sırayla 3 başarısızlıktan sonra makine bir kez bir dakika sorma işlemini durdurur, bu nedenle Bulut kesintisi her araç çağrısını yavaşlatmaz.
 
-Oturum duraklatma (`failproofai config --pause`), FailproofAI Cloud'un Jev kontrolllerini Cloud tarafından yönetilen politikaları durdurmadığı gibi durdurmaz. Makinede yüklü paketlerin Jev kontrolllerini duraklatır.
+Oturum duraklatması (`failproofai config --pause`) FailproofAI Cloud'un Jev kontrolleri durdurmaz, Cloud tarafından yönetilen politikaları durdurmaz. Makinede yüklü paketlerin Jev kontrolleri duraklattırılır.
 
 ## Ne yaptığını kontrol edin
 
@@ -83,64 +83,64 @@ failproofai jev status
 failproofai jev test
 ```
 
-`status`, sağlayıcıyı **FailproofAI Cloud** olarak gösterir, makinenin bağlandığı Cloud ana bilgisayarını, modu ve anahtar kaynağını **FailproofAI Cloud bağlantısı** olarak gösterir, asla anahtarı değil. FailproofAI Cloud `jev.json` yerde olduğunda ancak Jev çalıştırılamadığında, nedenini söyler:
+`status` sağlayıcıyı **FailproofAI Cloud**, makinenin bağlandığı Bulut ana bilgisayarını, modu ve anahtar kaynağını **FailproofAI Cloud bağlantısı** olarak gösterir, asla anahtarı değil. FailproofAI Cloud `jev.json` yerindeyken Jev çalıştırılamıyorsa, neden söyler:
 
-| `status` söylediklerinin | `status --json` | Anlamı |
+| `status` söyler | `status --json` | Anlamı |
 | --- | --- | --- |
-| **off — bu makinenin FailproofAI Cloud bağlantısı için hiçbir Jev anahtarı depolanmadı** | `key-lacks-jev` | Makine bağlı, ancak hiçbir Jev anahtarı depolanmadı: anahtar `jev:evaluate` eksik veya bağlantı bunu doğrulayamadı. `FAILPROOFAI_CLOUD_TOKEN` içinde anahtarla `failproofai config` yeniden çalıştırın; izin eksikse, **makine** anahtarı kullanın. |
-| **off — bu makine FailproofAI Cloud'a bağlı değil** | `not-connected` | Bu makinede Jev anahtarının ait olacağı FailproofAI Cloud bağlantısı yok. |
+| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | Makine bağlı, ancak Jev anahtarı depolanmadı: anahtar `jev:evaluate` taşımaz veya bağlantı bunu doğrulayamadı. `failproofai config` komutunu `FAILPROOFAI_CLOUD_TOKEN`'ında anahtarla yeniden çalıştırın; izni taşımıyorsa, **makine** anahtarı kullanın. |
+| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | Jev anahtarına ait olmak için makinede FailproofAI Cloud bağlantısı yok. |
 
-`failproofai config --disconnect` öğesinden sonra, artık FailproofAI Cloud `jev.json` yok (kapatıldıysa, bu tutulur), bu nedenle `status` basitçe Jev'i kapalı olarak bildirir. `status --json`, aynı gerçekleri (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`) taşır, config olmadığında veya reddedildiğinde bile. `permissions` her zaman `jev.json` öğesinin; `credentials.json` hakkında bir reddi `credentialsPermissions` ekler ve bunu düzeltirken `fix` değerini ekler. `test`, bir canlı istek gönderir ve latensisini ve yanıt veren Jev sürümünü bildirir. Hook zaman aşımından sonra yanıt geldiğinde (kancalar `timeout` kaydederler) veya kontrol sorusuna yanlış cevap verdiğinde, 1 ile çıkar ve başlığında bunu söyler.
+`failproofai config --disconnect` sonrasında artık FailproofAI Cloud `jev.json` yok (kapatıldı yani tutulmuş olmadıkça), bu nedenle `status` basitçe Jev'i kapalı olarak raporlar. `status --json` aynı gerçekleri taşır (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), yapılandırma olmadığında veya reddedildiğinde de. `permissions` her zaman `jev.json`'ındır; `credentials.json` hakkında bir reddi `credentialsPermissions` ekler ve bunu düzeltebilecek komut olduğunda `fix`. `test` bir canlı istek gönderir ve latansını ve yanıtlayan Jev sürümünü raportar. Yanıt kanca zaman aşımından sonra gelirse (kancalar `timeout` kaydederdi) veya kontrol sorusuna yanlış yanıt verirse 1 ile çıkar ve başlığında bunu söyler.
 
-Yerel kontrol panelinin **Settings → Jev** paneli de **FailproofAI Cloud bağlantısını** gösterir: makinenin rapor verdiği kuruluş ve anahtarı Jev taşıyıp taşımadığı. Bu, makinenin kendi dosyalarından okunur, hiçbir ağ çağrısı olmaz.
+Yerel panonun **Ayarlar → Jev** paneli de **FailproofAI Cloud bağlantısını** gösterir: makinenin rapor ettiği kuruluş ve anahtarının Jev taşıyıp taşımadığı. Makinenin kendi dosyalarından okunur, ağ çağrısı yok.
 
 ## Gerçek bir çağrıyı doğrulayın
 
-Kancalı aracıda yeni bir oturum başlatın. Dosya okuma aracısını `README.md` üzerinde kullanmasını ve başlığı bildirmesini isteyin. Oturumun bu araç çağrısını içerdiğini doğrulayın, ardından `failproofai jev status` komutunu tekrar çalıştırın: son değerlendirilen çağrı sayısı artmalıdır. [Yerel kontrol panelinde](/tr/reference/local-dashboard#review-policy-activity) **Politikalar → Etkinlik** öğesini açarak bu çağrının Jev kararını ve modunu inceleyin. Cloud'da, **fix → activity** teslim edilen etkinlik için Jev sonuçlarını gösterir. Gözlem modunda, karar **would-have** olarak kaydedilir ve politika sonucu yine çağrıya karar verir. Bir temizlik yalnızca incelenebilir bir politika eşleştiğinde ve Jev adlı kontrolleri temizlediğinde görünür.
+Kancalı aracıda yeni bir oturum başlatın. Dosya okuma aracısını `README.md` üzerinde kullanmasını ve başlığı raporlamasını isteyin. Oturumun bu araç çağrısını içerdiğini onaylayın, ardından `failproofai jev status` komutunu yeniden çalıştırın: son değerlendirilen çağrı sayısı artmalıdır. [Yerel pano](/tr/reference/local-dashboard#review-policy-activity)da **Politikalar → Aktivite** açın, o çağrının Jev kararını ve modunu inceleyin. Bulut'ta, **fix → activity** teslim edilen aktivite için Jev sonuçlarını gösterir. Gözlem modunda, karar **would-have** olarak kaydedilir ve politika sonucu yine de çağrıya karar verir. Bir temizleme yalnızca incelenebilir bir politika eşleştiğinde ve Jev adlandırılmış kontrolleri temizlediğinde görünür.
 
 ## Politika sayfasına ne ulaşır
 
-Makine zaten kanca etkinliğini FailproofAI Cloud'a gönderir (`events:add`). Jev açıkken, her kaplı çağrının kaydı da hangi değerlendiricinin çalıştığını, Jev'in ne karar verdiğini, hangi politikaları temizlediğini, geri döndüğünde neden, latensisini ve yanıt veren modeli söyler — kararlar, kodlar ve adlar, hiçbir zaman komut veya isteminiz. Cloud'da, **fix → activity** altında:
+Makine zaten kanca aktivitesini FailproofAI Cloud'a gönderir (`events:add`). Jev açıkken, her kapılı çağrının kaydı hangi evaluatör'ün çalıştığını, Jev'in ne karar verdiğini, hangi politikaları temizlediğini, neden geri döndüğünü, latansını ve yanıtlayan modeli söyler — kararlar, kodlar ve adlar, hiçbir zaman komut veya isteminiz. Bulut'ta, **fix → activity** altında:
 
-- Jev'in kendi kararının karar verdiği çağrı (enforce modu), **Jev** öğesine atfedilir ve karar veren kontrol bir paketten geldiyse, kayıt ayrıca o paketi ve sürümünü adlandırır;
-- gözlem modunda, Jev'in reddi veya uyarısı, izlediğiniz derlemeler yanında **would-have** olarak görünür;
-- Jev'in temizlediği veya gözlem modunda temizlemiş olacağı politikalar, politika başına sayılır.
-- Jev'in bir parçası olduğu karar (blok, uyarı, temizlik veya gözlem modunda would-have), sorduğu her kontrol ve o kontrol ne sonuca vardığını listeler: karar, neden (`not-detected`, `exempt`, `fired`, `op-requested`, …), kanıtı `p`, `exempt` cevabı ve her sondu'nun cevabı. İzlenecek şekilde dağıtılan (gözlem) bir politikanın kontrolü de listelenir, işaretli izlenir; asla bloklamaz. Jev olasılıklarla cevap verir, düzyazı değil, bu yüzden ücretsiz metin nedeni yoktur. Basit izinler sayıma düşer ve bu listeyi taşımaz.
+- Jev'in kendi karası karar vermiş bir çağrı (enforce modu) **Jev**'e atfedilir ve karar veren kontrol bir paketten geldiyse, kayıt aynı zamanda bu paketi ve sürümünü adlandırır;
+- gözlem modunda, Jev'in reddi veya uyarısı gözlemlediğiniz toplaştırmalar yanında **would-have** olarak görünür;
+- Jev'in temizlediği veya gözlem modunda temizleyeceği politikalar politika başına sayılır.
+- Jev'in bir kısmı aldığı karar (blok, uyarı, temizleme veya gözlem modunda would-have) sorduğu her kontrol ve o kontrol ne sonuca vardığını listeler: karar, neden (`not-detected`, `exempt`, `fired`, `op-requested`, …), kanıtı `p`, `exempt` cevabı ve her incelemenin cevabı. Gözlemlenecek şekilde dağıtılmış bir politikanın kontrolü de listelenir, izlenen olarak işaretlenir; asla bloklamaz. Jev olasılıkları yanıtlar, düz yazı değil, bu nedenle ücretsiz metin nedeni yoktur. Basit izinler sayılara yuvarlanır ve bu listeyi taşımaz.
 
 ## Jev yanıt veremediğinde
 
-Bunların her biri, o çağrı için politikalarınızın sonucuna geri döner ve nedeni kaydedilir:
+Bunların her biri o çağrı için politikalarınızın sonucuna geri döner ve nedeniyle kaydedilir:
 
 | Neden | Sebep |
 | --- | --- |
-| `out-of-credits` | Kuruluşunuz plan limitini tüketmiştir. |
-| `http-401`, `http-403` | Anahtar iptal edildi veya `jev:evaluate` taşımaz. Bunu yapan bir anahtarla yeniden bağlayın. |
-| `http-429` | FailproofAI Cloud, kuruluşunuz için Jev'i hız sınırlaması yapıyor. Istediği bekleme (kendi `Retry-After`, en fazla 60 saniye) bitene kadar, makine ona hiçbir şey göndermez ve her çağrı doğruca geri döner. Bu şekilde tutulan çağrılar `http-429` veya makinenin kendi hız sınırı onları önce tuttuğunda `rate-limited` olarak kaydedilir. |
-| `http-429` (günlük sınır) | Kuruluşunuz günlük Jev çağrılarını kullanmıştır: **UTC günü başına 10.000**, FailproofAI Cloud'unuzu çalıştıran kişi başka bir sınır belirlemedikçe. Her çağrı, sayı 00:00 UTC'de sıfırlanana kadar geri döner; makine yine de en fazla dakikada bir kez sorar, bu nedenle sıfırlamayı bir dakika içinde alır. `failproofai jev test` şöyle söyler: "Daily Jev limit for this org reached; resets at 00:00 UTC." |
-| `http-422` | Jev bu çağrının isteğini reddetti, genellikle araç çağrısı Jev'in token bütçesinin üzerinde yoğun metin (base64, hex, küçültülmüş kod) tuttuğundan. Bu çağrı her seferinde geri döner; kesinti değildir. |
-| `http-502` | Jev şu an kullanılamaz. |
-| `http-503` | Bu Cloud kuruluşunuz için Jev'i sunamaz: model ağ geçidi yok, henüz sağlanmayan kuruluş veya ağ geçidi kapalı. Yöneticinize sorun; kancalar en fazla dakikada bir kez sorar. |
-| `http-404` | Bu FailproofAI Cloud henüz Jev'i sunmuyor. |
-| `timeout` | `timeoutMs` içinde yanıt yok (varsayılan 3000). FailproofAI Cloud makinenin Jev modunu ayarlarken, bekleme 5000 ms ve `jev.json` öğesinin `timeoutMs` kullanılmaz. |
+| `out-of-credits` | Kuruluşunuz plan limitini kullandı. |
+| `http-401`, `http-403` | Anahtar iptal edildi veya `jev:evaluate` taşımaz. Bunu yapan bir anahtarla yeniden bağlanın. |
+| `http-429` | FailproofAI Cloud, kuruluşunuz için Jev'i hız sınırlandırıyor. İstediği bekleme bitene kadar (`Retry-After` başlığı, en fazla 60 saniye), makine ona hiçbir şey göndermez ve her çağrı doğrudan geri döner. Beklemeyen çağrılar `http-429` olarak kaydedilir veya makinenin kendi hız sınırı bunları tutsaydı `rate-limited`. |
+| `http-429` (günlük limit) | Kuruluşunuz günlük Jev çağrılarını kullandı: **UTC gün başına 10.000**, FailproofAI Cloud'unuzu çalıştıran kişi başka bir limit belirlediği olmadıkça. Her çağrı, sayı 00:00 UTC'de sıfırlanana kadar geri döner; makine yine de en fazla dakikada bir kez sorar, bu nedenle sıfırlamayı bir dakika içinde alır. `failproofai jev test` şunu söyler: "Daily Jev limit for this org reached; resets at 00:00 UTC." |
+| `http-422` | Jev bu çağrının isteğini reddetti, genellikle araç çağrısı Jev'in jeton bütçesi üzerinde yoğun metin (base64, hex, küçültülmüş kod) tuttuğu için. Bu çağrı her zaman geri döner; bu bir kesinti değil. |
+| `http-502` | Jev şimdi kullanılamıyor. |
+| `http-503` | Bu Bulut, kuruluşunuz için Jev'i sunamaz: model ağ geçidi yok, henüz sağlanan kuruluş yok veya ağ geçidi indirildi. Yöneticinize sorun; kancalar en fazla dakikada bir kez yeniden dener. |
+| `http-404` | Bu FailproofAI Cloud henüz Jev sunmuyor. |
+| `timeout` | `timeoutMs` içinde yanıt yok (varsayılan 3000). FailproofAI Cloud makinenin Jev modunu ayarlarken, bekleme 5000 ms ve `jev.json`'ın `timeoutMs` kullanılmaz. |
 | `model-mismatch` | 1.13 dışında bir Jev sürümü yanıt verdi. |
 
-## Anahtarın nerede yaşadığı ve nereye gittiği
+## Anahtarın yaşadığı yer ve nereye gittiği
 
-- Anahtar bir kez `~/.failproofai/credentials.json` öğesinde depolanır (`0600`, yalnızca sahip dizininde), diğer FailproofAI Cloud kimlik bilgileri yanında. `jev.json` bu rota için hiçbir anahtar tutmaz; orada yazılan, yapılandırmayı geçersiz kılar.
-- Eğer `credentials.json` sizin dışında başkası için **herhangi bir** izin taşırsa (grup veya diğer, okuma veya yazma) veya dizini sizin dışında başkası tarafından **yazılabilirse**, okunmaz, **reddedilir** ve Jev, bunu düzeltene kadar kapalıdır: dosya üzerinde `chmod 600`, dizin üzerinde `chmod 700` (veya yeniden bağlanın, bu dosyayı `0600` ve yalnızca sahip dizininde yeniden yazar). Dizin yalnızca okuyan dizinler iyidir; yazılabilir olanlar dosya değiştirmenize izin verir.
-- Anahtar yalnızca bununla geldiği bağlantı makinede açıkken sayılır: aynı FailproofAI Cloud için bir politika veya raporlama kimlik bilgisi **aynı anahtarla**, aynı dosyada. Bir bağlantısı olmadan bırakılan Jev anahtarı yok sayılır ve Jev kapalı kalır. Bu, eski failproofai'nin `config --disconnect` öğesinin Jev anahtarını yerinde bıraktığında (kaldırılacağını bilmiyor) veya eski failproofai'nin `config --token` öğesinin başka bir anahtarla bağlandığında olur; FailproofAI Cloud'da başka bir kuruluşa ait olabilir. Jev'i yeniden açmak için, **makine** anahtarıyla yeniden bağlayın.
-- Anahtar asla doğrulandığı Cloud kaynağına gönderilir. Başka bir yere işaret eden `jev.json` reddedilir.
-- **Makinedeki bir aracı bunu okuyabilir.** `credentials.json` yalnızca sahip ve aracı o sahip olarak çalışır. Failproofai'nin kendi dosyalarını okumak amaçlı izin verilir (yalnızca onları değiştirmek `block-failproofai-commands` tarafından bloklanır), bu nedenle aracı ile bu dosya arasında kalan tek şey `block-read-outside-cwd` — **incelenebilir** politika — ve ana dizinden başlayan oturumdan hiçbir şey. `jev:evaluate` ile bir anahtar, kuruluşunuzun Jev limitini (günlük sınıra kadar) her yerde kullanıldığından harcıyor, bu nedenle makine anahtarını başka harcama kimlik bilgileri gibi değerlendirin: aracı bunu okumuş olabilirse, **ayarlar → api anahtarları** öğesinde iptal edin ve yeniyle yeniden bağlayın.
+- Anahtar bir kez `~/.failproofai/credentials.json` (`0600`, yalnızca sahip dizini) içinde depolanır, diğer FailproofAI Cloud kimlik bilgilerinin yanında. `jev.json` bu rota için anahtar tutmaz; bir yazı yapılandırmayı geçersiz kılar.
+- `credentials.json` herhangi bir izni sizin dışında biri için taşırsa (grup veya diğer, okuma veya yazma), veya dizini sizin dışında biri tarafından **yazılabilirse**, **reddedilir**, okunmaz ve Jev kapalı kalır siz onu düzeltene kadar: dosya üzerinde `chmod 600`, dizin üzerinde `chmod 700` (veya yeniden bağlayın, bu dosyayı `0600` ve yalnızca sahip dizininde yeniden yazar). Dizin sadece okuma diğerleri tarafındaki iyidir; yazma onları dosyayı takas etmesini sağlar.
+- Anahtar yalnızca onunla geldiği bağlantı makinedeyken sayılır: aynı FailproofAI Cloud için politika veya raporlama kimlik bilgisi **aynı anahtarla**, aynı dosyada. Anahtarsız bir Jev anahtarı göz ardı edilir ve Jev kapalı kalır. Bu eski failproofai'nin `config --disconnect`'i Jev anahtarını yerinde bıraktığında (kaldırmayı bilmiyor) veya eski failproofai'nin `config --token` başka bir anahtarla bağlandığında, FailproofAI Cloud'da başka bir kuruluşa ait olabilir. Jev'i geri açmak için, **makine** anahtarıyla yeniden bağlayın.
+- Anahtar yalnızca doğrulandığı Bulut kaynağına gönderilir. Başka bir yere işaret eden bir `jev.json` reddedilir.
+- **Makinede bir aracı bunu okuyabilir.** `credentials.json` yalnızca sahip, aracı da bu sahibi olarak çalışır. FailproofAI'nin kendi dosyalarını okumak amaçlı izin verilir (yalnızca değiştirmek `block-failproofai-commands` tarafından bloklanır), bu nedenle aracı ve bu dosya arasında tek şey `block-read-outside-cwd` — **incelenebilir** politika — ve ana dizininizden başlatılan oturum, hiçbir şey. `jev:evaluate` ile bir anahtar kuruluşunuzun Jev limitini (günlük kapağa kadar) nerede kullanıldığından harcadığından, bir makine anahtarını herhangi bir harcama kimlik bilgisi gibi muamele edin: aracı bunu okuyabilirse, **ayarlar → api anahtarları** üzerinde iptal edin ve yeni biriyle yeniden bağlayın.
 - Yalnızca genel dosyalarınız buna karar verir. Depo Cloud Jev'i açamaz, başka yere işaret edemez veya anahtarını sağlayamaz ve `FAILPROOFAI_JEV_API_KEY` bu rota için yok sayılır.
-- Jev'in değerlendirdiği her çağrı için, bir istek FailproofAI Cloud'a gider; [kendi anahtarını getir sayfası](/tr/reference/jev-providers#what-leaves-the-machine) ne listelerse (sırlar redacted). FailproofAI Cloud bunu TypeSafe'e iletir ve günlüğe kaydetmez veya tutmaz.
+- Jev'in değerlendirdiği her çağrı için, bir istek FailproofAI Cloud'a gider, [bring-your-own-key sayfasının](/tr/reference/jev-providers#what-leaves-the-machine) listelediğini taşır (sırlar düzeltilir). FailproofAI Cloud bunu TypeSafe'e iletir ve günlüğe kaydetmez veya tutmaz.
 
 ## Bunu kapatın
 
-Bağlı bir makinede, Jev'in kapalı olması FailproofAI Cloud ona Jev politikası dağıtmadığında: orada Jev politikalarını kaldırın veya arşivleyin.
+Bağlı makinede, Jev FailproofAI Cloud'a buna Jev politikası dağıtmadığında kapalıdır: oradaki Jev politikalarını kaldırın veya arşivleyin.
 
 | Komut | Sonuç |
 | --- | --- |
-| Makinenin Jev politikalarını FailproofAI Cloud'da kaldırın | Cloud'un modu sonraki ankette (yaklaşık 30 s) `off` olur: Jev hiç yoktur, `jev.json` ne söylerse söylesin. |
-| `failproofai config --disconnect` | Makineyi bağlantıyı kestin: anahtar kaldırılır ve FailproofAI Cloud'u ad belirttiğinde ve kapatılmadığında `jev.json` da kaldırılır. Kendi uç noktanız için bir `jev.json` kalır. |
+| Makinenin Jev politikalarını FailproofAI Cloud'da kaldırın | Cloud'un modu sonraki ankette kapalı olur (yaklaşık 30 sn): Jev yok, `jev.json` ne söylerse söylesin. |
+| `failproofai config --disconnect` | Makineyi kesin: anahtar kaldırılır ve FailproofAI Cloud'u adlandırdığında ve kapatılmadığında `jev.json` da kaldırılır. Kendi uç noktanız için `jev.json` kalır. |
 
-Sonraki araç çağrısından, kancalar tam olarak daha önce olduğu gibi düzenli ifade politikalarını çalıştırır.
+Sonraki araç çağrısından itibaren, kancalar regex politikalarını tam olarak önceden olduğu gibi çalıştırır.

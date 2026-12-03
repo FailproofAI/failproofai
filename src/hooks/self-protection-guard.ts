@@ -4385,7 +4385,11 @@ function destroysProtectedPath(
     ) {
       return true;
     }
-    const reachesState = cwdInState || cwdLost || loopCarriesState || (mayWrite && (!takesWordsAsData || namesLoosely(pipeline)));
+    // After a `cd` into the directory, as in a session that starts there: a
+    // relative word is judged by where it lands, so a command that takes its
+    // words as data touches nothing by standing there.
+    const standsIn = cwdInState && !(takesWordsAsData && walkCwds.every((cwd) => cwd !== undefined));
+    const reachesState = standsIn || cwdLost || loopCarriesState || (mayWrite && (!takesWordsAsData || namesLoosely(pipeline)));
     if (reachesState && LOOP_HEADER_RE.test(splitPipeline)) loopCarriesState = true;
     if (/(?:^|\s)done(?:\s|$)/.test(splitPipeline)) loopCarriesState = false;
 
@@ -8648,6 +8652,9 @@ function takesItsWordsAsData(simple: string, splitSimple: string, valueOf: (name
   // `eval "$(script --shell)"` runs what the script prints, wherever it stands.
   const evaluated = /^\s*eval\s+("?)(\$\([^()]*\))\1\s*$/.exec(simple)?.[2];
   if (evaluated !== undefined) return isSettledSubstitution(evaluated);
+  // Its parentheses are blank in the unescaped pass; the raw pass reads them.
+  const blanked = /^\s*eval\s+\$ ([^$`()]+?)\s*$/.exec(simple)?.[1];
+  if (blanked !== undefined) return isSettledSubstitution(`$(${blanked})`);
   const words = commandWords(spliceWordExpansions(blankRedirects(simple, splitSimple), true));
   if (words.length === 0) return true;
   // The same head as written: no quote, backslash, glob or subshell around it.

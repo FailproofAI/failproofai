@@ -320,6 +320,23 @@ describe("what beside them is still refused", () => {
     expect(await decide(command, join(home, ".hermes"))).toBe("allow");
   });
 
+  it.each([
+    "eval $(python3 skills/report.py env) && echo \"$SINCE_TS\" > /tmp/c8.txt",
+    "F=/tmp/new-$(date +%s).json; python3 skills/report.py fetch > \"$F\"; printf 'F=%s\\n' \"$F\" > /tmp/c9.txt",
+    "for j in a@x b@y; do echo \"$j\"; python3 skills/report.py --category \"Job: Actions & Decision\" --jid \"$j\"; done > /tmp/c0.txt",
+  ])("allows, after a cd into an agent's directory: %s", async (command) => {
+    for (const dir of [".hermes", ".claude", ".codex", ".cursor", ".config/goose"]) expect(await decide(`cd ~/${dir} && ${command}`)).toBe("allow");
+  });
+
+  it.each([
+    "rm *", "for f in *; do rm \"$f\"; done", "python3 -c \"import os; os.remove('settings.json')\"", "echo {} > settings.json",
+    "F=settings.json; echo > \"$F\"", "ls | xargs rm", "python3 x.py > settings.json", "for f in settings.json; do : > \"$f\"; done",
+    "eval \"rm settings.json\"", "bash -c 'rm settings.json'", "tee settings.json < /tmp/x",
+  ])("denies, after a cd into an agent's directory: %s", async (command) => {
+    expect(await decide(`cd ~/.claude && ${command}`)).toBe("deny");
+    expect(await decide(`cd ~/.claude; ${command}`)).toBe("deny");
+  });
+
   it.each(["rm $(ls)", `rm -rf "$PWD"`, "rm -rf $(pwd)", `rm "$F"`, "echo > $F", "rm -rf $X/plugins", "rm $(echo set*.json)"])(
     "denies, from inside an agent's directory: %s",
     async (command) => {

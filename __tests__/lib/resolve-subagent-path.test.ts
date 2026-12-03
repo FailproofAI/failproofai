@@ -6,15 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveSubagentPath } from "@/lib/resolve-subagent-path";
 
-let mockAccessError: NodeJS.ErrnoException | null = null;
+/** The one path `access` refuses with EACCES; every other path hits the real filesystem. */
+let deniedPath: string | null = null;
 
 vi.mock("fs/promises", async () => {
   const actual = await vi.importActual<typeof import("fs/promises")>("fs/promises");
   return {
     ...actual,
     access: vi.fn(async (path, mode) => {
-      if (mockAccessError) {
-        throw mockAccessError;
+      if (path === deniedPath) {
+        throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
       }
       return actual.access(path, mode);
     }),
@@ -30,14 +31,14 @@ describe("resolveSubagentPath", () => {
   const agentId = "abc123";
 
   beforeEach(async () => {
-    mockAccessError = null;
+    deniedPath = null;
     fixtureRoot = await mkdtemp(join(tmpdir(), "failproofai-subagents-"));
     projectsPath = join(fixtureRoot, "projects");
     await mkdir(join(projectsPath, projectName, sessionId, "subagents"), { recursive: true });
   });
 
   afterEach(async () => {
-    mockAccessError = null;
+    deniedPath = null;
     await rm(fixtureRoot, { recursive: true, force: true });
   });
 
@@ -93,19 +94,17 @@ describe("resolveSubagentPath", () => {
   });
 
   it("prevents path traversal when projectName attempts to escape projectsPath", async () => {
-    const traversalProject = "../../outside";
+    const traversalProject = "../outside";
     const escapedCandidate = join(projectsPath, traversalProject, `agent-${agentId}.jsonl`);
     await touch(escapedCandidate);
 
     await expect(resolveSubagentPath(projectsPath, traversalProject, sessionId, agentId)).resolves.toBeNull();
   });
 
-  it("stops searching and returns null when an unexpected error occurs (e.g., EACCES)", async () => {
-    const err = new Error("Permission denied") as NodeJS.ErrnoException;
-    err.code = "EACCES";
-    mockAccessError = err;
+  it("stops searching on an unexpected error (EACCES) even when a later candidate exists", async () => {
+    deniedPath = join(projectsPath, projectName, `agent-${agentId}.jsonl`);
+    await touch(join(projectsPath, projectName, sessionId, `agent-${agentId}.jsonl`));
 
-    const result = await resolveSubagentPath(projectsPath, projectName, sessionId, agentId);
-    expect(result).toBeNull();
+    await expect(resolveSubagentPath(projectsPath, projectName, sessionId, agentId)).resolves.toBeNull();
   });
 });

@@ -13,8 +13,8 @@
  * exempted.
  *
  * So the hook CLI, running in the process the agent started, puts those
- * variables in the stdin payload as `AGENT_ENV_KEY`, like `AGENT_PATH_KEY`
- * (agent-path.ts; crates/PROTOCOL.md): the daemon relays stdin untouched, a
+ * variables in the stdin payload as `AGENT_ENV_KEY`
+ * (crates/PROTOCOL.md): the daemon relays stdin untouched, a
  * value the agent's payload carried is replaced or dropped, never trusted,
  * and only a payload that could be a report call (it names
  * `failproofai_local`) is touched. The worker evaluates the exemption under

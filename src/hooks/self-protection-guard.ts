@@ -3048,6 +3048,19 @@ function sedScripts(rawSimple: string): string[] | null {
  * its bound through unspliced. An unclosed one stays as written.
  */
 function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): string {
+  const spans = wordExpansionSpans(text, commandSubstitutionsOnly);
+  if (spans.length === 0) return text;
+  let out = "";
+  let pos = 0;
+  for (const [start, end] of spans) {
+    out += text.slice(pos, start) + "*";
+    pos = end;
+  }
+  return out + text.slice(pos);
+}
+
+/** Each outermost expansion `spliceWordExpansions` replaces, in order and not overlapping. */
+function wordExpansionSpans(text: string, commandSubstitutionsOnly = false): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   const stack: Array<{ close: string; start: number; expansion: boolean }> = [];
   // How many of those are expansions: asking the stack each time made literal
@@ -3095,16 +3108,45 @@ function spliceWordExpansions(text: string, commandSubstitutionsOnly = false): s
       if (open.expansion && outermost()) spans.push([open.start, i + 1]);
     }
   }
-  if (spans.length === 0) return text;
   spans.sort((a, b) => a[0] - b[0]);
-  let out = "";
-  let pos = 0;
-  for (const [start, end] of spans) {
-    if (start < pos) continue;
-    out += text.slice(pos, start) + "*";
-    pos = end;
+  const kept: Array<[number, number]> = [];
+  for (const span of spans) {
+    if (kept.length === 0 || span[0] >= kept[kept.length - 1][1]) kept.push(span);
   }
-  return out + text.slice(pos);
+  return kept;
+}
+
+/** What ends a shell word when it is not quoted. */
+const WORD_EDGE_RE = /[\s;&|()<>]/;
+
+/**
+ * The expansions in `text` that are a whole word by themselves: `$F`, `"$F"`,
+ * `${F:-x}`, `$A$B`, `$(…)`, `"$(…)"`, a backtick. The shell hands such a
+ * word over as whatever the expansion holds, so it names what its values name
+ * and nothing more; `body` is a command substitution's command, the one place
+ * the text may still decide what it prints (`simpleSubstitutionOutput`).
+ */
+function standaloneWordExpansions(text: string): Array<{ start: number; end: number; quoted: boolean; body?: string }> {
+  const spans = wordExpansionSpans(text);
+  const out: Array<{ start: number; end: number; quoted: boolean; body?: string }> = [];
+  const edgeAt = (i: number): boolean => i < 0 || i >= text.length || WORD_EDGE_RE.test(text[i]);
+  for (let i = 0; i < spans.length; i++) {
+    // Expansions back to back are one word: `$A$B`.
+    let j = i;
+    while (j + 1 < spans.length && spans[j + 1][0] === spans[j][1]) j++;
+    const start = spans[i][0];
+    const end = spans[j][1];
+    const group = spans.slice(i, j + 1);
+    i = j;
+    const substitutions = group.filter(([s]) => text[s] === "`" || text[s + 1] === "(");
+    // A substitution beside anything else could be any part of the word.
+    if (substitutions.length > 0 && group.length > 1) continue;
+    const quoted = text[start - 1] === '"' && text[end] === '"' && edgeAt(start - 2) && edgeAt(end + 1);
+    if (!quoted && !(edgeAt(start - 1) && edgeAt(end))) continue;
+    const body = substitutions.length === 1 ? text.slice(start + (text[start] === "`" ? 1 : 2), end - 1) : undefined;
+    out.push({ start, end, quoted, body });
+  }
+  return out;
 }
 
 /** `$(…)` and backticks, which the shell splices into the word around them. */
@@ -3119,6 +3161,19 @@ function isRelativeGlobWord(word: string): boolean {
 
 function isRelativeShellWord(word: string): boolean {
   return word.length > 0 && !/^[-/~$]/.test(word) && !word.includes("://") && !GLOB_METACHAR_RE.test(word);
+}
+
+/**
+ * The relative paths in a word, each resolved on its own where the shell
+ * stands: cut where an unquoted operator ends a word (`settings.json)` closing
+ * a subshell, `x>settings.json`), quotes off. Resolved whole, a `>` or `&`
+ * word run in `~/.hermes` was `~/.hermes/>`, which the text checks end at the
+ * `>` and so read as the directory itself: every redirect, pipe and quoted
+ * `&` run from an agent's config directory was refused (Chetak on Hermes,
+ * 1.0.18).
+ */
+function relativeWordPieces(word: string): string[] {
+  return word.replace(/["']/g, "").split(/[;&|()<>`]+/).filter(isRelativeShellWord);
 }
 
 /**
@@ -3814,6 +3869,8 @@ function destroysProtectedPath(
 ): boolean {
   const lexed = lexShell(command, depth > 0);
   const unescapedPass = unescapedFrom !== undefined;
+  const relativeNamesTarget = (cwd: string, word: string): boolean =>
+    relativeWordPieces(word).some((piece) => target.namesLiteral(resolve(cwd, piece)));
 
   // A substitution runs its body as a command of its own, so it is judged as
   // one — `echo $(rm -rf ~/.failproofai)` otherwise presents `echo` as the head
@@ -4028,7 +4085,7 @@ function destroysProtectedPath(
         // A value that reaches the target where the session stands — through
         // a link (`D=cfg.json`, `D=link/..`), or relative to it.
         (target.namesThroughLinks?.(value, target.cwd) ?? false) ||
-        (target.cwd !== undefined && isRelativeShellWord(value) && target.namesLiteral(resolve(target.cwd, value)));
+        (target.cwd !== undefined && isRelativeShellWord(value) && relativeNamesTarget(target.cwd, value));
       if (holdsState) stateVars.add(name);
     }
     if (stateVars.size === before) break;
@@ -4112,7 +4169,7 @@ function destroysProtectedPath(
     for (const cwd of walkCwds) {
       if (target.namesThroughLinks?.(form, cwd)) return true;
       if (cwd === undefined) continue;
-      if (isRelativeShellWord(form) && target.namesLiteral(resolve(cwd, form))) return true;
+      if (isRelativeShellWord(form) && relativeNamesTarget(cwd, form)) return true;
       if (GLOB_METACHAR_RE.test(form) && !/^[-/~$]/.test(form) && globNames(resolve(cwd, form))) return true;
     }
     return false;
@@ -4153,7 +4210,7 @@ function destroysProtectedPath(
             walkCwds.some(
               (cwd) =>
                 (target.namesThroughLinks?.(value, cwd) ?? false) ||
-                (cwd !== undefined && isRelativeShellWord(value) && target.namesLiteral(resolve(cwd, value))),
+                (cwd !== undefined && isRelativeShellWord(value) && relativeNamesTarget(cwd, value)),
             ),
         )
       ) {
@@ -4164,7 +4221,32 @@ function destroysProtectedPath(
     // line matches nothing, and it is the individual operand — `~/.failproof*`
     // — that would expand onto the state. Expansions are spliced first, so one
     // holding a space (`settings$( true ).json`) stays inside its word.
-    const spliced = spliceWordExpansions(text);
+    //
+    // An expansion that is a whole word by itself is not spliced: it names
+    // what its values name (read above), and a command substitution what the
+    // text says it prints. As a bare `*` it was meant to name nothing, the
+    // decoys seeing to that, but in an agent's config directory the decoys
+    // go, because a real `rm -rf *` there does remove the settings
+    // (`agentSettingsGlobDecoys`). So every `> "$OUT"`, `"$f"` and `eval
+    // $(…)` run from one was refused, and Hermes runs every session in
+    // ~/.hermes (1.0.18). An unknown value names nothing here as it names
+    // nothing anywhere else: the same word holding an absolute path never did.
+    const standalone = standaloneWordExpansions(text);
+    for (const { quoted, body } of standalone) {
+      const printed = body === undefined ? null : simpleSubstitutionOutput(body);
+      if (printed === null) continue;
+      const forms = quoted ? [printed] : [printed, ...printed.split(/\s+/).filter(Boolean)];
+      if (forms.some((form) => form !== "" && formNamesTarget(form))) return true;
+    }
+    // Built in one pass: `" $A".repeat(40000)` is 40,000 of them.
+    const pieces: string[] = [];
+    let from = 0;
+    for (const { start, end } of standalone) {
+      pieces.push(text.slice(from, start), " ".repeat(end - start));
+      from = end;
+    }
+    pieces.push(text.slice(from));
+    const spliced = spliceWordExpansions(pieces.join(""));
     // A quoted or escaped name with a space in it is ONE word to the shell:
     // `> "my cfg.json"` writes through a link of that name.
     if (target.namesThroughLinks && /["'\\]/.test(text)) {
@@ -4193,7 +4275,7 @@ function destroysProtectedPath(
         for (const form of word.includes("=") ? [word, word.slice(word.indexOf("=") + 1)] : [word]) {
           if (!isRelativeShellWord(form)) continue;
           if (!cwdHinted && !target.hint!.test(form) && !/^\.{1,2}(?:\/\.{1,2})*\/?$/.test(form)) continue;
-          if (target.namesLiteral(resolve(cwd, form))) return true;
+          if (relativeNamesTarget(cwd, form)) return true;
         }
         if (GLOB_METACHAR_RE.test(word) && !/^[-/~$]/.test(word) && globNames(resolve(cwd, word))) return true;
       }
@@ -5561,8 +5643,16 @@ function globPartMatcher(part: string, options: GlobOptions): GlobTest | null {
   return globTest(part.replace(new RegExp(ZSH_GLOB_FLAG_RE.source, "g"), ""), { ignoreCase: options.nocaseglob });
 }
 
-/** How many of the words a brace expands to are each read on disk. */
-const MAX_BRACE_WORDS_ON_DISK = 64;
+/**
+ * The work one line's glob words may cost on disk in the state walk: one for
+ * each word that is still a pattern, and one for each name a pattern is tested
+ * against. Past it the line is refused, never a word dropped. A count of words
+ * (64, before 1.0.20) refused a JSON argument whose `[{…},{…}]` the shell reads
+ * as braces inside a bracket: nine objects of two fields are 512 words, each a
+ * pattern matching one name at most (Chetak on Hermes, 1.0.18). What those
+ * words cost is the names tested, and a directory with no links tests none.
+ */
+const STATE_GLOB_WORK_BUDGET = 1_048_576;
 
 /** How many values of reassigned variables one line is read with; past it the line is refused. */
 const VARIANT_BUDGET = 4096;
@@ -6387,6 +6477,8 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   // before it holds, a leading `.` only by a pattern that spells one (no
   // `dotglob`), and the whole path required to exist. `null` past
   // GLOB_DISK_LIMIT paths.
+  let globWork = 0;
+  const overGlobBudget = (cost: number): boolean => (globWork += cost) > STATE_GLOB_WORK_BUDGET;
   const expandOnDisk = (from: string, pattern: string): string[] | null => {
     let paths = [from === "/" ? "" : from];
     let reads = 0;
@@ -6404,6 +6496,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         for (let i = 0; i < queue.length; i++) {
           if (++walked > GLOB_RECURSIVE_DIR_LIMIT) return null;
           for (const name of namesInDirectory(queue[i]).names) {
+            if (overGlobBudget(1)) return null;
             if (name.startsWith(".") && !globOptions.dotglob) continue;
             const child = `${queue[i]}/${name}`;
             try {
@@ -6423,6 +6516,7 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         // After a `**` the directories are the ones it walked, under its own limit.
         if (++reads > (walked > 0 ? GLOB_RECURSIVE_DIR_LIMIT : GLOB_DISK_LIMIT / 4)) return null;
         for (const name of namesInDirectory(path).names) {
+          if (overGlobBudget(1)) return null;
           if (name.startsWith(".") && !part.startsWith(".") && !globOptions.dotglob) continue;
           if (!matcher.test(name)) continue;
           next.push(`${path}/${name}`);
@@ -6456,11 +6550,14 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   // plain names (found by hermes on FailproofAI/failproofai#1058). `null`
   // past GLOB_DISK_LIMIT links.
   const linksMatching = (directory: string, part: string): string[] | null => {
+    const links = linkNamesIn(directory);
+    if (links.length === 0) return [];
+    if (overGlobBudget(links.length)) return null;
     // A bracket bash cannot read either (`[r-p]`) matches nothing.
     const matcher = globPartMatcher(part, globOptions);
     if (matcher === null) return [];
     const found: string[] = [];
-    for (const name of linkNamesIn(directory)) {
+    for (const name of links) {
       if (name.startsWith(".") && !part.startsWith(".") && !globOptions.dotglob) continue;
       if (!matcher.test(name)) continue;
       found.push(`${directory}/${name}`);
@@ -6513,19 +6610,17 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
     });
   };
   // Every word a brace expands to is read: a literal one as the path it is,
-  // which costs a lookup, and one that is still a pattern on disk, of which
-  // at most MAX_BRACE_WORDS_ON_DISK are expanded. Past that the rest are
-  // refused rather than dropped: `tee {x{a,b,c,d}{1,2,3,4}{i,j,k,l},hook}`
-  // wrote through `hook` as its 65th word (found by hermes on
-  // FailproofAI/failproofai#1058).
+  // which costs a lookup, and one that is still a pattern on disk, within
+  // STATE_GLOB_WORK_BUDGET. Past that the rest are refused rather than
+  // dropped: `tee {x{a,b,c,d}{1,2,3,4}{i,j,k,l},hook}` wrote through `hook`
+  // as its 65th word (found by hermes on FailproofAI/failproofai#1058).
   const globLandsOnState = (written: string): boolean => {
-    let patterns = 0;
     for (const word of expandBraces(written)) {
       if (!isGlobPart(word)) {
         if (word !== written && landsOnState(word)) return true;
         continue;
       }
-      if (++patterns > MAX_BRACE_WORDS_ON_DISK) return true;
+      if (overGlobBudget(1)) return true;
       if (patternLandsOnState(word)) return true;
     }
     return false;
@@ -6545,13 +6640,12 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
   // the entry there, or a link there that reaches the entry or the state.
   const sweepWritesEntry = (written: string): boolean => {
     if (!GLOB_METACHAR_RE.test(written)) return false;
-    let patterns = 0;
     for (const word of expandBraces(written)) {
       const cut = word.replace(/[\\/]+$/, "").lastIndexOf("/");
       const pattern = word.slice(cut + 1);
       const directory = cut === -1 ? "." : word.slice(0, cut) || "/";
       if (!GLOB_METACHAR_RE.test(pattern) || GLOB_METACHAR_RE.test(directory) || /[$`]/.test(word)) continue;
-      if (++patterns > MAX_BRACE_WORDS_ON_DISK) return true;
+      if (overGlobBudget(1)) return true;
       const matcher = globTest(pattern);
       if (matcher === null) continue;
       for (const base of [at, ...alts]) {
@@ -6561,7 +6655,9 @@ function destroysFailproofaiState(command: string, depth = 0, startDir?: string,
         if (typeof real !== "string" || !NPM_BIN_DIRECTORY_RE.test(real)) continue;
         const dir = real === "/" ? "" : real;
         if (NPX_ENTRY_NAMES.some((name) => matcher.test(name) && present(`${dir}/${name}`))) return true;
-        for (const name of linkNamesIn(dir)) {
+        const links = linkNamesIn(dir);
+        if (overGlobBudget(links.length)) return true;
+        for (const name of links) {
           if ((name.startsWith(".") && !pattern.startsWith(".")) || !matcher.test(name)) continue;
           const reached = realPath(`${dir}/${name}`);
           if (reached === ELOOP) return true;

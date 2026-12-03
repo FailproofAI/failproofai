@@ -12,6 +12,7 @@ import PaginationControls from "@/app/components/pagination-controls";
 import { searchHookActivityAction } from "@/app/actions/get-hook-activity";
 import type { HookActivityPayload } from "@/app/actions/get-hook-activity";
 import { useAutoRefresh } from "@/contexts/AutoRefreshContext";
+import { activityRowKeys } from "@/lib/activity-row-key";
 import { formatRelativeTime } from "@/lib/format-duration";
 import { CopyButton } from "@/app/components/copy-button";
 
@@ -195,7 +196,7 @@ export default function SessionHooksPanel({ sessionId, initialData }: SessionHoo
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<HookActivityPayload>(initialData);
-  const [expandedRow, setExpandedRow] = useState<number | null>(null);
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
   // Filter state (no URL sync — local to this panel)
   const [filterDecision, setFilterDecision] = useState<"" | "allow" | "deny" | "instruct">("");
@@ -248,10 +249,11 @@ export default function SessionHooksPanel({ sessionId, initialData }: SessionHoo
   }, [filterDecision, filterEventType, filterPolicy]);
 
   const items = data.entries;
+  const rowKeys = activityRowKeys(items);
   const totalPages = data.totalPages;
 
-  const toggleRow = (idx: number) => {
-    setExpandedRow((prev) => (prev === idx ? null : idx));
+  const toggleRow = (key: string) => {
+    setExpandedRow((prev) => (prev === key ? null : key));
   };
 
   return (
@@ -322,12 +324,13 @@ export default function SessionHooksPanel({ sessionId, initialData }: SessionHoo
             <tbody className="divide-y divide-border/30">
               {items.map((item, i) => {
                 const isDeny = item.decision === "deny";
-                const isExpanded = expandedRow === i;
+                const rowKey = rowKeys[i];
+                const isExpanded = expandedRow === rowKey;
                 const isInstruct = item.decision === "instruct";
                 return (
-                  <React.Fragment key={`${item.timestamp}-${i}`}>
+                  <React.Fragment key={rowKey}>
                     <tr
-                      onClick={() => toggleRow(i)}
+                      onClick={() => toggleRow(rowKey)}
                       className={`cursor-pointer transition-colors ${
                         isDeny
                           ? "bg-red-500/[0.03] hover:bg-red-500/[0.07] border-l-2 border-l-red-500/40"
@@ -339,11 +342,20 @@ export default function SessionHooksPanel({ sessionId, initialData }: SessionHoo
                       } ${isExpanded ? "bg-muted/20" : ""}`}
                     >
                       <td className="px-4 py-2">
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ${
-                            isExpanded ? "rotate-0" : "-rotate-90"
-                          }`}
-                        />
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); toggleRow(rowKey); }}
+                          aria-expanded={isExpanded}
+                          aria-label={`${isExpanded ? "Collapse" : "Expand"} hook event details: ${[item.eventType, item.toolName].filter(Boolean).join(" ")}, ${formatAbsoluteTime(item.timestamp)}`}
+                          className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-sm"
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ${
+                              isExpanded ? "rotate-0" : "-rotate-90"
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </button>
                       </td>
                       <td className="px-3 py-2">
                         <DecisionBadge decision={item.decision} />

@@ -1927,6 +1927,10 @@ interface ProtectedPathTarget {
   globCandidates: readonly string[];
   /** Ordinary paths a glob aimed at the target must miss. */
   globDecoys: readonly string[];
+  /** The whole line as written, for what it gives its variables. */
+  line?: string;
+  /** Interpreter programs already taken out of that line. */
+  programs?: readonly string[];
   /** Heads that cannot write or remove the target, beyond the shared read and mention lists. */
   harmlessCommands?: ReadonlySet<string>;
   /**
@@ -4163,44 +4167,25 @@ function destroysProtectedPath(
 
   // Whether an expansion's value points nowhere in particular: not the
   // directory the shell stands in, nor an agent's own.
-  const aimless = new Map<string, boolean>();
-  // A line that lists a directory into words: those are names in it.
-  const listsHere = LISTS_INTO_WORDS_RE.test(command);
+  // What the line gives its variables, as written: a value with `$(…)` in it
+  // is cut short in `assignments`. Read once, on first use.
+  let origins: LineVariables | undefined;
+  const variables = (): LineVariables => (origins ??= readLineVariables(target.line ?? command));
   const aimsAtNothing = (expansion: string, rest: string): boolean => {
+    const name = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(expansion)?.[1];
+    if (name === undefined) return !wordsAreWritten && (isSettledSubstitution(expansion) || /^\$\(\([\w\s+*/?:!=<>&|-]{0,200}\)\)$/.test(expansion));
+    if (SHELL_OWN_VARIABLES.has(name)) return false;
+    const line = variables();
+    if (line.lost) return false;
     // Data in the agent's own directory, its first name spelled:
     // `$HERMES_HOME/source/x.py`. A protected name there is AIMLESS_REST_RE's.
-    if (/^\$\{?(?:HERMES_HOME|OPENCLAW_STATE_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME)\}?$/.test(expansion)) {
-      return /^"?\/(?:[\w-][\w.-]*)(?=[/\s"';&|)]|$)/.test(rest);
+    if (AGENT_OWN_HOME_RE.test(name)) return !line.mentioned.has(name) && /^"?\/(?:[\w-][\w.-]*)(?=[/\s"';&|)]|$)/.test(rest);
+    if (/_HOME$|_DIR$|CONFIG|CWD|ROOT/.test(name)) return wordsAreWritten ? false : line.settles(name);
+    if (wordsAreWritten) {
+      if (!line.mentioned.has(name)) return /^(?:TMPDIR|RUNNER_TEMP)$/.test(name) && /^"?\/[\w.-]/.test(rest);
+      return line.pointsAway(name);
     }
-    if (/PWD|pwd|dirname|realpath|readlink|_HOME|_DIR\b|CONFIG/.test(expansion)) return false;
-    if (!wordsAreWritten) return !listsHere && !/^(?:\$\(|`)\s*(?:echo|printf|cat|basename|git|head|tail|grep|sed|awk)\b/.test(expansion);
-    const name = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(expansion)?.[1];
-    if (name === undefined || SHELL_OWN_VARIABLES.has(name)) return false;
-    const values = assignedValues.get(name);
-    if (values === undefined) return /^(?:TMPDIR|RUNNER_TEMP)$/.test(name) && /^"?\/[\w.-]/.test(rest);
-    if (aimless.has(name)) return aimless.get(name)!;
-    // Given a value some other way as well: `F=/tmp/a; read F`.
-    if (new RegExp(`(?:^|[\\s;&|(])(?:read|mapfile|readarray|for|select|getopts|printf\\s+-v|declare|local|typeset|unset)\\b[^;&|\\n]*\\b${name}\\b`).test(command)) {
-      aimless.set(name, false);
-      return false;
-    }
-    // Every value begins with a directory spelled out that is no agent's.
-    const verdict = values.every((value) => {
-      // A value spelled out is judged as itself, where the variable is used.
-      if (!/[$`*?[\]{}]/.test(value) || /^%[sd]\\/.test(value)) return true;
-      // `"F=$F"`, as a line prints it, is the same value again.
-      if (value === `$${name}` || value === `\${${name}}`) return true;
-      if (/^\$\(mktemp(?:[ \t]+-d)?[ \t]*\)$/.test(value)) return true;
-      const path = value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, homedir());
-      const lead = /^(\/[\w./-]*\/)[\w.-]*(?:\$|$)/.exec(path)?.[1];
-      if (lead === undefined || value.includes("..")) return false;
-      if (!/\/\./.test(lead)) return true;
-      // Or a data directory of an agent's own: `~/.hermes/cache/run-$(date)`.
-      const own = /^.*?\/(\.hermes)\/(?:profiles\/[\w-]+\/)?(.+)$/.exec(lead);
-      return own !== null && !own[2].includes("/.") && isDataUnderAgentDirectory(own[1], own[2].split("/").filter(Boolean));
-    });
-    aimless.set(name, verdict);
-    return verdict;
+    return line.settles(name);
   };
 
   const namesState = (text: string): boolean => {
@@ -4297,7 +4282,7 @@ function destroysProtectedPath(
         }
         if (!pointsNowhere && /^of=/.test(word) && globNames(resolve(cwd, word.slice(3)))) return true;
         // Without the punctuation in front, as above.
-        const pattern = word.replace(/^[()'"`;<>&|,]+/, "");
+        const pattern = word.replace(/^[()'"`;<>&|,]+|[)'"`;]+$/g, "");
         if (!pointsNowhere && pattern !== "" && GLOB_METACHAR_RE.test(pattern) && !/^[-/~$]/.test(pattern) && globNames(resolve(cwd, pattern))) return true;
       }
       return false;
@@ -4383,10 +4368,24 @@ function destroysProtectedPath(
     const pipeline = readable.slice(pipelineStart, pipelineEnd);
     const splitPipeline = splittable.slice(pipelineStart, pipelineEnd);
     if (!pipeline.trim()) continue;
-    const mayWrite = namesState(pipeline) || cwdInState || cwdLost || loopCarriesState;
-    // Names listed in the agent's own directory are its settings' names.
-    if (PIPES_NAMES_TO_WRITER_RE.test(splitPipeline) && walkCwds.some((cwd) => cwd !== undefined && target.namesLiteral(cwd))) return true;
-    const reachesState = cwdInState || cwdLost || loopCarriesState || (mayWrite && (WRITES_ITS_WORDS_RE.test(splitPipeline) || namesLoosely(pipeline)));
+    const mayWrite: boolean = namesState(pipeline) || cwdInState || cwdLost || loopCarriesState;
+    // A command known to take its words as data, every one on the pipeline:
+    // what `"$ID"` holds is no path to it. `xargs` and the like take names.
+    const simples = cutRanges(splitPipeline, /\|/);
+    const takesWordsAsData = simples.every(([start, end]) => takesItsWordsAsData(pipeline.slice(start, end), splitPipeline.slice(start, end), (name) => variables().value(name), [...lexed.programBodies, ...(target.programs ?? [])]));
+    // Names piped to a command, in the agent's own directory, are its settings' names.
+    if (
+      !takesWordsAsData &&
+      /(?:^|[\s|;&({/])(?:xargs|parallel)(?=\s|$)/.test(splitPipeline) &&
+      walkCwds.some((cwd) => cwd !== undefined && target.namesLiteral(cwd)) &&
+      simples.some(([start, end]) => {
+        const words = quoteAwareCommandWords(pipeline.slice(start, end));
+        return words.viaXargs && !SAFE_EXEC_COMMANDS.has(commandBasename(words.words[0] ?? ""));
+      })
+    ) {
+      return true;
+    }
+    const reachesState = cwdInState || cwdLost || loopCarriesState || (mayWrite && (!takesWordsAsData || namesLoosely(pipeline)));
     if (reachesState && LOOP_HEADER_RE.test(splitPipeline)) loopCarriesState = true;
     if (/(?:^|\s)done(?:\s|$)/.test(splitPipeline)) loopCarriesState = false;
 
@@ -4402,7 +4401,6 @@ function destroysProtectedPath(
       }
     }
 
-    const simples = cutRanges(splitPipeline, /\|/);
     for (const [simpleIndex, [simpleStart, simpleEnd]] of simples.entries()) {
       const simple = pipeline.slice(simpleStart, simpleEnd);
       const splitSimple = splitPipeline.slice(simpleStart, simpleEnd);
@@ -8617,7 +8615,7 @@ function dropHeaderConfigs(cmd: string): string {
 
 /** Commands that could set a variable, read with every quote and backslash off. */
 const RESETS_VARIABLES_RE =
-  /(?:^|[\s;&|(){}])(?:source|\.|eval|read|mapfile|readarray|declare|typeset|local|getopts|wait|unset|let|trap|alias|function|env|sudo|su|doas|builtin|command|exec|select)(?=[\s;&|)]|$)|\(\)|\(\(|\$\{\w+:?[=?]/;
+  /(?:^|[\s;&|(){}])(?:source|\.|eval|read|mapfile|readarray|declare|typeset|local|getopts|wait|unset|let|trap|alias|function|env|sudo|su|doas|builtin|command|exec|select)(?=[\s;&|)]|$)|printf\s+-v|\(\)|\(\(|\$\{\w+:?[=?]/;
 
 /** Stands in front of the `*` of an expansion that points nowhere in particular. */
 const AIMLESS_MARK = "\uE000";
@@ -8625,13 +8623,165 @@ const AIMLESS_MARK = "\uE000";
 const UNKNOWN_MARK = "\uE001";
 /** A protected name, or a pattern, in the rest of a word an expansion begins. */
 const AIMLESS_REST_RE = /settings|hooks|config|failproof|openclaw|opencode|plugin|extension|profile|agent\b|\.\.|[?[\]{}]|(?<!\uE000|\/\uE001)\*/i;
-/** A directory's names made into words: `$(ls)`, `ls | xargs …`, `find … | while read f`. */
-const LISTS_INTO_WORDS_RE = /(?:\$\(|`|<\()\s*(?:\\?ls|dir|vdir|find|fd|compgen)\b|(?:^|[\s;&|(])(?:\\?ls|dir|vdir|find|fd|compgen)\b[^;&\n]*\|\s*(?:xargs|parallel|while|read|mapfile)\b|\bset\s+--\s/;
-/** Names piped to a command that deletes or writes them: `ls | xargs rm`. */
-const PIPES_NAMES_TO_WRITER_RE = /\|\s*(?:sudo\s+)?(?:\S*\/)?(?:xargs|parallel)\b[^|;&\n]*[\s/](?:rm|rmdir|unlink|shred|mv|cp|ln|tee|truncate|chmod|chown|sed|perl|touch|gzip|sh|bash|zsh)\b/;
-/** A command that deletes or writes the words it is given. */
-const WRITES_ITS_WORDS_RE =
-  /(?:^|[\s;&|(`"'/])(?:rm|rmdir|unlink|shred|srm|trash|mv|cp|install|ln|tee|truncate|dd|rsync|scp|chmod|chown|chflags|find|xargs|parallel|sed|perl|ed|ex|vi|vim|touch|tar|unzip|git|patch|curl|wget|sponge|dd|[gm]?awk|sort|yq|zip|gzip|gunzip|bzip2|xz|zstd|rename|mkfifo|mknod|split|csplit|shuf|uniq|xxd)(?=[\s;&|)"']|$)/;
+/** The variables that name an agent's own directory. */
+const AGENT_OWN_HOME_RE = /^(?:HERMES_HOME|OPENCLAW_STATE_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME)$/;
+
+/** Commands that only print their words, or set shell variables with them. */
+const DATA_WORD_HEADS: ReadonlySet<string> = new Set([
+  "echo", "printf", "test", "[", "[[", "true", "false", ":", "date", "exit", "return", "read", "export", "local", "set", "eval", "source", ".",
+  "for", "select", "case", "esac", "in", "do", "done", "if", "then", "elif", "else", "fi", "while", "until", "break", "continue", "shift", "sleep", "wait", "{", "}",
+]);
+
+/** A program that may write or delete a file it is told of, or run something that does. */
+const PROGRAM_WRITES_RE = /remove|unlink|rmtree|rmdir|rename|replace\s*\(\s*[\w.[]|write|move|shutil|copy|system|subprocess|popen|exec|eval|truncate|touch|symlink|chmod|import_|getattr|open\([^)]*,|pathlib|Path\(/i;
+
+/** A script spelled out, outside the system's tool directories. */
+const SCRIPT_WORD_RE = /^(?!\/(?:usr|bin|sbin|opt)\/)(?:~|\$HOME|\$\{HOME\}|\$\{?(?:HERMES_HOME|OPENCLAW_STATE_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME)\}?|\.{1,2})?[\w./@+-]*\/[\w.@+-]+\.(?:py|sh)$/;
+const PYTHON_WORD_RE = /^(?:(?:~|\$HOME|\$\{HOME\}|\$\{?HERMES_HOME\}?)?[\w./@+-]*\/)?python3?(?:\.\d+)?$/;
+
+/**
+ * Whether a simple command is one that takes its words as data: a shell
+ * builtin that prints or assigns, a script of the user's own, or Python. Only
+ * heads spelled in full; anything else may delete or write what it is handed.
+ */
+function takesItsWordsAsData(simple: string, splitSimple: string, valueOf: (name: string) => string | undefined, programs: readonly string[] = []): boolean {
+  // `eval "$(script --shell)"` runs what the script prints, wherever it stands.
+  const evaluated = /^\s*eval\s+("?)(\$\([^()]*\))\1\s*$/.exec(simple)?.[2];
+  if (evaluated !== undefined) return isSettledSubstitution(evaluated);
+  const words = commandWords(spliceWordExpansions(blankRedirects(simple, splitSimple), true));
+  if (words.length === 0) return true;
+  // The same head as written: no quote, backslash, glob or subshell around it.
+  const written = words[0];
+  const at = splitSimple.indexOf(written);
+  // `PY=~/.hermes/venv/bin/python; "$PY" x.py`: the one value the line gives it.
+  const variable = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$/.exec(written);
+  const head = variable ? (valueOf((variable[1] ?? variable[2])!) ?? "").trim().split(/\s+/)[0] : written;
+  if (variable) return head !== "" && (SCRIPT_WORD_RE.test(head) || PYTHON_WORD_RE.test(head));
+  if (at === -1 || !/^\s*$|[\s;({]$/.test(splitSimple.slice(0, at)) || /^["'\\]/.test(splitSimple.slice(at + head.length))) return false;
+  if (/(?:^|\s)(?:xargs|parallel|sudo|doas|find|env|command|builtin|exec|nohup|timeout)(?=\s|$)/.test(splitSimple.slice(0, at))) return false;
+  if (DATA_WORD_HEADS.has(head) || SCRIPT_WORD_RE.test(head)) return !/^\s*printf\s+-v/.test(splitSimple);
+  // Python runs the script it names, or a program that only reads. A module
+  // (`-m json.tool IN OUT`) may write what it is given.
+  if (!PYTHON_WORD_RE.test(head)) return false;
+  const first = words[1] ?? "";
+  if (first === "-c" || first === "-") return !PROGRAM_WRITES_RE.test(simple) && !programs.some((body) => PROGRAM_WRITES_RE.test(body));
+  return !first.startsWith("-");
+}
+
+/** `$(…)` of a command whose output is no name in this directory: a date, a new temporary file, a script's own output. */
+function isSettledSubstitution(expansion: string): boolean {
+  const body = /^\$\(([^()`;&|<>\n]{1,400})\)$/.exec(expansion.replace(/\s2>(?:\/dev\/null|&1)/g, ""))?.[1].trim().replace(/^TZ=[\w/+-]+\s+/, "");
+  if (body === undefined) return false;
+  const words = body.split(/\s+/).map(bareToken);
+  if (/^(?:date|mktemp|uuidgen|hostname|whoami)$/.test(words[0])) return !words.slice(1).some((w) => /^(?:-p|--tmpdir|-t)|^\.|[$*?[]/.test(w)) && (words[0] !== "mktemp" || words.slice(1).every((w) => /^-[dq]+$|^\//.test(w)));
+  if (SCRIPT_WORD_RE.test(words[0])) return true;
+  return PYTHON_WORD_RE.test(words[0]) && /^[^-].*\.py$/.test(words[1] ?? "") && !words[1].includes("$(");
+}
+
+/** Where a line's variables come from, as far as its text says. */
+interface LineVariables {
+  /** Names written anywhere but as `$NAME`. */
+  mentioned: ReadonlySet<string>;
+  /** Whether the line sets variables in ways this does not read. */
+  lost: boolean;
+  /** Set nowhere on the line, or only to values that are no name in this directory. */
+  settles(name: string): boolean;
+  /** Its one value, as written, when the line gives it once and reads it in no other way. */
+  value(name: string): string | undefined;
+  /** Set once, to a path that begins outside every agent's settings. */
+  pointsAway(name: string): boolean;
+}
+
+/** Names listed into words: `ls | while read f`, `set -- *`, `"$@"`. */
+const LISTS_INTO_WORDS_RE = /(?:^|[\s;&|(/\\])(?:ls|dir|vdir|find|fd|eza|exa|tree|du|compgen|git|printf|echo)\b[^;&\n]*\|\s*(?:while|read|mapfile|readarray)\b|<\(\s*(?:\S+\s+)?\S*(?:ls|find|fd|eza|tree|du|compgen)\b|\bset\s+--|\$[@*]|\$\{[@*]/;
+/** Other ways of setting a variable, its name computed or an element's. */
+const SETS_UNREAD_RE = /(?:^|[\s;&|(){}])(?:mapfile|readarray|getopts|vared|sysread|declare|typeset|nameref|alias|function|trap|let)(?=[\s;&|)]|$)|printf\s+-v|read\s[^;&|\n]{0,200}\$|\w\[[^\]\n]{0,64}\]=|\(\)\s*\{|\$\{\w+:?[=?]|(?:^|[\s;&|(])wait\s+-p|(?:^|[\s;&|(])PATH=/;
+
+/** Whether a path, spelled this far, may go on to `home` or to what is in it. */
+function leadsTo(spelled: string, home: string): boolean {
+  return `${home}/`.startsWith(spelled);
+}
+
+const SCRIPT_SUBCOMMAND_READ_RE = /(\/[\w.-]+\.(?:py|sh))[ \t]+read\b/g;
+
+function readLineVariables(command: string): LineVariables {
+  // `read` after a script's name is its subcommand, not the builtin.
+  const text = command.length > 32_000 ? "" : command.replace(SCRIPT_SUBCOMMAND_READ_RE, "$1 x");
+  const mentioned = new Set<string>();
+  const counts = new Map<string, number>();
+  // `printf 'F=%s\n'` and `echo "F=$F"` print the name.
+  const plain = text.replace(/\b([A-Za-z_]\w*)=(?:%s[^\s"'$`]*|"?\$(?:\1\b|\{\1\}))/g, " ");
+  for (const match of plain.matchAll(/(\$\{?)?\b([A-Za-z_]\w*)/g)) {
+    if (match[1] !== undefined) continue;
+    mentioned.add(match[2]);
+    counts.set(match[2], (counts.get(match[2]) ?? 0) + 1);
+  }
+  // Values without an unread part but `$(date …)` and `$NAME`.
+  const whole = new Map<string, string>();
+  const bodies = new Map<string, string[]>();
+  for (const [, name, value] of plain.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=("(?:[^"\\$`]|\$\(date[^()"'`$;&|<>]*\)|\$\(mktemp[^()"'`$;&|<>]*\)|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\})*"|(?:[^\s;&|()<>"'`$\\]|\$\(date[^()"'`$;&|<>]*\)|\$\(mktemp[^()"'`$;&|<>]*\)|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\})*)(?=[\s;&|)]|$)/g)) {
+    whole.set(name, value.replace(/^"([\s\S]*)"$/, "$1"));
+  }
+  for (const [, name, value] of plain.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)\+?=("[^"]*"|'[^']*'|(?:\$\([^()\n]*\)|[^\s;&|$]|\$(?!\())*)/g)) {
+    const list = bodies.get(name) ?? [];
+    if (list.length < 8) list.push(value);
+    else list.push("$(");
+    bodies.set(name, list);
+  }
+  for (const [, name, list] of text.matchAll(/(?:^|[\s;&|(])(?:for|select)\s+([A-Za-z_]\w*)\s+in\s+([^;\n]{0,4000})/g)) {
+    bodies.set(name, [...(bodies.get(name) ?? []), ...list.trim().split(/\s+/).slice(0, 64)]);
+  }
+  const lost = text === "" || SETS_UNREAD_RE.test(text);
+  const lists = LISTS_INTO_WORDS_RE.test(text);
+  const settledMemo = new Map<string, boolean>();
+  const settles = (name: string, depth = 0): boolean => {
+    if (lists || depth > 8 || SHELL_OWN_VARIABLES.has(name)) return false;
+    const known = settledMemo.get(name);
+    if (known !== undefined) return known;
+    settledMemo.set(name, false);
+    const verdict = (bodies.get(name) ?? []).every((raw) => {
+      const value = raw.replace(/^"([\s\S]*)"$/, "$1");
+      if (/^'/.test(raw) && !/[*?[]/.test(raw)) return true;
+      let rest = value.replace(/\$[?$!#]|\$\(\([\w\s+*/-]*\)\)/g, "");
+      for (const [sub] of value.matchAll(/\$\([^()]*\)/g)) {
+        if (!isSettledSubstitution(sub)) return false;
+        rest = rest.replace(sub, "");
+      }
+      for (const [ref, a, b] of rest.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
+        const inner = (a ?? b)!;
+        if (inner !== name && inner !== "HOME" && !AGENT_OWN_HOME_RE.test(inner) && !settles(inner, depth + 1)) return false;
+        if (AGENT_OWN_HOME_RE.test(inner) && !/\$\{?\w+\}?\/[\w-]/.test(rest)) return false;
+        rest = rest.replace(ref, "");
+      }
+      return !/[$`*?[\]{}]|\.\./.test(rest);
+    });
+    settledMemo.set(name, verdict);
+    return verdict;
+  };
+  const pointsAway = (name: string): boolean => {
+    if (counts.get(name) !== 1 || RESETS_VARIABLES_RE.test(text.replace(/["'\\]/g, ""))) return false;
+    // Plain words are judged one by one where the variable is used.
+    const values = bodies.get(name) ?? [];
+    if (values.length > 0 && values.every((raw) => /^[\w@:+-][\w@.:+/-]*$/.test(raw.replace(/^(["'])(.*)\1$/, "$2")))) return true;
+    const value = whole.get(name);
+    if (value === undefined || value.includes("..") || value.includes("//")) return false;
+    if (/^\$\(mktemp(?:[ \t]+-d)?[ \t]*\)$/.test(value)) return true;
+    // Unquoted, a value is split into words: only `$(date …)` and what the line
+    // does not set may be in it, and none of those where one is written here.
+    for (const [, a, b] of value.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
+      const inner = (a ?? b)!;
+      if (inner !== "HOME" && (mentioned.has(inner) || SHELL_OWN_VARIABLES.has(inner))) return false;
+    }
+    const path = value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, homedir());
+    if (leadsTo(/^[^$`]*/.exec(path)![0], homedir())) return false;
+    if (/^\/(?:private\/)?(?:var\/)?tmp\/[\w.-]/.test(path)) return !/[\s*?[\]{}~]/.test(path.replace(/\$\([^()]*\)/g, ""));
+    // Or a data directory of an agent's own: `~/.hermes/cache/run-$(date)`.
+    const own = /^[\w/-]*\/(\.hermes)\/(?:profiles\/[\w-]+\/)?([\w./-]+\/)/.exec(path);
+    return own !== null && !/\/\./.test(own[2]) && !/[\s*?[\]{}~]/.test(path.replace(/\$\([^()]*\)/g, "")) && isDataUnderAgentDirectory(own[1], own[2].split("/").filter(Boolean));
+  };
+  const value = (name: string): string | undefined => (counts.get(name) === 1 && !lost ? whole.get(name) : undefined);
+  return { mentioned, lost, settles, pointsAway, value };
+}
 
 /** Variables the shell sets by itself. */
 const SHELL_OWN_VARIABLES: ReadonlySet<string> = new Set([
@@ -8651,7 +8801,7 @@ const SHELL_OWN_VARIABLES: ReadonlySet<string> = new Set([
  */
 function readSettledVariables(cmd: string): string {
   if (cmd.length > 64_000 || !cmd.includes("$")) return cmd;
-  if (RESETS_VARIABLES_RE.test(cmd.replace(/["'\\]/g, ""))) return cmd;
+  if (RESETS_VARIABLES_RE.test(cmd.replace(SCRIPT_SUBCOMMAND_READ_RE, "$1 x").replace(/["'\\]/g, ""))) return cmd;
   // The name as anything but `$NAME` or its one assignment: `read F`, `for F`, `F[0]=`.
   const mentioned = new Map<string, number>();
   for (const match of cmd.matchAll(/(\$\{?)?\b([A-Za-z_]\w*)/g)) {
@@ -8678,7 +8828,10 @@ function readSettledVariables(cmd: string): string {
     const path = value.replace(/\$\(date(?:[ \t]+[-+%\w:]+)*\)|\$\{?\w+\}?/g, "");
     // Only a path, and not an agent's own directory: a bare name is judged where
     // it is used, and what a line derives from that directory by the variable.
-    if (path.includes("/") && !/[\s*?[\]{}~$]/.test(path) && !isAgentConfigDirPath(value)) known.set(name, value);
+    // Nor one an expansion decides near the root or home: `~/$X`, `//$PWD`.
+    const spelled = /^[^$`]*/.exec(value)![0];
+    const decided = value.includes("$") && (leadsTo(spelled, homedir()) || !/^\/[\w.-]+\/[\w.-]+\/[\w.-]/.test(spelled) && !/^\/(?:private\/)?tmp\/[\w.-]/.test(spelled) || /\$\{?(?:PWD|OLDPWD|_)\b/.test(value));
+    if (path.includes("/") && !value.includes("//") && !decided && !/[\s*?[\]{}~$]/.test(path) && !isAgentConfigDirPath(value)) known.set(name, value);
   }
   if (known.size === 0) return cmd;
   let out = cmd.slice(0, from);
@@ -8694,8 +8847,9 @@ function readSettledVariables(cmd: string): string {
     } else if (ch === "$" && quote !== "'") {
       const ref = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(cmd.slice(i, i + 80));
       const value = ref ? known.get((ref[1] ?? ref[2])!) : undefined;
-      out += ref && value !== undefined ? value : ch;
-      if (ref && value !== undefined) i += ref[0].length - 1;
+      const taken = ref !== null && value !== undefined && cmd[i + ref[0].length] !== "{";
+      out += taken ? value : ch;
+      if (taken) i += ref[0].length - 1;
     } else out += ch;
     if (out.length > 128_000) return cmd;
   }
@@ -8778,6 +8932,8 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
     settingsPaths,
     settingsReaderTrust(programs.rest, agentPathOf(ctx.payload)),
   );
+  settingsTarget.line = settingsCmd;
+  settingsTarget.programs = programs.bodies;
   const settingsLexed = settingsCmd === cmd ? lexed : lexShell(settingsCmd);
   const maskedUnescaped = stripShellQuoting(settingsLexed.splittable);
   const settingsDenial = deny(

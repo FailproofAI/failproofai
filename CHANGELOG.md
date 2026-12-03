@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) and tell screen readers whether they are open (#575)
+- Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) tell screen readers which event they open and whether they are open, and keep focus and the open row in place when a new event arrives (#575)
 
 ### Dependencies
 

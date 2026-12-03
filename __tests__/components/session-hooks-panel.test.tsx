@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SessionHooksPanel from "@/app/components/session-hooks-panel";
 
@@ -98,5 +98,32 @@ describe("SessionHooksPanel", () => {
     const btn = screen.getByRole("button", { name: /expand hook event details/i });
     await user.click(btn);
     expect(btn).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("names the event in the button label", () => {
+    render(<SessionHooksPanel sessionId="sess_123" initialData={defaultPayload} />);
+    expect(screen.getByRole("button", { name: /details: PreToolUse Read, / })).toBeInTheDocument();
+  });
+
+  it("keeps focus and the open row on the same event when a new one arrives", async () => {
+    // Fake timers: the panel's 300 ms filter effect closes open rows.
+    vi.useFakeTimers();
+    try {
+      let refresh!: (payload: typeof defaultPayload) => void;
+      mocks.searchHookActivityAction.mockImplementation(() => new Promise((r) => { refresh = r; }));
+      render(<SessionHooksPanel sessionId="sess_123" initialData={defaultPayload} />);
+      const btn = screen.getByRole("button", { name: /PreToolUse Read/ });
+      btn.focus();
+      fireEvent.click(btn);
+
+      const newer = { ...mockEntry, timestamp: mockEntry.timestamp + 1000, toolName: "Bash" };
+      await act(async () => refresh({ ...defaultPayload, entries: [newer, mockEntry] }));
+
+      expect(document.activeElement).toBe(btn);
+      expect(btn).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: /PreToolUse Bash/ })).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

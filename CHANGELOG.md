@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; anything deeper than 64 levels shows as `[nested too deeply to display]` (#1123)
+- Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; objects and arrays deeper than 64 levels show as `[nested too deeply to display]` (#1123)
 
 ### Dependencies
 

@@ -2,6 +2,10 @@
 
 ## 1.0.20 — 2026-12-03
 
+### Fixes
+
+- Commands run from an agent's own config directory (Hermes runs its jobs in `~/.hermes`) are no longer denied as writes to its settings: a quoted `&`, a redirect or pipe, a standalone `"$VAR"` or `$(…)`, and a JSON argument past 64 brace words were all misread there since 1.0.18; real settings writes there, including glued forms such as `echo x>settings.json`, are still denied (#1128)
+
 ### Dependencies
 
 - Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)

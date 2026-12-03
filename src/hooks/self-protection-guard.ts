@@ -8325,12 +8325,67 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
   return judgeFailproofaiCommand(withoutInertArguments(getCommand(ctx), agentPathOf(ctx.payload)), ctx);
 }
 
+/**
+ * One piece of a command the lookup exemption can read: blanks, a separator, a
+ * redirection to `/dev/null` or between stdout and stderr, or a word. The only
+ * `$` is a `$?` that ends there (zsh reads `$?[…]` and `$?:…` as more), and
+ * there is no backtick, backslash or `[`, inside quotes either, so no text on
+ * the line can be evaluated later. Outside quotes, a glob, a brace, `#`, `<`, a
+ * lone `&` or another file is no piece. `&>/dev/null` separates, because in a
+ * POSIX shell its `&` does.
+ */
+const LOOKUP_PIECE_RE =
+  /[ \t]+|(\n|;|&&|\|\|?|&> ?\/dev\/null(?=[ \t\n;|&]|$))|(?:[12]?> ?\/dev\/null|[12]?>&[12])(?=[ \t\n;|&]|$)|((?:[\w./:,=~-]+|'[^'\\$`[]*'|"(?:[^"\\$`[]|\$\?(?=[ "]))*"|\$\?(?=[ \t\n;|&]|$))+)/y;
+
+/**
+ * `command -v` / `-V` (also with `-p`) and the names it looks up, which it
+ * prints and never runs. No name may be an option, so even a `command` that was
+ * redefined could not be handed `--pause`.
+ */
+const COMMAND_LOOKUP_RE = /^(?:[A-Za-z_]\w*=[\w./:-]* )*(?:builtin )?command(?: -p)* -p?[vV]p?(?: [\w./][\w./-]*)+$/;
+
+/**
+ * What may stand beside a lookup: none of these runs what it reads or is given,
+ * writes a file or changes the shell's commands. Not `exit`: zsh evaluates its
+ * operand as arithmetic.
+ */
+const LOOKUP_COMPANIONS = new Set(["echo", "true", "cd", "ls", "head", "grep", "wc", "which", "type"]);
+
+/**
+ * Whether a command does nothing with the binary but look it up:
+ * `command -v failproofai >/dev/null 2>&1 && echo yes`. The WHOLE line has to be
+ * understood, because what makes a lookup run the binary is around it: a runner
+ * whose value is `command` (`env -u command -v …`), a substitution, a pipe into
+ * a shell, a file read back later. One piece that is not on these lists and the
+ * line is judged as if there were no exemption.
+ */
+function onlyLooksNamesUp(command: string): boolean {
+  if (command.length > 2000) return false;
+  const parts: string[][] = [[]];
+  for (let at = 0; at < command.length; at = LOOKUP_PIECE_RE.lastIndex) {
+    LOOKUP_PIECE_RE.lastIndex = at;
+    const piece = LOOKUP_PIECE_RE.exec(command);
+    if (!piece) return false;
+    if (piece[1]) parts.push([]);
+    else if (piece[2]) parts[parts.length - 1].push(piece[2]);
+  }
+  let looksUp = false;
+  for (const words of parts) {
+    if (COMMAND_LOOKUP_RE.test(words.join(" "))) looksUp = true;
+    else if (words.length > 0 && !LOOKUP_COMPANIONS.has(words[0])) return false;
+  }
+  return looksUp;
+}
+
 function judgeFailproofaiCommand(cmd: string, ctx: PolicyContext): PolicyResult {
   // The raw command AND its shell-unescaped form: a shell strips quotes and
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
   const unescaped = stripShellQuoting(cmd);
-  const kind = classifySelfInvocation(cmd) ?? classifySelfInvocation(unescaped) ?? classifyTextPipedIntoShell(cmd);
+  // The exemption reads the command as it was sent, before any argument was blanked.
+  const kind = onlyLooksNamesUp(getCommand(ctx))
+    ? null
+    : (classifySelfInvocation(cmd) ?? classifySelfInvocation(unescaped) ?? classifyTextPipedIntoShell(cmd));
 
   if (kind === "pause") {
     return deny(

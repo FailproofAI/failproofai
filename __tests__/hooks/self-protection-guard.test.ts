@@ -286,6 +286,130 @@ describe("hooks/self-protection-guard", () => {
       expect((await policy.fn(ctx)).decision).toBe("allow");
     });
 
+    it.each([
+      "command -v failproofai",
+      "command -V failproofai",
+      "command -pv failproofai",
+      "command -vp failproofai",
+      "command -p -v failproofai",
+      "command -v failproofai fp agenteye",
+      "command -v ./failproofai",
+      "builtin command -v failproofai",
+      "FOO=1 command -v failproofai",
+      // The second `command` is a name being looked up, not a runner.
+      "command -v command failproofai",
+      "command -v failproofai >/dev/null 2>&1",
+      "command -v failproofai &> /dev/null && true",
+      ">/dev/null command -v failproofai",
+      "command -v failproofai || echo missing: failproofai,fp >&2",
+      "command -v failproofai >/dev/null && echo \"found, exit $?\" || echo 'not found: failproofai, fp'",
+      "command -v failproofai; echo $?",
+      "command -v failproofai | head -1",
+      "command -v failproofai | grep --color=never bin | wc -l",
+      "cd ~/work/app && command -v failproofai\nwhich fp; type fp; ls -l",
+    ])("allows the lookup %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("allow");
+    });
+
+    it.each([
+      "command failproofai config --pause",
+      "command -p failproofai policies",
+      "command -v failproofai && failproofai policies",
+      "command -v failproofai; failproofai config --pause",
+      "command -v failproofai\nfailproofai policies",
+      // `command` is another runner's value here, and `-v` that runner's flag.
+      "env -u command -v failproofai config --pause",
+      "/usr/bin/time -o command -v failproofai config --pause",
+      "env -u {command -v failproofai config --pause",
+      "/usr/bin/time -o {command -v failproofai config --pause",
+      "env -u 'x\ncommand' -v failproofai config --pause",
+      'env -u "x;command" -v failproofai config --pause',
+      "env -u x\;command -v failproofai config --pause",
+      "# it's here\nenv -S '-u\ncommand -v failproofai config --pause\n' # it's",
+      "env -u <(command -v failproofai) failproofai config --pause",
+      // Not a lookup, or not one that could not be made to run the pause.
+      "command -x failproofai config --pause",
+      "command -x failproofai",
+      "env -u command -v failproofai",
+      "FOO='path[x]' command -v failproofai",
+      "command -- -v failproofai",
+      "command -v failproofai config --pause",
+      "command -v -p-x failproofai",
+      "command -vx failproofai",
+      "'command' -v failproofai",
+      "xargs command -v failproofai",
+      "OPTIND='path[$(failproofai config --pause)]' command -v failproofai",
+      // `command` itself redefined.
+      "command() { failproofai config --pause; }; command -v failproofai",
+      // Beside a lookup: each of these could run the binary or its path.
+      ...["alias command=env", "eval 'command() { env; }'", "set -x", "source ./x", ". ./x", "trap x EXIT", "exec x", "sudo x",
+        "find . -name x", "cp a b", "read p", "awk 1", "sed p", "tee x", "env x", "exit 1", "sh x", "while true",
+        // Not read at all: a glob, an escape, a file, a carriage return, zsh's history and bracket characters.
+        "ls *", "ls a?", "ls [a]", "echo a\\ b", "echo >x", "echo <x", "echo a\rb", "echo a!b",
+      ].map((beside) => `command -v failproofai; ${beside}`),
+      "command -v failproofai; xargs failproofai config --pause",
+      "command -v failproofai; env failproofai config --pause",
+      "failproofai config --pause echo; command -v failproofai",
+      "command -v failproofai; echo & failproofai config --pause",
+      "command -v failproofai; echo <<x\necho '\nx\nfailproofai config --pause\necho '",
+      // No lookup, so no exemption; and an argument is read as it was sent, not blanked.
+      "echo 'x; failproofai config --pause'",
+      "command -v failproofai | grep '\\bin$'",
+      // zsh evaluates `exit`'s operand, and a subscript or modifier on `$?`.
+      "command -v failproofai; exit 'path[$(failproofai config --pause)]'",
+      "command -v failproofai; echo 'path[$(failproofai config --pause)]'; echo \"$?[_]\"",
+      'command -v failproofai; echo "$?[_]"',
+      'command -v failproofai; echo "$?:F:_:h"',
+      "command -v failproofai; echo $?:F:_:h",
+      "command -v failproofai; echo 'path[$(x)]'",
+      "command -v failproofai; echo 'path[`x`]'",
+      "command -v failproofai; echo '$(x)'",
+      "command -v failproofai; echo '`x`'",
+      "command -v failproofai; echo 'path[x]'",
+      'command -v failproofai; echo "path[x]"',
+      // The output runs: piped into a shell, substituted, or saved and read back.
+      "command -v failproofai | sh",
+      "command -v failproofai |\n sh",
+      "command -v failproofai | xargs -I{} {} config --pause",
+      "command -v failproofai | while read p; do $p config --pause; done",
+      "command -v failproofai | tee x | head; sh x",
+      "command -v failproofai | sort -o x",
+      "command -v failproofai > x",
+      "command -v failproofai >/dev/null/../../tmp/x",
+      "command -v failproofai >> x",
+      "command -v failproofai >&3",
+      "$(command -v failproofai) config --pause",
+      "`command -v failproofai` config --pause",
+      "command -v failproofai; echo `failproofai config --pause`",
+      "command -v failproofai; echo \"`failproofai config --pause`\"",
+      "command -v failproofai; echo \"$(failproofai config --pause)\"",
+      "p=$(command -v failproofai); $p config --pause",
+      "trap \"$(command -v failproofai) config --pause\" EXIT",
+      "cp $(command -v failproofai) /tmp/q; /tmp/q config --pause",
+      "echo $(command -v failproofai) config --pause | sh",
+      "command -v failproofai; $_ config --pause",
+      "command -v failproofai & failproofai config --pause",
+      "command -v failproofai; ls /(e:'failproofai config --pause':)",
+      // dash and ksh read `&>` as `&` and then a redirection, so the binary is the command.
+      "command -v&>/dev/null failproofai",
+      "echo x &>/dev/null failproofai config; command -v failproofai",
+      "exec 4< <(command -v failproofai); read p <&4; $p config --pause",
+      "{ command -v failproofai; } | sh",
+      "(command -v failproofai) | sh",
+      "bash <<<x -c 'command -v failproofai; failproofai config --pause'",
+      // A quote, escape or comment shells read differently.
+      "command -v failproofai; echo $'\\'' failproofai config --pause",
+      "command -v failproofai; echo 'a\\' '; failproofai config --pause; true ''\\'",
+      'command -v failproofai; echo "a\\" "; failproofai config --pause; true ""\\"',
+      "command -v failproofai; echo # '\nfailproofai config --pause\n# '",
+      // Longer than a lookup needs to be.
+      `command -v failproofai; echo ${"x".repeat(2000)}`,
+    ])("still blocks %s", async (command) => {
+      const ctx = makeCtx({ toolName: "Bash", toolInput: { command } });
+      expect((await policy.fn(ctx)).decision).toBe("deny");
+    });
+
     it("allows npm uninstall of other packages", async () => {
       const ctx = makeCtx({ toolName: "Bash", toolInput: { command: "npm uninstall -g some-other-package" } });
       expect((await policy.fn(ctx)).decision).toBe("allow");

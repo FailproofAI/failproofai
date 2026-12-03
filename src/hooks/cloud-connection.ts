@@ -598,6 +598,9 @@ export function jevLines(outcome: ConnectOutcome): string[] {
   return [`  Jev       key stored, but Jev was not turned on: ${config.problem}.`];
 }
 
+/** A machine that takes its policies from Cloud always has Self Reports (`resolveSelfReport`). */
+const SELF_REPORTS_LINE = "  Reports   Self Reports is on: agents can report when they are stuck. It stays on while connected.";
+
 /**
  * How to describe the outcome to someone at a terminal.
  *
@@ -624,6 +627,7 @@ export function describeOutcome(outcome: ConnectOutcome, machineId: string, url:
     const n = outcome.policy.policyCount ?? 0;
     lines.push(`  Policy    ${n} polic${n === 1 ? "y" : "ies"} assigned (deployment ${outcome.policy.deployment ?? 0}).`);
     lines.push(`  Dashboard hook activity will be sent to ${ingestUrlFor(url)}.`);
+    lines.push(SELF_REPORTS_LINE);
     lines.push(...jevLines(outcome));
     return lines;
   }
@@ -633,6 +637,7 @@ export function describeOutcome(outcome: ConnectOutcome, machineId: string, url:
     lines.push(`Connected to ${url} as ${machineId}${into}, for policy only.`);
     lines.push(`  Policy    ${n} polic${n === 1 ? "y" : "ies"} assigned (deployment ${outcome.policy.deployment ?? 0}).`);
     lines.push(`  Dashboard NOT configured: ${outcome.ingest.reason}`);
+    lines.push(SELF_REPORTS_LINE);
     lines.push("");
     lines.push("  Enforcement works. Nothing will appear in the dashboard until this");
     lines.push("  key also carries `events:add`, or you re-run --connect with one that does.");

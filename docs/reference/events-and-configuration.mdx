@@ -76,7 +76,7 @@ Do not use `timestamp`, `session_id`, `agent_id`, `type`, or `environment` as cu
 - `failproofai-sdk` always spools under `~/.failproofai/custom-agents`. `FAILPROOFAI_HOME` relocates that home; the `custom-agents` segment is always appended, so the spool cannot be placed outside it. Only the SDK's own `configure(base_dir=...)` writes elsewhere. `AGENTEYE_HOME` is read by the older `agenteye-collector` to choose what to watch, and no longer affects where the SDK writes.
 - Environment labels can be set through SDK configuration or `AGENTEYE_ENVIRONMENT`.
 - Daemon credentials are stored separately from non-secret settings.
-- `~/.failproofai/self-report.json` holds the effective [Self Reports](/self-reports) setting every reader uses: the daemon's MCP server, `failproofai mcp`, both SDKs, and `failproofai self-report status`. Self Reports is on by default: a missing file means on with the default categories, except on a machine connected to Failproof AI Cloud, where it means off until `failproofaid` writes the file from your organization's setting. A file that cannot be parsed means off.
+- `~/.failproofai/self-report.json` holds the effective [Self Reports](/self-reports) setting every reader uses: the daemon's MCP server, `failproofai mcp`, both SDKs, and `failproofai self-report status`. Self Reports is on by default: a missing file means on with the default categories, and a file that cannot be parsed means off. A machine connected to Failproof AI Cloud is always on, whatever the file says.
 
 Use stable, low-cardinality environment names. Commas are not supported in daemon environment labels.
 

@@ -133,13 +133,6 @@ describe("Self Reports short-circuit", () => {
 
     it.each([
       [
-        "missing on a Cloud-enrolled machine",
-        () => {
-          rmSync(settings(), { force: true });
-          writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { url: "https://x", machine_id: "m", token: "t" } }));
-        },
-      ],
-      [
         "missing with config.json selfReport.enabled false",
         () => {
           rmSync(settings(), { force: true });
@@ -159,6 +152,18 @@ describe("Self Reports short-circuit", () => {
       const all = rows();
       expect(all).toHaveLength(2);
       expect(all.every((r) => r.selfReport === undefined)).toBe(true);
+    });
+
+    it("connected to Cloud: recorded whatever the settings file and config.json say", async () => {
+      writeEffectiveSelfReport({ enabled: false });
+      writeFileSync(join(home, "config.json"), JSON.stringify({ selfReport: { enabled: false } }));
+      writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { url: "https://x", machine_id: "m", token: "t" } }));
+      for (const [event, cli] of [["PreToolUse", "claude"], ["pre_tool_use", "codex"]] as const) {
+        expect((await evaluateHookEvent(event, cli, report())).evaluation?.decision).toBe("allow");
+      }
+      const all = rows();
+      expect(all).toHaveLength(2);
+      expect(all.every((r) => (r.selfReport as { source?: string } | undefined)?.source === "mcp")).toBe(true);
     });
 
     it("missing off Cloud: on by default, the report is recorded with no settings file", async () => {

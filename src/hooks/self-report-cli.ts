@@ -24,8 +24,6 @@ import {
   resolveSelfReport,
   selfReportClip,
   selfReportCloudEnrolled,
-  selfReportFileDecides,
-  selfReportCloudManaged,
   selfReportSettingsFile,
   validateSelfReportCategories,
   validateSelfReportGuidance,
@@ -87,8 +85,8 @@ export interface SelfReportCliDeps {
 }
 
 const SELF_REPORT_CLOUD_REFUSAL = [
-  "This machine is managed by FailproofAI Cloud, so Self Reports is set there.",
-  "Turn it on or off in the dashboard: Settings > Self Reports.",
+  "This machine is connected to FailproofAI Cloud, where Self Reports is always on.",
+  "It can be turned off, or given other categories here, only on a machine that is not connected.",
 ];
 
 function selfReportCliCommand(deps: SelfReportCliDeps): string[] {
@@ -170,6 +168,7 @@ function selfReportRegistrationLines(
   health: ReadonlyMap<number, boolean>,
   owned: ReadonlyMap<number, boolean>,
   recorders: ReadonlyMap<string, SelfReportHookState> = new Map(),
+  enabled = true,
 ): string[] {
   const hooked = rows.filter((r) => r.hooked || r.registered || r.conflict || r.error);
   if (hooked.length === 0) return ["Agents:     none with failproofai hooks"];
@@ -185,7 +184,8 @@ function selfReportRegistrationLines(
         const mine = ok && owned.get(port!) === true;
         state = `http   ${r.endpoint ?? "?"} ${mine ? "(answering)" : ok ? "(answering, but NOT this home's daemon)" : "(NOT answering)"}`;
       } else if (r.registered && r.transport === "extension") {
-        state = `tool offered by failproofai's ${r.agent === "pi" ? "Pi extension" : r.agent === "hermes" ? "Hermes plugin" : "OpenClaw plugin"} (loaded with its hooks)`;
+        const via = `failproofai's ${r.agent === "pi" ? "Pi extension" : r.agent === "hermes" ? "Hermes plugin" : "OpenClaw plugin"}`;
+        state = enabled ? `tool offered by ${via} (loaded with its hooks)` : `not offered (${via} hides it while off)`;
       } else if (r.registered) {
         const ok = !!r.endpoint && selfReportCommandRunnable(r.endpoint);
         state = `stdio  ${r.endpoint ?? "?"} ${ok ? "(runnable)" : "(NOT runnable)"}`;
@@ -281,38 +281,29 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   const asJson = args.includes("--json");
   const file = readEffectiveSelfReport();
   const settings = resolveSelfReport();
-  const cloud = await selfReportCloudManaged();
   const lines: string[] = [];
   if (!settings) {
     const missing = !file && !selfReportFileExists();
-    // This machine's own file, set aside while the org's setting is awaited.
-    // This machine's own file, or one another enrolment (a previous org)
-    // left, set aside while this enrolment's setting is awaited.
-    const awaitingCloud = !!file && selfReportCloudEnrolled() && !selfReportFileDecides(file);
-    const why = awaitingCloud || (missing && selfReportCloudEnrolled()) ? "waiting" : missing ? "config" : "unreadable";
+    const why = missing ? "config" : "unreadable";
     if (asJson) {
       return {
         exitCode: 0,
         lines: [],
         json: {
           enabled: false,
-          reason: why === "waiting" ? "waiting for Cloud" : why === "unreadable" ? "settings unreadable" : "off in config.json",
+          reason: why === "unreadable" ? "settings unreadable" : "off in config.json",
           settingsPath: selfReportSettingsFile(),
-          managedByCloud: cloud,
+          managedByCloud: false,
         },
       };
     }
     lines.push(
-      awaitingCloud
-        ? "Self Reports: off (waiting for FailproofAI Cloud to send this machine's setting; this machine's own setting no longer applies)"
-        : missing
-        ? selfReportCloudEnrolled()
-          ? "Self Reports: off (waiting for FailproofAI Cloud to send this machine's setting)"
-          : "Self Reports: off (turned off in config.json)"
+      missing
+        ? "Self Reports: off (turned off in config.json)"
         : "Self Reports: off (the settings file cannot be read)",
     );
     lines.push(`Settings:   ${selfReportSettingsFile()}`);
-    lines.push(cloud ? "Managed by: FailproofAI Cloud (Settings > Self Reports)" : "Turn on:    `failproofai self-report enable`");
+    lines.push("Turn on:    `failproofai self-report enable`");
     return { exitCode: 0, lines };
   }
   const source = settings.source === "cloud" ? "cloud" : file ? "local" : "default";
@@ -402,8 +393,8 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   );
   lines.push(`Settings:   ${selfReportSettingsFile()}`);
   lines.push(
-    settings.source === "cloud"
-      ? "Turn off:   in the dashboard, Settings > Self Reports"
+    selfReportCloudEnrolled()
+      ? "Always on:  this machine is connected to FailproofAI Cloud"
       : settings.enabled
         ? "Turn off:   `failproofai self-report disable`"
         : "Turn on:    `failproofai self-report enable`",
@@ -414,7 +405,7 @@ async function selfReportStatus(args: string[], deps: SelfReportCliDeps): Promis
   if (settings.guidance) lines.push(`Guidance:   ${[...settings.guidance].length > 60 ? `${selfReportClip(settings.guidance, 57)}...` : settings.guidance}`);
   lines.push(...repairedLines);
   lines.push(selfReportDaemonLine(settings.mcp.url, daemonAnswering, deps));
-  lines.push(...selfReportRegistrationLines(rows, health, owned, recorders));
+  lines.push(...selfReportRegistrationLines(rows, health, owned, recorders, settings.enabled));
   if (settings.enabled) {
     for (const v of views) if (!v.healthy && v.problem) lines.push(`▲ ${v.agent}: ${v.problem}${v.fix ? `  ·  \`${v.fix}\`` : ""}`);
   }
@@ -472,7 +463,7 @@ async function selfReportEnable(args: string[], deps: SelfReportCliDeps): Promis
   if (unknown) return { exitCode: 1, lines: [`Unexpected argument: ${unknown}.`] };
   const stray = args.find((a, i) => !a.startsWith("-") && !known.has(args[i - 1]));
   if (stray) return { exitCode: 1, lines: [`Unexpected argument: ${stray}.`] };
-  if (await selfReportCloudManaged()) return { exitCode: 1, lines: SELF_REPORT_CLOUD_REFUSAL };
+  if (selfReportCloudEnrolled()) return { exitCode: 1, lines: SELF_REPORT_CLOUD_REFUSAL };
 
   const file = selfReportFlag(args, "--categories-file");
   const guid = selfReportFlag(args, "--guidance");
@@ -508,7 +499,7 @@ async function selfReportEnable(args: string[], deps: SelfReportCliDeps): Promis
 
 async function selfReportDisable(args: string[], deps: SelfReportCliDeps): Promise<SelfReportCliResult> {
   if (args.length > 0) return { exitCode: 1, lines: [`Unexpected argument: ${args[0]}.`] };
-  if (await selfReportCloudManaged()) return { exitCode: 1, lines: SELF_REPORT_CLOUD_REFUSAL };
+  if (selfReportCloudEnrolled()) return { exitCode: 1, lines: SELF_REPORT_CLOUD_REFUSAL };
   const previous = await readLocalSelfReportConfig();
   // The category list and guidance are kept, so turning it back on restores them.
   await writeLocalSelfReportConfig({ enabled: false, categories: previous?.categories, guidance: previous?.guidance });

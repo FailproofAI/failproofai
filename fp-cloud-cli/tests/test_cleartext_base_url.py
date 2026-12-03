@@ -105,7 +105,7 @@ def test_help_and_version_still_work_with_a_saved_plain_http_url(argv, home, run
 def test_login_and_api_key_mode_are_refused_too(home, runner):
     with respx.mock(assert_all_called=False) as router:
         anything = router.route().respond(200, json={})
-        login = runner.invoke(app, ["--base-url", "http://dash.example.com", "login", "--email", "a@b.co"])
+        login = runner.invoke(app, ["--base-url", "http://dash.example.com", "login"])
         keyed = runner.invoke(
             app, ["--base-url", "http://dash.example.com", "--api-key", "ak_x", "sessions"]
         )

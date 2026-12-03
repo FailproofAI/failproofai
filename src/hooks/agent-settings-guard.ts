@@ -30,6 +30,7 @@
  * bundler rename that local (config-status.ts explains why that matters: the
  * audit cache in src/audit/cache.ts keys on each policy's source).
  */
+import { programProvesItsWrites, withoutProvenCommands } from "./program-writes";
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
@@ -758,7 +759,7 @@ export function programSpellsAgentSettings(program: string): boolean {
 }
 
 /** Whether a program handed to an interpreter builds an agent settings path. */
-export function programNamesAgentSettings(program: string): boolean {
+export function programNamesAgentSettings(program: string, python = false): boolean {
   let names = false;
   for (const match of program.matchAll(AGENT_DIR_IN_PROGRAM_RE)) {
     names = true;
@@ -784,6 +785,16 @@ export function programNamesAgentSettings(program: string): boolean {
     if (parts.length === 1 && /^['"`]\s*(?:\+|%|\.|['"`])/.test(program.slice(end + rest.length, end + rest.length + 16))) return true;
     if (PROTECTED_FIRST_NAME_RE.test(parts[0]) || (/^\.gemini$/i.test(match[0]) && /^config$/i.test(parts[0]))) return true;
   }
+  // A program that writes could make a settings path of a data path in more
+  // ways than can be listed (`p.rsplit('/',1)[0]+'/sett'+'ings.json'`): it is
+  // refused unless each path it writes is spelled out and is data.
+  // The user's own scripts it runs are named, not written: without them it may
+  // name no agent directory at all.
+  if (names) {
+    const rest = withoutProvenCommands(program, python);
+    if (rest !== null && [...rest.matchAll(AGENT_DIR_IN_PROGRAM_RE)].length === 0) names = false;
+    else if (!programProvesItsWrites(program, isSpelledDataPath, python)) return true;
+  }
   // Data under an agent directory, and a protected name or a step up beside it:
   // `os.path.join(os.path.dirname('~/.hermes/state.db'), 'config.yaml')`.
   return (
@@ -793,6 +804,21 @@ export function programNamesAgentSettings(program: string): boolean {
       program.includes("..") ||
       /\bdirname\b|\.parents?\b|\bpardir\b|\bchdir\b|rmtree|removedirs|rmSync|rmdir|rm_rf/.test(program))
   );
+}
+
+/** Whether a path a program spells out (`\0` for a number it fills in) is data, or is in no agent directory. */
+function isSpelledDataPath(path: string): boolean {
+  if (path === "" || path.includes("..") || /[*?[\]{}$`]/.test(path)) return false;
+  const full = expandAgentSettingsHome(path);
+  // Relative, it lands where the shell stands: data if no name in it is one
+  // protected anywhere.
+  if (!isAbsolute(full)) return full.split("/").every((part) => part !== "." && !part.startsWith(".") && !PROTECTED_FIRST_NAME_RE.test(part) && !/failproofai/i.test(part));
+  if (/^\/(?:proc|dev|sys)(?:\/|$)/.test(full) || full.includes("//") || /\/\.(?:\/|$)/.test(full)) return false;
+  const parts = full.split("/").filter(Boolean);
+  const at = parts.findIndex((part) => /^\.(?:claude|codex|cursor|copilot|opencode|pi|gemini|agents|factory|devin|config|failproofai|github|vscode|hermes.*|openclaw.*)$/i.test(part));
+  if (at === -1) return !/(?:^|\/)(?:opencode\.jsonc?|settings[^/]*\.json|hooks\.json|config\.(?:toml|yaml|json)|openclaw\.json)$/i.test(full);
+  const rest = parts.slice(at + 1).map((part) => part.replaceAll("\0", "0"));
+  return /^\.(?:hermes|openclaw|claude|codex)/i.test(parts[at]) && isDataUnderAgentDirectory(parts[at], rest);
 }
 
 /**
@@ -818,7 +844,7 @@ const AGENT_HOME_VARIABLES: ReadonlySet<string> = new Set([
 
 /** A line that may read a variable in a way its text does not show. */
 const DERIVES_FROM_ENV_RE =
-  /(?:^|[\s;&|(/"'])(?:sh|bash|zsh|dash|ksh|fish|csh|tcsh|eval|source|\.|trap|xargs|env|printenv|set|declare|typeset|export\s+-p|compgen|cd|pushd|find|awk|perl|ruby|node|make|script|ssh)(?=[\s;&|)"']|$)|\$\{[A-Za-z_]\w*\s*[%#/:^,@]|environ|getenv|expandvars|process\.env|\bENV\b|\$_|\$\{!/;
+  /(?:^|[\s;&|(/"'])(?:sh|bash|zsh|dash|ksh|fish|csh|tcsh|eval|source|\.|trap|xargs|env|printenv|set|declare|typeset|export\s+-p|compgen|find|awk|perl|ruby|node|make|script|ssh)(?=[\s;&|)"']|$)|\$\{[A-Za-z_]\w*\s*[%#/:^,@]|environ|getenv|expandvars|process\.env|\bENV\b|\$_|\$\{!/;
 
 /**
  * `cmd` with the value of each assignment that only tells an agent's own tools
@@ -836,7 +862,7 @@ export function blankAgentHomeAssignments(cmd: string, programs: readonly string
   const assignment = /(^|[\s;&|])((?:HERMES|OPENCLAW|CLAUDE|CODEX)_[A-Z_]+)=("[^"$`\n]*"|'[^'\n]*'|[^\s;&|()"'$`\\]+)(?=$|[\s;&|])/g;
   const found = [...cmd.matchAll(assignment)];
   const names = found.map((match) => match[2]);
-  if (found.length === 0 || found.length > 8 || new Set(names).size !== names.length) return cmd;
+  if (found.length === 0 || found.length > 24 || new Set(found.map((match) => `${match[2]}=${match[3]}`)).size !== new Set(names).size) return cmd;
   for (const [, , name, value] of found) {
     if (!AGENT_HOME_VARIABLES.has(name)) return cmd;
     const path = resolveAgentSettingsCandidate(value.replace(/^(["'])(.*)\1$/, "$2"), undefined);
@@ -864,7 +890,7 @@ export function blankAgentHomeAssignments(cmd: string, programs: readonly string
 /** Whether a file pattern (`*receipt*.json`) could match one of the protected names. */
 function globMatchesProtectedLeaf(pattern: string): boolean {
   // With an extension of its own, spelled: `*` and `ops` may be a directory.
-  if (!/^[\w.@*?-]*\w[\w.@*?-]*\.(?:json|jsonl|txt|md|csv|log|db|py|sh|html|tsv)$/.test(pattern)) return true;
+  if (!/^[\w.@*?-]*\w[\w.@*?-]*\.\w+$/.test(pattern)) return true;
   const re = new RegExp(`^${pattern.replace(/[.@]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".")}$`, "i");
   return [
     "settings.json", "settings.local.json", "hooks.json", "config.toml", "config.yaml", "config.json", "openclaw.json",

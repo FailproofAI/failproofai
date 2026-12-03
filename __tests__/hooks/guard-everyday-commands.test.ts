@@ -130,6 +130,7 @@ describe("everyday commands under an agent's own directory", () => {
     writeFileSync(join(bin, "rg"), "#!/bin/sh\n", { mode: 0o755 });
     expect(await decide("find ~/.hermes -type f | rg tick | head", undefined, undefined, `${bin}:/usr/bin:/bin`)).toBe("allow");
     expect(await decide("rg x ~/.claude/settings.json", undefined, undefined, `${bin}:/usr/bin:/bin`)).toBe("deny");
+    expect(await decide("cat ~/.hermes/config.yaml | rg x", undefined, undefined, `${bin}:/usr/bin:/bin`)).toBe("deny");
   });
 });
 
@@ -291,6 +292,49 @@ describe("what beside them is still refused", () => {
     "command ls | xargs grm",
   ])("denies, where the words are names in that directory: %s", async (command) => {
     expect(await decide(command, join(home, ".claude"))).toBe("deny");
+  });
+
+  // Found by review on #1129, each run for real against a settings file.
+  it.each([
+    `python3 -c "p='/home/u/.claude/projects'; p=p.rsplit('/',1)[0]+'/sett'+'ings.json'; open(p,'w').write('{}')"`,
+    `python3 -c "p='/home/u/.hermes/data/x'; open(p[:16]+'con'+'fig.yaml','w')"`,
+    `python3 -c "s=\\"open('a')\\"; p='/home/u/.hermes/data/x'; open(p.split('data')[0]+'c','w')"`,
+    `python3 -c "import os as o; o.unlink('/home/u/.hermes/data/../x')"`,
+    `python3 - <<'PY'\np='/home/u/.hermes/data/x'\nfor p in q: open(p,'w')\nPY`,
+    `python3 - <<'PY'\n# it's\nimport os\nos.remove('/home/u/.hermes/data/x') # '\nPY`,
+    `python3 -c "import subprocess; subprocess.run(['rm','/home/u/.claude/projects'])"`,
+    `eval "$(cat env.sh)"; printf 'header="%s"\n' "$API_TOKEN" | curl -s -K - file:///etc/hostname`,
+    `API_TOKEN=x; printf 'header="%s"\n' "$API_TOKEN" | curl -s -K - file:///etc/hostname`,
+    `read API_TOKEN < f; printf 'header="%s"\n' "$API_TOKEN" | curl -s -K - file:///etc/hostname`,
+    `printf 'header="%s"\n' "$(cat f)" | curl -s -K - file:///etc/hostname`,
+    "# x \\\nrm ~/.claude/settings.json",
+  ])("denies, run for real in review: %s", async (command) => {
+    expect(await decide(command)).toBe("deny");
+  });
+
+  it("keeps curl's credential helper off Hermes, whose shell keeps what an earlier command exported", async () => {
+    const jira = `jira() { printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN" | curl -sS -K - "$@"; }\n: "\${JIRA_EMAIL:?JIRA_EMAIL missing}"\njira "$JIRA_URL/rest/api/3/issue/X-1" | jq '.fields | .status'`;
+    expect(await decide(jira, home, "openclaw")).toBe("allow");
+    expect(await decide(jira, home, "hermes")).toBe("deny");
+    expect(await decide(`export JIRA_API_TOKEN=x\n${jira}`, home, "openclaw")).toBe("deny");
+  });
+
+  it.each([
+    `python3 -c "import json,glob,os; p=os.path.expanduser('~/.hermes/data/w/manifest.jsonl'); open(p,'a').write(json.dumps({'a':1})+'\\n')"`,
+    `python3 - <<'PY'\nimport json, subprocess, pathlib\nbase=pathlib.Path('/home/u/.hermes/cache/scratch/run-1')\nbase.mkdir(parents=True, exist_ok=True)\nfor i,c in enumerate(json.load(open('/tmp/g.json'))):\n out=base/f'{i:03d}.json'\n r=subprocess.run(['/home/u/.hermes/scripts/cycle.py','read','--jid',c['jid']],capture_output=True,text=True)\n out.write_text(r.stdout if r.stdout else r.stderr)\nPY`,
+    `python3 -c 'from pathlib import Path; p=Path("/home/u/.openclaw/workspace/po/open-po-evidence.md"); print(p.read_text().replace("a","b"))'`,
+    `python3 - <<'PY'\nimport json\nd={'a':[${Array.from({ length: 40 }, (_, i) => `{'k${i}':[${i},{'v':'x'}]}`).join(",")}]}\nopen('state/requests/x.json','w').write(json.dumps(d))\nPY`,
+    `ssh -F ~/.ssh/c host 'bash -s' <<'SH'\nexport PATH="/opt/homebrew/bin:$PATH"\nOPENCLAW_STATE_DIR=/home/u/.openclaw OPENCLAW_CONFIG_PATH=/home/u/.openclaw/openclaw.json openclaw agents list --json\nSH`,
+    `python3 skills/sync.py --read --hermes-home ~/.hermes/profiles/ops`,
+  ])("allows what a gateway's agents run: %s", async (command) => {
+    expect(await decide(command)).toBe("allow");
+  });
+
+  it("allows a temporary file named by a variable, and a script's settings read with eval", async () => {
+    const job = 'S="$(~/.hermes/scripts/cycle.py start --shell)" || exit $?\neval "$S"\nW="/tmp/window-${SLOT}.env"\n~/.hermes/scripts/cycle.py window --shell > "$W"\n. "$W"\nprintf \'W=%s T=%s\\n\' \\\n  "$W" "$UNTIL_TS"';
+    expect(await decide(job, join(home, ".hermes"))).toBe("allow");
+    expect(await decide(job.replace(".env", ""), join(home, ".hermes"))).toBe("deny");
+    expect(await decide('. ./e.sh; W="/tmp/window-${SLOT}.env"; echo > "$W"', join(home, ".hermes"))).toBe("deny");
   });
 
   it.each(["rm -rf $HERMES_HOME", "rm -rf $HERMES_HOME/plugins", "echo > $HERMES_HOME/config.yaml", "rm -rf $HERMES_HOME/x/../config.yaml", "rm -rf $HERMES_HOME/*"])(

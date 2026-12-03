@@ -16,6 +16,7 @@ import { accessSync, constants as fsConstants, lstatSync, readFileSync, readdirS
 import { homedir } from "node:os";
 import type { PolicyContext, PolicyResult } from "./policy-types";
 import { allow, deny } from "./policy-helpers";
+import { pythonCode } from "./program-writes";
 import { AGENT_SETTINGS_ANYWHERE_ROOT, agentCliSwitchesHooksOff, agentSettingsFromAnywhere, agentSettingsGlobCandidates, agentSettingsGlobDecoys, agentSettingsShellCwd, agentSettingsShellMatcher, agentSettingsWriteTarget, blankAgentHomeAssignments, isAgentConfigDirPath, isDataUnderAgentDirectory, physicalAgentPath, programNamesAgentSettings, programSpellsAgentSettings } from "./agent-settings-guard";
 import type { BuiltinPolicyDefinition, PolicyFunction } from "./policy-types";
 import { POLICY_CATALOG } from "./policy-catalog";
@@ -1644,7 +1645,7 @@ function simpleCommandDestroys(
   cwdInTarget = false,
   cwds: ReadonlyArray<string | undefined> = [undefined],
   valuesOfWord: (word: string) => string[] | null = () => null,
-  /** Whether a pipe feeds this command. */
+  /** Whether a pipe feeds this command a directory's listing, through readers alone. */
   piped = false,
 ): boolean {
   if (words.length === 0) return false;
@@ -1654,10 +1655,10 @@ function simpleCommandDestroys(
   // Every exemption below reads the command word as the tool it is named
   // after. A project's own `./cat` that writes "$1" is not that tool (#1105
   // bot review), so a word not known to be the real one exempts nothing.
-  // Not asked of a known reader a pipe feeds, when its own words reach nothing
-  // protected: `find ~/.hermes -type f | rg tick` names the directory in the
-  // `find`, and `rg` may be Homebrew's or cargo's. A planted `rg` gains nothing
-  // by that: it could spell the path itself, in a command that names nothing.
+  // Not asked of a known reader fed a directory's listing, when its own words
+  // reach nothing protected: `find ~/.hermes -type f | rg tick` names the
+  // directory in the `find`. What a pipe brings from a protected file itself is
+  // only for a tool known to be the real one.
   if (
     target.trustsCommand &&
     !(piped && !cwdInTarget && !words[0].includes("/") && bareToken(rawSimple.trim().split(/\s+/, 1)[0]) === words[0] && (STATE_READ_COMMANDS.has(head) || STATE_MENTION_COMMANDS.has(head)) && !namesState(rawSimple)) &&
@@ -1922,7 +1923,7 @@ interface ProtectedPathTarget {
    * `namesLiteral`; the settings target also reads directory names as string
    * literals, which is how programs build those paths.
    */
-  namesProgram?(program: string): boolean;
+  namesProgram?(program: string, python?: boolean): boolean;
   /** Paths a glob has to be able to reach to count as aimed at the target. */
   globCandidates: readonly string[];
   /** Ordinary paths a glob aimed at the target must miss. */
@@ -1998,7 +1999,7 @@ function agentSettingsShellTarget(
   const matcher = agentSettingsShellMatcher(extraPaths, cwd);
   return {
     namesLiteral: matcher.names,
-    namesProgram: (program) => matcher.names(program) || programNamesAgentSettings(program),
+    namesProgram: (program, python = false) => matcher.names(program) || programNamesAgentSettings(program, python),
     // A glob reaches a link's target too: `cp x /tmp/actual/prim*.json`.
     globCandidates: [...agentSettingsGlobCandidates(cwd, extraPaths), ...matcher.linkedFiles],
     globDecoys: agentSettingsGlobDecoys(cwd, GLOB_DECOYS),
@@ -2089,7 +2090,7 @@ function agentSettingsAnywhereTarget(base: ProtectedPathTarget, extraPaths: read
   return {
     ...base,
     namesLiteral: names,
-    namesProgram: (program) => names(program) || (base.namesProgram?.(program) ?? false),
+    namesProgram: (program, python = false) => names(program) || (base.namesProgram?.(program, python) ?? false),
     cwd: AGENT_SETTINGS_ANYWHERE_ROOT,
     // No link on disk is under a directory nobody knows; an absolute word is
     // looked up as the session's walk looks it up.
@@ -2107,6 +2108,9 @@ function shellCwdReported(toolInput: Record<string, unknown> | undefined): boole
   const toolCwd = toolInput?.cwd ?? toolInput?.workdir;
   return typeof toolCwd === "string" && toolCwd !== "";
 }
+
+/** Whatever else may take a program's text: another interpreter, a shell, a remote one. */
+const OTHER_PROGRAM_HEADS_RE = /(?<![\w.-])(?:node|nodejs|bun|deno|ruby|perl|php|lua|osascript|pwsh|powershell|sh|bash|zsh|dash|ksh|fish|csh|tcsh|ssh|eval|source|xargs|sudo|su|env|tclsh|awk|sed)(?![\w.-])/;
 
 /** Interpreters that take a program inline or on stdin. Never readers. */
 const INLINE_INTERPRETERS = "python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|lua|osascript|pwsh|powershell";
@@ -4315,15 +4319,18 @@ function destroysProtectedPath(
   // as a quoted argument — the example in `git commit -m 'Refuse python3 -c
   // "…"'`. Line continuations become blanks of the same width, so an offset in
   // one view is the same place in the other.
-  const namesProgram = (program: string): boolean => (target.namesProgram ?? target.namesLiteral)(program) || namesState(program);
+  const namesProgram = (program: string, python = false): boolean => (target.namesProgram ? target.namesProgram(program, python) : target.namesLiteral(program)) || namesState(program);
+  // Python is read as Python only where nothing else on the line takes a program.
+  const programs = [...lexed.programBodies, ...[...lexed.readable.matchAll(INLINE_PROGRAM_RE)].map((match) => match[1])];
+  const onlyPython = !OTHER_PROGRAM_HEADS_RE.test(programs.reduce((rest, body) => rest.replace(body, () => " "), command));
   const programText = lexed.readable.replace(/\\\r?\n/g, (joined) => " ".repeat(joined.length));
   for (const match of programText.matchAll(INLINE_PROGRAM_RE)) {
     const at = match.index + (/^[\s;&|(\x60]/.test(match[0]) ? 1 : 0);
     if (lexed.commandsOnly[at] !== programText[at]) continue;
-    if (namesProgram(match[1])) return true;
+    if (namesProgram(match[1], onlyPython)) return true;
   }
   for (const body of lexed.programBodies) {
-    if (namesProgram(body)) return true;
+    if (namesProgram(body, onlyPython)) return true;
   }
 
   let cwdInState = false;
@@ -4389,7 +4396,7 @@ function destroysProtectedPath(
     // relative word is judged by where it lands, so a command that takes its
     // words as data touches nothing by standing there.
     const standsIn = cwdInState && !(takesWordsAsData && walkCwds.every((cwd) => cwd !== undefined));
-    const reachesState = standsIn || cwdLost || loopCarriesState || (mayWrite && (!takesWordsAsData || namesLoosely(pipeline)));
+    const reachesState = standsIn || cwdLost || loopCarriesState || (mayWrite && (!takesWordsAsData || namesLoosely(withoutHomeArguments(pipeline, splitPipeline))));
     if (reachesState && LOOP_HEADER_RE.test(splitPipeline)) loopCarriesState = true;
     if (/(?:^|\s)done(?:\s|$)/.test(splitPipeline)) loopCarriesState = false;
 
@@ -4554,7 +4561,7 @@ function destroysProtectedPath(
         if (quoteAwareCommandWords(simple).viaXargs && !SAFE_EXEC_COMMANDS.has(head)) return true;
         // Judged BEFORE the closing parenthesis is counted: a `rm -rf ./*)`
         // still runs inside the subshell it closes.
-        if (simpleCommandDestroys(words, namesHere, target, simple, cwdInState || cwdLost, walkCwds, valuesOfWord, simpleIndex > 0)) return true;
+        if (simpleCommandDestroys(words, namesHere, target, simple, cwdInState || cwdLost, walkCwds, valuesOfWord, simpleIndex > 0 && listsIntoPipe(simples.slice(0, simpleIndex).map(([from, to]) => pipeline.slice(from, to))))) return true;
       }
       parenDepth -= (splitSimple.match(/\)/g) ?? []).length;
       while (cwdScopes.length > 0 && parenDepth < cwdScopes[cwdScopes.length - 1].depth) {
@@ -8350,7 +8357,7 @@ function standardToolName(word: string, agentPath: string | undefined, packaged 
   }
   const slash = word.lastIndexOf("/");
   const dir = word.slice(0, slash).replace(/\/+$/, "") || "/";
-  return SYSTEM_TOOL_DIRS.has(dir) ? word.slice(slash + 1) : undefined;
+  return SYSTEM_TOOL_DIRS.has(dir) || (packaged && PACKAGE_TOOL_DIR_RE.test(dir)) ? word.slice(slash + 1) : undefined;
 }
 
 /** `cmd` with its inert pieces taken out (see above), or `cmd` unchanged. */
@@ -8471,10 +8478,12 @@ function blockFailproofaiCommands(ctx: PolicyContext): PolicyResult {
  * no protected name and no pattern beside an agent's directory. Anything else
  * keeps the full walk.
  */
-function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { rest: string; bodies: string[]; linked: boolean } {
+function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { rest: string; bodies: string[]; linked: boolean; python: Set<string>; spans: Array<[number, number]> } {
   const bodies: string[] = [];
+  const python = new Set<string>();
   let linked = false;
-  const none = { rest: cmd, bodies, linked };
+  const spans: Array<[number, number]> = [];
+  const none = { rest: cmd, bodies, linked, python, spans };
   if (cmd.length > 200_000 || !INTERPRETER_WORD_RE.test(cmd)) return none;
   // A line that redefines an interpreter runs something else by its name.
   if (/(?:^|[\s;&|(])(?:python[0-9.]*|node|ruby|perl)\s*\(\s*\)|\bfunction\s|\balias\s/.test(cmd)) return none;
@@ -8486,7 +8495,7 @@ function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { re
     linked ||= reaches === "names";
     return programSpellsAgentSettings(body) || reaches !== false;
   };
-  const starts = /(^|[\n;|]|&&)([ \t]*(?:[A-Z_][A-Z0-9_]*=[^\s;&|()'"`$\\]+[ \t]+)*)((?:[\w./~@+-]*\/)?(?:python[0-9.]*|node|ruby|perl))(?=[ \t])/g;
+  const starts = /(^|[\n;|]|&&)([ \t]*(?:(?:then|do|else)[ \t]+)?(?:[A-Z_][A-Z0-9_]*=[^\s;&|()'"`$\\]+[ \t]+)*)((?:[\w./~@+-]*\/)?(?:python[0-9.]*|node|ruby|perl))(?=[ \t])/g;
   let rest = "";
   let from = 0;
   for (const match of cmd.matchAll(starts)) {
@@ -8498,9 +8507,11 @@ function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { re
       const quoted = inline[2];
       const body = quoted[0] === '"' ? quoted.slice(1, -1).replace(/\\(["\\$`])/g, "$1") : quoted.slice(1, -1);
       const open = at + match[3].length + inline[1].length;
+      if (quoted[0] === "'" && /python[0-9.]*$/.test(match[3])) spans.push([open + 1, open + quoted.length - 1]);
       // What it prints must not be run: `python3 -c '…' | sh`.
       if (PIPES_INTO_PROGRAM_RE.test(cmd.slice(open + quoted.length).split("\n", 1)[0]) || keeps(body)) continue;
       bodies.push(body);
+      if (/python[0-9.]*$/.test(match[3])) python.add(body);
       rest += `${cmd.slice(from, open)}'program'`;
       from = open + quoted.length;
       continue;
@@ -8513,16 +8524,56 @@ function takeInterpreterPrograms(cmd: string, target: ProtectedPathTarget): { re
     if (!close) continue;
     const end = start - 1 + close.index + (close[0].startsWith("\n") ? 1 : 0);
     const body = cmd.slice(start, end);
+    if (/python[0-9.]*$/.test(match[3]) && lexed.programBodies.some((known) => known.includes(body))) spans.push([start, end]);
     if (!lexed.programBodies.some((known) => known.includes(body)) || keeps(body)) continue;
     bodies.push(body);
+    if (/python[0-9.]*$/.test(match[3])) python.add(body);
     rest += cmd.slice(from, start);
     from = end;
   }
-  return bodies.length === 0 ? { ...none, linked } : { rest: rest + cmd.slice(from), bodies, linked };
+  return bodies.length === 0 ? { ...none, linked } : { rest: rest + cmd.slice(from), bodies, linked, python, spans };
 }
 
 const INTERPRETER_WORD_RE = /(?:python|node|ruby|perl)/;
 const PIPES_INTO_PROGRAM_RE = /\|[^\n]*(?:\b(?:sh|bash|zsh|dash|ksh|fish|csh|tcsh|eval|source|xargs|parallel|python[0-9.]*|node|ruby|perl|ssh|sudo|at|batch)\b|[$"'\\?*[])/;
+
+/** Code that may hand text to a shell, where its braces and brackets expand. */
+const PROGRAM_RUNS_SHELL_RE = /\b(?:\w*system|\w*popen\w*|Popen|shell|getoutput|getstatusoutput|bash|zsh|sh|dash|ksh|fish|exec\w*|eval|compile|pty|spawn\w*|glob\w*|fnmatch|expand\w*|__\w+__|getattr|importlib)\b/;
+
+/**
+ * `cmd` with the braces and brackets of each Python program on it blank, every
+ * offset kept. They are dicts and lists: read as the shell's, a page of data was
+ * more words than can be checked, and was refused. Not in a program that may
+ * hand its text to a shell or match it against files.
+ */
+function maskPythonBrackets(cmd: string, spans: ReadonlyArray<readonly [number, number]>): string {
+  let out = "";
+  let from = 0;
+  for (const [start, end] of spans) {
+    const body = cmd.slice(start, end);
+    if (start < from || PROGRAM_RUNS_SHELL_RE.test(pythonCode(body))) continue;
+    out += cmd.slice(from, start) + body.replace(/[{}[\]]/g, " ").replace(/\bpatch\b/g, "value");
+    from = end;
+  }
+  return out + cmd.slice(from);
+}
+
+/**
+ * `cmd` with the agent-home assignments of a quoted heredoc that `ssh HOST
+ * 'bash -s'` runs made inert, read as the command line it is there.
+ */
+function blankRemoteAssignments(cmd: string): string {
+  if (cmd.length > 64_000 || !cmd.includes("<<") || !/\bssh\b/.test(cmd)) return cmd;
+  const lexed = lexShell(cmd);
+  return cmd.replace(/(^|[\n;|]|&&)([ \t]*ssh[ \t][^\n<;&|"`$\\]*(?:'bash -s'|bash -s)[^\n<;&|"`$\\]*<<[ \t]*(['"])([A-Za-z_]\w*)\3[^\n]*\n)([\s\S]*?)(\n\4(?=\n|$))/g, (whole, lead: string, head: string, _q: string, _d: string, body: string, close: string, at: number) =>
+    lexed.commandsOnly[at + lead.length + head.length - head.trimStart().length] === "s" ? `${lead}${head}${blankAgentHomeAssignments(body)}${close}` : whole,
+  );
+}
+
+/** `cmd` with each `\` at a line's end joined to the next, as the shell reads it. Not beside a comment, which does not continue, or a heredoc. */
+function joinContinuedLines(cmd: string): string {
+  return cmd.includes("\\\n") && !cmd.includes("<<") && !cmd.includes("#") && !/\\\\\n/.test(cmd) ? cmd.replace(/\\\n/g, "") : cmd;
+}
 
 /** A program's words, whatever quotes or brackets they sit in. */
 function programWords(program: string): string[] {
@@ -8602,20 +8653,37 @@ function maskJsonArguments(cmd: string): string {
 /**
  * `cmd` without each `curl -K -` fed by a `printf` that spells its options and
  * sets only who asks for what: the way a token is kept off the command line.
- * Every other config curl reads from a pipe is refused, as it was.
+ *
+ * A value in it (`%s`) is a credential of the environment's, by name, and only
+ * where nothing on the line may set one: a value holding `"` and a newline
+ * would write an option of its own (found by hermes on #1129). Not on Hermes,
+ * whose shell keeps what an earlier command exported. Any other config curl
+ * reads from a pipe is refused, as it was.
  */
-function dropHeaderConfigs(cmd: string): string {
+function dropHeaderConfigs(cmd: string, cli: string | undefined): string {
   if (!/\|[ \t]*curl\b/.test(cmd) || /failproof|\.bin\b|\.pnpm/i.test(cmd)) return cmd;
+  let sets: boolean | undefined;
+  const mentioned = new Set([...cmd.replace(/\$\{(\w+):?\?[^}$`]*\}/g, "$${$1}").matchAll(/(\$\{?)?\b([A-Za-z_]\w*)/g)].flatMap(([, dollar, name]) => (dollar === undefined ? [name] : [])));
   return cmd.replace(
-    /((?:^|[\s;&|({])printf[ \t]+('[^'%]*(?:%s[^'%]*)*'|"[^"$`%]*(?:%s[^"$`%]*)*")((?:[ \t]+"\$\{?\w+\}?")*)[ \t]*\|[ \t]*curl\b[^\n|;&<>]{0,256}?)[ \t]-K[ \t]+-(?=[ \t;&|)}\n]|$)/g,
-    (whole, kept: string, text: string) => {
+    /((?:^|[\s;&|({])printf[ \t]+('[^'%]*(?:%s[^'%]*)*'|"[^"$`%!]*(?:%s[^"$`%!]*)*")((?:[ \t]+"\$\{?\w+\}?")*)[ \t]*\|[ \t]*curl\b[^\n|;&<>]{0,256}?)[ \t]-K[ \t]+-(?=[ \t;&|)}\n]|$)/g,
+    (whole, kept: string, text: string, values: string) => {
       const lines = text.slice(1, -1).split(/\\n|\n/).filter((line) => line.trim() !== "");
-      // `%s` only for a variable the line does not set: its value is the caller's.
-      const set = [...kept.matchAll(/"\$\{?(\w+)\}?"/g)].some(([, name]) => new RegExp(`(?<![$\\w{])${name}\\b`).test(cmd));
-      return !set && lines.length > 0 && lines.every((line) => /^[ \t]*-{0,2}(?:user|header|url|oauth2-bearer)[ \t]*[=:][ \t]*"[^"\\]*"[ \t]*$/.test(line)) ? kept : whole;
+      if (!(lines.length > 0 && lines.every((line) => /^[ \t]*-{0,2}(?:user|header|url|oauth2-bearer)[ \t]*[=:][ \t]*"[^"\\]*"[ \t]*$/.test(line)))) return whole;
+      if (values.trim() !== "") {
+        if (cli === undefined || cli === "hermes") return whole;
+        const names = [...values.matchAll(/"\$\{?(\w+)\}?"/g)].map(([, name]) => name);
+        if (names.some((name) => !/^[A-Z][A-Z0-9_]*_(?:TOKEN|KEY|EMAIL|USER|USERNAME|PASSWORD|SECRET)$/.test(name) || mentioned.has(name))) return whole;
+        // Quoted text of several words is no command.
+        if ((sets ??= MAY_SET_CREDENTIAL_RE.test(cmd.replace(/'[^']*\s[^']*'|"[^"$`\\]*\s[^"$`\\]*"/g, "x").replace(/["'\\]/g, "")))) return whole;
+      }
+      return kept;
     },
   );
 }
+
+/** What on a line may set a variable the line does not name. Read with quotes and backslashes off. */
+const MAY_SET_CREDENTIAL_RE =
+  /(?:^|[\s;&|(){}`])(?:source|\.|eval|declare|typeset|nameref|alias|trap|getopts|vared|sysread|mapfile|readarray|env|sudo|su|doas|exec|builtin|command|enable|export|unset|let)(?=[\s;&|)]|$)|(?:^|\s)local\s+-|printf\s+-v|\bprint\s+-|\bread\b[^;&|\n]*\$|\$\{\w+:?=|\$\{!|\bset\s+-[a-z]*[ak]|\bfor\s+\$|[\w\]]\[[^\]]*\]=|\(\(/;
 
 /** Commands that could set a variable, read with every quote and backslash off. */
 const RESETS_VARIABLES_RE =
@@ -8648,10 +8716,29 @@ const PYTHON_WORD_RE = /^(?:(?:~|\$HOME|\$\{HOME\}|\$\{?HERMES_HOME\}?)?[\w./@+-
  * builtin that prints or assigns, a script of the user's own, or Python. Only
  * heads spelled in full; anything else may delete or write what it is handed.
  */
+const HOME_ARGUMENT_RE = /(?<=[ \t]--?[\w-]+[= \t])(["']?)(?:~|\$HOME|\/(?:home|Users)\/[\w.-]+)\/\.(?:hermes|openclaw)(?:-[\w-]+)?(?:\/profiles\/[\w-]+)?\/?\1(?=[ \t]|$)/g;
+
+/** A pipeline with an option that tells a script which agent home to use (`--hermes-home ~/.hermes`) taken out. */
+function withoutHomeArguments(pipeline: string, splitPipeline: string): string {
+  if (!/^\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:\S*\/)?(?:python3?(?:\.\d+)?\s+\S+\.py|[\w./~$@+-]+\.(?:py|sh))(?=\s)/.test(splitPipeline) || /[>|`]|\$\(/.test(splitPipeline)) return pipeline;
+  return pipeline.replace(HOME_ARGUMENT_RE, "agent-home");
+}
+
+/** Whether a pipeline starts with a plain listing of names (`find`, `ls`) and only sorts or searches it after. */
+function listsIntoPipe(stages: readonly string[]): boolean {
+  return (
+    /^\s*(?:\/usr\/bin\/|\/bin\/)?(?:find|ls|du|tree)(?=\s|$)/.test(stages[0]) &&
+    !/\s-(?:exec|execdir|ok|okdir|delete|fprint\w*|fls)\b|[`]|\$\(|</.test(stages[0]) &&
+    stages.slice(1).every((stage) => /^\s*(?:\/usr\/bin\/|\/bin\/)?(?:rg|grep|egrep|fgrep|sort|uniq|head|tail|wc|cut|tr)(?=\s|$)/.test(stage) && !/[`]|\$\(|</.test(stage))
+  );
+}
+
 function takesItsWordsAsData(simple: string, splitSimple: string, valueOf: (name: string) => string | undefined, programs: readonly string[] = []): boolean {
   // `eval "$(script --shell)"` runs what the script prints, wherever it stands.
   const evaluated = /^\s*eval\s+("?)(\$\([^()]*\))\1\s*$/.exec(simple)?.[2];
   if (evaluated !== undefined) return isSettledSubstitution(evaluated);
+  const evaluatedName = /^\s*eval\s+"?\$(?:\{(\w+)\}|(\w+))"?\s*$/.exec(simple);
+  if (evaluatedName) return /^\$\(/.test(valueOf((evaluatedName[1] ?? evaluatedName[2])!) ?? "");
   // Its parentheses are blank in the unescaped pass; the raw pass reads them.
   const blanked = /^\s*eval\s+\$ ([^$`()]+?)\s*$/.exec(simple)?.[1];
   if (blanked !== undefined) return isSettledSubstitution(`$(${blanked})`);
@@ -8729,7 +8816,7 @@ function readLineVariables(command: string): LineVariables {
   for (const [, name, value] of plain.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=("(?:[^"\\$`]|\$\(date[^()"'`$;&|<>]*\)|\$\(mktemp[^()"'`$;&|<>]*\)|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\})*"|(?:[^\s;&|()<>"'`$\\]|\$\(date[^()"'`$;&|<>]*\)|\$\(mktemp[^()"'`$;&|<>]*\)|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\})*)(?=[\s;&|)]|$)/g)) {
     whole.set(name, value.replace(/^"([\s\S]*)"$/, "$1"));
   }
-  for (const [, name, value] of plain.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)\+?=("[^"]*"|'[^']*'|(?:\$\([^()\n]*\)|[^\s;&|$]|\$(?!\())*)/g)) {
+  for (const [, name, value] of plain.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)\+?=("\$\([^()`;&|<>\n]*\)"|"[^"]*"|'[^']*'|(?:\$\([^()\n]*\)|[^\s;&|$]|\$(?!\())*)/g)) {
     const list = bodies.get(name) ?? [];
     if (list.length < 8) list.push(value);
     else list.push("$(");
@@ -8754,6 +8841,8 @@ function readLineVariables(command: string): LineVariables {
         if (!isSettledSubstitution(sub)) return false;
         rest = rest.replace(sub, "");
       }
+      // `${X:-fyi-}`: X, or a word that is no protected name.
+      rest = rest.replace(/\$\{([A-Za-z_]\w*):?-([\w-]*)\}/g, (whole, ref: string, word: string) => (AIMLESS_REST_RE.test(word) ? whole : `$${ref} ${word}`));
       for (const [ref, a, b] of rest.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
         const inner = (a ?? b)!;
         if (inner !== name && inner !== "HOME" && !AGENT_OWN_HOME_RE.test(inner) && !settles(inner, depth + 1)) return false;
@@ -8765,8 +8854,35 @@ function readLineVariables(command: string): LineVariables {
     settledMemo.set(name, verdict);
     return verdict;
   };
+  const value = (name: string): string | undefined => {
+    if (counts.get(name) !== 1 || lost) return undefined;
+    const script = bodies.get(name)?.[0]?.replace(/^"([\s\S]*)"$/, "$1");
+    return whole.get(name) ?? (script !== undefined && isSettledSubstitution(script) ? script : undefined);
+  };
+  // The line without each `eval` of what the user's own script prints.
+  const settledText = text.replace(/\beval[ \t]+("?)(?:(\$\([^()`;&|<>\n]*\))|\$\{?(\w+)\}?)\1(?=[ \t]*(?:[;&|\n]|$))/g, (whole, _q: string, body: string | undefined, name: string | undefined) =>
+    isSettledSubstitution(body ?? value(name!) ?? "") ? "true" : whole,
+  );
+  // Always used in double quotes, and named with an extension no settings file
+  // has: whatever the variables in it hold, it is one path, and not theirs.
+  const isTemporaryName = (name: string): boolean => {
+    const written = whole.get(name);
+    if (written === undefined || /\$\{?(?:PWD|OLDPWD)\b/.test(written)) return false;
+    if (!/^\/(?:private\/)?tmp\/[\w-]+[\w.$ {}-]*\.(?:env|txt|log|csv|tsv|md|ndjson|err|out|html|diff)$/.test(written)) return false;
+    const uses = [...text.matchAll(new RegExp(`(.?)\\$\\{?${name}(?!\\w)(.?.?)`, "g"))];
+    return uses.every(([, before, after]) => before === '"' && /^\}?"/.test(after));
+  };
   const pointsAway = (name: string): boolean => {
-    if (counts.get(name) !== 1 || RESETS_VARIABLES_RE.test(text.replace(/["'\\]/g, ""))) return false;
+    if (counts.get(name) !== 1) return false;
+    const temporary = isTemporaryName(name);
+    // A quoted temporary file written before anything that may set it again.
+    const reset = RESETS_VARIABLES_RE.exec(settledText);
+    if (reset !== null) {
+      const lastWrite = Math.max(...[`> "$${name}"`, `> "\${${name}}"`].map((use) => settledText.lastIndexOf(use)));
+      const hidden = [...text.replace(/["'\\]/g, "").matchAll(new RegExp(RESETS_VARIABLES_RE, "g"))].length !== [...text.matchAll(new RegExp(RESETS_VARIABLES_RE, "g"))].length;
+      return temporary && !hidden && lastWrite !== -1 && lastWrite < reset.index;
+    }
+    if (temporary) return true;
     // Plain words are judged one by one where the variable is used.
     const values = bodies.get(name) ?? [];
     if (values.length > 0 && values.every((raw) => /^[\w@:+-][\w@.:+/-]*$/.test(raw.replace(/^(["'])(.*)\1$/, "$2")))) return true;
@@ -8786,7 +8902,6 @@ function readLineVariables(command: string): LineVariables {
     const own = /^[\w/-]*\/(\.hermes)\/(?:profiles\/[\w-]+\/)?([\w./-]+\/)/.exec(path);
     return own !== null && !/\/\./.test(own[2]) && !/[\s*?[\]{}~]/.test(path.replace(/\$\([^()]*\)/g, "")) && isDataUnderAgentDirectory(own[1], own[2].split("/").filter(Boolean));
   };
-  const value = (name: string): string | undefined => (counts.get(name) === 1 && !lost ? whole.get(name) : undefined);
   return { mentioned, lost, settles, pointsAway, value };
 }
 
@@ -8880,7 +8995,7 @@ function isJsonText(text: string): boolean {
 }
 
 function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyResult {
-  const cmd = dropHeaderConfigs(maskJsonArguments(written));
+  const cmd = dropHeaderConfigs(maskJsonArguments(written), ctx.cli);
   // The raw command AND its shell-unescaped form: a shell strips quotes and
   // backslashes before running the binary, so `fail\proofai config --pause`
   // reaches the pause CLI even though the literal name is broken.
@@ -8933,7 +9048,7 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
     cmd,
     agentSettingsShellTarget(agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd), settingsPaths),
   );
-  const settingsCmd = blankAgentHomeAssignments(readSettledVariables(programs.rest), programs.bodies);
+  const settingsCmd = blankAgentHomeAssignments(readSettledVariables(blankRemoteAssignments(joinContinuedLines(programs.rest))), programs.bodies);
   const settingsTarget = agentSettingsShellTarget(
     agentSettingsShellCwd(ctx.toolInput, ctx.session?.cwd),
     settingsPaths,
@@ -8960,7 +9075,7 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
   try {
     writesSettings =
       programs.linked ||
-      programs.bodies.some((body) => settingsTarget.namesProgram!(body)) ||
+      programs.bodies.some((body) => settingsTarget.namesProgram!(body, programs.python.has(body))) ||
       destroysProtectedPath(settingsCmd, settingsTarget) ||
       destroysProtectedPath(maskedUnescaped, settingsTarget, 0, settingsLexed.splittable) ||
       (anywhereTarget !== null &&
@@ -8997,7 +9112,7 @@ function judgeFailproofaiCommand(written: string, ctx: PolicyContext): PolicyRes
   // EOF)` is a message. A heredoc a command reads (`git apply <<EOF`, `while
   // read`) is kept. Only there: the lexer reads `(#` as a comment, as bash does,
   // which would hide zsh's `(#i)` flag.
-  const printedBlanked = blankPrintedRedirects(cmd);
+  const printedBlanked = blankPrintedRedirects(maskPythonBrackets(cmd, programs.spans));
   const walked = /<</.test(printedBlanked) ? lexShell(printedBlanked).readable : printedBlanked;
   // The walk must not throw: a policy that throws is skipped by the evaluator,
   // and for this one that is an allow. So a throw is a deny, said as one.

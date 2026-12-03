@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from .client import PolicyVerdict, evaluate_policy
+from .client import MAX_REQUEST_BYTES, PolicyVerdict, evaluate_policy
 from .ledger import InstructionLedger, LedgerError
 from .self_report import SelfReportTool, register_self_report_tool
 
@@ -689,7 +689,9 @@ class FailproofAIPlugin:
         # The PATH the agent's commands run with: the always-on guard reads a
         # bare `ls` or `grep` as the real tool only where this finds it.
         path = os.environ.get("PATH", "")
-        if path:
+        # Left out of a request already near the client's size limit.
+        # Four bytes is the most a character takes.
+        if path and 4 * (_result_chars(payload) + len(path)) < MAX_REQUEST_BYTES:
             payload = {**payload, "failproofai_agent_path": path}
         return evaluate_policy(
             event=event,

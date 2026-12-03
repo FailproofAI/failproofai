@@ -23,7 +23,7 @@ and `failproofaid` — the daemon the `failproofai` CLI installs — picks them 
 Nothing here opens a socket, and nothing blocks your agent loop on the network.
 
 This is the TypeScript counterpart to the Python
-[`failproofai-sdk`](https://pypi.org/project/failproofai-sdk/). Same 15 events,
+[`failproofai-sdk`](https://pypi.org/project/failproofai-sdk/). Same 16 events,
 same wire format, same spool directory: a fleet running both writes into one
 pipe, and the dashboard cannot tell which language wrote what.
 
@@ -81,6 +81,49 @@ nothing to unwind and the whole class of "opened here, closed over there" bugs
 is unreachable.
 
 ### 2. Adapters
+
+#### OpenTelemetry (opt in)
+
+If your app already emits OpenTelemetry spans, send them through FailproofAI Cloud
+without replacing its framework adapters. Install OpenTelemetry separately:
+
+```bash
+npm install @opentelemetry/api @opentelemetry/sdk-trace-base
+```
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+
+const spanProcessors: SpanProcessor[] = []; // include your existing processors
+await failproofai.instrument("otel", { spanProcessors });
+const provider = new BasicTracerProvider({ spanProcessors });
+const tracer = provider.getTracer("my-agent");
+const span = tracer.startSpan("agent", {
+  attributes: { "gen_ai.operation.name": "invoke_agent" },
+});
+span.end();
+await provider.forceFlush();
+```
+
+With no options, `instrument("otel")` creates a provider only if none is registered.
+For an existing OpenTelemetry v2 provider, add the processor before constructing
+the provider, as above. For providers exposing `addSpanProcessor`, pass `{ provider }`.
+You can also supply `new failproofai.OtelSpanExporter()` to your own span processor.
+`uninstrument("otel")` disables only FailproofAI's processor; other exporters keep working.
+
+The exporter writes OTLP/JSON export requests durably into the local relay spool
+(`$FAILPROOFAI_HOME/state/spool-otlp`, otherwise `~/.failproofai/state/spool-otlp`).
+It never sends HTTP or reads the Cloud key. Connect the daemon with `failproofai config`
+and ask an admin to enable Settings → OpenTelemetry. No local TCP listener is
+needed for SDK exports. `spoolDir` is an explicit override for tests or managed
+deployments. `configure({ baseDir })` still applies only to the existing event adapters.
+
+OTEL is never auto-enabled by a bare `instrument()`. The SDK still declares zero
+hard runtime dependencies. Your spans control content capture; do not export
+sensitive attributes unless intended. Export related spans together for complete
+agent traces; call `provider.forceFlush()` before a short-lived process exits.
 
 ```ts
 await failproofai.instrument();              // whatever it can find
@@ -298,6 +341,9 @@ The 15 event methods, for anything the adapters do not cover:
 `agentEnd` · `agentPause` · `agentResume` · `hookTriggered` · `hookCompleted` ·
 `error` · `humanWait` · `humanInput` · `humanPause` · `humanInterrupt`
 
+plus `selfReport(category, detail, options?)`, the `self_report` event (see
+[Self Reports](#self-reports--let-the-agent-say-it-is-stuck)).
+
 ```ts
 failproofai.event.humanWait({ inputId: "approval-1", prompt: "Ship it?" });
 // …later, from anywhere in the same session:
@@ -396,6 +442,84 @@ runnable version: a real OpenAI tool loop instrumented exactly like this. The
 integration suite runs that file on every CI run, as an ES module and as
 CommonJS, against the real `openai` client — the example is proven, not just
 documented.
+
+## Self Reports — let the agent say it is stuck
+
+Offer your agent one more tool, `failproofai_report`. When the model is blocked
+(looping, a broken credential, a request it cannot do) it calls the tool, the SDK
+records a `self_report` event in the current session and agent, and the call
+answers `Recorded.`, so the loop carries on. The reports show up on the Self
+Reports page in FailproofAI Cloud.
+
+With a framework, add the ready-made tool from its subpath:
+
+```ts
+import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK 4–7
+await generateText({ model, prompt, tools: { failproofai_report: selfReportTool(), ...tools } });
+
+import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/core >=0.3.44
+createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
+
+import { selfReportTool } from "@failproofai/sdk/mastra";      // createTool + your zod
+new Agent({ ...config, tools: { failproofai_report: selfReportTool<typeof myTool>(), ...tools } });
+
+import { selfReportTool } from "@failproofai/sdk/llamaindex";  // a plain BaseTool
+agent({ llm, tools: [selfReportTool<typeof myTool>(), ...tools] });
+```
+
+With a provider SDK directly:
+
+```ts
+const tools = [failproofai.openaiTool(), ...yours];   // or openaiResponsesTool(), anthropicTool()
+// for each tool call the model makes:
+const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallId: call.id });
+if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
+```
+
+`handleToolCall` returns `null` for any other tool, accepts the arguments as an
+object or as the JSON string a provider sent, and never throws. To record a
+report from your own code, `failproofai.selfReport(category, detail)`.
+`failproofai.selfReportSpec()` gives `{ name, description, inputSchema }` for any
+other tool format.
+
+- **On by default.** The tool works as soon as you add it: no setting has to be
+  turned on first, and adding it is the opt-in.
+- **Categories.** The tool's categories, and an optional paragraph of guidance,
+  come from `~/.failproofai/self-report.json` (`$FAILPROOFAI_HOME` moves it), which
+  the daemon writes for a Cloud-managed machine and the failproofai CLI writes
+  otherwise. A missing or disabled file means the six default
+  categories (`failproofai.DEFAULT_SELF_REPORT_CATEGORIES`).
+  `failproofai.selfReportSettings()` returns what the file says.
+- **Off switch.** On a machine not connected to FailproofAI Cloud, `failproofai
+  self-report disable` (or a `self-report.json` that cannot be read) turns
+  recording off: the tool still answers `Recorded.` and records nothing. Use
+  `failproofai.selfReportEnabled()` to leave the tool out of your list
+  while it is off. A machine connected to FailproofAI Cloud is always on.
+- **Where a report lands.** An explicit `sessionId`, else the open `tool_use` of
+  the report call that an adapter recorded (so inside a framework's tool loop it
+  joins that agent, even with no `failproofai` scope around it), else the
+  enclosing scope, else the session `unattributed` with one warning. A report
+  never throws for want of a session.
+- **What is recorded.** `category` as the model gave it (an unknown one is kept),
+  `detail` cut to 2,000 characters, `source: "sdk"`, and `tool_call_id` when
+  there is one.
+- **Frameworks stay optional.** Each tool loads its framework from your
+  application when you call it. Pass `{ module }` to use a specific copy (a
+  bundled one, or the ES-module copy in an ESM app):
+  `selfReportTool({ module: await import("@langchain/core/tools") })`. The AI SDK
+  tool needs no zod and works on v7, which cannot be `require`d, by building the
+  `jsonSchema()` object itself. The LangChain, Mastra and LlamaIndex tools return
+  `unknown` unless you name the type, as above.
+- **LangChain needs `@langchain/core` 0.3.44 or later for this tool**: older
+  0.3 releases read a tool's schema only as zod and send the model an empty one,
+  so on them `selfReportTool()` throws a `FailproofAICompatError` that says so
+  (the tracer still works from 0.3.0). A `module` you pass in is not checked.
+- **Edge builds** offer the same spec and tools, which answer `Recorded.` and
+  record nothing. The Edge LangChain tool is a real LangChain tool when you pass
+  `{ module: await import("@langchain/core/tools") }`; without it, it is a plain
+  named-tool object that `@langchain/core` 0.3.52 and later recognise.
+
+---
 
 ## Configuration
 

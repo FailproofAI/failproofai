@@ -176,11 +176,15 @@ fn real_binary_answers_ping_over_a_real_socket() {
     )
     .unwrap();
     let response: ServerMessage = read_message(&mut stream).unwrap();
-    assert_eq!(
-        response,
-        ServerMessage::Pong {
-            protocol_version: PROTOCOL_VERSION
-        }
+    assert!(
+        matches!(
+            response,
+            ServerMessage::Pong {
+                protocol_version: PROTOCOL_VERSION,
+                ..
+            }
+        ),
+        "{response:?}"
     );
 
     let status = daemon.terminate();
@@ -226,11 +230,15 @@ fn a_second_daemon_on_the_same_socket_refuses_to_start() {
     )
     .unwrap();
     let response: ServerMessage = read_message(&mut stream).unwrap();
-    assert_eq!(
-        response,
-        ServerMessage::Pong {
-            protocol_version: PROTOCOL_VERSION
-        }
+    assert!(
+        matches!(
+            response,
+            ServerMessage::Pong {
+                protocol_version: PROTOCOL_VERSION,
+                ..
+            }
+        ),
+        "{response:?}"
     );
 
     first.terminate();
@@ -256,11 +264,15 @@ fn a_fresh_daemon_can_bind_again_after_the_previous_one_shut_down_cleanly() {
     )
     .unwrap();
     let response: ServerMessage = read_message(&mut stream).unwrap();
-    assert_eq!(
-        response,
-        ServerMessage::Pong {
-            protocol_version: PROTOCOL_VERSION
-        }
+    assert!(
+        matches!(
+            response,
+            ServerMessage::Pong {
+                protocol_version: PROTOCOL_VERSION,
+                ..
+            }
+        ),
+        "{response:?}"
     );
 
     second.terminate();
@@ -382,4 +394,76 @@ fn real_binary_starts_against_a_home_with_no_marker() {
     assert!(matches!(reply, ServerMessage::Pong { .. }), "got {reply:?}");
     drop(stream);
     daemon.terminate();
+}
+
+/// An unclean previous exit (`logs/daemon.running` left behind) plus a FIFO
+/// where `daemon.log` belongs, or a FIFO at the run marker itself: the daemon
+/// must still bind its socket, with log uploads on or off. Reading the previous run's log opened that path
+/// blocking and waited for a writer that never came, before the socket was
+/// bound — every hook on the machine then went without a verdict.
+#[test]
+fn a_fifo_log_after_an_unclean_exit_does_not_stall_startup() {
+    use std::os::unix::fs::DirBuilderExt;
+    // The FIFO at the log path, then at the run marker itself.
+    for (fifo_name, disabled) in [
+        ("daemon.log", false),
+        ("daemon.log", true),
+        ("daemon.running", false),
+        ("daemon.running", true),
+    ] {
+        let socket_path = unique_socket_path(&format!(
+            "fifo-{}-{}",
+            fifo_name.replace('.', "-"),
+            if disabled { "off" } else { "on" }
+        ));
+        let run_dir = socket_path.parent().unwrap();
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(run_dir)
+            .unwrap();
+        let logs = scratch_home(&socket_path).join("logs");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&logs)
+            .unwrap();
+        if fifo_name != "daemon.running" {
+            std::fs::write(logs.join("daemon.running"), "1").unwrap();
+        }
+        let fifo =
+            std::ffi::CString::new(logs.join(fifo_name).into_os_string().into_encoded_bytes())
+                .unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+
+        // `spawn_daemon` panics with the daemon's stderr if no socket appears.
+        // SAFETY: the variable is read by the child only.
+        if disabled {
+            unsafe { std::env::set_var("FAILPROOFAI_NO_LOG_UPLOAD", "1") };
+        }
+        let mut daemon = spawn_daemon(&socket_path);
+        if disabled {
+            unsafe { std::env::remove_var("FAILPROOFAI_NO_LOG_UPLOAD") };
+        }
+        let mut stream = UnixStream::connect(&socket_path).expect("connect");
+        write_message(
+            &mut stream,
+            &ClientMessage::Ping {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+        .unwrap();
+        let response: ServerMessage = read_message(&mut stream).unwrap();
+        assert!(
+            matches!(
+                response,
+                ServerMessage::Pong {
+                    protocol_version: PROTOCOL_VERSION,
+                    ..
+                }
+            ),
+            "{response:?}"
+        );
+        assert!(daemon.terminate().success());
+    }
 }

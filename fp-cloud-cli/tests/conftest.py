@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import dataclasses
+
+import httpx
 import pytest
+import respx
 from typer.testing import CliRunner
 
-from fp_cli import config
+from fp_cli import auth, config
 
-BASE_URL = "http://dash.test"
+BASE_URL = "https://dash.test"
 
 
 @pytest.fixture(autouse=True)
@@ -90,3 +94,42 @@ def logged_in(home):
         )
     )
     return home
+
+
+@pytest.fixture
+def approved_links(monkeypatch):
+    """`fp login` with no waiting and no browser: for tests about what follows the approval."""
+    real = auth.start_browser_login
+
+    def start(*a, **k):
+        login = real(*a, **k)
+        return login and dataclasses.replace(login, interval=0.0)
+
+    monkeypatch.setattr(auth, "start_browser_login", start)
+    monkeypatch.setattr(auth, "can_open_browser", lambda *_a: False)
+    monkeypatch.setattr("fp_cli.commands.auth_cmds.time.sleep", lambda _s: None)
+
+
+def mock_link_login(token="tok", *, id="u1", email="me@test"):
+    """A Cloud whose login link is approved on the first poll. Returns the start route."""
+    start = respx.post(f"{BASE_URL}/api/auth/cli/start").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "verification_url": f"{BASE_URL}/cli/authorize?r=abc",
+                "poll_secret": "POLL",
+                "expires_in": 600,
+                "interval": 2,
+                "kind": "session",
+            },
+        )
+    )
+    respx.post(f"{BASE_URL}/api/auth/cli/poll").mock(
+        return_value=httpx.Response(200, json={"status": "approved"})
+    )
+    respx.post(f"{BASE_URL}/api/auth/cli/claim").mock(
+        return_value=httpx.Response(
+            201, json={"session_token": token, "expires_in_secs": 3600, "user": {"id": id, "email": email}}
+        )
+    )
+    return start

@@ -34,8 +34,16 @@ use serde_json::{Map, Value, json};
 /// enumerating all of them turns each addition into unrelated breakage.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct HookRow {
-    /// Epoch milliseconds.
+    /// Epoch milliseconds: when the row was written, the END of evaluation.
     pub timestamp: i64,
+    /// Epoch milliseconds the hook arrived. Written since 1.0.15; older rows
+    /// have none, and keep the exact events they always produced (the server
+    /// dedups on content, so a re-read must not change them).
+    #[serde(rename = "startedAt", default, deserialize_with = "lenient")]
+    pub started_at: Option<i64>,
+    /// The agent's own id for the tool call this hook governed.
+    #[serde(rename = "toolCallId", default, deserialize_with = "lenient")]
+    pub tool_call_id: Option<String>,
     #[serde(rename = "eventType")]
     pub event_type: Option<String>,
     /// Which agent CLI fired the hook.
@@ -144,6 +152,32 @@ pub struct HookRow {
     /// `observe` | `enforce`.
     #[serde(rename = "jevMode", default, deserialize_with = "lenient")]
     pub jev_mode: Option<String>,
+    /// Every Jev check asked on an answered call and what it concluded —
+    /// names, closed codes and probabilities (`JevCheckRecord` in
+    /// `src/hooks/jev-activity.ts`). Rebuilt record by record in
+    /// [`jev_checks`] before it is emitted. `[]`: the request carried no
+    /// check, so Jev decided nothing.
+    #[serde(rename = "jevChecks", default, deserialize_with = "lenient")]
+    pub jev_checks: Option<Vec<Value>>,
+
+    // ---- Self Reports ------------------------------------------------------
+    /// Set on the row the hook wrote for a call to the `report` tool (the
+    /// agent said it is stuck). Emitted as its own `self_report` event, and the
+    /// row is never folded into an allow roll-up.
+    #[serde(rename = "selfReport", default, deserialize_with = "lenient")]
+    pub self_report: Option<SelfReportField>,
+}
+
+/// `selfReport` on a hook-activity row.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SelfReportField {
+    #[serde(default, deserialize_with = "lenient")]
+    pub category: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub detail: Option<String>,
+    /// `mcp` | `sdk`.
+    #[serde(default, deserialize_with = "lenient")]
+    pub source: Option<String>,
 }
 
 /// Deserialize `T`, or `None` when the value is absent, null, or the wrong
@@ -337,6 +371,105 @@ fn is_policy_name(s: &str) -> bool {
         && (!s.chars().any(is_js_whitespace) || has_registered_namespace(s))
 }
 
+/// `JEV_CHECKS_MAX` / `JEV_CHECK_PROBES_MAX` in `jev-activity.ts`.
+pub const JEV_CHECKS_MAX: usize = 32;
+pub const JEV_CHECK_PROBES_MAX: usize = 8;
+const JEV_CHECK_VERDICTS: &[&str] = &["none", "deny", "instruct", "overridden"];
+const JEV_CHECK_WHY: &[&str] = &[
+    "not-detected",
+    "exempt",
+    "fired",
+    "injection",
+    "user-asked",
+    "op-requested",
+    "task-step",
+    "downgraded",
+    "scan-incomplete",
+];
+
+/// `JEV_CHECK_NAME_RE`: `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`.
+fn is_check_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
+        && s.len() <= 128
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// `JEV_PROBE_ID_RE`: `^[a-z][a-z0-9_]{0,31}$`.
+fn is_probe_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && s.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn probability(v: &Value) -> Option<f64> {
+    v.as_f64()
+        .filter(|p| p.is_finite() && (0.0..=1.0).contains(p))
+        .map(|p| (p * 100.0).round() / 100.0)
+}
+
+/// One `jevChecks` record rebuilt field by field (`sanitizeCheck` in
+/// `jev-activity.ts`), or `None` when it is not one.
+fn jev_check(raw: &Value) -> Option<Value> {
+    let r = raw.as_object()?;
+    let check = r.get("check")?.as_str().filter(|c| is_check_name(c))?;
+    let verdict = r
+        .get("verdict")?
+        .as_str()
+        .filter(|v| JEV_CHECK_VERDICTS.contains(v))?;
+    let why = r
+        .get("why")?
+        .as_str()
+        .filter(|w| JEV_CHECK_WHY.contains(w))?;
+    let p = probability(r.get("p")?)?;
+    let mut out = Map::new();
+    out.insert("check".into(), json!(check));
+    if let Some(policy) = r.get("policy").and_then(Value::as_str).filter(|p| {
+        is_policy_name(p)
+            && !p.chars().any(char::is_whitespace)
+            && (p.starts_with("cloud/") || p.starts_with("pack/"))
+    }) {
+        out.insert("policy".into(), json!(policy));
+    }
+    out.insert("verdict".into(), json!(verdict));
+    out.insert("why".into(), json!(why));
+    out.insert("p".into(), json!(p));
+    if let Some(e) = r.get("exempt").and_then(probability) {
+        out.insert("exempt".into(), json!(e));
+    }
+    if r.get("watched") == Some(&Value::Bool(true)) {
+        out.insert("watched".into(), json!(true));
+    }
+    if let Some(probes) = r.get("probes").and_then(Value::as_object) {
+        let mut kept = Map::new();
+        for (id, v) in probes {
+            if kept.len() >= JEV_CHECK_PROBES_MAX {
+                break;
+            }
+            if let (true, Some(p)) = (is_probe_id(id), probability(v)) {
+                kept.insert(id.clone(), json!(p));
+            }
+        }
+        if !kept.is_empty() {
+            out.insert("probes".into(), Value::Object(kept));
+        }
+    }
+    Some(Value::Object(out))
+}
+
+/// A row's `jevChecks`, valid records only (`sanitizeJevChecks`): `None` when
+/// absent, or when every entry was unreadable (that is not "nothing asked").
+pub fn jev_checks(raw: Option<&Vec<Value>>) -> Option<Vec<Value>> {
+    let raw = raw?;
+    let out: Vec<Value> = raw
+        .iter()
+        .filter_map(jev_check)
+        .take(JEV_CHECKS_MAX)
+        .collect();
+    (raw.is_empty() || !out.is_empty()).then_some(out)
+}
+
 /// What happened to Jev on one call. `evaluator: "jev"` alone does not say:
 /// when a hard policy denies, the combine rules abort Jev and record
 /// `{ evaluator: "jev", jevMode }`, and when no semantic policy applies to the
@@ -396,6 +529,8 @@ pub struct JevFacts {
     pub cleared: Vec<String>,
     pub latency_ms: Option<f64>,
     pub model: Option<String>,
+    /// The asked checks' records (answered calls only).
+    pub checks: Option<Vec<Value>>,
 }
 
 impl JevFacts {
@@ -454,8 +589,15 @@ impl JevFacts {
         // instruct verdict (the evaluator reaches those only from answers). An
         // allow and nothing else is the no-request shape; no readable Jev
         // field at all is the not-consulted shape.
+        let checks = (evaluator == "jev")
+            .then(|| jev_checks(row.jev_checks.as_ref()))
+            .flatten();
         let outcome = if evaluator == "jev-fallback" {
             JevOutcome::Fallback
+        } else if checks.as_ref().is_some_and(Vec::is_empty) {
+            // A request that carried no check (only the global intent
+            // questions, or a FailproofAI Cloud short-circuit) decided nothing.
+            JevOutcome::NoRequest
         } else if row.jev_cleared.is_some()
             || latency_ms.is_some()
             || model.is_some()
@@ -478,6 +620,7 @@ impl JevFacts {
             cleared,
             latency_ms,
             model,
+            checks,
         })
     }
 
@@ -514,6 +657,9 @@ impl JevFacts {
         }
         if let Some(model) = &self.model {
             m.insert("jev_model".into(), json!(model));
+        }
+        if let Some(checks) = self.checks.as_ref().filter(|c| !c.is_empty()) {
+            m.insert("jev_checks".into(), json!(checks));
         }
     }
 }
@@ -705,11 +851,19 @@ fn base(
     kind: &str,
     index: u32,
 ) -> Option<Map<String, Value>> {
+    base_at(row, row.timestamp, session_id, environment, kind, index)
+}
+
+fn base_at(
+    row: &HookRow,
+    at_ms: i64,
+    session_id: &str,
+    environment: &str,
+    kind: &str,
+    index: u32,
+) -> Option<Map<String, Value>> {
     let mut m = Map::new();
-    m.insert(
-        "timestamp".into(),
-        json!(to_rfc3339_micros(row.timestamp, index)?),
-    );
+    m.insert("timestamp".into(), json!(to_rfc3339_micros(at_ms, index)?));
     m.insert("session_id".into(), json!(session_id));
     m.insert("agent_id".into(), json!(agent_id(row)));
     m.insert("type".into(), json!(kind));
@@ -731,7 +885,17 @@ pub fn to_events(row: &HookRow, offset: u64, environment: &str) -> Vec<Value> {
     let event_name = row.event_type.as_deref().unwrap_or("Hook");
     let hook_id = format!("{session_id}:{}:{offset}", row.timestamp);
 
-    let Some(mut start) = base(row, session_id, environment, "hook_triggered", 0) else {
+    // The start leg is stamped when the hook ARRIVED, where the row says: the
+    // row's own timestamp is the end of evaluation, which put a hook start
+    // after the tool call it gated whenever evaluation took longer than the
+    // agent's own logging. Never after the end, whatever a row claims.
+    let started = row
+        .started_at
+        .filter(|at| *at <= row.timestamp)
+        .unwrap_or(row.timestamp);
+    let Some(mut start) = base_at(row, started, session_id, environment, "hook_triggered", 0)
+        .or_else(|| base(row, session_id, environment, "hook_triggered", 0))
+    else {
         return Vec::new();
     };
     start.insert("hook_name".into(), json!(event_name));
@@ -760,6 +924,13 @@ pub fn to_events(row: &HookRow, offset: u64, environment: &str) -> Vec<Value> {
     let Some(mut end) = base(row, session_id, environment, "hook_completed", 1) else {
         return Vec::new();
     };
+    // The same field, at the same place, as the transcript sources' tool
+    // events: the server stores it in its own column, so a hook joins the
+    // tool call it governed instead of only sorting beside it.
+    if let Some(id) = row.tool_call_id.as_deref().filter(|id| !id.is_empty()) {
+        start.insert("tool_call_id".into(), json!(id));
+        end.insert("tool_call_id".into(), json!(id));
+    }
     end.insert("hook_name".into(), json!(event_name));
     end.insert("hook_id".into(), json!(hook_id));
     end.insert("outcome".into(), json!(row.decision_str()));
@@ -813,7 +984,47 @@ pub fn to_events(row: &HookRow, offset: u64, environment: &str) -> Vec<Value> {
         );
     }
 
-    vec![Value::Object(start), Value::Object(end)]
+    let mut events = vec![Value::Object(start), Value::Object(end)];
+    if let Some(report) = self_report_event(row, session_id, environment) {
+        events.push(report);
+    }
+    events
+}
+
+/// The `self_report` event for a row carrying `selfReport`. Same agent,
+/// environment and session as the row's hook events; stamped just after them.
+fn self_report_event(row: &HookRow, session_id: &str, environment: &str) -> Option<Value> {
+    let report = row.self_report.as_ref()?;
+    let mut m = base(row, session_id, environment, "self_report", 2)?;
+    m.insert(
+        "category".into(),
+        json!(report.category.as_deref().unwrap_or_default()),
+    );
+    m.insert(
+        "detail".into(),
+        json!(crate::self_report::cut_detail(
+            report.detail.as_deref().unwrap_or_default(),
+            crate::self_report::MAX_DETAIL_CHARS
+        )),
+    );
+    m.insert(
+        "source".into(),
+        json!(
+            report
+                .source
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("mcp")
+        ),
+    );
+    m.insert(
+        "integration".into(),
+        json!(row.integration.as_deref().unwrap_or("failproofai")),
+    );
+    if let Some(id) = row.tool_call_id.as_deref().filter(|id| !id.is_empty()) {
+        m.insert("tool_call_id".into(), json!(id));
+    }
+    Some(Value::Object(m))
 }
 
 /// One rolled-up `allow` bucket.
@@ -828,8 +1039,21 @@ pub struct AllowBucket {
     pub agent_id: String,
     pub event_name: String,
     pub tool_name: Option<String>,
-    /// Truncated to the minute; also the bucket's emitted timestamp.
+    /// Truncated to the minute: the bucket's KEY (and its `hook_id`).
     pub minute_ms: i64,
+    /// When the bucket's first hook arrived (its `startedAt`, else its end):
+    /// the emitted timestamp. Stamping the minute instead put every roll-up
+    /// before the tool calls it covered. `i64::MAX` until a row is added.
+    pub first_ms: i64,
+    /// Every row so far recorded `startedAt` (written by a CLI that knows it).
+    /// Only then is the bucket stamped at `first_ms`: a bucket holding a row
+    /// from before keeps the minute stamp it always had, so re-reading old
+    /// rows (a backfill, a lost cursor) produces the bytes already shipped
+    /// and the server's dedup still collapses them.
+    pub all_started: bool,
+    /// The agent's tool-call ids the bucket covers, in arrival order, at most
+    /// [`MAX_BUCKET_TOOL_CALL_IDS`], so Cloud can join a roll-up to its calls.
+    pub tool_call_ids: Vec<String>,
     pub count: u64,
     pub total_duration_ms: f64,
     pub max_duration_ms: f64,
@@ -867,9 +1091,24 @@ pub fn bucket_key(row: &HookRow) -> Option<BucketKey> {
     ))
 }
 
+/// Bound on `AllowBucket::tool_call_ids`: a busy minute stays one small event.
+pub const MAX_BUCKET_TOOL_CALL_IDS: usize = 64;
+
 impl AllowBucket {
     pub fn add(&mut self, row: &HookRow) {
         self.count += 1;
+        self.all_started &= row.started_at.is_some();
+        let arrived = row
+            .started_at
+            .filter(|at| *at <= row.timestamp)
+            .unwrap_or(row.timestamp);
+        self.first_ms = self.first_ms.min(arrived);
+        if let Some(id) = row.tool_call_id.as_deref().filter(|id| !id.is_empty())
+            && self.tool_call_ids.len() < MAX_BUCKET_TOOL_CALL_IDS
+            && !self.tool_call_ids.iter().any(|known| known == id)
+        {
+            self.tool_call_ids.push(id.to_string());
+        }
         let d = row.duration_ms.unwrap_or(0.0);
         self.total_duration_ms += d;
         if d > self.max_duration_ms {
@@ -891,10 +1130,12 @@ impl AllowBucket {
     /// report a duration that belongs to no real hook call.
     pub fn to_event(&self, environment: &str) -> Option<Value> {
         let mut m = Map::new();
-        m.insert(
-            "timestamp".into(),
-            json!(to_rfc3339_micros(self.minute_ms, 0)?),
-        );
+        let at = if self.first_ms == i64::MAX || !self.all_started {
+            self.minute_ms
+        } else {
+            self.first_ms
+        };
+        m.insert("timestamp".into(), json!(to_rfc3339_micros(at, 0)?));
         m.insert("session_id".into(), json!(self.session_id));
         m.insert("agent_id".into(), json!(self.agent_id));
         m.insert("type".into(), json!("hook_completed"));
@@ -964,6 +1205,16 @@ impl AllowBucket {
         if let Some(t) = &self.tool_name {
             m.insert("tool_name".into(), json!(t));
         }
+        if !self.tool_call_ids.is_empty() {
+            m.insert("tool_call_ids".into(), json!(self.tool_call_ids));
+        }
+        // A bucket of exactly one call IS that call's hook: the same field the
+        // per-row legs carry, so it joins its tool call like they do.
+        if self.count == 1
+            && let [only] = self.tool_call_ids.as_slice()
+        {
+            m.insert("tool_call_id".into(), json!(only));
+        }
         // Honest by construction: every row in this bucket was grouped BY this
         // attribution, so it describes all of them.
         self.attribution.apply(&mut m);
@@ -988,6 +1239,57 @@ impl AllowBucket {
 #[cfg(test)]
 mod rename_compat_tests {
     use super::*;
+
+    #[test]
+    fn jev_checks_are_rebuilt_and_an_empty_list_is_no_request() {
+        let row: HookRow = serde_json::from_value(json!({
+            "timestamp": 1, "sessionId": "s", "decision": "allow", "evaluator": "jev",
+            "jevMode": "enforce", "jevLatencyMs": 8, "jevCleared": ["cloud/p@2/p"],
+            "jevChecks": [
+                { "check": "c-1", "policy": "cloud/p@2", "verdict": "none", "why": "not-detected",
+                  "p": 0.444, "exempt": 0.03, "probes": { "force_push": 0.44, "Bad Id": 0.5 } },
+                { "check": "rm -rf /", "verdict": "none", "why": "exempt", "p": 0.9 },
+                { "check": "c-2", "verdict": "none", "why": "because", "p": 0.9 },
+                { "check": "c-4", "verdict": "deny", "why": "fired", "p": 0.9, "watched": true },
+                { "check": "c-3", "policy": "curl -d @x", "verdict": "deny", "why": "fired", "p": 2 },
+            ],
+        }))
+        .unwrap();
+        let facts = JevFacts::of(&row).unwrap();
+        assert_eq!(facts.key.outcome, JevOutcome::Answered);
+        assert_eq!(
+            facts.checks,
+            Some(vec![
+                json!({ "check": "c-1", "policy": "cloud/p@2", "verdict": "none",
+                "why": "not-detected", "p": 0.44, "exempt": 0.03, "probes": { "force_push": 0.44 } }),
+                json!({ "check": "c-4", "verdict": "deny", "why": "fired", "p": 0.9, "watched": true }),
+            ])
+        );
+        let mut m = Map::new();
+        facts.apply_detail(&mut m);
+        assert_eq!(m["jev_checks"][0]["why"], "not-detected");
+
+        let empty: HookRow = serde_json::from_value(json!({
+            "timestamp": 1, "sessionId": "s", "decision": "allow", "evaluator": "jev",
+            "jevMode": "observe", "jevLatencyMs": 8, "jevCleared": [], "jevChecks": [],
+        }))
+        .unwrap();
+        let facts = JevFacts::of(&empty).unwrap();
+        assert_eq!(facts.key.outcome, JevOutcome::NoRequest);
+        let mut m = Map::new();
+        facts.apply_detail(&mut m);
+        assert!(m.get("jev_checks").is_none() && m.get("jev_latency_ms").is_none());
+
+        // Unreadable entries only: dropped, not "nothing asked".
+        let junk: HookRow = serde_json::from_value(json!({
+            "timestamp": 1, "sessionId": "s", "decision": "allow", "evaluator": "jev",
+            "jevMode": "enforce", "jevLatencyMs": 8, "jevChecks": [{ "x": 1 }],
+        }))
+        .unwrap();
+        let facts = JevFacts::of(&junk).unwrap();
+        assert_eq!(facts.key.outcome, JevOutcome::Answered);
+        assert!(facts.checks.is_none());
+    }
 
     /// A row written before the rename keeps its cloud attribution.
     ///

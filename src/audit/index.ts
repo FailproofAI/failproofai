@@ -8,20 +8,21 @@
  * time — bounds disk I/O without overwhelming the policy engine).
  */
 import { batchAll } from "../../lib/concurrency";
-import { BUILTIN_POLICIES } from "../hooks/builtin-policies";
-import { readMergedHooksConfig } from "../hooks/hooks-config";
+import { POLICY_CATALOG } from "../hooks/policy-catalog";
+import { ALWAYS_ON_POLICY_NAMES } from "../hooks/self-protection-guard";
 import { readInstalledPacks } from "../hooks/pack-manifest";
-import { normalizePolicyName } from "../hooks/policy-registry";
+import { getAllPolicies, normalizePolicyName } from "../hooks/policy-registry";
 import { INTEGRATION_TYPES, type IntegrationType } from "../hooks/types";
 import { ADAPTERS } from "./cli-adapters";
 import { AUDIT_DETECTORS } from "./detectors";
 import { severityForBuiltin } from "./features";
 import { readCachedTranscript, writeCachedTranscriptResult } from "./cache";
-import { initReplay, replayEvent, restoreReplay } from "./replay";
+import { currentReplayPack, initReplay, replayEvent, restoreReplay } from "./replay";
 import {
   AUDIT_EXAMPLE_MAX_CHARS,
   AUDIT_MAX_EXAMPLES_PER_NAME,
   type AuditCount,
+  type AuditProgress,
   type AuditResult,
   type DetectorSessionState,
   type NormalizedToolEvent,
@@ -43,7 +44,7 @@ function shortPolicyName(name: string): string {
  *  doesn't match a builtin (e.g. user custom policy). */
 function findBuiltin(name: string) {
   const short = shortPolicyName(name);
-  for (const p of BUILTIN_POLICIES) {
+  for (const p of POLICY_CATALOG) {
     if (p.name === name || shortPolicyName(p.name) === short) return p;
   }
   return null;
@@ -393,30 +394,24 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
   const clis = (opts.clis ?? Array.from(INTEGRATION_TYPES)) as IntegrationType[];
   const sinceMs = parseSinceOpt(opts.since);
 
-  // What the user actually has switched on — drives the "already protected"
+  // What actually enforces on this machine — drives the "already protected"
   // vs "slipping through" split.
   //
-  // Read from BOTH places it can live, because it moved and this only followed
-  // it half way. `enabledPolicies` is the pre-packs key, still written by
-  // `policies add <name>` and still true on a machine running the migration
-  // shim. Everything installed as a PACK records its selection in
-  // `installed.json` instead, and `pack-store` never writes `enabledPolicies`
-  // at all — so reading that key alone meant installing a pack could not move
-  // this split. Every policy read as slipping through no matter what was
-  // enforcing, and the number the audit leads with never changed however many
-  // policies you installed. Verified: same 302 hits, same 17 findings, before
-  // and after installing all 38.
+  // The always-on guard, which this build compiles in, plus every policy an
+  // installed PACK takes (its selection lives in `installed.json`). NOT the
+  // pre-packs `enabledPolicies` key: policies left the npm package, so a name
+  // there with no pack behind it is enforced by nothing, and calling it "already
+  // protected" would tell the user the one false thing that matters most. With a
+  // pack installed, `policies add <name>` switches the name on in the pack too,
+  // so nothing real is lost by ignoring the key.
   //
-  // The split, not the REPLAY. What gets replayed stays the compiled builtins
-  // on purpose — see `initReplay`: an audit is a fixed yardstick, and one that
+  // The split, not the REPLAY. What gets replayed is one pinned pack release on
+  // purpose — see `initReplay`: an audit is a fixed yardstick, and one that
   // changed shape with whatever pack a machine happened to have could not be
-  // compared against its own history. A pack policy sharing a builtin's name
-  // marks that builtin protected, which is exactly right: the same rule is
-  // enforcing, whichever artifact carries it.
-  const userConfig = readMergedHooksConfig();
-  const enabledBuiltins = new Set(
-    (userConfig.enabledPolicies ?? []).map((n) => normalizePolicyName(n)),
-  );
+  // compared against its own history. An installed policy sharing a replayed
+  // name marks it protected, which is exactly right: the same rule is
+  // enforcing, whichever release carries it.
+  const enabledBuiltins = new Set([...ALWAYS_ON_POLICY_NAMES].map((n) => normalizePolicyName(n)));
   try {
     for (const pack of readInstalledPacks().packs) {
       // `enabled: null` means the whole pack was taken, so every policy in its
@@ -441,6 +436,32 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
       continue; // adapter failures shouldn't kill the whole audit
     }
     allTranscripts.push(...list);
+  }
+
+  // Progress is reported through this and nothing else, so a callback that
+  // throws can never reach the scan below — where a throw inside a task would
+  // count as a scan error and change the result.
+  const report = (progress: AuditProgress): void => {
+    try {
+      opts.onProgress?.(progress);
+    } catch {
+      // A progress display must never change what an audit finds.
+    }
+  };
+  if (opts.onProgress) {
+    const perAgent = new Map<IntegrationType, number>();
+    for (const meta of allTranscripts) perAgent.set(meta.cli, (perAgent.get(meta.cli) ?? 0) + 1);
+    report({
+      kind: "discovered",
+      agents: clis.map((cli) => ({ cli, transcripts: perAgent.get(cli) ?? 0 })),
+      // The builtins `initReplay` registered that can fire on a tool event. The
+      // require-*-before-stop policies match only Stop, which a replay never
+      // sends, so counting them would claim checks that never run.
+      policies: getAllPolicies().filter((p) => {
+        const events = p.match.events;
+        return !events || events.length === 0 || events.includes("PreToolUse") || events.includes("PostToolUse");
+      }).length,
+    });
   }
 
   // 2. Scan each transcript (cache-aware), 8 in parallel.
@@ -503,7 +524,23 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     }
   });
 
-  const settled = await batchAll(tasks, TRANSCRIPT_CONCURRENCY);
+  // With a listener, each task reports when it finishes, however it finishes:
+  // a cache hit, a scan, a failed scan, or a task that threw and is counted as
+  // skipped below. Every transcript counts toward its agent's total, so a bar
+  // can always reach the end. Without one, the tasks run exactly as they are.
+  const run = opts.onProgress
+    ? tasks.map((task, i) => async (): Promise<TranscriptAuditResult> => {
+        let hitsByName: Record<string, number> = {};
+        try {
+          const done = await task();
+          hitsByName = done.hitsByName;
+          return done;
+        } finally {
+          report({ kind: "transcript", cli: allTranscripts[i].cli, hitsByName });
+        }
+      })
+    : tasks;
+  const settled = await batchAll(run, TRANSCRIPT_CONCURRENCY);
   const perTranscript: TranscriptAuditResult[] = [];
   for (const s of settled) {
     if (s.status === "fulfilled") perTranscript.push(s.value);
@@ -553,6 +590,11 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     enabledBuiltinNames: [...enabledBuiltins]
       .map((n) => (n.includes("/") ? n.slice(n.indexOf("/") + 1) : n)),
   };
+  const pack = currentReplayPack();
+  if (pack) {
+    auditResult.policyPack =
+      pack.kind === "loaded" ? { kind: "loaded", version: pack.version } : { kind: "unavailable", reason: pack.reason };
+  }
 
   return auditResult;
 }

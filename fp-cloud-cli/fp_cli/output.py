@@ -13,18 +13,29 @@ import json as _json
 import math
 import re
 from datetime import datetime, timezone
-from typing import Any, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import typer
 from rich.box import ROUNDED, SIMPLE_HEAD
+from rich.cells import cell_len
 from rich.console import Console, Group
 from rich.padding import Padding
 from rich.panel import Panel
 from rich.rule import Rule
-from rich.table import Table
+from rich.table import Table as RichTable
 from rich.text import Text
 
 from . import theme
+
+
+class Table(RichTable):
+    """Long values wrap rather than being cut: an id, a URL or a command is never shown with a
+    ``…``. Everything else about a table is the caller's."""
+    def add_column(self, *args, **kwargs):
+        kwargs["overflow"] = "fold"
+        kwargs["no_wrap"] = False
+        return super().add_column(*args, **kwargs)
+
 
 _stdout = Console()
 _stderr = Console(stderr=True)
@@ -70,6 +81,11 @@ def _ansi(text: str, **style: Any) -> str:
     """A click-styled string for use in input prompts, or plain when colour is off."""
     if _no_color:
         return text
+    # Click accepts RGB tuples, not Rich's hex colour strings.
+    for key in ("fg", "bg"):
+        color = style.get(key)
+        if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            style[key] = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
     return typer.style(text, **style)
 
 
@@ -82,6 +98,7 @@ def prompt(label: str, *, default: Optional[str] = None, hide_input: bool = Fals
     kwargs: dict = {"err": True, "prompt_suffix": " ", "hide_input": hide_input}
     if default is not None:
         kwargs["default"] = default
+        kwargs["show_default"] = bool(default)  # a blank default would show as `[]`
     return typer.prompt(text, **kwargs)
 
 
@@ -126,8 +143,21 @@ def print_table(
     title: Optional[str] = None,
     show_header: bool = True,
 ) -> None:
+    widths = [max([len(str(column))] + [len(_cell(row[i])) for row in rows if i < len(row)]) for i, column in enumerate(columns)]
+    if len(columns) > 1 and sum(widths) + 3 * len(columns) + 1 > _stdout.width:
+        # On a narrow terminal, wrapped adjacent columns interleave copyable
+        # ids and URLs. Stack the fields so each value remains a whole line.
+        if title:
+            _stdout.print(Text(str(title), style="bold"))
+        for row in rows:
+            for column, value in zip(columns, row):
+                _stdout.print(Text(str(column), style=theme.LABEL))
+                _stdout.print(Text("  " + _cell(value)), soft_wrap=True)
+            _stdout.print()
+        return
     table = Table(
-        title=title, title_justify="left", header_style="bold", show_header=show_header
+        title=Text(title) if title else None, title_justify="left", header_style="bold",
+        show_header=show_header,
     )
     for column in columns:
         table.add_column(str(column), overflow="fold")
@@ -152,7 +182,7 @@ def info(message: str) -> None:
 
 def success(message: str) -> None:
     if not _quiet:
-        _stderr.print(message, style="green")
+        _stderr.print(Text(message, style="green"))
 
 
 def hint(message: str) -> None:
@@ -161,12 +191,12 @@ def hint(message: str) -> None:
 
 
 def error(message: str) -> None:
-    _stderr.print(message, style="bold red")
+    _stderr.print(Text(message, style="bold red"))
 
 
 def warn(message: str) -> None:
     if not _quiet:
-        _stderr.print(message, style="yellow")
+        _stderr.print(Text(message, style="yellow"))
 
 
 def cli_warn(message: str) -> None:
@@ -197,7 +227,7 @@ def auth_header() -> None:
         return
     _stderr.print()
     _stderr.print(f"  [bold {_ACCENT}]◆ fp[/]")
-    _stderr.print("  [dim]welcome — let's get you signed in with a one-time code[/]")
+    _stderr.print("  [dim]welcome — let's get you signed in[/]")
     _stderr.print()
 
 
@@ -206,13 +236,6 @@ def step(message: str) -> None:
     if _quiet:
         return
     _stderr.print(f"  [{_ACCENT}]›[/] {message}")
-
-
-def code_sent(email: str) -> None:
-    """Confirm the one-time code was emailed (the completed `request_otp` step)."""
-    if _quiet:
-        return
-    _stderr.print(f"  [green]✓[/] code sent to [bold {_ACCENT}]{email}[/]")
 
 
 def org_picker(slugs: Sequence[str], current: Optional[str] = None) -> None:
@@ -272,20 +295,6 @@ def signed_out() -> None:
 # line; the active step is the bright `❯` line (or the nested org-picker inset). The border
 # flips ACCENT → SUCCESS once signed in. Chrome → stderr; only `--json` writes stdout.
 
-def _login_slots(buf: str, slots: int) -> Text:
-    """Render the typed code as fixed slots — ``9 6 7 _ _ _`` (typed digits, ``_`` for the rest)."""
-    chars = list(buf)[:slots]
-    out = Text()
-    for i in range(slots):
-        if i:
-            out.append(" ", style=theme.FAINT)
-        if i < len(chars):
-            out.append(chars[i], style=f"bold {theme.TEXT}")
-        else:
-            out.append("_", style=theme.FAINT)
-    return out
-
-
 def login_inset(slugs: Sequence[str], idx: int):
     """The nested org-picker inset (a renderable inside the login frame): a ``choose your org · N``
     title, then a FAINT-bordered inset box (a hair-lighter fill) with one row per org — ``❯`` cursor
@@ -303,20 +312,56 @@ def login_inset(slugs: Sequence[str], idx: int):
         table.add_row(ptr, name)
     inset = Panel(table, box=ROUNDED, border_style=theme.FAINT, style=f"on {theme.INSET_BG}",
                   padding=(0, 1), expand=False)
-    hint = Text("↑↓ move · ⏎ select · esc cancel", style=theme.FAINT)
+    hint = Text("↑↓ move · enter select · esc cancel", style=theme.FAINT)
     return Group(title, inset, hint)
 
 
-def render_login_frame(done, active, *, active_value: str = "", active_slots: Optional[int] = None,
-                       helper=None, error=None, inset=None, note=None, signed_in=None,
-                       cancelled=None, failed=None):
+def print_unwrapped(text: str) -> None:
+    """One line on stderr that the terminal wraps, not Rich, so a long link stays one link.
+    Not silenced by ``--quiet``: the login can't go on without it."""
+    _stderr.print(Text(text), soft_wrap=True)
+
+
+def _login_keys(text: str) -> Text:
+    """A key hint, with the keys themselves standing out: ``enter new link · esc cancel``."""
+    hint = Text(text, style=theme.TEXT_DIM)
+    hint.highlight_regex(r"\b(?:enter|esc)\b", style=theme.TEXT)
+    return hint
+
+
+def print_login_link(done, intro: str, url: str) -> int:
+    """The still part of the box's link screen, once: the box says what to do, and the link sits
+    right under it, outside the border. A border would break a link wider than the window, so it
+    couldn't be clicked or copied whole, where the terminal can wrap it as one. Returns the rows it
+    took on screen."""
+    head = Group(render_login_frame(done, asks=intro), Text(""))
+    # One that fits lines up with the box. One that doesn't starts at the margin, so its rows line
+    # up with each other.
+    indent = "  " if cell_len(url) + 2 <= _stderr.width else ""
+    link = Text(indent).append(url, style=f"underline {theme.ACCENT}")
+    _stderr.print(head)
+    _stderr.print(link, soft_wrap=True)
+    _stderr.print()
+    return len(_stderr.render_lines(head, pad=False)) + math.ceil(link.cell_len / _stderr.width) + 1
+
+
+def render_login_waiting(line: str, keys: str):
+    """The live part of the box's link screen, under the link: a spinner, what it's waiting for and
+    the time left, then the keys."""
+    waiting = Text(line, style=theme.TEXT_DIM)
+    waiting.stylize(theme.ACCENT, 0, 1)
+    waiting.highlight_regex(r"\d+:\d\d$", style=theme.TEXT)
+    return Padding(Group(waiting, _login_keys(keys)), (0, 0, 0, 2))
+
+
+def render_login_frame(done, *, inset=None, note=None, signed_in=None, cancelled=None,
+                       failed=None, asks=None):
     """Build the one login Panel (a renderable the caller redraws via ``Live``). ``done`` is a list
-    of ``(label, value)`` collapsed ✓ steps; ``active`` is the current step label (bright ``❯``
-    line) with ``active_value`` the in-progress typed text (rendered as fixed slots when
-    ``active_slots`` is set, e.g. the 6-digit code). ``inset`` is the org-picker block; ``signed_in``
-    = ``(email, org)`` flips the border green; ``cancelled`` (bool: was the session persisted?)
-    renders the calm close; ``failed`` = ``(message, hint)`` flips the border red and shows the
-    failure INSIDE the same box (e.g. a wrong code). Legend ``◆ fp`` rides the top border."""
+    of ``(label, value)`` collapsed ✓ steps; ``asks`` is the bright ``❯`` line for something to do
+    outside the box. ``inset`` is a picker block; ``signed_in`` = ``(email, org)`` flips the border
+    green; ``cancelled`` (bool: was the session persisted?) renders the calm close; ``failed`` =
+    ``(message, hint)`` flips the border red and shows the failure INSIDE the same box (e.g. a link
+    that expired). Legend ``◆ fp`` rides the top border."""
     if signed_in is not None:
         border = theme.SUCCESS
     elif failed is not None:
@@ -330,7 +375,7 @@ def render_login_frame(done, active, *, active_value: str = "", active_slots: Op
         intro = Text()
         intro.append("welcome ", style=theme.TEXT_DIM)
         intro.append("— ", style=theme.FAINT)
-        intro.append("sign in with a one-time code", style=theme.TEXT_DIM)
+        intro.append("sign in", style=theme.TEXT_DIM)
         lines.append(intro)
     for label, value in done:
         ln = Text()
@@ -340,21 +385,11 @@ def render_login_frame(done, active, *, active_value: str = "", active_slots: Op
             ln.append(" ")
             ln.append(str(value), style=theme.TEXT_DIM)
         lines.append(ln)
-    if active is not None:
+    if asks:
         ln = Text()
         ln.append("❯ ", style=f"bold {theme.ACCENT}")
-        ln.append(str(active), style=theme.TEXT)
-        ln.append(" ")
-        if active_slots:
-            ln.append_text(_login_slots(active_value, active_slots))
-        else:
-            ln.append(active_value, style=f"bold {theme.TEXT}")
-            ln.append("▌", style=theme.ACCENT)  # a static block cursor
+        ln.append(str(asks), style=theme.TEXT)
         lines.append(ln)
-        if error:
-            lines.append(Text("  " + str(error), style=theme.ERROR))
-        elif helper:
-            lines.append(Text("  " + str(helper), style=theme.TEXT_DIM))
     if note:
         lines.append(Text("· " + str(note), style=theme.FAINT))
     if inset is not None:
@@ -386,7 +421,7 @@ def render_login_frame(done, active, *, active_value: str = "", active_slots: Op
         fl.append(str(msg), style=theme.TEXT)
         lines.append(fl)
         if hint:
-            h = Text(str(hint), style=theme.TEXT_DIM)
+            h = _login_keys(str(hint))
             h.highlight_words(["fp login"], style=theme.ACCENT)  # glow the command to run
             lines.append(h)
     legend = Text()
@@ -477,40 +512,47 @@ _TOP_LEVEL_GROUPS = [
     ("ESSENTIALS", [
         ("version", "Show the CLI version.", ""),
         ("help", "Show this help and the available commands.", ""),
-        ("login", "Sign in with an emailed one-time code.", ""),
+        ("login", "Sign in from a link you open in a browser.", ""),
         ("logout", "Clear the saved session on this machine.", ""),
         ("whoami", "Show the current user, active org, and perms.", ""),
     ]),
     ("OBSERVE", [
-        ("events", "List the raw per-step agent event trail.", ""),
-        ("sessions", "List agent runs — one row per run.", ""),
+        ("events", "List the raw per-step agent event trail.", "latency"),
+        ("sessions", "List agent runs — one row per run.", "show export history re-evaluate import"),
         ("evals", "List scored agent evaluations.", "--aggregate"),
+        ("evaluators", "Author, test and deploy managed evaluators.", "list show create deploy draft dry-run enable disable label instances schema jobs backfill"),
+        ("sentiment", "Inspect conversation sentiment.", "summary messages sessions session"),
+        ("dashboards", "Manage dashboards and saved-query tiles.", "list show create update delete tiles"),
         ("errors", "List errored events.", "--aggregate"),
-        ("usage", "Show current org usage for the metering window.", ""),
+        ("usage", "Show current org usage for the metering window.", "windows"),
     ]),
     ("ENFORCE", [
-        ("policies", "Write cloud-managed policies.", "list show publish test compose enable disable delete"),
+        ("policies", "Write cloud-managed policies.", "list show publish test compose author backtest candidacy enable disable delete"),
         ("fleet", "Deploy policies to machines.", "list show deploy diff history rollback rename"),
         ("guardrails", "What enforcement actually blocked.", "summary timeline"),
     ]),
     ("MANAGE", [
-        ("orgs", "Switch and inspect the active org.", "list switch current perms"),
+        ("orgs", "Switch and inspect the active org.", "list switch current perms create"),
         ("keys", "Provision and manage API keys.", "list show create update disable regenerate"),
-        ("users", "Manage org members and their permissions.", "list show create update disable enable"),
-        ("query", "Run and manage saved SQL queries.", "list show create update delete run schema"),
-        ("alerts", "Define, edit, and test alerts.", "list show create update delete test"),
+        ("users", "Manage org members and their permissions.", "list show create update disable enable delete defaults"),
+        ("query", "Run and manage saved SQL queries.", "list show create update delete run schema compose export"),
+        ("alerts", "Define, edit, and test alerts.", "list show create update delete test recipients issues"),
         # `context-*` rather than the three names spelled out: this hint column
         # ellipsis-truncates at ~110 cols (see `desc_max` below) and this row was
         # already overflowing, so the long form would never render. The full list
         # is one level down, in `fp audits --help`, which walks the real
         # Click tree.
-        ("audits", "Schedule audits and triage their findings.", "list show create edit delete run runs findings context-*"),
-        ("issues", "Triage and resolve issues.", "list count show ack assign resolve comment-* subscribe open"),
-        ("settings", "View and change org settings.", "list schema set"),
+        ("audits", "Schedule audits and triage their findings.", "list show create edit delete run runs findings finding ack mute dismiss resolve reopen assign context-* contracts"),
+        ("issues", "Triage and resolve issues.", "list count facets show ack assign resolve close archive unarchive clear comment-* subscribe subscribers unsubscribe open"),
+        ("settings", "View and change org settings.", "list schema set context-windows"),
+        ("roles", "Manage permission sets.", "list show create update delete"),
+        ("plan", "Inspect offers and team trial.", "claim"),
+        ("otel", "Control Cloud OTEL ingestion.", "status"),
+        ("slack", "Manage Slack integration.", "status disconnect"),
     ]),
     ("TOOLS", [
-        ("list", "List distinct values behind the filter dropdowns.", ""),
-        ("agent", "Chat with the FailproofAI Cloud assistant.", "health models chats ask show rename delete"),
+        ("list", "List distinct values behind the filter dropdowns.", "envs agents event_types score_filters models hooks tools error_types trigger_events eval_envs metric_keys"),
+        ("agent", "Chat with the FailproofAI Cloud assistant.", "health models chats ask show rename delete brief"),
     ]),
 ]
 
@@ -554,7 +596,7 @@ def render_top_level_help() -> None:
                   Text(" or set ", style=theme.FAINT) +
                   Text("FP_DASHBOARD_URL", style=theme.TEXT_DIM) +
                   Text("; saved after login.)", style=theme.FAINT))
-    _stdout.print(_bullet(("sign in with the 6-digit code emailed to you.  self-signed dashboard? add ", theme.TEXT),
+    _stdout.print(_bullet(("authorize the link in your browser.  self-signed dashboard? add ", theme.TEXT),
                           ("--insecure", theme.ACCENT), (".", theme.TEXT)))
     _stdout.print(_bullet(("then: ", theme.TEXT), ("fp whoami", theme.ACCENT),
                           ("   ", theme.FAINT), ("fp --json sessions --since 24h", theme.ACCENT)))
@@ -730,7 +772,11 @@ def _perm_res_key(r: str):
 
 def _perm_act_key(a: str):
     """Action sort key: risk order (read → modify → invoke → destroy), then alphabetical."""
-    return (theme.PERM_RANK.get(theme.perm_color(a), 99), a)
+    # Risk ordering is semantic, not a function of the two accent colours.
+    rank = {"read": 0, "add": 1, "create": 1, "write": 1, "update": 1,
+            "use": 2, "trigger": 2, "run": 2, "ack": 2,
+            "delete": 3, "disable": 3, "regenerate": 3}
+    return (rank.get(a, 99), a)
 
 
 def _group_permissions(perms: Sequence[str]):
@@ -1020,14 +1066,14 @@ def render_org_perms(*, slug: str, role: str, permissions: Sequence[str],
 # The picker frame and the switched card share the same rounded Panel shell as every other
 # boxed view (only the border colour + contents differ), so they read as one system.
 
-_PICKER_FOOTER = "↑↓ move · ⏎ select · esc cancel"
+_PICKER_FOOTER = "↑↓ move · enter select · esc cancel"
 
 
 def org_picker_frame(orgs: Sequence[dict], idx: int):
     """One frame of the interactive ``orgs switch`` picker (a renderable, redrawn in place by the
     caller's ``Live``): a rounded ACCENT panel ``switch org · {n} available``; one row per org with
     a ``❯`` pointer (ACCENT) on row ``idx`` — the selected slug bright (TEXT), others dim — and a
-    ``● current`` (SUCCESS) / ``○`` (FAINT) status. Footer ``↑↓ move · ⏎ select · esc cancel`` in
+    ``● current`` (SUCCESS) / ``○`` (FAINT) status. Footer ``↑↓ move · enter select · esc cancel`` in
     the bottom border. NO_COLOR keeps the box, pointer, and ●/○ shapes (colour drops out)."""
     table = Table(box=None, pad_edge=False, show_header=False, padding=(0, 2, 0, 0))
     table.add_column(no_wrap=True)  # pointer
@@ -1047,7 +1093,7 @@ def org_picker_frame(orgs: Sequence[dict], idx: int):
     panel = Panel(table, box=ROUNDED, border_style=theme.ACCENT, title=title, title_align="left",
                   padding=(0, 1), expand=False)
     # The key hint rides as a FAINT line just beneath the panel (always fits — no border
-    # truncation of the wide ⏎/arrow glyphs), aligned under the box.
+    # truncation of the wide arrow glyphs), aligned under the box.
     footer = Text("  " + _PICKER_FOOTER, style=theme.FAINT)
     return Group(Padding(panel, (0, 0, 0, 2)), footer)
 
@@ -1316,15 +1362,10 @@ def render_events(items: Sequence[Any], *, order: Optional[str] = None,
 
 
 def _short_session(sid: str, *, full: bool = False) -> str:
-    """Truncate a long session id for the table (full id always kept in ``--json``):
-    ``sess-20260615-fcf97e01`` → ``sess-…fcf97e01`` (prefix + last 8); other long ids →
-    first 6 + ``…`` + last 6; short ids are left intact."""
-    if full or not sid or sid == "-":
-        return sid
-    if sid.startswith("sess-") and len(sid) > 14:
-        return "sess-…" + sid[-8:]
-    if len(sid) > 18:
-        return sid[:6] + "…" + sid[-6:]
+    """Return the full session id unchanged for copyable terminal output.
+
+    The legacy ``full`` argument remains accepted for compatibility.
+    """
     return sid
 
 
@@ -1803,6 +1844,8 @@ def render_eval_aggregate(data: dict, *, show_bar: Optional[bool] = None) -> Non
 
 
 def _truncate(s: str, n: int = 80) -> str:
+    if re.search(r"(?:https?://|\bfp\s|[0-9a-f]{8}-[0-9a-f-]{8,})", s, re.I):
+        return s
     return s[: n - 1] + "…" if len(s) > n else s
 
 
@@ -1834,6 +1877,9 @@ def _errors_title(count: int, order: Optional[str], days) -> Text:
     return t
 
 
+ERRORS_SUMMARY_MIN_WIDTH = 28
+
+
 def render_errors(items: Sequence[Any], *, order: Optional[str] = None, full_ids: bool = False,
                   empty_message: str = "no errors") -> None:
     """The ``errors`` list view (stdout): an error-themed (muted red-purple border) boxed table —
@@ -1860,7 +1906,8 @@ def render_errors(items: Sequence[Any], *, order: Optional[str] = None, full_ids
             max((len(x) for x in agents), default=0),
             max((len(x) for x in sessions), default=0),
         ))
-        budget = max(SCORES_MIN_WIDTH, _stdout.width - fixed - _LIST_CHROME)
+        # Full ids can fill the row: keep the summary readable, and let the long ids wrap instead.
+        budget = max(ERRORS_SUMMARY_MIN_WIDTH, _stdout.width - fixed - _LIST_CHROME)
 
     rows = []
     for i, e in enumerate(items):
@@ -2009,19 +2056,16 @@ _KEY_STATUS = {
 
 
 def _short_id(value: str) -> str:
-    """A long id → ``1f58…9826`` (first 4 + ``…`` + last 4); short ids unchanged."""
-    return value[:4] + "…" + value[-4:] if len(value) > 9 else value
+    """Return the full id unchanged; the legacy helper name is retained."""
+    return value
 
 
 def _short_chat_id(value: str) -> str:
-    """A chat id → its short, copy-friendly handle: the segment before the first ``-`` (the first
-    8 hex of a UUID, e.g. ``07854990-dade-…`` → ``07854990``), or the first 8 chars when there's no
-    ``-``. The CLI resolves this prefix back to the full id against the chat list, while the server
-    keeps the full id intact."""
-    s = str(value or "")
-    if "-" in s:
-        return s.split("-", 1)[0]
-    return s[:8] if len(s) > 8 else s
+    """Return the full chat id without shortening it (empty when absent).
+
+    Commands still accept unambiguous prefixes, but rendered ids stay complete.
+    """
+    return str(value or "")
 
 
 def _fmt_key_created(iso: str) -> str:
@@ -3070,7 +3114,7 @@ def render_query_result(name: str, result: Any, *, row_cap: int = QUERY_RUN_ROW_
         kv.add_column()
         for i, c in enumerate(cols):
             v = rows[0][i] if i < len(rows[0]) else None
-            kv.add_row(str(c.get("name", "")), _run_value(v, _col_is_numeric(c, rows, i)))
+            kv.add_row(Text(str(c.get("name", ""))), _run_value(v, _col_is_numeric(c, rows, i)))
         _run_panel(kv, title)
         return
 
@@ -3100,7 +3144,7 @@ def _run_table(title: Text, cols: list, rows: list, *, row_cap: int, show_all: b
     table = Table(box=SIMPLE_HEAD, border_style=theme.THIN_RULE, pad_edge=False, show_edge=False,
                   show_header=True, header_style=theme.LABEL, expand=False, padding=(0, 2, 0, 0))
     for i in range(keep):
-        table.add_column(str(cols[i].get("name", "")), justify="right" if numeric[i] else "left",
+        table.add_column(Text(str(cols[i].get("name", ""))), justify="right" if numeric[i] else "left",
                          no_wrap=True, overflow="ellipsis", max_width=_RUN_CELL_MAX)
     table.add_row(*([""] * keep))  # spacer under the header rule
     for r in shown:
@@ -4609,7 +4653,7 @@ def confirm_issues_clear(scope_label: str, issues: int, findings: int) -> bool:
     h.append(f"{issues} issue{'' if issues == 1 else 's'}", style=f"bold {theme.ACCENT}")
     h.append(f" ({scope_label})", style=theme.LABEL)
     h.append("?", style=theme.TEXT)
-    tail = f"resolves them"
+    tail = "resolves them"
     if findings:
         tail += f" and {findings} audit finding{'' if findings == 1 else 's'}"
     tail += " — nothing is deleted or suppressed"
@@ -4815,13 +4859,12 @@ def render_agent_models(models: Sequence[str], *, default_model: Optional[str] =
 
 
 def render_agent_chats(chats: Sequence[dict]) -> None:
-    """The ``agent chats`` view (stdout): a boxed ``chats · {n}`` table with columns ``chat-id ·
-    title · messages · updated`` (newest first). ``chat-id`` is the SHORT, copy-friendly handle
-    (the first 8 hex before the UUID's first ``-``) that ``agent show``/``rename``/``delete``/``ask
-    --chat`` accept as a prefix; the ``title`` absorbs any width squeeze (``…``-truncated on a
-    budget). The count glows. Empty → ``no chats``."""
+    """The ``agent chats`` view (stdout): an open ``chats · {n}`` table with columns
+    ``chat-id · title · messages · updated`` (newest first). Chat ids are shown in full;
+    commands also accept unambiguous prefixes. The title absorbs width pressure
+    (``…``-truncated on a budget). Empty → ``no chats``."""
     items = sorted(chats, key=lambda c: c.get("updated_at") or "", reverse=True)  # newest first
-    ids = [_short_chat_id(str(c.get("id") or "-")) for c in items]  # short copy-friendly handle
+    ids = [_short_chat_id(str(c.get("id") or "-")) for c in items]  # full copyable ids
     titles = [str(c.get("title") or "untitled") for c in items]
     mcs = [str(c.get("message_count")) if c.get("message_count") is not None else "-" for c in items]
     ages = [_age_compact(c.get("updated_at")) for c in items]
@@ -4840,7 +4883,7 @@ def render_agent_chats(chats: Sequence[dict]) -> None:
         t = _truncate(titles[i], budget) if budget is not None else titles[i]
         updated = Text(ages[i], style=theme.TEXT_DIM) if ages[i] else Text("—", style=theme.FAINT)
         rows.append([
-            Text(ids[i], style=theme.TEXT_DIM),  # the short copy-friendly handle
+            Text(ids[i], style=theme.TEXT_DIM),  # the full copyable id
             Text(t, style=theme.TEXT),
             Text(mcs[i], style=theme.TEXT_DIM),
             updated,
@@ -5918,6 +5961,10 @@ def _policy_cell(ref: Any) -> Text:
     return t
 
 
+#: A policy version's kind, as `fp policies list` colours it.
+_KIND_STYLE = {"regex": theme.TEXT_DIM, "jev": theme.ACCENT, "both": theme.AMBER}
+
+
 def render_policies(items: Sequence[Any]) -> None:
     """``fp policies`` — every published VERSION, newest of each policy first.
 
@@ -5938,11 +5985,25 @@ def render_policies(items: Sequence[Any]) -> None:
             state = Text("archived", style=theme.FAINT)
         elif p.disabled:
             state = Text("disabled", style=theme.AMBER)
+        kind = getattr(p, "kind", None) or "regex"
+        names = list(getattr(p, "jev_names", None) or [])
+        desc = Text()
+        if names:
+            # The checks first: for a `jev` policy they ARE the policy, and a
+            # long description would otherwise push them off the ellipsis.
+            desc.append(", ".join(names), style=theme.ACCENT)
+            chars = getattr(p, "jev_chars", None)
+            if chars is not None:
+                desc.append(f"  {chars:,} chars", style=theme.LABEL)
+            if p.description:
+                desc.append("  ·  ", style=theme.FAINT)
+        desc.append(p.description or "", style=theme.TEXT_DIM)
         rows.append([
             Text(p.id, style=theme.TEXT),
             Text(f"v{p.version}", style=theme.TEXT_DIM),
+            Text(kind, style=_KIND_STYLE.get(kind, theme.TEXT_DIM)),
             state,
-            Text(p.description or "", style=theme.TEXT_DIM),
+            desc,
         ])
     distinct = len({p.id for p in items})
     title = Text()
@@ -5952,7 +6013,7 @@ def render_policies(items: Sequence[Any]) -> None:
     if len(rows) != distinct:
         title.append(" · ", style=theme.FAINT)
         title.append(f"{len(rows)} versions", style=theme.LABEL)
-    render_list_panel("policies", header=["policy", "version", "state", "description"],
+    render_list_panel("policies", header=["policy", "version", "kind", "state", "description"],
                       rows=rows, days=set(), order=None,
                       empty_message="no policies published — `fp policies publish <id> <file>`",
                       last_col="ellipsis", title=title)
@@ -5974,17 +6035,41 @@ def render_policy_published(p: Any, *, carriers: Optional[dict] = None,
     """
     line1 = Text(p.id, style=f"bold {theme.TEXT}")
     line1.append(f"  v{p.version}", style=f"bold {theme.ACCENT}")
+    kind = getattr(p, "kind", None) or "regex"
+    line1.append(f"  {kind}", style=_KIND_STYLE.get(kind, theme.TEXT_DIM))
     body = [line1]
     if p.description:
         body.append(Text(p.description, style=theme.TEXT))
+    names = list(getattr(p, "jev_names", None) or [])
+    if names:
+        checks = Text("jev checks  ", style=theme.LABEL)
+        checks.append(", ".join(names), style=theme.ACCENT)
+        chars = getattr(p, "jev_chars", None)
+        if chars is not None:
+            # What these checks take of the ONE Jev question budget a machine
+            # has for every check it asks — Cloud's and its installed packs'.
+            checks.append("  ·  ", style=theme.FAINT)
+            checks.append(f"{chars:,} question chars", style=theme.LABEL)
+        body.append(checks)
+    if kind == "both":
+        # Derived by the server from the kind, never sent: said so the author
+        # knows what the JavaScript's verdict now is.
+        body.append(Text("its JavaScript is reviewable by exactly these checks", style=theme.LABEL))
     body.append(Text())
 
     meta = Text()
     if source_bytes:
         meta.append(f"{source_bytes:,} bytes", style=theme.LABEL)
         meta.append("  ·  ", style=theme.FAINT)
-    meta.append("sha256 ", style=theme.LABEL)
-    meta.append((p.sha256 or "")[:12] + "…", style=theme.TEXT_DIM)
+    if p.sha256:
+        meta.append("sha256 ", style=theme.LABEL)
+        meta.append((p.sha256 or "")[:12] + "…", style=theme.TEXT_DIM)
+    semantic_sha = getattr(p, "semantic_sha256", None)
+    if semantic_sha:
+        if p.sha256:
+            meta.append("  ·  ", style=theme.FAINT)
+        meta.append("jev sha256 ", style=theme.LABEL)
+        meta.append(semantic_sha[:12] + "…", style=theme.TEXT_DIM)
     body.append(meta)
     body.append(Text())
 
@@ -6053,8 +6138,7 @@ def render_fleet(machines: Sequence[Any]) -> None:
             Text(seen or "never", style=theme.FAINT if stale else theme.TEXT_DIM),
             Text(f"{m.event_count:,}" if m.event_count else "—",
                  style=theme.TEXT_DIM if m.event_count else theme.FAINT),
-            Text("drifted" if m.drifted else ("ok" if m.deployed else "—"),
-                 style=theme.AMBER if m.drifted else (theme.SUCCESS if m.deployed else theme.FAINT)),
+            _machine_state(m),
         ])
     title = Text()
     title.append("fleet", style=f"bold {theme.ACCENT}")
@@ -6065,6 +6149,18 @@ def render_fleet(machines: Sequence[Any]) -> None:
                               "events", "state"],
                       rows=rows, days=set(), order=None,
                       empty_message="no machines have checked in yet", title=title)
+
+
+def _machine_state(m: Any) -> Text:
+    """`fp fleet list`'s state cell. Reported policy errors outrank drift: a
+    machine that says it cannot apply part of its set is not enforcing it,
+    whichever generation it is on."""
+    errors = getattr(m, "policy_errors", None) or []
+    if errors:
+        n = len(errors)
+        return Text(f"{n} error{'s' if n != 1 else ''}", style=theme.ERROR)
+    return Text("drifted" if m.drifted else ("ok" if m.deployed else "—"),
+                style=theme.AMBER if m.drifted else (theme.SUCCESS if m.deployed else theme.FAINT))
 
 
 def _compact_age(ms: Optional[int]) -> str:
@@ -6097,7 +6193,33 @@ def _epoch_age(ms: Optional[int]) -> str:
     return _relative_age(datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat())
 
 
-def render_machine_policies(machine_id: str, dep: Any, machine: Any = None) -> None:
+def _agent_target_label(targets: Any, labels: Optional[Dict[str, str]] = None,
+                        *, with_id: bool = False) -> str:
+    """One assignment's scope, unscoped only when the field is absent.
+
+    ``labels`` maps an exact profile's ``agt_…`` id to the profile label the
+    machine reported (`.claude-work`), so the target reads as the profile a
+    person recognises. ``with_id`` keeps the id beside it, for the views a
+    selector is copied from. An id with no label stays the bare id.
+    """
+    if not targets:
+        return "all agents"
+    labels = labels or {}
+
+    def one(target: Dict[str, Any]) -> str:
+        instance = target.get("instanceId")
+        if not instance:
+            return f"all {target['integration']}"
+        name = labels.get(instance)
+        if not name:
+            return f"{target['integration']}/{instance}"
+        return f"{target['integration']}/{name}" + (f" ({instance})" if with_id else "")
+
+    return ", ".join(one(target) for target in targets)
+
+
+def render_machine_policies(machine_id: str, dep: Any, machine: Any = None,
+                            agent_labels: Optional[Dict[str, str]] = None) -> None:
     """``fp fleet show`` — what a machine is told to run, and whether it has it.
 
     The first version printed the id, the generation and the policy list, which
@@ -6148,6 +6270,27 @@ def render_machine_policies(machine_id: str, dep: Any, machine: Any = None) -> N
             act.append(f"  ·  {machine.event_count} events", style=theme.LABEL)
         field("last seen", act)
 
+    mode = (getattr(dep, "jev_mode", None) if dep is not None else None) or (
+        getattr(machine, "jev_mode", None) if machine is not None else None
+    )
+    jev = Text(mode or "local", style=theme.ACCENT if mode else theme.TEXT_DIM)
+    jev.append("  ·  set by FailproofAI Cloud" if mode else "  ·  the machine's own", style=theme.LABEL)
+    field("jev mode", jev)
+
+    errors = (getattr(machine, "policy_errors", None) or []) if machine is not None else []
+    if errors:
+        body.append(Text())
+        head = Text(f"{len(errors)} policy error{'s' if len(errors) != 1 else ''}", style=f"bold {theme.ERROR}")
+        head.append("  ·  reported by the machine — these are not enforcing", style=theme.LABEL)
+        body.append(head)
+        for e in errors:
+            line = Text("  ")
+            ver = e.get("version")
+            line.append(f"{e.get('id', '?')}{f' v{ver}' if ver is not None else ''}", style=theme.TEXT)
+            line.append(f"  {e.get('kind', '')}", style=theme.FAINT)
+            line.append(f"  {e.get('message', '')}", style=theme.TEXT_DIM)
+            body.append(line)
+
     body.append(Text())
     pols = sorted(dep.policies, key=lambda x: x.id) if dep is not None else []
     if pols:
@@ -6156,13 +6299,15 @@ def render_machine_policies(machine_id: str, dep: Any, machine: Any = None) -> N
         # padded to the header's width — otherwise the effect column steps left
         # by one on every row and the table reads as misaligned.
         vwidth = max(3, max(len(f"v{p.version}") for p in pols))
-        head = Text(f"  {'policy'.ljust(width)}   {'ver'.ljust(vwidth)}  effect", style=theme.LABEL)
+        head = Text(f"  {'policy'.ljust(width)}   {'ver'.ljust(vwidth)}  effect    agents", style=theme.LABEL)
         body.append(head)
         for p in pols:
             row = Text("  ")
             row.append(p.id.ljust(width), style=theme.TEXT)
             row.append(f"   {f'v{p.version}'.ljust(vwidth)}  ", style=theme.TEXT_DIM)
             row.append_text(_effect(p.effect))
+            row.append("    " + _agent_target_label(getattr(p, "agent_targets", None), agent_labels,
+                                                    with_id=True), style=theme.TEXT_DIM)
             body.append(row)
     else:
         body.append(Text("  no policies deployed", style=theme.FAINT))
@@ -6183,18 +6328,24 @@ def render_deploy_plan(plan: Any, *, applied: bool = False) -> None:
     lines = []
     for p in plan.added:
         t = Text("  + ", style=theme.SUCCESS); t.append_text(_policy_cell(p))
-        t.append("  "); t.append_text(_effect(p.effect)); lines.append(t)
+        t.append("  "); t.append_text(_effect(p.effect))
+        t.append("  " + _agent_target_label(getattr(p, "agent_targets", None)), style=theme.TEXT_DIM)
+        lines.append(t)
     for was, now in plan.changed:
         t = Text("  ~ ", style=theme.AMBER); t.append_text(_policy_cell(now))
         t.append("  "); t.append_text(_effect(now.effect))
-        t.append(f"   (was v{was.version} {was.effect})", style=theme.FAINT); lines.append(t)
+        t.append("  " + _agent_target_label(getattr(now, "agent_targets", None)), style=theme.TEXT_DIM)
+        t.append(f"   (was v{was.version} {was.effect}; {_agent_target_label(getattr(was, 'agent_targets', None))})", style=theme.FAINT)
+        lines.append(t)
     for p in plan.removed:
         t = Text("  - ", style=theme.ERROR)
         t.append(p.id, style=theme.TEXT_DIM); t.append(f" v{p.version}", style=theme.FAINT)
         lines.append(t)
     for p in plan.unchanged:
         t = Text("  = ", style=theme.FAINT); t.append_text(_policy_cell(p))
-        t.append("  "); t.append_text(_effect(p.effect)); lines.append(t)
+        t.append("  "); t.append_text(_effect(p.effect))
+        t.append("  " + _agent_target_label(getattr(p, "agent_targets", None)), style=theme.TEXT_DIM)
+        lines.append(t)
     if not lines:
         lines = [Text("  (no policies)", style=theme.FAINT)]
 
@@ -6333,7 +6484,18 @@ def deployment_applied(machine_id: str, generation: int, count: int) -> None:
     _notice_box(body, color=theme.SUCCESS, title="deployed")
 
 
-def deployment_rolled_back(machine_id: str, restored: int, generation: int) -> None:
+def deployment_rolled_back(
+    machine_id: str,
+    restored: int,
+    generation: int,
+    *,
+    jev_from: Optional[str] = None,
+    jev_to: Optional[str] = None,
+) -> None:
+    """``✓ restored the set from #R on <machine> · minted as #G``, plus the Jev
+    mode the rollback brought back when it changed — a rollback restores the
+    generation's mode too, and saying nothing is how `off` silently became
+    `enforce` again."""
     body = Text()
     body.append("✓ ", style=theme.SUCCESS)
     body.append("restored the set from ", style=theme.TEXT)
@@ -6342,6 +6504,14 @@ def deployment_rolled_back(machine_id: str, restored: int, generation: int) -> N
     body.append(machine_id, style=theme.ACCENT)
     body.append("  ·  ", style=theme.FAINT)
     body.append(f"minted as deployment #{generation}", style=theme.LABEL)
+    if jev_from is not None and jev_to is not None:
+        body.append("  ·  ", style=theme.FAINT)
+        if jev_from != jev_to:
+            body.append("jev mode ", style=theme.LABEL)
+            body.append(f"{jev_from} → ", style=theme.FAINT)
+            body.append(jev_to, style=f"bold {theme.AMBER}")
+        else:
+            body.append(f"jev mode {jev_to} (unchanged)", style=theme.LABEL)
     _notice_box(body, color=theme.SUCCESS, title="rolled back")
 
 
@@ -6581,7 +6751,8 @@ def policy_published_brief(p: Any) -> None:
     _notice_box(body, color=theme.SUCCESS, title="published")
 
 
-def render_deployment_history(machine_id: str, entries: Sequence[dict]) -> None:
+def render_deployment_history(machine_id: str, entries: Sequence[dict],
+                              agent_labels: Optional[Dict[str, str]] = None) -> None:
     """``fp fleet history`` — one row per generation, newest first.
 
     Was a bare `print` per line, which put an unaligned wall of timestamps and
@@ -6595,6 +6766,7 @@ def render_deployment_history(machine_id: str, entries: Sequence[dict]) -> None:
     """
     rows = []
     prev = None
+    prev_mode = "local"
     # oldest first so each row can be diffed against the one before it, then
     # reversed for display — newest first is how you read a history.
     ordered = sorted(entries, key=lambda e: e.get("deployment") or 0)
@@ -6605,17 +6777,28 @@ def render_deployment_history(machine_id: str, entries: Sequence[dict]) -> None:
         # that STOPPED BLOCKING, and it rendered as "no change". It also split a
         # version bump into a "+x" and a "-x" for the same policy, which reads
         # as removed-and-re-added rather than moved.
-        cur = {p.get("id"): (p.get("version"), p.get("effect"))
+        cur = {p.get("id"): (p.get("version"), p.get("effect"),
+                            tuple(sorted(
+                                (t.get("integration") or "", t.get("instanceId") or "")
+                                for t in (p.get("agentTargets") or [])
+                            )))
                for p in (e.get("policies") or [])}
+        scope = {p.get("id"): _agent_target_label(p.get("agentTargets"), agent_labels)
+                 for p in (e.get("policies") or [])}
+        mode = e.get("jevMode") or "local"
         if prev is None:
-            diffs[e.get("deployment")] = [("+", i) for i in sorted(cur)]
+            diffs[e.get("deployment")] = [("+", f"{i} → {scope[i]}") for i in sorted(cur)]
         else:
             diffs[e.get("deployment")] = (
-                [("+", i) for i in sorted(set(cur) - set(prev))]
+                [("+", f"{i} → {scope[i]}") for i in sorted(set(cur) - set(prev))]
                 + [("-", i) for i in sorted(set(prev) - set(cur))]
-                + [("~", i) for i in sorted(set(cur) & set(prev)) if cur[i] != prev[i]]
+                + [("~", f"{i} → {scope[i]}") for i in sorted(set(cur) & set(prev)) if cur[i] != prev[i]]
+                # A mode-only generation (a legacy jev-mode change) read as "no
+                # change", which is exactly the change a rollback brings back.
+                + ([("~", f"jev {prev_mode}→{mode}")] if mode != prev_mode else [])
             )
         prev = cur
+        prev_mode = mode
 
     newest_first = sorted(entries, key=lambda e: e.get("deployment") or 0, reverse=True)
     # The shared time column: clock time, with the date folded in only when the
@@ -6636,10 +6819,14 @@ def render_deployment_history(machine_id: str, entries: Sequence[dict]) -> None:
             change.append(ref, style=theme.TEXT_DIM)
         if not change.plain:
             change = Text("no change", style=theme.FAINT)
+        mode = e.get("jevMode") or "local"
         rows.append([
             Text(f"#{gen}", style=theme.TEXT),
             Text(tcell or (e.get("updatedAt", "") or "-"), style=theme.TEXT_DIM),
             Text(str(len(pols)), style=theme.TEXT_DIM if pols else theme.FAINT),
+            # The mode FailproofAI Cloud set with this generation — what a
+            # rollback to it restores.
+            Text(mode, style=theme.FAINT if mode == "local" else theme.TEXT),
             change,
             Text(", ".join(pols) or "(none)", style=theme.TEXT_DIM if pols else theme.FAINT),
         ])
@@ -6647,9 +6834,34 @@ def render_deployment_history(machine_id: str, entries: Sequence[dict]) -> None:
     title.append(machine_id, style=f"bold {theme.ACCENT}")
     title.append(" · ", style=theme.FAINT)
     title.append(f"{len(rows)} generations", style=theme.LABEL)
-    render_list_panel("history", header=["gen", "when", "n", "change", "policies"],
+    header = ["gen", "when", "n", "jev", "change", "policies"]
+    # Fit the panel to the terminal by giving up the expendable columns first.
+    # Every cell is no_wrap, so a table wider than the terminal had Rich shave
+    # ALL columns at once — and at 80 columns `gen`, `when` and `jev` were the
+    # ones that vanished, though `gen` is the argument `fp fleet rollback` takes.
+    # `policies` goes first (`n` still counts it, `change` says what moved),
+    # then `change` wraps rather than squeezing the four short columns.
+    last_col, last_col_max = "ellipsis", None
+    if rows:
+        def natural(i: int) -> int:
+            return max([len(header[i])] + [r[i].cell_len for r in rows])
+        # indent 2 + border 2 + panel padding 2, two spaces between columns,
+        # and a little slack for Rich's rounding.
+        chrome = 6 + 2
+        fixed = sum(natural(i) for i in range(4)) + 2 * 4 + chrome
+        room = _stdout.width - fixed
+        change_w, policies_w = natural(4), natural(5)
+        if change_w + 2 + policies_w > room:
+            if room - change_w - 2 >= 12:
+                last_col_max = room - change_w - 2
+            else:
+                header = header[:5]
+                rows = [r[:5] for r in rows]
+                last_col = "wrap"
+    render_list_panel("history", header=header,
                       rows=rows, days=days, order=None,
-                      empty_message="no deployment history", last_col="ellipsis", title=title)
+                      empty_message="no deployment history", last_col=last_col,
+                      last_col_max=last_col_max, title=title)
 
 
 def render_fleet_diff(rows: Sequence[dict]) -> None:

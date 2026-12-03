@@ -1,6 +1,7 @@
 //! The hook-activity source.
 //!
-//! Tails `~/.failproofai/cache/hook-activity/*.jsonl` and turns each row into
+//! Tails `~/.failproofai/hook-activity/*.jsonl` (`$FAILPROOFAI_HOME/hook-activity`;
+//! layout 1 kept it under `cache/hook-activity`) and turns each row into
 //! AgentEye hook events. This is the capability `agenteye-collector`
 //! structurally cannot have: failproofai already sits in the hook path of
 //! every supported agent CLI, and nothing else on the machine does.
@@ -190,6 +191,7 @@ async fn poll_once(
     let mut emitted = 0u64;
 
     for path in files {
+        writer.set_source(&path);
         let Ok(meta) = tokio::fs::metadata(&path).await else {
             continue;
         };
@@ -244,11 +246,13 @@ async fn poll_once(
             // and erase the would-be verdict, which is the entire measurement
             // a trial exists to produce. Emit those exactly. The same holds
             // for an allow Jev produced by clearing a regex deny, and for a
-            // observe-mode allow Jev would have blocked.
+            // observe-mode allow Jev would have blocked, and for a self report.
             let aggregate = verbosity == HooksVerbosity::Decisions
                 && row.is_allow()
                 && !row.has_observation()
-                && !row.has_jev_signal();
+                && !row.has_jev_signal()
+                // A self report is its own event and must reach Cloud whole.
+                && row.self_report.is_none();
             if aggregate {
                 if let Some(key) = bucket_key(&row) {
                     buckets
@@ -259,6 +263,9 @@ async fn poll_once(
                             event_name: key.1.clone(),
                             tool_name: key.2.clone(),
                             minute_ms: key.3,
+                            first_ms: i64::MAX,
+                            all_started: true,
+                            tool_call_ids: Vec::new(),
                             count: 0,
                             total_duration_ms: 0.0,
                             max_duration_ms: 0.0,

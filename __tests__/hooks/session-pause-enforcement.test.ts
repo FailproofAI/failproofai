@@ -13,7 +13,10 @@ import { resolve } from "node:path";
 vi.mock("../../src/hooks/hooks-config", () => ({
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: ["block-sudo", "block-rm-rf"] })),
 }));
-vi.mock("../../src/hooks/builtin-policies", () => ({ registerBuiltinPolicies: vi.fn() }));
+vi.mock("../../src/hooks/self-protection-guard", () => ({
+  registerSelfProtectionGuard: vi.fn(),
+  ALWAYS_ON_POLICY_NAMES: new Set(["block-failproofai-commands"]),
+}));
 vi.mock("../../src/hooks/policy-evaluator", () => ({
   evaluatePolicies: vi.fn(() => ({
     exitCode: 0, stdout: "", stderr: "", policyName: null, reason: null, decision: "allow",
@@ -34,19 +37,26 @@ vi.mock("../../lib/telemetry-id", () => ({ getInstanceId: vi.fn(() => "test-inst
 vi.mock("../../src/hooks/hook-logger", () => ({
   hookLogInfo: vi.fn(), hookLogWarn: vi.fn(), hookLogError: vi.fn(),
 }));
+vi.mock("../../src/hooks/untraced-note", () => ({
+  // Unmocked, the handler's once-per-session note reads the REAL
+  // ~/.failproofai/config.json and, when it leaves this agent untraced, writes
+  // state/untraced-notes.json there. The note decides nothing, so mocking it
+  // changes no outcome here.
+  noteUntracedAgent: vi.fn(() => false),
+}));
 vi.mock("../../src/hooks/pack-manifest", () => ({
   // Isolation, not convenience: unmocked, `readInstalledPacks` reads the REAL
   // ~/.failproofai/policies/packs of whoever runs the suite, so these tests would
   // pass on a clean machine and behave differently on one with a pack installed.
   readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
-  // The handler asks this per event to decide whether the migration shim
-  // still applies. Mirrors the mocked readInstalledPacks above.
+  // The handler asks this per event to decide whether enabled policies with no
+  // pack behind them need a warning. Mirrors the mocked readInstalledPacks above.
   hasInstalledPacks: vi.fn(() => false),
   hasInstalledRegexPacks: vi.fn(() => false),
 }));
 
 import { evaluateHookEvent } from "../../src/hooks/handler";
-import { registerBuiltinPolicies } from "../../src/hooks/builtin-policies";
+import { registerSelfProtectionGuard } from "../../src/hooks/self-protection-guard";
 import { registerPolicy } from "../../src/hooks/policy-registry";
 import { loadAllCustomHooks } from "../../src/hooks/custom-hooks-loader";
 import { persistHookActivity } from "../../src/hooks/hook-activity-store";
@@ -100,18 +110,18 @@ afterEach(() => {
 const registeredNames = () => vi.mocked(registerPolicy).mock.calls.map((c) => c[0] as string);
 
 describe("session pause and evaluation", () => {
-  it("with no pause, builtins and every custom policy register normally", async () => {
+  it("with no pause, the guard and every custom policy register normally", async () => {
     await evaluateHookEvent("PreToolUse", "claude", stdinPayload());
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo", "block-rm-rf"]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalledTimes(1);
     const names = registeredNames();
     expect(names.some((n) => n.includes("local-guard"))).toBe(true);
     expect(names.some((n) => n.includes("org-guard"))).toBe(true);
   });
 
-  it("a pause suspends builtins", async () => {
+  it("a pause never suspends the self-protection guard", async () => {
     writePause({ sessionId: SESSION, durationMs: 600_000 });
     await evaluateHookEvent("PreToolUse", "claude", stdinPayload());
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith([]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalledTimes(1);
   });
 
   it("a pause suspends local custom policies but NOT cloud-managed ones", async () => {
@@ -125,14 +135,14 @@ describe("session pause and evaluation", () => {
   it("a pause on another session does not affect this one", async () => {
     writePause({ sessionId: "some-other-session", durationMs: 600_000 });
     await evaluateHookEvent("PreToolUse", "claude", stdinPayload());
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo", "block-rm-rf"]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalledTimes(1);
     expect(registeredNames().some((n) => n.includes("local-guard"))).toBe(true);
   });
 
   it("an expired pause enforces again, with nothing to clean up first", async () => {
     writePause({ sessionId: SESSION, durationMs: 1_000, now: Date.now() - 60_000 });
     await evaluateHookEvent("PreToolUse", "claude", stdinPayload());
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo", "block-rm-rf"]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalledTimes(1);
     expect(registeredNames().some((n) => n.includes("local-guard"))).toBe(true);
   });
 
@@ -156,6 +166,7 @@ describe("session pause and evaluation", () => {
     // there would silently disable enforcement for unrelated traffic.
     writePause({ sessionId: SESSION, durationMs: 600_000 });
     await evaluateHookEvent("PreToolUse", "claude", JSON.stringify({ cwd: "/tmp/project", tool_name: "Bash" }));
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo", "block-rm-rf"]);
+    // Local policy still registers, which a pause would have suspended.
+    expect(registeredNames().some((n) => n.includes("local-guard"))).toBe(true);
   });
 });

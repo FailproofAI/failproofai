@@ -12,12 +12,16 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
-import { BUILTIN_POLICIES } from "../hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../hooks/self-protection-guard";
+import { currentReplayPack } from "./replay";
 import { AUDIT_DETECTORS } from "./detectors";
 import type { TranscriptAuditResult, DetectorSessionState } from "./types";
+import type { IntegrationType } from "../hooks/types";
 import { auditCacheDir } from "../hooks/fp-home";
 
 let cachedEngineVersion: string | null = null;
+/** The replay-pack identity `cachedEngineVersion` was computed for. */
+let cachedEngineFor: string | null = null;
 let cachedDetectorVersion: string | null = null;
 
 /**
@@ -44,26 +48,21 @@ let cachedDetectorVersion: string | null = null;
  * whole history each time.
  */
 function getEngineVersion(): string {
-  if (cachedEngineVersion) return cachedEngineVersion;
-  const builtinBlob = BUILTIN_POLICIES
-    .map((p) => `${p.name}|${p.fn.toString()}`)
-    .sort()
-    .join("\n");
-  // Packs are NOT in this key, and that is the whole point of the audit's design
-  // rather than an omission.
+  // What `replay.ts` evaluates: the compiled-in guard, plus the ONE pinned pack
+  // release it loaded (by artifact digest), or the fact that it loaded none — an
+  // audit run without the pack must never reuse results computed with it, and
+  // vice versa.
   //
-  // `replay.ts` evaluates `BUILTIN_POLICIES` and nothing else — it never reads
-  // `readInstalledPacks()`, and third-party pack policies are never replayed. So
-  // an installed pack cannot change an audit result, and folding its identity in
-  // here invalidated every cached transcript on a change that provably produces
-  // the same answers: a full rescan of thousands of transcripts to arrive back
-  // where it started. That was survivable while packs were rare; policies ARE
-  // packs now, so installing or removing one is routine.
-  //
-  // If audit is ever extended to evaluate what a pack would actually have
-  // caught, this key has to carry pack identity again — and that change belongs
-  // in the same commit as the one that makes it true.
-  cachedEngineVersion = createHash("sha1").update(builtinBlob).digest("hex").slice(0, 16);
+  // Installed packs are NOT in this key, and that is the whole point of the
+  // audit's design rather than an omission: replay never reads
+  // `readInstalledPacks()`, so installing or removing one cannot change an audit
+  // result, and folding it in would cold-rescan every transcript for nothing.
+  const pack = currentReplayPack();
+  const packId = pack === null ? "uninitialized" : pack.kind === "loaded" ? `pack:${pack.digest}` : "pack:none";
+  if (cachedEngineVersion && cachedEngineFor === packId) return cachedEngineVersion;
+  const blob = `${SELF_PROTECTION_POLICY.name}|${SELF_PROTECTION_POLICY.fn.toString()}\n${packId}`;
+  cachedEngineVersion = createHash("sha1").update(blob).digest("hex").slice(0, 16);
+  cachedEngineFor = packId;
   return cachedEngineVersion;
 }
 
@@ -121,6 +120,22 @@ function getCachePathFor(transcriptPath: string): string {
 export const CACHE_SCHEMA_VERSION = 4;
 
 /**
+ * Per-CLI transcript-parser versions. `engineVersion` hashes the builtins and
+ * `detectorVersion` the detectors, but neither sees a parser change: a parser
+ * that starts reading records it used to skip leaves the transcript's mtime and
+ * size alone, so its old result would keep being served until the TTL ran out.
+ * Bump a CLI's number here when its parser starts producing different events
+ * from the same file; only that CLI's entries are re-scanned. A CLI with no
+ * number is unaffected, and entries written before this existed carry none.
+ *
+ * codex 2: Codex code mode (`custom_tool_call` exec / apply_patch) is parsed.
+ * Before it every Codex 0.146+ session cached as zero tool calls.
+ */
+export const TRANSCRIPT_PARSER_VERSIONS: Partial<Record<IntegrationType, number>> = {
+  codex: 2,
+};
+
+/**
  * How much of the head and of the resume boundary is hashed to decide the
  * bytes already scanned are still the same bytes.
  *
@@ -174,6 +189,9 @@ interface CacheEntry {
   anchorHash?: string;
   /** Stateful detectors' session state at `bytesScanned`, Map-aware encoded. */
   detectorState?: string;
+  /** `TRANSCRIPT_PARSER_VERSIONS[result.cli]` when written; absent for a CLI
+   *  with no number. */
+  parserVersion?: number;
 }
 
 /** What a cache lookup can say. */
@@ -274,6 +292,8 @@ export function readCachedTranscript(
     // and pin a stale entry as valid forever.
     if (!Number.isFinite(entry.cachedAt) || Date.now() - (entry.cachedAt as number) > CACHE_TTL_MS) return null;
     if (!entry.result) return null;
+    const parserVersion = TRANSCRIPT_PARSER_VERSIONS[entry.result.cli];
+    if (parserVersion !== undefined && entry.parserVersion !== parserVersion) return null;
 
     if (entry.mtimeMs === mtimeMs && entry.sizeBytes === sizeBytes) {
       return { kind: "hit", result: entry.result };
@@ -334,6 +354,8 @@ export function writeCachedTranscriptResult(
       detectorVersion: getDetectorVersion(),
       result,
     };
+    const parserVersion = TRANSCRIPT_PARSER_VERSIONS[result.cli];
+    if (parserVersion !== undefined) entry.parserVersion = parserVersion;
     if (resume && resume.bytesScanned > 0) {
       const anchor = anchorHashFor(transcriptPath, resume.bytesScanned);
       // No anchor means no way to prove the prefix later, so the entry is

@@ -15,8 +15,13 @@ import type { IntegrationType } from "./types";
 import { existsSync } from "node:fs";
 import { daemonSocket as daemonSocketPath } from "./fp-home";
 import { readConfig } from "./fp-config";
+import { cloudDeploymentMayTargetAgents } from "./cloud-managed-policies";
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
+/** Oldest daemon version this client falls back to (crates/fpai-ipc MIN_PROTOCOL_VERSION). */
+const MIN_PROTOCOL_VERSION = 1;
+/** First version carrying `agentSettingsPath`; an older daemon is sent none. */
+const AGENT_SETTINGS_PATH_SINCE = 2;
 
 /**
  * Reaching the daemon and getting an answer out of it are two different
@@ -56,6 +61,8 @@ export interface DaemonHookRequest {
    * hazard.
    */
   cwd?: string;
+  /** Settings path of the originating agent profile, not the daemon's. */
+  agentSettingsPath?: string;
 }
 
 export interface DaemonHookResponse {
@@ -98,6 +105,7 @@ export interface DaemonPolicyEvaluationRequest {
   event: string;
   payload: Record<string, unknown>;
   cwd?: string;
+  agentSettingsPath?: string;
 }
 
 export type DaemonPolicyEvaluationAttempt =
@@ -111,7 +119,7 @@ interface DaemonRequestOptions {
 
 type DaemonWireAttempt =
   | { ok: true; message: Record<string, unknown> }
-  | { ok: false; failure: DaemonFailure };
+  | { ok: false; failure: DaemonFailure; daemonVersion?: number };
 
 /**
  * Whether a daemon is listening, regardless of how it was started.
@@ -165,6 +173,35 @@ export async function daemonAcceptsConnections(
   });
 }
 
+/** The Self Reports MCP server a daemon's pong names (see crates/PROTOCOL.md). */
+export interface DaemonSelfReportServer {
+  instanceId: string;
+  port: number;
+}
+
+/**
+ * The Self Reports MCP server the daemon behind this home's socket is serving,
+ * from its pong (a live daemon: a socket file left by a hard-killed one
+ * refuses the connection). Used where a stale answer writes something lasting
+ * (the Self Reports transport choice), never on the hook path. `null` when no
+ * daemon answers, when its MCP listener is not bound (a busy port), or when the
+ * daemon predates the field. The endpoint's
+ * MCP `initialize` carries the same `instanceId`, which is how a caller proves
+ * the HTTP port belongs to this daemon and not to another one.
+ */
+export async function daemonSelfReportServer(responseTimeoutMs = 1000): Promise<DaemonSelfReportServer | null> {
+  const attempt = await attemptDaemonRequest(
+    (protocolVersion) => ({ type: "ping", protocolVersion }),
+    { responseTimeoutMs },
+  );
+  if (!attempt.ok || attempt.message.type !== "pong") return null;
+  const sr = attempt.message.selfReport as Record<string, unknown> | undefined;
+  if (!sr || typeof sr !== "object") return null;
+  const { instanceId, port } = sr;
+  if (typeof instanceId !== "string" || instanceId === "" || typeof port !== "number" || !Number.isInteger(port)) return null;
+  return { instanceId, port };
+}
+
 function socketPath(): string {
   if (process.env.FAILPROOFAI_DAEMON_SOCKET) return process.env.FAILPROOFAI_DAEMON_SOCKET;
   return daemonSocketPath();
@@ -202,9 +239,44 @@ function encodeFrame(value: unknown): Buffer {
  * integrations share the transport, but require different response variants.
  */
 async function attemptDaemonRequest(
-  request: Record<string, unknown>,
+  build: (protocolVersion: number) => Record<string, unknown>,
   opts?: DaemonRequestOptions,
 ): Promise<DaemonWireAttempt> {
+  const first = await attemptDaemonRequestAt(PROTOCOL_VERSION, build, opts);
+  // An older daemon still inside the supported range: ask again in its version
+  // rather than deny every call until it is replaced.
+  const older = !first.ok ? first.daemonVersion : undefined;
+  if (
+    older === undefined ||
+    !Number.isInteger(older) ||
+    older < MIN_PROTOCOL_VERSION ||
+    older >= PROTOCOL_VERSION ||
+    // The older daemon would evaluate without this agent, and a deployment
+    // with agent-targeted policies (schema 3) does not apply them to an
+    // unknown one: its answer could allow what they deny. One that cannot be
+    // read cannot be ruled out.
+    cloudDeploymentMayTargetAgents()
+  ) {
+    return withoutDaemonVersion(first);
+  }
+  const retried = await attemptDaemonRequestAt(older, build, opts);
+  // Asked again AFTER the answer: Cloud may have activated a targeted
+  // deployment while the older daemon was evaluating, and then its answer
+  // (made without this agent) is no safer than if it had been asked then.
+  if (cloudDeploymentMayTargetAgents()) return withoutDaemonVersion(first);
+  return withoutDaemonVersion(retried);
+}
+
+function withoutDaemonVersion(attempt: DaemonWireAttempt): DaemonWireAttempt {
+  return attempt.ok ? attempt : { ok: false, failure: attempt.failure };
+}
+
+async function attemptDaemonRequestAt(
+  protocolVersion: number,
+  build: (protocolVersion: number) => Record<string, unknown>,
+  opts?: DaemonRequestOptions,
+): Promise<DaemonWireAttempt> {
+  const request = build(protocolVersion);
   // Windows never has a daemon in this phase (see the plan's platform
   // scope) — skip the attempt outright rather than depending on however
   // Node happens to behave when handed a POSIX socket path on Windows.
@@ -275,12 +347,11 @@ async function attemptDaemonRequest(
       }
       const message = parsed as Record<string, unknown>;
 
-      if (message.protocolVersion !== PROTOCOL_VERSION) {
-        // Catches BOTH directions. A newer CLI sends v2 and the daemon replies
-        // with an error stamped v1; an older CLI sends v1 and a newer daemon
-        // replies stamped v2. Either way the versions disagree here, and either
-        // way a daemon answered — so this is skew, not absence.
-        fail("protocol-mismatch");
+      if (message.protocolVersion !== protocolVersion) {
+        // A daemon answered in another version — skew, not absence. When it is
+        // older, the caller retries once in that version.
+        const daemonVersion = typeof message.protocolVersion === "number" ? message.protocolVersion : undefined;
+        finish({ ok: false, failure: "protocol-mismatch", daemonVersion });
         return;
       }
       finish({ ok: true, message });
@@ -291,20 +362,25 @@ async function attemptDaemonRequest(
   });
 }
 
+function settingsPathFor(protocolVersion: number, agentSettingsPath: string | undefined) {
+  return protocolVersion >= AGENT_SETTINGS_PATH_SINCE ? { agentSettingsPath } : {};
+}
+
 /** Attempts a shell-hook daemon evaluation while preserving the failure category. */
 export async function attemptDaemonHook(
   req: DaemonHookRequest,
   opts?: DaemonRequestOptions,
 ): Promise<DaemonAttempt> {
   const attempt = await attemptDaemonRequest(
-    {
+    (protocolVersion) => ({
       type: "hook",
-      protocolVersion: PROTOCOL_VERSION,
+      protocolVersion,
       hookEvent: req.hookEvent,
       cli: req.cli,
       stdin: req.stdin,
       cwd: req.cwd,
-    },
+      ...settingsPathFor(protocolVersion, req.agentSettingsPath),
+    }),
     opts,
   );
   if (!attempt.ok) return attempt;
@@ -338,23 +414,24 @@ function isStringArray(value: unknown): value is string[] {
 
 /**
  * Attempts the structured request used by native in-process integrations.
- * A matching protocol version is not sufficient: pre-native v1 daemons speak
- * `hook` but cannot deserialize `policyEvaluation`, so only a complete,
- * well-shaped `policyResult` proves this capability exists.
+ * A matching protocol version is not sufficient: a broken or partial daemon
+ * may speak `hook` but not `policyEvaluation`, so only a complete, well-shaped
+ * `policyResult` proves this capability exists.
  */
 export async function attemptDaemonPolicyEvaluation(
   req: DaemonPolicyEvaluationRequest,
   opts?: DaemonRequestOptions,
 ): Promise<DaemonPolicyEvaluationAttempt> {
   const attempt = await attemptDaemonRequest(
-    {
+    (protocolVersion) => ({
       type: "policyEvaluation",
-      protocolVersion: PROTOCOL_VERSION,
+      protocolVersion,
       integration: req.integration,
       event: req.event,
       payload: req.payload,
       cwd: req.cwd,
-    },
+      ...settingsPathFor(protocolVersion, req.agentSettingsPath),
+    }),
     opts,
   );
   if (!attempt.ok) return attempt;

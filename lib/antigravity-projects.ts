@@ -27,7 +27,7 @@ import {
 import { runtimeCache } from "./runtime-cache";
 import type { ProjectFolder, SessionFile } from "./projects";
 import { encodeFolderName, decodeFolderName } from "./paths";
-import { formatDate } from "./format-date";
+import { formatDate, isRepresentableEpochMs } from "./format-date";
 import { logWarn } from "./logger";
 
 /** Absolute path to the conversation-index SQLite DB. */
@@ -69,7 +69,8 @@ function parseWorkspaceCwd(raw: string | null): string | undefined {
 
 function toMs(value: string | number | null): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) {
-    return value > 1e12 ? value : value > 1e9 ? value * 1000 : undefined;
+    if (value > 1e12) return isRepresentableEpochMs(value) ? value : undefined;
+    return value > 1e9 ? value * 1000 : undefined;
   }
   if (typeof value === "string") {
     const ms = Date.parse(value);

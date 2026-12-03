@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "palm",
   "name": "Failproof AI",
-  "description": "Trace agent behavior, find failures with audits, and prevent repeat failures with deployed policies.",
+  "description": "The reliability layer for autonomous agents: trace every run, find where agents fail, and stop it with policies enforced in realtime.",
   "colors": {
     "primary": "#c92251",
     "light": "#e4587d",
@@ -99,7 +99,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -122,6 +122,7 @@
                 "group": "Plug in your agent",
                 "pages": [
                   "start/integrations",
+                  "agenteye/opentelemetry",
                   "start/integrations/custom-agents",
                   "start/integrations/langchain",
                   "start/integrations/crewai",
@@ -132,7 +133,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -151,6 +152,7 @@
                 "group": "Find and manage failures",
                 "pages": [
                   "sessions/sentiment",
+                  "self-reports",
                   "audits/overview",
                   "audits/local-audit",
                   "audits/setup",
@@ -165,7 +167,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -196,7 +198,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -206,7 +208,8 @@
                   "admin/usage",
                   "admin/keys-and-permissions",
                   "admin/users-and-organizations",
-                  "admin/settings-and-security"
+                  "admin/settings-and-security",
+                  "admin/product-analytics"
                 ]
               }
             ]
@@ -228,6 +231,13 @@
                 ]
               },
               {
+                "group": "Connect your tools",
+                "pages": [
+                  "reference/mcp",
+                  "reference/slack"
+                ]
+              },
+              {
                 "group": "Jev reference",
                 "pages": [
                   "reference/jev",
@@ -241,6 +251,7 @@
                 "expanded": false,
                 "pages": [
                   "reference/failproof-cli",
+                  "reference/otel",
                   "reference/local-dashboard",
                   "policies/local-configuration",
                   "reference/cloud-cli",
@@ -293,7 +304,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -326,7 +337,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -356,7 +367,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -385,7 +396,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -466,7 +477,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -499,7 +510,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -529,7 +540,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -558,7 +569,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -639,7 +650,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -672,7 +683,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -702,7 +713,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -731,7 +742,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -812,7 +823,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -845,7 +856,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -875,7 +886,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -904,7 +915,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -985,7 +996,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1018,7 +1029,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1048,7 +1059,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1077,7 +1088,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -1158,7 +1169,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1191,7 +1202,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1221,7 +1232,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1250,7 +1261,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -1331,7 +1342,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1364,7 +1375,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1394,7 +1405,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1423,7 +1434,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -1504,7 +1515,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1537,7 +1548,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1567,7 +1578,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1596,7 +1607,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -1677,7 +1688,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1710,7 +1721,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1740,7 +1751,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1769,7 +1780,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -1850,7 +1861,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -1883,7 +1894,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -1913,7 +1924,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -1942,7 +1953,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -2023,7 +2034,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -2056,7 +2067,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -2086,7 +2097,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -2115,7 +2126,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -2196,7 +2207,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -2229,7 +2240,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -2259,7 +2270,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -2288,7 +2299,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -2369,7 +2380,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -2402,7 +2413,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -2432,7 +2443,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -2461,7 +2472,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {
@@ -2542,7 +2553,7 @@
             ]
           },
           {
-            "tab": "Trace Agents",
+            "tab": "Trace",
             "icon": "route",
             "groups": [
               {
@@ -2575,7 +2586,7 @@
             ]
           },
           {
-            "tab": "Find failures",
+            "tab": "Analyse",
             "icon": "scan-search",
             "groups": [
               {
@@ -2605,7 +2616,7 @@
             ]
           },
           {
-            "tab": "Prevent failures",
+            "tab": "Fix",
             "icon": "shield-check",
             "groups": [
               {
@@ -2634,7 +2645,7 @@
             ]
           },
           {
-            "tab": "Admin",
+            "tab": "Settings",
             "icon": "settings-2",
             "groups": [
               {

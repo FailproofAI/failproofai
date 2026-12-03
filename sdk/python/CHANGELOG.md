@@ -9,12 +9,80 @@ in `failproofai_sdk/_version.py` becomes that release's GitHub Release body. A
 release whose section is missing or empty is refused before anything is built —
 see `scripts/changelog-section.py`.
 
-## 0.0.1b6 — 2026-09-26
+## 0.0.1b8 — 2026-12-02
 
-Open for the next release. `0.0.1b5` published on 2026-09-26 and the `bump` job
-moved the version here automatically; nothing has landed against `0.0.1b6` yet.
-Add entries as changes merge — this section becomes the GitHub Release body when
-it ships.
+### Fixes
+
+- Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
+  `failproofai self-report disable`, or with a `self-report.json` that cannot be
+  read, the report tool still answers `Recorded.` and records nothing. No file
+  still means on, unless `config.json` sets `selfReport.enabled` to `false`, and a machine connected to FailproofAI Cloud is always on. New
+  `failproofai_sdk.self_report_enabled()` tells you which. The Pydantic AI
+  capability leaves the tool out while it is off.
+
+## 0.0.1b7 — 2026-10-16
+
+### Features
+
+- **Self Reports.** A tool the agent calls when it is stuck, recorded as a new
+  `self_report` event (`category`, `detail`, `source: "sdk"`, optional
+  `tool_call_id`) in the current session and agent scope. New API:
+  `failproofai_sdk.self_report()` / `event.self_report()`, `self_report_spec()`,
+  `openai_tool()`, `openai_responses_tool()`, `anthropic_tool()`,
+  `handle_tool_call()` (always answers `Recorded.`, never raises into the agent
+  loop) and `is_self_report_tool()`. Ready-made tools:
+  `integrations.<langchain|crewai|llama_index|pydantic_ai>.self_report_tool()`,
+  and the Pydantic AI capability adds it with `FailproofAI(self_report=True)` /
+  `instrument("pydantic_ai", self_report=True)`. Categories and guidance come from
+  `$FAILPROOFAI_HOME/self-report.json`, else six defaults. A report with no
+  session bound matches an open tool call only within one session (never the
+  newest of several), and open calls are tracked per session; a `tool_call_id`
+  open in several sessions is never resolved by the tool name instead, and with
+  an explicit session the call id is taken only from the one open report call of
+  that session and agent. `detail` is cut to 2000 code points with no lone
+  surrogate, as the daemon cuts it, and never with part of a token left at the
+  end: a credential running past the cut is dropped whole, so upload redaction
+  still recognises what is kept (a detail that is one long token reads
+  `[detail cut]`). `openai_responses_tool()` sets
+  `strict: True`. `uninstrument("pydantic_ai")` leaves runs of a hand-attached
+  `FailproofAI()` to finish. The CrewAI tool is never cached and runs in the
+  caller's context on CrewAI's async path. Still no runtime dependencies.
+
+### Dependencies
+
+- **The CrewAI extra no longer brings ChromaDB.** crewai 1.15.44 made `chromadb` an
+  optional extra of its own, and the dev/test lockfile moved to it, dropping
+  chromadb 1.5.9 and the four advisories against it that had no fixed version
+  (they were allow-listed until 2026-11-20). `failproofai-sdk[crewai]` still accepts
+  `crewai>=1.13,<2`; nothing about the SDK itself changes.
+
+### Requires Python 3.11 or newer
+
+- **Python 3.10 is no longer supported.** It reached end of life in October 2026,
+  and the libraries the framework extras pull in have started leaving it: the
+  fixes for 47 advisories against Pillow and filelock ship only in releases that
+  require Python 3.11. `requires-python` is now `>=3.11`. On 3.10, pip keeps
+  installing `0.0.1b6`, the last release that supports it. The SDK still has no
+  runtime dependencies, and nothing else about it changes.
+
+## 0.0.1b6 — 2026-10-15
+
+### Features
+
+- **OpenTelemetry spans to FailproofAI Cloud, without a network call in your
+  process.** `OtelSpanExporter` (and `instrument("otel")`, which adds it as a span
+  processor) writes each finished batch of spans as OTLP/JSON to the local spool
+  (`~/.failproofai/state/spool-otlp`); the failproofai daemon delivers it to Cloud
+  with the machine's key and retries if Cloud is unreachable. OpenTelemetry stays
+  optional: nothing is imported until you ask for it, and the SDK keeps zero
+  required dependencies.
+
+### Fixes
+
+- **A blank `FAILPROOFAI_HOME` no longer means the current directory.** An empty or
+  whitespace-only value made the exporter spool into `./state/spool-otlp`, where the
+  daemon never reads, and the custom-agents and redaction lookups treat it the same
+  way. Blank now means unset everywhere.
 
 ## 0.0.1b5 — 2026-09-22
 

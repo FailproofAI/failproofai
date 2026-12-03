@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Drift guard for the two failproofai-sdk workflows, and a sibling of
- * fp-cloud-cli-workflows.test.ts. Both files are hand-maintained and hold invariants a
+ * Drift guard for the failproofai-sdk publish workflow and CI jobs, and a sibling of
+ * fp-cloud-cli-workflows.test.ts. Both are hand-maintained and hold invariants a
  * reviewer reading the diff would not see break:
  *
  *   - publish-failproofai-sdk.yml grants `id-token: write` for Trusted Publishing.
@@ -19,11 +19,6 @@
  *     test_spool_contract.py SKIPS when it cannot find the daemon sources instead of
  *     failing — which is exactly how its predecessor in the agenteye repo sat green
  *     and unverified.
- *   - sync-failproofai-sdk-skill.yml hands its PAT to git without writing it into
- *     $WORKDIR/.git/config, because the very next step runs a script fetched from the
- *     repo that PAT can write to.
- *   - the two skill syncs must not share a branch, label or concurrency group: each
- *     force-pushes its branch, so a shared one would overwrite the other's open PR.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -247,9 +242,9 @@ describe("the failproofai-sdk CI job", () => {
   });
 
   it("tests every Python version pyproject advertises", () => {
-    // Claiming >=3.10 and testing one of them is how a 3.10 user finds the break.
+    // Claiming >=3.11 and testing one of them is how a 3.11 user finds the break.
     // Kept in step with `requires-python` and the classifiers by hand.
-    expect(job.strategy.matrix["python-version"]).toEqual(["3.10", "3.11", "3.12", "3.13", "3.14"]);
+    expect(job.strategy.matrix["python-version"]).toEqual(["3.11", "3.12", "3.13", "3.14"]);
   });
 
   it("requires the spool contract rather than letting it skip", () => {
@@ -270,62 +265,6 @@ describe("the failproofai-sdk CI job", () => {
       (s.uses ?? "").startsWith("astral-sh/setup-uv"),
     );
     expect(setup?.with?.["cache-dependency-glob"]).toBe("sdk/python/uv.lock");
-  });
-});
-
-describe("sync-failproofai-sdk-skill.yml", () => {
-  const name = "sync-failproofai-sdk-skill.yml";
-  const text = source(name);
-  const job = (() => {
-    // The old single `sync` job is now `prepare` + `validate` + `publish`;
-    // these assertions are about the git plumbing, wherever it now lives.
-    const wf = workflow(name);
-    return { steps: Object.values<any>(wf.jobs).flatMap((j) => j.steps ?? []) };
-  })();
-
-  it("never puts the PAT in a remote URL", () => {
-    // A credentialed clone URL is persisted verbatim into $WORKDIR/.git/config, which the
-    // mirror repo's own validate-skills.py — run in that same workspace — could then read.
-    expect(text).not.toMatch(/https:\/\/[^\s"']*SKILLS_SYNC_PAT/);
-  });
-
-  it("authenticates git through an in-process header, from env, for both clone and push", () => {
-    const scripts = runScripts(job);
-    // `git -c` BEFORE the subcommand: `git clone -c ...` would write it into the new
-    // repo's config, which is the leak this avoids. (`\s` spans the line continuation.)
-    const authed = (verb: string) =>
-      new RegExp(String.raw`git -c "http\.extraheader=AUTHORIZATION: basic \$\{AUTH\}"\s*\\?\s*` + verb);
-    expect(scripts).toMatch(authed("clone"));
-    expect(scripts).toMatch(authed("push"));
-    expect(scripts).toContain(`AUTH="$(printf 'x:%s' "$SKILLS_SYNC_PAT" | base64 -w0)"`);
-    expect(scripts).not.toContain("${{ secrets.SKILLS_SYNC_PAT }}"); // env:, not interpolated
-  });
-
-  it("keeps GITHUB_TOKEN read-only — every write goes through the PAT", () => {
-    expect(workflow(name).permissions).toEqual({ contents: "read" });
-  });
-
-  it("detects a first sync with git status, not git diff", () => {
-    // The destination folder does not exist yet, so every mirrored file is UNTRACKED
-    // and `git diff` reports clean — a green run that shipped nothing.
-    expect(runScripts(job)).toContain('git status --porcelain -- "$DEST_SUBDIR"');
-  });
-
-  it("shares no force-pushed branch, label or concurrency group with the fp-cloud-cli sync", () => {
-    const mine = workflow(name);
-    const theirs = workflow("sync-fp-cloud-cli-skill.yml");
-    // Each run force-pushes BRANCH. Sharing it would overwrite the sibling's open PR
-    // with this skill's contents, and the sibling would never notice.
-    expect(mine.env.BRANCH).not.toBe(theirs.env.BRANCH);
-    expect(mine.env.DEST_SUBDIR).not.toBe(theirs.env.DEST_SUBDIR);
-    expect(mine.env.SRC).not.toBe(theirs.env.SRC);
-    expect(mine.env.LABEL).not.toBe(theirs.env.LABEL);
-    expect(mine.concurrency.group).not.toBe(theirs.concurrency.group);
-  });
-
-  it("mirrors from the SDK's skill directory", () => {
-    expect(workflow(name).env.SRC).toBe("sdk/python/skill");
-    expect(workflow(name).env.DEST_SUBDIR).toBe("skills/failproofai-sdk");
   });
 });
 

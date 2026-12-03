@@ -44,8 +44,10 @@ def test_jev_permission_is_assignable_and_in_the_admin_preset_only():
     )
 
     assert "jev:evaluate" in ALL_PERMISSIONS
-    # In the server's declared order: after usage:read, and orgs:admin stays last.
-    assert ALL_PERMISSIONS.index("jev:evaluate") == ALL_PERMISSIONS.index("usage:read") + 1
+    # In the server's declared order (Permission::all): usage:read, billing:manage, jev:evaluate;
+    # orgs:admin stays last.
+    assert ALL_PERMISSIONS.index("jev:evaluate") == ALL_PERMISSIONS.index("billing:manage") + 1
+    assert ALL_PERMISSIONS.index("billing:manage") == ALL_PERMISSIONS.index("usage:read") + 1
     assert ALL_PERMISSIONS[-1] == "orgs:admin"
     # A machine key carries it, so it is grantable to a key as well as a member.
     assert "jev:evaluate" in ASSIGNABLE_PERMISSIONS
@@ -63,7 +65,7 @@ def test_parse_permissions_accepts_jev_evaluate():
     assert _parse_permissions(["events:add policies:pull jev:evaluate"]) == [
         "events:add", "policies:pull", "jev:evaluate"]
 
-BASE = "http://dash.test"
+BASE = "https://dash.test"
 
 
 def test_parse_permissions_expands_and_dedupes():
@@ -372,6 +374,22 @@ def test_query_run_inline_renders_rows(logged_in, runner):
     assert data["elapsed_ms"] == 3
 
 
+@pytest.mark.parametrize(("args", "rows"), [
+    (["run"], [[15, 1]]),
+    (["run"], [[15, 1], [25, 2]]),
+    (["export", "--format", "json"], [[15, 1]]),
+])
+@respx.mock
+def test_query_result_preserves_bracketed_column_units(logged_in, runner, args, rows):
+    respx.post(f"{BASE}/api/queries/run").respond(200, json={
+        "columns": [{"name": "latency [ms]", "type": "Int64"}, {"name": "n", "type": "Int64"}],
+        "rows": rows,
+    })
+    result = runner.invoke(app, ["query", *args, "--sql", 'select latency as "latency [ms]", n from events'])
+    assert result.exit_code == 0, result.output
+    assert "latency [ms]" in result.stdout
+
+
 def test_query_run_requires_sql_or_saved(logged_in, runner):
     result = runner.invoke(app, ["query", "run"])
     assert result.exit_code == 2
@@ -559,3 +577,18 @@ def test_query_delete_not_found_exits_6(logged_in, runner):
     respx.get(f"{BASE}/api/queries").mock(return_value=httpx.Response(200, json={"queries": [{"id": "q1", "name": "errs"}]}))
     result = runner.invoke(app, ["query", "delete", "ghost", "--yes"])
     assert result.exit_code == 6
+
+
+def test_code_fixes_and_billing_permissions_match_the_server():
+    from fp_cli.permissions import (ASSIGNABLE_PERMISSIONS, KEY_ASSIGNABLE_PERMISSIONS, PRESETS,
+                                    normalize_permissions)
+    # code_fixes:* are grantable to members and keys; billing:manage to members only.
+    for p in ("code_fixes:read", "code_fixes:write"):
+        assert p in ASSIGNABLE_PERMISSIONS and p in KEY_ASSIGNABLE_PERMISSIONS
+    assert "billing:manage" in ASSIGNABLE_PERMISSIONS
+    assert "billing:manage" not in KEY_ASSIGNABLE_PERMISSIONS
+    # code_fixes:read rides the ":read" suffix into read-only and standard, like the server's sets.
+    assert "code_fixes:read" in PRESETS["read-only"] and "code_fixes:read" in PRESETS["standard"]
+    assert "code_fixes:write" not in PRESETS["standard"]
+    # The server still parses the brief `fixes:*` spelling as policies:*.
+    assert normalize_permissions(["fixes:read", "fixes:write"]) == ["policies:read", "policies:write"]

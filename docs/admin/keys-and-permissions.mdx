@@ -10,20 +10,22 @@ API keys belong to an organization and carry explicit permissions. Use separate 
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Go to **Administration → Keys**, select **new key**, and enter a workload name.
-    2. Choose a permission set and adjust individual permissions only when the preset is insufficient.
-    3. Create the key and copy its one-time secret immediately.
-    4. Open the key later to update grants, disable it, or regenerate the secret.
+    1. Go to **settings → api keys** and, in the **new key** form beside the table, enter a workload name.
+    2. Answer **what is it for?**: **a machine running failproofai**, **sending logs only**, or **your own evaluator worker**. Choose **pick permissions yourself** only when none of these fits.
+    3. Under **where is it used?**, name the repository, pipeline or machine that will hold the key, so whoever renews or revokes it later knows what depends on it.
+    4. Choose when it **expires**: 30 days, 90 days, 1 year or never. If your organization sets a maximum key lifetime, the longer choices are not offered.
+    5. Select **create key** and copy its one-time secret immediately.
+    6. Open the key later to edit its permissions or where it is used, regenerate the secret, extend or renew it, or revoke it.
 
-    The creation drawer is where you choose the narrowest grants required by the workload.
+    Choose the narrowest purpose, or the narrowest individual grants, the workload needs. A key never has more access than the person who made it.
 
     ![The new API key drawer with permission presets and individual grants.](/images/dashboard/key-create.png)
 
-    After creation, the Keys page shows the persistent metadata and management actions. The one-time secret is not shown again.
+    After creation, the **api keys** page shows the persistent metadata and management actions. The one-time secret is not shown again.
 
     ![The API Keys page showing key permissions, creation time, and regenerate and disable actions.](/images/dashboard/api-keys.png)
 
-    Use this list to review grants regularly and disable keys that no longer map to an active workload.
+    Use this list to review grants regularly and revoke keys that no longer map to an active workload.
   </Tab>
   <Tab title="CLI">
     ```bash
@@ -45,32 +47,59 @@ The two permissions required by a connected Failproof AI machine are independent
 - `events:add` sends events and session data.
 - `policies:pull` retrieves assigned policy deployments.
 
-To run [Jev policies through FailproofAI Cloud](/policies/jev), select the **machine** key preset. It adds `jev:evaluate` to both permissions above. Cloud Jev cannot run with a key that lacks it.
+To run [Jev policies through FailproofAI Cloud](/policies/jev), choose **a machine running failproofai**. It adds `jev:evaluate` to both permissions above. Cloud Jev cannot run with a key that lacks it.
 
 Key secrets are shown when created or regenerated. Store them in a secret manager and rotate them without reusing an operator's interactive credentials.
+
+## Personal keys and organization keys
+
+A key belongs either to a person or to the organization:
+
+- **Personal keys** are the keys `failproofai config` creates on someone's own machine after they approve the sign-in. A personal key acts as that person. It stops working when they are removed from the organization or their account is disabled, it never does more than they are currently allowed to do, and it is refused while the organization's allowed sign-ins list excludes them. The keys page marks these keys **personal**.
+- **Organization keys** are every key created on the **api keys** page or through the API. They keep working when the person who created them leaves, so CI pipelines, collectors and evaluator workers do not break. The keys page shows who created each one, what it is used for, and when it was last used.
+
+When you remove a member, the confirmation lists the organization keys they created, with a link to rotate or revoke each one, and members who manage keys get an email listing them. The person who left knew those secrets, so regenerate any key that still matters.
+
+Organization keys cannot manage people, keys or settings. Creating or editing a key with `users:create`, `users:update`, `users:delete`, `keys:create`, `keys:disable`, `keys:regenerate` or `settings:write` is refused (`422 identity_permission_on_key`); do those things from the dashboard as yourself. A key created before this rule that holds one of them keeps working and is marked **too broad** on the keys page. Open it and save its permissions without them to narrow it.
+
+## Key expiry and renewal
+
+By default keys never expire. An organization can set **keys may live for** under **settings → general → api keys**. With a limit set:
+
+- a new key, a renewed key and a `failproofai config` machine key expire no later than the limit allows, and a key created without an expiry gets the limit;
+- setting the limit, or lowering it, brings the expiry of every working key that would outlive it forward. The setting shows how many keys move, and to which date, before it saves;
+- raising or removing the limit does not change existing keys.
+
+Fifteen days before a key expires, the member who created it (if they are still in the organization) and the members who can create keys get one email. The **api keys** page also lists keys that stop working within 15 days.
+
+- **Before it expires**, open the key and choose **extend** to give it a later expiry. The secret stays the same, so nothing that uses the key needs to change.
+- **After it expires**, the key stays on the page: open it and choose **renew** to get a new secret and a new expiry, then update whatever uses it.
 
 ## Permission catalog
 
 | Area | Permissions |
 | --- | --- |
 | Events | `events:add`, `events:read` |
-| Keys | `keys:create`, `keys:read`, `keys:disable`, `keys:regenerate`; `keys:update` is human-session only |
-| Users | `users:create`, `users:read`, `users:update`, `users:delete` |
+| Keys | `keys:create`, `keys:read`, `keys:disable`, `keys:regenerate`; `keys:update` is human-session only. Only `keys:read` can be granted to a key you create |
+| Users | `users:create`, `users:read`, `users:update`, `users:delete`. Only `users:read` can be granted to a key you create |
 | Evaluations | `evaluations:read`, `evaluations:trigger`, `evaluations:run` |
 | Dashboards | `dashboards:read`, `dashboards:write`, `dashboards:delete` |
 | Queries | `queries:read`, `queries:write`, `queries:delete`, `queries:run` |
-| Assistant | `agent:use` |
-| Settings | `settings:read`, `settings:write` |
+| Failproof agent | `agent:use` |
+| Settings | `settings:read`, `settings:write`. Only `settings:read` can be granted to a key you create |
 | Alerts | `alerts:read`, `alerts:write` |
-| Issues | `issues:read`, `issues:create`, `issues:close` |
+| Insights | `issues:read`, `issues:create`, `issues:close` |
 | Audits | `audits:read`, `audits:write` |
 | Policies | `policies:read`, `policies:write`, `policies:pull` |
-| Usage | `usage:read` |
+| Code fixes | `code_fixes:read`, `code_fixes:write` |
+| Usage | `usage:read`; `billing:manage` is human-session only |
 | Jev | `jev:evaluate` (requires `events:add` and `policies:pull`) |
+
+`policies:write` publishes, deploys, rolls back and disables policies. A policy's JavaScript runs, unsandboxed, as the agent's user on every machine it is deployed to, so this grant amounts to running code on the organization's connected machines: give it only to people and automation you would trust with that. See [What a deployment runs on a machine](/policies/deploy#what-a-deployment-runs-on-a-machine).
 
 `orgs:admin` is reserved for the instance operator and cannot be granted to an organization key or ordinary member. Retired `incidents:*` and `alerts:ack` tokens are accepted for compatibility and normalize to current `issues:*` permissions.
 
-Builtin permission sets are `read-only`, `standard`, and `admin`. `standard` adds evaluation triggering, query execution, issue response, and assistant use to read permissions. Key creation strips human-only grants even when a permission set contains them.
+Builtin permission sets are `read-only`, `standard`, and `admin`. `standard` adds evaluation triggering, query execution, insight response, and failproof agent use to read permissions. Key creation strips human-only grants even when a permission set contains them.
 
 <Warning>
   Instance-scoped keys can select an organization with the `X-AgentEye-Org` header. Set it explicitly on multi-organization deployments; omission may select the default organization.

@@ -6,6 +6,9 @@ icon: "cloud-cog"
 
 Use `fp` to inspect Cloud telemetry, manage cloud-managed enforcement (policies, fleet deployments, guardrail decisions), and manage audits, findings, issues, alerts, keys, users, queries, and settings. Use [`failproofai`](/reference/failproof-cli) for local hooks, policies, capture, and machine enrollment.
 
+You can also author and deploy hosted code, LLM-judge and Jev evaluators, manage
+dashboards, inspect sentiment, and use the failproof agent from the terminal.
+
 Install the released Cloud CLI as an isolated tool:
 
 ```bash
@@ -36,20 +39,143 @@ Run `fp COMMAND --help` or `fp COMMAND SUBCOMMAND --help` for terminal help.
 
 ## CLI commands
 
+### Author an evaluator
+
+`fp evaluators` authors definitions; `fp evals` reads results. An enabled managed
+instance is required (`fp evaluators instances`). Authoring needs
+`evaluations:trigger`; session dry-runs and schema profiling also need `events:read`.
+
+Code is one restricted Python expression. Save this as `error_free.py`:
+
+```python
+EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
+```
+
+```bash
+fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
+fp --json evaluators dry-run --code error_free.py --session run-001
+fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
+fp --json evaluators list --key error_free --all
+```
+
+LLM judge:
+
+```bash
+fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
+fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
+fp --json sessions re-evaluate run-001
+fp --json sessions history run-001
+```
+
+Jev binary and graded rubric:
+
+```bash
+fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
+fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
+fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
+```
+
+<Warning>
+Creation enables the evaluator. Deploy creates a new immutable version, then
+disables older enabled versions. A failed follow-up leaves the new version
+published: inspect `evaluators list --all` before retrying.
+Judge dry-runs are refused by Cloud. Jev dry-runs spend model budget.
+Backfill covers code, judge and Jev evaluators and accepts at most 90 days; it queues only sessions an evaluator has not scored yet. Judge and Jev backfills spend model budget, so run `fp evaluators backfill --dry-run` first.
+Human output shows per-session dry-run results before creating/deploying.
+Failed previews stop the write unless you explicitly pass `--force` after review.
+</Warning>
+
+AI drafting requires `fp login` and writes a spec accepted by create/deploy:
+
+```bash
+fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
+# Review the draft's key, source and condition before enabling it.
+fp --json evaluators create --file evaluator.json --dry-run-on run-001
+fp --json evaluators dry-run --file evaluator.json
+```
+
+| Command | Options / behavior |
+| --- | --- |
+| `fp evaluators list` | `--key`, `--all` |
+| `fp evaluators show KEY[@VERSION]` | Full source/envelope |
+| `fp evaluators create` | `--key`, `--name`, `--version`, repeated `--label`, `--condition EXPR\|@file`, one source, repeated `--dry-run-on`, `--disabled`, explicit `--force` for failed previews |
+| `fp evaluators deploy KEY` | Same source flags; `--version`, `--backfill 7d` (any kind, 1–90 days), `--force`; numeric versions auto-increment; KEY supplies a missing spec-file `eval_key` |
+| `fp evaluators draft "intent"` | Session; `--kind code\|judge\|jev`, `--out` |
+| `fp evaluators dry-run` | Source flags or `--file`, repeated `--session` (maximum 10); none = compile only |
+| `fp evaluators enable\|disable KEY[@VERSION]` | Toggle |
+| `fp evaluators label KEY[@VERSION]` | Repeated `--add`, `--remove` |
+| `fp evaluators instances\|schema\|jobs` | Inspect managed fleet/schema/jobs |
+| `fp evaluators backfill` | `--from`, `--to`, `--key`, `--dry-run`; code, judge and Jev |
+
+Code flags are `--code FILE|-`, `--result-kind score|metric|assertion`,
+`--timeout S`. Judge flags are `--judge --criteria TEXT`, repeated `--step` and
+`--threshold`. Jev flags are `--jev noul --instructions --true --false` or
+`--jev score --instructions` with 3–5 distinct `--level` values, worst first.
+Judge/Jev require a score; thresholds are 0–1. Binary judge steps are rejected.
+
+Spec files contain exactly `eval_key`, `display_name`, `eval_version`,
+`result_kind`, `labels`, `condition_source`, `evaluator_source`, `timeout_seconds`.
+Judge/Jev `evaluator_source` is a JSON envelope string. Do not include row ids,
+enabled state, or AI reasoning metadata. `--file` and discrete spec flags are
+exclusive; deploy can override the file's version. Output files are never overwritten.
+
+### New dashboard controls
+
+All commands accept global `--json`. Unknown-route 404s exit 6 with “not available
+on this FailproofAI Cloud yet”. Missing-record 404s also exit 6 but report that the
+record was not found. Session-only commands deny key mode before HTTP (exit 2).
+
+Human commands use summaries and tables. For raw JSON exports, pass global
+`--json` or save with `--out FILE`; otherwise session and JSON query exports show
+a readable view. CSV exports remain plain CSV for piping.
+
+| Commands | Options / notes |
+| --- | --- |
+| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | Create `--name`, `--description`, `--file` definition; update preserves unmentioned fields |
+| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | Add `--query ID --chart TYPE --title`; config/geometry or layout via `--file` |
+| `fp sessions show\|export\|history\|re-evaluate ID` | Export `--out`; history is evaluation history |
+| `fp sessions import FILE...` | Claude Code transcripts, Codex rollouts or event JSONL (`.gz` ok); `--format auto\|failproofai\|claude\|codex`, `--env`, `--dry-run`; needs `events:add` |
+| `fp events latency` | `--since` |
+| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`; list `--limit`; messages `--session-id` |
+| `fp query compose "question"` | Session; `--run` |
+| `fp query export [ID]` | Or `--sql`; `--format csv\|json`, `--out` |
+| `fp alerts recipients` / `fp alerts issues ID` | Issues can `--create --title --summary` or `--create --file` |
+| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`, `--body TEXT\|@file`, `--file` JSON; update `--enabled/--disabled` |
+| `fp policies author "intent" [--kind regex\|jev\|both]` | Session; drafts a policy from your org's events, never publishes |
+| `fp policies backtest [FILE_OR_ID]` | Session; regex replays the module; `jev`/`both` (published, or `--semantic checks.json`) estimate for free, `--run [--sample N]` spends Jev allowance; `--kind`, `--hours`, `--agent-id`, `--env` |
+| `fp policies candidacy --issue ID` | Session; could a policy prevent this issue |
+| `fp issues facets` | Values the inbox filters can take, with counts |
+| `fp agent brief` | Session; `--range 24h\|7d` |
+| `fp orgs create --name N [--slug S]` | Session; derives omitted slug, does not switch org |
+| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | Permission sets; create `--name --permission`; update replace `--permission` or merge `--add/--remove`; `--description`, `--file` |
+| `fp users delete ID` / `fp users defaults` | Deletion by id |
+| `fp usage windows` / `fp plan` / `fp plan claim OFFER` | `usage windows` needs an API key; plan (offers and trial) and claim require a signed-in session |
+| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 tokens |
+| `fp otel status` | Cloud OpenTelemetry ingest status, not local capture. Ingest is always on in Cloud |
+| `fp slack status\|disconnect` | Session |
+
+`fp agent ask` renders artifact SQL as tables/stats through `queries:run`.
+Write approvals show the proposed change and prompt on a terminal. Scripts and
+`--json` decline unless `--approve` is explicit. Existing JSON shapes stay
+unchanged when no artifact is returned.
+
 ### Authentication
 
 | Command | Purpose | Options |
 | --- | --- | --- |
-| `fp login` | Sign in with an emailed one-time code and select an organization. | `--email`, `-e`; `--org`; `--force` |
+| `fp login` | Sign in from a link you open in a browser, and select an organization. | `--org`; `--force` |
 | `fp logout` | Revoke and remove the saved user session. | — |
 | `fp whoami` | Show the current identity, authentication mode, organization, and permissions. | — |
 | `fp version` | Show the installed CLI version. | — |
 | `fp help` | Show top-level command help. | — |
 
 ```bash
-fp login --email you@example.com --org reliability-team
+fp login
+fp login --org reliability-team
 fp whoami
 ```
+
+`fp login` gives you a link, to sign in with your browser or SSO, and opens it (over SSH or with no display it only shows it, and it works from any device); authorize it and the terminal finishes on its own. That terminal gets your access in all your organizations until the session expires, so only authorize a link you just asked for. If the login started on a different network, you get an email once the session exists, and the page warns you where the deployment can tell. Without a terminal, or with `--json`, the link goes to stderr and the command waits for you, up to 10 minutes. Where nobody can open a link, as in CI, use an API key (`--api-key`) instead. A self-hosted deployment too old to have login links has to be upgraded first.
 
 ### Events
 
@@ -159,6 +285,9 @@ fp errors [OPTIONS]
 | `fp list hooks` | List hook names. |
 | `fp list tools` | List tool names. |
 | `fp list error_types` | List error types. |
+| `fp list trigger_events` | List hook trigger events. |
+| `fp list eval_envs` | List environments with evaluation results. |
+| `fp list metric_keys` | List evaluation metric keys. |
 
 ### Organizations
 
@@ -202,8 +331,8 @@ Permission tokens use `resource:action`, such as `events:add`. Repeat `--add`, c
 | `fp users show EMAIL` | Show a member and their grants. | — |
 | `fp users create EMAIL` | Add a member. | `--permission-set`; `--add`; `--remove` |
 | `fp users update EMAIL` | Change a member's grants. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | Disable sign-in. | `--yes`, `-y` |
-| `fp users enable EMAIL` | Re-enable sign-in. | `--yes`, `-y` |
+| `fp users disable EMAIL` | Remove the member from this organization. Their account and other organizations are untouched; invite them again to bring them back. | `--yes`, `-y` |
+| `fp users enable EMAIL` | Retired: Cloud now answers that removing a member no longer disables the account, and to invite them again with `fp users create`. | `--yes`, `-y` |
 
 ### Settings
 
@@ -291,8 +420,8 @@ Include context during creation when the first run needs it. Creation commits th
 
 | Command | Purpose | Options |
 | --- | --- | --- |
-| `fp issues list` | List issues. Archived issues are hidden. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
-| `fp issues count` | Count open or selected issue states. | `--state` |
+| `fp issues list` | List issues. Archived issues are hidden unless `--archived only` or `all`. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id`; filters `--agent-id`, `--env`, `--machine`, `--source`, `--audit-id`, `--assignee` (email, `me`, `unassigned`), `--archived`, `--search`, `--since` |
+| `fp issues count` | Count open or selected issue states. | `--state`; `--alert-id`; the same filters as `list` |
 | `fp issues show INCIDENT_ID` | Show issue details, comments, subscribers, and activity. | — |
 | `fp issues open` | Open a manual or alert-linked issue. | required `--summary`; optional `--title`, `--alert-id`, `--severity` |
 | `fp issues ack INCIDENT_ID` | Acknowledge an issue. | — |
@@ -301,7 +430,7 @@ Include context during creation when the first run needs it. Creation commits th
 | `fp issues close INCIDENT_ID` | Close an issue: you are done with it, fixed or not. A recurrence does not reopen it. | `--yes`, `-y` |
 | `fp issues archive INCIDENT_ID` | Take an issue off the board without changing how it ended. | — |
 | `fp issues unarchive INCIDENT_ID` | Put an archived issue back on the board. | — |
-| `fp issues clear` | Resolve every open issue in a scope, plus the audit findings behind them. Requires exactly one scope flag. | one of `--audit`, `--all-audits`, `--everything`; `--dry-run`; `--yes`, `-y` |
+| `fp issues clear` | Close and archive one audit's open issues and resolve the findings behind them. The cleared issues stay closed; a pattern that recurs opens a new issue. The command takes exactly one of `--audit`, `--all-audits` or `--everything`, but FailproofAI Cloud now accepts only `--audit` and answers the two wider scopes with `422`. | `--audit` (or `--all-audits`, `--everything`); `--dry-run`; `--yes`, `-y` |
 | `fp issues comment-list INCIDENT_ID` | List comments. | — |
 | `fp issues comment-add INCIDENT_ID` | Add a comment. | exactly one of `--body`, `--file` |
 | `fp issues comment-delete INCIDENT_ID COMMENT_ID` | Delete a comment. | `--yes`, `-y` |
@@ -309,16 +438,16 @@ Include context during creation when the first run needs it. Creation commits th
 | `fp issues subscribe INCIDENT_ID` | Subscribe yourself or another operator. | `--email` |
 | `fp issues unsubscribe INCIDENT_ID` | Remove a subscription. | `--email` |
 
-Valid issue states are `firing`, `acknowledged`, and `resolved`. Standalone issue severities are `info`, `warning`, and `critical`.
+Issues are called **insights** in the Cloud dashboard (**analyse → insights**). Valid issue states are `firing`, `acknowledged`, `resolved`, and `closed`. Standalone issue severities are `info`, `warning`, and `critical`.
 
-### Cloud assistant
+### Failproof agent
 
 | Command | Purpose | Options |
 | --- | --- | --- |
-| `fp agent health` | Check assistant availability and configuration. | — |
-| `fp agent models` | List available assistant models. | — |
+| `fp agent health` | Check the failproof agent's availability and configuration. | — |
+| `fp agent models` | List available models for the failproof agent. | — |
 | `fp agent chats` | List saved chats. | — |
-| `fp agent ask [MESSAGE]` | Start or continue a chat; reads stdin when the message is omitted. | `--chat`; `--model`; `--page-context` |
+| `fp agent ask [MESSAGE]` | Start or continue a chat; reads stdin when the message is omitted. | `--chat`; `--model`; `--page-context`; `--approve` |
 | `fp agent show CHAT_ID` | Show a saved conversation. | — |
 | `fp agent rename CHAT_ID` | Rename a conversation. | required `--title` |
 | `fp agent delete CHAT_ID` | Delete a conversation. | `--yes`, `-y` |
@@ -329,14 +458,14 @@ Cloud-managed policy versions. **Session-only** — every command here exits `2`
 
 | Command | Purpose | Options |
 | --- | --- | --- |
-| `fp policies list` | List policy versions. | `--json` |
-| `fp policies show POLICY_ID` | Show one policy, with its source. | — |
-| `fp policies publish NAME PATH` | Mint a version from a local `.mjs`. | `--description`; `--no-verify` |
+| `fp policies list` | List policy versions, with each one's kind (`regex`, `jev`, `both`) and Jev check names. | `--json` |
+| `fp policies show POLICY_ID` | Show one policy, with its source and its Jev checks. | — |
+| `fp policies publish NAME [PATH]` | Mint a version: JavaScript (`regex`, the default), Jev checks from a JSON file of declarations (`jev`), or both, where the JavaScript is reviewable by its own checks. | `--kind`; `--source`; `--semantic`; `--description`; `--no-verify` |
 | `fp policies enable POLICY_ID` | Add it back to every deployment it was removed from, minting a new generation on each. | `--yes`, `-y` |
 | `fp policies disable POLICY_ID` | Remove it from every deployment carrying it, minting a new generation on each. | `--yes`, `-y` |
 | `fp policies delete POLICY_ID` | Delete a policy version. | `--yes`, `-y` |
 | `fp policies test PATH` | Run a policy locally against a synthetic context. Applies each policy's `match` filter, so one that does not cover the given event/tool is reported `skipped` rather than run. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | Draft a policy with the assistant. Needs `policies:write`. | — |
+| `fp policies compose PROMPT` | Draft a policy with the failproof agent; by default it only prints the draft. Needs `policies:write`. | `--out`; `--publish POLICY_ID` |
 
 ### Fleet
 
@@ -345,12 +474,12 @@ Which machines run which policies.  **Session-only**, same reason as above.
 | Command | Purpose | Options |
 | --- | --- | --- |
 | `fp fleet list` | List enrolled machines and their deployment generation. | — |
-| `fp fleet show MACHINE_ID` | The policy set a machine currently runs. | — |
-| `fp fleet deploy MACHINE_ID` | **Replaces the machine's whole policy set.** Prints the plan and asks only on an interactive terminal without `--json`. | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
+| `fp fleet show MACHINE_ID` | The policy set a machine currently runs, the Jev mode FailproofAI Cloud derived from it, and the policy errors it reported. | — |
+| `fp fleet deploy MACHINE_ID` | **Replaces the machine's whole policy set.** Prints the plan and asks only on an interactive terminal without `--json`. Jev is on for a machine while a `jev` or `both` policy is deployed to it; trial one with `:observe`. | `--add`; `--remove`; `--set`; `--target POLICY=INTEGRATION[/agt_ID]` (scope one assignment to an integration or one agent; repeat to OR); `--all-agents POLICY` (clear that scope); `--create`; `--yes`, `-y` |
 | `fp fleet diff MACHINE_ID` | Compare a machine against another deployment. | — |
-| `fp fleet history MACHINE_ID` | Past deployments for a machine. | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | Reinstate a past generation's policy set, as a new generation. | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID` | Give a machine a readable name. | required `--name` |
+| `fp fleet history MACHINE_ID` | Past deployments for a machine, with the Jev mode each one had. | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | Reinstate a past generation's policy set as a new generation. | `--yes`, `-y` |
+| `fp fleet rename MACHINE_ID LABEL` | Give a machine a readable name. Needs `policies:write`. | — |
 
 ### Guardrails
 
@@ -366,7 +495,7 @@ What enforcement actually did. **Session-only**, same reason as above.
 | Flag | Description |
 | --- | --- |
 | `--json` | Emit machine-readable JSON. Errors include the failed request's `request_id`. |
-| `--base-url <url>` | Use a self-hosted or development dashboard. |
+| `--base-url <url>` | Use a self-hosted or development dashboard. It must be `https://`; plain `http://` is accepted only for `localhost` and loopback addresses. |
 | `--org <slug>` | Select an organization for this invocation. |
 | `--token <token>` | Override the saved user-session token. |
 | `--api-key <key>` | Authenticate automation with an API key; never saved. |
@@ -377,7 +506,7 @@ What enforcement actually did. **Session-only**, same reason as above.
 | `--version` | Print the unboxed version and exit. |
 | `--help`, `-h` | Show help. |
 
-`--api-key` is intended for automation. Login, organization switching, and assistant commands require a user session.
+`--api-key` is intended for automation. Login, organization switching, and failproof agent commands require a user session.
 
 ## Environment variables
 

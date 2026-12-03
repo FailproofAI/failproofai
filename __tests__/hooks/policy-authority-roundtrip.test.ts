@@ -15,19 +15,19 @@
  * is not what anybody decided.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync } from "node:fs";
+import { POLICY_PACK_FIXTURE_DIR } from "../helpers/policy-pack-fixture";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { POLICY_CATALOG } from "@/src/hooks/policy-catalog";
 import { SEMANTIC_REVIEWER_NAMES, resolvePolicyAuthority } from "@/src/hooks/policy-authority";
 import { installJevPoliciesPack, jevPoliciesPackRecord } from "../fixtures/jev-policies";
 import type { RegisteredPolicy } from "@/src/hooks/policy-types";
 
-const REPO = resolve(__dirname, "../..");
 const ENV_KEYS = [
   "FAILPROOFAI_HOME",
   "FAILPROOFAI_PACK_DIR",
@@ -122,10 +122,9 @@ describe("catalog → build-policy-pack → policies add → loader → registry
 
   beforeAll(async () => {
     packDir = mkdtempSync(join(tmpdir(), "fpai-authority-built-pack-"));
-    execFileSync("bun", ["scripts/build-policy-pack.mjs", "--out", packDir], {
-      cwd: REPO,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    // The pack's source moved to FailproofAI/policies; this is the frozen release
+    // bundle of it (see __tests__/helpers/policy-pack-fixture.ts).
+    cpSync(POLICY_PACK_FIXTURE_DIR, packDir, { recursive: true });
     manifest = JSON.parse(readFileSync(join(packDir, "failproofai-pack.json"), "utf8"));
     const assets: Record<string, Buffer> = {};
     for (const a of ["failproofai-pack.json", "failproofai-pack.mjs", "SHA256SUMS"]) {
@@ -318,7 +317,7 @@ describe("a third-party pack: its manifest decides, and only for its own policie
 
 describe("a cloud assignment → registry", () => {
   /** Write one content-addressed artifact per policy and an active.json naming them. */
-  function deploy(policies: Array<{ id: string; source: string; extra?: Record<string, unknown> }>): void {
+  function deploy(policies: Array<{ id: string; source: string; extra?: Record<string, unknown> }>, jevMode?: string): void {
     mkdirSync(join(cloudRoot, "artifacts"), { recursive: true });
     writeFileSync(
       join(cloudRoot, "active.json"),
@@ -330,6 +329,7 @@ describe("a cloud assignment → registry", () => {
           writeFileSync(join(cloudRoot, "artifacts", `${digest}.mjs`), source);
           return { id, version: 3, sha256: digest, path: `artifacts/${digest}.mjs`, ...extra };
         }),
+        ...(jevMode ? { jevMode } : {}),
       }),
     );
   }
@@ -339,25 +339,39 @@ describe("a cloud assignment → registry", () => {
       ${claim} fn: async () => allow() });
   `;
 
+  const assignments = () => [
+    {
+      id: "org-db-guard",
+      source: hookSource("db-guard"),
+      extra: { authority: "reviewable", reviewedBy: ["database-destruction"] },
+    },
+    {
+      id: "org-plain",
+      source: hookSource("plain", `authority: "reviewable", reviewedBy: ["secret-exposure"],`),
+    },
+  ];
+
+  // CONTRACT C10.5: a Cloud assignment's `reviewedBy` names its OWN Cloud Jev
+  // checks, which run on FailproofAI Cloud — registered as `cloud:<id>/<name>`
+  // while Cloud's Jev mode asks, never satisfied by a pack's check of the name.
   it("takes authority from the assignment, is hard by default, and ignores the artifact's own claim", async () => {
-    deploy([
-      {
-        id: "org-db-guard",
-        source: hookSource("db-guard"),
-        extra: { authority: "reviewable", reviewedBy: ["database-destruction"] },
-      },
-      {
-        id: "org-plain",
-        source: hookSource("plain", `authority: "reviewable", reviewedBy: ["secret-exposure"],`),
-      },
-    ]);
+    deploy(assignments(), "enforce");
     const registered = await registeredAfterOneEvent();
     expect(authorityOf(registered.get("cloud/org-db-guard@3/db-guard"))).toEqual({
       authority: "reviewable",
-      reviewedBy: ["database-destruction"],
+      reviewedBy: ["cloud:org-db-guard/database-destruction"],
     });
     // Central enforcement is not weakened by default, nor by the code itself.
     expect(authorityOf(registered.get("cloud/org-plain@3/plain"))).toEqual({ authority: "hard" });
+  });
+
+  it("is hard, whatever an installed pack declares, while FailproofAI Cloud sets no Jev mode that asks", async () => {
+    for (const mode of [undefined, "off"]) {
+      vi.resetModules();
+      deploy(assignments(), mode);
+      const registered = await registeredAfterOneEvent();
+      expect(authorityOf(registered.get("cloud/org-db-guard@3/db-guard")), String(mode)).toEqual({ authority: "hard" });
+    }
   });
 
   it("makes a malformed assignment hard without refusing the deployment", async () => {

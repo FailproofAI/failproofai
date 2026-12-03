@@ -33,12 +33,6 @@ vi.mock("../../src/hooks/safe-config-write", async () => {
   };
 });
 
-vi.mock("../../src/hooks/install-prompt", () => ({
-  promptPolicySelection: vi.fn(() =>
-    Promise.resolve(["block-sudo", "block-env-files", "sanitize-jwt"]),
-  ),
-}));
-
 vi.mock("../../src/hooks/hooks-config", () => ({
   readHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
   // listHooks resolves the project root by walking up to the nearest
@@ -50,6 +44,7 @@ vi.mock("../../src/hooks/hooks-config", () => ({
     config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : [])),
   writeHooksConfig: vi.fn(),
   readScopedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  projectEnabledPolicies: vi.fn(() => []),
   writeScopedHooksConfig: vi.fn(),
   getConfigPathForScope: vi.fn((scope: string, cwd?: string) => {
     if (scope === "user") return globalPolicyConfigFile();
@@ -95,6 +90,15 @@ vi.mock("../../src/hooks/custom-hooks-loader", () => ({
 const USER_SETTINGS_PATH = resolve(homedir(), ".claude", "settings.json");
 const PROJECT_SETTINGS_PATH = resolve(process.cwd(), ".claude", "settings.json");
 const LOCAL_SETTINGS_PATH = resolve(process.cwd(), ".claude", "settings.local.json");
+
+// Self Reports MCP registration has its own suite (self-report-install.test.ts);
+// here only the calls into it are checked.
+vi.mock("../../src/hooks/self-report-install", () => ({
+  syncSelfReportMcp: vi.fn(() => []),
+  removeSelfReportMcp: vi.fn(() => []),
+  selfReportSyncLines: vi.fn(() => []),
+  selfReportSummary: vi.fn(() => null),
+}));
 
 describe("hooks/manager", () => {
   beforeEach(() => {
@@ -175,8 +179,35 @@ describe("hooks/manager", () => {
         expect(hook.__failproofai_hook__).toBe(true);
         expect(hook.type).toBe("command");
         expect(hook.timeout).toBe(60);
-        expect(hook.command).toBe(`"/usr/local/bin/failproofai" --hook ${eventType}`);
+        expect(hook.command).toBe(`"/usr/local/bin/failproofai" --hook ${eventType} --agent-scope user`);
       }
+    });
+
+    it("syncs the Self Reports MCP server for the agents it just hooked, with the hooks' binary", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const sr = await import("../../src/hooks/self-report-install");
+
+      const { installHooks } = await import("../../src/hooks/manager");
+      await installHooks();
+
+      expect(sr.syncSelfReportMcp).toHaveBeenCalledWith({
+        quiet: true,
+        alsoHooked: ["claude"],
+        binaryPath: "/usr/local/bin/failproofai",
+      });
+    });
+
+    it("a project-scope install never touches the agents' user-wide MCP configs", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const sr = await import("../../src/hooks/self-report-install");
+      vi.mocked(sr.syncSelfReportMcp).mockClear();
+
+      const { installHooks } = await import("../../src/hooks/manager");
+      await installHooks(undefined, "project", "/tmp/some-project");
+
+      expect(sr.syncSelfReportMcp).not.toHaveBeenCalled();
     });
 
     // `--install` with no names WIRES HOOKS. It does not choose policies, and
@@ -194,12 +225,10 @@ describe("hooks/manager", () => {
       vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: ["block-sudo"] });
 
       const { installHooks } = await import("../../src/hooks/manager");
-      const { promptPolicySelection } = await import("../../src/hooks/install-prompt");
       const { writeScopedHooksConfig } = await import("../../src/hooks/hooks-config");
 
       await installHooks();
 
-      expect(promptPolicySelection).not.toHaveBeenCalled();
       // Written back UNCHANGED — not re-derived, not defaulted, not widened.
       expect(writeScopedHooksConfig).toHaveBeenCalledWith(
         { enabledPolicies: ["block-sudo"] },
@@ -214,11 +243,9 @@ describe("hooks/manager", () => {
 
       const { installHooks } = await import("../../src/hooks/manager");
       const { writeScopedHooksConfig } = await import("../../src/hooks/hooks-config");
-      const { promptPolicySelection } = await import("../../src/hooks/install-prompt");
 
       await installHooks(["all"]);
 
-      expect(promptPolicySelection).not.toHaveBeenCalled();
       expect(writeScopedHooksConfig).toHaveBeenCalledWith(
         { enabledPolicies: expect.arrayContaining(["block-sudo", "block-rm-rf", "sanitize-jwt"]) },
         "user",
@@ -271,6 +298,169 @@ describe("hooks/manager", () => {
 
       expect(addPack).not.toHaveBeenCalled();
       expect(setPackPolicyEnabled).not.toHaveBeenCalled();
+    });
+
+    // A `failproofai/<name>` carried from an older config, or a stale name, used
+    // to reach the pack's `only` verbatim, which refuses the whole install.
+    it("hands the pack bare, known names only, whatever the saved config spelled", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({
+        enabledPolicies: ["failproofai/block-rm-rf", "block-sudoo"],
+      });
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo"]);
+        // And the stale `block-sudoo` is not announced as enabled.
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Enabled 2 policies: block-rm-rf, block-sudo/);
+        expect(out).not.toMatch(/block-sudoo|failproofai\/block-rm-rf/);
+      } finally {
+        log.mockRestore();
+      }
+
+      expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf", "block-sudo"] });
+    });
+
+    // With only somebody else's pack installed, switching nothing on and
+    // announcing the name enabled would enforce nothing: ours is fetched for
+    // the names that pack lacks, and a name it carries is switched on in it.
+    it("fetches ours for names an installed third-party pack lacks, and switches on the ones it carries", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/guards", policies: [{ name: "block-sudo" }] }],
+        errors: [],
+      } as never);
+      const { addPack, setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: true } as never);
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo", "block-rm-rf"]);
+        expect(setPackPolicyEnabled).toHaveBeenCalledWith("acme/guards", "block-sudo", true);
+        expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf"] });
+      } finally {
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+      }
+    });
+
+    // A name carried from the saved config, which an installed observe-mode pack
+    // declares: observe packs log and never decide, so ours is fetched for it.
+    it("does not count an observe-mode pack as providing a carried name: ours is fetched for it", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: ["block-rm-rf"] });
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/watch", effect: "observe", policies: [{ name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-sudo"]);
+        expect(addPack).toHaveBeenCalledWith(expect.any(String), { only: ["block-rm-rf", "block-sudo"] });
+      } finally {
+        vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: [] });
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+      }
+    });
+
+    it("does not announce a policy it could not switch on in the installed pack, and exits non-zero", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: ["block-rm-rf"] });
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "acme/guards", policies: [{ name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: false, reason: "installed.json is unreadable" } as never);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const savedExit = process.exitCode;
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        // `block-sudo` is in no installed pack, so the classifier passes it on;
+        // `block-rm-rf` is carried from the saved config, and acme/guards
+        // carries it, so this step tries to switch it on there and fails.
+        // Thrown after the hooks are written, so both CLI callers exit non-zero.
+        await expect(installHooks(["block-sudo"])).rejects.toThrow(/policy pack was not installed/);
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Couldn't turn on block-rm-rf in acme\/guards \(installed\.json is unreadable\)/);
+        expect(out).not.toMatch(/Enabled \d+ polic/);
+      } finally {
+        log.mockRestore();
+        process.exitCode = savedExit;
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+        vi.mocked(readScopedHooksConfig).mockReturnValue({ enabledPolicies: [] });
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+      }
+    });
+
+    it("fetches nothing when an installed pack carries every requested name", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const manifest = await import("../../src/hooks/pack-manifest");
+      vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(true);
+      vi.mocked(manifest.readInstalledPacks).mockReturnValue({
+        packs: [{ id: "FailproofAI/policies", policies: [{ name: "block-sudo" }, { name: "block-rm-rf" }] }],
+        errors: [],
+      } as never);
+      const { addPack, setPackPolicyEnabled } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockClear();
+      vi.mocked(setPackPolicyEnabled).mockReturnValue({ ok: true } as never);
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["block-rm-rf"]);
+        expect(addPack).not.toHaveBeenCalled();
+        expect(setPackPolicyEnabled).toHaveBeenCalledWith("FailproofAI/policies", "block-rm-rf", true);
+      } finally {
+        vi.mocked(manifest.hasInstalledRegexPacks).mockReturnValue(false);
+        vi.mocked(manifest.readInstalledPacks).mockReturnValue({ packs: [], errors: [] });
+        vi.mocked(setPackPolicyEnabled).mockReturnValue(true as never);
+      }
+    });
+
+    // Nothing enforces a name in config without a pack behind it any more, so a
+    // failed fetch must not be reported as enabled policies.
+    it("does not report policies enabled when the pack cannot be fetched, and exits non-zero", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("{}");
+      const { addPack } = await import("../../src/hooks/pack-store");
+      vi.mocked(addPack).mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND github.com"));
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const savedExit = process.exitCode;
+      try {
+        const { installHooks } = await import("../../src/hooks/manager");
+        // Thrown after the hooks are written, so both CLI callers exit non-zero.
+        await expect(installHooks(["block-sudo"])).rejects.toThrow(/policy pack was not installed/);
+        const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(out).toMatch(/Couldn't fetch the policy pack \(getaddrinfo ENOTFOUND github\.com\), so this policy is not enforced/);
+        expect(out).not.toMatch(/Enabled 1 policy/);
+      } finally {
+        log.mockRestore();
+        process.exitCode = savedExit;
+      }
     });
 
     it("preserves existing non-failproofai hooks", async () => {
@@ -327,7 +517,7 @@ describe("hooks/manager", () => {
 
       expect(written.hooks.PreToolUse).toHaveLength(1);
       expect(written.hooks.PreToolUse[0].hooks[0].command).toBe(
-        '"/usr/local/bin/failproofai" --hook PreToolUse',
+        '"/usr/local/bin/failproofai" --hook PreToolUse --agent-scope user',
       );
     });
 
@@ -358,7 +548,7 @@ describe("hooks/manager", () => {
       const [, content] = vi.mocked(writeFileSync).mock.calls[0];
       const written = JSON.parse(content as string);
       const hook = written.hooks.PreToolUse[0].hooks[0];
-      expect(hook.command).toBe('"C:\\Program Files\\failproofai\\failproofai.exe" --hook PreToolUse');
+      expect(hook.command).toBe('"C:\\Program Files\\failproofai\\failproofai.exe" --hook PreToolUse --agent-scope user');
 
       Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
     });
@@ -406,7 +596,7 @@ describe("hooks/manager", () => {
 
       for (const [eventType, matchers] of Object.entries(written.hooks)) {
         const hook = (matchers as Array<{ hooks: Array<Record<string, unknown>> }>)[0].hooks[0];
-        expect(hook.command).toBe(`npx -y failproofai --hook ${eventType}`);
+        expect(hook.command).toBe(`npx -y failproofai --hook ${eventType} --agent-scope project`);
       }
     });
 
@@ -421,7 +611,7 @@ describe("hooks/manager", () => {
       const written = JSON.parse(content as string);
 
       const hook = written.hooks.PreToolUse[0].hooks[0];
-      expect(hook.command).toBe('"/usr/local/bin/failproofai" --hook PreToolUse');
+      expect(hook.command).toBe('"/usr/local/bin/failproofai" --hook PreToolUse --agent-scope user');
     });
 
     it("local scope uses absolute binary path, not npx", async () => {
@@ -435,7 +625,7 @@ describe("hooks/manager", () => {
       const written = JSON.parse(content as string);
 
       const hook = written.hooks.PreToolUse[0].hooks[0];
-      expect(hook.command).toBe('"/usr/local/bin/failproofai" --hook PreToolUse');
+      expect(hook.command).toBe('"/usr/local/bin/failproofai" --hook PreToolUse --agent-scope local');
     });
 
     it("re-install on project scope migrates absolute-path hooks to npx format", async () => {
@@ -465,7 +655,7 @@ describe("hooks/manager", () => {
       const written = JSON.parse(content as string);
 
       expect(written.hooks.PreToolUse[0].hooks[0].command).toBe(
-        "npx -y failproofai --hook PreToolUse",
+        "npx -y failproofai --hook PreToolUse --agent-scope project",
       );
     });
 
@@ -498,7 +688,7 @@ describe("hooks/manager", () => {
       const logs = vi.mocked(console.log).mock.calls.map((c) => c[0]);
       expect(logs.some((l: unknown) => typeof l === "string" && (l as string).includes("npx -y failproofai"))).toBe(true);
       expect(logs.some((l: unknown) => typeof l === "string" && (l as string).includes("committed to git"))).toBe(true);
-      expect(logs.some((l: unknown) => typeof l === "string" && (l as string).includes("Binary:"))).toBe(false);
+      expect(logs.some((l: unknown) => typeof l === "string" && /^ {2}binary +\S/.test(l as string))).toBe(false);
     });
 
     it("install at local scope writes to {cwd}/.claude/settings.local.json", async () => {
@@ -566,7 +756,7 @@ describe("hooks/manager", () => {
       await installHooks(["all"], "user");
 
       expect(console.log).toHaveBeenCalledWith(
-        expect.stringContaining("Warning: Failproof AI hooks are also installed"),
+        expect.stringContaining("Hooks are also installed at"),
       );
     });
 
@@ -834,6 +1024,22 @@ describe("hooks/manager", () => {
   });
 
   describe("removeHooks", () => {
+    it("removes the Self Reports MCP server for the agents whose user-scope hooks go", async () => {
+      vi.mocked(existsSync).mockReturnValue(false);
+      const sr = await import("../../src/hooks/self-report-install");
+      const { removeHooks } = await import("../../src/hooks/manager");
+
+      await removeHooks(undefined, "all", undefined, { cli: ["claude", "codex"] });
+      expect(sr.removeSelfReportMcp).toHaveBeenCalledWith({ agents: ["claude", "codex"], quiet: true });
+
+      vi.mocked(sr.removeSelfReportMcp).mockClear();
+      await removeHooks(undefined, "project", undefined, { cli: ["claude"] });
+      expect(sr.removeSelfReportMcp).not.toHaveBeenCalled();
+
+      await removeHooks(["block-sudo"], "user", undefined, { cli: ["claude"] });
+      expect(sr.removeSelfReportMcp).not.toHaveBeenCalled();
+    });
+
     it("removes only failproofai hooks, preserving others", async () => {
       vi.mocked(existsSync).mockReturnValue(true);
       const settings = {
@@ -1179,7 +1385,9 @@ describe("hooks/manager", () => {
     // it off. What the listing renders now — packs, convention files, cloud —
     // is covered against real files in `policies-listing.test.ts`; these keep
     // the mock-level contract that survived.
-    it("says nothing is installed, without naming policies this build no longer runs", async () => {
+    it("says nothing is enforcing on an empty machine, without naming policies this build no longer runs", async () => {
+      // "nothing installed" became the redesign's generic line and next step
+      // (D14, D18) — deliberately; the half that matters here is unchanged.
       const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
       vi.mocked(readMergedHooksConfig).mockReturnValue({ enabledPolicies: [] });
       vi.mocked(existsSync).mockReturnValue(false);
@@ -1188,15 +1396,38 @@ describe("hooks/manager", () => {
       await listHooks();
       const output = vi.mocked(console.log).mock.calls.map((c) => c[0]).join("\n");
 
-      expect(output).toContain("nothing installed");
+      expect(output).toContain("Policies are not enforcing yet.");
+      expect(output).toContain("Turn on ours:  failproofai policies add FailproofAI/policies");
       // Naming a builtin here would advertise enforcement that is not happening.
       expect(output).not.toContain("sanitize-jwt");
       expect(output).not.toContain("block-sudo");
     });
 
     it("warns when hooks exist in multiple scopes", async () => {
+      // The screen has one attention line (D14), and "not enforcing" outranks
+      // this one — so the machine gets a pack with a policy on, which leaves the
+      // scopes as the most severe thing to say.
       const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+      const { readInstalledPacks } = await import("../../src/hooks/pack-manifest");
       vi.mocked(readMergedHooksConfig).mockReturnValue({ enabledPolicies: [] });
+      vi.mocked(readInstalledPacks).mockReturnValue({
+        packs: [
+          {
+            id: "acme/ops",
+            version: "1.0.0",
+            source: "github:acme/ops@v1.0.0",
+            path: "/tmp/none.mjs",
+            sha256: "0".repeat(64),
+            effect: "enforce",
+            enabled: null,
+            clis: null,
+            policies: [
+              { name: "block-prod-deploy", description: "d", category: "Ops", defaultEnabled: true, match: {} },
+            ],
+          },
+        ],
+        errors: [],
+      } as never);
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(readFileSync).mockReturnValue(
         JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command: "failproofai --hook PreToolUse" }] }] } }),
@@ -1207,6 +1438,7 @@ describe("hooks/manager", () => {
       const output = vi.mocked(console.log).mock.calls.map((c) => c[0]).join("\n");
 
       expect(output).toMatch(/multiple scopes/i);
+      expect(output).toContain("failproofai policies --uninstall --scope <scope>");
     });
   });
 });

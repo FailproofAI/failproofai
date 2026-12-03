@@ -17,12 +17,15 @@ from . import orgs as orgsmod
 from ._context import AppState
 from ._version import __version__
 from .commands import (
+    account_cmds,
     agent_cmds,
     alerts_cmds,
     audits_cmds,
     auth_cmds,
+    dashboards_cmds,
     errors_cmds,
     evals_cmds,
+    evaluators_cmds,
     events_cmds,
     fleet_cmds,
     guardrails_cmds,
@@ -33,6 +36,7 @@ from .commands import (
     policies_cmds,
     queries_cmds,
     sessions_cmds,
+    sentiment_cmds,
     settings_cmds,
     usage_cmds,
     users_cmds,
@@ -47,7 +51,7 @@ on failure a `{"error": …, "exit_code": …}` object on **stdout** too; human 
 
 **Getting started**
 
-* `fp --base-url https://cloud.example.com login` — email a one-time code, then paste it
+* `fp --base-url https://cloud.example.com login` — authorize from a browser
 * `fp whoami` — confirm who you are and your permissions
 * `fp --json sessions --since 24h` — run a query (results are newest-first)
 
@@ -370,6 +374,9 @@ def main(
             f"'{resolved_base}' must start with http:// or https://.",
             param_hint="--base-url",
         )
+    # Plain http to another host is refused where a request is built, in
+    # `_context.resolved_base_url`, not here: this callback runs before Click parses
+    # a subcommand's `--help`, so refusing here would break `fp <command> --help`.
     # TLS verification, resolved AFTER the base URL because the saved preference
     # is only honoured for the URL it was granted for.
     #
@@ -377,7 +384,7 @@ def main(
     # `fp --base-url https://dash.internal --insecure login` against a self-signed
     # dev box — the use its own help text names — left verification off for the
     # next `fp --base-url https://app.befailproof.ai login`, which is the request
-    # that carries the OTP and receives the session token, and for `fp keys
+    # that receives the session token, and for `fp keys
     # create`, which carries a freshly minted API key in the body. `clear_token`
     # deliberately preserves `insecure` across a logout, so it outlived the
     # session it was set for. An explicit flag still wins, for both values.
@@ -452,6 +459,9 @@ orgs_cmds.register(app)
 events_cmds.register(app)
 sessions_cmds.register(app)
 evals_cmds.register(app)
+evaluators_cmds.register(app)
+dashboards_cmds.register(app)
+sentiment_cmds.register(app)
 errors_cmds.register(app)
 usage_cmds.register(app)
 list_cmds.register(app)
@@ -466,6 +476,7 @@ agent_cmds.register(app)
 policies_cmds.register(app)
 fleet_cmds.register(app)
 guardrails_cmds.register(app)
+account_cmds.register(app)
 
 
 def _elapsed_ms(start: float) -> int:

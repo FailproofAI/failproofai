@@ -52,6 +52,15 @@ export function enterSandbox(): CorpusSandbox {
   const packs = join(root, "packs");
   mkdirSync(fpHome, { recursive: true });
   mkdirSync(packs, { recursive: true });
+  // Self Reports off. The golden was recorded before Self Reports existed, and
+  // on by default it now answers Factory's SessionStart with its instructions
+  // and adds a one-time hint after a failed tool call: intended, and pinned
+  // in __tests__/hooks/self-report-hint.test.ts, not here, where the claim is
+  // only that Jev unconfigured changes nothing.
+  writeFileSync(
+    join(fpHome, "self-report.json"),
+    JSON.stringify({ version: 1, enabled: false, source: "local", categories: [], guidance: null, mcp: { port: 4319, url: "http://127.0.0.1:4319/mcp" }, updatedAt: "" }),
+  );
   process.env.HOME = home;
   process.env.FAILPROOFAI_HOME = fpHome;
   process.env.FAILPROOFAI_PACK_DIR = packs;
@@ -106,12 +115,10 @@ export async function runHandlerCorpus(add: AddHandler, sandbox: CorpusSandbox):
   writeFileSync(join(fpHome, "policies-config.json"), JSON.stringify({ enabledPolicies: CORPUS_BUILTINS }));
   const { evaluateHookEvent } = await import("../../../src/hooks/handler");
   const store = await import("../../../src/hooks/hook-activity-store");
-  const { clearGitBranchCache } = await import("../../../src/hooks/builtin-policies");
   let n = 0;
   try {
     for (const cli of MATRIX_CLIS) {
       for (const c of handlerCorpus()) {
-        clearGitBranchCache();
         // A fresh store per case, so the rows read back are exactly this case's.
         store._resetForTest(join(sandbox.root, "activity", String(n++)));
         const outcome = await evaluateHookEvent(c.event, cli, JSON.stringify(c.payload), { awaitTelemetryFlush: false });

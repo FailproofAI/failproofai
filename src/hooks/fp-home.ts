@@ -139,6 +139,14 @@ export const versionFile = (home?: string) => atHome(home, "VERSION");
 /** Non-secret configuration. World-readable by design; never holds a token. */
 export const configFile = (home?: string) => atHome(home, "config.json");
 
+export const otelAgentStateDir = (home?: string) => atHome(home, "state", "otel-agents");
+export const otelAgentStateFile = (agent: string) => {
+  if (!["claude", "codex", "copilot"].includes(agent)) throw new Error("Unknown OTEL agent.");
+  return resolve(otelAgentStateDir(), `${agent}.json`);
+};
+export const otlpSpoolDir = (home?: string) => atHome(home, "state", "spool-otlp");
+export const otlpHealthFile = (home?: string) => atHome(home, "state", "otlp-health.json");
+
 /**
  * Every credential, owner-only.
  *
@@ -156,6 +164,9 @@ export const credentialsFile = (home?: string) => atHome(home, "credentials.json
  * `src/hooks/semantic/jev-config.ts`.
  */
 export const jevConfigFile = (home?: string) => atHome(home, "jev.json");
+
+/** Owner-only inventory maintained by failproofaid. Paths stay on this machine. */
+export const agentRosterFile = (home?: string) => atHome(home, "agents", "roster.json");
 
 // ── Daemon binaries ──────────────────────────────────────────────────────────
 
@@ -399,7 +410,7 @@ export const collectorHealthFile = (home?: string) => resolve(stateDir(home), "c
 /** Per-session enforcement pauses, keyed by a hash of the session id. */
 export const sessionPauseDir = () => resolve(stateDir(), "sessions");
 /**
- * The semantic (Jev) evaluator's local state: `sessions/<id>.json` holds the
+ * The semantic (Jev) evaluator's local state: `sessions/<profile>/<id>.json` holds the
  * human prompts recorded at `UserPromptSubmit`, and `verdicts.jsonl` one row
  * per semantic evaluation. Written only when a Jev config (BYOK) is present.
  */
@@ -463,6 +474,13 @@ export const onboardingAttemptFile = (home?: string) =>
  * "failproofai reorganised … Removed 1 item(s) from the old layout."
  */
 export const lastVersionFile = (home?: string) => resolve(stateDir(home), "last-version");
+/**
+ * The CLI version whose upgrade steps (`failproofai update`: Hermes profiles,
+ * gateway restarts) last finished on this machine. `config` runs them when it
+ * differs, so the first setup after an `npm i -g` leaves no gateway on the plugin
+ * it loaded before. Separate from `last-version`, which any first command writes.
+ */
+export const updatedVersionFile = (home?: string) => resolve(stateDir(home), "updated-version");
 export const onboardingLockFile = (home?: string) => resolve(stateDir(home), "onboarding.lock");
 export const codexSessionPathsFile = (home?: string) => resolve(stateDir(home), "codex-session-paths.json");
 
@@ -576,6 +594,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // the collector preferences, `[audit] auto`, the telemetry opt-out, and
   // `collector.sources.*.extra_paths` — the entire output of `harness add-path`.
   { path: configFile, class: "user-typed" },
+  { path: otelAgentStateDir, class: "user-typed" },
   // The builtin enable/disable set and per-policy params. `resetHome` used to
   // clear this and carry eight named keys back over; it is simply kept now.
   { path: globalPolicyConfigFile, class: "user-typed" },
@@ -602,6 +621,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // these is PERMANENT and not merely slow is `cursorsDir` below: the watermark
   // has already advanced past them, so nothing will ever read that range again.
   { path: spoolDir, class: "undelivered" },
+  { path: otlpSpoolDir, class: "undelivered" },
   { path: failedDir, class: "undelivered" },
   // The SDK spool (`events/` + `failed/`), same argument.
   { path: customAgentsDir, class: "undelivered" },
@@ -646,6 +666,9 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // history the user was already told about. Kept OUT of `auditSessionFile`
   // precisely so both survive a sign-out.
   { path: auditMachineFile, class: "identity" },
+  // Profile IDs are stable across restarts and renames. A reset that deleted
+  // this file would make Cloud's exact-profile assignments match nobody.
+  { path: agentRosterFile, class: "identity" },
 
   // ── May be dropped: rebuilt on demand ──
   // NOTE: `auditDir` itself is deliberately absent. Layout 4 made it MIXED — it
@@ -657,6 +680,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   { path: auditCacheDir, class: "derived" },
   { path: auditScheduleFile, class: "derived" },
   { path: collectorHealthFile, class: "derived" },
+  { path: otlpHealthFile, class: "derived" },
   { path: codexSessionPathsFile, class: "derived" },
   { path: shimsDir, class: "derived" },
   { path: sessionPauseDir, class: "derived" },
@@ -667,6 +691,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   { path: semanticDir, class: "derived" },
   { path: logsDir, class: "derived" },
   { path: lastVersionFile, class: "derived" },
+  { path: updatedVersionFile, class: "derived" },
   { path: launcherMarker, class: "derived" },
   { path: onboardingLockFile, class: "derived" },
   { path: onboardingAttemptFile, class: "derived" },

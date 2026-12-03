@@ -60,6 +60,72 @@ fn parked(dir: &Path) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_later_chunk_credential_refusal_preserves_all_bytes_and_can_be_resent() {
+    use fpai_collect::uploader::OnCredentialRefusal;
+    use wiremock::matchers::body_string;
+
+    for status in [401, 403] {
+        for policy in [OnCredentialRefusal::Park, OnCredentialRefusal::Drop] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(body_string("{ \"n\": 2 }\n"))
+                .respond_with(ResponseTemplate::new(status))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({"accepted": 1, "skipped": 0})),
+                )
+                .mount(&server)
+                .await;
+            let failed = tmpdir("later-credential");
+            let batch = failed.join("original.a1.c401.jsonl");
+            let original = b"{ \"n\": 1 }\n{ \"n\": 2 }\n{ \"n\": 3 }\n";
+            fs::write(&batch, original).unwrap();
+            let up = uploader(&server, &failed).with_max_upload_bytes(11);
+
+            let result = up.upload_file_with(&batch, policy).await;
+            assert!(matches!(result, Err(UploadError::Client { status: s }) if s == status));
+            let requests = server.received_requests().await.unwrap();
+            assert_eq!(requests.len(), 2, "the third chunk was never sent");
+            assert_eq!(requests[0].body, b"{ \"n\": 1 }\n");
+            assert_eq!(requests[1].body, b"{ \"n\": 2 }\n");
+            let names = parked(&failed);
+            assert_eq!(names, [format!("original.a2.r1.c{status}.jsonl")]);
+            let retained = failed.join(&names[0]);
+            assert_eq!(
+                fs::read(&retained).unwrap(),
+                original,
+                "{policy:?}/{status}"
+            );
+
+            server.reset().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({"accepted": 1, "skipped": 0})),
+                )
+                .expect(3)
+                .mount(&server)
+                .await;
+            up.upload_file_with(&retained, policy).await.unwrap();
+            assert!(parked(&failed).is_empty());
+            let resent: Vec<u8> = server
+                .received_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .flat_map(|request| request.body)
+                .collect();
+            assert_eq!(resent, original, "accepted and unsent chunks all survive");
+            server.verify().await;
+            fs::remove_dir_all(failed).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_2xx_with_an_accepting_ack_deletes_the_batch() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -860,4 +926,491 @@ async fn an_unset_machine_id_is_sent_as_unknown() {
 
     fs::remove_dir_all(&spool).ok();
     fs::remove_dir_all(&failed).ok();
+}
+
+#[tokio::test]
+async fn temporary_rejections_outlive_the_old_poison_budget_and_recover() {
+    use fpai_collect::uploader::ParkedName;
+    for status in [408, 429, 500, 503] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(20)
+            .mount(&server)
+            .await;
+        let spool = tmpdir("long-outage");
+        let failed = tmpdir("long-outage-failed");
+        let mut file = write_batch(&spool, "outage.jsonl", 2);
+        let original = fs::read(&file).unwrap();
+        let up = uploader(&server, &failed);
+        for round in 1..=4 {
+            assert!(up.upload_file(&file).await.is_err());
+            let names = parked(&failed);
+            assert_eq!(names.len(), 1);
+            let state = ParkedName::parse(&names[0]);
+            assert_eq!(state.attempt, round);
+            assert!(state.is_auto_retryable(), "{status}: {state:?}");
+            file = failed.join(&names[0]);
+            assert_eq!(fs::read(&file).unwrap(), original);
+        }
+        server.verify().await;
+        server.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"accepted": 2, "skipped": 0})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        up.upload_file(&file).await.unwrap();
+        assert!(!file.exists());
+        server.verify().await;
+        fs::remove_dir_all(spool).unwrap();
+        fs::remove_dir_all(failed).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn outages_do_not_spend_the_partial_ack_budget() {
+    use fpai_collect::uploader::ParkedName;
+    for recover in [true, false] {
+        let server = MockServer::start().await;
+        let spool = tmpdir("outage-partial");
+        let failed = tmpdir("outage-partial-failed");
+        let mut file = write_batch(&spool, "mixed.jsonl", 2);
+        let original = fs::read(&file).unwrap();
+        let up = uploader(&server, &failed);
+        for skipped in 1..=3 {
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(500))
+                .expect(20)
+                .mount(&server)
+                .await;
+            for _ in 0..4 {
+                up.upload_file(&file).await.unwrap_err();
+                let names = parked(&failed);
+                assert_eq!(names.len(), 1);
+                file = failed.join(&names[0]);
+                let state = ParkedName::parse(&names[0]);
+                assert!(state.is_auto_retryable());
+                assert_eq!(state.skipped_attempts, skipped - 1);
+                assert_eq!(fs::read(&file).unwrap(), original);
+            }
+            server.verify().await;
+            server.reset().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({"accepted": 1, "skipped": 1})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            assert!(matches!(
+                up.upload_file(&file).await,
+                Err(UploadError::PartiallySkipped { .. })
+            ));
+            let names = parked(&failed);
+            assert_eq!(names.len(), 1);
+            file = failed.join(&names[0]);
+            let state = ParkedName::parse(&names[0]);
+            assert_eq!(state.skipped_attempts, skipped);
+            assert_eq!(state.poison, skipped == 3);
+            assert_eq!(fs::read(&file).unwrap(), original);
+            assert_eq!(up.metrics().skipped_total.load(Ordering::Relaxed), 1);
+            server.verify().await;
+            server.reset().await;
+            if recover {
+                assert!(state.is_auto_retryable());
+                Mock::given(method("POST"))
+                    .respond_with(
+                        ResponseTemplate::new(200)
+                            .set_body_json(serde_json::json!({"accepted": 2, "skipped": 0})),
+                    )
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+                up.upload_file(&file).await.unwrap();
+                assert!(!file.exists());
+                server.verify().await;
+                break;
+            }
+        }
+        fs::remove_dir_all(spool).unwrap();
+        fs::remove_dir_all(failed).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn outages_followed_by_a_client_rejection_keep_credential_recovery_available() {
+    use fpai_collect::uploader::ParkedName;
+    for status in [401, 403, 422] {
+        let server = MockServer::start().await;
+        let failed = tmpdir("outage-client");
+        // Legacy outage state has no skipped-ack history, even at saturation.
+        let file = write_batch(&failed, "mixed.a4294967295.jsonl", 2);
+        let original = fs::read(&file).unwrap();
+        let up = uploader(&server, &failed);
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert!(
+            matches!(up.upload_file(&file).await, Err(UploadError::Client { status: s }) if s == status)
+        );
+        let names = parked(&failed);
+        assert_eq!(names.len(), 1);
+        let state = ParkedName::parse(&names[0]);
+        assert_eq!(state.attempt, u32::MAX);
+        assert_eq!(state.client_status, Some(status));
+        assert_eq!(state.client_attempts, 1);
+        assert!(!state.poison);
+        assert!(!state.is_auto_retryable());
+        assert_eq!(fs::read(failed.join(&names[0])).unwrap(), original);
+        server.verify().await;
+        server.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"accepted": 2, "skipped": 0})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        up.upload_file(&failed.join(&names[0])).await.unwrap();
+        assert!(parked(&failed).is_empty());
+        server.verify().await;
+        fs::remove_dir_all(failed).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn network_failures_outlive_the_poison_budget_without_losing_bytes() {
+    use fpai_collect::uploader::ParkedName;
+    let spool = tmpdir("network-outage");
+    let failed = tmpdir("network-outage-failed");
+    let mut file = write_batch(&spool, "network.jsonl", 1);
+    let original = fs::read(&file).unwrap();
+    let up = Uploader::new(
+        "http://127.0.0.1:1/events".into(),
+        "key".into(),
+        failed.clone(),
+    )
+    .unwrap()
+    .with_retry_base(Duration::from_millis(1));
+    for _ in 0..4 {
+        assert!(matches!(
+            up.upload_file(&file).await,
+            Err(UploadError::Network { .. })
+        ));
+        let names = parked(&failed);
+        assert!(ParkedName::parse(&names[0]).is_auto_retryable());
+        file = failed.join(&names[0]);
+        assert_eq!(fs::read(&file).unwrap(), original);
+    }
+    fs::remove_dir_all(spool).unwrap();
+    fs::remove_dir_all(failed).unwrap();
+}
+
+#[tokio::test]
+async fn oversized_event_rejection_is_retained_without_automatic_retries() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(422))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let spool = tmpdir("oversized");
+    let failed = tmpdir("oversized-failed");
+    let file = write_batch(&spool, "oversized.jsonl", 1);
+    let original = fs::read(&file).unwrap();
+    assert!(matches!(
+        uploader(&server, &failed).upload_file(&file).await,
+        Err(UploadError::Client { status: 422 })
+    ));
+    let names = parked(&failed);
+    assert!(!fpai_collect::uploader::ParkedName::parse(&names[0]).is_auto_retryable());
+    assert_eq!(fs::read(failed.join(&names[0])).unwrap(), original);
+    server.verify().await;
+    fs::remove_dir_all(spool).unwrap();
+    fs::remove_dir_all(failed).unwrap();
+}
+
+#[tokio::test]
+async fn interrupted_success_acknowledgements_remain_retryable() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/events", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).await.unwrap() > 0);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"accepted\":").await.unwrap();
+        }
+    });
+    let spool = tmpdir("interrupted-ack");
+    let failed = tmpdir("interrupted-ack-failed");
+    let mut file = write_batch(&spool, "ack.jsonl", 1);
+    let original = fs::read(&file).unwrap();
+    let up = Uploader::new(url, "key".into(), failed.clone()).unwrap();
+    for _ in 0..4 {
+        assert!(matches!(
+            up.upload_file(&file).await,
+            Err(UploadError::Network { .. })
+        ));
+        let names = parked(&failed);
+        assert!(fpai_collect::uploader::ParkedName::parse(&names[0]).is_auto_retryable());
+        file = failed.join(&names[0]);
+        assert_eq!(fs::read(&file).unwrap(), original);
+    }
+    server.await.unwrap();
+    fs::remove_dir_all(spool).unwrap();
+    fs::remove_dir_all(failed).unwrap();
+}
+
+fn write_key(home: &Path, key: &str) {
+    fpai_collect::config::write_ingest(
+        home,
+        &fpai_collect::config::Ingest {
+            url: "https://example.invalid/v1/events".into(),
+            key: key.into(),
+        },
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_refusal_of_a_replaced_key_is_left_for_the_new_key_not_parked() {
+    // Reconnecting writes a new key; the running collector keeps the old one
+    // until its next config tick. What it sends in that window is refused, and
+    // parking it read as "the cloud is refusing this machine's key" right
+    // after a successful connect.
+    for status in [401, 403] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let root = tmpdir("replaced-key");
+        let (home, spool, failed) = (root.join("home"), root.join("spool"), root.join("failed"));
+        fs::create_dir_all(&spool).unwrap();
+        write_key(&home, "new-key");
+        let batch = write_batch(&spool, "hooks-a-1-0.jsonl", 3);
+        let original = fs::read(&batch).unwrap();
+        let up = uploader(&server, &failed).with_key_source(home.clone());
+
+        let result = up.upload_file(&batch).await;
+        assert!(
+            matches!(result, Err(UploadError::KeySuperseded)),
+            "{result:?}"
+        );
+        assert_eq!(
+            fs::read(&batch).unwrap(),
+            original,
+            "the batch stays for the new key"
+        );
+        assert!(parked(&failed).is_empty(), "nothing is parked as a refusal");
+
+        // Nothing more goes out on the dead key.
+        let other = write_batch(&spool, "hooks-a-2-0.jsonl", 1);
+        assert!(matches!(
+            up.upload_file(&other).await,
+            Err(UploadError::KeySuperseded)
+        ));
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        fs::remove_dir_all(root).ok();
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_current_key_is_still_parked() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let root = tmpdir("current-key");
+    let (home, spool, failed) = (root.join("home"), root.join("spool"), root.join("failed"));
+    fs::create_dir_all(&spool).unwrap();
+    write_key(&home, "test-key");
+    let batch = write_batch(&spool, "hooks-a-1-0.jsonl", 2);
+    let up = uploader(&server, &failed).with_key_source(home);
+
+    let result = up.upload_file(&batch).await;
+    assert!(
+        matches!(result, Err(UploadError::Client { status: 401 })),
+        "{result:?}"
+    );
+    assert_eq!(parked(&failed), ["hooks-a-1-0.a1.r1.c401.jsonl"]);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn a_413_halves_the_body_until_it_fits_and_keeps_the_order() {
+    use wiremock::Request;
+    let server = MockServer::start().await;
+    // The server takes at most two events per request.
+    Mock::given(method("POST"))
+        .respond_with(|req: &Request| {
+            let lines = req
+                .body
+                .split(|b| *b == b'\n')
+                .filter(|l| !l.is_empty())
+                .count();
+            if lines > 2 {
+                ResponseTemplate::new(413)
+            } else {
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"accepted": lines, "skipped": 0}))
+            }
+        })
+        .mount(&server)
+        .await;
+    let root = tmpdir("split-413");
+    let failed = root.join("failed");
+    let batch = write_batch(&root, "hooks-a-1-0.jsonl", 7);
+    let original = fs::read(&batch).unwrap();
+
+    uploader(&server, &failed)
+        .upload_file(&batch)
+        .await
+        .unwrap();
+
+    assert!(!batch.exists(), "every event landed, so the batch is gone");
+    assert!(parked(&failed).is_empty());
+    let delivered: Vec<u8> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| {
+            r.body
+                .split(|b| *b == b'\n')
+                .filter(|l| !l.is_empty())
+                .count()
+                <= 2
+        })
+        .flat_map(|r| r.body)
+        .collect();
+    assert_eq!(
+        delivered, original,
+        "accepted pieces, in order, are the whole batch"
+    );
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn an_oversized_event_is_parked_alone_and_the_rest_of_the_batch_is_delivered() {
+    use wiremock::Request;
+    // pr-autopilot's case: [before, oversize, after]. Parking the whole file at
+    // the oversized event left `after` unsent, though it fit.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(|req: &Request| {
+            if String::from_utf8_lossy(&req.body).contains("OVERSIZE") {
+                ResponseTemplate::new(413)
+            } else {
+                let n = req
+                    .body
+                    .split(|b| *b == b'\n')
+                    .filter(|l| !l.is_empty())
+                    .count();
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"accepted": n, "skipped": 0}))
+            }
+        })
+        .mount(&server)
+        .await;
+    let root = tmpdir("oversize-event");
+    let failed = root.join("failed");
+    let batch = root.join("hooks-a-1-0.jsonl");
+    fs::write(
+        &batch,
+        "{\"n\":\"before\"}\n{\"n\":\"OVERSIZE\"}\n{\"n\":\"after\"}\n",
+    )
+    .unwrap();
+
+    uploader(&server, &failed)
+        .upload_file(&batch)
+        .await
+        .unwrap();
+
+    assert!(!batch.exists(), "the batch finished");
+    let delivered: String = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| !String::from_utf8_lossy(&r.body).contains("OVERSIZE"))
+        .map(|r| String::from_utf8_lossy(&r.body).to_string())
+        .collect();
+    assert_eq!(delivered, "{\"n\":\"before\"}\n{\"n\":\"after\"}\n");
+    let names = parked(&failed);
+    assert_eq!(names, ["hooks-a-1-0-oversize.a1.r1.c413.jsonl"]);
+    assert_eq!(
+        fs::read_to_string(failed.join(&names[0])).unwrap(),
+        "{\"n\":\"OVERSIZE\"}\n",
+        "only the refused event is set aside"
+    );
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn a_file_holding_one_refused_event_is_parked_as_before() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(413))
+        .mount(&server)
+        .await;
+    let root = tmpdir("single-413");
+    let failed = root.join("failed");
+    let batch = write_batch(&root, "hooks-a-1-0.jsonl", 1);
+
+    let result = uploader(&server, &failed).upload_file(&batch).await;
+    assert!(
+        matches!(result, Err(UploadError::Client { status: 413 })),
+        "{result:?}"
+    );
+    assert_eq!(parked(&failed), ["hooks-a-1-0.a1.r1.c413.jsonl"]);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test]
+async fn a_key_that_changes_back_resumes_uploading() {
+    // A -> B (a 401 marks this uploader's key replaced) -> A again before the
+    // manager rebuilt anything: the uploader must not stay silent forever.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(401))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"accepted": 1, "skipped": 0})),
+        )
+        .mount(&server)
+        .await;
+    let root = tmpdir("key-back");
+    let (home, spool, failed) = (root.join("home"), root.join("spool"), root.join("failed"));
+    fs::create_dir_all(&spool).unwrap();
+    write_key(&home, "other-key");
+    let up = uploader(&server, &failed).with_key_source(home.clone());
+    let first = write_batch(&spool, "hooks-a-1-0.jsonl", 1);
+    assert!(matches!(
+        up.upload_file(&first).await,
+        Err(UploadError::KeySuperseded)
+    ));
+
+    write_key(&home, "test-key");
+    up.upload_file(&first).await.unwrap();
+    assert!(
+        !first.exists(),
+        "delivered once the key is this uploader's again"
+    );
+    fs::remove_dir_all(root).ok();
 }

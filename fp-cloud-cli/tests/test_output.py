@@ -182,7 +182,7 @@ def test_status_color_enum():
 
 
 def test_short_session():
-    assert output._short_session("sess-20260615-fcf97e01") == "sess-…fcf97e01"
+    assert output._short_session("sess-20260615-fcf97e01") == "sess-20260615-fcf97e01"
     assert output._short_session("sess-20260615-fcf97e01", full=True) == "sess-20260615-fcf97e01"
     assert output._short_session("nonnum-3-b9d9de") == "nonnum-3-b9d9de"  # short → intact
     assert output._short_session("short") == "short"
@@ -210,7 +210,7 @@ def test_render_sessions_box_has_no_scores(capsys):
     out = capsys.readouterr().out
     assert "sessions" in out and "newest first" in out and "2026-06-22" in out
     assert "agent-codegen" in out and "done" in out
-    assert "12:56:31" in out and "sess-…fcf97e01" in out
+    assert "12:56:31" in out and "sess-20260615-fcf97e01" in out
     assert "coherence" not in out and "scores" not in out  # scores moved to evals
     output.configure(no_color=True, quiet=False)
 
@@ -220,7 +220,7 @@ def test_render_evals_box_has_scores(capsys):
     output.render_evals([_sample_eval()])
     out = capsys.readouterr().out
     assert "evals" in out and "scores" in out and "coherence" in out
-    assert "agent-codegen" in out and "sess-…fcf97e01" in out
+    assert "agent-codegen" in out and "sess-20260615-fcf97e01" in out
     output.configure(no_color=True, quiet=False)
 
 
@@ -404,7 +404,7 @@ def test_render_errors_box(capsys):
     output.render_errors([_errevent("error", "RateLimitError: upstream timed out")])
     out = capsys.readouterr().out
     assert "errors" in out and "newest first" in out
-    assert "agent-orderbot" in out and "sess-…4b90b240" in out  # truncated session (shared last-8)
+    assert "agent-orderbot" in out and "sess-20260622-4b90b240" in out
     assert "RateLimitError: upstream timed out" in out          # server-computed summary field
     assert "17:51:34" in out
     output.configure(no_color=True, quiet=False)
@@ -549,7 +549,7 @@ def test_render_value_list_narrow_caps_columns(capsys):
 
 
 def test_short_id():
-    assert output._short_id("1f58376d-7947-9826") == "1f58…9826"
+    assert output._short_id("1f58376d-7947-9826") == "1f58376d-7947-9826"
     assert output._short_id("short") == "short"
 
 
@@ -585,7 +585,7 @@ def test_render_keys_box_and_footer(capsys):
 def test_render_keys_show_id(capsys):
     _wide_stdout()
     output.render_keys([ApiKey(id="1f58376d-7947-9826", name="admin", created_at="2026-06-18T05:14:00Z")], show_id=True)
-    assert "1f58…9826" in capsys.readouterr().out  # short id column when --show-id
+    assert "1f58376d-7947-9826" in capsys.readouterr().out
     output.configure(no_color=True, quiet=False)
 
 
@@ -1146,7 +1146,7 @@ def test_render_settings_box(capsys):
     output.render_settings(rows)
     cap = capsys.readouterr()
     out, err = cap.out, cap.err
-    assert "settings · 3" in out  # the count glows in the title
+    assert "settings · 3" in out
     for c in ("key", "value", "type", "updated"):
         assert c in out
     assert "session_ttl_secs" in out and "86400" in out and "integer" in out
@@ -1234,7 +1234,7 @@ def test_render_incidents_box_and_footer(capsys):
     assert "issues · 3" in out
     for c in ("id", "alert", "severity", "state", "opened", "assignees"):
         assert c in out
-    assert "1f58…9826" in out                       # short id (the handle)
+    assert "1f5803aaaaaabbbbcccc000000009826" in out
     assert "—" in out                               # manual incident (no alert_name) + no assignees
     assert "firing" in out and "acknowledged" in out and "resolved" in out
     assert "3 issues" in err and "1 firing" in err and "1 resolved" in err  # footer distribution
@@ -1271,7 +1271,7 @@ def test_render_incident_show_sections(capsys):
     )
     output.render_incident_show(inc)
     out = capsys.readouterr().out
-    assert "p95 latency" in out and "1f58…9826" in out
+    assert "p95 latency" in out and "1f5803aaaaaabbbbcccc000000009826" in out
     assert "acknowledged by ops@example.com" in out and "assigned to a@example.com" in out
     assert "breach" in out and "1240ms" in out
     assert "comments · 2" in out and "on it" in out and "(deleted)" in out
@@ -1357,7 +1357,7 @@ def test_confirm_incident_resolve_headline(capsys, monkeypatch):
     monkeypatch.setattr(output.typer, "confirm", lambda *a, **k: False)
     assert output.confirm_incident_resolve("1f5803aaaaaabbbbcccc000000009826", "p95 latency") is False
     err = capsys.readouterr().err
-    assert "resolve issue" in err and "1f58…9826" in err and "(p95 latency)" in err and "this closes it" in err
+    assert "resolve issue" in err and "1f5803aaaaaabbbbcccc000000009826" in err and "(p95 latency)" in err and "this closes it" in err
 
 
 def test_incident_plain_feedback_lines(capsys):
@@ -1374,14 +1374,14 @@ def test_incident_plain_feedback_lines(capsys):
     output.incident_comment_not_found("c0ffee001111")
     output.incident_failed("a@x.com is not an operator")
     err = capsys.readouterr().err
-    assert "acknowledged issue 1f58…9826" in err
-    assert "resolved issue 1f58…9826" in err
-    assert "assigned 1f58…9826" in err and "a@example.com, b@example.com" in err
-    assert "cleared assignees on 1f58…9826" in err
+    assert f"acknowledged issue {iid}" in err
+    assert f"resolved issue {iid}" in err
+    assert f"assigned {iid}" in err and "a@example.com, b@example.com" in err
+    assert f"cleared assignees on {iid}" in err
     assert "subscribed you to issue" in err and "unsubscribed x@y.z from issue" in err
     assert "deleted comment" in err
-    assert "no issue 1f58…9826" in err and "fp issues list" in err
-    assert "no comment" in err and "c0ff…1111" in err
+    assert f"no issue {iid}" in err and "fp issues list" in err
+    assert "no comment" in err and "c0ffee001111" in err
     assert "a@x.com is not an operator" in err
 
 
@@ -1438,12 +1438,12 @@ def test_render_agent_chats_box(capsys):
     output.render_agent_chats(chats)
     cap = capsys.readouterr()
     out, err = cap.out, cap.err
-    assert "chats · 2" in out  # the count glows in the title
+    assert "chats · 2" in out
     for c in ("chat-id", "title", "messages", "updated"):
         assert c in out
     assert "older" in out and "newer" in out
     assert "07854990" in out and "17bf35c3" in out  # short copy-friendly handle (first 8)
-    assert "dade" not in out                          # the rest of the id is not shown
+    assert "07854990-dade-4dea-aaaa" in out
     assert out.index("newer") < out.index("older")   # newest first
     assert "open one with" not in err                 # the footer hint was removed
     output.configure(no_color=True, quiet=False)
@@ -1492,7 +1492,7 @@ def test_render_agent_delete_preview_and_feedback(capsys):
     output.print_cancelled("nothing deleted")  # boxed cancel, like the command uses
     err = capsys.readouterr().err
     assert "delete chat" in err and "perf review" in err and "4 messages" in err
-    assert "07854990" in err and "dade" not in err  # short id in the preview
+    assert "07854990-dade" in err  # full id in the preview
     assert "deleted chat" in err and "perf review" in err  # boxed deleted
     assert "cancelled" in err and "nothing deleted" in err  # boxed cancel
     output.configure(no_color=True, quiet=False)
@@ -1517,7 +1517,7 @@ def test_agent_ask_chrome_lines(capsys):
     output.agent_unconfigured_note()
     err = capsys.readouterr().err
     assert "used tool: run_query" in err
-    assert "new chat" in err and 'fp agent ask --chat 07854990 "…"' in err  # short id, positional msg
+    assert "new chat" in err and 'fp agent ask --chat 07854990-dade-4dea "…"' in err
     assert "assistant error: boom" in err
     assert "chat not found" in err and "fp agent chats" in err  # boxed not-found
     assert "isn't configured" in err and "fp agent health" in err
@@ -1588,6 +1588,29 @@ def test_history_says_no_change_only_when_nothing_moved(capsys):
         (2, [("a", 1, "enforce")]),
     ))
     assert "no change" in capsys.readouterr().out
+
+
+def test_history_keeps_gen_when_and_jev_on_an_80_column_terminal(capsys):
+    """At 80 columns every no_wrap cell got shaved at once and `gen`, `when` and
+    `jev` vanished — but `gen` is what `fp fleet rollback` takes."""
+    _wide_stdout(80)
+    pols = [{"id": f"long-policy-name-{i:02d}", "version": 1, "effect": "enforce",
+             "agentTargets": [{"integration": "claude", "instanceId": "agt_" + "ab" * 16}]}
+            for i in range(4)]
+    entries = [{"deployment": g, "updatedAt": f"2026-08-{10 + g:02d}T13:49:00Z",
+                "jevMode": "observe" if g % 2 else None, "policies": pols[:g]}
+               for g in range(1, 5)]
+    output.render_deployment_history("m", entries)
+    out = capsys.readouterr().out
+    assert max(len(ln) for ln in out.splitlines()) <= 80
+    header = next(ln for ln in out.splitlines() if "change" in ln)
+    for col in ("gen", "when", "jev"):
+        assert col in header, (col, out)
+    for g in range(1, 5):
+        row = next((ln for ln in out.splitlines() if f"#{g} " in ln), None)
+        assert row is not None, (g, out)
+        assert f"08-{10 + g:02d} 13:49:00" in row, out
+        assert ("observe" if g % 2 else "local") in row, out
 
 
 def test_clearing_a_label_is_not_reported_as_renaming_to_blank(capsys):

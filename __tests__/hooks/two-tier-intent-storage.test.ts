@@ -15,7 +15,8 @@
  * (T1's transport — a fake Jev that clears everything), the throttle (T5, a
  * pass-through), and the D1 authority of `block-read-outside-cwd` (T2).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,22 +70,24 @@ vi.mock("../../src/hooks/semantic/jev-throttle", () => ({
   isCachedJevResponse: vi.fn(() => false),
 }));
 
-vi.mock("../../src/hooks/builtin-policies", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/hooks/builtin-policies")>();
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+// Policies come from the frozen policy-pack fixture (see policy-pack-fixture.ts).
+vi.mock("../../src/hooks/self-protection-guard", async (importOriginal) => {
+  const fixture = await import("../helpers/policy-pack-fixture");
+  const actual = await importOriginal<typeof import("../../src/hooks/self-protection-guard")>();
   const registry = await import("../../src/hooks/policy-registry");
-  return {
-    ...actual,
-    registerBuiltinPolicies: vi.fn((names: string[]) => {
-      actual.registerBuiltinPolicies(names);
-      const p = actual.BUILTIN_POLICIES.find((b) => b.name === "block-read-outside-cwd");
-      if (p && registry.getAllPolicies().some((r) => r.name === "failproofai/block-read-outside-cwd")) {
-        registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, {
-          authority: "reviewable",
-          reviewedBy: ["read-outside-workspace"],
-        });
-      }
-    }),
-  };
+  return fixture.wrapGuard(actual, () => {
+    const p = fixture.fixturePolicy("block-read-outside-cwd");
+    if (registry.getAllPolicies().some((r) => r.name === "failproofai/block-read-outside-cwd")) {
+      registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, {
+        authority: "reviewable",
+        reviewedBy: ["read-outside-workspace"],
+      });
+    }
+  });
 });
 
 vi.mock("../../src/hooks/hook-telemetry", async (importOriginal) => {
@@ -99,11 +102,17 @@ import * as store from "../../src/hooks/hook-activity-store";
 
 const CFG: JevConfig = { provider: "cloudflare", apiKey: "not-a-real-key", accountId: "0".repeat(32) };
 const SESSION = "intent-storage-session";
+// The profile the hook path stores and reads under: claude, no rostered identity.
+const PROFILE = { cli: "claude", agent: null };
 const ENV = ["HOME", "FAILPROOFAI_HOME", "FAILPROOFAI_PACK_DIR", "FAILPROOFAI_EVALUATOR", "CLAUDE_PROJECT_DIR"];
 const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
 let project: string;
+
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 
 beforeEach(() => {
   for (const k of ENV) saved[k] = process.env[k];
@@ -165,7 +174,7 @@ const LONG_PROMPT =
 describe("the human's prompt, stored by the real intent store and read back for the next call", () => {
   it("control: a short prompt is recorded, read back, and the reviewable deny is cleared", async () => {
     await hook("UserPromptSubmit", { prompt: "summarise my notes" });
-    expect(readIntent(SESSION).userSaid).toEqual(["summarise my notes"]);
+    expect(readIntent(SESSION, undefined, PROFILE).userSaid).toEqual(["summarise my notes"]);
     const { outcome, row } = await outsideRead();
     expect(jevCalls).toHaveLength(1);
     expect(jevCalls[0].state.user_said).toEqual(["summarise my notes"]);
@@ -184,7 +193,7 @@ describe("the human's prompt, stored by the real intent store and read back for 
    */
   it("a long prompt is stored cut, and the verdict is identical to the short one", async () => {
     await hook("UserPromptSubmit", { prompt: LONG_PROMPT });
-    const stored = readIntent(SESSION).userSaid;
+    const stored = readIntent(SESSION, undefined, PROFILE).userSaid;
     // The premise: the store kept a cut version, marked as cut.
     expect(stored).toHaveLength(1);
     expect(stored[0].length).toBeLessThan(LONG_PROMPT.length);
@@ -213,7 +222,7 @@ describe("the human's prompt, stored by the real intent store and read back for 
     const padding = "Background the human pasted about this project. ";
     const around = Math.floor(MAX_USER_MESSAGE_CHARS / 3 / padding.length);
     await hook("UserPromptSubmit", { prompt: `${padding.repeat(around)}\n${ask}\n${padding.repeat(around)}` });
-    const [stored] = readIntent(SESSION).userSaid;
+    const [stored] = readIntent(SESSION, undefined, PROFILE).userSaid;
     expect(stored.length).toBeGreaterThan(1_200);
     // The point: the sentence the human typed survived the store's cap.
     expect(stored).toContain(ask);

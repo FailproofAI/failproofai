@@ -46,6 +46,7 @@ import {
   readInstalledPacks,
 } from "./pack-manifest";
 import { isFirstPartyPack } from "./effective-reviewers";
+import { forgetUserPolicies } from "./hooks-config";
 import type { ResolvedPack, SemanticManifestEntry } from "./pack-manifest";
 import type { InstalledPackRecord } from "./pack-manifest";
 import type { PolicyCatalogEntry } from "./policy-types";
@@ -965,6 +966,63 @@ async function verifyArtifactRegisters(
   }
 }
 
+export interface PinnedPackArtifact {
+  /** Absolute path of the verified entry artifact, in the content-addressed store. */
+  path: string;
+  /** SHA-256 of the artifact: what an audit cache key folds in. */
+  digest: string;
+  version: string;
+  /** The manifest's policy entries: match, params and authority as declared. */
+  policies: PolicyCatalogEntry[];
+}
+
+/**
+ * One exact release of a pack, fetched, verified and kept — but NOT installed.
+ *
+ * For callers that need a fixed set of policies to evaluate against regardless of
+ * what this machine has installed: the audit replays one pinned release so its
+ * numbers stay comparable over time. Nothing here touches `installed.json`.
+ *
+ * The artifact lands in the same content-addressed store installs use, and a
+ * pointer (`pinned/<owner>-<repo>@<tag>.json`) records which digest the tag
+ * resolved to, so later calls answer from disk with no network — but only after
+ * re-hashing the artifact against the pointer, so a file changed on disk is
+ * refetched rather than trusted.
+ */
+export async function fetchPinnedPackArtifact(source: string, tag: string): Promise<PinnedPackArtifact> {
+  const spec: PinnedPackSpec = { ...parsePackSpec(source), tag };
+  const root = packsRoot();
+  const pointer = resolve(root, "pinned", `${spec.owner}-${spec.repo}@${tag.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+  try {
+    const cached = JSON.parse(readFileSync(pointer, "utf8")) as Partial<PinnedPackArtifact>;
+    if (typeof cached.digest === "string" && typeof cached.version === "string" && Array.isArray(cached.policies)) {
+      const path = resolve(root, `artifacts/${cached.digest}.mjs`);
+      if (existsSync(path) && sha256(readFileSync(path)) === cached.digest) {
+        return { path, digest: cached.digest, version: cached.version, policies: cached.policies };
+      }
+    }
+  } catch {
+    // No pointer yet, or an unreadable one: fetch.
+  }
+  if (process.env.FAILPROOFAI_NO_DOWNLOAD) {
+    throw new Error(`pack downloads are disabled (FAILPROOFAI_NO_DOWNLOAD) and ${formatPackSpec(spec)} is not cached`);
+  }
+  const fetched = await fetchPack(spec);
+  const path = resolve(root, `artifacts/${fetched.artifactDigest}.mjs`);
+  // Always written, never kept because the name exists: reaching here can mean
+  // the stored file failed its hash above, and keeping it would replay
+  // corrupt bytes under the verified digest.
+  writeAtomic(path, fetched.artifact);
+  const result: PinnedPackArtifact = {
+    path,
+    digest: fetched.artifactDigest,
+    version: fetched.version,
+    policies: fetched.policies,
+  };
+  writeAtomic(pointer, JSON.stringify({ digest: result.digest, version: result.version, policies: result.policies }) + "\n");
+  return result;
+}
+
 /**
  * The same check, as a question rather than a refusal — for `pack list`, which
  * reported a pack whose artifact does not load as fully healthy, on the very
@@ -1200,6 +1258,7 @@ export function setPackPolicyEnabled(
   // Kept in the pack's declared order rather than the order things were toggled.
   pack.enabled = available.filter((n) => next.includes(n));
   writeAtomic(manifestPath, JSON.stringify({ schemaVersion: 1, packs }, null, 2) + "\n");
+  if (!on) forgetUserPolicies([name]);
   return { ok: true };
 }
 
@@ -1289,6 +1348,10 @@ export function removePack(id: string): string | null {
   // once nothing points at it, so keeping it makes a re-add offline-safe. Same
   // choice the cloud reconciler makes.
   writeAtomic(manifestPath, JSON.stringify({ schemaVersion: 1, packs: remaining }, null, 2) + "\n");
+  // Else `update` and setup read a leftover `enabledPolicies` as a selection
+  // with no pack behind it, and fetch the pack just removed.
+  const declared = Array.isArray(removed.policies) ? (removed.policies as Array<{ name?: unknown }>) : [];
+  forgetUserPolicies(declared.map((p) => p?.name).filter((n): n is string => typeof n === "string"));
   return removed.id;
 }
 

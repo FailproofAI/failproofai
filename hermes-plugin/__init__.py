@@ -19,6 +19,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .client import PolicyVerdict, evaluate_policy
 from .ledger import InstructionLedger, LedgerError
+from .self_report import SelfReportTool, register_self_report_tool
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,32 @@ def _profile_name() -> str:
     if home.parent.name == "profiles":
         return home.name
     return "default"
+
+
+def _profile_settings_path(profile: str) -> str | None:
+    """Evidence of the profile running this plugin, not a transcript guess."""
+    try:
+        # The host's own resolver first: it honours a per-task profile
+        # override as well as HERMES_HOME, so each profile of a multi-profile
+        # gateway reports its own config (and roster identity), not the
+        # process-wide one.
+        from hermes_constants import get_hermes_home
+
+        hosted = Path(get_hermes_home()).expanduser() / "config.yaml"
+        return str(hosted.absolute()) if hosted.is_file() else None
+    except Exception:
+        pass
+    configured = os.environ.get("HERMES_HOME", "").strip()
+    if configured:
+        selected = Path(configured).expanduser() / "config.yaml"
+    elif profile == "default":
+        selected = Path.home() / ".hermes" / "config.yaml"
+    elif re.fullmatch(r"[A-Za-z0-9._-]{1,80}", profile):
+        selected = Path.home() / ".hermes" / "profiles" / profile / "config.yaml"
+    else:
+        return None
+    # An unresolvable profile does not acquire some other profile's ID.
+    return str(selected.absolute()) if selected.is_file() else None
 
 
 def _string(value: object) -> str:
@@ -639,6 +666,9 @@ class FailproofAIPlugin:
         )
         self._handoff = _ReminderHandoff()
         self._delivered = _TurnDeliveries()
+        # Set by register() once the Self Reports tool is registered: its
+        # instructions then ride pre_llm_call with the protocol hint.
+        self.self_report: SelfReportTool | None = None
 
     def _fallback(self, error: Exception) -> dict[str, str] | None:
         logger.error("FailproofAI evaluator unavailable: %s", error)
@@ -660,6 +690,7 @@ class FailproofAIPlugin:
             event=event,
             payload=payload,
             cwd=cwd,
+            agent_settings_path=_profile_settings_path(self.profile),
             connect_timeout_ms=self.connect_timeout_ms,
             evaluation_timeout_ms=timeout_ms or self.evaluation_timeout_ms,
         )
@@ -953,7 +984,13 @@ class FailproofAIPlugin:
 
     @_guarded(_protocol_context)
     def pre_llm_call(self, **kwargs: Any) -> dict[str, str]:
-        return {"context": _PROTOCOL_CONTEXT}
+        instructions = ""
+        if self.self_report is not None:
+            try:
+                instructions = self.self_report.instructions()
+            except Exception as exc:
+                logger.warning("FailproofAI Self Reports instructions unavailable: %s", exc)
+        return {"context": f"{_PROTOCOL_CONTEXT}\n\n{instructions}" if instructions else _PROTOCOL_CONTEXT}
 
     @_guarded(_nothing)
     def on_session_reset(self, session_id: str = "", **kwargs: Any) -> None:
@@ -1007,16 +1044,30 @@ def register(ctx: Any) -> None:
             except Exception as exc:
                 logger.error("FailproofAI could not register Hermes tool_execution middleware: %s", exc)
         middleware = plugin.wraps_execution
+        # Self Reports: the report tool as a direct native tool (never behind
+        # Hermes' tool search), recorded by failproofaid like the MCP call was.
+        # Registered even while Self Reports is off: its check_fn and the
+        # pre_llm_call instructions follow the daemon live.
+        try:
+            plugin.self_report = register_self_report_tool(ctx)
+        except Exception as exc:
+            logger.error("FailproofAI could not register the Self Reports tool: %s", exc)
+        self_report_tool = plugin.self_report is not None
+        self_report_on = self_report_tool and plugin.self_report.current is not None
     except Exception as exc:
         logger.exception("FailproofAI plugin failed to register")
         error = f"{type(exc).__name__}: {exc}"
         middleware = False
+        self_report_tool = False
+        self_report_on = False
 
     beat.update(
         stage="end",
         register_ok=not error and hooks == list(_HOOKS),
         hooks_registered=hooks,
         middleware_registered=middleware,
+        self_report_tool=self_report_tool,
+        self_report_on_at_start=self_report_on,
     )
     if error:
         beat["error"] = error

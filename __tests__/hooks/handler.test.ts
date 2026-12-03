@@ -18,14 +18,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handleHookEvent, evaluateHookEvent } from "../../src/hooks/handler";
+import { handleHookEvent, evaluateHookEvent, resetLegacyUnenforcedWarningForTest } from "../../src/hooks/handler";
+import { COPILOT_TOOL_MAP } from "../../src/hooks/types";
 
 vi.mock("../../src/hooks/hooks-config", () => ({
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: ["block-sudo"] })),
 }));
 
-vi.mock("../../src/hooks/builtin-policies", () => ({
-  registerBuiltinPolicies: vi.fn(),
+vi.mock("../../src/hooks/self-protection-guard", () => ({
+  registerSelfProtectionGuard: vi.fn(),
+  ALWAYS_ON_POLICY_NAMES: new Set(["block-failproofai-commands"]),
 }));
 
 vi.mock("../../src/hooks/policy-evaluator", () => ({
@@ -74,8 +76,8 @@ vi.mock("../../src/hooks/pack-manifest", () => ({
   // ~/.failproofai/policies/packs of whoever runs the suite, so these tests would
   // pass on a clean machine and behave differently on one with a pack installed.
   readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
-  // The handler asks this on every event to decide whether the migration shim
-  // still applies. Mocked for the same reason as the line above.
+  // The handler asks this on every event to decide whether enabled policies with
+  // no pack behind them need a warning. Mocked for the same reason as the line above.
   hasInstalledPacks: vi.fn(() => false),
   hasInstalledRegexPacks: vi.fn(() => false),
 }));
@@ -154,15 +156,42 @@ describe("hooks/handler", () => {
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 
-  it("calls readMergedHooksConfig and registerBuiltinPolicies", async () => {
+  it("calls readMergedHooksConfig and registers the self-protection guard", async () => {
     mockStdin();
     const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
-    const { registerBuiltinPolicies } = await import("../../src/hooks/builtin-policies");
+    const { registerSelfProtectionGuard } = await import("../../src/hooks/self-protection-guard");
 
     await handleHookEvent("PreToolUse");
 
     expect(readMergedHooksConfig).toHaveBeenCalled();
-    expect(registerBuiltinPolicies).toHaveBeenCalledWith(["block-sudo"]);
+    expect(registerSelfProtectionGuard).toHaveBeenCalled();
+  });
+
+  // `enabledPolicies: ["block-sudo"]` with no pack is a machine that upgraded from
+  // a build which compiled the policies in. Nothing enforces block-sudo now, and
+  // the one thing this must never be is silent about it.
+  it("warns, once per process, that enabled policies with no pack are not enforced", async () => {
+    resetLegacyUnenforcedWarningForTest();
+    const { hookLogWarn } = await import("../../src/hooks/hook-logger");
+    vi.mocked(hookLogWarn).mockClear();
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    const warned = vi.mocked(hookLogWarn).mock.calls.filter(([m]) => String(m).includes("not enforced"));
+    expect(warned).toHaveLength(1);
+    expect(String(warned[0][0])).toContain("1 enabled policy is not enforced");
+  });
+
+  it("does not warn once a pack with regex policies is installed", async () => {
+    resetLegacyUnenforcedWarningForTest();
+    const { hookLogWarn } = await import("../../src/hooks/hook-logger");
+    const { hasInstalledRegexPacks } = await import("../../src/hooks/pack-manifest");
+    vi.mocked(hookLogWarn).mockClear();
+    vi.mocked(hasInstalledRegexPacks).mockReturnValueOnce(true);
+    mockStdin();
+    await handleHookEvent("PreToolUse");
+    expect(vi.mocked(hookLogWarn).mock.calls.some(([m]) => String(m).includes("not enforced"))).toBe(false);
   });
 
   it("passes session cwd to loadAllCustomHooks for relative customPoliciesPath resolution", async () => {
@@ -193,6 +222,31 @@ describe("hooks/handler", () => {
         policyName: null,
       }),
     );
+  });
+
+  it("records when the hook arrived and the agent's id for the tool call", async () => {
+    // The collector stamps a hook's start leg from startedAt (the row's own
+    // timestamp is the END of evaluation) and joins it to the transcript's
+    // tool call by toolCallId.
+    mockStdin(JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: "toolu_01ABC" }));
+    const { persistHookActivity } = await import("../../src/hooks/hook-activity-store");
+    await handleHookEvent("PreToolUse");
+    const entry = vi.mocked(persistHookActivity).mock.calls.at(-1)![0];
+    expect(entry.toolCallId).toBe("toolu_01ABC");
+    expect(entry.startedAt).toBeLessThanOrEqual(entry.timestamp);
+    // Two clocks (wall and monotonic), each rounded: within a millisecond.
+    expect(entry.timestamp - entry.startedAt!).toBeGreaterThanOrEqual((entry.durationMs ?? 0) - 1);
+  });
+
+  it("finds the tool call id in each agent's payload shape", async () => {
+    const { toolCallIdOf } = await import("../../src/hooks/handler");
+    expect(toolCallIdOf({ tool_use_id: "toolu_1" })).toBe("toolu_1"); // Claude, Factory, Pi
+    expect(toolCallIdOf({ tool_call_id: "call_1" })).toBe("call_1"); // Devin
+    expect(toolCallIdOf({ hermes: { tool_call_id: "call_h" } })).toBe("call_h"); // Hermes plugin
+    expect(toolCallIdOf({ tool_use_id: "" })).toBeUndefined();
+    expect(toolCallIdOf({ tool_use_id: "x".repeat(257) })).toBeUndefined();
+    expect(toolCallIdOf({ tool_use_id: 7 })).toBeUndefined();
+    expect(toolCallIdOf({})).toBeUndefined();
   });
 
   it("normalizes Copilot's camelCase permissionRequest payload (verified 1.0.71 capture)", async () => {
@@ -444,7 +498,12 @@ describe("hooks/handler", () => {
         ["rg", "Grep"],
         ["ls", "LS"],
         ["web_fetch", "WebFetch"],
+        ["task", "Task"],
+        ["Agent", "Task"],
+        ["web_search", "WebSearch"],
       ];
+      // Keeps the test name true: a map entry with no case here fails.
+      expect(cases.map(([raw]) => raw).sort()).toEqual(Object.keys(COPILOT_TOOL_MAP).sort());
       for (const [raw, canonical] of cases) {
         vi.mocked(evaluatePolicies).mockResolvedValueOnce({
           exitCode: 0, stdout: "", stderr: "", policyName: null, reason: null, decision: "allow",

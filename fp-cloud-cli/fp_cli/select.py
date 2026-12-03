@@ -168,16 +168,16 @@ def login_box_supported() -> bool:
 
 class LoginBox:
     """Drives the single-box ``login``: ONE Rich ``Live`` panel redrawn in place as steps advance.
-    email/code are read in **raw mode** (echo off) and rendered INSIDE the frame; the org step is the
-    shared arrow picker as a nested inset. Restores the terminal on exit. Used only on a real TTY —
-    the non-interactive path keeps the plain prompts."""
+    Keys are read in **raw mode** (echo off); the org step is the shared arrow picker as a nested
+    inset. Restores the terminal on exit. Used only on a real TTY — the non-interactive path prints
+    the link and waits."""
 
     def __init__(self) -> None:
         self.done: List = []      # collapsed ✓ steps: (label, value)
-        self.active: Optional[str] = None
         self._fd = sys.stdin.fileno()
         self._old = None
         self._live = None
+        self._link_rows = 0       # rows `show_link` printed above the live part
 
     def __enter__(self) -> "LoginBox":
         import termios
@@ -187,7 +187,7 @@ class LoginBox:
 
         self._old = termios.tcgetattr(self._fd)
         tty.setcbreak(self._fd)  # canonical + echo off, signals on (Ctrl-C → KeyboardInterrupt)
-        self._live = Live(output.render_login_frame(self.done, None), console=output._stderr,
+        self._live = Live(output.render_login_frame(self.done), console=output._stderr,
                           auto_refresh=False, transient=False)
         self._live.__enter__()
         return self
@@ -202,72 +202,20 @@ class LoginBox:
             termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old)
 
     def _draw(self, **kw) -> None:
-        self._live.update(output.render_login_frame(self.done, self.active, **kw))
+        if self._link_rows:  # take down what `show_link` printed
+            from rich.control import Control
+            from rich.segment import ControlType
+            from rich.text import Text
+
+            self._live.update(Text(""), refresh=True)  # the cursor is now just under those rows
+            up_and_erase = ((ControlType.CURSOR_UP, 1), (ControlType.ERASE_IN_LINE, 2))
+            self._live.console.control(Control(*up_and_erase * self._link_rows))
+            self._link_rows = 0
+        self._live.update(output.render_login_frame(self.done, **kw))
         self._live.refresh()
 
-    def _read_line(self, *, helper, slots, error) -> str:
-        """Read one line in raw mode, redrawing the frame on every keystroke so the typed text
-        appears INSIDE the box (echo is off). Backspace edits; Enter accepts; Esc / Ctrl-C / EOF
-        cancel (an arrow escape-sequence mid-type is swallowed, not a cancel). A ``slots`` field
-        accepts digits only, capped at ``slots``."""
-        import select as _sel
-
-        buf = ""
-        self._draw(active_value=buf, active_slots=slots, helper=helper, error=error)
-        while True:
-            try:
-                ch = os.read(self._fd, 1)
-            except KeyboardInterrupt:
-                raise LoginCancelled()
-            if not ch:
-                raise LoginCancelled()
-            if ch in (b"\r", b"\n"):
-                return buf
-            if ch == b"\x03":  # Ctrl-C as a byte (if signals were off)
-                raise LoginCancelled()
-            if ch == b"\x1b":  # Esc, or the start of an arrow escape sequence
-                r, _, _ = _sel.select([self._fd], [], [], 0.0008)
-                if r:
-                    os.read(self._fd, 2)  # swallow the arrow/sequence — don't cancel mid-type
-                    continue
-                raise LoginCancelled()
-            if ch in (b"\x7f", b"\x08"):  # backspace / delete
-                buf = buf[:-1]
-                self._draw(active_value=buf, active_slots=slots, helper=helper, error=None)
-                continue
-            try:
-                c = ch.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            if not c.isprintable():
-                continue
-            if slots and (not c.isdigit() or len(buf) >= slots):
-                continue  # the code field is digits-only, capped
-            buf += c
-            self._draw(active_value=buf, active_slots=slots, helper=helper, error=None)
-
-    def text_step(self, label: str, *, helper=None, slots=None, validate=None,
-                  error_msg=None, hidden_value: bool = False, collapse: bool = True,
-                  initial_error=None) -> str:
-        """Run one bright ``❯ {label}`` input step; on a failed ``validate`` show the error sub-line
-        and re-prompt. On accept it collapses to a dim ``✓ {label} {value}`` line (the value is
-        omitted when ``hidden_value``). With ``collapse=False`` it returns the value WITHOUT adding
-        the ✓ line (the caller verifies it over the network first, then calls ``note``); ``initial_error``
-        seeds the error sub-line on the first draw (a re-prompt after a wrong code)."""
-        self.active = label
-        error = initial_error
-        while True:
-            buf = self._read_line(helper=helper, slots=slots, error=error).strip()
-            if validate is None or validate(buf):
-                self.active = None
-                if collapse:
-                    self.done.append((label, "" if hidden_value else buf))
-                self._draw()
-                return buf
-            error = error_msg or "that doesn't look right"
-
     def note(self, label: str, value=None) -> None:
-        """Add a completed ✓ line that wasn't an input step (e.g. ``✓ code sent``)."""
+        """Add a completed ✓ line (e.g. ``✓ org acme``)."""
         self.done.append((label, value))
         self._draw()
 
@@ -275,17 +223,54 @@ class LoginBox:
         """Show a transient dim ``· {text}`` line (e.g. while a network call runs)."""
         self._draw(note=text)
 
-    def retry_text(self, message: str) -> None:
-        """Re-arm the code step with an error sub-line (used after a wrong code)."""
-        # text_step's own loop shows the error; this is for the verify-fail re-prompt path.
-        self._draw(error=message)
+    def show_link(self, intro: str, url: str) -> None:
+        """Put a link in the box. It's printed, not drawn: the frame redraws on every tick, which
+        clears a person's selection, and Rich would break a long link across lines, where it
+        can't be clicked or copied whole. Only the waiting line under it stays live, and the next
+        frame takes it all down again."""
+        from rich.text import Text
+
+        self._live.update(Text(""), refresh=True)
+        self._link_rows = output.print_login_link(self.done, intro, url)
+
+    def waiting(self, line: str, keys: str) -> None:
+        """Redraw the live part under a link, leaving the link alone."""
+        self._live.update(output.render_login_waiting(line, keys))
+        self._live.refresh()
+
+    def wait_key(self, seconds: float) -> Optional[str]:
+        """Up to ``seconds`` for a keypress: its token, or ``None``. Esc / Ctrl-C raise
+        ``LoginCancelled``."""
+        import select as _sel
+
+        try:
+            ready, _, _ = _sel.select([self._fd], [], [], seconds)
+            key = _read_key(self._fd) if ready else None
+        except KeyboardInterrupt:
+            raise LoginCancelled()
+        if key in ("ESC", "CTRL_C", "EOF"):
+            raise LoginCancelled()
+        return key
+
+    def link_ended(self, message: str) -> None:
+        """A link that can't be used any more, inside the box. Returns on Enter, for a new link.
+        Esc and Ctrl-C raise ``LoginCancelled``."""
+        self._draw(failed=(message, "enter new link · esc cancel"))
+        while True:
+            try:
+                key = _read_key(self._fd)
+            except KeyboardInterrupt:
+                raise LoginCancelled()
+            if key == "ENTER":
+                return
+            if key in ("ESC", "CTRL_C", "EOF"):
+                raise LoginCancelled()
 
     def pick(self, slugs: Sequence[str], *, default: Optional[str] = None) -> str:
         """The nested org-picker inset: arrow keys move the cursor, Enter selects (collapses to
         ``✓ org {slug}``), Esc / Ctrl-C raise ``LoginCancelled``."""
         slugs = list(slugs)
         idx = slugs.index(default) if default in slugs else 0
-        self.active = None
         self._draw(inset=output.login_inset(slugs, idx))
         while True:
             try:
@@ -315,8 +300,3 @@ class LoginBox:
         """Render the calm close — ``○ cancelled — not signed in`` (or ``○ signed in · pick an org …``
         when the session was already persisted)."""
         self._draw(cancelled=bool(persisted))
-
-    def fail(self, message: str, hint: Optional[str] = None) -> None:
-        """Render a failure INSIDE the box (red border + ``✗ {message}`` + an optional hint) — e.g.
-        a wrong/expired code — instead of a separate error box below the frame."""
-        self._draw(failed=(message, hint))

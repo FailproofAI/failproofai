@@ -15,6 +15,14 @@ vi.mock("../../src/hooks/pack-manifest", () => ({
   hasInstalledPacks: vi.fn(() => false),
   hasInstalledRegexPacks: vi.fn(() => false),
 }));
+// Installing a named policy fetches the pack. These tests are about telemetry,
+// not the fetch, so it succeeds offline (as in manager.test.ts) — a real fetch
+// from the suite would fail and, rightly, fail the install.
+vi.mock("../../src/hooks/pack-store", () => ({
+  CORE_SOURCE: "FailproofAI/policies",
+  addPack: vi.fn(() => Promise.resolve()),
+  setPackPolicyEnabled: vi.fn(() => ({ ok: true })),
+}));
 
 vi.mock("node:fs", () => ({
   readFileSync: vi.fn(),
@@ -27,16 +35,6 @@ vi.mock("node:fs", () => ({
 vi.mock("node:child_process", () => ({
   execSync: vi.fn(),
 }));
-
-vi.mock("../../src/hooks/install-prompt", async () => {
-  const actual = await vi.importActual<typeof import("../../src/hooks/install-prompt")>(
-    "../../src/hooks/install-prompt",
-  );
-  return {
-    ...actual,
-    promptPolicySelection: vi.fn(() => Promise.resolve(["block-sudo"])),
-  };
-});
 
 vi.mock("../../src/hooks/integrations", () => ({
   detectInstalledClis: vi.fn(() => ["claude"]),
@@ -73,6 +71,7 @@ vi.mock("../../src/hooks/hooks-config", () => ({
     config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : [])),
   writeHooksConfig: vi.fn(),
   readScopedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  projectEnabledPolicies: vi.fn(() => []),
   writeScopedHooksConfig: vi.fn(),
   findProjectConfigDir: vi.fn((cwd: string) => cwd),
   getConfigPathForScope: vi.fn(() => "/tmp/policies-config.json"),

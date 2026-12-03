@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.20 — 2026-12-03
+
+### Dependencies
+
+- Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)
+
 ## 1.0.19 — 2026-12-02
 
 ### Features

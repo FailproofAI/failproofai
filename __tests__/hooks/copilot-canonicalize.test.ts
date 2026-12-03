@@ -60,9 +60,24 @@ describe("Copilot tool-input canonicalization (verified 1.0.71 captures)", () =>
     // permissionRequest delivers `toolName: "bash"` (lowercase) even on 1.0.71.
     expect(canonicalizeToolName("bash", "copilot")).toBe("Bash");
     expect(canonicalizeToolName("view", "copilot")).toBe("Read");
+    expect(canonicalizeToolName("task", "copilot")).toBe("Task");
+    expect(canonicalizeToolName("web_search", "copilot")).toBe("WebSearch");
   });
 
   it("only maps the three file tools (no accidental key rewrites elsewhere)", () => {
     expect(Object.keys(COPILOT_TOOL_INPUT_MAP).sort()).toEqual(["Edit", "Read", "Write"]);
+  });
+});
+
+// The lowercase `task` / `web_search` IDs are covered by the lowercase-names
+// test above; these are the names the PascalCase payloads report.
+describe("Copilot subagent and web-search tool names (#690)", () => {
+  it("maps `Agent` to Task - the PascalCase PreToolUse payload reports the Claude name (verified 1.0.117)", () => {
+    expect(canonicalizeToolName("Agent", "copilot")).toBe("Task");
+  });
+
+  it("passes the canonical `Task` and `WebSearch` through unchanged", () => {
+    expect(canonicalizeToolName("Task", "copilot")).toBe("Task");
+    expect(canonicalizeToolName("WebSearch", "copilot")).toBe("WebSearch");
   });
 });

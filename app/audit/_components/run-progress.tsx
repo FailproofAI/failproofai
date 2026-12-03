@@ -16,12 +16,12 @@
  * pink "▮▮" / dim "○" markers, and a marquee progress bar at the bottom
  * filling pink-on-dark as the run advances.
  */
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 const STAGES = [
   { label: "discovering transcripts", detail: "walking ~/.claude, ~/.codex, ~/.cursor, …" },
   { label: "parsing session logs",   detail: "reading JSONL + sqlite session stores" },
-  { label: "running policy checks",  detail: "replaying through 30 builtin policies" },
+  { label: "running policy checks",  detail: "replaying every policy against each tool call" },
   { label: "aggregating results",    detail: "counting hits, ranking by frequency" },
 ];
 
@@ -55,7 +55,7 @@ export function RunProgress() {
       <div className="section-mast">
         <div className="section-label">
           <span className="glyph">━━</span> audit{" "}
-          <span style={{ color: "var(--dim)" }}>·</span> in progress
+          <span className="sep">·</span> in progress
         </div>
         <div className="section-meta">
           <span style={{ color: "var(--accent-pink)" }}>●</span> scanning

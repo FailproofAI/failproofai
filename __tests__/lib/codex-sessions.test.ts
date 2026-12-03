@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir, homedir } from "node:os";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 
 const line = (obj: Record<string, unknown>): string => JSON.stringify(obj);
 
@@ -189,12 +189,83 @@ describe("lib/codex-sessions: parseCodexLog", () => {
     expect(entries).toHaveLength(1);
     expect(rawLines).toHaveLength(1);
   });
+
+  // Codex code mode (0.146+; every tool call on 0.172) writes `custom_tool_call`
+  // records. Before these were parsed, audit counted zero tool calls for them.
+  describe("code mode (custom_tool_call)", () => {
+    const exec = (callId: string, input: string, ts = "2026-11-29T18:15:42.000Z") =>
+      line({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call", status: "completed", call_id: callId, name: "exec", input } });
+    const out = (callId: string, texts: string[], ts = "2026-11-29T18:15:42.300Z") =>
+      line({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call_output", call_id: callId, output: texts.map((text) => ({ type: "input_text", text })) } });
+    const toolUses = (entries: import("@/lib/log-entries").LogEntry[]) =>
+      entries.flatMap((e) => (e.type === "assistant" ? e.message.content.filter((b) => b.type === "tool_use") : []));
+
+    it("turns an exec snippet into the exec_command it runs, with its output", async () => {
+      const content = [
+        exec("call_A", 'const r = await tools.exec_command({cmd:"./deploy.sh","workdir":"/home/u/stuck","yield_time_ms":10000}); text(JSON.stringify(r));\n'),
+        out("call_A", ["Script completed\nWall time 0.0 seconds\nOutput:\n", "error: DEPLOY_TOKEN is not set\n"]),
+      ].join("\n");
+      const { entries } = await parseCodexLog(content);
+      const [tu] = toolUses(entries);
+      expect(tu).toMatchObject({ type: "tool_use", id: "call_A", name: "exec_command", input: { cmd: "./deploy.sh", workdir: "/home/u/stuck" } });
+      if (tu?.type !== "tool_use") throw new Error("expected tool_use");
+      expect(tu.input).not.toHaveProperty("code");
+      expect(tu.result?.content).toBe("Script completed\nWall time 0.0 seconds\nOutput:\nerror: DEPLOY_TOKEN is not set\n");
+      expect(tu.result?.durationMs).toBe(300);
+    });
+
+    it("emits one tool_use per call site, the output on the first only", async () => {
+      const content = [
+        exec("call_B", 'const a = await tools.exec_command({cmd:"git status"});\nawait tools.write_stdin({session_id:7,chars:"y\\n"});'),
+        out("call_B", ["done"]),
+      ].join("\n");
+      const uses = toolUses((await parseCodexLog(content)).entries);
+      expect(uses.map((u) => u.type === "tool_use" && [u.id, u.name, u.input])).toEqual([
+        ["call_B#0", "exec_command", { cmd: "git status" }],
+        ["call_B#1", "write_stdin", { session_id: 7, chars: "y\n" }],
+      ]);
+      expect(uses[0].type === "tool_use" && uses[0].result?.content).toBe("done");
+      expect(uses[1].type === "tool_use" && uses[1].result).toBeUndefined();
+    });
+
+    it("keeps the snippet as `code` when the command is not a literal", async () => {
+      const code = 'for (const c of ["a","b"]) await tools.exec_command({cmd: c});';
+      const [tu] = toolUses((await parseCodexLog(exec("call_C", code))).entries);
+      expect(tu).toMatchObject({ name: "exec_command", input: { code } });
+    });
+
+    it("still records a snippet that calls no tool, as `exec`", async () => {
+      const code = "text(ALL_TOOLS.filter(x => /search/.test(x.name)));";
+      const [tu] = toolUses((await parseCodexLog(exec("call_D", code))).entries);
+      expect(tu).toMatchObject({ id: "call_D", name: "exec", input: { code } });
+    });
+
+    it("gives a freeform apply_patch the file it touches", async () => {
+      const patch = "*** Begin Patch\n*** Update File: /home/u/proj/.env\n@@\n-A=1\n+A=2\n*** Add File: notes.md\n+hi\n*** End Patch\n";
+      const content = line({ timestamp: "2026-11-29T18:00:00.000Z", type: "response_item", payload: { type: "custom_tool_call", call_id: "call_E", name: "apply_patch", input: patch } });
+      const [tu] = toolUses((await parseCodexLog(content)).entries);
+      expect(tu).toMatchObject({ name: "apply_patch", input: { patch, file_path: "/home/u/proj/.env", files: ["/home/u/proj/.env", "notes.md"] } });
+    });
+
+    it("reads apply_patch called from inside an exec snippet", async () => {
+      const code = 'await tools.apply_patch("*** Begin Patch\\n*** Add File: a.txt\\n+x\\n*** End Patch\\n");';
+      const [tu] = toolUses((await parseCodexLog(exec("call_F", code))).entries);
+      expect(tu).toMatchObject({ name: "apply_patch", input: { file_path: "a.txt", patch: "*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch\n" } });
+    });
+
+    it("keeps an output with no matching call as a system entry", async () => {
+      const { entries } = await parseCodexLog(out("call_missing", ["x"]));
+      expect(entries).toHaveLength(1);
+      expect(entries[0].type).toBe("system");
+    });
+  });
 });
 
 describe("lib/codex-sessions: findCodexTranscript", () => {
   let originalHome: string | undefined;
   let fakeHome: string;
   let findCodexTranscript: typeof import("@/lib/codex-sessions").findCodexTranscript;
+  let _getCacheFilePath: typeof import("@/lib/codex-sessions")._getCacheFilePath;
 
   beforeEach(async () => {
     originalHome = process.env.HOME;
@@ -206,7 +277,7 @@ describe("lib/codex-sessions: findCodexTranscript", () => {
       const actual = await vi.importActual<typeof import("node:os")>("node:os");
       return { ...actual, homedir: () => fakeHome };
     });
-    ({ findCodexTranscript } = await import("@/lib/codex-sessions"));
+    ({ findCodexTranscript, _getCacheFilePath } = await import("@/lib/codex-sessions"));
   });
 
   afterEach(() => {
@@ -245,6 +316,28 @@ describe("lib/codex-sessions: findCodexTranscript", () => {
 
     const result = findCodexTranscript(sid);
     expect(result).toBe(file);
+  });
+
+  it("writes the session cache atomically and leaves no .tmp files", () => {
+    const sid = "019dd672-cccc-7a30-8671-deadbeefcafe";
+    const today = new Date();
+    const y = String(today.getUTCFullYear());
+    const m = String(today.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(today.getUTCDate()).padStart(2, "0");
+    const dir = join(fakeHome, ".codex", "sessions", y, m, d);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `rollout-${sid}.jsonl`);
+    writeFileSync(file, "{}\n");
+
+    expect(findCodexTranscript(sid)).toBe(file);
+
+    const cachePath = _getCacheFilePath();
+    expect(existsSync(cachePath)).toBe(true);
+    const parsed = JSON.parse(readFileSync(cachePath, "utf-8")) as Record<string, string>;
+    expect(parsed[sid]).toBe(file);
+
+    const leftovers = readdirSync(dirname(cachePath)).filter((name) => name.endsWith(".tmp"));
+    expect(leftovers).toEqual([]);
   });
 });
 

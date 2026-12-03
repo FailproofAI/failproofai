@@ -5,10 +5,24 @@
  * fire at the trigger site. Keep one focused case per event.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { resolve } from "node:path";
-import { homedir } from "node:os";
+
+// The listing reads installed packs to know which `policyParams` keys are real.
+// Mocked so this file does not depend on whoever runs it having a pack.
+vi.mock("../../src/hooks/pack-manifest", () => ({
+  readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
+  hasInstalledPacks: vi.fn(() => false),
+  hasInstalledRegexPacks: vi.fn(() => false),
+}));
+// Installing a named policy fetches the pack. These tests are about telemetry,
+// not the fetch, so it succeeds offline (as in manager.test.ts) — a real fetch
+// from the suite would fail and, rightly, fail the install.
+vi.mock("../../src/hooks/pack-store", () => ({
+  CORE_SOURCE: "FailproofAI/policies",
+  addPack: vi.fn(() => Promise.resolve()),
+  setPackPolicyEnabled: vi.fn(() => ({ ok: true })),
+}));
 
 vi.mock("node:fs", () => ({
   readFileSync: vi.fn(),
@@ -21,16 +35,6 @@ vi.mock("node:fs", () => ({
 vi.mock("node:child_process", () => ({
   execSync: vi.fn(),
 }));
-
-vi.mock("../../src/hooks/install-prompt", async () => {
-  const actual = await vi.importActual<typeof import("../../src/hooks/install-prompt")>(
-    "../../src/hooks/install-prompt",
-  );
-  return {
-    ...actual,
-    promptPolicySelection: vi.fn(() => Promise.resolve(["block-sudo"])),
-  };
-});
 
 vi.mock("../../src/hooks/integrations", () => ({
   detectInstalledClis: vi.fn(() => ["claude"]),
@@ -50,13 +54,24 @@ vi.mock("../../src/hooks/integrations", () => ({
     hooksInstalledInSettings: vi.fn(() => false),
   },
   listIntegrations: vi.fn(() => []),
+  // Mirrors the real helper: one path per integration unless it opts into
+  // multiple (Hermes, one config.yaml per profile).
+  settingsPathsFor: vi.fn(
+    (integration: { getSettingsPaths?: (s: string, c?: string) => string[]; getSettingsPath: (s: string, c?: string) => string }, scope: string, cwd?: string) => {
+      const paths = integration.getSettingsPaths?.(scope, cwd);
+      return paths && paths.length > 0 ? paths : [integration.getSettingsPath(scope, cwd)];
+    },
+  ),
 }));
 
 vi.mock("../../src/hooks/hooks-config", () => ({
   readHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
   readMergedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  configuredCustomPolicyPaths: vi.fn((config: { customPoliciesPaths?: string[]; customPoliciesPath?: string }) =>
+    config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : [])),
   writeHooksConfig: vi.fn(),
   readScopedHooksConfig: vi.fn(() => ({ enabledPolicies: [] })),
+  projectEnabledPolicies: vi.fn(() => []),
   writeScopedHooksConfig: vi.fn(),
   findProjectConfigDir: vi.fn((cwd: string) => cwd),
   getConfigPathForScope: vi.fn(() => "/tmp/policies-config.json"),
@@ -141,6 +156,26 @@ describe("new telemetry events — manager", () => {
   });
 
   it("fires policy_params_validation_warning when an unknown key is in policyParams", async () => {
+    // The names a `policyParams` key may use are the policies an installed pack
+    // carries — with none installed there is nothing to call a typo against, so
+    // the warning correctly stays quiet. Give it a pack to check against.
+    const { readInstalledPacks } = await import("../../src/hooks/pack-manifest");
+    vi.mocked(readInstalledPacks).mockReturnValue({
+      packs: [
+        {
+          id: "acme/ops",
+          version: "1.0.0",
+          source: "github:acme/ops@v1.0.0",
+          path: "/tmp/none.mjs",
+          sha256: "0".repeat(64),
+          effect: "enforce",
+          policies: [
+            { name: "block-prod-deploy", description: "d", category: "Ops", defaultEnabled: true, match: {} },
+          ],
+        },
+      ],
+      errors: [],
+    } as never);
     vi.mocked(existsSync).mockReturnValue(false);
     const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
     vi.mocked(readMergedHooksConfig).mockReturnValue({

@@ -7,13 +7,30 @@
  * is agent-agnostic — only install/uninstall plumbing varies.
  */
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import {
+  cpSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
+import { resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { parseDocument, type Document } from "yaml";
+import { writeConfigFileAtomic } from "./safe-config-write";
+import { codexHome, codexSystemHooksPresent, type CodexSystemHookEntry } from "./codex-system-hooks";
+import { listHermesProfiles, hermesRoot } from "../../lib/hermes-profiles";
+import { listOpenClawProfiles } from "../../lib/openclaw-profiles";
 import {
-  HOOK_EVENT_TYPES,
+  CLAUDE_INSTALL_EVENT_TYPES,
   HOOK_SCOPES,
   CODEX_HOOK_EVENT_TYPES,
   CODEX_HOOK_SCOPES,
@@ -50,32 +67,82 @@ import {
 
 // ── Generic helpers ─────────────────────────────────────────────────────────
 
-function readJsonFile(path: string): Record<string, unknown> {
-  if (!existsSync(path)) return {};
-  const raw = readFileSync(path, "utf8");
-  return JSON.parse(raw) as Record<string, unknown>;
-}
-
-function writeJsonFile(path: string, data: Record<string, unknown>): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(data, null, 2) + "\n", "utf8");
-}
-
-/** Read a YAML file as a `Document` so writes round-trip the user's other keys +
- *  comments (a plain parse→stringify would strip comments). Empty / missing /
- *  corrupt → an empty Document. Used by the Hermes integration, whose config
- *  lives in `~/.hermes/config.yaml`. */
-function readYamlDoc(path: string): Document {
-  try {
-    return existsSync(path) ? parseDocument(readFileSync(path, "utf8")) : parseDocument("");
-  } catch {
-    return parseDocument("");
+/**
+ * The error every config reader throws for a file it cannot read faithfully.
+ *
+ * These files belong to the user's agent. A config that exists but does not
+ * parse is never treated as empty: writing our entries into an "empty" document
+ * would replace every other setting in it, and the agent would come back without
+ * its model, keys or channels. Refusing leaves the file exactly as the user has
+ * it and says which file and why.
+ */
+export class UnreadableAgentConfigError extends Error {
+  constructor(readonly path: string, reason: string) {
+    super(
+      `Refusing to modify ${path}: ${reason}. ` +
+        `failproofai never rewrites a config it could not parse — fix or move the file, then retry.`,
+    );
+    this.name = "UnreadableAgentConfigError";
   }
 }
 
-function writeYamlDoc(path: string, doc: Document): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, doc.toString(), "utf8");
+export function readJsonFile(path: string): Record<string, unknown> {
+  if (!existsSync(path)) return {};
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (err) {
+    throw new UnreadableAgentConfigError(path, `it could not be read (${err instanceof Error ? err.message : String(err)})`);
+  }
+  if (raw.trim() === "") return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new UnreadableAgentConfigError(path, `it is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new UnreadableAgentConfigError(path, "its top level is not a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function writeJsonFile(path: string, data: Record<string, unknown>): void {
+  writeConfigFileAtomic(path, JSON.stringify(data, null, 2) + "\n");
+}
+
+/** Read a YAML file as a `Document` so writes round-trip the user's other keys +
+ *  comments (a plain parse→stringify would strip comments). Missing or empty →
+ *  an empty Document; unreadable or unparseable → {@link UnreadableAgentConfigError},
+ *  never an empty Document that the next write would put in the user's place.
+ *  Used by the Hermes integration, whose config lives in `~/.hermes/config.yaml`. */
+export function readYamlDoc(path: string): Document {
+  if (!existsSync(path)) return parseDocument("");
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    throw new UnreadableAgentConfigError(path, `it could not be read (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) {
+    const first = doc.errors[0]?.message.split("\n")[0] ?? "syntax error";
+    throw new UnreadableAgentConfigError(path, `it does not parse as YAML (${first})`);
+  }
+  return doc;
+}
+
+/** {@link readYamlDoc} for read-only callers (status, health): an unreadable file is `null`. */
+function inspectYamlDoc(path: string): Document | null {
+  try {
+    return readYamlDoc(path);
+  } catch {
+    return null;
+  }
+}
+
+export function writeYamlDoc(path: string, doc: Document): void {
+  writeConfigFileAtomic(path, doc.toString());
 }
 
 function isMarkedHook(hook: unknown): boolean {
@@ -85,6 +152,12 @@ function isMarkedHook(hook: unknown): boolean {
   // Fallback for legacy installs predating the marker
   const cmd = typeof h.command === "string" ? h.command : "";
   return cmd.includes("failproofai") && cmd.includes("--hook");
+}
+
+/** A hook names its installing settings scope, avoiding a cwd-based guess
+ * when user and project/local hooks both exist for the same integration. */
+function agentScopeSuffix(scope?: HookScope): string {
+  return ` --agent-scope ${scope ?? "user"}`;
 }
 
 function stripLegacyVersion(settings: Record<string, unknown>): boolean {
@@ -110,6 +183,13 @@ function binaryExists(name: string): boolean {
 export interface Integration {
   id: IntegrationType;
   displayName: string;
+  /**
+   * This integration has no in-process/CLI fallback and cannot evaluate policy
+   * unless failproofaid answers the structured native-policy probe. Installation
+   * must stop before writing any hook or plugin when the daemon is unavailable
+   * or predates the `policyEvaluation` capability.
+   */
+  requiresHealthyDaemon?: boolean;
   /** Settings scopes this integration supports (e.g. claude: user/project/local; codex: user/project). */
   scopes: readonly HookScope[];
   /** Hook events this integration fires (Claude: PascalCase, Codex: snake_case stored as Pascal in settings). */
@@ -118,8 +198,23 @@ export interface Integration {
   /** Resolve the per-scope settings/hooks file path. */
   getSettingsPath(scope: HookScope, cwd?: string): string;
 
+  /**
+   * Every settings file this integration must write for a scope.
+   *
+   * Optional — defaults to `[getSettingsPath(scope, cwd)]`, which is right for
+   * every CLI whose scope maps to exactly one file. Hermes overrides it because
+   * each of its PROFILES is a separate home dir with its own `config.yaml`:
+   * writing only `~/.hermes/config.yaml` would leave every other profile running
+   * unhooked, silently. Use `settingsPathsFor(integration, …)` at call sites
+   * rather than calling this directly.
+   */
+  getSettingsPaths?(scope: HookScope, cwd?: string): string[];
+
   /** Read the raw settings/hooks file (returns {} when missing). */
   readSettings(settingsPath: string): Record<string, unknown>;
+
+  /** Install integration-owned files before enabling them in settings. */
+  prepareInstall?(settingsPath: string): void;
 
   /** Write the settings/hooks file. */
   writeSettings(settingsPath: string, settings: Record<string, unknown>): void;
@@ -143,19 +238,49 @@ export interface Integration {
   detectInstalled(): boolean;
 }
 
+/**
+ * Every settings file to write/remove for `(integration, scope)`.
+ *
+ * Single-file integrations (all but Hermes) return exactly one path, so callers
+ * can loop unconditionally.
+ */
+export function settingsPathsFor(
+  integration: Integration,
+  scope: HookScope,
+  cwd?: string,
+): string[] {
+  const paths = integration.getSettingsPaths?.(scope, cwd);
+  return paths && paths.length > 0 ? paths : [integration.getSettingsPath(scope, cwd)];
+}
+
+// ── Agent profile homes ─────────────────────────────────────────────────────
+
+/**
+ * The user-scope config folder of the Claude Code profile this command runs
+ * for: `CLAUDE_CONFIG_DIR` when set (`~/.claude-work`), else `~/.claude`. The
+ * hook resolves the same variable (`runtimeAgentSettingsPath`), so install,
+ * uninstall and the roster all name one file per profile.
+ */
+export function claudeConfigDir(): string {
+  const dir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  return dir ? resolve(dir) : resolve(homedir(), ".claude");
+}
+
+export { codexHome };
+
 // ── Claude Code integration ─────────────────────────────────────────────────
 
 export const claudeCode: Integration = {
   id: "claude",
   displayName: "Claude Code",
   scopes: HOOK_SCOPES,
-  eventTypes: HOOK_EVENT_TYPES,
+  eventTypes: CLAUDE_INSTALL_EVENT_TYPES,
 
   getSettingsPath(scope, cwd) {
     const base = cwd ? resolve(cwd) : process.cwd();
     switch (scope) {
       case "user":
-        return resolve(homedir(), ".claude", "settings.json");
+        return resolve(claudeConfigDir(), "settings.json");
       case "project":
         return resolve(base, ".claude", "settings.json");
       case "local":
@@ -181,7 +306,7 @@ export const claudeCode: Integration = {
         : `"${binaryPath}" --hook ${eventType}`;
     return {
       type: "command",
-      command,
+      command: command + agentScopeSuffix(scope),
       // Claude reads `timeout` in SECONDS per https://code.claude.com/docs/en/hooks
       // ("Seconds before canceling. Defaults: 600 for command ...; 60 for agent"),
       // NOT milliseconds. 60 = 60s; the old 60000 meant ~16.7h. (#482-class unit fix)
@@ -196,7 +321,48 @@ export const claudeCode: Integration = {
     const s = settings as ClaudeSettings;
     if (!s.hooks) s.hooks = {};
 
-    for (const eventType of HOOK_EVENT_TYPES) {
+    // Drop our hook from any event we no longer install. Without this, an
+    // event removed from the list stays in settings.json forever on existing
+    // machines — reinstalling would not repair it — which is exactly the
+    // situation `WorktreeCreate` created: registered, silent on allow, and
+    // therefore breaking `claude --worktree` until hand-edited. Only OUR
+    // marked entries are touched; anyone else's hooks on the same event stay.
+    //
+    // This walks EVERY key the file happens to carry, including ones
+    // failproofai has never written — a newer Claude event, another tool's
+    // entry, a typo. Their values are therefore unvalidated input, and a
+    // non-array one (`"Foo": {}` or `"Foo": "bar"`) makes the iteration below
+    // throw. That aborts the whole install AFTER the policies were recorded as
+    // enabled, so the user is left believing they are covered while no hook was
+    // written at all — the silent non-enforcement this file exists to prevent.
+    // Skip anything not shaped like a matcher list and leave it untouched.
+    const installed = new Set<string>(CLAUDE_INSTALL_EVENT_TYPES);
+    for (const eventType of Object.keys(s.hooks)) {
+      if (installed.has(eventType)) continue;
+      const matchers = s.hooks[eventType];
+      if (!Array.isArray(matchers)) continue;
+      // Drop a matcher group only when WE emptied it. A group we never touched
+      // (no `hooks` array, or one that held nothing of ours) is somebody else's
+      // and is written back exactly as found — pruning is for our own entries,
+      // not a cleanup pass over the user's file.
+      const kept: ClaudeHookMatcher[] = [];
+      for (const matcher of matchers as ClaudeHookMatcher[]) {
+        if (!matcher || !Array.isArray(matcher.hooks)) {
+          if (matcher) kept.push(matcher);
+          continue;
+        }
+        const before = matcher.hooks.length;
+        matcher.hooks = matcher.hooks.filter(
+          (h) => !isMarkedHook(h as Record<string, unknown>),
+        );
+        const weEmptiedIt = matcher.hooks.length === 0 && before > 0;
+        if (!weEmptiedIt) kept.push(matcher);
+      }
+      s.hooks[eventType] = kept;
+      if (kept.length === 0) delete s.hooks[eventType];
+    }
+
+    for (const eventType of CLAUDE_INSTALL_EVENT_TYPES) {
       const hookEntry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as ClaudeHookEntry;
       if (!s.hooks[eventType]) s.hooks[eventType] = [];
       const matchers: ClaudeHookMatcher[] = s.hooks[eventType];
@@ -288,7 +454,7 @@ export const codex: Integration = {
     const base = cwd ? resolve(cwd) : process.cwd();
     switch (scope) {
       case "user":
-        return resolve(homedir(), ".codex", "hooks.json");
+        return resolve(codexHome(), "hooks.json");
       case "project":
         return resolve(base, ".codex", "hooks.json");
       case "local":
@@ -319,7 +485,7 @@ export const codex: Integration = {
       // Codex reads `timeout` in SECONDS (the field is literally `timeout`,
       // default 600 per https://developers.openai.com/codex/hooks) — same unit as
       // Claude/Cursor/Copilot. 60 = 60s.
-      command,
+      command: command + agentScopeSuffix(scope),
       timeout: 60,
       [FAILPROOFAI_HOOK_MARKER]: true,
     };
@@ -383,6 +549,9 @@ export const codex: Integration = {
   },
 
   hooksInstalledInSettings(scope, cwd) {
+    // User scope may live in Codex's system config instead (see
+    // ./codex-system-hooks): Codex runs hooks from there without trust.
+    if (scope === "user" && codexSystemHooksPresent()) return true;
     const settingsPath = this.getSettingsPath(scope, cwd);
     if (!existsSync(settingsPath)) return false;
     try {
@@ -405,6 +574,20 @@ export const codex: Integration = {
     return binaryExists("codex");
   },
 };
+
+/**
+ * failproofai's user-scope Codex hooks, as the system config holds them: the
+ * same events, arguments and timeouts `codex.buildHookEntry` writes to
+ * `~/.codex/hooks.json`, each running `runner`. That is Codex's hook runner
+ * (see ./codex-system-hooks), never an account's own failproofai: Codex runs
+ * the system config for every account on the machine.
+ */
+export function codexSystemHookEntries(runner: string): CodexSystemHookEntry[] {
+  return CODEX_HOOK_EVENT_TYPES.map((eventType) => {
+    const entry = codex.buildHookEntry(runner, eventType, "user") as { command: string; timeout: number };
+    return { event: CODEX_EVENT_MAP[eventType as CodexHookEventType], command: entry.command, timeout: entry.timeout };
+  });
+}
 
 // ── GitHub Copilot CLI integration ──────────────────────────────────────────
 //
@@ -484,8 +667,8 @@ export const copilot: Integration = {
         : `"${binaryPath}" --hook ${eventType} --cli copilot`;
     return {
       type: "command",
-      bash: cmd,
-      powershell: cmd,
+      bash: cmd + agentScopeSuffix(scope),
+      powershell: cmd + agentScopeSuffix(scope),
       timeoutSec: 60,
       [FAILPROOFAI_HOOK_MARKER]: true,
     };
@@ -628,7 +811,7 @@ export const cursor: Integration = {
     // use 30 and 10), NOT milliseconds. 60 = 60s; the old 60000 meant ~16.7h.
     return {
       type: "command",
-      command,
+      command: command + agentScopeSuffix(scope),
       timeout: 60,
       [FAILPROOFAI_HOOK_MARKER]: true,
     };
@@ -821,12 +1004,13 @@ function canonicalizeToolInput(canonicalToolName, args) {
 
 const FAILPROOFAI_BIN = ${escapedBin};
 const USE_NPX = ${useNpx};
+const AGENT_SCOPE = ${JSON.stringify(scope)};
 
 function runFailproofai(eventName, payload, directory) {
   const cmd = USE_NPX ? "npx" : FAILPROOFAI_BIN;
   const args = USE_NPX
-    ? ["-y", "failproofai", "--hook", eventName, "--cli", "opencode"]
-    : ["--hook", eventName, "--cli", "opencode"];
+    ? ["-y", "failproofai", "--hook", eventName, "--cli", "opencode", "--agent-scope", AGENT_SCOPE]
+    : ["--hook", eventName, "--cli", "opencode", "--agent-scope", AGENT_SCOPE];
   const r = spawnSync(cmd, args, {
     input: JSON.stringify(payload),
     encoding: "utf8",
@@ -1034,7 +1218,7 @@ export const opencode: Integration = {
     // (a) Write the shim file. mkdirSync is recursive so the plugins/ dir
     // is created on first install.
     mkdirSync(dirname(pluginPath), { recursive: true });
-    writeFileSync(pluginPath, buildOpenCodePluginShim(binaryPath, effectiveScope), "utf8");
+    writeConfigFileAtomic(pluginPath, buildOpenCodePluginShim(binaryPath, effectiveScope), { symlinks: "replace" });
 
     // (b) Merge our entry into the plugin array idempotently. Replace any
     // existing failproofai-marked entry; otherwise append.
@@ -1293,14 +1477,18 @@ function makePiProjectRelativeEntry(extPath: string): string {
   // works for the local user.
   return extResolved;
 }
-// ── Hermes (hermes-agent) — live hooks (Pillar 1) ────────────────────────────
+// ── Hermes (hermes-agent) — native plugin (Pillar 1) ────────────────────────
 //
-// External-command CLI like codex/cursor, but its config is YAML
-// (`~/.hermes/config.yaml`) under a `hooks:` map, so the I/O layer uses the yaml
-// Document API (comment-preserving). Flat per-event arrays like cursor:
-// `hooks: { pre_tool_call: [ { command, timeout, <marker> } ], … }`. Hermes
-// reads a `{"decision":"block",…}` JSON response on stdout (see
-// policy-evaluator.ts); exit codes are ignored. User-scope only.
+// Hermes loads trusted Python plugins from `<HERMES_HOME>/plugins/<name>/`.
+// The shipped plugin registers Hermes-native hooks and talks directly to the
+// local failproofaid socket, avoiding a fresh CLI process per event. Config is
+// YAML and profile-scoped; install LINKS every profile's `plugins/failproofai`
+// to the package's `hermes-plugin/` (so npm upgrades apply with no reinstall,
+// like OpenClaw's `plugins.load.paths`), falling back to a marked copy, and
+// adds `failproofai` to `plugins.enabled`. Legacy shell-hook entries are removed
+// during migration so one tool call is never evaluated twice — and because
+// config.yaml shell hooks never reach Hermes cron jobs: each cron fire builds
+// its own hook scope, which discovered plugins join and config hooks do not.
 
 /** One hook entry as stored under a `hooks:` event key in config.yaml. */
 interface HermesHookEntry {
@@ -1309,16 +1497,684 @@ interface HermesHookEntry {
   [key: string]: unknown;
 }
 
+interface HermesPluginsConfig {
+  enabled?: unknown[];
+  disabled?: unknown[];
+  entries?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+const HERMES_PLUGIN_ID = "failproofai";
+const HERMES_PLUGIN_MARKER = ".failproofai-managed";
+const HERMES_PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"] as const;
+/** Basename of the plugin directory inside the npm package. */
+const HERMES_PLUGIN_SOURCE_DIR = "hermes-plugin";
+
+function getHermesPluginSourcePath(): string {
+  const fromEnv = process.env.FAILPROOFAI_PACKAGE_ROOT;
+  if (fromEnv) return resolve(fromEnv, HERMES_PLUGIN_SOURCE_DIR);
+  return findHermesPluginSourcePath(dirname(fileURLToPath(import.meta.url)));
+}
+
+/**
+ * The package's `hermes-plugin/`, found by walking up from `startDir`.
+ *
+ * The CLI entry point sets `FAILPROOFAI_PACKAGE_ROOT`, so this is only the
+ * fallback — but a fixed number of parents is right for exactly one layout:
+ * three from `src/hooks/` is the package root, three from the bundled
+ * `dist/cli.mjs` is the package's PARENT. Walking up to the first directory
+ * that really holds the plugin's manifest works from source, from `dist/`, and
+ * from the dashboard's standalone build alike. When none is found the old
+ * answer is returned, so the install still fails loudly on a missing asset.
+ */
+export function findHermesPluginSourcePath(startDir: string): string {
+  let dir = resolve(startDir);
+  for (let i = 0; i < 8; i++) {
+    const candidate = resolve(dir, HERMES_PLUGIN_SOURCE_DIR);
+    if (existsSync(resolve(candidate, "plugin.yaml"))) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return resolve(startDir, "..", "..", HERMES_PLUGIN_SOURCE_DIR);
+}
+
+export function hermesPluginPathForSettings(settingsPath: string): string {
+  return resolve(dirname(settingsPath), "plugins", HERMES_PLUGIN_ID);
+}
+
+/** `existsSync` follows symlinks, so a dangling link reads as absent. This does not. */
+function pathPresent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasAllHermesPluginFiles(dir: string): boolean {
+  return HERMES_PLUGIN_FILES.every((file) => existsSync(resolve(dir, file)));
+}
+
+/**
+ * The record FailproofAI keeps beside a link it created:
+ * `<profile>/plugins/.failproofai-link`, holding the link's target. It lives
+ * OUTSIDE the linked directory on purpose — anything inside the target is
+ * content whoever owns that directory controls. Hermes' plugin scan skips it
+ * (a file, not a directory).
+ */
+const HERMES_LINK_RECORD = ".failproofai-link";
+
+function hermesLinkRecordPath(pluginPath: string): string {
+  return resolve(dirname(pluginPath), HERMES_LINK_RECORD);
+}
+
+function readHermesLinkRecord(pluginPath: string): string | null {
+  try {
+    const recorded = readFileSync(hermesLinkRecordPath(pluginPath), "utf8").trim();
+    return recorded === "" ? null : resolve(recorded);
+  } catch {
+    return null;
+  }
+}
+
+function writeHermesLinkRecord(pluginPath: string, target: string): void {
+  writeConfigFileAtomic(hermesLinkRecordPath(pluginPath), resolve(target) + "\n", { backup: false, symlinks: "replace" });
+}
+
+function removeHermesLinkRecord(pluginPath: string): void {
+  rmSync(hermesLinkRecordPath(pluginPath), { force: true });
+}
+
+/**
+ * Whether a link at `pluginPath` pointing at `target` is FailproofAI's.
+ *
+ * A directory name and a manifest `name:` are things any plugin can copy, so
+ * neither proves anything. Ownership is one of two verifiable facts:
+ *
+ *   1. our record: the link target equals what `.failproofai-link` says we
+ *      linked (every link this build creates is recorded), or
+ *   2. provenance, for links created before the record existed (the 1.0.9
+ *      betas): the target IS this package's `hermes-plugin/`, or it is
+ *      `…/node_modules/failproofai/hermes-plugin` inside a directory whose
+ *      `package.json` names the package `failproofai`.
+ *
+ * Anything else — including a same-named, same-manifest plugin somewhere
+ * else, or a dangling link with no record — is foreign and never touched.
+ */
+function isOwnedHermesPluginLink(pluginPath: string, target: string): boolean {
+  const recorded = readHermesLinkRecord(pluginPath);
+  if (recorded && resolve(target) === recorded) return true;
+  if (samePath(target, getHermesPluginSourcePath())) return true;
+  const pkgRoot = dirname(resolve(target));
+  if (basename(resolve(target)) !== HERMES_PLUGIN_SOURCE_DIR) return false;
+  if (basename(pkgRoot) !== "failproofai" || basename(dirname(pkgRoot)) !== "node_modules") return false;
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(pkgRoot, "package.json"), "utf8")) as { name?: unknown };
+    return pkg.name === "failproofai";
+  } catch {
+    return false;
+  }
+}
+
+function samePath(a: string, b: string): boolean {
+  if (resolve(a) === resolve(b)) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What occupies `<profile>/plugins/failproofai`, and whether FailproofAI owns it.
+ *
+ *   • `link`     — a symlink into a FailproofAI package's `hermes-plugin/` (the
+ *                  current install shape: npm upgrades apply with no reinstall).
+ *   • `copy`     — a copied directory carrying the `.failproofai-managed`
+ *                  marker (1.0.6–1.0.8 installs, and the fallback where a
+ *                  symlink cannot be created).
+ *   • `foreign`  — anything else: an unmarked directory, a file, or a symlink
+ *                  somewhere that is not a FailproofAI plugin. Never touched.
+ */
+type HermesPluginState =
+  | { kind: "absent" }
+  | { kind: "link"; target: string; complete: boolean; current: boolean }
+  | { kind: "copy"; complete: boolean }
+  | { kind: "foreign" };
+
+function hermesPluginState(settingsPath: string): HermesPluginState {
+  const pluginPath = hermesPluginPathForSettings(settingsPath);
+  let isLink: boolean;
+  let isDirectory: boolean;
+  try {
+    const stat = lstatSync(pluginPath);
+    isLink = stat.isSymbolicLink();
+    isDirectory = stat.isDirectory();
+  } catch {
+    return { kind: "absent" };
+  }
+  if (isLink) {
+    let target: string;
+    try {
+      target = resolve(dirname(pluginPath), readlinkSync(pluginPath));
+    } catch {
+      return { kind: "foreign" };
+    }
+    if (!isOwnedHermesPluginLink(pluginPath, target)) return { kind: "foreign" };
+    return {
+      kind: "link",
+      target,
+      complete: hasAllHermesPluginFiles(target),
+      current: samePath(target, getHermesPluginSourcePath()),
+    };
+  }
+  if (isDirectory && existsSync(resolve(pluginPath, HERMES_PLUGIN_MARKER))) {
+    return { kind: "copy", complete: hasAllHermesPluginFiles(pluginPath) };
+  }
+  return { kind: "foreign" };
+}
+
+function hasManagedHermesPlugin(settingsPath: string): boolean {
+  const state = hermesPluginState(settingsPath);
+  return (state.kind === "link" || state.kind === "copy") && state.complete;
+}
+
+/** Test seam: lets a test make symlink creation fail to exercise the copy fallback. */
+export interface HermesPluginInstallDeps {
+  symlink?: (target: string, path: string) => void;
+}
+
+function defaultHermesSymlink(target: string, path: string): void {
+  // A junction needs no privilege on Windows; the type is ignored elsewhere.
+  symlinkSync(target, path, process.platform === "win32" ? "junction" : "dir");
+}
+
+/**
+ * Put the plugin at `<profile>/plugins/failproofai`, preferring a symlink to
+ * the package's own `hermes-plugin/` so every npm upgrade updates it in place —
+ * the same reason OpenClaw's config points into the package. Hermes' plugin
+ * scan uses `Path.is_dir()`, which follows symlinks, so the link is discovered
+ * like a directory. Falls back to a marked copy when a link cannot be created.
+ *
+ * Only a path FailproofAI owns (a marked copy, or a link into a FailproofAI
+ * `hermes-plugin/`) is ever replaced; anything else throws.
+ */
+export function installHermesPlugin(
+  settingsPath: string,
+  deps: HermesPluginInstallDeps = {},
+): "linked" | "copied" | "unchanged" {
+  const source = getHermesPluginSourcePath();
+  for (const file of HERMES_PLUGIN_FILES) {
+    if (!existsSync(resolve(source, file))) {
+      throw new Error(`Hermes plugin asset is missing from the failproofai package: ${file}`);
+    }
+  }
+
+  const destination = hermesPluginPathForSettings(settingsPath);
+  const existing = hermesPluginState(settingsPath);
+  if (existing.kind === "foreign") {
+    throw new Error(
+      `Refusing to overwrite an unmanaged Hermes plugin at ${destination}. ` +
+        `Move it aside or install FailproofAI under a different Hermes profile.`,
+    );
+  }
+  if (existing.kind === "link" && existing.current) {
+    // A link from a 1.0.9 beta was proven ours by provenance; record it now so
+    // ownership no longer depends on where npm keeps the package.
+    if (readHermesLinkRecord(destination) !== resolve(existing.target)) {
+      try {
+        writeHermesLinkRecord(destination, existing.target);
+      } catch {
+        // Provenance still proves it on the next run; not worth failing over.
+      }
+    }
+    return "unchanged";
+  }
+
+  mkdirSync(dirname(destination), { recursive: true });
+  const suffix = `${process.pid}-${Date.now()}`;
+  const temporary = `${destination}.install-${suffix}`;
+
+  let linked = false;
+  try {
+    (deps.symlink ?? defaultHermesSymlink)(source, temporary);
+    linked = true;
+  } catch {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+
+  if (!linked) {
+    mkdirSync(temporary, { recursive: true });
+    try {
+      for (const file of HERMES_PLUGIN_FILES) {
+        cpSync(resolve(source, file), resolve(temporary, file));
+      }
+      writeFileSync(
+        resolve(temporary, HERMES_PLUGIN_MARKER),
+        "Managed by failproofai. Remove with `failproofai policies --uninstall --cli hermes`.\n",
+        { encoding: "utf8", mode: 0o600 },
+      );
+    } catch (err) {
+      rmSync(temporary, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  // A link replacing a link is one atomic rename. Anything replacing a
+  // directory (or a link replaced by a directory) cannot rename over it, so
+  // the old entry is moved aside first and restored if the swap fails.
+  if (linked && (existing.kind === "absent" || existing.kind === "link")) {
+    try {
+      renameSync(temporary, destination);
+      writeHermesLinkRecord(destination, source);
+      return "linked";
+    } catch (err) {
+      // Windows cannot always rename a junction over another junction; the
+      // backup swap below moves the old link aside first, so try that before
+      // giving up. With nothing there to move aside, the rename is the error.
+      if (existing.kind !== "link") {
+        rmSync(temporary, { force: true });
+        throw err;
+      }
+    }
+  }
+
+  const backup = `${destination}.backup-${suffix}`;
+  let movedExisting = false;
+  try {
+    if (pathPresent(destination)) {
+      renameSync(destination, backup);
+      movedExisting = true;
+    }
+    renameSync(temporary, destination);
+    // fs.rm never follows a symlink, so a backed-up link removes only itself.
+    if (movedExisting) rmSync(backup, { recursive: true, force: true });
+    if (linked) writeHermesLinkRecord(destination, source);
+    else removeHermesLinkRecord(destination);
+  } catch (err) {
+    rmSync(temporary, { recursive: true, force: true });
+    if (movedExisting && !pathPresent(destination) && pathPresent(backup)) {
+      renameSync(backup, destination);
+    }
+    throw err;
+  }
+  return linked ? "linked" : "copied";
+}
+
+function removeManagedHermesPlugin(settingsPath: string): boolean {
+  const pluginPath = hermesPluginPathForSettings(settingsPath);
+  const state = hermesPluginState(settingsPath);
+  if (state.kind === "link") {
+    // Only the link goes; the package directory it points at is npm's.
+    unlinkSync(pluginPath);
+    removeHermesLinkRecord(pluginPath);
+    return true;
+  }
+  // The marker is the ownership boundary. Remove even an incomplete managed
+  // copy so an interrupted install can always be repaired or uninstalled.
+  if (state.kind !== "copy") return false;
+  rmSync(pluginPath, { recursive: true, force: true });
+  return true;
+}
+
+function removeLegacyHermesHooks(doc: Document): number {
+  const js = (doc.toJS() ?? {}) as { hooks?: Record<string, HermesHookEntry[]> };
+  const hooks = js.hooks;
+  let removed = 0;
+  if (hooks && typeof hooks === "object") {
+    for (const eventType of Object.keys(hooks)) {
+      const entries = hooks[eventType];
+      if (!Array.isArray(entries)) continue;
+      const before = entries.length;
+      const filtered = entries.filter((hook) => !isMarkedHook(hook));
+      removed += before - filtered.length;
+      if (filtered.length === 0) delete hooks[eventType];
+      else hooks[eventType] = filtered;
+    }
+    if (Object.keys(hooks).length === 0) {
+      doc.delete("hooks");
+      // Older FailproofAI installs set this broad Hermes switch so headless
+      // shell hooks could run. It is safe to remove only when no operator hook
+      // remains that may rely on it.
+      if (removed > 0) doc.delete("hooks_auto_accept");
+    } else {
+      doc.set("hooks", hooks);
+    }
+  }
+  return removed;
+}
+
+function hermesConfigState(settingsPath: string): {
+  /** Hermes will load it: listed in `plugins.enabled` AND not in `plugins.disabled`. */
+  pluginEnabled: boolean;
+  /** Listed in `plugins.enabled`, whatever `plugins.disabled` says. */
+  pluginListed: boolean;
+  /** Listed in `plugins.disabled`, which Hermes checks first and which wins. */
+  pluginDisabled: boolean;
+  legacyShellHookPresent: boolean;
+  unreadable?: boolean;
+} {
+  if (!existsSync(settingsPath)) {
+    return { pluginEnabled: false, pluginListed: false, pluginDisabled: false, legacyShellHookPresent: false };
+  }
+  const doc = inspectYamlDoc(settingsPath);
+  if (!doc) {
+    return { pluginEnabled: false, pluginListed: false, pluginDisabled: false, legacyShellHookPresent: false, unreadable: true };
+  }
+  const js = (doc.toJS() ?? {}) as {
+    hooks?: Record<string, HermesHookEntry[]>;
+    plugins?: HermesPluginsConfig;
+  };
+  const enabled = js.plugins?.enabled;
+  const disabled = js.plugins?.disabled;
+  const legacyShellHookPresent =
+    !!js.hooks &&
+    typeof js.hooks === "object" &&
+    Object.values(js.hooks).some(
+      (entries) => Array.isArray(entries) && entries.some((entry) => isMarkedHook(entry)),
+    );
+  // Hermes gates `plugins.disabled` before `plugins.enabled`
+  // (hermes_cli/plugins_discovery.py `gate_manifest`), so a plugin in both
+  // lists never loads. Treating that as enabled reported a switched-off plugin
+  // healthy and let `update` skip it as "already current".
+  const pluginListed = Array.isArray(enabled) && enabled.includes(HERMES_PLUGIN_ID);
+  const pluginDisabled = Array.isArray(disabled) && disabled.includes(HERMES_PLUGIN_ID);
+  return {
+    pluginEnabled: pluginListed && !pluginDisabled,
+    pluginListed,
+    pluginDisabled,
+    legacyShellHookPresent,
+  };
+}
+
+/**
+ * Enable the native plugin in one profile's config and drop FailproofAI's
+ * legacy shell hooks. A native plugin and the legacy shell bridge running
+ * together would evaluate every event twice. Only failproofai-owned shell
+ * entries are removed; unrelated operator hooks remain intact.
+ */
+function enableHermesPluginInDoc(doc: Document): void {
+  removeLegacyHermesHooks(doc);
+
+  const js = (doc.toJS() ?? {}) as { plugins?: HermesPluginsConfig };
+  const plugins: HermesPluginsConfig =
+    js.plugins && typeof js.plugins === "object" ? js.plugins : {};
+  const enabled = Array.isArray(plugins.enabled) ? [...plugins.enabled] : [];
+  if (!enabled.includes(HERMES_PLUGIN_ID)) enabled.push(HERMES_PLUGIN_ID);
+  plugins.enabled = enabled;
+  if (Array.isArray(plugins.disabled)) {
+    plugins.disabled = plugins.disabled.filter((name) => name !== HERMES_PLUGIN_ID);
+    if (plugins.disabled.length === 0) delete plugins.disabled;
+  }
+  doc.set("plugins", plugins);
+}
+
+export type HermesMigrationStatus =
+  /** Brought to the linked-plugin state by this run. */
+  | "migrated"
+  /** Already linked to this package, enabled, and free of shell hooks. */
+  | "current"
+  /** No FailproofAI integration in this profile — left alone. */
+  | "untouched"
+  /** Needs migrating, but the daemon cannot serve the native plugin. Nothing changed. */
+  | "blocked"
+  /** Could not be migrated (unmanaged plugin in the way, unreadable config, I/O error). */
+  | "failed";
+
+export interface HermesProfileMigration {
+  name: string;
+  home: string;
+  status: HermesMigrationStatus;
+  detail: string;
+  /** Legacy config.yaml shell hooks are still in place after this run. */
+  legacyShellHooksRemain: boolean;
+}
+
+/**
+ * The upgrade half `failproofai update` owes Hermes: bring every profile that
+ * already uses FailproofAI (legacy shell hooks, a copied plugin, or a link) to
+ * the linked-plugin state. Profiles with no FailproofAI integration are never
+ * touched — an update must not opt a profile in.
+ *
+ * `daemonSupportsPolicyEvaluation` is asked at most once, and only when some
+ * profile needs changing. When it says no, NOTHING is changed: removing the
+ * shell hooks in favour of a plugin whose daemon cannot answer would fail every
+ * tool call closed (the same gate `policies --install` applies).
+ */
+export async function migrateHermesProfiles(opts: {
+  daemonSupportsPolicyEvaluation: () => Promise<boolean>;
+  installDeps?: HermesPluginInstallDeps;
+}): Promise<HermesProfileMigration[]> {
+  const results: HermesProfileMigration[] = [];
+  let daemonOk: boolean | undefined;
+  for (const profile of listHermesProfiles()) {
+    // One profile's surprise (a file removed mid-run, a permission change) is
+    // that profile's failed line — never the end of the report for the rest.
+    try {
+    if (!existsSync(profile.home)) continue;
+    const settingsPath = resolve(profile.home, "config.yaml");
+    const pluginPath = hermesPluginPathForSettings(settingsPath);
+    const config = hermesConfigState(settingsPath);
+    const plugin = hermesPluginState(settingsPath);
+    const ours = plugin.kind === "link" || plugin.kind === "copy";
+    const base = { name: profile.name, home: profile.home };
+    const legacy = config.legacyShellHookPresent;
+
+    // A config.yaml that does not parse is never edited. Whether it is ours to
+    // report is read from the raw text: it cannot be parsed to find out.
+    if (config.unreadable) {
+      let raw = "";
+      try {
+        raw = readFileSync(settingsPath, "utf8");
+      } catch {
+        raw = "";
+      }
+      const mentionsUs = ours || raw.includes(FAILPROOFAI_HOOK_MARKER) || /failproofai/.test(raw);
+      results.push(
+        mentionsUs
+          ? {
+              ...base,
+              status: "failed",
+              detail: `${settingsPath} does not parse as YAML; left untouched`,
+              legacyShellHooksRemain: /--hook\s+\S+\s+--cli\s+hermes|__failproofai_hook__/.test(raw),
+            }
+          : { ...base, status: "untouched", detail: "no failproofai integration", legacyShellHooksRemain: false },
+      );
+      continue;
+    }
+
+    if (!legacy && !ours && !config.pluginListed && !config.pluginDisabled) {
+      results.push({ ...base, status: "untouched", detail: "no failproofai integration", legacyShellHooksRemain: false });
+      continue;
+    }
+    if (plugin.kind === "link" && plugin.current && plugin.complete && config.pluginEnabled && !legacy) {
+      // A link a 1.0.9 beta created was proven ours by provenance; record it
+      // so ownership stops depending on where npm keeps the package.
+      if (readHermesLinkRecord(pluginPath) !== resolve(plugin.target)) {
+        try {
+          writeHermesLinkRecord(pluginPath, plugin.target);
+        } catch {
+          // Provenance still proves it on the next run.
+        }
+      }
+      results.push({ ...base, status: "current", detail: "already linked", legacyShellHooksRemain: false });
+      continue;
+    }
+    if (plugin.kind === "foreign") {
+      results.push({
+        ...base,
+        status: "failed",
+        detail:
+          `an unmanaged plugin occupies ${pluginPath}` +
+          (legacy ? "; shell hooks left in place (cron jobs are not checked)" : ""),
+        legacyShellHooksRemain: legacy,
+      });
+      continue;
+    }
+    if (daemonOk === undefined) daemonOk = await opts.daemonSupportsPolicyEvaluation();
+    if (!daemonOk) {
+      results.push({
+        ...base,
+        status: "blocked",
+        detail: legacy
+          ? "daemon lacks native policy evaluation; shell hooks left in place (cron jobs are not checked)"
+          : "daemon lacks native policy evaluation; the plugin here cannot get verdicts",
+        legacyShellHooksRemain: legacy,
+      });
+      continue;
+    }
+
+    try {
+      // Plugin first, config second: the shell hooks are only removed once the
+      // plugin that replaces them is on disk.
+      const mode = installHermesPlugin(settingsPath, opts.installDeps);
+      const doc = readYamlDoc(settingsPath);
+      enableHermesPluginInDoc(doc);
+      writeYamlDoc(settingsPath, doc);
+      const reenabledOnly = !legacy && plugin.kind === "link" && plugin.current && mode === "unchanged";
+      const from = legacy
+        ? "shell hooks"
+        : plugin.kind === "copy"
+          ? "copied plugin"
+          : plugin.kind === "link"
+            ? "old plugin link"
+            : "enabled but missing plugin";
+      const to = mode === "copied" ? "plugin copy (symlink not possible here)" : "linked plugin";
+      const detail = reenabledOnly
+        ? config.pluginDisabled
+          ? "plugin re-enabled (was listed in plugins.disabled)"
+          : "plugin enabled in config.yaml"
+        : `${from} → ${to}`;
+      results.push({ ...base, status: "migrated", detail, legacyShellHooksRemain: false });
+    } catch (err) {
+      results.push({
+        ...base,
+        status: "failed",
+        detail: err instanceof Error ? err.message : String(err),
+        legacyShellHooksRemain: hermesConfigState(settingsPath).legacyShellHookPresent,
+      });
+    }
+    } catch (err) {
+      results.push({
+        name: profile.name,
+        home: profile.home,
+        status: "failed",
+        detail: `could not inspect this profile (${err instanceof Error ? err.message : String(err)}); left untouched`,
+        legacyShellHooksRemain: false,
+      });
+    }
+  }
+  return results;
+}
+
+export interface HermesProfileHealth {
+  name: string;
+  home: string;
+  settingsPath: string;
+  pluginInstalled: boolean;
+  /** How the plugin is installed: a link into the package, a copy, or neither. */
+  pluginMode: "link" | "copy" | null;
+  pluginEnabled: boolean;
+  /** failproofai is listed in `plugins.disabled`, so Hermes will not load it. */
+  pluginDisabled: boolean;
+  legacyShellHookPresent: boolean;
+  /**
+   * Still enforced only by legacy config.yaml shell hooks. Hermes cron jobs run
+   * with none of those, so their tool calls go unchecked.
+   */
+  cronUnchecked: boolean;
+  /** config.yaml exists but does not parse; failproofai will not touch it. */
+  configUnreadable: boolean;
+  /** Another plugin (not provably FailproofAI's) occupies plugins/failproofai. */
+  pluginForeign: boolean;
+  healthy: boolean;
+}
+
+/** Read-only, per-profile Hermes installation health for setup/status surfaces. */
+export function hermesProfileHealth(): HermesProfileHealth[] {
+  return listHermesProfiles().map((profile) => {
+    const settingsPath = resolve(profile.home, "config.yaml");
+    const config = hermesConfigState(settingsPath);
+    const plugin = hermesPluginState(settingsPath);
+    const pluginInstalled = (plugin.kind === "link" || plugin.kind === "copy") && plugin.complete;
+    const pluginWorks = pluginInstalled && config.pluginEnabled;
+    return {
+      name: profile.name,
+      home: profile.home,
+      settingsPath,
+      pluginInstalled,
+      pluginMode: plugin.kind === "link" || plugin.kind === "copy" ? plugin.kind : null,
+      pluginEnabled: config.pluginEnabled,
+      pluginDisabled: config.pluginDisabled,
+      legacyShellHookPresent: config.legacyShellHookPresent,
+      cronUnchecked: config.legacyShellHookPresent && !pluginWorks,
+      configUnreadable: config.unreadable === true,
+      pluginForeign: plugin.kind === "foreign",
+      healthy: pluginWorks && !config.legacyShellHookPresent && config.unreadable !== true,
+    };
+  });
+}
+
+/** Compact rows for the machine-status display; absent Hermes homes produce no noise. */
+export function hermesProfileStatusRows(): Array<[string, string]> {
+  return hermesProfileHealth()
+    .filter((profile) => existsSync(profile.home))
+    .map((profile) => {
+      const label = "hermes/" + profile.name;
+      if (profile.pluginForeign) {
+        return [
+          label,
+          `UNHEALTHY — another plugin occupies ${resolve(profile.home, "plugins", "failproofai")}; failproofai will not replace it. Move it aside, then run update`,
+        ];
+      }
+      if (profile.configUnreadable) {
+        return [label, `UNHEALTHY — ${profile.settingsPath} does not parse; failproofai leaves it untouched until it is fixed`];
+      }
+      if (profile.cronUnchecked) {
+        // Not a cosmetic leftover: the shell-hook integration does not reach
+        // cron jobs at all, so this profile has an unenforced path.
+        return [
+          label,
+          "UNHEALTHY — legacy shell hooks: Hermes cron jobs are not checked. Run `failproofai update`",
+        ];
+      }
+      const problems: string[] = [];
+      if (!profile.pluginInstalled) problems.push("plugin files missing or incomplete");
+      if (profile.pluginDisabled) problems.push("plugin disabled (listed in plugins.disabled)");
+      else if (!profile.pluginEnabled) problems.push("plugin not enabled");
+      if (profile.legacyShellHookPresent) problems.push("legacy shell hook also present");
+      if (problems.length > 0) return [label, "UNHEALTHY — " + problems.join("; ")];
+      return [
+        label,
+        profile.pluginMode === "copy"
+          ? "native plugin enabled (copied — `failproofai update` links it so upgrades apply)"
+          : "native plugin enabled",
+      ];
+    });
+}
+
 export const hermes: Integration = {
   id: "hermes",
   displayName: "Hermes",
+  requiresHealthyDaemon: true,
   scopes: HERMES_HOOK_SCOPES,
   eventTypes: HERMES_HOOK_EVENT_TYPES,
 
-  // Hermes config is USER-scope only (`~/.hermes/config.yaml`); there is no
-  // project/local file, so scope/cwd are irrelevant here.
+  // Hermes config is USER-scope only (`<HERMES_HOME>/config.yaml`); there is no
+  // project/local file, so scope/cwd are irrelevant here. This is the DEFAULT
+  // profile's config — see getSettingsPaths for the rest.
   getSettingsPath() {
-    return resolve(homedir(), ".hermes", "config.yaml");
+    return resolve(hermesRoot(), "config.yaml");
+  },
+
+  // Every profile is a separate Hermes home with its own config.yaml, so a
+  // single-file install would leave non-default profiles running unhooked —
+  // silently, since Hermes never reports a missing hook. Install/uninstall
+  // therefore cover them all.
+  getSettingsPaths() {
+    return listHermesProfiles().map((p) => resolve(p.home, "config.yaml"));
   },
 
   readSettings(settingsPath) {
@@ -1331,93 +2187,60 @@ export const hermes: Integration = {
     writeYamlDoc(settingsPath, settings as unknown as Document);
   },
 
-  buildHookEntry(binaryPath, eventType, scope) {
-    // No matcher → fires for ALL tools / all platforms (slack/telegram/cli/cron)
-    // and internal subagents. `timeout` is in seconds; Hermes runs the command
-    // via shlex.split (shell=false).
-    const command =
-      scope === "project"
-        ? `npx -y failproofai --hook ${eventType} --cli hermes`
-        : `"${binaryPath}" --hook ${eventType} --cli hermes`;
+  prepareInstall(settingsPath) {
+    installHermesPlugin(settingsPath);
+  },
+
+  buildHookEntry(_binaryPath, _eventType, _scope) {
+    // Native plugins are package-level registrations. This sentinel preserves
+    // the common Integration interface; writeHookEntries does the real work.
     return {
-      command,
-      timeout: 30,
       [FAILPROOFAI_HOOK_MARKER]: true,
+      _hermesPluginPath: getHermesPluginSourcePath(),
     };
   },
 
   isFailproofaiHook: isMarkedHook,
 
-  writeHookEntries(settings, binaryPath, scope) {
-    const doc = settings as unknown as Document;
-    // Read the current hooks map as plain JS, then re-set ONLY the `hooks` key —
-    // preserving comments on every other part of config.yaml.
-    const js = (doc.toJS() ?? {}) as { hooks?: Record<string, HermesHookEntry[]> };
-    const hooks: Record<string, HermesHookEntry[]> =
-      js.hooks && typeof js.hooks === "object" ? js.hooks : {};
-
-    for (const eventType of HERMES_HOOK_EVENT_TYPES) {
-      const entry = this.buildHookEntry(binaryPath, eventType, scope) as unknown as HermesHookEntry;
-      const arr = Array.isArray(hooks[eventType]) ? hooks[eventType] : [];
-      const idx = arr.findIndex((h) => isMarkedHook(h));
-      if (idx >= 0) arr[idx] = entry;
-      else arr.push(entry);
-      hooks[eventType] = arr;
-    }
-    doc.set("hooks", hooks);
-    // The headless gateway has no TTY to answer Hermes's first-use hook-consent
-    // prompt, so auto-accept declared hooks. Tradeoff: also auto-accepts any
-    // other hook the operator adds; a targeted `shell-hooks-allowlist.json`
-    // pre-seed is a future refinement.
-    doc.set("hooks_auto_accept", true);
+  writeHookEntries(settings) {
+    enableHermesPluginInDoc(settings as unknown as Document);
   },
 
   removeHooksFromFile(settingsPath) {
-    if (!existsSync(settingsPath)) return 0;
     const doc = readYamlDoc(settingsPath);
-    const js = (doc.toJS() ?? {}) as { hooks?: Record<string, HermesHookEntry[]> };
-    const hooks = js.hooks;
-
-    let removed = 0;
-    if (hooks && typeof hooks === "object") {
-      for (const eventType of Object.keys(hooks)) {
-        const entries = hooks[eventType];
-        if (!Array.isArray(entries)) continue;
-        const before = entries.length;
-        const filtered = entries.filter((h) => !isMarkedHook(h));
-        removed += before - filtered.length;
-        if (filtered.length === 0) delete hooks[eventType];
-        else hooks[eventType] = filtered;
+    let removed = removeLegacyHermesHooks(doc);
+    const js = (doc.toJS() ?? {}) as { plugins?: HermesPluginsConfig };
+    const plugins = js.plugins;
+    let configChanged = removed > 0;
+    if (plugins && typeof plugins === "object") {
+      if (Array.isArray(plugins.enabled)) {
+        const before = plugins.enabled.length;
+        plugins.enabled = plugins.enabled.filter((name) => name !== HERMES_PLUGIN_ID);
+        if (plugins.enabled.length !== before) {
+          removed += 1;
+          configChanged = true;
+        }
+        if (plugins.enabled.length === 0) delete plugins.enabled;
       }
-      if (removed > 0) {
-        if (Object.keys(hooks).length === 0) doc.delete("hooks");
-        else doc.set("hooks", hooks);
+      if (plugins.entries && HERMES_PLUGIN_ID in plugins.entries) {
+        delete plugins.entries[HERMES_PLUGIN_ID];
+        configChanged = true;
       }
+      if (Object.keys(plugins).length === 0) doc.delete("plugins");
+      else doc.set("plugins", plugins);
     }
-
-    // Always drop our headless-consent flag on uninstall — even if the hooks were
-    // already removed manually — so it can't silently auto-accept future operator
-    // hooks. `doc.delete` returns true iff the key was present.
-    const droppedAutoAccept = doc.delete("hooks_auto_accept");
-    if (removed > 0 || droppedAutoAccept) writeYamlDoc(settingsPath, doc);
+    if (configChanged) writeYamlDoc(settingsPath, doc);
+    if (removeManagedHermesPlugin(settingsPath)) removed += 1;
     return removed;
   },
 
+  // "Installed" means EVERY profile is hooked, not just some. A profile created
+  // after install has no hooks, and reporting green there would hide exactly the
+  // silent-unenforcement gap this integration exists to close; reporting "not
+  // installed" instead prompts a re-install, which writes the missing profiles.
   hooksInstalledInSettings(scope, cwd) {
-    const settingsPath = this.getSettingsPath(scope, cwd);
-    if (!existsSync(settingsPath)) return false;
-    try {
-      const doc = readYamlDoc(settingsPath);
-      const js = (doc.toJS() ?? {}) as { hooks?: Record<string, HermesHookEntry[]> };
-      const hooks = js.hooks;
-      if (!hooks || typeof hooks !== "object") return false;
-      for (const entries of Object.values(hooks)) {
-        if (Array.isArray(entries) && entries.some((h) => isMarkedHook(h))) return true;
-      }
-    } catch {
-      // Corrupt config — treat as not installed.
-    }
-    return false;
+    const paths = settingsPathsFor(this, scope, cwd);
+    return paths.length > 0 && paths.every((p) => hermesConfigHasHooks(p));
   },
 
   detectInstalled() {
@@ -1425,13 +2248,41 @@ export const hermes: Integration = {
   },
 };
 
+function hermesConfigHasHooks(settingsPath: string): boolean {
+  try {
+    const state = hermesConfigState(settingsPath);
+    return state.pluginEnabled && hasManagedHermesPlugin(settingsPath) && !state.legacyShellHookPresent;
+  } catch {
+    // Corrupt config — treat as not installed.
+  }
+  return false;
+}
+
+/**
+ * Profiles that exist but have no failproofai hooks — i.e. Hermes instances
+ * currently running unenforced. Empty when Hermes isn't installed at all.
+ *
+ * `listHermesProfiles()` always seeds a `default` entry so install has a path to
+ * write even on a fresh machine, so this filters to homes that actually exist —
+ * otherwise every machine WITHOUT Hermes would report one unhooked profile and
+ * the wizard would replace its accurate "not on PATH" hint with a phantom
+ * warning.
+ */
+export function unhookedHermesProfiles(): string[] {
+  return hermesProfileHealth()
+    .filter((profile) => existsSync(profile.home) && !profile.healthy)
+    .map((profile) => profile.name);
+}
+
 // ── OpenClaw integration ────────────────────────────────────────────────────
 //
 // OpenClaw is a self-hosted assistant gateway. Enforcement is via its in-process
 // PLUGIN hooks (file-based "internal hooks" are observation-only), so failproofai
 // ships a static plugin package (`openclaw-plugin/`, like Pi's pi-extension) that
-// async-spawns the binary and maps verdicts back. Install registers the plugin in
-// `~/.openclaw/openclaw.json` (JSON):
+// asks failproofaid for each verdict over its Unix socket — like the Hermes plugin,
+// and so likewise daemon-only — and maps verdicts back. It cannot spawn the CLI:
+// OpenClaw ≥ 2026.9.6 loads plugins from a copy that holds only the plugin dir.
+// Install registers the plugin in every profile's `openclaw.json` (JSON):
 //   • plugins.load.paths[]  → the shipped openclaw-plugin dir (absolute path)
 //   • plugins.entries.failproofai = { enabled: true, hooks: { allowConversationAccess: true } }
 //     (allowConversationAccess is required for the raw-conversation hooks
@@ -1471,12 +2322,18 @@ function isFailproofaiOpenClawPath(p: unknown): boolean {
 export const openclaw: Integration = {
   id: "openclaw",
   displayName: "OpenClaw",
+  requiresHealthyDaemon: true,
   scopes: OPENCLAW_HOOK_SCOPES,
   eventTypes: OPENCLAW_HOOK_EVENT_TYPES,
 
-  // USER scope only (~/.openclaw/openclaw.json); OpenClaw has no project config.
+  // USER scope only; this is the default profile. Named profiles are returned
+  // by getSettingsPaths so one config pass cannot leave gateways unenforced.
   getSettingsPath() {
-    return resolve(homedir(), ".openclaw", "openclaw.json");
+    return resolve(listOpenClawProfiles()[0].home, "openclaw.json");
+  },
+
+  getSettingsPaths() {
+    return listOpenClawProfiles().map((profile) => resolve(profile.home, "openclaw.json"));
   },
 
   readSettings(settingsPath) {
@@ -1554,17 +2411,19 @@ export const openclaw: Integration = {
   },
 
   hooksInstalledInSettings(scope, cwd) {
-    const settingsPath = this.getSettingsPath(scope, cwd);
-    if (!existsSync(settingsPath)) return false;
-    try {
-      const settings = this.readSettings(settingsPath) as OpenClawSettingsFile;
-      const paths = settings.plugins?.load?.paths;
-      const pathPresent = Array.isArray(paths) && paths.some((p) => isFailproofaiOpenClawPath(p));
-      const entryEnabled = settings.plugins?.entries?.[OPENCLAW_PLUGIN_ID]?.enabled === true;
-      return pathPresent && entryEnabled;
-    } catch {
-      return false;
-    }
+    const settingsPaths = settingsPathsFor(this, scope, cwd);
+    return settingsPaths.length > 0 && settingsPaths.every((settingsPath) => {
+      if (!existsSync(settingsPath)) return false;
+      try {
+        const settings = this.readSettings(settingsPath) as OpenClawSettingsFile;
+        const paths = settings.plugins?.load?.paths;
+        const pathPresent = Array.isArray(paths) && paths.some((p) => isFailproofaiOpenClawPath(p));
+        const entryEnabled = settings.plugins?.entries?.[OPENCLAW_PLUGIN_ID]?.enabled === true;
+        return pathPresent && entryEnabled;
+      } catch {
+        return false;
+      }
+    });
   },
 
   detectInstalled() {
@@ -1628,7 +2487,7 @@ export const factory: Integration = {
         : `"${binaryPath}" --hook ${eventType} --cli factory`;
     return {
       type: "command",
-      command,
+      command: command + agentScopeSuffix(scope),
       // droid reads `timeout` in SECONDS (verified against droid v0.171.0). 30s.
       timeout: 30,
       [FAILPROOFAI_HOOK_MARKER]: true,
@@ -1761,7 +2620,7 @@ export const devin: Integration = {
         : `"${binaryPath}" --hook ${eventType} --cli devin`;
     return {
       type: "command",
-      command,
+      command: command + agentScopeSuffix(scope),
       // Devin reads `timeout` in SECONDS like Claude. 60 = 60s.
       timeout: 60,
       [FAILPROOFAI_HOOK_MARKER]: true,
@@ -1906,7 +2765,7 @@ export const antigravity: Integration = {
         : `"${binaryPath}" --hook ${eventType} --cli antigravity`;
     return {
       type: "command",
-      command,
+      command: command + agentScopeSuffix(scope),
       // Antigravity reads `timeout` in SECONDS (verified agy v1.1.2). 30s.
       timeout: 30,
       [FAILPROOFAI_HOOK_MARKER]: true,
@@ -2094,7 +2953,7 @@ export const goose: Integration = {
         : `"${binaryPath}" --hook ${eventType} --cli goose`;
     // Open Plugins command entry: { type, command } only (Goose applies its own
     // timeout; no marker field — see isGooseFailproofaiHook).
-    return { type: "command", command };
+    return { type: "command", command: command + agentScopeSuffix(scope) };
   },
 
   isFailproofaiHook: isGooseFailproofaiHook,

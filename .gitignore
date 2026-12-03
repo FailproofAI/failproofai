@@ -41,28 +41,27 @@ next-env.d.ts
 
 # claude
 .claude/*
-!.claude/settings.json
 
 # cursor
 .cursor/*
-!.cursor/hooks.json
 
 # opencode
 .opencode/*
-!.opencode/opencode.json
-!.opencode/plugins
-.opencode/plugins/*
-!.opencode/plugins/failproofai.mjs
 
 # pi
 .pi/*
-!.pi/settings.json
 
 # custom hooks loader temp files
 *.__failproofai_tmp__.*
 
-# package manager lockfiles (bun.lock is tracked; bun.lockb is binary)
+# package manager lockfiles (bun.lock is tracked; bun.lockb is binary).
+# This rule exists to stop an `npm install` in the ROOT project producing a
+# second, divergent lockfile beside bun.lock. `sdk/typescript` is a separate npm
+# package that is installed with npm and nothing else, so its lockfile is real:
+# its CI job runs `npm ci`, which refuses to run without one, and the release
+# workflow's whole point is installing exactly what CI installed.
 package-lock.json
+!sdk/typescript/package-lock.json
 
 # translation cache
 .translation-cache.json
@@ -76,6 +75,12 @@ packages/*/assets/
 
 # closed-source platform (cloned separately)
 /platform
+
+# FailproofAI Cloud reference source (cloned separately for docs research)
+/agenteye
+
+# rust
+/target
 
 # WSL/Windows alternate data streams
 *:Zone.Identifier
@@ -100,3 +105,56 @@ COMMIT_MSG.tmp
 /canary.env
 /integration-suite-state.json
 /cli-integration-state.json
+
+# Compressed failproofaid binaries — produced by
+# .github/workflows/build-daemon.yml (or a local `cargo build --release` +
+# gzip for manual Docker verification), uploaded as release assets, never
+# committed. Same for npm-pack tarballs produced anywhere in the repo during
+# local packaging tests.
+/failproofaid-*.gz
+*.tgz
+
+# Release-pipeline scratch. The publish workflow keeps both of these in
+# RUNNER_TEMP — a build sweeps anything at the project root into
+# .next/standalone — but a manual run (`gh release download --dir
+# release-assets`, `build-daemon-packages.mjs --staging .daemon-packages`)
+# lands them here.
+/.daemon-packages/
+/release-assets/
+
+# Sandbox HOME directories from local/Docker smoke tests (see CLAUDE.md's
+# testing protocol) leak into the repo when HOME points at a relative path
+# instead of a real temp directory. A real one holds bun's install cache and
+# this CLI's own runtime state, never source — and the parent directory name
+# is random each time it happens (587d0567's committed ino.ujh3/ was one),
+# so match the tell-tale contents anywhere in the tree rather than a name.
+**/.bun/install/cache/
+**/.failproofai/bin/
+**/.failproofai/run/
+**/.failproofai/state/
+
+# A contributor's own project-scope failproofai config (policies-config.json,
+# custom policies) is personal, not part of the repo.
+/.failproofai/
+
+# Python build and test artefacts from fp-cloud-cli/. `/dist` above is the Next.js one at
+# the repo root; fp-cloud-cli builds into its own nested dist/, which that rule does not
+# match, so it needs naming separately.
+fp-cloud-cli/dist/
+fp-cloud-cli/.venv/
+fp-cloud-cli/.pytest_cache/
+.ruff_cache/
+sdk/python/dist/
+sdk/python/.venv/
+sdk/python/.pytest_cache/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# blog drafts (local, not for commit yet)
+/blog/
+
+# `failproofai publish` writes its three release assets here by default.
+# They are uploaded, not source — and a publisher running the command inside
+# their own repo should not find them staged.
+dist-pack/

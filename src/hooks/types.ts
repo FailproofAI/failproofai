@@ -1,5 +1,19 @@
 /**
- * Constants and interfaces for agent CLI hooks integrations (Claude Code, OpenAI Codex, GitHub Copilot, Cursor Agent, OpenCode, Pi, …).
+ * Constants and interfaces for agent harness hook integrations.
+ *
+ * A harness is whatever an agent runs inside. The twelve below are two classes:
+ * ten coding CLIs (Claude Code, Codex, Copilot, Cursor, OpenCode, Pi, Factory,
+ * Devin, Antigravity, Goose) and two chat/assistant gateways (Hermes, OpenClaw).
+ *
+ * An agent instrumented directly via the Python SDK is NOT one of these twelve
+ * and is not a third class here: the SDK reports events, it does not sit in the
+ * tool-call path, so it delivers observability without enforcement. Copy that
+ * lists it alongside the twelve overstates what it does.
+ *
+ * INTEGRATION_TYPES below is the authoritative list:
+ * __tests__/scripts/copy-counts.test.ts pins its length, and the policy, event
+ * and enforcement counts, against the harness and policy counts stated in
+ * README.md, package.json and docs/index.mdx.
  */
 
 export const HOOK_SCOPES = ["user", "project", "local"] as const;
@@ -54,11 +68,23 @@ export const CODEX_EVENT_MAP: Record<CodexHookEventType, HookEventType> = {
  * Local Codex sessions also expose `write_stdin` (sends input to a running
  * shell — same risk class as Bash). Map the two non-canonical names so
  * builtin policies fire; everything else (MCP `mcp__*`, future tools)
- * passes through.
+ * passes through. `write_stdin`'s text arrives in `chars`, not `command`:
+ * typed-shell-input.ts moves it there (as it does Copilot `write_bash`'s
+ * `input`) and refuses text it cannot read as whole command lines.
  */
 export const CODEX_TOOL_MAP: Record<string, string> = {
   apply_patch: "Edit",
   write_stdin: "Bash",
+  // Transcripts (audit) name the shell tool `exec_command {cmd, workdir}`,
+  // both as a function_call and inside a code-mode `exec` snippet. Live hooks
+  // already receive `Bash`, so this entry only reaches the audit.
+  exec_command: "Bash",
+};
+
+// Codex tool-INPUT keys, keyed by canonical name. Only `exec_command`'s
+// transcript arguments need it; the live Bash payload is already `command`.
+export const CODEX_TOOL_INPUT_MAP: Record<string, Record<string, string>> = {
+  Bash: { cmd: "command", workdir: "cwd" },
 };
 
 // ── Hermes (hermes-agent) ───────────────────────────────────────────────────
@@ -73,6 +99,10 @@ export const CODEX_TOOL_MAP: Record<string, string> = {
 // specific tools (skill_view, cronjob, browser_*, memory, session_search,
 // clarify, process) pass through unchanged so they still appear in the audit,
 // just unmatched by builtin policies.
+//
+// Hermes 0.21.x renamed three tools (process -> process_manage, cronjob ->
+// cronjob_manage, todo -> todo_list). The new names map to what the old ones
+// produce, so a policy written for one Hermes version still fires on the other.
 export const HERMES_TOOL_MAP: Record<string, string> = {
   terminal: "Bash",
   bash: "Bash",
@@ -83,6 +113,9 @@ export const HERMES_TOOL_MAP: Record<string, string> = {
   web_extract: "WebFetch",
   search_files: "Grep",
   todo: "TodoWrite",
+  todo_list: "TodoWrite",
+  process_manage: "process",
+  cronjob_manage: "cronjob",
 };
 
 // Hermes tool-INPUT key canonicalization, keyed by the *canonical* tool name
@@ -99,14 +132,40 @@ export const HERMES_TOOL_INPUT_MAP: Record<string, Record<string, string>> = {
   Edit: { path: "file_path" },
 };
 
-// Hermes live-hook (Pillar 1) events + scopes. Hermes fires these snake_case
-// events with a JSON payload on stdin; the command we install runs
-// `failproofai --hook <event> --cli hermes`. Config is USER-scope only
-// (`~/.hermes/config.yaml`; Hermes has no project scope). `pre_tool_call` is the
-// core deny point — it fires for tool calls from every source
-// (slack/telegram/cli/cron) and internal subagents, so a single install
-// intercepts all platforms. Hermes has NO turn-end `Stop` event, so the
-// `require-*-before-stop` builtins never fire for it (see the audit plan).
+// Hermes live-hook (Pillar 1) events + scopes. The native Python plugin sends
+// these events to failproofaid's warm worker. It also handles `pre_llm_call`,
+// `on_session_reset`, and `on_session_finalize` locally for instruction context
+// and ledger cleanup, so those do not need canonical policy-event mappings.
+// Config is USER-scope only (`~/.hermes/config.yaml`; Hermes has no project
+// scope). `pre_tool_call` is the core gate and fires for tool calls from every
+// source (Slack/Telegram/CLI/cron) and internal subagents.
+//
+// `pre_verify` IS a turn-end gate — the earlier claim here that Hermes has none
+// was wrong. We deliberately do NOT install it (product decision, 2026-07-29);
+// this note records what it would buy so the choice can be revisited without
+// re-deriving it.
+//
+// Upstream fires it once per turn when the agent has edited code and is about to
+// finish (`agent/conversation_loop.py:6754`), and its parser accepts our Claude
+// Stop shape verbatim — `{decision:"block", reason}` means "block the stop",
+// i.e. keep going (`agent/shell_hooks.py:606-615`). The reason is injected as a
+// synthetic user message and the loop re-enters
+// (`conversation_loop.py:6774-6800`). Installing it is one entry in
+// config.yaml — it is a shell hook like the other five, no Python involved.
+//
+// It would make the 5 `require-*-before-stop` builtins fire on Hermes, subject
+// to three upstream conditions:
+//   1. It fires ONLY on turns that landed a file mutation, and that means
+//      exactly `write_file` or `patch` (`agent/tool_result_classification.py:9`)
+//      — a turn that did its work through `terminal` (sed -i, rm, >) does not
+//      qualify, so a chat-only gateway may never see it.
+//   2. Capped at 3 nudges per turn (`DEFAULT_MAX_VERIFY_NUDGES`,
+//      `agent/verify_hooks.py:21`), operator-overridable; resets each turn.
+//   3. It landed upstream ~2026-06-30. Older Hermes fails the key against
+//      VALID_HOOKS and warn-and-skips it silently.
+//
+// Until it is installed, `HERMES_EVENT_MAP` emits no `Stop` and those 5
+// builtins remain inapplicable on Hermes.
 export const HERMES_HOOK_SCOPES = ["user"] as const;
 export type HermesHookScope = (typeof HERMES_HOOK_SCOPES)[number];
 
@@ -235,6 +294,26 @@ export const COPILOT_TOOL_MAP: Record<string, string> = {
   rg: "Grep",
   ls: "LS",
   web_fetch: "WebFetch",
+  // The subagent launcher and web search (#690). Unmapped names pass through
+  // raw, so without these a policy matching `Task` or `WebSearch` silently
+  // never fires on Copilot. Copilot reports each tool under one of two names:
+  //   - the Claude name on the PascalCase `PreToolUse`/`PostToolUse` payloads
+  //     failproofai registers. For the subagent tool that is `Agent`, not
+  //     `Task` (verified live against Copilot CLI 1.0.117, matching the table
+  //     in https://docs.github.com/en/copilot/reference/hooks-reference), so
+  //     `Agent` needs an entry of its own. `web_search` arrives as `WebSearch`,
+  //     already canonical, per the same table.
+  //   - the runtime ID (`task`, `web_search`) in camelCase hook payloads and in
+  //     Copilot's own session log (`tool.execution_start` in events.jsonl),
+  //     which the audit replay reads. `permissionRequest` also carries runtime
+  //     IDs, but on 1.0.117 it does not fire for `task`.
+  // `web_search` was not offered to the account used for that verification,
+  // so its two entries rest on the reference alone. `ask_user` is deliberately
+  // unmapped: it has no filesystem or shell reach, so no builtin policy
+  // targets it.
+  task: "Task",
+  Agent: "Task",
+  web_search: "WebSearch",
 };
 
 /**
@@ -816,16 +895,19 @@ export const ANTIGRAVITY_EVENT_MAP: Record<AntigravityHookEventType, HookEventTy
 /**
  * Antigravity's tool names → Claude PascalCase canonical names so existing
  * builtin policies (which match `toolName === "Bash"`, etc.) fire unchanged.
- * Tool names VERIFIED against the agy binary's tool registry + live transcripts:
- * the file tool is `write_to_file` (NOT `write_file`), listing is `list_dir`
- * (NOT `list_directory`), and glob is `find_by_name` (NOT `find_filepath`) — the
- * earlier best-effort names were wrong, so `block-env-files`/`block-secrets-write`
- * silently no-op'd on Antigravity file writes. Unknown tools pass through via the
- * `?? raw` fallback.
+ * Tool names VERIFIED against live recorder-hook captures, and they have moved
+ * once: agy 1.4.9 and 1.4.12 deliver `read_file`/`write_file`/`edit_file`, with
+ * listing and search reached through `read_file` on a directory and `run_command`.
+ * Earlier builds delivered `view_file`/`write_to_file`/`replace_file_content`/
+ * `list_dir`/`find_by_name`/`grep_search`; those stay mapped for installs that
+ * have not updated. A file tool missing here is not an error anywhere: every
+ * policy matching on the canonical name silently allows it. Unknown tools pass
+ * through via the `?? raw` fallback.
  */
 export const ANTIGRAVITY_TOOL_MAP: Record<string, string> = {
   run_command: "Bash",
   write_to_file: "Write",
+  write_file: "Write",
   read_file: "Read",
   view_file: "Read",
   edit_file: "Edit",
@@ -839,20 +921,20 @@ export const ANTIGRAVITY_TOOL_MAP: Record<string, string> = {
 
 /**
  * Antigravity tool args are PascalCase. Keyed by the CANONICAL tool name
- * (canonicalizeToolInput runs after canonicalizeToolName). VERIFIED live:
- * `run_command` delivers `CommandLine`/`Cwd`; `write_to_file` delivers the path
- * as `TargetFile` and body as `CodeContent`. Without the Write/Edit/Read entries
- * the path/content builtins (`block-env-files`, `block-secrets-write`,
- * `block-read-outside-cwd`) never saw a `file_path` and silently no-op'd on
- * Antigravity file operations. Read/Edit path keys are best-effort within the
- * same tool family (all file tools operate on `TargetFile`); extra keys are
- * harmless (only remapped when present).
+ * (canonicalizeToolInput runs after canonicalizeToolName). VERIFIED live against
+ * agy 1.4.12: `run_command` delivers `CommandLine`; `read_file` delivers `Path`;
+ * `write_file` delivers `Path`/`Content`; `edit_file` delivers
+ * `Path`/`Target`/`Replacement`. Earlier builds delivered `AbsolutePath` on
+ * `view_file` and `TargetFile`/`CodeContent` on `write_to_file`, kept because
+ * extra keys are harmless (only remapped when present). Without these entries
+ * the path/content builtins, and the always-on guard over failproofai's own
+ * state, never see a `file_path` and silently allow the call.
  */
 export const ANTIGRAVITY_TOOL_INPUT_MAP: Record<string, Record<string, string>> = {
   Bash: { CommandLine: "command", Cwd: "cwd" },
-  Write: { TargetFile: "file_path", CodeContent: "content" },
-  Edit: { TargetFile: "file_path" },
-  Read: { TargetFile: "file_path", AbsolutePath: "file_path", File: "file_path" },
+  Write: { Path: "file_path", Content: "content", TargetFile: "file_path", CodeContent: "content" },
+  Edit: { Path: "file_path", Target: "old_string", Replacement: "new_string", TargetFile: "file_path" },
+  Read: { Path: "file_path", TargetFile: "file_path", AbsolutePath: "file_path", File: "file_path" },
 };
 
 // ── Goose (codename goose, Block) ────────────────────────────────────────────
@@ -1002,7 +1084,29 @@ export const HOOK_EVENT_TYPES = [
   "Setup",
 ] as const;
 
+
+
 export type HookEventType = (typeof HOOK_EVENT_TYPES)[number];
+
+/**
+ * Events failproofai actually INSTALLS a hook for on Claude Code.
+ *
+ * Everything in `HOOK_EVENT_TYPES` except `WorktreeCreate`, which is not a
+ * permission gate at all: Claude uses it as a worktree-PATH PROVIDER, taking
+ * the stdout of the first hook that succeeds as the directory to create and
+ * failing with "WorktreeCreate hook failed" when no hook supplies one. Our
+ * allow path writes nothing to stdout — correctly, by the contract every other
+ * event uses — so merely being registered there broke `claude --worktree` and
+ * `/worktree` for every user, whatever any policy decided.
+ *
+ * It stays in `HOOK_EVENT_TYPES` because that list is the canonical set a
+ * policy may subscribe to; this one governs what we write into settings.json.
+ * No builtin matches it (all 40 match only PreToolUse / PostToolUse /
+ * PermissionRequest / Stop), so nothing is lost by not registering.
+ */
+export const CLAUDE_INSTALL_EVENT_TYPES = HOOK_EVENT_TYPES.filter(
+  (e) => e !== "WorktreeCreate",
+) as readonly HookEventType[];
 
 export const FAILPROOFAI_HOOK_MARKER = "__failproofai_hook__" as const;
 
@@ -1033,6 +1137,13 @@ export interface SessionMetadata {
   rawHookEventName?: string;
   /** Which agent CLI fired this hook (claude | codex | copilot | cursor | opencode | pi | hermes | openclaw | factory | devin | antigravity | goose). Set by handler.ts from --cli. */
   cli?: IntegrationType;
+  /**
+   * The settings file this hook was installed in, as the hook process resolved
+   * it from the agent's own environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * `HERMES_HOME`, …). Absent when it could not tell. The always-on guard
+   * protects it even where it sits outside every directory the guard knows.
+   */
+  agentSettingsPath?: string;
 }
 
 export interface ClaudeSettings {

@@ -1,9 +1,8 @@
 /**
  * Low-level HTTP client for the FailproofAI api-server's /v0/auth/* endpoints.
  *
- * Shared by both the CLI (failproofai auth ...) and the dashboard's Next.js
- * API route proxies. Has no filesystem access — token persistence lives in
- * `./auth-store.ts`.
+ * Used by the dashboard's Next.js API route proxies. Has no filesystem access
+ * — token persistence lives in `./auth-store.ts`.
  *
  * The base URL is resolved from FAILPROOF_API_URL (preferred) or the legacy
  * FAILPROOFAI_API_URL, falling back to the hosted api-server. Local-dev
@@ -13,15 +12,46 @@
 
 import { trackEvent } from "../telemetry";
 import { isAbortError } from "../fetch-with-timeout";
+import { isLoopbackHostname } from "../dashboard-host";
 
 export const DEFAULT_API_BASE = "https://api.befailproof.ai";
 
+/** `AuthApiError.code` when the configured base URL would carry credentials in clear. */
+export const INSECURE_API_URL = "insecure_api_url";
+
+/**
+ * The api-server base URL, or an `AuthApiError` when it may not be used.
+ *
+ * Every call through this client carries something worth stealing: the emailed
+ * code and the token pair it is exchanged for, a refresh token, or an access
+ * token. `FAILPROOF_API_URL` used to be taken as given, so an `http://` value
+ * for another machine put all of that on the wire in clear. It is now held to
+ * the rule failproofai's Cloud clients already follow (`validateCloudUrl`,
+ * `cloud_client.rs`): https, or plain http only to loopback, which is what the
+ * documented local api-server (`http://localhost:8080`) uses.
+ */
 export function getApiBase(): string {
   const raw =
     process.env.FAILPROOF_API_URL ??
     process.env.FAILPROOFAI_API_URL ??
     DEFAULT_API_BASE;
-  return raw.replace(/\/+$/, "");
+  const base = raw.replace(/\/+$/, "");
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    throw new AuthApiError(0, INSECURE_API_URL, "FAILPROOF_API_URL is not a valid URL.");
+  }
+  if (url.protocol === "https:") return base;
+  if (url.protocol !== "http:") {
+    throw new AuthApiError(0, INSECURE_API_URL, "FAILPROOF_API_URL must use https, or http only for localhost.");
+  }
+  if (isLoopbackHostname(url.hostname)) return base;
+  throw new AuthApiError(
+    0,
+    INSECURE_API_URL,
+    `Refusing to send credentials to ${url.origin} over plain http. Use https, or http only for localhost.`,
+  );
 }
 
 export class AuthApiError extends Error {
@@ -108,7 +138,7 @@ async function parseError(res: Response): Promise<AuthApiError> {
   return new AuthApiError(res.status, code, message, retryAfterSecs);
 }
 
-/** Hard cap on every auth/reminder HTTP call. Without this, a wedged DNS
+/** Hard cap on every auth/report HTTP call. Without this, a wedged DNS
  *  resolver or a hung server keeps the CLI / dashboard route stuck forever. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -140,7 +170,11 @@ function pathFromUrl(url: string): string {
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, { ...init, signal: timeoutSignal(init.signal ?? undefined) });
+    // Never follow a redirect. `fetch` follows 307/308 by default and re-sends the
+    // body, which is the emailed code or a refresh token, so a redirect to plain
+    // http would undo the check in `getApiBase()`. The api-server's routes answer
+    // directly; a 3xx comes back as an `AuthApiError` with its status.
+    return await fetch(url, { ...init, redirect: "manual", signal: timeoutSignal(init.signal ?? undefined) });
   } catch (err) {
     const isTimeout = isAbortError(err);
     // Low-cardinality "api-server is down" counter. We only attach the
@@ -211,34 +245,6 @@ export async function fetchMe(accessToken: string): Promise<MeResponse> {
   return getJson<MeResponse>("/v0/auth/me", accessToken);
 }
 
-export interface ServerReminder {
-  user_id: string;
-  email: string;
-  fire_at: number; // unix seconds
-  set_at: number;  // unix seconds
-}
-
-export async function scheduleReminder(
-  accessToken: string,
-  body: { in_days?: number; at?: number },
-): Promise<ServerReminder> {
-  const res = await postJson<{ reminder: ServerReminder }>(
-    "/v0/reminders",
-    body,
-    { accessToken },
-  );
-  return res.reminder;
-}
-
-export async function cancelReminder(accessToken: string): Promise<void> {
-  const res = await fetchWithTimeout(`${getApiBase()}/v0/reminders`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
-  if (res.status === 204 || res.ok) return;
-  throw await parseError(res);
-}
-
 export interface InviteSendResult {
   /** Recipients that were dispatched successfully. */
   sent: string[];
@@ -265,6 +271,56 @@ export async function sendInvites(
     score === undefined ? { to } : { to, score },
     { accessToken },
   );
+}
+
+export interface AuditReportBody {
+  machine_id: string;
+  label?: string;
+  platform?: string;
+  window_from?: string;
+  window_to: string;
+  harmful: {
+    policy: string;
+    category: string;
+    title: string;
+    hits: number;
+    first_seen?: string;
+    last_seen?: string;
+    examples: string[];
+  }[];
+}
+
+export interface AuditReportResult {
+  report_id: string;
+  /** Whether this report produced an email. */
+  emailed: boolean;
+  /** `below_threshold`, `cooldown`, `send_failed`, or null when mail went out. */
+  reason: string | null;
+  /**
+   * Where the next window starts, per the SERVER.
+   *
+   * Persisted verbatim rather than computed locally. The server anchors it on
+   * the last DELIVERED digest, so a report held by the cooldown — or one whose
+   * send failed — correctly leaves the watermark where it was, and its findings
+   * turn up in the next digest instead of falling into a gap. A machine that
+   * lost `machine.json` also resyncs here rather than re-reporting from the
+   * beginning of time.
+   */
+  next_window_from: string;
+}
+
+/**
+ * Submit one scheduled scan's harmful findings.
+ *
+ * Called only by the audit child, and only on `--scheduled`. The destination
+ * address is never sent: the api-server takes it from the access-token claims,
+ * so a report cannot name where its digest goes.
+ */
+export async function submitAuditReport(
+  accessToken: string,
+  body: AuditReportBody,
+): Promise<AuditReportResult> {
+  return postJson<AuditReportResult>("/v0/audit-reports", body, { accessToken });
 }
 
 interface JwtClaims {

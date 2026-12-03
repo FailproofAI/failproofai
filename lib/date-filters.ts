@@ -109,6 +109,10 @@ export function filterByDate<T extends { lastModified: Date }>(
  * Rehydrates `lastModified` fields that may have been serialised to strings
  * during Next.js server → client data transfer.  Returns a new array with
  * proper `Date` instances.
+ *
+ * An unknown date (Invalid Date) crosses that transfer as `null`, and
+ * `new Date(null)` is 1970 — so `null` becomes an Invalid Date again, which
+ * shows no date and sorts last instead of claiming Jan 1, 1970.
  */
 export function rehydrateDates<T extends { lastModified: Date }>(
   items: T[],
@@ -118,6 +122,8 @@ export function rehydrateDates<T extends { lastModified: Date }>(
     lastModified:
       item.lastModified instanceof Date
         ? item.lastModified
-        : new Date(item.lastModified as unknown as string),
+        : item.lastModified == null
+          ? new Date(NaN)
+          : new Date(item.lastModified as unknown as string),
   }));
 }

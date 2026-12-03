@@ -30,9 +30,9 @@ describe("gooseTimestampToMs", () => {
     expect(gooseTimestampToMs("2026-07-14 16:01:00")).toBe(Date.parse("2026-07-14T16:01:00Z"));
   });
 
-  it("returns a finite number for unparseable input (fallback to now)", () => {
-    expect(Number.isFinite(gooseTimestampToMs("not-a-date"))).toBe(true);
-    expect(Number.isFinite(gooseTimestampToMs(null))).toBe(true);
+  it("returns NaN for unparseable input (no date, not now)", () => {
+    expect(gooseTimestampToMs("not-a-date")).toBeNaN();
+    expect(gooseTimestampToMs(null)).toBeNaN();
   });
 });
 

@@ -13,12 +13,12 @@ import { getCachedDevinSessionsByEncodedName } from "@/lib/devin-projects";
 import { getCachedAntigravitySessionsByEncodedName } from "@/lib/antigravity-projects";
 import { getCachedGooseSessionsByEncodedName } from "@/lib/goose-projects";
 import { logWarn } from "@/lib/logger";
-import { decodeFolderName } from "@/lib/paths";
+import { decodeFolderName, projectDisplayName, isSyntheticProjectPath } from "@/lib/paths";
 import { notFound } from "next/navigation";
 import { existsSync } from "fs";
 import { stat } from "fs/promises";
 import Link from "next/link";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, newestFirst } from "@/lib/format-date";
 import SessionsList from "@/app/components/sessions-list";
 
 export const dynamic = "force-dynamic";
@@ -110,11 +110,13 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       logWarn(`Failed to get stats for project ${decodedName}:`, error);
     }
   }
-  const newestExternal = [codexSessions[0], copilotSessions[0], cursorSessions[0], opencodeSessions[0], piSessions[0], hermesSessions[0], openclawSessions[0], factorySessions[0], devinSessions[0], antigravitySessions[0], gooseSessions[0]]
-    .filter((s): s is SessionFile => !!s)
+  // Every session, not each provider's first: OpenCode orders by its raw
+  // time, so an unreadable one can head its list ahead of readable ones.
+  const newestExternal = [codexSessions, copilotSessions, cursorSessions, opencodeSessions, piSessions, hermesSessions, openclawSessions, factorySessions, devinSessions, antigravitySessions, gooseSessions]
+    .flat()
     .map((s) => s.lastModified)
-    .reduce<Date | null>((acc, d) => (!acc || d.getTime() > acc.getTime() ? d : acc), null);
-  if (newestExternal && (!lastModified || newestExternal.getTime() > lastModified.getTime())) {
+    .reduce<Date | null>((acc, d) => (!acc || newestFirst(d.getTime(), acc.getTime()) < 0 ? d : acc), null);
+  if (newestExternal && (!lastModified || newestFirst(newestExternal.getTime(), lastModified.getTime()) < 0)) {
     lastModified = newestExternal;
     lastModifiedFormatted = formatDate(newestExternal);
   }
@@ -132,7 +134,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     ...devinSessions,
     ...antigravitySessions,
     ...gooseSessions,
-  ].sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  ].sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
 
   // Path line: prefer the Claude storage dir if present (matches existing UX);
   // otherwise show the canonical cwd recovered from the first external store.
@@ -150,7 +152,17 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
           back to projects
         </Link>
 
-        <h1 className="project-page-title">{canonicalRoot}</h1>
+        {/* Gateway projects carry a synthetic `hermes:profile:source` root; show
+            the same slash form the projects panel does, so the page you land on
+            is titled what you clicked. Everything else keeps the LITERAL cwd
+            recovered above — passing it through projectDisplayName would discard
+            it and re-derive a lossy name from the slug, turning a real
+            `/home/u/my-app` into `/home/u/my/app`. */}
+        <h1 className="project-page-title">
+          {isSyntheticProjectPath(canonicalRoot)
+            ? projectDisplayName(name, canonicalRoot)
+            : canonicalRoot}
+        </h1>
 
         <div className="project-page-meta">
           <span className="label">path</span>

@@ -1,0 +1,67 @@
+---
+title: "Test a policy"
+description: "Backtest a draft against traffic you already have, and prove it stops what it should and allows what it must, before any machine enforces it."
+icon: "flask-conical"
+---
+
+Test every policy two ways: against the traffic your agents already produced, and against a legitimate action it must let through. A policy that has only seen the unsafe case has not been tested.
+
+## Backtest the draft
+
+<Tabs>
+  <Tab title="Dashboard">
+    The **test** step of **fix → policies → new policy** replays a draft against calls your agents already made, before you turn it on.
+
+    1. Review the draft and select **looks right, test it →**.
+    2. Pick how far back to replay — **last 24 hours**, **last 7 days** (the default), or **last 30 days** — and whose calls: **all agents**, or one.
+    3. Read the result. When it matched nothing, **widen to 30 days** looks further back.
+
+    On a policy that is already published, **test again** on its page replays the live version on the last 7 days of calls.
+
+    ![The backtest panel under a draft that parses as JavaScript, with its three filters and the run backtest action, above publish version.](/images/dashboard/policy-backtest.png)
+
+    The result is what the draft would have done to those calls, with each call it would have acted on listed. A legitimate call in that list is a false positive found before any agent meets it: mark it and an exception is added to the rule, or tighten the draft, until what is left is what you want stopped.
+  </Tab>
+  <Tab title="CLI">
+    Replay a policy file, or a published policy by its id, against stored calls. It needs a signed-in session with `policies:write` and `events:read`:
+
+    ```bash
+    fp policies backtest ./checkout.policy.mjs --hours 168
+    fp policies backtest ./checkout.policy.mjs --agent-id checkout-agent --env production
+    ```
+  </Tab>
+</Tabs>
+
+## Run it against an event you describe
+
+`fp policies test` runs a policy file on your machine against a synthetic event and checks the decision. Nothing is published and nothing reaches Cloud:
+
+```bash
+fp policies test ./checkout.policy.mjs --command "git push --force" --expect deny
+fp policies test ./checkout.policy.mjs --command "git push" --expect allow
+```
+
+Shape the event with `--event`, `--tool`, `--command` and `--file`. The policy's own `match` filter still applies, so a policy that does not cover the event you described reports `skipped` rather than a decision — usually a sign its `match` is narrower than you meant.
+
+## Run it on one machine
+
+Next, enforce it for real on your own machine, against your own agent:
+
+```bash
+failproofai policies --install --custom ./checkout.policy.mjs --scope project
+failproofai policies
+```
+
+The first command validates and installs the file; the second confirms it loaded, alongside everything else enforcing here. Ask the agent to do what the policy stops and watch it get refused, then do the legitimate version and watch it go through. Nobody else is affected.
+
+On a machine connected to Cloud, check both decisions under **fix → activity**: find the policy's row, open the calls behind it, then open each linked session to confirm the tool input it matched and the reason it returned.
+
+## Test what breaks
+
+The install refuses a missing file, a syntax error, an unresolved import, a top-level exception, or a module that times out while loading — so re-run it after every change to the file or anything it imports. At enforcement time the same broken file is logged and **skipped** so every other policy keeps running: treat a load warning in production logs as lost enforcement. Convention files load without the install command, so keep an explicit `failproofai policies --install --custom <file>` step in CI — it is what fails the build on a broken policy.
+
+Then feed it what agents actually send, not only the input you expect: missing fields, alternate tool names such as `Write` and `Edit`, Windows paths, malformed input. Return an intentional `allow`, `instruct` or `deny` on every path, keep the function deterministic, and bound any external call with a short timeout.
+
+## Then publish it and observe it
+
+A backtest shows what the policy would have done to the traffic you had; it cannot show what traffic you have not seen yet will do. Turn it on as **observing first** (or run `fp policies publish`, then [deploy it](/policies/deploy) in **observe** mode) — its verdicts are recorded and nothing is blocked — and enforce once its matches separate unsafe actions from valid ones.

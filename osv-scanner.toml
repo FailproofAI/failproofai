@@ -1,17 +1,30 @@
 # OSV-Scanner allow-list — auto-loaded by the Supply Chain CI gate
-# (.github/workflows/osv-scanner.yml) when it scans bun.lock.
+# (.github/workflows/osv-scanner.yml) when it scans bun.lock, Cargo.lock, the
+# two uv.lock files and sdk/typescript/package-lock.json.
 #
 # The gate blocks on ANY known-vulnerable or malicious dependency. When a finding
 # has no available fix (e.g. an unpatched transitive advisory), add a justified,
 # time-boxed entry here so unrelated PRs aren't blocked. Always prefer FIXING
 # (bump the dependency, or pin it via `overrides` in package.json) over ignoring.
-# Keep this list short and re-review entries when their ignoreUntil date passes.
+# Keep this list short and re-review entries when their date passes.
 #
-# Every entry MUST include a reason and an ignoreUntil date. Example:
+# Two mechanisms, and the reason to reach for each:
+#
+#   [[IgnoredVulns]] silences ONE advisory by id, and is the one to reach for
+#   first. It is the narrowest thing that works: any OTHER advisory
+#   against the same package still blocks, including a newly FIXABLE one — which
+#   is the signal worth keeping, because a fixable finding is one we would act on.
+#
+#   [[PackageOverrides]] silences every advisory against a package, and is the
+#   last resort. It also suppresses fixable findings,
+#   so it costs exactly the signal above; see SECURITY.md for the narrow case that
+#   justifies it and the conditions attached. Note the different date key there —
+#   `effectiveUntil`, not `ignoreUntil`.
+#
+# The scanner matches aliases, so ONE id per advisory is enough — listing a
+# PYSEC id alongside its GHSA alias just produces an "unused ignores" warning.
 #
 # [[IgnoredVulns]]
 # id = "GHSA-xxxx-xxxx-xxxx"
 # ignoreUntil = 2026-07-01
 # reason = "No upstream fix yet; transitive via <pkg>; not reachable in our usage. Re-review by 2026-07-01."
-#
-# There are currently no ignored vulnerabilities — the dependency tree is clean.

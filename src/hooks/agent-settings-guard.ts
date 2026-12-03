@@ -30,7 +30,7 @@
  * bundler rename that local (config-status.ts explains why that matters: the
  * audit cache in src/audit/cache.ts keys on each policy's source).
  */
-import { programProvesItsWrites, withoutProvenCommands } from "./program-writes";
+import { namesOnlyCommands, programProvesItsWrites } from "./program-writes";
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
@@ -791,8 +791,7 @@ export function programNamesAgentSettings(program: string, python = false): bool
   // The user's own scripts it runs are named, not written: without them it may
   // name no agent directory at all.
   if (names) {
-    const rest = withoutProvenCommands(program, python);
-    if (rest !== null && [...rest.matchAll(AGENT_DIR_IN_PROGRAM_RE)].length === 0) names = false;
+    if (python && namesOnlyCommands(program, (rest) => [...rest.matchAll(AGENT_DIR_IN_PROGRAM_RE)].length > 0)) names = false;
     else if (!programProvesItsWrites(program, isSpelledDataPath, python)) return true;
   }
   // Data under an agent directory, and a protected name or a step up beside it:
@@ -818,7 +817,7 @@ function isSpelledDataPath(path: string): boolean {
   const at = parts.findIndex((part) => /^\.(?:claude|codex|cursor|copilot|opencode|pi|gemini|agents|factory|devin|config|failproofai|github|vscode|hermes.*|openclaw.*)$/i.test(part));
   if (at === -1) return !/(?:^|\/)(?:opencode\.jsonc?|settings[^/]*\.json|hooks\.json|config\.(?:toml|yaml|json)|openclaw\.json)$/i.test(full);
   const rest = parts.slice(at + 1).map((part) => part.replaceAll("\0", "0"));
-  return /^\.(?:hermes|openclaw|claude|codex)/i.test(parts[at]) && isDataUnderAgentDirectory(parts[at], rest);
+  return !/^\.(?:failproofai|github|vscode|config)$/i.test(parts[at]) && !(/^\.gemini$/i.test(parts[at]) && /^config$/i.test(rest[0] ?? "")) && isDataUnderAgentDirectory(parts[at], rest);
 }
 
 /**

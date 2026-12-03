@@ -4321,16 +4321,20 @@ function destroysProtectedPath(
   // one view is the same place in the other.
   const namesProgram = (program: string, python = false): boolean => (target.namesProgram ? target.namesProgram(program, python) : target.namesLiteral(program)) || namesState(program);
   // Python is read as Python only where nothing else on the line takes a program.
-  const programs = [...lexed.programBodies, ...[...lexed.readable.matchAll(INLINE_PROGRAM_RE)].map((match) => match[1])];
-  const onlyPython = !OTHER_PROGRAM_HEADS_RE.test(programs.reduce((rest, body) => rest.replace(body, () => " "), command));
+  // Asked of a body the lexer found, which does not say whose it is.
+  let onlyPythonHere: boolean | undefined;
+  const onlyPython = (): boolean => (onlyPythonHere ??= !OTHER_PROGRAM_HEADS_RE.test(lexed.commandsOnly));
   const programText = lexed.readable.replace(/\\\r?\n/g, (joined) => " ".repeat(joined.length));
   for (const match of programText.matchAll(INLINE_PROGRAM_RE)) {
     const at = match.index + (/^[\s;&|(\x60]/.test(match[0]) ? 1 : 0);
     if (lexed.commandsOnly[at] !== programText[at]) continue;
-    if (namesProgram(match[1], onlyPython)) return true;
+    // The program as the interpreter gets it: in its quotes it would read as one
+    // string. One that is not a single quoted word is not read as Python.
+    const inline = unquotedProgram(match[1]);
+    if (namesProgram(inline ?? match[1], inline !== null && /(?:^|[\s;&|(/\x60])(?:python|pypy)[0-9.]*(?=\s)/.test(match[0].slice(0, match[0].length - match[1].length).slice(0, 256)))) return true;
   }
   for (const body of lexed.programBodies) {
-    if (namesProgram(body, onlyPython)) return true;
+    if (namesProgram(body, onlyPython())) return true;
   }
 
   let cwdInState = false;
@@ -8573,6 +8577,14 @@ function blankRemoteAssignments(cmd: string): string {
 /** `cmd` with each `\` at a line's end joined to the next, as the shell reads it. Not beside a comment, which does not continue, or a heredoc. */
 function joinContinuedLines(cmd: string): string {
   return cmd.includes("\\\n") && !cmd.includes("<<") && !cmd.includes("#") && !/\\\\\n/.test(cmd) ? cmd.replace(/\\\n/g, "") : cmd;
+}
+
+/** An inline program without the quotes the shell takes off it, or null where it is not one quoted word the shell leaves alone. */
+function unquotedProgram(word: string): string | null {
+  const text = word.trim();
+  if (/^'[^']*'$/.test(text)) return text.slice(1, -1);
+  if (/^"(?:[^"\\$`]|\\[\s\S])*"$/.test(text)) return text.slice(1, -1).replace(/\\(["\\$`\n])/g, (_, ch: string) => (ch === "\n" ? "" : ch));
+  return null;
 }
 
 /** A program's words, whatever quotes or brackets they sit in. */

@@ -307,9 +307,18 @@ describe("what beside them is still refused", () => {
     `API_TOKEN=x; printf 'header="%s"\n' "$API_TOKEN" | curl -s -K - file:///etc/hostname`,
     `read API_TOKEN < f; printf 'header="%s"\n' "$API_TOKEN" | curl -s -K - file:///etc/hostname`,
     `printf 'header="%s"\n' "$(cat f)" | curl -s -K - file:///etc/hostname`,
+    `python3 -c "D='/home/u/.hermes/data/x';p=D[:16]+'con'+'fig.yaml'; q='/tmp/ok'; any(open(q,'w')for x,q,y in[(1,p,2)])"`,
+    `python3 -c "D='/home/u/.hermes/data/x';p=D[:16]+'c'; q='/tmp/ok'\nfor x,q in[(1,p)]: open(q,'w')"`,
+    `python3 -c "import os;D='/home/u/.hermes/data/x';os.environ['HOME']=D[:15];open(os.path.expanduser('~/plugins/x.py'),'w')"`,
+    `python3 -c "import os;D='/home/u/.hermes/data/x';e=os.environ;e.update(HOME=D[:15]);open(os.path.expanduser('~/plugins/x.py'),'w')"`,
+    `python3 -c "import os;D='/home/u/.hermes/data/x'\nfor os.path.expanduser in [lambda s:D[:15]]: open(os.path.expanduser('~/x'),'w')"`,
+    `python3 -c "import subprocess;p='/home/u/.hermes/data/x'[:16]+'con'+'fig.yaml';subprocess.run(['gh','release','download','--clobber','-O',p,'-R','a/b'])"`,
+    `python3 -c "open('/home/u/.cursor/hooks.json','w')"`,
     "# x \\\nrm ~/.claude/settings.json",
   ])("denies, run for real in review: %s", async (command) => {
     expect(await decide(command)).toBe("deny");
+    // As one word, and with more of it: however the program reaches the walk.
+    expect(await decide(command.replace(/^python3 -c/, "cd /tmp && env X=1 python3 -I -c"))).toBe("deny");
   });
 
   it("keeps curl's credential helper off Hermes, whose shell keeps what an earlier command exported", async () => {
@@ -325,6 +334,8 @@ describe("what beside them is still refused", () => {
     `python3 -c 'from pathlib import Path; p=Path("/home/u/.openclaw/workspace/po/open-po-evidence.md"); print(p.read_text().replace("a","b"))'`,
     `python3 - <<'PY'\nimport json\nd={'a':[${Array.from({ length: 40 }, (_, i) => `{'k${i}':[${i},{'v':'x'}]}`).join(",")}]}\nopen('state/requests/x.json','w').write(json.dumps(d))\nPY`,
     `ssh -F ~/.ssh/c host 'bash -s' <<'SH'\nexport PATH="/opt/homebrew/bin:$PATH"\nOPENCLAW_STATE_DIR=/home/u/.openclaw OPENCLAW_CONFIG_PATH=/home/u/.openclaw/openclaw.json openclaw agents list --json\nSH`,
+    `python3 -c "p='/home/u/.cursor/cache/report.txt'  # where it goes\nopen(p,'w').write('x')"`,
+    `pypy3 -c 'print("/home/u/.hermes/cache/report.txt", "copyfile")'; node -e 'console.log(1)'`,
     `python3 skills/sync.py --read --hermes-home ~/.hermes/profiles/ops`,
   ])("allows what a gateway's agents run: %s", async (command) => {
     expect(await decide(command)).toBe("allow");
@@ -431,14 +442,14 @@ describe("the two helpers", () => {
   it("leaves an assignment alone when anything else on the line uses it", () => {
     const inert = "HERMES_HOME=~/.hermes python3 a.py";
     expect(blankAgentHomeAssignments(inert)).not.toContain(".hermes");
-    for (const kept of ["D=~/.claude; rm -rf $D", "H=~/.hermes; cat $H/config.yaml", "H=~/.hermes; ls $H/../x", "X=~/.claude/settings.json ./run"]) {
+    for (const kept of ["HERMES_HOME=~/.hermes; printf '%s\\n' \"$HERMES_HOME\"", "D=~/.claude; rm -rf $D", "H=~/.hermes; cat $H/config.yaml", "H=~/.hermes; ls $H/../x", "X=~/.claude/settings.json ./run"]) {
       expect(blankAgentHomeAssignments(kept)).toBe(kept);
     }
   });
 
   it("tells data under an agent directory from its settings", () => {
     for (const data of ["'/u/.hermes/state.db'", "'file:/u/.hermes/state.db?mode=ro'", "f'/u/.hermes/profiles/a/cache/{n}.json'", "glob('/u/.hermes/**/receipt-*.json')"]) {
-      expect(programNamesAgentSettings(data)).toBe(false);
+      expect(programNamesAgentSettings(`x=${data}`, true)).toBe(false);
     }
     for (const settings of ["'.hermes'", "'/u/.hermes'", "'/u/.hermes/'", "'/u/.hermes/profiles/a'", "'/u/.hermes/plugins/x'", "f'/u/.hermes/{n}'", "'/u/.claude/settings.x.json'", "glob('/u/.hermes/**/*.json')"]) {
       expect(programNamesAgentSettings(settings)).toBe(true);

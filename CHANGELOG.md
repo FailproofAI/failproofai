@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) tell screen readers which event they open and whether they are open, and keep focus and the open row in place when a new event arrives (#575)
+- Tests: `resolveSubagentPath` refuses a project name that escapes the projects path and stops at a permission error (#628)
 - Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; objects and arrays deeper than 64 levels show as `[nested too deeply to display]` (#1123)
 
 ### Dependencies

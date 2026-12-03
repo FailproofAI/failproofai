@@ -2,9 +2,25 @@
 import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { dirname, join, relative } from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveSubagentPath } from "@/lib/resolve-subagent-path";
+
+/** The one path `access` refuses with EACCES; every other path hits the real filesystem. */
+let deniedPath: string | null = null;
+
+vi.mock("fs/promises", async () => {
+  const actual = await vi.importActual<typeof import("fs/promises")>("fs/promises");
+  return {
+    ...actual,
+    access: vi.fn(async (path, mode) => {
+      if (path === deniedPath) {
+        throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+      }
+      return actual.access(path, mode);
+    }),
+  };
+});
 
 describe("resolveSubagentPath", () => {
   let fixtureRoot: string;
@@ -15,12 +31,14 @@ describe("resolveSubagentPath", () => {
   const agentId = "abc123";
 
   beforeEach(async () => {
+    deniedPath = null;
     fixtureRoot = await mkdtemp(join(tmpdir(), "failproofai-subagents-"));
     projectsPath = join(fixtureRoot, "projects");
     await mkdir(join(projectsPath, projectName, sessionId, "subagents"), { recursive: true });
   });
 
   afterEach(async () => {
+    deniedPath = null;
     await rm(fixtureRoot, { recursive: true, force: true });
   });
 
@@ -73,5 +91,20 @@ describe("resolveSubagentPath", () => {
     await touch(escapedCandidate);
 
     await expect(resolveSubagentPath(projectsPath, projectName, sessionId, traversalAgentId)).resolves.toBeNull();
+  });
+
+  it("prevents path traversal when projectName attempts to escape projectsPath", async () => {
+    const traversalProject = "../outside";
+    const escapedCandidate = join(projectsPath, traversalProject, `agent-${agentId}.jsonl`);
+    await touch(escapedCandidate);
+
+    await expect(resolveSubagentPath(projectsPath, traversalProject, sessionId, agentId)).resolves.toBeNull();
+  });
+
+  it("stops searching on an unexpected error (EACCES) even when a later candidate exists", async () => {
+    deniedPath = join(projectsPath, projectName, `agent-${agentId}.jsonl`);
+    await touch(join(projectsPath, projectName, sessionId, `agent-${agentId}.jsonl`));
+
+    await expect(resolveSubagentPath(projectsPath, projectName, sessionId, agentId)).resolves.toBeNull();
   });
 });

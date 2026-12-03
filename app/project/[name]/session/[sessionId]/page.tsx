@@ -15,6 +15,7 @@ import { getCachedDevinSessionLog } from "@/lib/devin-sessions";
 import { getCachedAntigravitySessionLog } from "@/lib/antigravity-sessions";
 import { getCachedGooseSessionLog } from "@/lib/goose-sessions";
 import { decodeFolderName } from "@/lib/paths";
+import { limitDepth } from "@/lib/limit-depth";
 import { baseSessionId } from "@/lib/utils/session-id";
 import { resolveProjectPath, UUID_RE } from "@/lib/projects";
 import LazyLogViewer from "@/app/components/lazy-log-viewer";
@@ -244,7 +245,7 @@ export default async function SessionPage({ params }: SessionPageProps) {
         )}
         {!error && entries && (
           <LazyLogViewer
-            entries={entries}
+            entries={limitDepth(entries)}
             projectName={
               isExternal
                 ? (externalCwd ??

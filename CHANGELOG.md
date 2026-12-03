@@ -2,6 +2,10 @@
 
 ## 1.0.20 — 2026-12-03
 
+### Fixes
+
+- Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) tell screen readers which event they open and whether they are open, and keep focus and the open row in place when a new event arrives (#575)
+
 ### Dependencies
 
 - Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)

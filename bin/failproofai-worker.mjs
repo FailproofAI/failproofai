@@ -28,6 +28,15 @@ if (!process.env.FAILPROOFAI_DIST_PATH) {
   );
 }
 
+// failproofaid sets this and keeps the write end of this process's stdin open.
+// stdin reaching EOF means the daemon is gone (even SIGKILLed), so exit rather
+// than outlive it. The next daemon starts its own worker.
+if (process.env.FAILPROOFAI_WORKER_EXIT_ON_STDIN_EOF === "1") {
+  process.stdin.on("end", () => process.exit(0));
+  process.stdin.on("error", () => process.exit(0));
+  process.stdin.resume();
+}
+
 const socketPath = process.env.FAILPROOFAI_WORKER_SOCKET;
 if (!socketPath) {
   console.error("[failproofai-worker] FAILPROOFAI_WORKER_SOCKET is not set");

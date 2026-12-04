@@ -1,14 +1,14 @@
 ---
 title: "Políticas Jev"
-description: "Adicione a revisão em tempo real do Jev às chamadas de ferramentas controladas e inspecione-a antes de aplicar suas decisões."
+description: "Adicione a revisão em tempo real do Jev a chamadas de ferramentas controladas e inspecione-a antes de aplicar suas decisões."
 icon: "shield-check"
 ---
 
 O Jev analisa uma chamada de ferramenta em relação ao que a pessoa pediu ao agente para fazer. Use-o quando uma política baseada em correspondência de strings bloqueia trabalho válido ou deixa passar uma ação arriscada que precisa de contexto. Ele responde junto com suas políticas no gate `PreToolUse` ou `PermissionRequest`. Para uma pontuação **após** o encerramento de uma sessão, use as [avaliações Jev](/pt-br/evaluations/jev).
 
-## Comece no modo de observação
+## Comece no modo observação
 
-Instale o Failproof AI e anexe hooks a um [harness compatível](/pt-br/reference/harnesses). Use o failproofai 1.0.8-beta.0 ou posterior.
+Instale o Failproof AI e anexe hooks a um [harness compatível](/pt-br/reference/harnesses). Use a versão failproofai 1.0.8-beta.0 ou posterior.
 
 O Failproof AI não vem com verificações Jev. Instale-as como um pacote, caso contrário o Jev não terá nada para verificar e nunca será chamado:
 
@@ -20,23 +20,23 @@ Em seguida, escolha como as requisições chegam ao Jev:
 
 | Rota | Primeiro passo |
 | --- | --- |
-| FailproofAI Cloud | Conecte-se com uma chave de **máquina** com permissão `jev:evaluate`. Em uma máquina sem configuração Jev, o `failproofai config` ativa o Jev no modo de observação. |
-| Seu próprio provedor | No painel local, abra **Configurações → Jev**, escolha o provedor, cole o token e selecione **observe**. Ou execute `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
+| FailproofAI Cloud | Conecte com uma chave de **machine** que tenha a permissão `jev:evaluate`. Em uma máquina sem configuração Jev, `failproofai config` ativa o Jev no modo observação. |
+| Seu próprio provedor | No painel local, abra **Settings → Jev**, escolha o provedor, cole o token e selecione **observe**. Ou execute `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
 
-![Configurações Jev no painel local: provedor, endpoint, token e modo de observação antes de ativar o Jev.](/images/dashboard/jev-settings.png)
+![Configurações Jev no painel local: provedor, endpoint, token e modo observação antes de ativar o Jev.](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-O comando `test` verifica o endpoint. Para verificar o caminho do hook, peça a um agente com hook que use sua ferramenta de leitura de arquivos no `README.md`. Confirme que a chamada de ferramenta aparece na sessão e, em seguida, inspecione **Políticas → Atividade** no [painel local](/pt-br/reference/local-dashboard#review-policy-activity). O contador Jev em `status` deve aumentar. O modo de observação registra o que o Jev teria decidido, enquanto o resultado da sua política existente ainda é aplicado.
+`test` verifica o endpoint. Para verificar o caminho do hook, peça a um agente com hooks para usar sua ferramenta de leitura de arquivos no `README.md`. Confirme que essa chamada de ferramenta aparece na sessão e inspecione **Policies → Activity** no [painel local](/pt-br/reference/local-dashboard#review-policy-activity). A contagem de Jev em `status` deve aumentar. O modo observação registra o que o Jev teria decidido, enquanto o resultado da sua política existente ainda se aplica.
 
 ## Decida quando aplicar
 
-Uma política **hard** sempre tem a palavra final. O Jev só pode reverter uma negação de uma política explicitamente marcada como **revisável** e somente quando verificou a preocupação nomeada dessa política. Consulte a [autoridade de políticas](/pt-br/policies/authority) antes de depender de uma liberação. O Jev também pode avisar ou negar por conta própria. Se não conseguir responder, o resultado da política decide a chamada.
+Uma política **hard** sempre tem a palavra final. O Jev só pode reverter um bloqueio de uma política explicitamente marcada como **reviewable** e somente quando verificou a preocupação nomeada dessa política. Consulte a [autoridade de política](/pt-br/policies/authority) antes de depender de uma liberação. O Jev também pode avisar ou bloquear por conta própria. Se não conseguir responder, o resultado da política decide essa chamada.
 
-Quando os resultados do modo de observação parecerem corretos, mude para o modo de aplicação em **Configurações → Jev** ou execute:
+Assim que os resultados em modo observação parecerem corretos, mude para o modo enforce em **Settings → Jev** ou execute:
 
 ```bash
 failproofai jev setup --mode enforce

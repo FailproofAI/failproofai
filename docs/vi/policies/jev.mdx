@@ -1,14 +1,14 @@
 ---
 title: "Jev policies"
-description: "Thêm đánh giá trực tiếp của Jev vào các lệnh công cụ được kiểm soát, rồi kiểm tra trước khi thực thi các quyết định của nó."
+description: "Thêm đánh giá trực tiếp của Jev vào các lệnh gọi công cụ có kiểm soát, sau đó kiểm tra nó trước khi thực thi các quyết định."
 icon: "shield-check"
 ---
 
-Jev đọc một lệnh công cụ so với những gì người dùng yêu cầu agent thực hiện. Sử dụng nó khi chính sách so khớp chuỗi kỹ thuật chặn công việc hợp lệ hoặc bỏ sót một hành động rủi ro cần bối cảnh. Nó trả lời bên cạnh các chính sách của bạn tại cổng `PreToolUse` hoặc `PermissionRequest`. Để có điểm số **sau** khi phiên kết thúc, hãy sử dụng [đánh giá Jev](/vi/evaluations/jev).
+Jev đọc một lệnh gọi công cụ so với những gì người dùng yêu cầu agent thực hiện. Sử dụng nó khi một policy so sánh chuỗi chặn công việc hợp lệ hoặc bỏ lỡ một hành động rủi ro cần bối cảnh. Nó trả lời cùng với các policies của bạn tại cổng `PreToolUse` hoặc `PermissionRequest`. Để lấy điểm **sau** khi một phiên kết thúc, hãy sử dụng [Jev evaluations](/vi/evaluations/jev).
 
 ## Bắt đầu ở chế độ quan sát
 
-Cài đặt Failproof AI và gắn hook vào một [harness được hỗ trợ](/vi/reference/harnesses). Sử dụng failproofai 1.0.8-beta.0 hoặc mới hơn.
+Cài đặt Failproof AI và gắn hooks vào một [harness được hỗ trợ](/vi/reference/harnesses). Sử dụng failproofai 1.0.8-beta.0 hoặc mới hơn.
 
 Failproof AI không có kiểm tra Jev nào. Cài đặt chúng như một gói, nếu không Jev sẽ không có gì để hỏi và không bao giờ được gọi:
 
@@ -16,30 +16,30 @@ Failproof AI không có kiểm tra Jev nào. Cài đặt chúng như một gói,
 failproofai policies add FailproofAI/jev-policies
 ```
 
-Sau đó chọn cách các yêu cầu được gửi đến Jev:
+Sau đó, chọn cách các yêu cầu được gửi đến Jev:
 
 | Tuyến đường | Bước đầu tiên |
 | --- | --- |
-| FailproofAI Cloud | Kết nối với một khóa **machine** mang `jev:evaluate`. Trên máy không có cấu hình Jev, `failproofai config` bật Jev ở chế độ quan sát. |
+| FailproofAI Cloud | Kết nối bằng khóa **machine** mang `jev:evaluate`. Trên một máy không có cấu hình Jev, `failproofai config` bật Jev ở chế độ quan sát. |
 | Nhà cung cấp của riêng bạn | Trong bảng điều khiển cục bộ, mở **Settings → Jev**, chọn nhà cung cấp, dán token của nó và chọn **observe**. Hoặc chạy `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
 
-![Cài đặt Jev của bảng điều khiển cục bộ: nhà cung cấp, điểm cuối, token và chế độ quan sát trước khi bật Jev.](/images/dashboard/jev-settings.png)
+![Cài đặt Jev của bảng điều khiển cục bộ: nhà cung cấp, endpoint, token và chế độ quan sát trước khi bật Jev.](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` kiểm tra điểm cuối. Để kiểm tra đường dẫn hook, yêu cầu agent được kết nối sử dụng công cụ đọc tệp của nó trên `README.md`. Xác nhận rằng lệnh công cụ đó xuất hiện trong phiên, rồi kiểm tra **Policies → Activity** trong [bảng điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity). Số lượng Jev trong `status` sẽ tăng lên. Chế độ quan sát ghi lại những gì Jev sẽ quyết định trong khi kết quả chính sách hiện tại của bạn vẫn áp dụng.
+`test` kiểm tra endpoint. Để kiểm tra đường dẫn hook, yêu cầu một agent được gắn hook sử dụng công cụ đọc tệp của nó trên `README.md`. Xác nhận rằng lệnh gọi công cụ đó xuất hiện trong phiên, sau đó kiểm tra **Policies → Activity** trong [bảng điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity). Số lượng Jev trong `status` sẽ tăng lên. Chế độ quan sát ghi lại những gì Jev đã quyết định trong khi kết quả policy hiện có của bạn vẫn áp dụng.
 
-## Quyết định khi nào để thực thi
+## Quyết định khi nào cần thực thi
 
-Chính sách **hard** luôn có quyền quyết định cuối cùng. Jev chỉ có thể xóa lệnh từ chối từ chính sách được đánh dấu rõ ràng là **reviewable** và chỉ khi nó kiểm tra vấn đề được đặt tên của chính sách đó. Xem [quyền hạn chính sách](/vi/policies/authority) trước khi dựa vào sự phê duyệt. Jev cũng có thể cảnh báo hoặc từ chối riêng. Nếu nó không thể trả lời, kết quả chính sách quyết định lệnh gọi đó.
+Một policy **hard** luôn có quyền quyết định cuối cùng. Jev chỉ có thể xóa một deny từ một policy được đánh dấu rõ ràng là **reviewable** và chỉ khi nó kiểm tra được mối quan tâm được đặt tên của policy đó. Xem [policy authority](/vi/policies/authority) trước khi dựa vào một sự phê duyệt. Jev cũng có thể cảnh báo hoặc từ chối riêng. Nếu nó không thể trả lời, kết quả policy sẽ quyết định lệnh gọi đó.
 
-Sau khi kết quả quan sát trông ổn, chuyển sang chế độ thực thi trong **Settings → Jev** hoặc chạy:
+Khi các kết quả quan sát trông ổn, chuyển sang chế độ enforce trong **Settings → Jev** hoặc chạy:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-Để biết các URL nhà cung cấp, khóa Cloud, cấu hình, dự phòng và dữ liệu được gửi với mỗi yêu cầu, hãy xem [tham chiếu tích hợp Jev](/vi/reference/jev).
+Để xem các URL nhà cung cấp, khóa Cloud, cấu hình, các biện pháp dự phòng và dữ liệu được gửi với mỗi yêu cầu, hãy xem [tài liệu tham khảo tích hợp Jev](/vi/reference/jev).

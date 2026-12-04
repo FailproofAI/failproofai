@@ -1,6 +1,6 @@
 ---
 title: "OpenTelemetry"
-description: "Envoyez la télémétrie de vos agents de code et applications vers FailproofAI Cloud via OTLP."
+description: "Envoyez la télémétrie de vos agents de code et de vos applications vers FailproofAI Cloud via OTLP."
 icon: "radio"
 ---
 
@@ -8,7 +8,7 @@ OpenTelemetry vous permet d'envoyer des traces, journaux et métriques d'agents 
 
 ## Obtenir une clé
 
-L'ingestion OTLP est toujours active pour toutes les organisations ; aucune activation n'est nécessaire. Utilisez une clé API Cloud avec la permission `events:add`, la même permission que celle utilisée pour le reporting des agents.
+L'ingestion OTLP est toujours active pour chaque organisation ; rien n'est à activer. Utilisez une clé API Cloud avec la permission `events:add`, la même permission que celle utilisée pour le reporting des agents.
 
 Dans le tableau de bord, **accueil → configuration initiale** propose une carte **connexion avec OpenTelemetry** : **créer une clé de collecteur** génère une clé `events:add`, l'affiche une seule fois avec les variables d'exportation, et indique l'état de la connexion. Vous pouvez également en créer une sous **paramètres → clés API** en choisissant **envoi de journaux uniquement** sous **nouvelle clé**.
 
@@ -22,9 +22,9 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-La commande de configuration prend en charge Claude Code, Codex et Copilot, et choisit automatiquement Cloud ou un relais local authentifié selon le cas. Copilot utilise le relais local automatiquement. Démarrez votre daemon FailproofAI configuré avant d'utiliser le relais.
+La commande de configuration prend en charge Claude Code, Codex et Copilot, et choisit automatiquement Cloud ou un relais local authentifié selon le cas. Copilot utilise automatiquement le relais local. Démarrez le daemon FailproofAI configuré avant d'utiliser le relais.
 
-Si FailproofAI envoie déjà les transcriptions de session d'un agent, la configuration vous demande si vous souhaitez basculer cet agent vers OTEL. La réponse par défaut est Non. Si vous acceptez, les envois de transcriptions pour cet agent seront arrêtés ; cela ne modifie pas l'application des politiques ni le reporting des autres agents.
+Si FailproofAI envoie déjà les transcriptions de session d'un agent, la configuration vous demande si vous souhaitez basculer cet agent vers OTEL. La réponse par défaut est Non. Accepter arrête les envois de transcriptions pour cet agent ; cela ne modifie pas l'application des politiques ni le reporting des autres agents.
 
 ## Connecter une application
 
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-Le point de terminaison est la base OTLP de Cloud, `https://app.befailproof.ai/otel` ; votre exportateur y ajoute lui-même `/v1/traces`, `/v1/logs` ou `/v1/metrics`. Les variables par signal telles que `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sont utilisées telles quelles et nécessitent donc le chemin complet, par exemple `https://app.befailproof.ai/otel/v1/logs`.
+Le point de terminaison est la base OTLP de Cloud, `https://app.befailproof.ai/otel` ; votre exportateur y ajoute lui-même `/v1/traces`, `/v1/logs` ou `/v1/metrics`. Les variables par signal telles que `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sont utilisées telles quelles, elles nécessitent donc le chemin complet, par exemple `https://app.befailproof.ai/otel/v1/logs`.
 
-Remplacez `<key>` par votre clé API. Gardez le secret hors de l'historique shell, des enregistrements d'écran et des configurations versionnées. Pour une machine configurée, `failproofai otel env --service my-agent` affiche le bloc avec sa clé existante. Sa sortie contient un identifiant.
+Remplacez `<key>` par votre clé API. Gardez le secret hors de l'historique du shell, des enregistrements d'écran et des configurations versionnées. Sur une machine configurée, `failproofai otel env --service my-agent` affiche le bloc avec sa clé existante. Sa sortie contient un identifiant.
 
-Cloud accepte les exports OTLP/HTTP pour les traces, journaux et métriques, en protobuf ou JSON, y compris les requêtes compressées en gzip. Il n'accepte pas OTLP/gRPC.
+Cloud accepte les exports OTLP/HTTP pour les traces, journaux et métriques, en protobuf ou JSON, y compris les requêtes compressées avec gzip. Il n'accepte pas OTLP/gRPC.
 
 Les métriques sont acquittées pour la compatibilité des exportateurs, mais ne sont ni stockées ni affichées. Les traces d'agents et les journaux d'agents de code pris en charge deviennent des sessions ; les champs que l'agent n'exporte pas restent absents.
 
 ## Capturer le texte des prompts
 
 <Warning>
-La capture de texte peut inclure des prompts, des arguments d'outils et d'autres contenus sensibles. `failproofai otel enable` l'active. Ajoutez `--no-content` pour désactiver la capture des prompts et des détails d'outils.
+La capture de texte peut inclure des prompts, des arguments d'outils et d'autres contenus sensibles. `failproofai otel enable` l'active. Ajoutez `--no-content` pour désactiver la capture des prompts et des détails des outils.
 </Warning>
 
 ```bash
@@ -70,7 +70,7 @@ Pour un agent que vous configurez manuellement, utilisez ses propres contrôles 
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    Définissez les deux variables de contenu à `0` pour éviter la capture des prompts et des détails d'outils.
+    Définissez les deux variables de contenu à `0` pour éviter la capture des prompts et des détails des outils.
   </Tab>
   <Tab title="Codex">
     Dans la configuration utilisateur de Codex, utilisez ses paramètres OTEL :
@@ -119,17 +119,23 @@ Pour un agent que vous configurez manuellement, utilisez ses propres contrôles 
 
 ## Vérifier ou annuler la configuration
 
-Le relais conserve la télémétrie lors de pannes réseau et serveur temporaires, et effectue de nouvelles tentatives après rétablissement. Un rejet permanent `400`, y compris pour un événement trop volumineux à stocker, nécessite de corriger la charge utile. Le relais conserve le lot rejeté pour inspection plutôt que de le renvoyer indéfiniment.
+Le relais conserve la télémétrie en cas de défaillances réseau ou serveur temporaires et
+réessaie après rétablissement. Un rejet permanent `400`, y compris pour un événement
+trop volumineux à stocker, nécessite de corriger la charge utile. Le relais conserve
+le lot rejeté pour inspection plutôt que de le renvoyer indéfiniment.
 
-Après un `401` ou `403`, remplacez le credential par une clé accordant `events:add` pour la même organisation. La reconnexion ne renvoie pas automatiquement les exports OTLP retenus qui ont été refusés pour des raisons d'authentification ; demandez à votre opérateur de récupérer ces lots. Conservez-les dans leur organisation d'origine.
+Après un `401` ou `403`, remplacez l'identifiant par une clé accordant `events:add`
+pour la même organisation. La reconnexion ne renvoie pas automatiquement les exports OTLP
+retenus et refusés pour des raisons d'identifiants ; demandez à votre opérateur de récupérer ces lots.
+Conservez-les dans leur organisation d'origine.
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-Le statut distingue les paramètres gérés par FailproofAI de la télémétrie que vous avez configurée ailleurs. La désactivation restaure les paramètres gérés précédents ainsi que le choix précédent de l'agent concernant l'envoi de transcriptions.
+Le statut distingue les paramètres gérés par FailproofAI de la télémétrie que vous avez configurée ailleurs. La désactivation restaure les paramètres gérés précédents ainsi que le choix précédent de l'agent concernant l'envoi des transcriptions.
 
 <Card title="OpenTelemetry CLI" href="/fr/reference/otel" icon="terminal">
-  Options de commande, configuration du relais local et dépannage.
+  Options de commandes, configuration du relais local et dépannage.
 </Card>

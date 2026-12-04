@@ -4,21 +4,21 @@ description: "Usa Jev para puntuar una sesión finalizada comparándola con una 
 icon: "list-checks"
 ---
 
-Una evaluación Jev lee una **sesión finalizada** y asigna una puntuación de 0 a 1. Úsala cuando la respuesta se conoce de antemano, por ejemplo: "¿El cliente expresó urgencia?" o "¿Qué tan frustrado estaba el cliente?" Te ayuda a identificar patrones entre ejecuciones; no detiene una llamada a herramienta. Para decisiones tomadas **antes** de que se ejecute una herramienta, utiliza las [políticas Jev](/es/policies/jev).
+Una evaluación Jev lee una **sesión finalizada** y asigna una puntuación de 0 a 1. Úsala cuando la respuesta se conoce de antemano, por ejemplo: «¿El cliente expresó urgencia?» o «¿Qué tan frustrado estaba el cliente?». Te ayuda a identificar patrones entre ejecuciones; no detiene una llamada a herramienta. Para decisiones tomadas **antes** de que se ejecute una herramienta, usa las [políticas Jev](/es/policies/jev).
 
-## Crear una evaluación desde el panel
+## Crear una desde el panel
 
 1. Abre **analyse → checks → new evaluation** y elige **decision model** en **how should it score?**.
-2. Describe una pregunta y sus posibles respuestas. Por ejemplo: "¿El agente prometió un reembolso antes de revisar la política de reembolsos? Responde sí o no." En **review**, verifica la **question**, qué significa **yes** y qué significa **no**; un modelo de decisión siempre entrega una puntuación.
-3. [Pruébala](/es/evaluations/test) en sesiones recientes y luego [despliégala](/es/evaluations/deploy). Las nuevas sesiones completadas se puntúan automáticamente; usa [backfill](/es/evaluations/deploy#score-sessions-you-already-have) si también necesitas historial.
+2. Describe una pregunta y sus posibles respuestas. Por ejemplo: «¿El agente prometió un reembolso antes de verificar la política de reembolsos? Responde sí o no.» En **review**, comprueba la **question** y lo que significan **yes means** y **no means**; un decision model siempre asigna una puntuación.
+3. [Pruébala](/es/evaluations/test) con sesiones recientes y luego [despliégala](/es/evaluations/deploy). Las nuevas sesiones completadas se puntúan automáticamente; usa el [backfill](/es/evaluations/deploy#score-sessions-you-already-have) si también necesitas el historial.
 
-![El formulario compartido de creación de evaluaciones, donde describes una pregunta de respuesta fija, revisas el borrador y despligas tras hacer pruebas. El ejemplo mostrado es una evaluación de código; una pregunta Jev utiliza el mismo flujo de creación.](/images/dashboard/eval-authoring-draft.png)
+![El formulario compartido de creación de evaluaciones, donde describes una pregunta de respuesta fija, revisas el borrador y lo despliegas tras probarlo. El ejemplo mostrado es una evaluación de código; una pregunta Jev utiliza el mismo flujo de creación.](/images/dashboard/eval-authoring-draft.png)
 
-Al generar el borrador, failproof puede elegir entre **code**, un **decision model** (Jev) y un [**llm as judge**](/es/evaluations/judge). Revisa su elección antes de desplegar. Jev entrega una puntuación sin razonamiento en prosa; elige un juez cuando necesites una explicación. Consulta la [referencia de evaluaciones Jev](/es/reference/jev-evaluations) para ver los tipos de preguntas y los límites de puntuación.
+Al generar el borrador, failproof puede elegir entre **código**, un **decision model** (Jev) y un [**llm as judge**](/es/evaluations/judge). Revisa su elección antes de desplegar. Jev asigna una puntuación sin razonamiento en prosa; elige un judge cuando necesites una explicación. Consulta la [referencia de evaluaciones Jev](/es/reference/jev-evaluations) para ver los tipos de preguntas y los límites de puntuación.
 
 ## Leer las puntuaciones
 
-Abre **analyse → checks → evals** y selecciona la evaluación para visualizar los resultados por agente y tiempo en un gráfico. Desde una terminal, el Cloud CLI puede leer los mismos resultados:
+Abre **analyse → checks → evals** y selecciona la evaluación para ver el resultado en un gráfico por agente y tiempo. Desde una terminal, el Cloud CLI puede leer los mismos resultados:
 
 ```bash
 fp evals --since 7d

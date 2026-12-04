@@ -17,7 +17,7 @@
  * NOTE: opencode and every CLI that already ships keep their existing CLI
  * shell-out — this layer is only for new SQLite integrations.
  */
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { logWarn } from "./logger";
 import { readRegularFileSync } from "./read-regular-file";
 import initSqlJs, { type SqlJsStatic } from "sql.js/dist/sql-asm.js";
@@ -222,9 +222,10 @@ function readPortableSnapshot(dbPath: string): Uint8Array {
     const afterMain = fileVersion(dbPath);
     if (!sameVersion(before, afterMain)) continue;
 
-    // A missing WAL is an ordinary checkpointed database.
+    // A missing WAL is an ordinary checkpointed database. Any other failure,
+    // including a stat error, means its committed changes cannot be read.
     const wal = readRegularFileSync(walPath, Infinity);
-    if (!wal && existsSync(walPath)) throw new Error(`Cannot read SQLite WAL: ${walPath}`);
+    if (!wal && statSync(walPath, { throwIfNoEntry: false })) throw new Error(`Cannot read SQLite WAL: ${walPath}`);
 
     const afterWal = fileVersion(dbPath);
     if (!sameVersion(before, afterWal)) continue;

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { runInChild, REPO_ROOT } from "../helpers/fifo-child";
 import initSqlJs from "sql.js/dist/sql-asm.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -188,6 +188,25 @@ describe("portable SQLite reader", () => {
       reader?.close();
     }
   });
+
+  // A WAL that exists but cannot be reached is not a missing WAL: reading the
+  // database without it would drop its committed rows. Root reaches it anyway.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "returns null when the WAL exists but cannot be reached",
+    async () => {
+      const path = await walModeDatabase();
+      const locked = join(dirname(path), "locked");
+      mkdirSync(locked);
+      writeFileSync(join(locked, "wal"), "");
+      symlinkSync(join(locked, "wal"), `${path}-wal`);
+      chmodSync(locked, 0o600);
+      try {
+        expect(await openSqliteReadonly(path, { forcePortable: true })).toBeNull();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+    },
+  );
 
   // node:sqlite opens -journal to look for a hot journal, even in WAL mode, and
   // opens -wal and -shm read-only when it cannot write them. Each of these

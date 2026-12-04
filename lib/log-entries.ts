@@ -1,3 +1,4 @@
+import { access, constants } from "fs/promises";
 import { join } from "path";
 import { getClaudeProjectsPath } from "./paths";
 import { resolveProjectPath } from "./projects";
@@ -412,8 +413,12 @@ export async function parseSessionLog(
   const projectsPath = getClaudeProjectsPath();
   const filePath = join(projectDir, `${sessionId}.jsonl`);
   const fileContent = await readRegularFile(filePath, Infinity);
-  // ENOENT sends the session page on to the other CLIs, as a missing file did.
-  if (fileContent === null) throw Object.assign(new Error(`Cannot read ${filePath}`), { code: "ENOENT" });
+  if (fileContent === null) {
+    // A missing or unreadable transcript keeps its own error. One that is there
+    // but is not a regular file reads as missing, so the page tries the other CLIs.
+    await access(filePath, constants.R_OK);
+    throw Object.assign(new Error(`${filePath} is not a regular file`), { code: "ENOENT" });
+  }
 
   const { entries: sessionEntries, rawLines: sessionRawLines, subagentIds } =
     await parseFileContent(fileContent, "session");

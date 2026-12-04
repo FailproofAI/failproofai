@@ -211,16 +211,18 @@ describe.skipIf(process.platform === "win32")("readers skip FIFOs in agent folde
   }, 20_000);
 
   // Root reads a mode 000 file anyway, so this needs an ordinary user.
-  it.skipIf(process.getuid?.() === 0)("Claude session log: an unreadable transcript keeps its own error", () => {
+  it.skipIf(process.getuid?.() === 0)("Claude session log: an unreadable transcript keeps its own error, an unreadable FIFO reads as missing", () => {
     const projects = join(home, ".claude", "projects");
     const transcript = join(projects, "-w", `${UUID_A}.jsonl`);
     write(transcript, "{}\n");
     chmodSync(transcript, 0o000);
+    chmodSync(fifo(join(projects, "-w", `${UUID_B}.jsonl`)), 0o000);
     const out = run(
       `const { parseSessionLog } = await import(${mod("lib", "log-entries.ts")});
-       return await parseSessionLog("-w", ${JSON.stringify(UUID_A)}).then(() => "read", (e) => e.code);`,
+       const code = (id) => parseSessionLog("-w", id).then(() => "read", (e) => e.code);
+       return [await code(${JSON.stringify(UUID_A)}), await code(${JSON.stringify(UUID_B)})];`,
       { CLAUDE_PROJECTS_PATH: projects },
     );
-    expect(out).toBe("EACCES");
+    expect(out).toEqual(["EACCES", "ENOENT"]);
   }, 20_000);
 });

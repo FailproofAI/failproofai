@@ -91,9 +91,10 @@ RESULT_MISNAMED_CODE = "result_misnamed"
 # a plain identifier of at most 64 characters.
 _MAX_SKIP_DETAIL = 64
 
-# A sandboxed condition gets this much less than the runtime's own timer, so
-# the sandbox's slot wait and wall clock end first and say which they were. Up
-# to half the budget when the budget is small.
+# A sandboxed condition's sandbox ends this much before the runtime's own
+# timer, so its slot wait and wall clock end first and say which they were. Up
+# to half the budget when the budget is small. Taken from the lease, never from
+# the condition's declared timeout (`_sandbox_timers`).
 _SANDBOX_TIMER_GRACE_SECONDS = 0.5
 
 
@@ -589,16 +590,19 @@ class WorkerRuntime:
                         self._increment("conditions_lease_exhausted")
                         lease_cut_off += 1
                         continue
+                    timer = budget
                     if managed_condition_source is not None:
-                        # Slightly inside our timer, so a slot wait surfaces as
-                        # the sandbox's SandboxSlotTimeout, not as our timer.
+                        # The sandbox ends before our timer, so a slot wait
+                        # surfaces as its SandboxSlotTimeout, not as our timer.
+                        sandbox_budget, timer = self._sandbox_timers(
+                            budget, lease_bound, condition_deadline
+                        )
                         condition_function = compile_condition(
                             managed_condition_source,
-                            timeout_seconds=budget
-                            - min(_SANDBOX_TIMER_GRACE_SECONDS, budget / 2),
+                            timeout_seconds=sandbox_budget,
                         )
                     condition = await self._run_condition(
-                        condition_function, session, budget
+                        condition_function, session, timer
                     )
                 if isinstance(condition, ConditionResult):
                     applicable = condition.applicable
@@ -1047,6 +1051,23 @@ class WorkerRuntime:
         if timeout_seconds is not None:
             remaining = min(remaining, float(timeout_seconds))
         return remaining
+
+    def _sandbox_timers(
+        self, budget: float, lease_bound: bool, deadline: float
+    ) -> tuple[float, float]:
+        """The sandbox's budget and the runtime's timer for a managed condition.
+
+        The sandbox must end first, by `_SANDBOX_TIMER_GRACE_SECONDS` (up to half
+        a small budget). That head start comes out of the LEASE only: when the
+        lease set the budget, the sandbox gets a little less of it; when the
+        condition's own timeout did, the sandbox keeps all of it and our timer
+        waits past it instead, as far as the lease allows.
+        """
+        grace = min(_SANDBOX_TIMER_GRACE_SECONDS, budget / 2)
+        if lease_bound:
+            return budget - grace, budget
+        lease_left = self._condition_budget(deadline, None)
+        return budget, min(budget + grace, max(budget, lease_left))
 
     async def _invoke(self, function, session, awaited: list[bool] | None = None):
         """Run an evaluation or condition, on the loop or in the executor.

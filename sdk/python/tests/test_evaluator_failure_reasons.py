@@ -472,21 +472,84 @@ def test_a_hosted_condition_waiting_for_a_slot_is_the_workers_whoever_set_the_bu
     assert (skip.reason_code, skip.error_type) == ("lease_exhausted", "no_sandbox_slot")
 
 
-def test_the_sandbox_gets_a_little_less_than_the_runtimes_timer(monkeypatch):
-    budgets = []
+def _timers(monkeypatch, conditions, lease_seconds):
+    """The sandbox budget and the runtime timer each condition was given."""
+    seen = []
 
     def capture(source, *, timeout_seconds):
-        budgets.append(timeout_seconds)
+        seen.append(["sandbox", timeout_seconds])
         return lambda session: True
 
     monkeypatch.setattr(runtime_module, "compile_condition", capture)
-    client = _HostedConditions([("a", "session.event_count > 0", 10), ("b", "session.event_count > 0", 0.4)])
+    client = _HostedConditions(conditions)
+    runtime = _runtime(Evaluator(name="managed", version="1"), client)
+    margin = runtime_module._CONDITION_PHASE_SAFETY_MARGIN_SECONDS
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + margin + lease_seconds
+    run_condition = runtime._run_condition
+
+    async def timed(function, session, budget):
+        seen[-1].append(budget)
+        return await run_condition(function, session, budget)
+
+    runtime._run_condition = timed
+    with pytest.raises(_Planned):
+        asyncio.run(runtime.process_assignment(client.assignment))
+    return [(sandbox, timer) for _, sandbox, timer in seen]
+
+
+def test_a_declared_timeout_is_the_sandboxes_whole_and_our_timer_waits_past_it(monkeypatch):
+    # Plenty of lease: the condition's own timeout set the budget, so the
+    # sandbox gets all of it and the head start is added to our timer instead.
+    [(sandbox_a, timer_a), (sandbox_b, timer_b)] = _timers(
+        monkeypatch,
+        [("a", "session.event_count > 0", 10), ("b", "session.event_count > 0", 0.4)],
+        lease_seconds=100,
+    )
+    assert (sandbox_a, timer_a) == (10, pytest.approx(10.5))
+    assert (sandbox_b, timer_b) == (0.4, pytest.approx(0.6))
+
+
+def test_the_lease_pays_for_the_head_start_when_it_set_the_budget(monkeypatch):
+    [(sandbox, timer)] = _timers(monkeypatch, [("a", "session.event_count > 0", 10)], lease_seconds=3)
+    assert timer == pytest.approx(3, abs=0.05)
+    assert sandbox == pytest.approx(timer - 0.5, abs=0.01)
+    # A small lease budget keeps at least half of it.
+    [(sandbox, timer)] = _timers(monkeypatch, [("a", "session.event_count > 0", 10)], lease_seconds=0.6)
+    assert sandbox == pytest.approx(timer / 2, abs=0.01)
+
+
+def test_our_timer_never_waits_past_the_lease(monkeypatch):
+    # The declared timeout just fits: no room for the whole head start.
+    [(sandbox, timer)] = _timers(monkeypatch, [("a", "session.event_count > 0", 2)], lease_seconds=2.2)
+    assert sandbox == 2
+    assert 2 <= timer <= 2.2
+
+
+def test_a_condition_needing_most_of_its_own_timeout_still_passes(monkeypatch):
+    # CodeRabbit on #1131: with timeout_seconds=0.4 and lease to spare the
+    # sandbox was given 0.2 s, so a condition needing 0.3 s timed out. The
+    # stand-in sandbox below takes 0.3 s and enforces the budget it was given.
+    from failproofai_sdk.evaluator.source import EvaluationTimeout
+
+    def sandbox(source, *, timeout_seconds):
+        def condition(session):
+            if timeout_seconds < 0.3:
+                time.sleep(timeout_seconds)
+                raise EvaluationTimeout("evaluation exceeded its wall-clock budget")
+            time.sleep(0.3)
+            return True
+
+        return condition
+
+    monkeypatch.setattr(runtime_module, "compile_condition", sandbox)
+    client = _HostedConditions([("quality", "session.event_count > 0", 0.4)])
     runtime = _runtime(Evaluator(name="managed", version="1"), client)
     runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 100
     with pytest.raises(_Planned):
         asyncio.run(runtime.process_assignment(client.assignment))
-    assert budgets[0] == pytest.approx(9.5, abs=0.01)
-    assert budgets[1] == pytest.approx(0.2, abs=0.01)
+    plan = client.plans[-1]
+    assert plan.skipped == ()
+    assert [selection.eval_key for selection in plan.selected] == ["quality"]
 
 
 def test_a_condition_that_never_got_a_worker_thread_is_the_workers():

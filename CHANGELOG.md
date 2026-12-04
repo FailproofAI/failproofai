@@ -5,7 +5,7 @@
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
-- Self Reports: a report recorded by the `report` tool's server (Hermes, OpenClaw and the other agents whose hooks do not record it) now carries the machine id and OS user, like every other event, so it shows up when Cloud is filtered by machine (#PR)
+- Self Reports: a report recorded by the `report` tool's server (Hermes, OpenClaw and the other agents whose hooks do not record it) now carries the machine id and OS user, like every other event, so it shows up when Cloud is filtered by machine (#1132)
 
 ## 1.0.20 — 2026-12-03
 

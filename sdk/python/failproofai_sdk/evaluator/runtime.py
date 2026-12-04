@@ -49,6 +49,7 @@ from failproofai_sdk.evaluator.source import (
     SandboxSlotTimeout,
     UnsafeEvaluatorSource,
     MAX_SANDBOX_TIMEOUT_SECONDS,
+    _SANDBOX_LAUNCHED,
     _clamp_budget,
     agent_id_condition,
     compile_condition,
@@ -104,12 +105,17 @@ class _ConditionBudgetExpired(Exception):
     Kept apart from a `TimeoutError` the condition raised itself (an HTTP call
     of its own, say), which is the condition's error like any other.
     ``started`` is False when the condition never began: it waited for a worker
-    thread the whole time, which is the worker's load.
+    thread the whole time, which is the worker's load. ``launched`` is False
+    for a sandboxed condition whose subprocess never started: it got a thread
+    but was still waiting for a sandbox slot, the worker's load too. Both are
+    states, not timings: a thread scheduled late or a slot wait that outlasts
+    the timer is told apart however the clocks fell.
     """
 
-    def __init__(self, started: bool) -> None:
+    def __init__(self, started: bool, *, launched: bool = True) -> None:
         super().__init__("condition budget expired")
         self.started = started
+        self.launched = launched
 
 
 def _condition_failure(error: BaseException, lease_bound: bool) -> tuple[str, str]:
@@ -125,6 +131,8 @@ def _condition_failure(error: BaseException, lease_bound: bool) -> tuple[str, st
         return "lease_exhausted", "no_sandbox_slot"
     if isinstance(error, _ConditionBudgetExpired) and not error.started:
         return "lease_exhausted", "worker_busy"
+    if isinstance(error, _ConditionBudgetExpired) and not error.launched:
+        return "lease_exhausted", "no_sandbox_slot"
     # The runtime's timer, or the sandbox killing the condition at its budget.
     # A TimeoutError the condition raised itself is neither: it falls through
     # to its type name below.
@@ -602,7 +610,10 @@ class WorkerRuntime:
                             timeout_seconds=sandbox_budget,
                         )
                     condition = await self._run_condition(
-                        condition_function, session, timer
+                        condition_function,
+                        session,
+                        timer,
+                        sandboxed=managed_condition_source is not None,
                     )
                 if isinstance(condition, ConditionResult):
                     applicable = condition.applicable
@@ -1104,13 +1115,18 @@ class WorkerRuntime:
             definition.eval_key, definition.eval_version, reason, detail
         )
 
-    async def _run_condition(self, function, session, budget: float) -> Any:
+    async def _run_condition(
+        self, function, session, budget: float, *, sandboxed: bool = False
+    ) -> Any:
         """Run one condition under the runtime's own timer.
 
         Raises `_ConditionBudgetExpired` when that timer runs out, so it can't
-        be mistaken for a `TimeoutError` the condition raised itself.
+        be mistaken for a `TimeoutError` the condition raised itself. For a
+        ``sandboxed`` condition it says whether the sandbox subprocess was ever
+        launched: until it is, nothing of the condition has run.
         """
         started = threading.Event()
+        launched = threading.Event()
         if inspect.iscoroutinefunction(function):
             started.set()
             target = function
@@ -1118,7 +1134,12 @@ class WorkerRuntime:
 
             def target(value):
                 started.set()
-                return function(value)
+                # This thread's context: the sandbox it runs sets `launched`.
+                token = _SANDBOX_LAUNCHED.set(launched)
+                try:
+                    return function(value)
+                finally:
+                    _SANDBOX_LAUNCHED.reset(token)
 
         task = asyncio.ensure_future(self._invoke(target, session))
         # A task given up on below must not log "exception never retrieved".
@@ -1130,7 +1151,10 @@ class WorkerRuntime:
             raise
         if not done:
             task.cancel()
-            raise _ConditionBudgetExpired(started.is_set())
+            raise _ConditionBudgetExpired(
+                started.is_set(),
+                launched=launched.is_set() if sandboxed else True,
+            )
         return task.result()
 
     async def _extend_lease(

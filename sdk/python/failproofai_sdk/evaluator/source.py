@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextvars
 import hashlib
 import os
 import pickle
@@ -121,6 +122,26 @@ class EvaluationTimeout(Exception):
     Distinct from an eval that *returned* an error: the computation was forcibly
     terminated because it could not be allowed to keep running.
     """
+
+
+# Set by the condition phase around one condition (#2221): the sandbox that runs
+# it sets this event once that condition's subprocess is launched, so a timer
+# that fires before then knows nothing of the condition ran, however late the
+# thread was scheduled or long the slot wait was.
+_SANDBOX_LAUNCHED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "failproofai_sandbox_launched", default=None
+)
+
+
+def mark_sandbox_launched() -> None:
+    """Note that this call's sandbox subprocess is running.
+
+    For a replacement of ``_run_sandboxed`` (the managed evaluator's) to call
+    once its own subprocess is launched, as ``_run_sandboxed`` does.
+    """
+    launched = _SANDBOX_LAUNCHED.get()
+    if launched is not None:
+        launched.set()
 
 
 class SandboxSlotTimeout(EvaluationTimeout):
@@ -237,6 +258,7 @@ def _run_sandboxed(
                 raise EvaluationSandboxUnavailable(
                     f"could not start the evaluation sandbox: {error}"
                 ) from error
+            mark_sandbox_launched()
             out_fd = proc.stdout.fileno()
             try:
                 while True:

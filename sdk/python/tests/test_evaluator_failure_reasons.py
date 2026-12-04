@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from dataclasses import replace
 
@@ -487,9 +488,9 @@ def _timers(monkeypatch, conditions, lease_seconds):
     runtime._condition_phase_deadline = lambda assignment: time.monotonic() + margin + lease_seconds
     run_condition = runtime._run_condition
 
-    async def timed(function, session, budget):
+    async def timed(function, session, budget, **options):
         seen[-1].append(budget)
-        return await run_condition(function, session, budget)
+        return await run_condition(function, session, budget, **options)
 
     runtime._run_condition = timed
     with pytest.raises(_Planned):
@@ -716,3 +717,78 @@ def test_a_hosted_empty_result_is_result_misnamed_end_to_end():
     [(_, result)] = client.submissions
     assert result.error_code == "result_misnamed"
     assert result.error_message == "result must be named `empty` (metric); got no results"
+
+
+# --- review round 3: whether a sandboxed condition ran is a state, not a timing ---
+
+
+def test_a_sandboxed_condition_that_never_launched_is_waiting_for_a_slot():
+    # It got a thread, but its sandbox never launched: nothing of it ran.
+    client = FakeClient()
+    runtime = _runtime(Evaluator(name="test", version="1"), client)
+    release = threading.Event()
+
+    async def run():
+        await runtime._run_condition(
+            lambda session: release.wait(5), client.session, 0.2, sandboxed=True
+        )
+
+    try:
+        with pytest.raises(runtime_module._ConditionBudgetExpired) as expired:
+            asyncio.run(run())
+    finally:
+        release.set()
+    assert expired.value.started is True and expired.value.launched is False
+    for lease_bound in (True, False):
+        assert runtime_module._condition_failure(expired.value, lease_bound) == (
+            "lease_exhausted",
+            "no_sandbox_slot",
+        )
+
+
+def test_a_sandboxed_condition_that_launched_and_overran_is_timed_out():
+    client = FakeClient()
+    runtime = _runtime(Evaluator(name="test", version="1"), client)
+    release = threading.Event()
+
+    def runs_long(session):
+        source_module.mark_sandbox_launched()
+        return release.wait(5)
+
+    async def run():
+        await runtime._run_condition(runs_long, client.session, 0.2, sandboxed=True)
+
+    try:
+        with pytest.raises(runtime_module._ConditionBudgetExpired) as expired:
+            asyncio.run(run())
+    finally:
+        release.set()
+    assert expired.value.launched is True
+    assert runtime_module._condition_failure(expired.value, False) == ("condition_error", "timed_out")
+    assert runtime_module._condition_failure(expired.value, True) == ("lease_exhausted", "lease_deadline")
+    # The marker belongs to that one call: nothing is left set on this thread.
+    assert source_module._SANDBOX_LAUNCHED.get() is None
+
+
+def test_a_late_thread_still_waiting_for_a_slot_when_our_timer_fires_is_no_sandbox_slot(monkeypatch):
+    # Round 3 of review on #1131: the executor starts the condition's thread
+    # late, so the sandbox's own slot wait (its whole 1 s budget, from when the
+    # thread starts) outlasts the runtime's timer (1.5 s, from submission).
+    # The timer fires first, on a condition whose sandbox never launched.
+    import concurrent.futures
+
+    slots = threading.Semaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(source_module, "_SANDBOX_SLOTS", slots)
+    client = _HostedConditions([("busy", "session.event_count > 0", 1)])
+    runtime = _runtime(Evaluator(name="managed", version="1"), client)
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 100
+    runtime._eval_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    runtime._eval_executor.submit(time.sleep, 0.9)
+    try:
+        with pytest.raises(_Planned):
+            asyncio.run(runtime.process_assignment(client.assignment))
+    finally:
+        runtime._eval_executor.shutdown(wait=True)
+    [skip] = client.plans[-1].skipped
+    assert (skip.reason_code, skip.error_type) == ("lease_exhausted", "no_sandbox_slot")

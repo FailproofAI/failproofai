@@ -61,11 +61,11 @@ function readSessionsIndex(agentId: string): Map<string, SessionIndexMeta> {
     "sessions",
     "sessions.json",
   );
-  const text = readRegularFileSync(indexPath);
-  if (text === null) return out;
+  const bytes = readRegularFileSync(indexPath);
+  if (bytes === null) return out;
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(bytes.toString("utf-8"));
   } catch {
     return out;
   }

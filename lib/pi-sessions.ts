@@ -46,10 +46,10 @@
  * assistant content must not be assumed homogeneous.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
   formatTimestamp,
@@ -357,13 +357,8 @@ export interface PiSessionLogData {
 export async function getPiSessionLog(sessionId: string): Promise<PiSessionLogData | null> {
   const filePath = findPiTranscript(sessionId);
   if (!filePath) return null;
-  let fileContent: string;
-  try {
-    fileContent = await readFile(filePath, "utf-8");
-  } catch {
-    // The file vanished between findPiTranscript and read — fall open.
-    return null;
-  }
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   let parsed: PiParseResult;
   try {
     parsed = await parsePiLog(fileContent, "session");

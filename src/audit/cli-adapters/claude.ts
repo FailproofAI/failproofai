@@ -5,7 +5,8 @@
  * transcripts under <sessionId>/subagents/) via lib/claude-sessions.ts, then
  * parses each via lib/log-entries.ts.
  */
-import { readFile, open, type FileHandle } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { openRegularFile, readRegularFile } from "../../../lib/read-regular-file";
 import {
   listClaudeProjects,
   listClaudeTranscripts,
@@ -57,12 +58,8 @@ export async function listClaudeTranscriptMetadata(
 export async function streamClaudeEvents(
   meta: TranscriptMetadata,
 ): Promise<NormalizedToolEvent[]> {
-  let content: string;
-  try {
-    content = await readFile(meta.transcriptPath, "utf-8");
-  } catch {
-    return [];
-  }
+  const content = await readRegularFile(meta.transcriptPath, Infinity);
+  if (content === null) return [];
 
   const source: LogSource = "session";
   let entries;
@@ -125,7 +122,8 @@ export async function streamClaudeEventsFrom(
   let handle: FileHandle | null = null;
   let chunk: string;
   try {
-    handle = await open(meta.transcriptPath, "r");
+    handle = await openRegularFile(meta.transcriptPath);
+    if (!handle) return null;
     const { size } = await handle.stat();
     if (fromByte > size) return null; // truncated under us; caller re-scans
     if (fromByte === size) {

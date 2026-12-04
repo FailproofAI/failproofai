@@ -18,7 +18,6 @@
  * Codex sessions without any UI-side branching.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
@@ -36,6 +35,7 @@ import {
   type LogSource,
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { readRegularFile } from "./read-regular-file";
 import { codexSessionPathsFile } from "../src/hooks/fp-home";
 import { extractCodeModeCalls, patchedFiles } from "./codex-code-mode";
 
@@ -486,7 +486,8 @@ export interface CodexSessionLogData {
 export async function getCodexSessionLog(sessionId: string): Promise<CodexSessionLogData | null> {
   const filePath = findCodexTranscript(sessionId);
   if (!filePath) return null;
-  const fileContent = await readFile(filePath, "utf-8");
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   const { entries, rawLines, cwd } = await parseCodexLog(fileContent, "session");
   return { entries, rawLines, cwd, filePath };
 }

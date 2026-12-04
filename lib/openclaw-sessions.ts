@@ -19,11 +19,11 @@
  * Home override: `OPENCLAW_STATE_DIR`, then `OPENCLAW_HOME` (used by tests /
  * to point at a copied gateway config dir).
  */
-import { readFile } from "node:fs/promises";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
   formatTimestamp,
@@ -331,12 +331,8 @@ export async function getOpenClawSessionLog(
 
   const filePath = findOpenClawTranscript(sessionId);
   if (!filePath) return null;
-  let content: string;
-  try {
-    content = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const content = await readRegularFile(filePath, Infinity);
+  if (content === null) return null;
   const rawLines = parseRawLines(content, "session");
   const entries = openclawLinesToLogEntries(rawLines, "session");
   // cwd lives on the `type:"session"` header line.

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createReadStream } from "fs";
-import { stat } from "fs/promises";
 import { Readable } from "stream";
 import { logActivity } from "@/lib/logger";
+import { openRegularFile } from "@/lib/read-regular-file";
 import { isKnownCli } from "@/lib/cli-registry";
 import { resolveDownloadSource } from "@/lib/download-session";
 
@@ -42,10 +41,11 @@ export async function GET(
   }
 
   try {
-    // Eagerly check file existence — createReadStream errors are async and would
-    // escape the try/catch after response headers are already sent.
-    await stat(source.path);
-    const nodeStream = createReadStream(source.path);
+    // Open before the response starts: a stream error would come after the
+    // headers. A FIFO or device here would never end, so only a regular file.
+    const handle = await openRegularFile(source.path);
+    if (!handle) return jsonError("Session log not found", 404);
+    const nodeStream = handle.createReadStream();
     const webStream = Readable.toWeb(nodeStream) as ReadableStream;
     return new NextResponse(webStream, {
       headers: {

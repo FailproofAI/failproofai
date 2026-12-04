@@ -1,4 +1,3 @@
-import { readFile } from "fs/promises";
 import { join } from "path";
 import { getClaudeProjectsPath } from "./paths";
 import { resolveProjectPath } from "./projects";
@@ -7,6 +6,7 @@ import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
 import { formatDuration } from "./format-duration";
+import { readRegularFile } from "./read-regular-file";
 
 // ── Source Tagging ──
 
@@ -411,7 +411,9 @@ export async function parseSessionLog(
   const projectDir = resolveProjectPath(projectName);
   const projectsPath = getClaudeProjectsPath();
   const filePath = join(projectDir, `${sessionId}.jsonl`);
-  const fileContent = await readFile(filePath, "utf-8");
+  const fileContent = await readRegularFile(filePath, Infinity);
+  // ENOENT sends the session page on to the other CLIs, as a missing file did.
+  if (fileContent === null) throw Object.assign(new Error(`Cannot read ${filePath}`), { code: "ENOENT" });
 
   const { entries: sessionEntries, rawLines: sessionRawLines, subagentIds } =
     await parseFileContent(fileContent, "session");
@@ -426,7 +428,8 @@ export async function parseSessionLog(
       const agentSource: LogSource = `agent-${agentId}`;
       const agentPath = await resolveSubagentPath(projectsPath, projectName, sessionId, agentId);
       if (!agentPath) return null;
-      const agentContent = await readFile(agentPath, "utf-8");
+      const agentContent = await readRegularFile(agentPath, Infinity);
+      if (agentContent === null) return null;
       const { entries, rawLines } = await parseFileContent(agentContent, agentSource);
       return { entries, rawLines };
     }),

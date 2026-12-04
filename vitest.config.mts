@@ -45,6 +45,9 @@ export default defineConfig({
       // with passwordless sudo and codex on PATH would have it rewritten by any
       // test that installs Codex hooks. Tests that exercise it set a temp path.
       FAILPROOFAI_CODEX_SYSTEM_CONFIG: "off",
+      // The audit replays the policy pack; tests read the frozen fixture of it
+      // instead of fetching a release (see src/audit/replay.ts).
+      FAILPROOFAI_AUDIT_POLICY_PACK_DIR: resolve(__dirname, "__tests__/fixtures/policy-pack"),
     },
     projects: [
       {

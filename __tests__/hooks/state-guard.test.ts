@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { BUILTIN_POLICIES } from "../../src/hooks/builtin-policies";
+import { SELF_PROTECTION_POLICY } from "../../src/hooks/self-protection-guard";
 import { POLICY_CATALOG } from "../../src/hooks/policy-catalog";
 import type { PolicyContext } from "../../src/hooks/policy-types";
 
-// Same mocks as builtin-policies.test.ts. Nothing under test reads a file or
+// Same mocks as self-protection-guard.test.ts. Nothing under test reads a file or
 // spawns a process, and these keep it that way: a state guard whose test suite
 // could touch the real ~/.failproofai would be a poor way to learn that.
 vi.mock("node:fs/promises", () => ({
@@ -23,7 +23,7 @@ function makeCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
   return { eventType: "PreToolUse", payload: {}, toolName: undefined, toolInput: undefined, ...overrides };
 }
 
-const policy = BUILTIN_POLICIES.find((p) => p.name === "block-failproofai-commands")!;
+const policy = SELF_PROTECTION_POLICY;
 
 const decide = async (command: string) =>
   (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;

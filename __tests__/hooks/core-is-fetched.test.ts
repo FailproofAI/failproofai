@@ -76,8 +76,8 @@ describe("the published package carries no policies", () => {
       scripts: Record<string, string>;
     };
     expect(pkg.scripts.build).not.toContain("build:pack");
-    // The script itself SURVIVES — publishing the core pack to its release
-    // still needs it. It is just no longer part of shipping the CLI.
-    expect(pkg.scripts["build:pack"]).toBeTruthy();
+    // Nor carries the script at all: the pack's source and build moved to the
+    // FailproofAI/policies repo, which builds and releases it.
+    expect(pkg.scripts["build:pack"]).toBeUndefined();
   });
 });

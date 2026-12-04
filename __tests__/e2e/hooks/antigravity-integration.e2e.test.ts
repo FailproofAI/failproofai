@@ -25,7 +25,7 @@ import {
   assertAntigravityInjectSteps,
 } from "../helpers/hook-runner";
 import { AntigravityPayloads } from "../helpers/payloads";
-import { createFixtureEnv } from "../helpers/fixture-env";
+import { createFixtureEnv, installPolicyPackFixture } from "../helpers/fixture-env";
 import { hookActivityDir } from "../../../src/hooks/fp-home";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -45,17 +45,20 @@ function createAntigravityEnv(): { home: string; cwd: string; cleanup: () => voi
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Antigravity integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via {decision:'deny'} JSON (exit 0)", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         AntigravityPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -70,7 +73,7 @@ describe("E2E: Antigravity integration — hook protocol", () => {
   it("PreToolUse: camelCase toolCall{name:run_command} is normalized + canonicalized to Bash", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       // toolCall.name "run_command" → tool_name → Bash; args.CommandLine → command.
       const result = runHook(
         "PreToolUse",
@@ -86,7 +89,7 @@ describe("E2E: Antigravity integration — hook protocol", () => {
   it("Stop deny emits {decision:'continue', reason} with MANDATORY ACTION wording", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["require-commit-before-stop"]);
+      writeConfig(env.home, env.cwd, ["require-commit-before-stop"]);
       // require-commit-before-stop denies when the cwd has uncommitted changes.
       execSync(
         "git init -q && git config user.email t@t && git config user.name t && touch tracked && git add tracked && git commit -q -m initial && echo dirty > tracked",
@@ -128,7 +131,7 @@ describe("E2E: Antigravity integration — hook protocol", () => {
   it("PreInvocation: allow when no policy matches", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "PreInvocation",
         AntigravityPayloads.preInvocation(env.cwd),
@@ -143,7 +146,7 @@ describe("E2E: Antigravity integration — hook protocol", () => {
   it("activity entry tags decision with integration: antigravity", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         AntigravityPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
@@ -190,7 +193,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it.each(noPathCases)("denies %s", (_label, tool, args) => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook("PreToolUse", AntigravityPayloads.preToolUse.tool(tool, args, env.cwd), {
         homeDir: env.home,
         cli: "antigravity",
@@ -204,7 +207,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it("lifts the refusal during a session pause, the way through until failproofai is updated", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const payload = AntigravityPayloads.preToolUse.tool("read_file", { FilePath: "/etc/passwd" }, env.cwd);
       const sessionId = String((payload as { conversationId: string }).conversationId);
       const dir = join(env.home, ".failproofai", "state", "sessions");
@@ -225,7 +228,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it("does not refuse a pathless call to a tool that is not a file tool", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook("PreToolUse", AntigravityPayloads.preToolUse.tool("ask_question", { Question: "ok?" }, env.cwd), {
         homeDir: env.home,
         cli: "antigravity",
@@ -239,7 +242,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it.each(deniedCases)("denies %s", (_label, policies, tool, args) => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, policies);
+      writeConfig(env.home, env.cwd, policies);
       const result = runHook(
         "PreToolUse",
         AntigravityPayloads.preToolUse.tool(tool, args(env.cwd), env.cwd),
@@ -257,7 +260,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it("still allows agy reading its own files under the user's ~/.gemini", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const result = runHook(
         "PreToolUse",
         AntigravityPayloads.preToolUse.tool(
@@ -276,7 +279,7 @@ describe("E2E: Antigravity integration — native file tools", () => {
   it("still allows an ordinary read inside the project", () => {
     const env = createAntigravityEnv();
     try {
-      writeConfig(env.cwd, ["block-env-files", "block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-env-files", "block-read-outside-cwd"]);
       const result = runHook(
         "PreToolUse",
         AntigravityPayloads.preToolUse.tool("read_file", { Path: `${env.cwd}/notes.txt` }, env.cwd),

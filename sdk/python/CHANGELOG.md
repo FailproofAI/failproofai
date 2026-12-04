@@ -9,7 +9,44 @@ in `failproofai_sdk/_version.py` becomes that release's GitHub Release body. A
 release whose section is missing or empty is refused before anything is built —
 see `scripts/changelog-section.py`.
 
+## 0.0.1b8 — 2026-12-02
+
+### Fixes
+
+- Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
+  `failproofai self-report disable`, or with a `self-report.json` that cannot be
+  read, the report tool still answers `Recorded.` and records nothing. No file
+  still means on, unless `config.json` sets `selfReport.enabled` to `false`, and a machine connected to FailproofAI Cloud is always on. New
+  `failproofai_sdk.self_report_enabled()` tells you which. The Pydantic AI
+  capability leaves the tool out while it is off.
+
 ## 0.0.1b7 — 2026-10-16
+
+### Features
+
+- **Self Reports.** A tool the agent calls when it is stuck, recorded as a new
+  `self_report` event (`category`, `detail`, `source: "sdk"`, optional
+  `tool_call_id`) in the current session and agent scope. New API:
+  `failproofai_sdk.self_report()` / `event.self_report()`, `self_report_spec()`,
+  `openai_tool()`, `openai_responses_tool()`, `anthropic_tool()`,
+  `handle_tool_call()` (always answers `Recorded.`, never raises into the agent
+  loop) and `is_self_report_tool()`. Ready-made tools:
+  `integrations.<langchain|crewai|llama_index|pydantic_ai>.self_report_tool()`,
+  and the Pydantic AI capability adds it with `FailproofAI(self_report=True)` /
+  `instrument("pydantic_ai", self_report=True)`. Categories and guidance come from
+  `$FAILPROOFAI_HOME/self-report.json`, else six defaults. A report with no
+  session bound matches an open tool call only within one session (never the
+  newest of several), and open calls are tracked per session; a `tool_call_id`
+  open in several sessions is never resolved by the tool name instead, and with
+  an explicit session the call id is taken only from the one open report call of
+  that session and agent. `detail` is cut to 2000 code points with no lone
+  surrogate, as the daemon cuts it, and never with part of a token left at the
+  end: a credential running past the cut is dropped whole, so upload redaction
+  still recognises what is kept (a detail that is one long token reads
+  `[detail cut]`). `openai_responses_tool()` sets
+  `strict: True`. `uninstrument("pydantic_ai")` leaves runs of a hand-attached
+  `FailproofAI()` to finish. The CrewAI tool is never cached and runs in the
+  caller's context on CrewAI's async path. Still no runtime dependencies.
 
 ### Dependencies
 

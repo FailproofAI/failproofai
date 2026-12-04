@@ -50,7 +50,7 @@
  * of why it is the safe reading; this file only has to produce the two shapes
  * it distinguishes, which is what `toReview` below does.
  */
-import { BUILTIN_POLICIES } from "../builtin-policies";
+import { ALWAYS_ON_POLICY_NAMES } from "../self-protection-guard";
 import { cloudReviewerName } from "../cloud-managed-policies";
 import type { AgentIdentity } from "../agent-targets";
 import { recordJevBudgetDrops } from "../cloud-policy-errors";
@@ -153,10 +153,10 @@ export function throttleScope(cfg: JevConfig, route: { via: string; model: strin
 /**
  * The self-protection guard (and anything else `alwaysOn`) is hard whatever
  * it declares. Registered policies do not carry `alwaysOn`, so it is looked up
- * from the builtin definitions by canonical name.
+ * from the guard module by canonical name.
  */
 const ALWAYS_ON: ReadonlySet<string> = new Set(
-  BUILTIN_POLICIES.filter((p) => p.alwaysOn).map((p) => normalizePolicyName(p.name)),
+  [...ALWAYS_ON_POLICY_NAMES].map((name) => normalizePolicyName(name)),
 );
 
 export function authorityOf(p: Pick<RegisteredPolicy, "name" | "authority" | "reviewedBy">): {

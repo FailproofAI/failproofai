@@ -21,7 +21,8 @@ import { verdictLogRow } from "../../../src/hooks/semantic/evaluator";
 import type { SemanticOutcome } from "../../../src/hooks/semantic/evaluator";
 import type { SemanticInput } from "../../../src/hooks/semantic/types";
 import { maskSecrets } from "../../../src/audit/redact-example";
-import { BUILTIN_POLICIES, SECRET_PATTERNS } from "../../../src/hooks/builtin-policies";
+import { SECRET_PATTERNS } from "../../../src/hooks/secret-patterns";
+import { loadPolicyPackFixture } from "../../helpers/policy-pack-fixture";
 import type { PolicyContext } from "../../../src/hooks/policy-types";
 import { ALNUM, B64URL, HEX, SK, gatewayKey, pemBegin, pemEnd, prng, randomToken, rnd } from "./redaction-fixtures";
 
@@ -138,7 +139,9 @@ describe("sk- keys", () => {
       SK + randomToken(rand, 17),
       SK + randomToken(rand, 16),
     ];
-    const policy = BUILTIN_POLICIES.find((p) => p.name === "sanitize-api-keys")!;
+    // The policy itself ships in the FailproofAI/policies pack; the frozen
+    // fixture of it pins that the redactor and the policy still agree.
+    const policy = (await loadPolicyPackFixture()).find((p) => p.name === "sanitize-api-keys")!;
     for (const key of keys) {
       expectRedacted(`use ${key} here`, key, "sk- API key");
       const ctx = { eventType: "PostToolUse", payload: { tool_response: { output: `use ${key} here` } }, toolName: "Bash", toolInput: {} };

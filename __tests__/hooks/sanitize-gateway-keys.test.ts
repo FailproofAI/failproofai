@@ -17,18 +17,11 @@
  */
 import { describe, expect, it } from "vitest";
 import { maskSecrets } from "../../src/audit/redact-example";
-import { BUILTIN_POLICIES, SECRET_PATTERNS } from "../../src/hooks/builtin-policies";
-import type { PolicyContext } from "../../src/hooks/policy-types";
+import { SECRET_PATTERNS } from "../../src/hooks/secret-patterns";
 import { redactSecrets } from "../../src/hooks/semantic/redact";
-import { ALNUM, B64URL, HEX, SK, gatewayKey, prng, rnd } from "./semantic/redaction-fixtures";
+import { B64URL, HEX, SK, gatewayKey, prng, rnd } from "./semantic/redaction-fixtures";
 
 const rand = prng(0x5a17);
-const policy = BUILTIN_POLICIES.find((p) => p.name === "sanitize-api-keys")!;
-
-async function decide(output: unknown): Promise<{ decision: string; reason?: string }> {
-  const ctx = { eventType: "PostToolUse", payload: { tool_response: { output } }, toolName: "Bash", toolInput: {} } as unknown as PolicyContext;
-  return (await policy.fn(ctx)) as { decision: string; reason?: string };
-}
 
 const uuid = (): string => [8, 4, 4, 4, 12].map((n) => rnd(rand, n, HEX)).join("-");
 
@@ -104,43 +97,13 @@ describe("SECRET_PATTERNS is the list the blocking policies had", () => {
   });
 });
 
-describe("sanitize-api-keys allows ordinary output that merely contains `sk-`", () => {
-  it("allows every ordinary shape, including a digit and mixed case in ONE segment", async () => {
-    for (const [label, output] of ORDINARY) {
-      const r = await decide(output);
-      expect(r.decision, `${label}: ${output}`).toBe("allow");
-    }
-  });
-
-  it("the audit redactor, which shares the list, leaves them whole too", () => {
+// The `sanitize-api-keys` policy cases (allow ordinary `sk-` output, still deny
+// the original key shapes, leave hyphenated gateway keys to the redactor) moved
+// with the policy to the FailproofAI/policies repo. What stays is the redactor,
+// which shares this list.
+describe("the audit redactor leaves ordinary output that merely contains `sk-` whole", () => {
+  it("leaves every ordinary shape alone", () => {
     for (const [label, output] of ORDINARY) expect(maskSecrets(output), label).toBe(output);
-  });
-
-  it("still denies the key shapes it always denied", async () => {
-    // The floor the revert must not lower: a key with no separator in its
-    // first twenty characters is the original `sk-[A-Za-z0-9]{20,}` entry's.
-    const r = await decide(`key ${SK}${rnd(rand, 48, ALNUM)}`);
-    expect(r.decision).toBe("deny");
-    expect(r.reason).toContain("OpenAI API key");
-    for (const [prefix, label] of [
-      ["ant-api03-", "Anthropic API key"],
-      ["proj-", "OpenAI project API key"],
-    ] as Array<[string, string]>) {
-      const d = await decide(`export KEY=${SK}${prefix}${rnd(rand, 40)}`);
-      expect(d.decision, label).toBe("deny");
-      expect(d.reason, label).toContain(label);
-    }
-  });
-
-  it("does NOT deny a hyphenated gateway key — that is the redactor's job, not the blocker's", async () => {
-    // Stated out loud because it is the cost of the revert, and the next
-    // person to "fix" it by adding a pattern here re-ships the regression
-    // above. The envelope still removes every one of these; see below.
-    for (const [label, key] of GATEWAY_KEYS) {
-      if (/^sk-[A-Za-z0-9]{20,}/.test(key)) continue; // no separator: the original entry's
-      const r = await decide(`config: ${key}`);
-      expect(r.decision, label).toBe("allow");
-    }
   });
 });
 

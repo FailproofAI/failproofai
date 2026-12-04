@@ -365,8 +365,15 @@ describe("config --status — ENFORCEMENT", () => {
     expect(policiesRow({ customFiles: 2 })).toBe("10 on from FailproofAI/policies@06b802b1c2d3, custom policies from 2 files");
     expect(policiesRow({ packOn: 0, firstPack: undefined, customFiles: 1 })).toBe("Custom policies from 1 file");
     expect(policiesRow({ packOn: 0, firstPack: undefined, observing: 4 })).toBe("4 observing");
+    // Policies enabled before they left the npm package, with no pack installed:
+    // nothing enforces them, and the row must not read as if something did.
     expect(policiesRow({ packOn: 0, firstPack: undefined, packsInstalled: 0, anyPack: undefined, legacy: 8 })).toBe(
-      "8 on from legacy builtins",
+      "○ 8 enabled but not enforced (no pack installed)",
+    );
+    // A pack is installed, but this project's config enables names it does not
+    // take: those were never carried into the per-user pack.
+    expect(policiesRow({ legacy: 2, legacyReason: "not-in-pack" })).toBe(
+      "10 on from FailproofAI/policies@06b802b1c2d3, ○ 2 enabled in this project but not in your pack",
     );
   });
 
@@ -778,10 +785,9 @@ describe("config --status — Codex trust", () => {
     const f = facts({ codex: { kind: "untrusted", path: "/h/.codex/hooks.json", untrusted: 10, total: 10 } });
     const lines = renderStatusScreen(f, PLAIN);
     expect(rowValue(lines, "codex")).toBe("○ Not enforcing: hooks not trusted");
-    expect(enforcement(lines).slice(-3)).toEqual([
+    expect(enforcement(lines).slice(-2)).toEqual([
       "",
-      "▲ Codex won't run failproofai's hooks until they're trusted.",
-      "  Re-run  failproofai config  and allow sudo, or open  codex  once and approve the hooks.",
+      "▲ Codex won't run failproofai's hooks until they're trusted.  ·  failproofai config",
     ]);
   });
 

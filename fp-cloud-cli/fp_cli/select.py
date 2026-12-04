@@ -25,14 +25,6 @@ def stdin_is_tty() -> bool:  # noqa: D401
         return False
 
 
-def stderr_is_tty() -> bool:
-    """True iff stderr is an interactive terminal, so a person can see what's written there."""
-    try:
-        return sys.stderr.isatty()
-    except Exception:
-        return False
-
-
 def choose_org(slugs: Sequence[str], default: Optional[str] = None) -> str:
     """Render ``slugs`` and prompt until the user picks one (by slug or number).
 
@@ -168,15 +160,6 @@ class LoginCancelled(Exception):
     """The user pressed Esc / Ctrl-C during the login flow (calm cancel, not an error)."""
 
 
-class SwitchSignIn(Exception):
-    """Tab at the email or the link: the other way of signing in. ``typed`` is what the email
-    field held, to put back when the person returns to it."""
-
-    def __init__(self, typed: str = "") -> None:
-        super().__init__()
-        self.typed = typed
-
-
 def login_box_supported() -> bool:
     """True iff the single-box interactive login can run (real TTY on stdin+stderr + termios) —
     otherwise ``login`` uses the plain prompt flow (tests, pipes, CI, ``--json``)."""
@@ -185,14 +168,12 @@ def login_box_supported() -> bool:
 
 class LoginBox:
     """Drives the single-box ``login``: ONE Rich ``Live`` panel redrawn in place as steps advance.
-    email/code are read in **raw mode** (echo off) and rendered INSIDE the frame; the org step is the
-    shared arrow picker as a nested inset. Restores the terminal on exit. Used only on a real TTY —
-    the non-interactive path keeps the plain prompts."""
+    Keys are read in **raw mode** (echo off); the org step is the shared arrow picker as a nested
+    inset. Restores the terminal on exit. Used only on a real TTY — the non-interactive path prints
+    the link and waits."""
 
     def __init__(self) -> None:
         self.done: List = []      # collapsed ✓ steps: (label, value)
-        self.active: Optional[str] = None
-        self.link = None          # the browser link on offer, kept while Tab goes to email and back
         self._fd = sys.stdin.fileno()
         self._old = None
         self._live = None
@@ -206,7 +187,7 @@ class LoginBox:
 
         self._old = termios.tcgetattr(self._fd)
         tty.setcbreak(self._fd)  # canonical + echo off, signals on (Ctrl-C → KeyboardInterrupt)
-        self._live = Live(output.render_login_frame(self.done, None), console=output._stderr,
+        self._live = Live(output.render_login_frame(self.done), console=output._stderr,
                           auto_refresh=False, transient=False)
         self._live.__enter__()
         return self
@@ -230,88 +211,17 @@ class LoginBox:
             up_and_erase = ((ControlType.CURSOR_UP, 1), (ControlType.ERASE_IN_LINE, 2))
             self._live.console.control(Control(*up_and_erase * self._link_rows))
             self._link_rows = 0
-        self._live.update(output.render_login_frame(self.done, self.active, **kw))
+        self._live.update(output.render_login_frame(self.done, **kw))
         self._live.refresh()
 
-    def _read_line(self, *, helper, slots, error, value: str = "", tab: bool = False) -> str:
-        """Read one line in raw mode, redrawing the frame on every keystroke so the typed text
-        appears INSIDE the box (echo is off). Backspace edits; Enter accepts; Esc / Ctrl-C / EOF
-        cancel (an arrow escape-sequence mid-type is swallowed, not a cancel). A ``slots`` field
-        accepts digits only, capped at ``slots``. With ``tab``, Tab raises ``SwitchSignIn``."""
-        import select as _sel
-
-        buf = value
-        self._draw(active_value=buf, active_slots=slots, helper=helper, error=error)
-        while True:
-            try:
-                ch = os.read(self._fd, 1)
-            except KeyboardInterrupt:
-                raise LoginCancelled()
-            if not ch:
-                raise LoginCancelled()
-            if ch in (b"\r", b"\n"):
-                return buf
-            if ch == b"\x03":  # Ctrl-C as a byte (if signals were off)
-                raise LoginCancelled()
-            if ch == b"\t" and tab:
-                self.active = None
-                raise SwitchSignIn(buf)
-            if ch == b"\x1b":  # Esc, or the start of an arrow escape sequence
-                r, _, _ = _sel.select([self._fd], [], [], 0.0008)
-                if r:
-                    os.read(self._fd, 2)  # swallow the arrow/sequence — don't cancel mid-type
-                    continue
-                raise LoginCancelled()
-            if ch in (b"\x7f", b"\x08"):  # backspace / delete
-                buf = buf[:-1]
-                self._draw(active_value=buf, active_slots=slots, helper=helper, error=None)
-                continue
-            try:
-                c = ch.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            if not c.isprintable():
-                continue
-            if slots and (not c.isdigit() or len(buf) >= slots):
-                continue  # the code field is digits-only, capped
-            buf += c
-            self._draw(active_value=buf, active_slots=slots, helper=helper, error=None)
-
-    def text_step(self, label: str, *, helper=None, slots=None, validate=None,
-                  error_msg=None, hidden_value: bool = False, collapse: bool = True,
-                  initial_error=None, value: str = "", tab: bool = False) -> str:
-        """Run one bright ``❯ {label}`` input step; on a failed ``validate`` show the error sub-line
-        and re-prompt. On accept it collapses to a dim ``✓ {label} {value}`` line (the value is
-        omitted when ``hidden_value``). With ``collapse=False`` it returns the value WITHOUT adding
-        the ✓ line (the caller verifies it over the network first, then calls ``note``); ``initial_error``
-        seeds the error sub-line on the first draw (a re-prompt after a wrong code). ``value`` starts
-        the field with text in it, and ``tab`` makes Tab raise ``SwitchSignIn``."""
-        self.active = label
-        error = initial_error
-        while True:
-            buf = self._read_line(helper=helper, slots=slots, error=error, value=value, tab=tab).strip()
-            value = ""
-            if validate is None or validate(buf):
-                self.active = None
-                if collapse:
-                    self.done.append((label, "" if hidden_value else buf))
-                self._draw()
-                return buf
-            error = error_msg or "that doesn't look right"
-
     def note(self, label: str, value=None) -> None:
-        """Add a completed ✓ line that wasn't an input step (e.g. ``✓ code sent``)."""
+        """Add a completed ✓ line (e.g. ``✓ org acme``)."""
         self.done.append((label, value))
         self._draw()
 
     def working(self, text: str) -> None:
         """Show a transient dim ``· {text}`` line (e.g. while a network call runs)."""
         self._draw(note=text)
-
-    def retry_text(self, message: str) -> None:
-        """Re-arm the code step with an error sub-line (used after a wrong code)."""
-        # text_step's own loop shows the error; this is for the verify-fail re-prompt path.
-        self._draw(error=message)
 
     def show_link(self, intro: str, url: str) -> None:
         """Put a link in the box. It's printed, not drawn: the frame redraws on every tick, which
@@ -344,8 +254,8 @@ class LoginBox:
 
     def link_ended(self, message: str) -> None:
         """A link that can't be used any more, inside the box. Returns on Enter, for a new link.
-        Tab raises ``SwitchSignIn``; Esc and Ctrl-C raise ``LoginCancelled``."""
-        self._draw(failed=(message, "enter new link · tab use email · esc cancel"))
+        Esc and Ctrl-C raise ``LoginCancelled``."""
+        self._draw(failed=(message, "enter new link · esc cancel"))
         while True:
             try:
                 key = _read_key(self._fd)
@@ -353,8 +263,6 @@ class LoginBox:
                 raise LoginCancelled()
             if key == "ENTER":
                 return
-            if key == "\t":
-                raise SwitchSignIn()
             if key in ("ESC", "CTRL_C", "EOF"):
                 raise LoginCancelled()
 
@@ -363,7 +271,6 @@ class LoginBox:
         ``✓ org {slug}``), Esc / Ctrl-C raise ``LoginCancelled``."""
         slugs = list(slugs)
         idx = slugs.index(default) if default in slugs else 0
-        self.active = None
         self._draw(inset=output.login_inset(slugs, idx))
         while True:
             try:
@@ -392,10 +299,4 @@ class LoginBox:
     def cancel(self, persisted: bool) -> None:
         """Render the calm close — ``○ cancelled — not signed in`` (or ``○ signed in · pick an org …``
         when the session was already persisted)."""
-        self.active = None  # the step that was asking is over, so no prompt is left behind
         self._draw(cancelled=bool(persisted))
-
-    def fail(self, message: str, hint: Optional[str] = None) -> None:
-        """Render a failure INSIDE the box (red border + ``✗ {message}`` + an optional hint) — e.g.
-        a wrong/expired code — instead of a separate error box below the frame."""
-        self._draw(failed=(message, hint))

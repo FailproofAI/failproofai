@@ -94,6 +94,22 @@ describe("runScheduledAudit", () => {
     expect(exitCode).toBeUndefined();
   });
 
+  // Without the pinned policy pack only the guard and the detectors ran, so a
+  // "0 hits" completion line would read as a clean history in the journal.
+  it("warns on stderr when the policy pack could not be fetched", async () => {
+    h.runAudit.mockResolvedValue(result({ policyPack: { kind: "unavailable", reason: "getaddrinfo ENOTFOUND github.com" } }));
+    expect(await runScheduledAudit()).toBe(0);
+    const err = vi.mocked(process.stderr.write).mock.calls.map((c) => String(c[0])).join("");
+    expect(err).toMatch(/policies were not checked: the policy pack could not be fetched \(getaddrinfo ENOTFOUND github\.com\)/);
+  });
+
+  it("says nothing extra when the policy pack was loaded", async () => {
+    h.runAudit.mockResolvedValue(result({ policyPack: { kind: "loaded", version: "2.1.0" } }));
+    await runScheduledAudit();
+    const err = vi.mocked(process.stderr.write).mock.calls.map((c) => String(c[0])).join("");
+    expect(err).not.toMatch(/not checked/);
+  });
+
   it("reports the existing audit events tagged source=scheduled", async () => {
     // Reusing cli_audit_* verbatim keeps every scheduled run comparable with the
     // manual ones; `source` is the only thing that separates them.

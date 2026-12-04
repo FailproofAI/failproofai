@@ -631,7 +631,7 @@ describe("Hermes integration", () => {
   /** What a 1.0.6–1.0.8 install left behind: a marked COPY of the plugin. */
   function makeManagedCopy(destination: string): void {
     mkdirSync(destination, { recursive: true });
-    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       cpSync(resolve(ORIG_CWD, "hermes-plugin", file), resolve(destination, file));
     }
     writeFileSync(resolve(destination, ".failproofai-managed"), "Managed by failproofai.\n");
@@ -685,7 +685,7 @@ describe("Hermes integration", () => {
     const installedPlugin = pluginPath(path);
     expect(lstatSync(installedPlugin).isSymbolicLink()).toBe(true);
     expect(readlinkSync(installedPlugin)).toBe(resolve(packageRoot, "hermes-plugin"));
-    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const file of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       expect(existsSync(resolve(installedPlugin, file))).toBe(true);
     }
     expect(hermesProfileHealth()[0]).toMatchObject({ pluginMode: "link", healthy: true, cronUnchecked: false });

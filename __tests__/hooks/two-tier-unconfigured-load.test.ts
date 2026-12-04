@@ -16,7 +16,22 @@
  * imported at all. Both phases live in one test because the module registry is
  * per FILE, not per test: once phase 2 has loaded it, nothing can unload it.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
+
+// Policies left the npm package. This suite probes enforcement with an enabled
+// policy (`enabledPolicies`), which the removed migration shim used to register;
+// these mocks replay that registration from the frozen policy-pack fixture
+// (see __tests__/helpers/policy-pack-fixture.ts).
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+vi.mock("../../src/hooks/self-protection-guard", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapGuard(await o()));
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

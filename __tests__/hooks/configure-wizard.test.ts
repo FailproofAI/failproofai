@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -579,26 +580,36 @@ describe("doneLines", () => {
 
 describe("doneLines — Codex trust", () => {
   const untrusted = { kind: "untrusted", path: "/h/.codex/hooks.json", untrusted: 10, total: 10 } as const;
-  const WARNING = [
-    "▲ Codex won't run failproofai's hooks until they're trusted.",
-    "  Re-run  failproofai config  and allow sudo, or open  codex  once and approve the hooks.",
-  ];
 
-  it("does not count Codex as enforcing while its hooks are untrusted, and says how to fix it", () => {
+  // One line, with the fix: the user has to act or Codex runs none of the hooks.
+  const WARNING =
+    "▲ Codex won't run failproofai's hooks until you trust them: open codex once and approve them, or re-run failproofai config with sudo.";
+
+  it("does not count Codex as enforcing while its hooks are untrusted, and says how to fix it in one line", () => {
     vi.mocked(notEnforcingReason).mockReturnValue(null);
     vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
     const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 2, connected: true, codexTrust: untrusted });
     expect(lines).toContain("✓ 1 policy is enforcing on 1 agent.");
-    const at = lines.indexOf(WARNING[0]);
-    expect(lines.slice(at, at + 2)).toEqual(WARNING);
+    expect(lines.filter((l) => l.includes("trust"))).toEqual([WARNING]);
   });
 
-  it("claims nothing enforces when Codex was the only agent", () => {
+  it("claims nothing enforces when Codex was the only agent, and the Done section is not all it says", () => {
     vi.mocked(notEnforcingReason).mockReturnValue(null);
     vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
     const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 1, connected: true, codexTrust: untrusted });
     expect(lines.join("\n")).not.toMatch(/enforcing on/);
-    expect(lines).toContain(WARNING[0]);
+    expect(lines).toContain(WARNING);
+  });
+
+  it.each([
+    ["trusted", { kind: "trusted", path: "/h/.codex/hooks.json" }],
+    ["ungated", { kind: "ungated", path: "/h/.codex/hooks.json", version: "0.120.0" }],
+    ["none", { kind: "none" }],
+  ] as const)("prints no trust warning when Codex's hooks are %s", (_k, codexTrust) => {
+    vi.mocked(notEnforcingReason).mockReturnValue(null);
+    vi.mocked(enforcingPolicyCount).mockReturnValue({ count: 1, custom: false });
+    const lines = doneLines(kit, { elapsedMs: 1, done: [], cwd: "/x", agents: 1, connected: true, codexTrust });
+    expect(lines.join("\n")).not.toContain("trust");
   });
 
   it("counts Codex when its hooks are in the system config", () => {
@@ -758,6 +769,38 @@ describe("runConfigureWizard", () => {
       expect(vi.mocked(installHooks).mock.calls[0]![0]).toEqual(["block-kubectl", "some-pack-policy"]);
     } finally {
       rmSync(cfgPath, { force: true });
+    }
+  });
+
+  it("passes no names once a pack is installed: its record is the selection, and a leftover would turn removed policies back on", async () => {
+    const cfgPath = resolve(fileHome, ".failproofai", "policies-config.json");
+    const packs = resolve(fileHome, "packs-installed");
+    const saved = process.env.FAILPROOFAI_PACK_DIR;
+    mkdirSync(dirname(cfgPath), { recursive: true });
+    mkdirSync(resolve(packs, "artifacts"), { recursive: true });
+    const artifact = "export const hooks = [];\n";
+    const digest = createHash("sha256").update(artifact).digest("hex");
+    writeFileSync(resolve(packs, "artifacts", `${digest}.mjs`), artifact);
+    writeFileSync(
+      resolve(packs, "installed.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        packs: [{
+          id: "FailproofAI/policies", version: "2.1.0", source: "github:FailproofAI/policies@2.1.0", entry: `artifacts/${digest}.mjs`, sha256: digest,
+          policies: [{ name: "block-sudo", description: "d", category: "Security", defaultEnabled: true, match: {} }], enabled: [],
+        }],
+      }),
+    );
+    writeFileSync(cfgPath, JSON.stringify({ enabledPolicies: ["block-sudo"] }));
+    process.env.FAILPROOFAI_PACK_DIR = packs;
+    try {
+      await runConfigureWizard(ttyIO());
+      expect(vi.mocked(installHooks).mock.calls[0]![0]).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.FAILPROOFAI_PACK_DIR;
+      else process.env.FAILPROOFAI_PACK_DIR = saved;
+      rmSync(cfgPath, { force: true });
+      rmSync(packs, { recursive: true, force: true });
     }
   });
 

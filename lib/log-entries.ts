@@ -137,6 +137,11 @@ export function isLogRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** An id or name read from a transcript, as text; undefined when it is neither a string nor a number. */
+export function idText(value: unknown): string | undefined {
+  return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+}
+
 /** A missing or unreadable transcript timestamp should only discard its own record. */
 export function parseSessionTimestamp(value: unknown): Date | undefined {
   if (!value || (typeof value !== "string" && typeof value !== "number")) return;

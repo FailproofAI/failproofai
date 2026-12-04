@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { HooksConfigPayload } from "@/app/actions/get-hooks-config";
 import type { HookActivityPayload } from "@/app/actions/get-hook-activity";
@@ -234,5 +234,53 @@ describe("the activity tab with Jev rows", () => {
     expect(within(await rowFor("Grep")).queryByText(/^jev /)).toBeNull();
     await openRow(user, "Grep", "event detail");
     expect(screen.queryByText("Semantic review:", { exact: false })).toBeNull();
+  });
+});
+
+describe("the activity row's expand button", () => {
+  beforeEach(() => {
+    entries = [row({ toolName: "Read" })];
+    vi.mocked(getHookActivityAction).mockClear();
+  });
+
+  it("toggles on click, Enter and Space", async () => {
+    const user = userEvent.setup();
+    render(<HooksClient initialTab="activity" />);
+    // The initial filter effect refetches and closes open rows (see openRow).
+    await waitFor(() => expect(vi.mocked(getHookActivityAction).mock.calls.length).toBeGreaterThanOrEqual(2));
+    const btn = await screen.findByRole("button", { name: /expand hook event details: PreToolUse Read, /i });
+    const toggles: Array<() => Promise<void>> = [
+      () => user.click(btn),
+      () => user.keyboard("{Enter}"),
+      () => user.keyboard(" "),
+    ];
+    for (const toggle of toggles) {
+      btn.focus();
+      await toggle();
+      expect(btn).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("event detail", { exact: false })).toBeInTheDocument();
+      await toggle();
+      expect(btn).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  it("keeps focus and the open row on the same event when a new one arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<HooksClient initialTab="activity" />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      const btn = screen.getByRole("button", { name: /PreToolUse Read, / });
+      btn.focus();
+      fireEvent.click(btn);
+
+      entries = [row({ toolName: "Bash", timestamp: NOW }), ...entries];
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+
+      expect(screen.getByRole("button", { name: /PreToolUse Bash, / })).toHaveAttribute("aria-expanded", "false");
+      expect(document.activeElement).toBe(btn);
+      expect(btn).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

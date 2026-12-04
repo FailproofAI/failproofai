@@ -11,7 +11,7 @@ import { getClaudeProjectsPath } from "./paths";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { logWarn, logError } from "./logger";
-import { formatDate } from "./format-date";
+import { formatDate, newestFirst } from "./format-date";
 
 export const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const PATH_TRAVERSAL_RE = /(^|[\\/])\.\.($|[\\/])/;
@@ -134,7 +134,7 @@ function mergeProjectFolders(...sources: ProjectFolder[][]): ProjectFolder[] {
       }
       const mergedCli: ProjectCli[] = [...existing.cli];
       for (const c of f.cli) if (!mergedCli.includes(c)) mergedCli.push(c);
-      const newer = f.lastModified.getTime() > existing.lastModified.getTime() ? f : existing;
+      const newer = newestFirst(f.lastModified.getTime(), existing.lastModified.getTime()) < 0 ? f : existing;
       byName.set(f.name, {
         ...existing,
         cli: mergedCli,
@@ -152,7 +152,7 @@ function mergeProjectFolders(...sources: ProjectFolder[][]): ProjectFolder[] {
     }
   }
   const merged = Array.from(byName.values());
-  merged.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  merged.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   return merged;
 }
 

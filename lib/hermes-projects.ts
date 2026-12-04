@@ -21,7 +21,7 @@ import {
 } from "./hermes-profiles";
 import { runtimeCache } from "./runtime-cache";
 import type { ProjectFolder, SessionFile } from "./projects";
-import { formatDate } from "./format-date";
+import { formatDate, newestFirst } from "./format-date";
 
 export interface HermesSessionRef {
   sessionId: string;
@@ -73,7 +73,7 @@ export async function getHermesSessions(): Promise<HermesSessionRef[]> {
   for (const { profile, dbPath } of hermesDbPaths()) {
     out.push(...(await readSessionsFromDb(dbPath, profile)));
   }
-  out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  out.sort((a, b) => newestFirst(a.mtimeMs, b.mtimeMs));
   return out;
 }
 
@@ -137,7 +137,7 @@ export async function getHermesProjects(): Promise<ProjectFolder[]> {
     const key = JSON.stringify([profile, source]);
     const prev = groups.get(key);
     if (prev) {
-      prev.latest = Math.max(prev.latest, s.mtimeMs);
+      if (newestFirst(s.mtimeMs, prev.latest) < 0) prev.latest = s.mtimeMs;
       // Sessions, not messages — `messageCount` counts messages within one
       // session and is documented as possibly lagging.
       prev.count += 1;
@@ -158,7 +158,7 @@ export async function getHermesProjects(): Promise<ProjectFolder[]> {
       sessionCount: count,
     });
   }
-  out.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  out.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   return out;
 }
 

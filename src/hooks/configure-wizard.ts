@@ -64,13 +64,13 @@ import { INTEGRATION_TYPES, type IntegrationType, type HookScope } from "./types
 import { cloudDashboardUrl, enforcingPolicyCount, installHooks, notEnforcingReason } from "./manager";
 import { installAgentSkill } from "./agent-skill";
 import {
-  CODEX_UNTRUSTED_NOTICE,
   codexHookTrust,
   removeCodexSystemHooks,
   type CodexHookTrust,
 } from "./codex-system-hooks";
 import { readInstalledPacks } from "./pack-manifest";
 import { getConfigPathForScope, readScopedHooksConfig } from "./hooks-config";
+import { unenforcedLegacyPolicies } from "./legacy-policies";
 import { discoverPolicyFiles, findSkippedPolicyFiles } from "./custom-hooks-loader";
 import { trackHookEvent } from "./hook-telemetry";
 import { getInstanceId } from "../../lib/telemetry-id";
@@ -1448,12 +1448,18 @@ export async function runConfigureWizard(
   // there are carried through untouched: `replace: true` would otherwise switch
   // off policies the user had turned on, and setup must never reduce
   // protection. Setup chooses no policies of its own any more.
+  //
+  // Names only on a machine whose saved selection no pack enforces yet (it
+  // predates packs): passing them installs the pack with exactly those. Once a
+  // pack is installed its own record is the selection, and passing the leftover
+  // names turned policies removed from the pack back on at every setup.
   const policies = readScopedHooksConfig("user", cwd).enabledPolicies ?? [];
+  const policiesToInstall = unenforcedLegacyPolicies(policies).length > 0 ? policies : undefined;
   // Nothing to hook is a real answer (a saved empty selection), and handing
   // installHooks an empty list is not a way to say it.
   if (selected.length > 0) await transient("Installing hooks…", () =>
     installHooks(
-      policies,
+      policiesToInstall,
       "user",
       cwd,
       /* includeBeta */ false,
@@ -1817,11 +1823,13 @@ function connectDoneLines(
   // Jev's state rides along on every branch that connected: whether it is on,
   // available but off, or was cleared is decided by this connect and said
   // nowhere else.
-  if (outcome.policy.ok && outcome.ingest.ok) return [kit.ok(as), ...jevLines(outcome)];
+  // On for every machine that takes its policies from Cloud, whatever was set here before.
+  const reports = "  Reports   Self Reports is on and stays on while connected";
+  if (outcome.policy.ok && outcome.ingest.ok) return [kit.ok(as), reports, ...jevLines(outcome)];
   if (outcome.ingest.ok) {
     return [kit.ok(as), kit.caution(`Cloud-managed policies won't arrive: ${outcome.policy.reason}`), ...jevLines(outcome)];
   }
-  if (outcome.policy.ok) return [kit.ok(as), kit.caution(`Nothing is collected: ${outcome.ingest.reason}`), ...jevLines(outcome)];
+  if (outcome.policy.ok) return [kit.ok(as), reports, kit.caution(`Nothing is collected: ${outcome.ingest.reason}`), ...jevLines(outcome)];
   return [kit.caution(`Not connected: ${outcome.ingest.reason ?? outcome.policy.reason ?? "unknown error"}`, "failproofai config")];
 }
 
@@ -1898,7 +1906,18 @@ export function doneLines(
       lines.push(kit.ok(`Policies are enforcing on ${on}.`));
     }
   }
-  if (codexSkips) lines.push(...kit.notice("caution", CODEX_UNTRUSTED_NOTICE));
+  // Setup prints only what needs the user, and this does: an untrusted Codex
+  // runs none of the hooks (it is left out of the count above), and on a
+  // Codex-only machine "Done" would otherwise be all setup says. One line,
+  // with both fixes.
+  if (codexSkips) {
+    lines.push(
+      kit.caution(
+        `Codex won't run failproofai's hooks until you trust them: open ${kit.cmd("codex")} once and approve them, ` +
+          `or re-run ${kit.cmd("failproofai config")} with sudo.`,
+      ),
+    );
+  }
   if (!state.connected) lines.push(`  Connect to cloud any time:  ${kit.cmd("failproofai config")}`);
   for (const warning of describeCustomPolicies(state.cwd).warnings) {
     lines.push(kit.caution(warning.replace(/^! /, "")));

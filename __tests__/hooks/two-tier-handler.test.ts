@@ -21,7 +21,8 @@
  * only `jev.json` is an empty stand-in inside one of them (the handler stats
  * the path before it loads anything), and no real one is ever read or written.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -148,21 +149,30 @@ const D1_REVIEWABLE: Record<string, string[]> = {
 /** Extra per-test declarations, e.g. an attempt to mark the alwaysOn guard reviewable. */
 let extraReviewable: Record<string, string[]> = {};
 
-vi.mock("../../src/hooks/builtin-policies", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/hooks/builtin-policies")>();
+vi.mock("../../src/hooks/hooks-config", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapHooksConfig(await o()));
+vi.mock("../../src/hooks/session-pause", async (o) =>
+  (await import("../helpers/policy-pack-fixture")).wrapSessionPause(await o()));
+// Policies come from the frozen policy-pack fixture (see policy-pack-fixture.ts),
+// registered where the removed shim registered them; then, as before, the D1
+// set is re-registered reviewable. The guard is included so a test can try to
+// mark it reviewable (`extraReviewable`) and watch that be refused.
+vi.mock("../../src/hooks/self-protection-guard", async (importOriginal) => {
+  const fixture = await import("../helpers/policy-pack-fixture");
+  const actual = await importOriginal<typeof import("../../src/hooks/self-protection-guard")>();
   const registry = await import("../../src/hooks/policy-registry");
-  return {
-    ...actual,
-    registerBuiltinPolicies: vi.fn((names: string[]) => {
-      actual.registerBuiltinPolicies(names);
-      const registered = new Set(registry.getAllPolicies().map((p) => p.name));
-      for (const p of actual.BUILTIN_POLICIES) {
-        const reviewedBy = extraReviewable[p.name] ?? D1_REVIEWABLE[p.name];
-        if (!reviewedBy || !registered.has(`failproofai/${p.name}`)) continue;
-        registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, { authority: "reviewable", reviewedBy });
-      }
-    }),
-  };
+  return fixture.wrapGuard(actual, () => {
+    const registered = new Set(registry.getAllPolicies().map((p) => p.name));
+    for (const p of [...fixture.policyPackFixture(), actual.SELF_PROTECTION_POLICY]) {
+      const reviewedBy = extraReviewable[p.name] ?? D1_REVIEWABLE[p.name];
+      if (!reviewedBy || !registered.has(`failproofai/${p.name}`)) continue;
+      registry.registerPolicy(p.name, p.description, p.fn, p.match, 0, p.params, {
+        authority: "reviewable",
+        reviewedBy,
+        ...(p.alwaysOn ? { alwaysOn: true } : {}),
+      });
+    }
+  });
 });
 
 /**
@@ -244,6 +254,10 @@ function answers(overrides: Record<string, number> = {}, base = 0.05): Respond {
 
 const hang: Respond = (_request, signal) =>
   new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError"))));
+
+beforeAll(async () => {
+  await loadPolicyPackFixture();
+});
 
 beforeEach(() => {
   for (const k of ENV) saved[k] = process.env[k];

@@ -282,6 +282,8 @@ function handleConnection(socket: Socket, shutdown: () => void): void {
             // "absent" as null.
             fallbackCwd: request.cwd ?? undefined,
             agentSettingsPath: request.agentSettingsPath ?? undefined,
+            // This process has the daemon's environment, not the agent's.
+            inWorker: true,
             releaseRegistry: release,
           });
           deliver(

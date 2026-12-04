@@ -246,9 +246,6 @@ describe("session transcript recovery", () => {
     { name: "Devin", parse: (rows: DatedRow[]) => devinRowsToLogEntries(
       rows.map(([at, value]) => ({ role: "user", _created_at: at, content: value })),
     ) },
-    { name: "Goose", parse: (rows: DatedRow[]) => gooseRowsToLogEntries(
-      rows.map(([at, value]) => ({ role: "user", created_timestamp: at, content_json: JSON.stringify([text(value)]) })),
-    ) },
   ];
 
   it.each(datedParsers)("$name keeps valid messages around a timestamp outside Date's range", ({ parse }) => {
@@ -256,5 +253,43 @@ describe("session transcript recovery", () => {
       [epoch, "before"], [outsideDateRange, "invalid"], [epoch + 1, "after"],
     ];
     expect(userMessages(parse(rows))).toEqual(["before", "after"]);
+  });
+
+  it("keeps a Goose row whose timestamp is outside Date's range, at a fallback time", () => {
+    const entries = gooseRowsToLogEntries([epoch, outsideDateRange, epoch + 1].map((at, i) => ({
+      role: "user", created_timestamp: at, content_json: JSON.stringify([text(["before", "kept", "after"][i])]),
+    })));
+    expect(userMessages(entries).sort()).toEqual(["after", "before", "kept"]);
+  });
+
+  // `{"toString": null}` is valid JSON, and String() or arithmetic on it throws.
+  const unprintable = { toString: null };
+
+  it.each([
+    { name: "Factory", parse: factoryLinesToLogEntries },
+    { name: "OpenClaw", parse: openclawLinesToLogEntries },
+  ])("$name keeps a message whose id, parent id or tool name is not text", ({ parse }) => {
+    const entries = parse([
+      { type: "message", timestamp, id: unprintable, parentId: unprintable, message: { role: "user", content: "kept" } },
+      { type: "message", timestamp, message: { role: "assistant", content: [
+        { type: "tool_use", name: unprintable, input: {} }, { type: "toolCall", name: unprintable, arguments: {} },
+      ] } },
+    ]);
+    expect(userMessages(entries)).toEqual(["kept"]);
+    expect(entries.find((entry) => entry.type === "assistant")?.message.content).toMatchObject([{ name: "tool" }]);
+  });
+
+  it("keeps a Devin message whose message_id is not text", () => {
+    const entries = devinRowsToLogEntries([{ role: "user", _created_at: epoch, message_id: unprintable, content: "kept" }]);
+    expect(userMessages(entries)).toEqual(["kept"]);
+  });
+
+  it("keeps a Codex command result whose duration is not a number", async () => {
+    const { entries } = await parseCodexLog(jsonl(
+      { type: "response_item", timestamp, payload: { type: "function_call", name: "shell", call_id: "c", arguments: "{}" } },
+      { type: "event_msg", timestamp, payload: { type: "exec_command_end", call_id: "c", aggregated_output: "out",
+        duration: { secs: unprintable, nanos: unprintable } } },
+    ));
+    expect(entries).toMatchObject([{ type: "assistant", message: { content: [{ result: { content: "out", durationMs: 0 } }] } }]);
   });
 });

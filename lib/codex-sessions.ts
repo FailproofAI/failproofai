@@ -7,7 +7,9 @@
  * The schema is uniform `{ timestamp, type, payload }` records:
  *   - type: session_meta   — metadata (cwd, model, base instructions)
  *   - type: turn_context   — per-turn config (approval_policy, sandbox)
- *   - type: response_item  — message / function_call / function_call_output
+ *   - type: response_item  — message / function_call / function_call_output,
+ *                            and in code mode custom_tool_call / _output
+ *                            (see lib/codex-code-mode.ts)
  *   - type: event_msg      — task_started, user_message, agent_message,
  *                            exec_command_begin/end, token_count, …
  *
@@ -37,6 +39,7 @@ import {
 } from "./log-entries";
 import { formatDuration } from "./format-duration";
 import { codexSessionPathsFile } from "../src/hooks/fp-home";
+import { extractCodeModeCalls, patchedFiles } from "./codex-code-mode";
 
 // ── Transcript discovery ──
 
@@ -153,6 +156,53 @@ function safeJsonParse(s: string | undefined): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/** A Codex patch as a tool input: the patch text, plus the file(s) it names so
+ *  path policies have a `file_path` to check. */
+function patchInput(patch: string): Record<string, unknown> {
+  const files = patchedFiles(patch);
+  const input: Record<string, unknown> = { patch };
+  if (files.length > 0) input.file_path = files[0];
+  if (files.length > 1) input.files = files;
+  return input;
+}
+
+/** The tool_use blocks one code-mode `custom_tool_call` stands for. */
+function codeModeToolUses(name: string, rawInput: unknown, id: string): ToolUseBlock[] {
+  const text = typeof rawInput === "string" ? rawInput : JSON.stringify(rawInput ?? "");
+  if (name === "apply_patch") {
+    return [{ type: "tool_use", id, name, input: patchInput(text) }];
+  }
+  if (name !== "exec") {
+    return [{ type: "tool_use", id, name, input: { input: text } }];
+  }
+  const calls = extractCodeModeCalls(text);
+  if (calls.length === 0) {
+    // A snippet that calls no tool (e.g. filtering ALL_TOOLS) still ran code.
+    return [{ type: "tool_use", id, name: "exec", input: { code: text } }];
+  }
+  return calls.map((call, i) => {
+    let input: Record<string, unknown>;
+    if (call.name === "apply_patch" && typeof call.arg === "string") input = patchInput(call.arg);
+    else if (call.arg && typeof call.arg === "object" && !Array.isArray(call.arg)) input = { ...(call.arg as Record<string, unknown>) };
+    else if (call.arg !== undefined) input = { input: call.arg };
+    else input = {};
+    // Whatever could not be read as a literal stays visible as the snippet.
+    if (call.partial) input.code = text;
+    return { type: "tool_use", id: calls.length === 1 ? id : `${id}#${i}`, name: call.name, input };
+  });
+}
+
+/** `custom_tool_call_output.output`: a string, or `[{type:"input_text",text}]`. */
+function customOutputText(output: unknown): string {
+  if (typeof output === "string") return output;
+  if (Array.isArray(output)) {
+    return output
+      .map((b) => (b && typeof b === "object" && typeof (b as { text?: unknown }).text === "string" ? (b as { text: string }).text : ""))
+      .join("");
+  }
+  return JSON.stringify(output ?? "");
 }
 
 function joinTexts(blocks: CodexContentBlock[] | undefined, wantedType: "input_text" | "output_text"): string {
@@ -303,6 +353,52 @@ export async function parseCodexLog(
         continue;
       }
 
+      // Codex code mode (≈0.146+, every tool call on 0.172): `exec` carries a
+      // JavaScript snippet that calls the real tools via `tools.<name>(…)`;
+      // `apply_patch` carries the freeform patch text. Emit one tool_use per
+      // inner call so the audit sees `exec_command {cmd}` rather than nothing.
+      if (subType === "custom_tool_call") {
+        const callId = payload.call_id as string | undefined;
+        const name = (payload.name as string | undefined) ?? "custom_tool_call";
+        const rawInput = payload.input;
+        const blocks = codeModeToolUses(name, rawInput, callId ?? `${timestamp}-${name}`);
+        entries.push({
+          type: "assistant",
+          ...baseEntry(rawCopy, timestamp, date, source),
+          message: { role: "assistant", content: blocks },
+        } satisfies AssistantEntry);
+        if (callId && blocks.length > 0) {
+          // One output covers the whole snippet; it is attached to the first
+          // inner call only, so a result-scanning policy counts it once.
+          toolUseById.set(callId, blocks[0]);
+          toolUseStartMs.set(callId, date.getTime());
+        }
+        continue;
+      }
+
+      if (subType === "custom_tool_call_output") {
+        const callId = payload.call_id as string | undefined;
+        const block = callId ? toolUseById.get(callId) : undefined;
+        if (block) {
+          const startMs = toolUseStartMs.get(callId!) ?? date.getTime();
+          const duration = Math.max(0, date.getTime() - startMs);
+          block.result = {
+            timestamp,
+            timestampFormatted: formatTimestamp(date),
+            content: customOutputText(payload.output),
+            durationMs: duration,
+            durationFormatted: formatDuration(duration),
+          };
+          continue;
+        }
+        entries.push({
+          type: "system",
+          ...baseEntry(rawCopy, timestamp, date, source),
+          raw: rawCopy,
+        } satisfies GenericEntry);
+        continue;
+      }
+
       // Unknown response_item subtype — preserve raw.
       entries.push({
         type: "system",
@@ -330,9 +426,10 @@ export async function parseCodexLog(
         const callId = payload.call_id as string | undefined;
         const block = callId ? toolUseById.get(callId) : undefined;
         if (block) {
-          const duration = payload.duration as { secs?: number; nanos?: number } | undefined;
+          const duration = isLogRecord(payload.duration) ? payload.duration : undefined;
           const durationMs = duration
-            ? (duration.secs ?? 0) * 1000 + Math.round((duration.nanos ?? 0) / 1e6)
+            ? (typeof duration.secs === "number" ? duration.secs : 0) * 1000 +
+              Math.round((typeof duration.nanos === "number" ? duration.nanos : 0) / 1e6)
             : Math.max(0, date.getTime() - (toolUseStartMs.get(callId!) ?? date.getTime()));
           const aggregated = payload.aggregated_output;
           block.result = {

@@ -43,6 +43,8 @@ export interface GatewayRestart {
 export interface CommandResult {
   status: number | null;
   stdout: string;
+  /** The program is not installed (ENOENT): no gateway of it can be running. */
+  missing?: boolean;
 }
 
 export interface GatewayRestartDeps {
@@ -63,7 +65,8 @@ function defaultRun(cmd: string, args: string[], env: NodeJS.ProcessEnv): Comman
     killSignal: "SIGKILL",
     stdio: ["ignore", "pipe", "pipe"],
   });
-  return { status: out.error ? null : out.status, stdout: `${out.stdout ?? ""}${out.stderr ?? ""}` };
+  const missing = (out.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+  return { status: out.error ? null : out.status, stdout: `${out.stdout ?? ""}${out.stderr ?? ""}`, ...(missing ? { missing } : {}) };
 }
 
 function restartLogPath(): string {
@@ -128,6 +131,8 @@ function restartHermesGatewayUnsafe(
   const result = (status: GatewayRestartStatus): GatewayRestart => ({ host: "hermes", profile: profile.name, status });
 
   const status = run("hermes", ["gateway", "status"], env);
+  // No `hermes` on this machine: there is no gateway to restart, so nothing to say.
+  if (status.missing) return result("not-running");
   if (status.status === null) return result("failed");
   if (HERMES_SUPERVISED.some((line) => line.test(status.stdout))) {
     return result(spawnDetached("hermes", ["gateway", "restart"], env) ? "restarting" : "failed");
@@ -164,6 +169,7 @@ function restartOpenClawGatewayUnsafe(
   const result = (status: GatewayRestartStatus): GatewayRestart => ({ host: "openclaw", profile: profile.name, status });
 
   const out = run("openclaw", [...profileArgs, "gateway", "status", "--json"], env);
+  if (out.missing) return result("not-running");
   if (out.status === null) return result("failed");
   let parsed: OpenClawStatus;
   try {

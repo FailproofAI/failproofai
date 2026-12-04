@@ -321,6 +321,11 @@ pub fn handle_connection(stream: UnixStream, worker: &Worker) -> io::Result<()> 
         Ok(msg) => msg,
         Err(_) => return Ok(()), // malformed frame: nothing to respond to, nothing to act on
     };
+    // One-way: logged, and the connection closes with no reply.
+    if let ClientMessage::SelfReportLog { event, .. } = &request {
+        crate::self_report::log_remote(event);
+        return Ok(());
+    }
 
     // The worker call is deliberately OUTSIDE the connection budget: it is our
     // own evaluation taking time, not the peer withholding bytes, and it has
@@ -470,6 +475,12 @@ fn evaluate(request: ClientMessage, worker: &Worker) -> ServerMessage {
     match request {
         ClientMessage::Ping { .. } => ServerMessage::Pong {
             protocol_version: PROTOCOL_VERSION,
+            self_report: fpai_collect::self_report::listening().map(|port| {
+                fpai_ipc::SelfReportServer {
+                    instance_id: fpai_collect::self_report::instance_id().to_string(),
+                    port,
+                }
+            }),
         },
         ClientMessage::Hook {
             hook_event,
@@ -566,6 +577,14 @@ fn evaluate(request: ClientMessage, worker: &Worker) -> ServerMessage {
                     protocol_version: PROTOCOL_VERSION,
                     message: format!("worker call failed: {err}"),
                 },
+            }
+        }
+        // `handle_connection` logs these and replies nothing; never reached.
+        ClientMessage::SelfReportLog { event, .. } => {
+            crate::self_report::log_remote(&event);
+            ServerMessage::Error {
+                protocol_version: PROTOCOL_VERSION,
+                message: "selfReportLog takes no reply".to_string(),
             }
         }
     }
@@ -691,7 +710,8 @@ mod tests {
         assert_eq!(
             response,
             ServerMessage::Pong {
-                protocol_version: PROTOCOL_VERSION
+                protocol_version: PROTOCOL_VERSION,
+                self_report: None
             }
         );
     }
@@ -768,22 +788,18 @@ mod tests {
             "expected {worker_script:?} to exist"
         );
 
-        // A real project dir with block-sudo enabled, so the response
-        // proves real policy evaluation ran, not just that SOME response
-        // came back.
+        // A command the always-on self-protection guard denies, so the
+        // response proves real policy evaluation ran, not just that SOME
+        // response came back. The guard is the one policy compiled into the
+        // CLI (every other one ships in a pack), so it needs no pack, no
+        // config and no network.
+        const GUARDED: &str = "failproofai config --pause";
         let project_dir = std::env::temp_dir().join(format!(
             "failproofaid-e2e-project-{}-{}",
             std::process::id(),
             fastrand_ish()
         ));
-        std::fs::create_dir_all(project_dir.join(".failproofai")).unwrap();
-        std::fs::write(
-            project_dir
-                .join(".failproofai")
-                .join("policies-config.json"),
-            r#"{"enabledPolicies":["block-sudo"]}"#,
-        )
-        .unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
 
         let no_deployment = temp_socket_path("no-deployment-real");
         let _env = CloudPolicyDir::set(&no_deployment);
@@ -794,7 +810,7 @@ mod tests {
         let stdin = serde_json::json!({
             "cwd": project_dir.to_string_lossy(),
             "tool_name": "Bash",
-            "tool_input": { "command": "sudo rm -rf /" },
+            "tool_input": { "command": GUARDED },
         })
         .to_string();
 
@@ -825,7 +841,7 @@ mod tests {
                 assert_eq!(exit_code, 0);
                 assert!(
                     stdout.contains("\"permissionDecision\":\"deny\""),
-                    "expected a real deny from block-sudo, got stdout: {stdout}"
+                    "expected a real deny from the self-protection guard, got stdout: {stdout}"
                 );
             }
             other => panic!("expected HookResult, got {other:?}"),
@@ -844,7 +860,7 @@ mod tests {
                 payload: serde_json::json!({
                     "cwd": project_dir.to_string_lossy(),
                     "tool_name": "terminal",
-                    "tool_input": { "command": "sudo rm -rf /" }
+                    "tool_input": { "command": GUARDED }
                 }),
                 cwd: Some(project_dir.to_string_lossy().to_string()),
                 agent_settings_path: None,
@@ -863,7 +879,7 @@ mod tests {
                 assert!(
                     policy_names
                         .iter()
-                        .any(|name| name.ends_with("/block-sudo"))
+                        .any(|name| name.ends_with("/block-failproofai-commands"))
                 );
                 assert_eq!(tool_name.as_deref(), Some("Bash"));
             }
@@ -886,7 +902,7 @@ mod tests {
                 payload: serde_json::json!({
                     "cwd": project_dir.to_string_lossy(),
                     "tool_name": "terminal",
-                    "tool_input": { "command": "sudo rm -rf /" }
+                    "tool_input": { "command": GUARDED }
                 }),
                 cwd: Some(project_dir.to_string_lossy().to_string()),
                 agent_settings_path: None,
@@ -906,7 +922,7 @@ mod tests {
                 assert!(
                     policy_names
                         .iter()
-                        .any(|name| name.ends_with("/block-sudo"))
+                        .any(|name| name.ends_with("/block-failproofai-commands"))
                 );
             }
             other => panic!("expected a v1 PolicyResult, got {other:?}"),
@@ -1042,7 +1058,8 @@ mod tests {
         assert_eq!(
             response,
             ServerMessage::Pong {
-                protocol_version: 1
+                protocol_version: 1,
+                self_report: None
             }
         );
 
@@ -1223,7 +1240,8 @@ mod tests {
                     assert_eq!(
                         response,
                         ServerMessage::Pong {
-                            protocol_version: PROTOCOL_VERSION
+                            protocol_version: PROTOCOL_VERSION,
+                            self_report: None
                         }
                     );
                 })
@@ -1264,7 +1282,8 @@ mod tests {
         assert_eq!(
             response,
             ServerMessage::Pong {
-                protocol_version: PROTOCOL_VERSION
+                protocol_version: PROTOCOL_VERSION,
+                self_report: None
             }
         );
     }

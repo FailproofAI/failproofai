@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 import respx
 
 from fp_cli import config
 from fp_cli.app import app
 
+from .conftest import mock_link_login
+
 BASE = "https://dash.test"
+pytestmark = pytest.mark.usefixtures("approved_links")
 
 
 def _session(memberships, *, is_admin=False, id="u1", email="me@test"):
@@ -21,17 +25,10 @@ _ACME = {"org_id": "o1", "org_slug": "acme", "org_name": "Acme", "permissions": 
 _GLOBEX = {"org_id": "o2", "org_slug": "globex", "org_name": "Globex", "permissions": ["events:read", "keys:create"], "permission_set": "admin"}
 
 
-def _otp_routes(user):
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    # The OTP-verify payload is intentionally slim (no memberships); login reads the
-    # authoritative memberships from GET /api/auth/session, so mock that too.
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": user["id"], "email": user["email"]}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok; Path=/"},
-        )
-    )
+def _login_routes(user):
+    # The claim names only the person (no memberships); login reads the authoritative
+    # memberships from GET /api/auth/session, so mock that too.
+    mock_link_login(id=user["id"], email=user["email"])
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=user))
 
 
@@ -40,53 +37,45 @@ def _otp_routes(user):
 
 @respx.mock
 def test_login_single_org_auto_selects(home, runner):
-    _otp_routes(_session([_ACME]))
-    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n")
+    _login_routes(_session([_ACME]))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "acme"
 
 
 @respx.mock
 def test_login_org_flag_persists(home, runner):
-    _otp_routes(_session([_ACME, _GLOBEX]))
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "globex"], input="123456\n"
-    )
+    _login_routes(_session([_ACME, _GLOBEX]))
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "globex"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
 
 @respx.mock
 def test_login_org_not_a_member_is_usage_error(home, runner):
-    _otp_routes(_session([_ACME]))
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "globex"], input="123456\n"
-    )
+    _login_routes(_session([_ACME]))
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "globex"])
     assert result.exit_code == 2  # BadParameter: not a member of globex
 
 
 @respx.mock
 def test_login_multi_org_no_selection_exits_nonzero_json(home, runner):
     # Non-interactive (CliRunner) multi-org login without --org: must not block.
-    _otp_routes(_session([_ACME, _GLOBEX]))
-    result = runner.invoke(app, ["--base-url", BASE, "--json", "login", "--email", "me@test"], input="123456\n")
+    _login_routes(_session([_ACME, _GLOBEX]))
+    result = runner.invoke(app, ["--base-url", BASE, "--json", "login"])
     assert result.exit_code == 2, result.output
-    # CliRunner echoes the typed OTP back onto stdout (its fake `input()` does what a terminal
-    # normally does), so stdout here is "<echo>\n<envelope>". That prefix is a harness artifact,
-    # not part of the --json contract — a real run echoes nothing — so parse from the envelope's
-    # opening brace and keep asserting that the envelope itself lands on stdout.
-    payload = json.loads(result.stdout[result.stdout.index("{") :])
+    payload = json.loads(result.stdout)  # the link is on stderr, so stdout is only this
     assert payload["needs_org_selection"] is True
     assert set(payload["orgs"]) == {"acme", "globex"}
-    # token saved so the user can `orgs switch` without re-doing OTP
+    # token saved so the user can `orgs switch` without signing in again
     assert config.load_config().session_token == "tok"
 
 
 # --- interactive org picker (multi-tenant) ----------------------------------
 #
 # The CliRunner's stdin is not a TTY, so the picker is gated behind
-# `_stdin_is_tty()` which we stub True. The OTP code is the first stdin line;
-# the picker choice (slug / number / Enter-for-default) is the next.
+# `_stdin_is_tty()` which we stub True. Stdin is the picker choice (slug / number /
+# Enter-for-default).
 
 
 def _tty(monkeypatch):
@@ -95,11 +84,9 @@ def _tty(monkeypatch):
 
 @respx.mock
 def test_login_multi_org_picker_by_slug(home, runner, monkeypatch):
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\nglobex\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="globex\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
@@ -107,11 +94,9 @@ def test_login_multi_org_picker_by_slug(home, runner, monkeypatch):
 @respx.mock
 def test_login_multi_org_picker_by_number(home, runner, monkeypatch):
     # memberships order is acme, globex → "2" selects globex
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n2\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="2\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
@@ -119,11 +104,9 @@ def test_login_multi_org_picker_by_number(home, runner, monkeypatch):
 @respx.mock
 def test_login_multi_org_picker_rejects_invalid_then_accepts(home, runner, monkeypatch):
     # A non-member / garbage choice must NOT be accepted — it re-prompts (no leak).
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\nnope\n9\nacme\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="nope\n9\nacme\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "acme"
     assert "not one of your orgs" in (result.stderr or "")
@@ -134,11 +117,9 @@ def test_login_saved_org_does_not_bypass_picker(home, runner, monkeypatch):
     # THE FIX: a previously-saved tenant must not silently re-activate — the picker
     # still runs and a different org can be chosen.
     config.save_config(config.CliConfig(base_url=BASE, org="acme"))
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\nglobex\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="globex\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"  # chose globex despite saved acme
 
@@ -147,11 +128,9 @@ def test_login_saved_org_does_not_bypass_picker(home, runner, monkeypatch):
 def test_login_saved_org_is_picker_default_on_enter(home, runner, monkeypatch):
     # The saved tenant is offered as the Enter-to-keep default.
     config.save_config(config.CliConfig(base_url=BASE, org="acme"))
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "acme"
 
@@ -161,11 +140,9 @@ def test_login_stale_saved_org_not_offered_as_default(home, runner, monkeypatch)
     # A saved org the user is no longer a member of must not be the default; a bare
     # Enter then has no default → re-prompt (we follow with a valid pick).
     config.save_config(config.CliConfig(base_url=BASE, org="zombie"))
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\nacme\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"], input="acme\n")
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "acme"
 
@@ -173,11 +150,9 @@ def test_login_stale_saved_org_not_offered_as_default(home, runner, monkeypatch)
 @respx.mock
 def test_login_global_org_flag_skips_picker(home, runner, monkeypatch):
     # An explicit global --org (before the command) is a deliberate choice → no picker.
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "--org", "globex", "login", "--email", "me@test"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "--org", "globex", "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
@@ -186,11 +161,9 @@ def test_login_global_org_flag_skips_picker(home, runner, monkeypatch):
 def test_login_env_org_skips_picker(home, runner, monkeypatch):
     # FP_ORG is an explicit choice → no picker.
     monkeypatch.setenv("FP_ORG", "globex")
-    _otp_routes(_session([_ACME, _GLOBEX]))
+    _login_routes(_session([_ACME, _GLOBEX]))
     _tty(monkeypatch)
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
@@ -199,13 +172,11 @@ def test_login_env_org_skips_picker(home, runner, monkeypatch):
 def test_login_admin_can_select_existing_nonmember_org_via_flag(home, runner):
     # An instance admin may activate a non-member org via --org ONLY if it exists
     # and is accessible — the server probe (/api/access-granters) returns 200.
-    _otp_routes(_session([_ACME], is_admin=True))
+    _login_routes(_session([_ACME], is_admin=True))
     respx.get(f"{BASE}/api/access-granters").mock(
         return_value=httpx.Response(200, json=["dev"])
     )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "globex"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "globex"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "globex"
 
@@ -214,13 +185,11 @@ def test_login_admin_can_select_existing_nonmember_org_via_flag(home, runner):
 def test_login_admin_nonexistent_org_rejected(home, runner):
     # THE BUG FIX: an instance admin requesting a NON-EXISTENT org must be rejected,
     # not silently accepted+saved. The probe returns 403 (no such org / no access).
-    _otp_routes(_session([_ACME], is_admin=True))
+    _login_routes(_session([_ACME], is_admin=True))
     respx.get(f"{BASE}/api/access-granters").mock(
         return_value=httpx.Response(403, json={})
     )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "fp"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "fp"])
     assert result.exit_code == 2, result.output
     assert config.load_config().org is None  # nothing bogus persisted
 
@@ -229,11 +198,11 @@ def test_login_admin_nonexistent_org_rejected(home, runner):
 def test_login_env_nonexistent_org_rejected(home, runner, monkeypatch):
     # FP_ORG follows the SAME validation as --org (both feed `requested`).
     monkeypatch.setenv("FP_ORG", "fp")
-    _otp_routes(_session([_ACME], is_admin=True))
+    _login_routes(_session([_ACME], is_admin=True))
     respx.get(f"{BASE}/api/access-granters").mock(
         return_value=httpx.Response(403, json={})
     )
-    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 2, result.output
     assert config.load_config().org is None
 
@@ -242,13 +211,11 @@ def test_login_env_nonexistent_org_rejected(home, runner, monkeypatch):
 def test_login_nonadmin_nonmember_rejected_without_probe(home, runner):
     # A regular user's non-member org is rejected by the membership check alone —
     # no server probe is made (the membership list is conclusive for non-admins).
-    _otp_routes(_session([_ACME], is_admin=False))
+    _login_routes(_session([_ACME], is_admin=False))
     probe = respx.get(f"{BASE}/api/access-granters").mock(
         return_value=httpx.Response(200, json=["dev"])
     )
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "globex"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "globex"])
     assert result.exit_code == 2, result.output
     assert not probe.called
 
@@ -258,10 +225,8 @@ def test_login_multi_org_noninteractive_reuses_saved(home, runner):
     # Non-interactive (CliRunner stdin is not a TTY), no --json: a still-valid saved
     # tenant is reused without prompting (back-compat for piped re-login).
     config.save_config(config.CliConfig(base_url=BASE, org="acme"))
-    _otp_routes(_session([_ACME, _GLOBEX]))
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n"
-    )
+    _login_routes(_session([_ACME, _GLOBEX]))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 0, result.output
     assert config.load_config().org == "acme"
 
@@ -271,10 +236,8 @@ def test_login_multi_org_noninteractive_stale_saved_needs_selection(home, runner
     # Non-interactive with a saved org the user is NO LONGER a member of → must not
     # silently reuse it; falls through to needs-selection (exit 2).
     config.save_config(config.CliConfig(base_url=BASE, org="zombie"))
-    _otp_routes(_session([_ACME, _GLOBEX]))
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n"
-    )
+    _login_routes(_session([_ACME, _GLOBEX]))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 2, result.output
     assert config.load_config().org is None
 
@@ -282,10 +245,8 @@ def test_login_multi_org_noninteractive_stale_saved_needs_selection(home, runner
 @respx.mock
 def test_login_noninteractive_multi_org_no_saved_needs_selection_plain(home, runner):
     # Non-interactive, NON-json, multi-org, nothing saved → needs selection, token kept.
-    _otp_routes(_session([_ACME, _GLOBEX]))
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n"
-    )
+    _login_routes(_session([_ACME, _GLOBEX]))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
     assert result.exit_code == 2, result.output
     assert config.load_config().session_token == "tok"
     assert config.load_config().org is None
@@ -646,17 +607,10 @@ def test_a_membership_fetch_failure_is_reported_not_silently_emptied(home, runne
     into "this user belongs to no orgs" — which then clears a previously chosen
     tenant and reads, to anyone looking, like a successful single-org login.
     """
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok; Path=/"},
-        )
-    )
+    mock_link_login()
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(503, json={"error": "upstream down"}))
 
-    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"], input="123456\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     # The token IS kept — losing a good session to a discovery blip would be worse.
     assert config.load_config().session_token == "tok"
@@ -673,20 +627,11 @@ def test_an_explicit_org_is_not_rejected_on_a_check_that_never_ran(home, runner)
     have, citing a membership list that was never fetched, is the worst of the
     available answers.
     """
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok; Path=/"},
-        )
-    )
+    mock_link_login()
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(500, json={"error": "boom"}))
     # The direct check is the only thing that can still answer, so it is consulted.
     respx.get(f"{BASE}/api/access-granters").mock(return_value=httpx.Response(200, json=[]))
 
-    result = runner.invoke(
-        app, ["--base-url", BASE, "login", "--email", "me@test", "--org", "globex"], input="123456\n"
-    )
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--org", "globex"])
     assert result.exit_code == 0, result.output + result.stderr
     assert config.load_config().org == "globex"

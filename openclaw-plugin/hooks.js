@@ -19,7 +19,12 @@
  */
 import { createInstructRetryGate, mapBeforeToolVerdict } from "./instruct-retry-gate.js";
 import { createWorkspaceContext } from "./workspace-context.js";
-import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
+import {
+  openclawAgentSettingsPath,
+  readOnUnavailable,
+  recordUncheckedAllow,
+  requestHookVerdict,
+} from "./daemon-client.js";
 
 const sharedRetryGate = createInstructRetryGate();
 /** Shared with the Self Reports tool, so its reports land in the workspace the hooks saw. */
@@ -103,7 +108,11 @@ export function registerFailproofaiHooks(api, {
     try {
       result = await evaluate(event, payload);
     } catch (err) {
-      result = { ok: false, message: `the failproofai plugin failed: ${err?.message ?? String(err)}` };
+      result = {
+        ok: false,
+        internalError: true,
+        message: `the failproofai plugin failed: ${err?.message ?? String(err)}`,
+      };
     }
     if (!result?.ok) {
       const message = result?.message ?? "no verdict";
@@ -117,6 +126,18 @@ export function registerFailproofaiHooks(api, {
     return result ?? { ok: false, message: "no verdict" };
   };
 
+  const allowWhenUnavailable = (event, reqPayload, result) => {
+    if (result?.internalError || result?.failure === "protocol-mismatch") return false;
+    if (readOnUnavailable() !== "allow") return false;
+    recordUncheckedAllow({
+      event,
+      payload: reqPayload,
+      failure: result?.failure ?? "unreachable",
+      message: result?.message ?? "no verdict",
+    });
+    return true;
+  };
+
   // before_tool_call → PreToolUse. Deny always blocks. Instruct blocks the
   // first matching attempt only, using blockReason to give the model the
   // instruction, then permits retries from that session/policy for 5 minutes.
@@ -124,13 +145,17 @@ export function registerFailproofaiHooks(api, {
     "before_tool_call",
     async (payload, ctx) => {
       const p = payload || {};
-      const result = await ask("before_tool_call", {
+      const reqPayload = {
         ...baseMeta(payload, ctx, api.config, workspace),
         tool_name: p.toolName,
         tool_input: p.params,
         hook_event_name: "before_tool_call",
-      });
-      if (!result.ok) return { block: true, blockReason: blockedReason(result.message) };
+      };
+      const result = await ask("before_tool_call", reqPayload);
+      if (!result.ok) {
+        if (allowWhenUnavailable("before_tool_call", reqPayload, result)) return undefined;
+        return { block: true, blockReason: blockedReason(result.message) };
+      }
       return mapBeforeToolVerdict(result.verdict, payload, ctx, retryGate);
     },
     HOOK_OPTIONS,
@@ -142,12 +167,16 @@ export function registerFailproofaiHooks(api, {
     async (payload, ctx) => {
       const p = payload || {};
       workspace.remember(payload, ctx);
-      const result = await ask("before_agent_run", {
+      const reqPayload = {
         ...baseMeta(payload, ctx, api.config, workspace),
         prompt: p.prompt,
         hook_event_name: "before_agent_run",
-      });
-      if (!result.ok) return { outcome: "block", reason: blockedReason(result.message) };
+      };
+      const result = await ask("before_agent_run", reqPayload);
+      if (!result.ok) {
+        if (allowWhenUnavailable("before_agent_run", reqPayload, result)) return undefined;
+        return { outcome: "block", reason: blockedReason(result.message) };
+      }
       if (result.verdict.permission === "deny") {
         return { outcome: "block", reason: result.verdict.reason || "Blocked by failproofai" };
       }

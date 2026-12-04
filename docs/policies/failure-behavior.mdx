@@ -27,9 +27,42 @@ Failproof AI is designed so an enforcement failure is visible rather than silent
   </Tab>
 </Tabs>
 
-On a machine configured to use `failproofaid`, the daemon is the only evaluator. If it is unreachable or its protocol version does not match the CLI, hook evaluation fails closed. The action is denied with a reason that directs the operator to check or update the daemon.
+On a machine configured to use `failproofaid`, the daemon is the only evaluator. By default (`daemon.on_unavailable: "deny"` or absent in `~/.failproofai/config.json`), if `failproofaid` is unreachable, times out, returns no usable verdict, or its protocol version does not match the CLI, hook evaluation fails closed. The action is denied with a reason that directs the operator to check or update the daemon.
 
 Before daemon configuration, hooks evaluate policies in process. Once daemon configuration is recorded, Failproof AI does not silently fall back to a second evaluator when the daemon fails.
+
+## Operator setting: fail open when `failproofaid` is unavailable
+
+An operator can choose whether hooks deny (default) or allow tool calls when `failproofaid` gives no verdict:
+
+```bash
+failproofai config --on-unavailable allow   # fail open when failproofaid gives no verdict
+failproofai config --on-unavailable deny    # fail closed (default)
+failproofai config --on-unavailable         # choose interactively in a terminal
+```
+
+This writes `daemon.on_unavailable` (`"deny"` | `"allow"`) in `~/.failproofai/config.json`:
+
+```json
+{
+  "daemon": {
+    "configured": true,
+    "on_unavailable": "deny"
+  }
+}
+```
+
+When `on_unavailable` is absent, unreadable, or `"deny"`, every enforcement path fails closed. When set to `"allow"`:
+
+- **Covered failures:** `unreachable` (missing socket or refused connection), `timeout` (no response within the evaluation budget), and `invalid` (no usable verdict).
+- **Protocol mismatch stays a hard deny:** if `failproofaid` answers with an incompatible protocol version (`protocol-mismatch`), the call is still denied because the daemon is running and `failproofai update` fixes the mismatch.
+- **Every enforcement path reads it:** the CLI hook path (`failproofai --hook`), the OpenClaw gateway plugin, and the Hermes gateway plugin. On Hermes, a profile's `plugins.entries.failproofai.settings.failure_mode` overrides the machine setting for that profile.
+- **Never silent:** each unchecked allow is logged at error level on the host (stderr or gateway log), recorded in `~/.failproofai/hook-activity/` with `decision: "allow-unchecked"` and `failureKind` (`"unreachable"`, `"timeout"`, or `"invalid"`), shipped to Cloud by the collector when `failproofaid` is running, and counted in `failproofai config --status`.
+- **Self-protected:** changing `daemon.on_unavailable` is a human action. The always-on `block-failproofai-commands` policy blocks agents from running `failproofai config` or editing `~/.failproofai/config.json`.
+
+<Warning>
+  Setting `daemon.on_unavailable` to `"allow"` trades enforcement for availability: if `failproofaid` is stopped or crashes, tool calls and prompts proceed without policy checks until the daemon is running again.
+</Warning>
 
 ## Respond to a failure-closed decision
 

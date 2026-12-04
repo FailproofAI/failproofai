@@ -15,6 +15,16 @@
  * Self-contained on purpose — node built-ins only, nothing imported from
  * outside this directory — because the capture copies nothing else.
  */
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { performance } from "node:perf_hooks";
@@ -95,6 +105,122 @@ export function daemonSocketPath(env = process.env, home = homedir()) {
     env.FAILPROOFAI_DAEMON_SOCKET ||
     resolve(env.FAILPROOFAI_HOME || resolve(home, ".failproofai"), "run", "failproofaid.sock")
   );
+}
+
+/**
+ * Read the machine-wide `daemon.on_unavailable` setting from
+ * `$FAILPROOFAI_HOME/config.json` (or `~/.failproofai/config.json`).
+ *
+ * Self-contained with Node built-ins only. Missing, unreadable, or malformed
+ * files always return `"deny"`.
+ */
+export function readOnUnavailable(env = process.env, home = homedir()) {
+  const dir = env.FAILPROOFAI_HOME || resolve(home, ".failproofai");
+  try {
+    const raw = readFileSync(resolve(dir, "config.json"), "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed?.daemon?.on_unavailable === "allow" ? "allow" : "deny";
+  } catch {
+    return "deny";
+  }
+}
+
+const HOOK_ACTIVITY_PAGE_SIZE = 25;
+const HOOK_ACTIVITY_LOCK_STALE_MS = 2000;
+let rotateSeq = 0;
+
+/**
+ * Record an `allow-unchecked` decision in `~/.failproofai/hook-activity/` when
+ * `daemon.on_unavailable` is `"allow"` and `failproofaid` gave no verdict.
+ */
+export function recordUncheckedAllow({ event, payload, failure, message }, env = process.env, home = homedir()) {
+  try {
+    const fpHome = env.FAILPROOFAI_HOME || resolve(home, ".failproofai");
+    const dir = resolve(fpHome, "hook-activity");
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true });
+    }
+    const lockPath = resolve(dir, "current.lock");
+    const deadline = Date.now() + HOOK_ACTIVITY_LOCK_STALE_MS;
+    while (Date.now() < deadline) {
+      try {
+        writeFileSync(lockPath, String(process.pid), { flag: "wx" });
+        break;
+      } catch (e) {
+        if (e?.code !== "EEXIST") break;
+        try {
+          const s = statSync(lockPath);
+          if (Date.now() - s.mtimeMs > HOOK_ACTIVITY_LOCK_STALE_MS) {
+            writeFileSync(lockPath, String(process.pid), "utf8");
+            break;
+          }
+        } catch { /* lock disappeared */ }
+      }
+    }
+    try {
+      const now = Date.now();
+      const p = payload || {};
+      const failureKind =
+        failure === "timeout" ? "timeout" : failure === "invalid" || failure === "evaluation" ? "invalid" : "unreachable";
+      const eventType = event === "before_agent_run" ? "UserPromptSubmit" : "PreToolUse";
+      const policyName = "failproofai/daemon-unreachable";
+      const entry = {
+        timestamp: now,
+        startedAt: now,
+        ...(typeof p.tool_use_id === "string" && p.tool_use_id ? { toolCallId: p.tool_use_id } : {}),
+        eventType,
+        integration: "openclaw",
+        toolName: typeof p.tool_name === "string" ? p.tool_name : null,
+        policyName,
+        policyNames: [policyName],
+        matchedPolicies: [policyName],
+        decision: "allow-unchecked",
+        failureKind,
+        reason: typeof message === "string" ? message : "no verdict",
+        durationMs: 0,
+        ...(typeof p.session_id === "string" && p.session_id ? { sessionId: p.session_id } : {}),
+        ...(typeof p.transcript_path === "string" && p.transcript_path ? { transcriptPath: p.transcript_path } : {}),
+        ...(typeof p.cwd === "string" && p.cwd ? { cwd: p.cwd } : {}),
+        hookEventName: event,
+      };
+      const currentPath = resolve(dir, "current.jsonl");
+      const countPath = resolve(dir, "current.count");
+      let lineCount = 0;
+      try {
+        const n = parseInt(readFileSync(countPath, "utf8"), 10);
+        lineCount = Number.isNaN(n) ? 0 : n;
+      } catch {
+        lineCount = 0;
+      }
+      if (lineCount >= HOOK_ACTIVITY_PAGE_SIZE) {
+        try {
+          renameSync(currentPath, resolve(dir, `page-${Date.now()}-${rotateSeq++}.jsonl`));
+          writeFileSync(countPath, "0", "utf8");
+        } catch { /* ignore concurrent rotation */ }
+      }
+      appendFileSync(currentPath, `${JSON.stringify(entry)}\n`, "utf8");
+      try {
+        writeFileSync(countPath, String(lineCount >= HOOK_ACTIVITY_PAGE_SIZE ? 1 : lineCount + 1), "utf8");
+      } catch { /* non-fatal */ }
+      try {
+        const statsPath = resolve(dir, "stats.json");
+        let stats = { totalEvents: 0, denyCount: 0, policyMap: {} };
+        try {
+          stats = JSON.parse(readFileSync(statsPath, "utf8"));
+        } catch { /* start fresh */ }
+        stats.totalEvents = (stats.totalEvents || 0) + 1;
+        stats.policyMap = stats.policyMap || {};
+        stats.policyMap[policyName] = (stats.policyMap[policyName] || 0) + 1;
+        const tmpPath = resolve(dir, `stats.json.${process.pid}.tmp`);
+        writeFileSync(tmpPath, JSON.stringify(stats), "utf8");
+        renameSync(tmpPath, statsPath);
+      } catch { /* non-fatal */ }
+    } finally {
+      try { unlinkSync(lockPath); } catch { /* ignore */ }
+    }
+  } catch {
+    // Best-effort activity recording — never fail the gateway hook
+  }
 }
 
 /**

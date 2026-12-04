@@ -418,9 +418,13 @@ ledger before `pre_tool_call` returns a block. Re-entry with the same
 permit. A later API request acknowledges the instruction and proceeds. At most two
 distinct instruction scopes may interrupt one turn by default. Missing correlation
 IDs or ledger failure fail open for advisory instructions so a broken ledger cannot
-deadlock Hermes; a real `deny()` remains a hard block. Evaluator or protocol failure
-defaults to fail closed and may be changed per profile with
-`plugins.entries.failproofai.settings.failure_mode: allow`.
+deadlock Hermes; a real `deny()` remains a hard block. Evaluator failure (`unreachable`,
+`timeout`, `invalid`) follows the machine-wide `daemon.on_unavailable` setting in
+`~/.failproofai/config.json` (`"deny"` when absent) and may be overridden per profile
+with `plugins.entries.failproofai.settings.failure_mode: allow | deny` (each fail-open
+allow logs at error level and records `decision: "allow-unchecked"` with `failureKind` in
+`~/.failproofai/hook-activity/`); `protocol-mismatch` remains a hard deny even when set
+to `allow`.
 
 Install migrates only shell-hook entries carrying the FailproofAI marker or legacy
 `failproofai --hook` command. It preserves unrelated hooks and removes the old broad
@@ -524,7 +528,12 @@ verdict back. Every module in `openclaw-plugin/` imports only node built-ins and
 its siblings (a test copies the directory and loads it from the copy). Like Hermes
 it is **daemon-only** (`requiresHealthyDaemon`): install refuses without a daemon,
 and when no verdict comes back `before_tool_call` and `before_agent_run` **fail
-closed** (blocked, reason logged through `api.logger`) while `before_agent_finalize`
+closed** by default (blocked, reason logged through `api.logger`) or, when
+`daemon.on_unavailable` in `~/.failproofai/config.json` is `"allow"` (read directly with
+Node built-ins; missing or unreadable files default to `"deny"`), fail open on
+`unreachable`, `timeout`, and `invalid` failures (logging at error level and recording
+`decision: "allow-unchecked"` with `failureKind` in `~/.failproofai/hook-activity/`,
+while keeping `protocol-mismatch` as a hard deny); `before_agent_finalize`
 does not force a revise — that cannot bring the daemon back and would only loop the
 turn. All I/O is async: the gateway is a long-running multi-channel process. That
 also means **no short timer may decide that a pending connection is unreachable**: a
@@ -962,11 +971,29 @@ finish inside a quick `gh run watch` poll; check back or use a longer timeout.
 ### Enforcement routes through the daemon, and where it cannot
 
 On a machine that completed setup, **failproofaid is the only evaluator**. Setup requires
-the daemon, so `daemonConfigured` is true, and from there every way of not getting an
-answer denies — an unreachable socket *and* a protocol-version mismatch. There is no
+the daemon, so `daemonConfigured` is true, and from there by default
+(`daemon.on_unavailable: "deny"`, or absent in `~/.failproofai/config.json`) every way of
+not getting an answer denies — an unreachable socket, a timeout, an invalid response, *and*
+a protocol-version mismatch. There is no
 in-process fallback on that path: a second policy engine reachable by breaking the first
 is not a guarantee, and a machine where stopping one service silently disables every
 guardrail is not a guarded machine.
+
+An operator who prefers availability when `failproofaid` is down or overloaded can set
+`daemon.on_unavailable` to `"allow"` in `~/.failproofai/config.json` via
+`failproofai config --on-unavailable allow` (or interactively with
+`failproofai config --on-unavailable`). Every enforcement path reads it: the CLI `--hook`
+path (`bin/failproofai.mjs`), the OpenClaw plugin (`openclaw-plugin/hooks.js`), and the
+Hermes plugin (`hermes-plugin/__init__.py`, where a per-profile `failure_mode` overrides
+the machine setting for that profile). When set to `"allow"`, `unreachable`, `timeout`,
+and `invalid` daemon failures allow the call without policy checks, log at error level,
+record an activity entry in `~/.failproofai/hook-activity/` with
+`decision: "allow-unchecked"` and `failureKind`, and are counted in
+`failproofai config --status`. `protocol-mismatch` always stays a hard deny (`failproofai
+update` fixes it). The trade-off is explicit: when `daemon.on_unavailable` is `"allow"`,
+stopping `failproofaid` disables policy enforcement on that machine. Setting it is a
+human action guarded by `block-failproofai-commands` (both the `Write`/`Edit` state guard
+on `.failproofai/` paths and the `Bash` guard on the CLI).
 
 A version mismatch outside the supported range denies with a message naming the version
 and `failproofai update`, because the remedy differs from "the daemon is down". Inside the

@@ -101,7 +101,7 @@ manual recovery; updating does not automatically resend them.
         failproofai config --status
         ```
 
-        Restart or update `failproofaid`; rerun configuration when the CLI and daemon protocol versions differ. The configured daemon path fails closed by design.
+        Restart or update `failproofaid`; rerun configuration when the CLI and daemon protocol versions differ. The configured daemon path fails closed by default (`daemon.on_unavailable: "deny"`). If availability during daemon outages is more important than fail-closed enforcement on a machine, an operator can set `failproofai config --on-unavailable allow` (stopping the daemon will then disable enforcement until it is running again; `protocol-mismatch` remains a hard deny).
       </Tab>
     </Tabs>
   </Accordion>

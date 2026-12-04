@@ -45,8 +45,16 @@ import {
 } from "./daemon-service";
 import { deliveryHealth, type DeliveryHealth } from "./delivery-health";
 import { spoolBacklog } from "./flush-cli";
-import { isAgentTraced, readConfig, readCredentials, readVersionFile } from "./fp-config";
+import {
+  isAgentTraced,
+  readConfig,
+  readCredentials,
+  readDaemonOnUnavailable,
+  readVersionFile,
+  type DaemonOnUnavailable,
+} from "./fp-config";
 import { collectorHealthFile, customPoliciesDir } from "./fp-home";
+import { getAllHookActivityEntries } from "./hook-activity-store";
 import { configuredCustomPolicyPaths, findProjectConfigDir, projectEnabledPolicies, readMergedHooksConfig } from "./hooks-config";
 import { claudeCode, detectInstalledClis, listInstallableIds } from "./integrations";
 import { cloudPolicyStatus, notEnforcingReason, type NotEnforcingReason } from "./manager";
@@ -140,6 +148,10 @@ export interface StatusFacts {
     answering: boolean;
     /** `failproofai config` set this machine up to evaluate through the daemon only. */
     configured: boolean;
+    /** Operator setting for when failproofaid gives no verdict: `"deny"` (default) or `"allow"`. */
+    onUnavailable?: DaemonOnUnavailable;
+    /** Count of tool calls allowed without policy evaluation (`decision === "allow-unchecked"`). */
+    uncheckedAllows?: number;
     /** The daemon version recorded at install. */
     version?: string;
     skew: { installed: string; expected: string } | null;
@@ -302,6 +314,13 @@ export function summarizePolicySources(cwd?: string): StatusPolicies {
 export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFacts> {
   const now = deps.now ?? Date.now();
   const cwd = deps.cwd ?? process.cwd();
+  const config = readConfig();
+  let uncheckedAllows = 0;
+  try {
+    uncheckedAllows = getAllHookActivityEntries().filter((e) => e.decision === "allow-unchecked").length;
+  } catch {
+    uncheckedAllows = 0;
+  }
 
   const daemon: StatusFacts["daemon"] = {
     supported: isDaemonSupportedPlatform(),
@@ -309,6 +328,8 @@ export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFa
     service: (deps.daemonStatus ?? daemonServiceStatus)(),
     answering: (deps.daemonAnswering ?? daemonSocketPresent)(),
     configured: isDaemonConfigured(),
+    onUnavailable: readDaemonOnUnavailable(config),
+    uncheckedAllows,
     version: readVersionFile()?.daemon,
     skew: daemonVersionSkew(),
     checkCommand: daemonStatusCommand(),
@@ -362,7 +383,6 @@ export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFa
     };
   }
 
-  const config = readConfig();
   const known = listInstallableIds();
   let detected: Set<string>;
   try {
@@ -467,6 +487,13 @@ export interface StatusAttention {
 export function pickStatusAttention(facts: StatusFacts): StatusAttention | null {
   const { daemon, cloud, delivery, policies } = facts;
   if (daemon.configured && !daemon.answering) {
+    if (daemon.onUnavailable === "allow") {
+      return {
+        severity: "caution",
+        text: "failproofaid is not answering, so tool calls are allowed without policy checks.",
+        fix: "failproofai config",
+      };
+    }
     return { severity: "fail", text: "failproofaid is not answering, so every tool call is denied.", fix: "failproofai config" };
   }
   if (policies.refusedPacks > 0) {
@@ -663,8 +690,20 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
     return `${kit.off} Not enforcing: ${codex.untrusted === codex.total ? "hooks not trusted" : `${codex.untrusted} of ${codex.total} hooks not trusted`}`;
   };
 
+  const uncheckedCount = daemon.uncheckedAllows ?? 0;
+  const showFallback = daemon.onUnavailable === "allow" || uncheckedCount > 0;
+  const fallbackValue = (): string => {
+    const base =
+      daemon.onUnavailable === "allow"
+        ? kit.caution("Allow without policy checks when failproofaid is unavailable")
+        : "Deny when failproofaid is unavailable";
+    if (uncheckedCount === 0) return base;
+    return `${base} (${many(uncheckedCount, "unchecked allow")} recorded)`;
+  };
+
   const machineRows: Array<[string, string]> = [
     ["daemon", daemonValue()],
+    ...(showFallback ? [["fallback", fallbackValue()] as [string, string]] : []),
     ["paused", facts.pauses.length === 0 ? "No" : many(facts.pauses.length, "session")],
     // One row per pause, under the value column: the id is what
     // `--resume --session <id>` needs, so it is never folded into a count.

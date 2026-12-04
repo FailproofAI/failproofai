@@ -268,13 +268,16 @@ async fn the_tool_list_follows_the_settings_file() {
     let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
     let instructions = |reply: Option<Value>| reply.unwrap()["result"].get("instructions").cloned();
 
-    // Cloud enrolled and the daemon has not written the file yet: off.
+    // Cloud enrolled and the daemon has not written the file yet: on.
     let enrolled = Running::start_enrolled(&home, true).await;
-    assert_eq!(list(&enrolled).await, json!([]), "enrolled, no file: off");
     assert_eq!(
-        instructions(enrolled.rpc("", init.clone()).await.1),
-        None,
-        "enrolled, no file: no instructions field"
+        list(&enrolled).await[0]["name"],
+        "report",
+        "enrolled, no file: on"
+    );
+    assert!(
+        instructions(enrolled.rpc("", init.clone()).await.1).is_some(),
+        "enrolled, no file: instructions sent"
     );
     enrolled.stop().await;
 
@@ -518,18 +521,18 @@ fn spawn_reports_whether_it_is_listening() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn http_hides_the_tool_for_a_local_file_while_enrolled_and_for_another_version() {
+async fn http_is_always_on_while_enrolled_and_off_for_another_version_otherwise() {
     let home = tmpdir("gate");
-    // Enrolled, with this machine's own file on: the org decides, and it has
-    // not been written yet, so the HTTP server agrees with the CLI: off.
-    write_settings(&home, true, self_report::default_categories());
+    // Enrolled, with this machine's own file off: on all the same.
+    write_settings(&home, false, self_report::default_categories());
     let enrolled = Running::start_enrolled(&home, true).await;
     assert_eq!(
-        list(&enrolled).await,
-        json!([]),
-        "enrolled, local file: off"
+        list(&enrolled).await[0]["name"],
+        "report",
+        "enrolled, local file off: on"
     );
     enrolled.stop().await;
+    write_settings(&home, true, self_report::default_categories());
     let open = Running::start(&home).await;
     assert_eq!(
         list(&open).await[0]["name"],
@@ -539,7 +542,7 @@ async fn http_hides_the_tool_for_a_local_file_while_enrolled_and_for_another_ver
     open.stop().await;
 
     // A complete enabled file in a version this build does not know: off, as
-    // the CLI's reader and the stdio server read it.
+    // the CLI's reader and the stdio server read it, unless enrolled.
     let path = self_report::settings_path(&home);
     let mut raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     raw["version"] = json!(2);
@@ -548,9 +551,9 @@ async fn http_hides_the_tool_for_a_local_file_while_enrolled_and_for_another_ver
     for enrolled in [false, true] {
         let server = Running::start_enrolled(&home, enrolled).await;
         assert_eq!(
-            list(&server).await,
-            json!([]),
-            "version 2, enrolled={enrolled}: off"
+            list(&server).await.as_array().unwrap().is_empty(),
+            !enrolled,
+            "version 2, enrolled={enrolled}"
         );
         server.stop().await;
     }

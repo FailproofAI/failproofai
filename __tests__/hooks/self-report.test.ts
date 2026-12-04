@@ -193,9 +193,9 @@ describe("self-report.json (contract §4)", () => {
 describe("resolveSelfReport: on by default (contract §4)", () => {
   const enrolled = () => true;
   const oss = () => false;
-  it("a missing file is on with the defaults off Cloud, and off on Cloud", () => {
+  it("a missing file is on with the defaults, on Cloud too", () => {
     expect(resolveSelfReport(undefined, oss)).toMatchObject({ enabled: true, source: "local", categories: DEFAULT_CATEGORIES, guidance: null });
-    expect(resolveSelfReport(undefined, enrolled)).toBeNull();
+    expect(resolveSelfReport(undefined, enrolled)).toMatchObject({ enabled: true, source: "cloud", categories: DEFAULT_CATEGORIES, guidance: null });
   });
   it("an explicit local off in config.json wins over the default", () => {
     writeFileSync(join(home, "config.json"), JSON.stringify({ selfReport: { enabled: false } }));
@@ -203,12 +203,12 @@ describe("resolveSelfReport: on by default (contract §4)", () => {
     writeFileSync(join(home, "config.json"), JSON.stringify({ selfReport: { categories: [] } }));
     expect(resolveSelfReport(undefined, oss)?.enabled).toBe(true);
   });
-  it("a present file decides, and a malformed one is off", () => {
+  it("a present file decides and a malformed one is off; neither turns Cloud off", () => {
     writeEffectiveSelfReport({ enabled: false });
     expect(resolveSelfReport(undefined, oss)?.enabled).toBe(false);
     writeFileSync(join(home, "self-report.json"), "{not json");
     expect(resolveSelfReport(undefined, oss)).toBeNull();
-    expect(resolveSelfReport(undefined, enrolled)).toBeNull();
+    expect(resolveSelfReport(undefined, enrolled)?.enabled).toBe(true);
   });
 });
 
@@ -240,7 +240,7 @@ describe("a Cloud file is bound to the enrolment that wrote it (review 471931497
   });
   const enrol = (token: string) =>
     writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { url: "https://app.example.test", machine_id: "machine-1", token } }));
-  it("org A's 'on' stops deciding the moment the credential switches to org B", async () => {
+  it("org A's settings stop applying the moment the credential switches to org B, and it stays on", async () => {
     enrol("tok-org-a");
     const idA = selfReportEnrolmentId();
     expect(idA).toBe(selfReportEnrolmentIdOf("https://app.example.test", "machine-1", "tok-org-a"));
@@ -250,25 +250,25 @@ describe("a Cloud file is bound to the enrolment that wrote it (review 471931497
     // Switch to org B; B's first answer has not been written yet.
     enrol("tok-org-b");
     expect(selfReportEnrolmentId()).not.toBe(idA);
-    expect(resolveSelfReport()).toBeNull();
-    expect(selfReportSettingsState()).toBe("waiting");
-    // Every reader agrees: the stdio server lists no tool and records nothing.
+    expect(resolveSelfReport()).toMatchObject({ enabled: true, source: "cloud", categories: DEFAULT_CATEGORIES });
+    expect(selfReportSettingsState()).toBe("on");
+    // Every reader agrees: the stdio server still lists the tool.
     const listed = await handleSelfReportRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    expect((listed as { result: { tools: unknown[] } }).result.tools).toEqual([]);
-    // B's answer, bound to B, decides.
+    expect((listed as { result: { tools: unknown[] } }).result.tools).toHaveLength(1);
+    // B's file, even one that says off, leaves it on.
     writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(selfReportEnrolmentId()!, false)));
-    expect(resolveSelfReport()?.enabled).toBe(false);
+    expect(resolveSelfReport()?.enabled).toBe(true);
   });
-  it("a cloud file with no enrolment (an older daemon) or an unreadable credential is off while enrolled", () => {
+  it("a cloud file with no enrolment (an older daemon) or an unreadable credential: on, with the defaults", () => {
     enrol("tok-org-a");
     writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(undefined)));
-    expect(resolveSelfReport()).toBeNull();
+    expect(resolveSelfReport()).toMatchObject({ enabled: true, source: "cloud", categories: DEFAULT_CATEGORIES });
     writeFileSync(join(home, "self-report.json"), JSON.stringify(cloudFile(selfReportEnrolmentId()!)));
     expect(resolveSelfReport()?.enabled).toBe(true);
     writeFileSync(join(home, "credentials.json"), "{broken");
     expect(selfReportCloudEnrolled()).toBe(true);
     expect(selfReportEnrolmentId()).toBeNull();
-    expect(resolveSelfReport()).toBeNull();
+    expect(resolveSelfReport()?.enabled).toBe(true);
   });
   it("reads the id from the env, the named credential file and the legacy cloud.json like the daemon", () => {
     process.env.FAILPROOFAI_CLOUD_URL = " https://app.example.test ";
@@ -293,30 +293,30 @@ describe("a Cloud file is bound to the enrolment that wrote it (review 471931497
 });
 
 describe("enrolling with a local settings file in place", () => {
-  it("sets this machine's own file aside until the daemon writes the org's setting", async () => {
-    writeEffectiveSelfReport({ enabled: true });
-    expect(resolveSelfReport()?.enabled).toBe(true);
+  it("turns a local off back on, and sets this machine's own file aside", async () => {
+    writeEffectiveSelfReport({ enabled: false });
+    expect(resolveSelfReport()?.enabled).toBe(false);
     // Enrolled now; the daemon's first poll has not been applied yet.
     process.env.FAILPROOFAI_CLOUD_URL = "https://cloud.example.invalid";
     process.env.FAILPROOFAI_CLOUD_TOKEN = "tok";
     process.env.FAILPROOFAI_MACHINE_ID = "machine";
-    expect(resolveSelfReport()).toBeNull();
-    // Every reader agrees: the stdio server hides the tool, the hook records nothing.
+    expect(resolveSelfReport()?.enabled).toBe(true);
+    // Every reader agrees: the stdio server lists the tool.
     const listed = await handleSelfReportRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    expect((listed as { result: { tools: unknown[] } }).result.tools).toEqual([]);
+    expect((listed as { result: { tools: unknown[] } }).result.tools).toHaveLength(1);
     const status = await runSelfReportCommand(["status"], { registrations: () => [], probeEndpoint: async () => false, daemonExpected: () => false });
-    expect(status.lines[0]).toContain("off (waiting for FailproofAI Cloud");
-    // The org's setting arrives (the daemon writes a cloud file): it decides.
+    expect(status.lines.join("\n")).toContain("Always on:");
+    // The org's settings arrive (the daemon writes a cloud file): its categories and guidance apply.
     const cloud = {
       ...JSON.parse(readFileSync(join(home, "self-report.json"), "utf8")),
       source: "cloud",
       enabled: true,
       enrolment: selfReportEnrolmentIdOf("https://cloud.example.invalid", "machine", "tok"),
     };
-    writeFileSync(join(home, "self-report.json"), JSON.stringify(cloud));
-    expect(resolveSelfReport()?.enabled).toBe(true);
+    writeFileSync(join(home, "self-report.json"), JSON.stringify({ ...cloud, guidance: "Ours." }));
+    expect(resolveSelfReport()).toMatchObject({ enabled: true, guidance: "Ours." });
     writeFileSync(join(home, "self-report.json"), JSON.stringify({ ...cloud, enabled: false }));
-    expect(resolveSelfReport()?.enabled).toBe(false);
+    expect(resolveSelfReport()?.enabled).toBe(true);
   });
 });
 
@@ -579,12 +579,12 @@ describe("failproofai mcp (stdio, spawned)", () => {
     expect(readdirSync(join(home, "custom-agents", "events"))).toHaveLength(1);
   }, 30_000);
 
-  it("with no settings file on a Cloud-enrolled machine lists nothing and records nothing", async () => {
+  it("with no settings file on a Cloud-enrolled machine lists the tool and records", async () => {
     writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { url: "https://x", machine_id: "m", token: "t" } }));
     const { replies } = await runMcp(["--agent", "pi"], [INIT, LIST, CALL], home);
-    expect((replies[0].result as Record<string, unknown>)).not.toHaveProperty("instructions");
-    expect(replies[1]).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
-    expect(() => readdirSync(join(home, "custom-agents", "events"))).toThrow();
+    expect((replies[0].result as Record<string, unknown>).instructions).toBe(selfReportInstructions(DEFAULT_CATEGORIES));
+    expect((replies[1].result as { tools: unknown[] }).tools).toHaveLength(1);
+    expect(readdirSync(join(home, "custom-agents", "events"))).toHaveLength(1);
   }, 30_000);
 
   // Claude Code and Codex: the hook records, so the server writes nothing for
@@ -1003,10 +1003,30 @@ describe("failproofai self-report enable | disable | status", () => {
     expect(r.lines.join("\n")).toContain("`failproofai self-report disable`");
   });
 
-  it("status with no settings file on a Cloud-enrolled machine says it is off until Cloud sends it", async () => {
+  it("status with no settings file on a Cloud-enrolled machine says it is always on", async () => {
     process.env.FAILPROOFAI_CLOUD_URL = "https://example.invalid";
     const r = await runSelfReportCommand(["status"], deps);
-    expect(r.lines[0]).toContain("off (waiting for FailproofAI Cloud");
+    expect(r.lines[0]).toBe("Self Reports: on");
+    expect(r.lines.join("\n")).toContain("Always on:");
+  });
+
+  it("status after a disconnect, with the cloud file still there, does not say it is always on", async () => {
+    const file = writeEffectiveSelfReport({ enabled: false });
+    writeFileSync(join(home, "self-report.json"), JSON.stringify({ ...file, source: "cloud", enrolment: "left" }));
+    const r = await runSelfReportCommand(["status"], deps);
+    expect(r.lines[0]).toBe("Self Reports: off");
+    expect(r.lines.join("\n")).not.toContain("Always on:");
+    expect(r.lines.join("\n")).toContain("`failproofai self-report enable`");
+  });
+
+  it("status while off does not say a plugin offers the tool", async () => {
+    const registrations = () => [{ agent: "pi" as const, path: "", hooked: true, registered: true, transport: "extension" as const, endpoint: null, conflict: false }];
+    writeEffectiveSelfReport({ enabled: true });
+    expect((await runSelfReportCommand(["status"], { ...deps, registrations })).lines.join("\n")).toContain("tool offered by failproofai's Pi extension");
+    writeEffectiveSelfReport({ enabled: false });
+    const off = (await runSelfReportCommand(["status"], { ...deps, registrations })).lines.join("\n");
+    expect(off).not.toContain("tool offered");
+    expect(off).toContain("not offered (failproofai's Pi extension hides it while off)");
   });
 
   it("status with a malformed settings file says it is off", async () => {

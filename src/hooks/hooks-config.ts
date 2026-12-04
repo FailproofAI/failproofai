@@ -187,6 +187,21 @@ export function readScopedHooksConfig(scope: HookScope, cwd?: string): HooksConf
 }
 
 /**
+ * Drop `names` from the user-scope `enabledPolicies`, in either spelling.
+ *
+ * The pack's record is where a selection lives; this key is a leftover from
+ * before packs. Left in place after its policy (or the pack) is removed, setup
+ * and `update` read it as a choice still standing and turn the policy back on.
+ */
+export function forgetUserPolicies(names: readonly string[]): void {
+  const gone = new Set(names);
+  const config = readScopedHooksConfig("user");
+  const enabled = Array.isArray(config.enabledPolicies) ? config.enabledPolicies : [];
+  const kept = enabled.filter((n) => !gone.has(n.startsWith("failproofai/") ? n.slice("failproofai/".length) : n));
+  if (kept.length !== enabled.length) writeScopedHooksConfig({ ...config, enabledPolicies: kept }, "user");
+}
+
+/**
  * `enabledPolicies` from this project's own config files (`project` and
  * `local`), without the user scope. A pack is installed per user, so these are
  * the names a project enabled that no per-user pack was ever asked to carry.

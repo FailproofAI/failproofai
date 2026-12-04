@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -768,6 +769,38 @@ describe("runConfigureWizard", () => {
       expect(vi.mocked(installHooks).mock.calls[0]![0]).toEqual(["block-kubectl", "some-pack-policy"]);
     } finally {
       rmSync(cfgPath, { force: true });
+    }
+  });
+
+  it("passes no names once a pack is installed: its record is the selection, and a leftover would turn removed policies back on", async () => {
+    const cfgPath = resolve(fileHome, ".failproofai", "policies-config.json");
+    const packs = resolve(fileHome, "packs-installed");
+    const saved = process.env.FAILPROOFAI_PACK_DIR;
+    mkdirSync(dirname(cfgPath), { recursive: true });
+    mkdirSync(resolve(packs, "artifacts"), { recursive: true });
+    const artifact = "export const hooks = [];\n";
+    const digest = createHash("sha256").update(artifact).digest("hex");
+    writeFileSync(resolve(packs, "artifacts", `${digest}.mjs`), artifact);
+    writeFileSync(
+      resolve(packs, "installed.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        packs: [{
+          id: "FailproofAI/policies", version: "2.1.0", source: "github:FailproofAI/policies@2.1.0", entry: `artifacts/${digest}.mjs`, sha256: digest,
+          policies: [{ name: "block-sudo", description: "d", category: "Security", defaultEnabled: true, match: {} }], enabled: [],
+        }],
+      }),
+    );
+    writeFileSync(cfgPath, JSON.stringify({ enabledPolicies: ["block-sudo"] }));
+    process.env.FAILPROOFAI_PACK_DIR = packs;
+    try {
+      await runConfigureWizard(ttyIO());
+      expect(vi.mocked(installHooks).mock.calls[0]![0]).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.FAILPROOFAI_PACK_DIR;
+      else process.env.FAILPROOFAI_PACK_DIR = saved;
+      rmSync(cfgPath, { force: true });
+      rmSync(packs, { recursive: true, force: true });
     }
   });
 

@@ -51,7 +51,7 @@ on failure a `{"error": …, "exit_code": …}` object on **stdout** too; human 
 
 **Getting started**
 
-* `fp --base-url https://cloud.example.com login` — authorize from a browser, or use an emailed code
+* `fp --base-url https://cloud.example.com login` — authorize from a browser
 * `fp whoami` — confirm who you are and your permissions
 * `fp --json sessions --since 24h` — run a query (results are newest-first)
 
@@ -384,7 +384,7 @@ def main(
     # `fp --base-url https://dash.internal --insecure login` against a self-signed
     # dev box — the use its own help text names — left verification off for the
     # next `fp --base-url https://app.befailproof.ai login`, which is the request
-    # that carries the OTP and receives the session token, and for `fp keys
+    # that receives the session token, and for `fp keys
     # create`, which carries a freshly minted API key in the body. `clear_token`
     # deliberately preserves `insecure` across a logout, so it outlived the
     # session it was set for. An explicit flag still wins, for both values.

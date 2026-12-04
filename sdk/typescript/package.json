@@ -1,6 +1,6 @@
 {
   "name": "@failproofai/sdk",
-  "version": "0.0.1-beta.3",
+  "version": "0.0.1-beta.4",
   "description": "Emit agent telemetry to FailproofAI Cloud \u2014 zero-dependency, Node stdlib only",
   "keywords": [
     "agents",
@@ -402,6 +402,6 @@
   },
   "overrides": {
     "cross-spawn": "7.1.0",
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.9"
   }
 }

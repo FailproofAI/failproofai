@@ -79,7 +79,6 @@ otp_code() { # <email> -> the code from the newest sign-in email
     [ -n "$id" ] && break
     sleep 0.5
   done
-  # The CLI's email spaces its digits out; the browser's does not.
   curl -s "$MAILPIT/api/v1/message/$id" | python3 -c 'import sys,json,re;print(re.search(r"\b(\d(?: ?\d){5})\b",json.load(sys.stdin)["Text"]).group(1).replace(" ",""))'
 }
 
@@ -167,9 +166,6 @@ fp_plain() { # <base-url> <fp args...>, no terminal
 saved() { python3 -c "import json;print(json.load(open('$FP_DIR/cli-auth.json')).get('$1') or '')" 2>/dev/null; }
 reset_fp() { rm -rf "$FP_DIR"; }
 
-EMAIL_STEP=wait:tab\ SSO
-TO_EMAIL=wait:waiting\ for\ you,key:tab,$EMAIL_STEP
-
 # ═════════════════════════════════════════════════════════════════════════════
 head1 "PHASE 0 — preconditions"
 curl -s -m 5 -o /dev/null "$DASH/login" && ok "dashboard is up on $DASH" || bad "dashboard is up" "$DASH/login"
@@ -200,8 +196,7 @@ person "$ONE_SESSION" approve "{\"link_token\":\"$LINK\"}" >/dev/null
 eq "approve answered 200" "$(cat "$OUT/status")" "200"
 T=$(wait_done first)
 eq "fp exited 0" "$(cat "$OUT/first.rc")" "0"
-has "it starts on the link, offering the email" "$T" "tab use email"
-hasnt "…without asking for an email first" "$T" "send a code"
+hasnt "it starts on the link, and offers no emailed code" "$T" "use email"
 has "no display here, so it says the link works anywhere" "$T" "open this link on any device"
 has "it waited with a countdown" "$T" "waiting for you to authorize"
 has "it says it signed in" "$T" "signed in"
@@ -231,7 +226,7 @@ head1 "PHASE 2 — signed in already: no asking; --force asks again"
 run_fp again "wait:$ONE" "$DASH" -- login
 T=$(wait_done again)
 eq "fp exited 0" "$(cat "$OUT/again.rc")" "0"
-hasnt "no asking someone already signed in" "$T" "tab use email"
+hasnt "no asking someone already signed in" "$T" "waiting for you"
 run_fp force "wait:waiting for you,key:esc" "$DASH" -- login --force
 T=$(wait_done force)
 eq "--force asks, and esc leaves it" "$(cat "$OUT/force.rc")" "0"
@@ -260,34 +255,26 @@ eq "--org skips the picker" "$(saved org)" "fp-b-$STAMP"
 hasnt "…no picker shown" "$T" "choose your org"
 
 # ═════════════════════════════════════════════════════════════════════════════
-head1 "PHASE 4 — the email code still works, with tab and with --email"
+head1 "PHASE 4 — no emailed code, and no terminal: the link goes to stderr"
 reset_fp
 MAILED="fp-mail-$STAMP@example.test"
 curl -s -X DELETE "$MAILPIT/api/v1/search?query=to:$MAILED" >/dev/null || true
-rm -f "$OUT/code"
-run_fp menu_mail "$TO_EMAIL,type:$MAILED,key:enter,wait:enter the 6-digit code,typefile:$OUT/code,key:enter" "$DASH" -- login
-CODE=$(otp_code "$MAILED"); echo "$CODE" > "$OUT/code"
-T=$(wait_done menu_mail)
-eq "fp exited 0" "$(cat "$OUT/menu_mail.rc")" "0"
-eq "the emailed code signed in" "$(saved email)" "$MAILED"
-has "…after starting on the link" "$T" "/cli/authorize"
-eq "the email code path sends no sign-in alert" "$(sign_in_mails "$MAILED")" "0"
-reset_fp
-curl -s -X DELETE "$MAILPIT/api/v1/search?query=to:$MAILED" >/dev/null || true
-rm -f "$OUT/code"
-run_fp flag_mail "wait:enter the 6-digit code,typefile:$OUT/code,key:enter" "$DASH" -- login --email "$MAILED"
-CODE=$(otp_code "$MAILED"); echo "$CODE" > "$OUT/code"
-T=$(wait_done flag_mail)
-eq "--email signed in" "$(saved email)" "$MAILED"
-hasnt "--email skips the asking" "$T" "tab SSO"
-hasnt "…and never asks for a link" "$T" "/cli/authorize"
-reset_fp
-OUTPUT=$(env -u FP_TOKEN -u FP_API_KEY NO_COLOR=1 FP_ANALYTICS_DISABLED=1 FP_HOME="$FP_DIR" "$FP" --base-url "$DASH" login </dev/null 2>&1)
-hasnt "no terminal: no offer of a browser" "$OUTPUT" "tab SSO"
-hasnt "no terminal: no link" "$OUTPUT" "/cli/authorize"
+OUTPUT=$(fp_plain "$DASH" login --email "$MAILED" </dev/null 2>&1); RC=$?
+eq "--email exits 2" "$RC" "2"
+has "…saying emailed codes are gone" "$OUTPUT" "emailed codes were removed"
+eq "…and mails nothing" "$(curl -s "$MAILPIT/api/v1/search?query=to:$MAILED" | jqp '["messages_count"]')" "0"
+unthrottle
+SSH_TTY=e2e fp_plain "$DASH" --json login --org "fp-one-$STAMP" </dev/null >"$OUT/pipe.out" 2>"$OUT/pipe.err" &
+PIPE_PID=$!
+for _ in $(seq 1 40); do URL=$(grep -ao 'http[^ ]*/cli/authorize?r=[0-9a-f]*' "$OUT/pipe.err"); [ -n "$URL" ] && break; sleep 0.25; done
+eq "nothing on stdout while it waits" "$(cat "$OUT/pipe.out")" ""
+person "$ONE_SESSION" approve "{\"link_token\":\"$(link_token "$URL")\"}" >/dev/null
+wait "$PIPE_PID"; eq "no terminal: exits 0 once approved" "$?" "0"
+eq "…stdout is the answer and nothing else" "$(jqp '["email"]' < "$OUT/pipe.out")" "$ONE"
+eq "…signed in" "$(saved email)" "$ONE"
 
 # ═════════════════════════════════════════════════════════════════════════════
-head1 "PHASE 5 — not authorized: enter for a new link, tab back to the email, esc to leave"
+head1 "PHASE 5 — not authorized: enter for a new link, esc to leave"
 reset_fp
 run_fp deny "url,wait:not authorized,key:enter,url" "$DASH" -- login
 LINK1=$(link_token "$(wait_url deny)")
@@ -301,62 +288,12 @@ eq "fp exited 0 on the new link" "$(cat "$OUT/deny.rc")" "0"
 eq "signed in" "$(saved email)" "$ONE"
 eq "the denied request stays denied" "$(request_status "$LINK1")" "denied"
 reset_fp
-BEFORE=$(sessions_of "$ONE")
-run_fp back "url,wait:not authorized,key:tab,$EMAIL_STEP,key:esc" "$DASH" -- login
-LINK=$(link_token "$(wait_url back)")
-person "$ONE_SESSION" deny "{\"link_token\":\"$LINK\"}" >/dev/null
-T=$(wait_done back)
-eq "tab went back to the email, and esc left" "$(cat "$OUT/back.rc")" "0"
-has "…calmly" "$T" "cancelled"
-eq "…with nothing saved" "$(saved session_token)" ""
-reset_fp
 run_fp leave "url,wait:not authorized,key:esc" "$DASH" -- login
 LINK=$(link_token "$(wait_url leave)")
 person "$ONE_SESSION" deny "{\"link_token\":\"$LINK\"}" >/dev/null
 T=$(wait_done leave)
 eq "esc at not authorized leaves, like everywhere else" "$(cat "$OUT/leave.rc")" "0"
 has "…calmly" "$T" "cancelled"
-
-# Tab goes to the email and back, and it stays the same link: another each time would spend the
-# rate limit, leave rows behind, and open another browser tab.
-reset_fp
-ROWS=$(sql "select count(*) from cli_login_requests")
-run_fp toggle "url,$TO_EMAIL,type:half@,key:tab,url,wait:waiting for you,key:tab,wait:half@,key:tab,url,wait:waiting for you" "$DASH" -- login
-LINK=$(link_token "$(wait_url toggle)")
-until [ "$(grep -ao 'cli/authorize?r=' "$OUT/toggle.log" | wc -l)" = 3 ]; do sleep 0.1; done
-person "$ONE_SESSION" approve "{\"link_token\":\"$LINK\"}" >/dev/null
-T=$(wait_done toggle)
-eq "tab there and back still signs in" "$(cat "$OUT/toggle.rc")" "0"
-has "…what was typed came back" "$(transcript toggle | sed -n '/waiting for you/,$p')" "half@"
-eq "…the same link every time" "$(grep -aoP 'authorize\?r=\K[0-9a-f]{64}' "$OUT/toggle.log" | sort -u | wc -l)" "1"
-eq "…one request on the server" "$(sql "select count(*) from cli_login_requests")" "$((ROWS + 1))"
-eq "…signed in" "$(saved email)" "$ONE"
-
-# Approved while the person was back at the email: coming back finds it.
-reset_fp
-run_fp later "url,wait:waiting for you,key:tab,wait:send a code,sleep:4,key:tab" "$DASH" -- login
-LINK=$(link_token "$(wait_url later)")
-until transcript later | sed -n '/waiting for you/,$p' | grep -q 'send a code'; do sleep 0.1; done
-person "$ONE_SESSION" approve "{\"link_token\":\"$LINK\"}" >/dev/null
-sleep 1
-eq "an approval given at the email waits" "$(request_status "$LINK")" "approved"
-T=$(wait_done later)
-eq "…and coming back collects it" "$(cat "$OUT/later.rc")" "0"
-eq "…signed in" "$(saved email)" "$ONE"
-eq "…the request spent" "$(request_status "$LINK")" "claimed"
-
-# Left at the email with the approval unclaimed: nobody collects it, so it makes nothing.
-reset_fp
-BEFORE=$(sessions_of "$ONE")
-run_fp nocollect "url,wait:waiting for you,key:tab,wait:send a code,sleep:3,key:esc" "$DASH" -- login
-LINK=$(link_token "$(wait_url nocollect)")
-until transcript nocollect | sed -n '/waiting for you/,$p' | grep -q 'send a code'; do sleep 0.1; done
-person "$ONE_SESSION" approve "{\"link_token\":\"$LINK\"}" >/dev/null
-T=$(wait_done nocollect)
-eq "esc at the email with an approval waiting exits 0" "$(cat "$OUT/nocollect.rc")" "0"
-eq "…and no session is made" "$(sessions_of "$ONE")" "$BEFORE"
-eq "…nothing saved" "$(saved session_token)" ""
-eq "…and no session" "$(sessions_of "$ONE")" "$BEFORE"
 
 # ═════════════════════════════════════════════════════════════════════════════
 head1 "PHASE 6 — a link that expires offers a fresh one"
@@ -530,7 +467,7 @@ eq "the handler got exactly the link" "$(cat "$OUT/opened" 2>/dev/null)" "$URL"
 has "…and the link is on screen as well" "$T" "if nothing appears, open this link"
 
 # ═════════════════════════════════════════════════════════════════════════════
-head1 "PHASE 10 — a Cloud without this: the email code takes over, and nothing is minted"
+head1 "PHASE 10 — a Cloud without this: says to upgrade it, and nothing is minted"
 python3 - "$OUT/stub.port" <<'PY' &
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -545,18 +482,18 @@ PY
 STUB_PID=$!
 for _ in $(seq 1 40); do [ -s "$OUT/stub.port" ] && break; sleep 0.1; done
 reset_fp
-run_fp old404 "wait:no browser login,wait:send a code,key:esc" "http://127.0.0.1:$(cat "$OUT/stub.port")" -- login
+run_fp old404 "wait:too old" "http://127.0.0.1:$(cat "$OUT/stub.port")" -- login
 T=$(wait_done old404)
-eq "a Cloud with no such route falls through to the email step" "$(cat "$OUT/old404.rc")" "0"
-has "…saying why" "$T" "this Cloud has no browser login yet"
+eq "a Cloud with no such route is an error" "$(cat "$OUT/old404.rc")" "4"
+has "…saying what to do" "$T" "upgrade that install, or use an API key"
 if [ -n "$CLOUD_1090" ]; then
   reset_fp
   KEYS_BEFORE=$(docker exec "$PG_1090" psql -U postgres -d agenteye -tAc "select count(*) from api_keys where created_via = 'cli_login'")
   STARTED_BEFORE=$(docker exec "$PG_1090" psql -U postgres -d agenteye -tAc "select count(*) from cli_login_requests")
-  run_fp old1090 "wait:no browser login,wait:send a code,key:esc" "$CLOUD_1090" -- login
+  run_fp old1090 "wait:too old" "$CLOUD_1090" -- login
   T=$(wait_done old1090)
-  eq "a Cloud with only \`failproofai config\`'s login falls through too" "$(cat "$OUT/old1090.rc")" "0"
-  has "…saying why" "$T" "this Cloud has no browser login yet"
+  eq "a Cloud with only \`failproofai config\`'s login is an error too" "$(cat "$OUT/old1090.rc")" "4"
+  has "…saying what to do" "$T" "upgrade that install, or use an API key"
   hasnt "…never offering its machine-key link" "$T" "/cli/authorize"
   eq "…its request is left pending, for nobody" "$(docker exec "$PG_1090" psql -U postgres -d agenteye -tAc "select count(*) from cli_login_requests where status <> 'pending'")" "0"
   eq "…one row, as the old route always makes" "$(docker exec "$PG_1090" psql -U postgres -d agenteye -tAc "select count(*) from cli_login_requests")" "$((STARTED_BEFORE + 1))"

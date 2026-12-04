@@ -13,8 +13,12 @@
  * description, come from `$FAILPROOFAI_HOME/self-report.json` — the one local
  * settings file the daemon (Cloud-managed machines) or `failproofai
  * self-report enable` writes. When the file is missing, unreadable or says the
- * feature is off, the default categories are used: a developer who put the
- * tool in their own agent's tool list has already decided to offer it.
+ * feature is off, the spec carries the default categories.
+ *
+ * Whether a report is recorded is `selfReportEnabled()`: on by default, always
+ * on for a machine connected to FailproofAI Cloud, and off on any other machine
+ * that was turned off (`failproofai self-report disable`). While off the tool
+ * still answers `Recorded.` and records nothing.
  *
  * Framework tools built on these live on the adapter subpaths:
  * `selfReportTool()` from `@failproofai/sdk/ai`, `/langchain`, `/mastra` and
@@ -117,6 +121,61 @@ export function selfReportSettings(): SelfReportSettings {
   };
 }
 
+type JsonFile = { state: "missing" | "unreadable" } | { state: "ok"; value: unknown };
+
+function readJson(path: string): JsonFile {
+  try {
+    return { state: "ok", value: JSON.parse(readFileSync(path, "utf8")) as unknown };
+  } catch (error) {
+    return { state: (error as { code?: unknown } | null)?.code === "ENOENT" ? "missing" : "unreadable" };
+  }
+}
+
+const recordOf = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+/**
+ * Is this machine connected to FailproofAI Cloud? The CLI's
+ * `selfReportCloudEnrolled` and the daemon's `Enrolment::resolve`: a credential
+ * that cannot be read counts as connected.
+ */
+function cloudConnected(home: string, config: Record<string, unknown>): boolean {
+  if (process.env.FAILPROOFAI_CLOUD_URL?.trim()) return true;
+  if (recordOf(config.mode)?.kind === "oss") return false;
+  const override = process.env.FAILPROOFAI_CLOUD_CREDENTIALS;
+  if (override) return readJson(override).state !== "missing";
+  const creds = readJson(join(home, "credentials.json"));
+  if (creds.state === "missing") return readJson(join(home, "cloud.json")).state !== "missing";
+  const body = creds.state === "ok" ? recordOf(creds.value) : null;
+  return body === null || (body.cloud !== undefined && body.cloud !== null);
+}
+
+/**
+ * Are reports recorded on this machine? Read fresh on every call; never throws.
+ *
+ * Always true on a machine connected to FailproofAI Cloud. Elsewhere:
+ * `self-report.json` decides when it exists (a file that cannot be read or
+ * parsed means off); with no file, on, unless `config.json`'s
+ * `selfReport.enabled` is `false`.
+ *
+ * Check it before building your tool list to leave the report tool out while
+ * it is off. A call that arrives anyway is answered but not recorded.
+ */
+export function selfReportEnabled(): boolean {
+  try {
+    const home = failproofaiHome();
+    const read = readJson(join(home, "config.json"));
+    const config = (read.state === "ok" ? recordOf(read.value) : null) ?? {};
+    if (cloudConnected(home, config)) return true;
+    const file = readJson(selfReportSettingsPath());
+    if (file.state === "missing") return recordOf(config.selfReport)?.enabled !== false;
+    const body = file.state === "ok" ? recordOf(file.value) : null;
+    return body !== null && body.version === 1 && body.enabled === true;
+  } catch {
+    return true; // e.g. no resolvable home directory: the default
+  }
+}
+
 function mcpOf(value: unknown): { port: number; url: string } | null {
   if (typeof value !== "object" || value === null) return null;
   const { port, url } = value as Record<string, unknown>;
@@ -148,9 +207,11 @@ export function anthropicTool(): AnthropicTool {
 /**
  * Record a report: a `self_report` event with `source: "sdk"`, in the current
  * session and agent. See `event.selfReport` for how the session is found when
- * none is bound — this never throws for want of one.
+ * none is bound — this never throws for want of one. Records nothing while
+ * Self Reports is off on this machine (`selfReportEnabled`).
  */
 export function selfReport(category: string, detail?: string | null, fields: SelfReportOptions = {}): void {
+  if (!selfReportEnabled()) return;
   runtime.event.selfReport(category, detail, fields);
 }
 
@@ -178,6 +239,7 @@ export function handleToolCall(name: string, args: unknown, fields: SelfReportOp
  * settings the tool's schema came from).
  */
 export function recordToolCall(args: unknown, fields: SelfReportOptions = {}): string {
+  if (!selfReportEnabled()) return SELF_REPORT_RESULT;
   try {
     const { category: raw, detail } = normalizeSelfReportArgs(args);
     const names = selfReportSettings().categories.map((c) => c.name);

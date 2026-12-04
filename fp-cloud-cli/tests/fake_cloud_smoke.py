@@ -83,12 +83,15 @@ class Handler(BaseHTTPRequestHandler):
         key_mode = path.startswith("/v1/")
         route = re.sub(r"^/(api|v1)", "", path)
         Cloud.requests.append({"method": method, "path": path, "body": body, "auth": "key" if key_mode else "session"})
-        if route == "/auth/otp/request":
-            return self.json_response({"ok": True})
-        if route == "/auth/otp/verify":
-            assert body["code"] == "123456"
-            return self.json_response({"user": {"id": "u1", "email": "smoke@example.test"}, "expires_in_secs": 3600},
-                headers={"Set-Cookie": "ae_session=fake-session; Path=/"})
+        if route == "/auth/cli/start":
+            return self.json_response({"verification_url": f"http://{self.headers['Host']}/cli/authorize?r=abc",
+                "poll_secret": "poll", "expires_in": 600, "interval": 1, "kind": "session"}, 201)
+        if route == "/auth/cli/poll":
+            return self.json_response({"status": "approved"})
+        if route == "/auth/cli/claim":
+            assert body["poll_secret"] == "poll"
+            return self.json_response({"session_token": "fake-session", "expires_in_secs": 3600,
+                "user": {"id": "u1", "email": "smoke@example.test"}}, 201)
         if key_mode:
             assert self.headers.get("Authorization") == "Bearer fake-key"
             assert not self.headers.get("Cookie")
@@ -212,7 +215,7 @@ def main():
             assert completed.returncode == expected, transcript[-1]
             return json.loads(completed.stdout) if json_mode and completed.stdout else completed.stdout
 
-        run(["login", "--email", "smoke@example.test"], input="123456\n", json_mode=False)
+        assert run(["login"])["email"] == "smoke@example.test"
         spec = str(Path(tmp) / "evaluator.json")
         run(["evaluators", "draft", "Measure error-free sessions with code", "--kind", "code", "--out", spec])
         run(["evaluators", "create", "--file", spec, "--dry-run-on", "run-001"])

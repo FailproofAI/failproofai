@@ -397,6 +397,14 @@ async fn foreign_hosts_and_origins_are_refused() {
 async fn a_server_recorded_agent_gets_its_report_written() {
     let home = tmpdir("record");
     write_settings(&home, true, self_report::default_categories());
+    // The machine id and OS user every other event carries: a report reaches
+    // Cloud as written, so without them a view by machine left it out.
+    fs::write(
+        home.join("config.json"),
+        json!({"collector": {"machine_id": "m-test"}}).to_string(),
+    )
+    .unwrap();
+    self_report::set_event_user(Some("svc-user".into()));
     let activity = home.join("hook-activity");
     fs::create_dir_all(&activity).unwrap();
     let now = SystemTime::now()
@@ -438,6 +446,8 @@ async fn a_server_recorded_agent_gets_its_report_written() {
     assert_eq!(event["category"], "invalid_tool_or_credential");
     assert_eq!(event["detail"], "the ticket API returns 401");
     assert_eq!(event["environment"], "local");
+    assert_eq!(event["machine_id"], "m-test");
+    assert_eq!(event["user"], "svc-user");
 
     // No matching session: still recorded, unattributed.
     let (_, _) = call("?agent=goose", "made_up").await;

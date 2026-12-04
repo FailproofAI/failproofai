@@ -1556,13 +1556,41 @@ fn read_tail(path: &Path, max: u64) -> io::Result<String> {
     Ok(text)
 }
 
-/// The collector's `environment` label, as the hook events carry it.
-fn environment(home: &Path) -> (String, crate::config::Redact) {
-    match crate::config::load(home) {
-        Ok(cfg) => (cfg.settings.environment, cfg.settings.redact),
-        Err(_) => {
-            let defaults = crate::config::Settings::default();
-            (defaults.environment, defaults.redact)
+/// The collector settings a report event takes from `config.json`, as the
+/// hook events carry them: the `environment` label, the redaction level and
+/// the machine id.
+fn collector_settings(home: &Path) -> crate::config::Settings {
+    crate::config::load(home)
+        .map(|cfg| cfg.settings)
+        .unwrap_or_default()
+}
+
+/// The OS user the daemon runs as, which it stamps on every event it collects.
+/// Installed once at startup with [`set_event_user`]; without one (no daemon
+/// in this process), report events carry no user.
+static EVENT_USER: OnceLock<String> = OnceLock::new();
+
+/// Install the OS user stamped on report events. First call wins; an empty or
+/// absent name is ignored, as [`crate::spool::SpoolWriter::with_user`] does.
+pub fn set_event_user(user: Option<String>) {
+    if let Some(user) = user.filter(|u| !u.is_empty()) {
+        let _ = EVENT_USER.set(user);
+    }
+}
+
+/// Add the machine id and OS user to a report event, the two fields
+/// `SpoolWriter::push` stamps on every other event. A report is written into
+/// the SDK spool, which is uploaded as written, so without this it reached
+/// Cloud with neither and a view filtered by machine left it out. Set only
+/// when absent, like the spool writer.
+fn stamp_identity(event: &mut Value, machine_id: Option<&str>, user: Option<&str>) {
+    let Some(obj) = event.as_object_mut() else {
+        return;
+    };
+    for (key, value) in [("machine_id", machine_id), ("user", user)] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            obj.entry(key)
+                .or_insert_with(|| Value::String(value.to_string()));
         }
     }
 }
@@ -1586,7 +1614,8 @@ pub fn fallback_event(
         cwd: row_cwd.or_else(|| cwd.map(str::to_string)),
         ..Default::default()
     };
-    let (environment, redact) = environment(home);
+    let settings = collector_settings(home);
+    let environment = settings.environment.clone();
     let mut event = json!({
         "type": "self_report",
         "session_id": session_id,
@@ -1598,7 +1627,13 @@ pub fn fallback_event(
         "source": "mcp",
         "integration": integration,
     });
-    crate::redact::scrub_value(&mut event, redact);
+    crate::redact::scrub_value(&mut event, settings.redact);
+    // After redaction, as the spool writer stamps them.
+    stamp_identity(
+        &mut event,
+        settings.machine_id.as_deref(),
+        EVENT_USER.get().map(String::as_str),
+    );
     event
 }
 
@@ -2544,6 +2579,51 @@ mod tests {
         assert_eq!(event["session_id"], "local-1");
         assert_eq!(event["agent_id"], "hermes-hermes-agent");
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_fallback_report_carries_the_configured_machine_id() {
+        // A report is written into the SDK spool, which is uploaded as
+        // written, so it must carry the machine id the spool writer stamps on
+        // every other event, or a view filtered by machine leaves it out.
+        let home = temp_home("machine-id");
+        let report = Report {
+            category: "looping".into(),
+            detail: "d".into(),
+        };
+        let event = fallback_event(&home, "hermes", None, &report, 1_800_000_000_000);
+        assert!(
+            event.get("machine_id").is_none(),
+            "no config: no machine id"
+        );
+
+        fs::write(
+            home.join("config.json"),
+            json!({"collector": {"machine_id": "m-123"}}).to_string(),
+        )
+        .unwrap();
+        let event = fallback_event(&home, "hermes", None, &report, 1_800_000_000_000);
+        assert_eq!(event["machine_id"], "m-123");
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn stamp_identity_adds_machine_and_user_only_when_absent() {
+        let mut event = json!({"type": "self_report"});
+        stamp_identity(&mut event, Some("m-1"), Some("alice"));
+        assert_eq!(event["machine_id"], "m-1");
+        assert_eq!(event["user"], "alice");
+
+        // Never overwritten, as the spool writer leaves an event's own value.
+        stamp_identity(&mut event, Some("m-2"), Some("bob"));
+        assert_eq!(event["machine_id"], "m-1");
+        assert_eq!(event["user"], "alice");
+
+        // Absent or empty adds nothing.
+        let mut bare = json!({"type": "self_report"});
+        stamp_identity(&mut bare, None, Some(""));
+        assert!(bare.get("machine_id").is_none());
+        assert!(bare.get("user").is_none());
     }
 
     #[test]

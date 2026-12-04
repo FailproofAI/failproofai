@@ -249,6 +249,32 @@ async function selfReportEnvironment(): Promise<string> {
   }
 }
 
+/**
+ * The machine id and OS user the daemon's spool writer stamps on every event it
+ * collects (`SpoolWriter::push`). A report is written into the SDK spool, which
+ * is uploaded as written, so it has to carry them itself: without them it
+ * reached Cloud with neither, and a view filtered by machine left it out. The
+ * user is the passwd name of this process's uid, as the daemon resolves it.
+ */
+async function selfReportIdentity(): Promise<{ machine_id?: string; user?: string }> {
+  const identity: { machine_id?: string; user?: string } = {};
+  try {
+    const { readConfig } = await import("./fp-config");
+    const machineId = readConfig().collector.machineId;
+    if (machineId) identity.machine_id = machineId;
+  } catch {
+    // No readable config: no machine id, as on the daemon side.
+  }
+  try {
+    const { userInfo } = await import("node:os");
+    const user = userInfo().username;
+    if (user) identity.user = user;
+  } catch {
+    // A uid with no passwd entry: no user, as on the daemon side.
+  }
+  return identity;
+}
+
 // ── The event file (SDK writer format) ──────────────────────────────────────
 
 export interface SelfReportEventInput {
@@ -301,6 +327,8 @@ export async function writeSelfReportEvent(input: SelfReportEventInput): Promise
     // Wire order as the SDK writers build it: environment after the event's own fields.
     environment: await selfReportEnvironment(),
     integration: input.integration,
+    // Last, as the spool writer appends them.
+    ...(await selfReportIdentity()),
   };
   const dir = customAgentsEventsDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });

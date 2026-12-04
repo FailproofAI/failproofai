@@ -28,11 +28,14 @@ see `scripts/changelog-section.py`.
   `session.agent_id` with string literals (`==`, `!=`, `in`, `not in`, and `and`,
   `or`, `not` over those) is settled in the worker, with no sandbox. When less
   than 45 seconds of a lease are left before the plan, the worker asks the server
-  to extend it (`POST /v1/evaluator/assignments/{id}/extend`). A server without
-  that route answers 404, and the worker stops asking.
+  to extend it (`POST /v1/evaluator/assignments/{id}/extend`), waiting no longer
+  than the time left before the plan must be sent. A server without that route
+  answers 404, and the worker stops asking.
 - **Evaluator: every skipped condition carries a short reason.** The plan sends
   `error_type` beside the skip code: `timed_out`, `rejected`, `lease_deadline`,
-  `no_sandbox_slot`, or the exception's type name. It is never the exception's
+  `no_sandbox_slot`, `worker_busy`, or the exception's type name. A
+  `TimeoutError` the condition raises itself is its own error, reported by
+  that name, never as running out of lease. It is never the exception's
   text, and is left off when there is none. The "evaluator condition failed" log
   line now names the eval key, its version and the reason.
 

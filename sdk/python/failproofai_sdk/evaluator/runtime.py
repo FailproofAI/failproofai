@@ -47,6 +47,7 @@ from failproofai_sdk.evaluator.source import (
     EvaluationTimeout,
     SandboxSlotTimeout,
     UnsafeEvaluatorSource,
+    MAX_SANDBOX_TIMEOUT_SECONDS,
     _clamp_budget,
     agent_id_condition,
     compile_condition,
@@ -89,6 +90,25 @@ RESULT_MISNAMED_CODE = "result_misnamed"
 # a plain identifier of at most 64 characters.
 _MAX_SKIP_DETAIL = 64
 
+# A sandboxed condition gets this much less than the runtime's own timer, so
+# the sandbox's slot wait and wall clock end first and say which they were. Up
+# to half the budget when the budget is small.
+_SANDBOX_TIMER_GRACE_SECONDS = 0.5
+
+
+class _ConditionBudgetExpired(Exception):
+    """The runtime's own timer for one condition ran out.
+
+    Kept apart from a `TimeoutError` the condition raised itself (an HTTP call
+    of its own, say), which is the condition's error like any other.
+    ``started`` is False when the condition never began: it waited for a worker
+    thread the whole time, which is the worker's load.
+    """
+
+    def __init__(self, started: bool) -> None:
+        super().__init__("condition budget expired")
+        self.started = started
+
 
 def _condition_failure(error: BaseException, lease_bound: bool) -> tuple[str, str]:
     """The skip code and short reason for a condition that did not finish.
@@ -101,7 +121,12 @@ def _condition_failure(error: BaseException, lease_bound: bool) -> tuple[str, st
     if isinstance(error, SandboxSlotTimeout) or type(error).__name__ == "SandboxBusy":
         # `SandboxBusy` is the managed evaluator's own slot wait.
         return "lease_exhausted", "no_sandbox_slot"
-    if isinstance(error, (asyncio.TimeoutError, EvaluationTimeout)):
+    if isinstance(error, _ConditionBudgetExpired) and not error.started:
+        return "lease_exhausted", "worker_busy"
+    # The runtime's timer, or the sandbox killing the condition at its budget.
+    # A TimeoutError the condition raised itself is neither: it falls through
+    # to its type name below.
+    if isinstance(error, (_ConditionBudgetExpired, EvaluationTimeout)):
         if lease_bound:
             return "lease_exhausted", "lease_deadline"
         return "condition_error", "timed_out"
@@ -536,8 +561,13 @@ class WorkerRuntime:
                     # True when the lease, not the condition's own timeout, set
                     # the budget: a timeout then is ours, never the author's.
                     if managed_condition_source is not None:
-                        # The sandbox caps a managed condition at this itself.
-                        own_timeout = _clamp_budget(descriptor.timeout_seconds)
+                        # The sandbox caps a managed condition at its declared
+                        # timeout, or at the sandbox maximum when it has none.
+                        own_timeout = (
+                            _clamp_budget(descriptor.timeout_seconds)
+                            if descriptor.timeout_seconds is not None
+                            else float(MAX_SANDBOX_TIMEOUT_SECONDS)
+                        )
                     elif descriptor.timeout_seconds is not None:
                         own_timeout = float(descriptor.timeout_seconds)
                     else:
@@ -559,12 +589,15 @@ class WorkerRuntime:
                         lease_cut_off += 1
                         continue
                     if managed_condition_source is not None:
+                        # Slightly inside our timer, so a slot wait surfaces as
+                        # the sandbox's SandboxSlotTimeout, not as our timer.
                         condition_function = compile_condition(
                             managed_condition_source,
-                            timeout_seconds=budget,
+                            timeout_seconds=budget
+                            - min(_SANDBOX_TIMER_GRACE_SECONDS, budget / 2),
                         )
-                    condition = await asyncio.wait_for(
-                        self._invoke(condition_function, session), timeout=budget
+                    condition = await self._run_condition(
+                        condition_function, session, budget
                     )
                 if isinstance(condition, ConditionResult):
                     applicable = condition.applicable
@@ -1042,6 +1075,35 @@ class WorkerRuntime:
             definition.eval_key, definition.eval_version, reason, detail
         )
 
+    async def _run_condition(self, function, session, budget: float) -> Any:
+        """Run one condition under the runtime's own timer.
+
+        Raises `_ConditionBudgetExpired` when that timer runs out, so it can't
+        be mistaken for a `TimeoutError` the condition raised itself.
+        """
+        started = threading.Event()
+        if inspect.iscoroutinefunction(function):
+            started.set()
+            target = function
+        else:
+
+            def target(value):
+                started.set()
+                return function(value)
+
+        task = asyncio.ensure_future(self._invoke(target, session))
+        # A task given up on below must not log "exception never retrieved".
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        try:
+            done, _ = await asyncio.wait({task}, timeout=budget)
+        except BaseException:
+            task.cancel()
+            raise
+        if not done:
+            task.cancel()
+            raise _ConditionBudgetExpired(started.is_set())
+        return task.result()
+
     async def _extend_lease(
         self, assignment: Assignment, deadline: float
     ) -> tuple[float, bool]:
@@ -1053,15 +1115,31 @@ class WorkerRuntime:
         """
         if deadline - time.monotonic() > _EXTEND_LEASE_WHEN_LEFT_SECONDS:
             return deadline, True
+        # Never wait past the point the plan must be sent by: the extension is
+        # worth nothing if it costs the plan.
+        wait = deadline - time.monotonic() - _CONDITION_PHASE_SAFETY_MARGIN_SECONDS
+        if wait <= 0:
+            return deadline, False
         try:
-            response = await self._call_client(
-                self.client.extend,
-                assignment.assignment_id,
-                LeaseExtendRequest(
-                    worker_id=self.config.worker_id,
-                    lease_generation=assignment.lease_generation,
+            response = await asyncio.wait_for(
+                self._call_client(
+                    self.client.extend,
+                    assignment.assignment_id,
+                    LeaseExtendRequest(
+                        worker_id=self.config.worker_id,
+                        lease_generation=assignment.lease_generation,
+                    ),
+                    timeout_seconds=wait,
                 ),
+                timeout=wait,
             )
+        except asyncio.TimeoutError:
+            logger.info(
+                "lease extension did not answer in time; checking conditions "
+                "with the lease left",
+                extra={"assignment_id": assignment.assignment_id},
+            )
+            return deadline, False
         except EvaluatorAPIError as error:
             if error.status in (404, 405) and error.code != "assignment_not_found":
                 # A server that predates the route: don't ask it again.

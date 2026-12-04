@@ -101,9 +101,11 @@ def test_a_long_list_of_results_is_cut_short():
     ("error", "lease_bound", "expected"),
     [
         (SandboxSlotTimeout("busy"), False, ("lease_exhausted", "no_sandbox_slot")),
-        (asyncio.TimeoutError(), True, ("lease_exhausted", "lease_deadline")),
+        (runtime_module._ConditionBudgetExpired(True), True, ("lease_exhausted", "lease_deadline")),
         (EvaluationTimeout("killed"), True, ("lease_exhausted", "lease_deadline")),
-        (asyncio.TimeoutError(), False, ("condition_error", "timed_out")),
+        (runtime_module._ConditionBudgetExpired(True), False, ("condition_error", "timed_out")),
+        # A TimeoutError the condition raised itself is its own error.
+        (asyncio.TimeoutError(), True, ("condition_error", "TimeoutError")),
         (EvaluationTimeout("killed"), False, ("condition_error", "timed_out")),
         (UnsafeEvaluatorSource("nope"), False, ("condition_error", "rejected")),
         (KeyError("secret transcript text"), False, ("condition_error", "KeyError")),
@@ -275,10 +277,12 @@ class _HostedConditions(FakeClient):
                     eval_version="1",
                     result_kind=ResultKind.SCORE,
                     execution_mode=ExecutionMode.PYTHON,
-                    condition_source=condition,
+                    condition_source=entry[1],
                     source_checksum="sha256:unused",
+                    timeout_seconds=entry[2] if len(entry) > 2 else None,
                 )
-                for key, condition in self.conditions
+                for entry in self.conditions
+                for key in (entry[0],)
             ),
         )
 
@@ -323,8 +327,9 @@ class _Extending(FakeClient):
         self.respond = respond
         self.extends = []
 
-    def extend(self, assignment_id, request):
+    def extend(self, assignment_id, request, *, timeout_seconds=None):
         self.extends.append((assignment_id, request))
+        self.timeouts = getattr(self, "timeouts", []) + [timeout_seconds]
         return self.respond()
 
 
@@ -347,8 +352,10 @@ def test_a_condition_phase_low_on_lease_extends_it_first():
     client = _Extending(lambda: LeaseExtendResponse(lease_expires_at=later, extensions_left=3))
     seen = []
     runtime = _runtime(_gated_evaluator(seen), client)
-    # Less than the plan margin left: without the extension it would be skipped.
-    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 1
+    # Under the extension threshold, with a little time past the plan margin.
+    runtime._condition_phase_deadline = lambda assignment: (
+        time.monotonic() + runtime_module._CONDITION_PHASE_SAFETY_MARGIN_SECONDS + 2
+    )
     asyncio.run(runtime.process_assignment(client.assignment))
 
     [(assignment_id, request)] = client.extends
@@ -365,16 +372,18 @@ def test_a_server_without_the_route_is_not_asked_again():
         raise EvaluatorAPIError(status=404, code="http_error", message="not found", retryable=False)
 
     client = _Extending(missing)
-    runtime = _runtime(_gated_evaluator([]), client)
-    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 1
+    seen = []
+    runtime = _runtime(_gated_evaluator(seen), client)
+    runtime._condition_phase_deadline = lambda assignment: (
+        time.monotonic() + runtime_module._CONDITION_PHASE_SAFETY_MARGIN_SECONDS + 2
+    )
     asyncio.run(runtime.process_assignment(client.assignment))
     asyncio.run(runtime.process_assignment(client.assignment))
 
     assert len(client.extends) == 1
     assert runtime._lease_extension_supported is False
-    # It went on with the lease it had: skipped as the worker's, not the author's.
-    [skip] = client.plans[-1].skipped
-    assert (skip.reason_code, skip.error_type) == ("lease_exhausted", "lease_deadline")
+    # It went on with the lease it had.
+    assert seen == [True, True]
 
 
 def test_the_extension_cap_ends_extending_for_that_assignment_only():
@@ -383,7 +392,9 @@ def test_the_extension_cap_ends_extending_for_that_assignment_only():
 
     client = _Extending(refused)
     runtime = _runtime(_gated_evaluator([]), client)
-    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 1
+    runtime._condition_phase_deadline = lambda assignment: (
+        time.monotonic() + runtime_module._CONDITION_PHASE_SAFETY_MARGIN_SECONDS + 2
+    )
     asyncio.run(runtime.process_assignment(client.assignment))
 
     assert runtime._lease_extension_supported is True
@@ -417,3 +428,142 @@ def test_a_skip_reason_is_sent_only_when_there_is_one():
     ]
     assert SkippedEval.from_wire(wire["skipped"][0]) == plain
     assert SkippedEval.from_wire(wire["skipped"][1]) == detailed
+
+
+# --- review fixes: whose timeout it was ----------------------------------------
+
+
+@pytest.mark.parametrize("timeout_seconds", [None, 30])
+def test_a_timeout_the_condition_raises_itself_is_its_own_error(timeout_seconds):
+    # A local async condition whose own HTTP call timed out, with most of the
+    # lease left: the condition's error, never the lease's.
+    evaluator = Evaluator(name="test", version="1")
+
+    async def calls_out(session):
+        raise TimeoutError("upstream timed out")
+
+    @evaluator.eval("calls_out", version="1", when=calls_out, timeout_seconds=timeout_seconds)
+    def never(session):
+        raise AssertionError("must not run")
+
+    client = FakeClient()
+    runtime = _runtime(evaluator, client)
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 100
+    asyncio.run(runtime.process_assignment(client.assignment))
+
+    [skip] = client.plans[-1].skipped
+    assert (skip.reason_code, skip.error_type) == ("condition_error", "TimeoutError")
+
+
+def test_a_hosted_condition_waiting_for_a_slot_is_the_workers_whoever_set_the_budget(monkeypatch):
+    # Every sandbox slot is busy. The sandbox's own wait ends just inside the
+    # runtime's timer, so it is reported as the slot wait it was.
+    import threading
+
+    slots = threading.Semaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(source_module, "_SANDBOX_SLOTS", slots)
+    client = _HostedConditions([("busy", "session.event_count > 0", 1)])
+    runtime = _runtime(Evaluator(name="managed", version="1"), client)
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 100
+    with pytest.raises(_Planned):
+        asyncio.run(runtime.process_assignment(client.assignment))
+    [skip] = client.plans[-1].skipped
+    assert (skip.reason_code, skip.error_type) == ("lease_exhausted", "no_sandbox_slot")
+
+
+def test_the_sandbox_gets_a_little_less_than_the_runtimes_timer(monkeypatch):
+    budgets = []
+
+    def capture(source, *, timeout_seconds):
+        budgets.append(timeout_seconds)
+        return lambda session: True
+
+    monkeypatch.setattr(runtime_module, "compile_condition", capture)
+    client = _HostedConditions([("a", "session.event_count > 0", 10), ("b", "session.event_count > 0", 0.4)])
+    runtime = _runtime(Evaluator(name="managed", version="1"), client)
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + 100
+    with pytest.raises(_Planned):
+        asyncio.run(runtime.process_assignment(client.assignment))
+    assert budgets[0] == pytest.approx(9.5, abs=0.01)
+    assert budgets[1] == pytest.approx(0.2, abs=0.01)
+
+
+def test_a_condition_that_never_got_a_worker_thread_is_the_workers():
+    import concurrent.futures
+
+    client = FakeClient()
+    runtime = _runtime(Evaluator(name="test", version="1"), client)
+    runtime._eval_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    runtime._eval_executor.submit(time.sleep, 1.0)
+
+    async def run():
+        await runtime._run_condition(lambda session: True, client.session, 0.2)
+
+    with pytest.raises(runtime_module._ConditionBudgetExpired) as expired:
+        asyncio.run(run())
+    assert expired.value.started is False
+    assert runtime_module._condition_failure(expired.value, False) == ("lease_exhausted", "worker_busy")
+    runtime._eval_executor.shutdown(wait=True)
+
+
+def test_the_runtimes_timer_on_a_started_condition_splits_by_what_set_the_budget():
+    started = runtime_module._ConditionBudgetExpired(True)
+    assert runtime_module._condition_failure(started, True) == ("lease_exhausted", "lease_deadline")
+    assert runtime_module._condition_failure(started, False) == ("condition_error", "timed_out")
+
+
+# --- review fixes: the extension waits no longer than the lease allows ---------
+
+
+def test_a_slow_extension_is_abandoned_before_the_plan_margin():
+    def slow():
+        time.sleep(2)
+        raise AssertionError("too late to matter")
+
+    class Timed(_Extending):
+        def plan(self, assignment_id, request):
+            self.planned_at = time.monotonic()
+            return super().plan(assignment_id, request)
+
+    client = Timed(slow)
+    runtime = _runtime(_gated_evaluator([]), client)
+    margin = runtime_module._CONDITION_PHASE_SAFETY_MARGIN_SECONDS
+    runtime._condition_phase_deadline = lambda assignment: time.monotonic() + margin + 0.5
+    started = time.monotonic()
+    asyncio.run(runtime.process_assignment(client.assignment))
+
+    # The plan went out on the lease it had, without waiting out the call.
+    assert client.planned_at - started < 1.5, "waited past the plan margin"
+    [timeout] = client.timeouts
+    assert 0 < timeout <= 0.5
+    assert runtime.metrics().get("lease_extensions") is None
+
+
+def test_the_client_bounds_one_call_by_the_timeout_it_is_given():
+    from failproofai_sdk.evaluator import EvaluatorClient, LeaseExtendRequest
+
+    seen = []
+
+    class Response:
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, limit):
+            return b'{"protocol_version":"2","lease_expires_at":"2026-08-28T12:04:00Z","extensions_left":3}'
+
+    def opener(request, *, timeout):
+        seen.append(timeout)
+        return Response()
+
+    client = EvaluatorClient(base_url="http://127.0.0.1:1", credential="c", opener=opener)
+    request = LeaseExtendRequest(worker_id="w", lease_generation=1)
+    assert client.extend("a", request, timeout_seconds=2.5).extensions_left == 3
+    client.extend("a", request, timeout_seconds=90)
+    client.extend("a", request)
+    assert seen == [2.5, 30, 30]

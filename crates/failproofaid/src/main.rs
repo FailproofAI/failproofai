@@ -283,6 +283,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     fpai_collect::self_report::set_enrolment_check(std::sync::Arc::new(
         cloud_client::self_report_enrolled,
     ));
+    // The same user the collector's spool writer stamps on every other event.
+    fpai_collect::self_report::set_event_user(current_os_user());
     let (self_report_listening, self_report_ready) = std::sync::mpsc::channel();
     let mut self_report_mcp = paths::failproofai_home().ok().and_then(|home| {
         fpai_collect::self_report::spawn(

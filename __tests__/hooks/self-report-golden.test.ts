@@ -10,8 +10,8 @@
  */
 import { INTEGRATION_TYPES } from "../../src/hooks/types";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import {
   SELF_REPORT_ARG_ALIASES,
@@ -202,7 +202,8 @@ describe("Self Reports golden files (CLI)", () => {
     });
 
     it("writes the golden fields in wire order", async () => {
-      const spec = JSON.parse(golden("event-fields.golden.json")) as { order: string[]; fallbackExtras: string[] };
+      const spec = JSON.parse(golden("event-fields.golden.json")) as { order: string[]; fallbackExtras: string[]; identityExtras: string[] };
+      writeFileSync(join(home, "config.json"), JSON.stringify({ collector: { machine_id: "m-123" } }));
       const { path, event } = await writeSelfReportEvent({
         integration: "hermes",
         category: "looping",
@@ -210,8 +211,22 @@ describe("Self Reports golden files (CLI)", () => {
         cwd: home,
         now: Date.parse("2026-11-25T10:00:00Z"),
       });
-      expect(Object.keys(event)).toEqual([...spec.order, ...spec.fallbackExtras]);
-      expect(Object.keys(JSON.parse(readFileSync(path, "utf8").trim()))).toEqual([...spec.order, ...spec.fallbackExtras]);
+      const want = [...spec.order, ...spec.fallbackExtras, ...spec.identityExtras];
+      expect(Object.keys(event)).toEqual(want);
+      expect(Object.keys(JSON.parse(readFileSync(path, "utf8").trim()))).toEqual(want);
+    });
+
+    it("carries the machine id and OS user the daemon stamps on every other event", async () => {
+      // A report goes into the SDK spool, which is uploaded as written: without
+      // these it reached Cloud with neither, and a view by machine left it out.
+      const report = () =>
+        writeSelfReportEvent({ integration: "hermes", category: "looping", detail: "d", cwd: home, now: Date.parse("2026-11-25T10:00:00Z") });
+      const bare = (await report()).event;
+      expect(bare.machine_id).toBeUndefined();
+      expect(bare.user).toBe(userInfo().username);
+
+      writeFileSync(join(home, "config.json"), JSON.stringify({ collector: { machine_id: "m-123" } }));
+      expect((await report()).event.machine_id).toBe("m-123");
     });
 
     it("writes a detail cut at a surrogate boundary as valid UTF-8, with no lone surrogate", async () => {

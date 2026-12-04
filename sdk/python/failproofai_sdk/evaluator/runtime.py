@@ -6,6 +6,7 @@ import asyncio
 import concurrent.futures
 import inspect
 import logging
+import math
 import os
 import socket
 import threading
@@ -35,6 +36,7 @@ from failproofai_sdk.evaluator.protocol import (
     ExecutionMode,
     HeartbeatRequest,
     HeartbeatRun,
+    LeaseExtendRequest,
     PlanRequest,
     RegisterRequest,
     ResultRequest,
@@ -43,7 +45,10 @@ from failproofai_sdk.evaluator.protocol import (
 )
 from failproofai_sdk.evaluator.source import (
     EvaluationTimeout,
+    SandboxSlotTimeout,
     UnsafeEvaluatorSource,
+    _clamp_budget,
+    agent_id_condition,
     compile_condition,
     compile_evaluator,
     source_checksum,
@@ -69,6 +74,59 @@ _EVAL_EXECUTOR_ORPHAN_HEADROOM = 8
 # pre-plan condition phase always leaves time to submit the plan before the lease
 # expires. See `WorkerRuntime._condition_phase_deadline`.
 _CONDITION_PHASE_SAFETY_MARGIN_SECONDS = 5.0
+
+# Ask the server to extend a lease that has no plan yet once less than this is
+# left of it (`EXTEND_PATH`), so an assignment with many conditions can check
+# them all. An older server answers 404 and the worker stops asking.
+_EXTEND_LEASE_WHEN_LEFT_SECONDS = 45.0
+
+# The code a run whose result is not named after its eval key fails with. The
+# server stores it as is and shows the message; one that predates it still
+# stores the code and message (any identifier is a valid error code).
+RESULT_MISNAMED_CODE = "result_misnamed"
+
+# The longest reason kept beside a skipped condition's code: the server accepts
+# a plain identifier of at most 64 characters.
+_MAX_SKIP_DETAIL = 64
+
+
+def _condition_failure(error: BaseException, lease_bound: bool) -> tuple[str, str]:
+    """The skip code and short reason for a condition that did not finish.
+
+    A condition is the author's to fix only when it raised or ran past its OWN
+    timeout. Running out of the lease, or waiting for a sandbox slot behind
+    other work, is the worker's: `lease_exhausted`, which the server re-runs
+    and never blames on the author (#2221).
+    """
+    if isinstance(error, SandboxSlotTimeout) or type(error).__name__ == "SandboxBusy":
+        # `SandboxBusy` is the managed evaluator's own slot wait.
+        return "lease_exhausted", "no_sandbox_slot"
+    if isinstance(error, (asyncio.TimeoutError, EvaluationTimeout)):
+        if lease_bound:
+            return "lease_exhausted", "lease_deadline"
+        return "condition_error", "timed_out"
+    if isinstance(error, UnsafeEvaluatorSource):
+        return "condition_error", "rejected"
+    return "condition_error", type(error).__name__[:_MAX_SKIP_DETAIL]
+
+
+class _ResultMisnamed(Exception):
+    """The evaluation returned results, none of them its declared primary one.
+
+    Its message is SDK-authored from validated result keys and kinds only, so it
+    quotes nothing from the transcript and is safe to send to the server.
+    """
+
+    def __init__(self, eval_key: str, result_kind: str, items) -> None:
+        got = sorted(
+            {(item.result_key, getattr(item.result_kind, "value", item.result_kind)) for item in items}
+        )
+        shown = ", ".join(f"`{key}` ({kind})" for key, kind in got[:5])
+        if len(got) > 5:
+            shown += f" and {len(got) - 5} more"
+        super().__init__(
+            f"result must be named `{eval_key}` ({result_kind}); got {shown or 'no results'}"
+        )
 
 # Fallback wall-clock bound for an evaluation whose definition declares no
 # `timeout_seconds`. A LOCAL (customer-authored) eval is a plain coroutine/thread
@@ -220,6 +278,8 @@ class WorkerRuntime:
         self._poll_interval = DEFAULT_POLL_INTERVAL_SECONDS
         self._claim_limit = config.max_concurrency
         self._lease_duration = 120
+        # Off once a server answers that it has no lease-extension route.
+        self._lease_extension_supported = True
         self._disabled_definitions: set[str] = set()
         self._eval_semaphore = asyncio.Semaphore(config.max_concurrency)
         # Headroom over the semaphore so a timed-out-but-still-running synchronous
@@ -411,6 +471,10 @@ class WorkerRuntime:
         # the whole lease and get the plan fenced as lease_lost, so every
         # condition is bounded by the lease it must leave time to plan within.
         condition_deadline = self._condition_phase_deadline(assignment)
+        # Whether to keep asking the server to extend this lease (#2221): off
+        # once it refuses, hits its cap, or predates the route.
+        extending = self._lease_extension_supported
+        lease_cut_off = 0
         for descriptor in descriptors:
             local = local_definitions.get(
                 (descriptor.eval_key, descriptor.eval_version)
@@ -421,6 +485,7 @@ class WorkerRuntime:
                 skipped.append(self._skipped_descriptor(descriptor, "disabled_by_server"))
                 self._increment("conditions_skipped")
                 continue
+            lease_bound = False
             try:
                 # Whose condition decides applicability follows the execution mode,
                 # mirroring the evaluator branch below (`run.execution_mode`): a LOCAL
@@ -449,28 +514,58 @@ class WorkerRuntime:
                     # No condition to run — applicable by default, no lease spent.
                     selected.append((descriptor, local))
                     continue
-                budget = self._condition_budget(
-                    condition_deadline, descriptor.timeout_seconds
+                lease_bound = False
+                in_process = (
+                    agent_id_condition(managed_condition_source)
+                    if managed_condition_source is not None
+                    else None
                 )
-                if budget <= 0.0:
-                    # Not enough lease left to evaluate this condition and still
-                    # submit the plan in time; skip it (and, as the loop proceeds,
-                    # every later condition) rather than do work the server will
-                    # fence as lease_lost and reclaim in a loop.
-                    skipped.append(
-                        self._skipped_descriptor(descriptor, "lease_exhausted")
+                if in_process is not None:
+                    # Only compares session.agent_id with literals: settled here,
+                    # with no sandbox, no slot and no lease time (#2221).
+                    condition = in_process(session)
+                    self._increment("conditions_in_process")
+                else:
+                    if extending:
+                        condition_deadline, extending = await self._extend_lease(
+                            assignment, condition_deadline
+                        )
+                    budget = self._condition_budget(
+                        condition_deadline, descriptor.timeout_seconds
                     )
-                    self._increment("conditions_skipped")
-                    self._increment("conditions_lease_exhausted")
-                    continue
-                if managed_condition_source is not None:
-                    condition_function = compile_condition(
-                        managed_condition_source,
-                        timeout_seconds=budget,
+                    # True when the lease, not the condition's own timeout, set
+                    # the budget: a timeout then is ours, never the author's.
+                    if managed_condition_source is not None:
+                        # The sandbox caps a managed condition at this itself.
+                        own_timeout = _clamp_budget(descriptor.timeout_seconds)
+                    elif descriptor.timeout_seconds is not None:
+                        own_timeout = float(descriptor.timeout_seconds)
+                    else:
+                        own_timeout = math.inf
+                    lease_bound = budget < own_timeout
+                    if budget <= 0.0:
+                        # Not enough lease left to evaluate this condition and
+                        # still submit the plan in time; skip it (and, as the loop
+                        # proceeds, every later sandboxed condition) rather than
+                        # do work the server will fence as lease_lost and reclaim
+                        # in a loop.
+                        skipped.append(
+                            self._skipped_descriptor(
+                                descriptor, "lease_exhausted", "lease_deadline"
+                            )
+                        )
+                        self._increment("conditions_skipped")
+                        self._increment("conditions_lease_exhausted")
+                        lease_cut_off += 1
+                        continue
+                    if managed_condition_source is not None:
+                        condition_function = compile_condition(
+                            managed_condition_source,
+                            timeout_seconds=budget,
+                        )
+                    condition = await asyncio.wait_for(
+                        self._invoke(condition_function, session), timeout=budget
                     )
-                condition = await asyncio.wait_for(
-                    self._invoke(condition_function, session), timeout=budget
-                )
                 if isinstance(condition, ConditionResult):
                     applicable = condition.applicable
                     reason_code = condition.reason_code
@@ -480,15 +575,30 @@ class WorkerRuntime:
                 else:
                     raise TypeError("condition must return bool or ConditionResult")
             except Exception as error:  # noqa: BLE001 - isolates customer condition code
+                reason_code, detail = _condition_failure(error, lease_bound)
+                # The eval key and a short reason, never the exception's text: it
+                # can quote the transcript (#2222).
                 logger.warning(
-                    "evaluator condition failed",
+                    "evaluator condition failed: %s skipped as %s (%s)",
+                    descriptor.eval_key,
+                    reason_code,
+                    detail,
                     extra={
                         "assignment_id": assignment.assignment_id,
+                        "eval_key": descriptor.eval_key,
+                        "eval_version": descriptor.eval_version,
+                        "reason_code": reason_code,
                         "error_type": type(error).__name__,
+                        "reason": detail,
                     },
                 )
-                skipped.append(self._skipped_descriptor(descriptor, "condition_error"))
+                skipped.append(
+                    self._skipped_descriptor(descriptor, reason_code, detail)
+                )
                 self._increment("conditions_skipped")
+                if reason_code == "lease_exhausted":
+                    self._increment("conditions_lease_exhausted")
+                    lease_cut_off += 1
                 continue
             if applicable:
                 selected.append((descriptor, local))
@@ -497,6 +607,16 @@ class WorkerRuntime:
                 skipped.append(self._skipped_descriptor(descriptor, reason_code))
                 self._increment("conditions_skipped")
 
+        if lease_cut_off:
+            logger.warning(
+                "evaluator conditions ran out of lease: %d of %d were not checked",
+                lease_cut_off,
+                len(descriptors),
+                extra={
+                    "assignment_id": assignment.assignment_id,
+                    "conditions_lease_exhausted": lease_cut_off,
+                },
+            )
         plan = await self._call_client(
             self.client.plan,
             assignment.assignment_id,
@@ -650,8 +770,10 @@ class WorkerRuntime:
                 and item.result_kind == definition.result_kind
                 for item in items
             ):
-                raise ValueError(
-                    "evaluation result does not contain its declared primary result"
+                raise _ResultMisnamed(
+                    definition.eval_key,
+                    getattr(definition.result_kind, "value", definition.result_kind),
+                    items,
                 )
             status = TerminalRunStatus.SUCCEEDED
             summary = result.summary
@@ -711,6 +833,29 @@ class WorkerRuntime:
                 if detail
                 else "evaluator source rejected by the sandbox validator"
             )
+            encoded = error_message.encode("utf-8")
+            if len(encoded) > MAX_ERROR_MESSAGE_BYTES:
+                error_message = encoded[:MAX_ERROR_MESSAGE_BYTES].decode(
+                    "utf-8", "ignore"
+                )
+        except _ResultMisnamed as mismatch:
+            # Its own code and an SDK-authored message, like a rejected source:
+            # "evaluation raised ValueError" told the author nothing (#2220).
+            logger.warning(
+                "evaluation %r returned no result named after its key; "
+                "reported to the server as %s",
+                definition.eval_key,
+                RESULT_MISNAMED_CODE,
+                extra={
+                    "assignment_id": assignment.assignment_id,
+                    "eval_key": definition.eval_key,
+                },
+            )
+            items = ()
+            status = TerminalRunStatus.FAILED
+            summary = None
+            error_code = RESULT_MISNAMED_CODE
+            error_message = str(mismatch)
             encoded = error_message.encode("utf-8")
             if len(encoded) > MAX_ERROR_MESSAGE_BYTES:
                 error_message = encoded[:MAX_ERROR_MESSAGE_BYTES].decode(
@@ -834,17 +979,21 @@ class WorkerRuntime:
         test) falls back to the negotiated lease duration measured from now, so
         the bound never fires spuriously on a stale deadline.
         """
-        remaining = float(self._lease_duration)
+        return self._deadline_from(
+            assignment.lease_expires_at,
+            fallback=time.monotonic() + float(self._lease_duration),
+        )
+
+    @staticmethod
+    def _deadline_from(lease_expires_at: Any, *, fallback: float) -> float:
+        """The monotonic reading of an RFC 3339 lease expiry, or ``fallback``
+        when it is past or can't be read."""
         try:
-            expires = datetime.fromisoformat(
-                assignment.lease_expires_at.replace("Z", "+00:00")
-            )
+            expires = datetime.fromisoformat(lease_expires_at.replace("Z", "+00:00"))
             parsed = (expires - datetime.now(timezone.utc)).total_seconds()
-            if parsed > 0:
-                remaining = parsed
-        except (ValueError, AttributeError):
-            pass
-        return time.monotonic() + remaining
+        except (ValueError, AttributeError, TypeError):
+            return fallback
+        return time.monotonic() + parsed if parsed > 0 else fallback
 
     def _condition_budget(
         self, deadline: float, timeout_seconds: int | None
@@ -887,9 +1036,54 @@ class WorkerRuntime:
 
     @staticmethod
     def _skipped_descriptor(
-        definition: AssignmentDefinition, reason: str
+        definition: AssignmentDefinition, reason: str, detail: str | None = None
     ) -> SkippedEval:
-        return SkippedEval(definition.eval_key, definition.eval_version, reason)
+        return SkippedEval(
+            definition.eval_key, definition.eval_version, reason, detail
+        )
+
+    async def _extend_lease(
+        self, assignment: Assignment, deadline: float
+    ) -> tuple[float, bool]:
+        """Extend a lease with no plan yet once little of it is left.
+
+        Returns the (possibly later) deadline and whether to keep extending.
+        Best effort: any refusal leaves the deadline as it was, and the phase
+        goes on with the lease it has.
+        """
+        if deadline - time.monotonic() > _EXTEND_LEASE_WHEN_LEFT_SECONDS:
+            return deadline, True
+        try:
+            response = await self._call_client(
+                self.client.extend,
+                assignment.assignment_id,
+                LeaseExtendRequest(
+                    worker_id=self.config.worker_id,
+                    lease_generation=assignment.lease_generation,
+                ),
+            )
+        except EvaluatorAPIError as error:
+            if error.status in (404, 405) and error.code != "assignment_not_found":
+                # A server that predates the route: don't ask it again.
+                self._lease_extension_supported = False
+            elif error.code == "extension_limit":
+                self._increment("lease_extension_limit")
+            logger.info(
+                "lease extension refused (%s); checking conditions with the lease left",
+                error.code,
+                extra={"assignment_id": assignment.assignment_id},
+            )
+            return deadline, False
+        except Exception as error:  # noqa: BLE001 - extension is best effort
+            logger.info(
+                "lease extension failed (%s); checking conditions with the lease left",
+                type(error).__name__,
+                extra={"assignment_id": assignment.assignment_id},
+            )
+            return deadline, False
+        self._increment("lease_extensions")
+        extended = self._deadline_from(response.lease_expires_at, fallback=deadline)
+        return max(deadline, extended), response.extensions_left > 0
 
     async def _assignment_definitions(
         self, assignment: Assignment

@@ -13,6 +13,29 @@ see `scripts/changelog-section.py`.
 
 ### Fixes
 
+- **Evaluator: a result not named after its eval key says so.** A run whose
+  result has nothing under its eval key, or has it as the wrong kind, now fails
+  with error code `result_misnamed` and a message naming what was expected and
+  what came back, e.g. ``result must be named `my_check` (score); got
+  `calls_counted` (metric)``. Before, every such run failed as "evaluation raised
+  ValueError". The message is built from result keys and kinds only.
+- **Evaluator: a condition the lease cut off is no longer blamed on its author.**
+  A condition that runs out of the assignment's lease, or that waits for a
+  sandbox slot behind other work, is skipped as `lease_exhausted`, not
+  `condition_error`. A condition that raises or runs past its own timeout is
+  still `condition_error`.
+- **Evaluator: conditions fit the lease.** A condition that only compares
+  `session.agent_id` with string literals (`==`, `!=`, `in`, `not in`, and `and`,
+  `or`, `not` over those) is settled in the worker, with no sandbox. When less
+  than 45 seconds of a lease are left before the plan, the worker asks the server
+  to extend it (`POST /v1/evaluator/assignments/{id}/extend`). A server without
+  that route answers 404, and the worker stops asking.
+- **Evaluator: every skipped condition carries a short reason.** The plan sends
+  `error_type` beside the skip code: `timed_out`, `rejected`, `lease_deadline`,
+  `no_sandbox_slot`, or the exception's type name. It is never the exception's
+  text, and is left off when there is none. The "evaluator condition failed" log
+  line now names the eval key, its version and the reason.
+
 - Self Reports obeys "off" on a machine not connected to FailproofAI Cloud: after
   `failproofai self-report disable`, or with a `self-report.json` that cannot be
   read, the report tool still answers `Recorded.` and records nothing. No file

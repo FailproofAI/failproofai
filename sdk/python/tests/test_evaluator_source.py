@@ -382,7 +382,13 @@ def test_sandbox_slot_wait_counts_against_the_timeout(monkeypatch):
         thread.join(timeout=15)
     elapsed = _time.monotonic() - started
 
-    assert errors == ["EvaluationTimeout"] * 3, errors
+    # The holder is killed by its budget. A run queued behind it that never got a
+    # slot raises its own subclass, so the condition phase can tell it apart; one
+    # that got the slot with a sliver of budget left is killed like the holder.
+    assert set(errors) <= {"EvaluationTimeout", "SandboxSlotTimeout"}, errors
+    assert len(errors) == 3, errors
+    assert "SandboxSlotTimeout" in errors, errors
+    assert issubclass(_source.SandboxSlotTimeout, _source.EvaluationTimeout)
     # Bounded by ~one budget, NOT three serialized ones — proving the queued runs
     # timed out on slot acquisition instead of each waiting then running in turn.
     assert elapsed < 2.5, f"queued sandboxes were not bounded by the timeout: {elapsed:.2f}s"

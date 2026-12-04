@@ -19,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from failproofai_sdk.evaluator.protocol import (
     CLAIM_PATH,
     DEFINITIONS_PATH,
+    EXTEND_PATH,
     HEARTBEAT_PATH,
     LEASE_GENERATION_HEADER,
     MAX_TRANSCRIPT_BYTES,
@@ -33,6 +34,8 @@ from failproofai_sdk.evaluator.protocol import (
     ErrorResponse,
     HeartbeatRequest,
     HeartbeatResponse,
+    LeaseExtendRequest,
+    LeaseExtendResponse,
     PlanRequest,
     PlanResponse,
     RegisterRequest,
@@ -222,6 +225,20 @@ class EvaluatorClient:
                 PLAN_PATH.format(assignment_id=assignment_id),
                 request,
                 retry=True,
+            )
+        )
+
+    def extend(
+        self, assignment_id: str, request: LeaseExtendRequest
+    ) -> LeaseExtendResponse:
+        # Not retried: a lost extension costs nothing the next one won't give,
+        # and a retry after the lease moved on would only be refused.
+        return LeaseExtendResponse.from_wire(
+            self._json(
+                "POST",
+                EXTEND_PATH.format(assignment_id=assignment_id),
+                request,
+                retry=False,
             )
         )
 

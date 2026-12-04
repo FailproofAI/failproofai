@@ -1,0 +1,63 @@
+---
+title: "שימוש ב-Jev"
+description: "הגדר הערכות Jev עבור סשנים שהסתיימו או מדיניות Jev לסקירה חיה של קריאות כלי."
+icon: "sparkles"
+---
+
+Jev עוזר בשתי נקודות בהפעלת סוכן: דירוג סשן שהסתיים מול תשובות ידועות, או בדיקת קריאת כלי בהקשר של מה שביקשת מהסוכן לעשות.
+
+<Tabs>
+  <Tab title="הערכות Jev">
+    השתמש בהערכת Jev כאשר ניתן לדרג סשן שהסתיים מול שאלה עם כמה תשובות ידועות, כגון "האם הלקוח ביקש החזר כספי? ענה כן או לא." זה עוזר למצוא דפוסים על פני סשנים.
+
+    ## יצירת הערכה
+
+    בלוח הבקרה של Cloud, פתח **analyse → checks → new check** (או **new evaluation**). תאר שאלה אחת בעלת תשובה קבועה, בדוק את הכלל שהוא מעצב, ודא כי **how it checks** הוא **decision model** — זה Jev. [בדוק זאת](/he/evaluations/test) על סשנים אמיתיים, ואז הפעל אותה.
+
+    ![טופס תווך הערכה כאשר אתה מתאר שאלה, בוחן את הטיוטה, וממלא אותה. צילום מסך זה מציג טיוטת קוד; השתמש בשאלה בעלת תשובה קבועה עבור Jev.](/images/dashboard/eval-authoring-draft.png)
+
+    ## קריאת הציונים
+
+    לאחר השלמת סשן חדש, פתח **analyse → checks → evals** ובחר בהערכה, או השתמש בـ Cloud CLI:
+
+    ```bash
+    fp evals --since 7d
+    fp evals --aggregate --since 7d
+    ```
+
+    ה-CLI קורא ציונים; יצירת הערכת Jev משתמשת כרגע בלוח הבקרה. ראה [הערכות Jev](/he/evaluations/jev) לסוגי שאלות ודוגמאות.
+  </Tab>
+  <Tab title="מדיניות Jev">
+    השתמש בבדיקת מדיניות Jev כאשר מדיניות התאמה מחרוזת צריכה את הקשר של הבקשה שלך כדי להחליט האם קריאת כלי בטוחה. התחל במצב **observe** כדי שתוכל לבדוק את התשובות של Jev בזמן שהמדיניות המותקנת שלך עדיין החליטה על כל קריאה.
+
+    בדיקות Jev מגיעות מחבילה; Failproof AI לא שולחת אף אחת. עד שתתקין אותן, Jev לא שואל כלום, אפילו כשהוא מוגדר:
+
+    ```bash
+    failproofai policies add FailproofAI/jev-policies
+    ```
+
+    ## הגדרת Cloud Jev
+
+    בלוח הבקרה של Cloud, פתח **settings → api keys** ותחת **new key**, בחר **a machine running failproofai**. השתמש בו עם `failproofai config` כפי שמוצג ב[quickstart](/he/start/quickstart). במכונה ללא תצורת Jev קיימת, זה מאפשר Cloud Jev במצב observe. בדוק את החיבור עם:
+
+    ```bash
+    failproofai jev status
+    failproofai jev test
+    ```
+
+    ## השתמש בנקודת הקצה שלך
+
+    בלוח הבקרה המקומי, פתח **Settings → Jev**. בחר את ספק השירותים, הדבק את הטוקן שלו, בחר **observe**, והפעל את Jev.
+
+    ![פאנל הגדרות Jev המקומי עם ספק, שדה טוקן, ומצב observe שנבחר.](/images/dashboard/jev-settings.png)
+
+    או הגדר ובדוק את נקודת הקצה שלך מטרמינל:
+
+    ```bash
+    failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+    failproofai jev test
+    ```
+
+    בקש מסוכן ממוגדר להשתמש בכלי קריאת הקבצים שלו על `README.md`. אשר כי קריאת הכלי הזו מופיעה בסשן, ואז בדוק אותה תחת **Policies → Activity** בלוח הבקרה המקומי. לאחר שתוצאות ה-observe נראות נכונות, [מדיניות Jev](/he/policies/jev) מסבירה מתי להטיל. לפרטי ספק והגדרות, ראה את [ייחוס ההשתלבות](/he/reference/jev).
+  </Tab>
+</Tabs>

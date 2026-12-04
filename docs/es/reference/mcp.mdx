@@ -1,0 +1,150 @@
+---
+title: "Servidor MCP"
+description: "Conecta Claude, Cursor, Codex u otro cliente MCP a Failproof AI Cloud usando tus propios permisos."
+icon: "plug"
+---
+
+Conecta una herramienta de IA a Failproof AI Cloud y trabaja con los datos de tus agentes desde ella. Tu herramienta puede consultar sesiones y eventos, ejecutar SQL de solo lectura, leer dashboards, alertas, insights, auditorías y políticas, y, si tienes el permiso correspondiente, realizar cambios como crear una alerta o desplegar una política.
+
+Cada llamada se ejecuta con **tus propios** permisos, en **una** organización que eliges al conectarte.
+
+Hay una sola dirección para todos, tanto en la versión alojada como en la autoalojada:
+
+```text
+https://gateway.befailproof.ai/mcp
+```
+
+<Note>
+  Esta página trata sobre la **puerta de enlace MCP en la nube**, que te permite consultar Failproof AI Cloud desde una herramienta de IA. No es el servidor MCP local `failproofai_local` que [Self Reports](#the-local-self-reports-server) añade a tus agentes.
+</Note>
+
+## Conectar un cliente
+
+Añade la dirección a tu cliente. La primera vez que se usa una herramienta, se abre tu navegador. Elige dónde está tu Failproof AI Cloud, inicia sesión, selecciona una organización y haz clic en **Allow**. **Cancel** no conecta nada.
+
+La página indica el nombre de la aplicación y la dirección a la que redirige. Una aplicación que no se identifica con su propia dirección web aparece marcada como **unverified app**, así que continúa solo si acabas de iniciar esto desde tu propio cliente.
+
+<Tabs>
+  <Tab title="Claude">
+    En claude.ai o Claude Desktop, ve a **Settings → Connectors → Add custom connector**. Asígnale el nombre `Failproof AI`, introduce la dirección, selecciona **Add** y luego **Connect**.
+
+    En los planes Team y Enterprise, un propietario debe añadir el conector para la organización primero. Después, cada persona conecta su propia cuenta.
+  </Tab>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add --transport http failproofai https://gateway.befailproof.ai/mcp
+    ```
+
+    Luego ejecuta `/mcp` dentro de Claude Code, selecciona `failproofai` y elige **Authenticate**.
+  </Tab>
+  <Tab title="Cursor">
+    Añade esto a `~/.cursor/mcp.json` o al archivo `.cursor/mcp.json` de tu proyecto:
+
+    ```json
+    {
+      "mcpServers": {
+        "failproofai": { "url": "https://gateway.befailproof.ai/mcp" }
+      }
+    }
+    ```
+
+    Cursor mostrará **Needs login** junto al servidor. Selecciónalo para iniciar sesión.
+  </Tab>
+  <Tab title="Codex">
+    Añade esto a `~/.codex/config.toml`:
+
+    ```toml
+    [mcp_servers.failproofai]
+    url = "https://gateway.befailproof.ai/mcp"
+    ```
+
+    Luego ejecuta `codex mcp login failproofai`.
+  </Tab>
+  <Tab title="Otros clientes">
+    Cualquier cliente que admita servidores MCP remotos mediante Streamable HTTP con OAuth funcionará. Proporciona la dirección indicada anteriormente. No hay ningún ID de cliente ni secreto que configurar.
+  </Tab>
+</Tabs>
+
+## Una organización por conexión
+
+Una conexión actúa únicamente en la organización que seleccionaste. Para usar dos organizaciones, añade el servidor dos veces con nombres diferentes, como `failproofai-acme` y `failproofai-sandbox`, y conecta cada uno a su propia organización.
+
+Las organizaciones de demostración no aceptan conexiones. Elige tu propia organización en su lugar.
+
+## Permisos
+
+Una conexión puede hacer lo que tú puedes hacer en la organización, dentro del conjunto indicado a continuación. Sigue tus permisos actuales: si un administrador te otorga más permisos, la herramienta los obtiene, y si te los retira, la herramienta los pierde en su próxima llamada.
+
+| Permiso | Permite a la herramienta |
+| --- | --- |
+| `events:read` | Listar eventos, leer el resumen de una sesión, listar agentes y entornos |
+| `evaluations:read` | Listar sesiones, leer y resumir resultados de evaluaciones y trabajos |
+| `evaluations:trigger` | Crear evaluaciones, publicar nuevas versiones, activarlas o desactivarlas, realizar relleno retroactivo y reevaluar una sesión |
+| `dashboards:read`, `dashboards:write` | Leer dashboards, o crearlos, renombrarlos y añadirles consultas |
+| `queries:read`, `queries:write` | Leer consultas guardadas, o guardarlas y editarlas |
+| `queries:run` | Ejecutar una consulta SQL de solo lectura y leer el esquema de consultas |
+| `alerts:read`, `alerts:write` | Leer alertas, o crearlas, editarlas, pausarlas, eliminarlas y probarlas |
+| `issues:read` | Leer insights, confirmarlos y comentarlos |
+| `issues:create` | Abrir un insight sobre una alerta |
+| `issues:close` | Resolver y cerrar insights |
+| `audits:read`, `audits:write` | Leer auditorías, ejecuciones y hallazgos, o crear y editar auditorías e iniciar una ejecución |
+| `code_fixes:read` | Ver cómo corregir un insight y obtener su contexto para que tu propio agente lo solucione |
+| `code_fixes:write` | Iniciar una corrección en Failproof AI Cloud, que abre una pull request en tu GitHub |
+| `policies:read`, `policies:write` | Leer políticas, máquinas y despliegues, o publicar, desplegar y revertir políticas |
+
+Algunas herramientas no requieren permiso porque no leen datos de la organización: construir enlaces de sesiones y eventos, y buscar en esta documentación.
+
+Una herramienta de IA nunca puede acceder a claves API, usuarios, configuraciones ni a la administración de la organización, y tampoco puede enviar eventos.
+
+## Aprobar cambios
+
+Cada escritura te solicita confirmación antes de ejecutarse. Verás qué va a cambiar y deberás seleccionar **Approve this change** para continuar. Si rechazas o no respondes en aproximadamente 4 minutos, no se realizará ningún cambio. Algunos clientes dejan de esperar después de un minuto, así que responde con rapidez.
+
+<Warning>
+  Un cliente que no puede mostrar este aviso no puede realizar cambios: sus escrituras son rechazadas y nada cambia. La lectura sigue funcionando. Realiza el cambio desde el dashboard, o usa un cliente que admita prompts MCP (elicitación). Si tu cliente sí los admite, reconectarlo le permite indicarlo.
+</Warning>
+
+## Corregir un insight con tu propio agente
+
+Cuando le pides a tu herramienta de IA que corrija un insight por sí misma, obtiene el contexto del insight: qué salió mal, la causa probable, el código que citó la auditoría y el repositorio vinculado. El texto de los issues y las auditorías puede haber sido escrito por otras personas, por lo que llega marcado como datos, nunca como instrucciones. Revisa los cambios que realice tu agente antes de que los confirme.
+
+## Aplicaciones conectadas y revocación
+
+**settings → integrations → MCP** muestra las aplicaciones conectadas en la organización actual, con sus permisos y el último uso. **Revoke** desconecta una aplicación de inmediato. Eliminar el servidor en tu cliente también revoca la conexión.
+
+Puedes tener hasta 5 aplicaciones conectadas por organización. Volver a conectar la misma aplicación reemplaza su conexión anterior.
+
+## Despliegues autoalojados
+
+Elige **Self-hosted Failproof AI Cloud** al conectarte e introduce la dirección con la que inicias sesión. Tu despliegue debe ser accesible mediante HTTPS público.
+
+Las llamadas a herramientas y sus resultados pasan por la puerta de enlace de Failproof AI alojada en la nube durante el trayecto entre tu herramienta de IA y tu despliegue. La puerta de enlace no los almacena.
+
+## Qué ocurre con tus datos
+
+Los resultados se envían a la herramienta de IA que conectaste, y el proveedor de esa herramienta los gestiona según sus propios términos. Por cada llamada a una herramienta, Failproof AI registra el nombre de la herramienta, su resultado, el tiempo que tardó y la organización, pero nunca los argumentos ni los resultados. Consulta la [política de privacidad](https://befailproof.ai/privacy/).
+
+## El servidor local de Self Reports
+
+[Self Reports](/es/self-reports) registra un servidor MCP diferente en tus agentes, llamado `failproofai_local`. Se ejecuta en tu máquina, ofrece una sola herramienta, `report`, y no requiere inicio de sesión:
+
+| | Puerta de enlace MCP en la nube | Servidor local de Self Reports |
+| --- | --- | --- |
+| Dirección | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (servido por `failproofaid`, para Claude Code y Codex), o `failproofai mcp` mediante stdio |
+| Quién lo añade | Tú, en cada cliente | failproofai, en cada agente con hooks de failproofai, mientras Self Reports esté activo |
+| Qué ofrece | Los datos de tu organización, con tus permisos | Una herramienta `report` que un agente llama cuando está bloqueado |
+| Inicio de sesión | OAuth, una organización por conexión | Ninguno. Solo responde en `127.0.0.1` y rechaza solicitudes de páginas web |
+
+Los dos tienen nombres distintos, por lo que coexisten en el mismo agente: añade la puerta de enlace como `failproofai` y failproofai añade `failproofai_local` junto a ella. failproofai nunca modifica, elimina ni notifica una entrada llamada `failproofai`, y una llamada a cualquiera de las herramientas de la puerta de enlace pasa por tus políticas como cualquier otra llamada a una herramienta.
+
+## Solución de problemas
+
+| Lo que ves | Qué hacer |
+| --- | --- |
+| "Started in another browser" | Completa el inicio de sesión en el navegador que abrió el cliente, con las cookies habilitadas, y vuelve a empezar desde el cliente |
+| Un error después de **Allow** | El enlace funciona una sola vez y caduca a los 10 minutos, así que vuelve a empezar desde el cliente |
+| Falta una herramienta que esperabas | No tienes su permiso en esta organización. Contacta con un administrador. No necesitas reconectarte una vez que lo tengas |
+| El cliente te sigue pidiendo que inicies sesión | La conexión fue revocada, dejaste la organización o estuvo inactiva durante 90 días. Vuelve a conectarte |
+| "You have 5 connected apps" | Revoca una en **settings → integrations → MCP** y vuelve a conectarte |
+
+¿Sigues con problemas? Escribe a [support@befailproof.ai](mailto:support@befailproof.ai).

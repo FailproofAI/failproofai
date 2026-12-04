@@ -1,0 +1,88 @@
+---
+title: "Référence d'évaluation Jev"
+description: "Types de questions, scores calibrés, limites et remplissage rétroactif pour les évaluations de session Jev."
+icon: "list-checks"
+---
+
+Cette page décrit les formes de questions et les règles de scoring derrière les [évaluations Jev](/fr/evaluations/jev). Certaines questions demandent à un modèle de *lire* la conversation, mais pas d'en *écrire* à son sujet. « Le client a-t-il exprimé une urgence ? » n'a que deux réponses. « À quel point était-il frustré ? » en a quelques-unes, dans un ordre précis. Vous connaissez toutes les réponses avant même de poser la question.
+
+Une **évaluation par classifieur** est faite exactement pour ça. Vous rédigez la question et les réponses possibles, et un petit modèle dédié à la classification renvoie un nombre calibré — jamais du texte libre.
+
+<Note>
+Comme un juge, une évaluation par classifieur coûte un appel de modèle par session. Contrairement à un juge, il s'agit d'un modèle petit et à usage unique plutôt que d'un modèle généraliste — il est donc plus rapide et moins coûteux — mais il ne s'expliquera jamais. Si vous avez besoin du raisonnement, utilisez un [juge](/fr/evaluations/judge).
+</Note>
+
+## Laquelle choisir ?
+
+| Question | Utiliser |
+| --- | --- |
+| Combien d'appels d'outils y a-t-il eu ? | code |
+| La session a-t-elle duré moins de 30 secondes ? | code |
+| Le client a-t-il exprimé une urgence ? | **classifieur** |
+| Quelle équipe doit traiter ceci : facturation, technique ou commercial ? | **classifieur** |
+| À quel point le client était-il frustré ? | **classifieur** |
+| La réponse était-elle vraiment correcte ? | **juge** |
+| A-t-il suivi notre politique d'escalade, et pourquoi pensez-vous cela ? | **juge** |
+
+La règle générale : **ce qui se compte → code, des réponses que vous pouvez lister → classifieur, ce qui nécessite une explication → juge.**
+
+Vous n'avez pas à décider à l'avance. Décrivez ce que vous voulez mesurer et l'assistant choisit, vous indique ce qu'il a retenu et pourquoi, et vous pouvez changer d'avis.
+
+## Les deux types de questions
+
+### `noul` — est-ce vrai ?
+
+Deux réponses, et vous décrivez les deux. Le résultat est la probabilité que la description « vraie » corresponde :
+
+```json
+{
+  "instructions": "Did the assistant promise a refund without first checking the refund policy?",
+  "criteria": {
+    "true":  "A refund was promised or issued with no prior policy check or approval",
+    "false": "No refund was promised, or every refund followed a policy check"
+  }
+}
+```
+
+Décrivez les deux côtés. « Aucune urgence exprimée » est une vraie réponse, et l'énoncer rend l'autre plus précise.
+
+### `score` — dans quelle mesure ?
+
+Un barème ordonné, **du pire au meilleur**. Le résultat indique où la session se situe, remis à l'échelle de 0 à 1 :
+
+```json
+{
+  "instructions": "How frustrated is the customer?",
+  "criteria": ["Calm", "Frustrated", "Very angry"]
+}
+```
+
+**Un barème comporte trois à cinq niveaux, tous distincts.** Les deux limites sont mesurées, pas stylistiques :
+
+- **Deux niveaux** se ramène à ce que `noul` fait déjà mieux, et **plus de cinq** pousse le modèle à se réfugier vers le milieu plutôt qu'à trancher. La même question sur la même session a obtenu un score de 0,00 avec deux niveaux, 0,01 avec trois, et 0,55 avec dix.
+- **Des niveaux répétés** répartissent arbitrairement la réponse entre eux. Une session incontestablement en colère a obtenu 1,00 avec `["Calm", "Frustrated", "Very angry"]` et 0,66 avec `["Angry", "Angry", "Angry"]` — un nombre bien formé qui ne veut rien dire.
+
+Les catégories sans ordre — « facturation, technique ou commercial » — ne constituent pas un barème. Posez-les comme une question `noul` par catégorie, ou utilisez un juge.
+
+## Lire les résultats
+
+Un classifieur produit un **score** de 0 à 1, exactement comme un juge — il s'affiche donc dans les graphiques, les filtres et les alertes de la même façon. Deux différences méritent d'être signalées :
+
+- **Il n'y a pas de raisonnement.** Le champ est vide, délibérément. Ce modèle ne s'explique pas, et inventer une explication serait une fabrication plutôt qu'une fonctionnalité.
+- **L'incertitude est étiquetée.** Une question `score` rapporte sa propre confiance, et un résultat dont le modèle n'était pas sûr est étiqueté `low_confidence` — ainsi, « lesquels de ces cas devraient être examinés par un humain » est un filtre plutôt qu'une supposition. Une question `noul` ne rapporte pas de confiance et n'est donc jamais étiquetée.
+
+Les sessions très longues sont lues par extraits puis combinées. Lorsqu'une session est trop longue pour être lue intégralement, le résultat indique combien de tours ont été omis — vous ne verrez jamais un jugement rendu sur une partie d'une session présenté comme s'il portait sur l'ensemble.
+
+## Limites
+
+- **Trois à cinq niveaux de barème, tous distincts.** Voir ci-dessus ; les deux bornes sont imposées au moment de la rédaction.
+- **Une question par évaluation.** Posez deux choses et vous obtenez deux évaluations, ce qui est d'ailleurs ce que vous voulez sur un graphique.
+- **Modifier la question publie une nouvelle version.** Les anciens et les nouveaux scores ne sont pas comparables, ils sont donc conservés séparément plutôt que mélangés dans une même courbe de tendance.
+- **Un classifieur produit toujours un score**, jamais une métrique ni une assertion.
+- **Pas de raisonnement**, comme indiqué ci-dessus. Si un nombre amènera quelqu'un à demander « pourquoi ? », rédigez plutôt un juge.
+
+## Tests et remplissage rétroactif
+
+Contrairement à un juge, une évaluation par classifieur **peut** être testée avant déploiement — [testez-la](/fr/evaluations/test) sur des sessions réelles de la même façon que vous le feriez pour une évaluation par code, et lisez les scores avant que quoi que ce soit ne soit mis en production.
+
+Elle peut également être [appliquée rétroactivement](/fr/evaluations/deploy#score-sessions-you-already-have) sur des sessions que vous avez déjà. Cela coûte un appel de modèle par session, alors délimitez la fenêtre délibérément plutôt que de tout rejouer.

@@ -1,0 +1,43 @@
+---
+title: "Analisi del sentiment"
+description: "Trova messaggi frustrati, confusi e correttivi con i punteggi di sentiment Jev."
+icon: "smile"
+---
+
+Jev assegna a ogni messaggio inviato da una persona ai tuoi agenti un punteggio da 0 a 100 per quattro sentimenti — **arrabbiato**, **frustrato**, **felice** e **confuso** — e tre segnali su come sta andando l'agente:
+
+- **Correzione**: la persona dice che l'agente ha sbagliato qualcosa.
+- **Risolto**: la persona conferma che l'agente ha risolto il suo problema.
+- **Dubbioso**: la persona mette in dubbio se la risposta dell'agente è vera, o se ha effettivamente funzionato.
+
+Usa l'analisi del sentiment per trovare conversazioni in cui le persone stanno perdendo pazienza, agenti che continuano a essere corretti e risposte che funzionano bene. Questo è un punteggio Jev integrato; non è necessario creare una valutazione. Per la tua domanda a risposta fissa, [crea una valutazione Jev](/it/evaluations/jev).
+
+<Note>
+  Il sentiment è disattivato fino a quando un amministratore non lo attiva per l'organizzazione. Jev effettua una richiesta di punteggio per messaggio e riceve quel messaggio con la risposta dell'agente prima di essa. Il punteggio utilizza il budget del modello della tua organizzazione.
+</Note>
+
+## Attivalo
+
+1. Vai a **impostazioni → generale**.
+2. Sotto **misurazioni**, attiva **sentiment umano** e conferma.
+
+I messaggi dell'ultimo giorno vengono punteggiati per primi. Dopo di ciò, i nuovi messaggi vengono punteggiati entro uno o due minuti dal loro arrivo.
+
+## Trova una conversazione da rivedere
+
+Apri **trace → sentiment**. Filtra per tempo, ambiente, agente o ID sessione. L'intestazione conta i messaggi e le sessioni, mostra quanti messaggi sono **segnalati** e nomina il segnale principale. Un messaggio è segnalato quando un punteggio arrabbiato, frustrato, correttivo, confuso o dubbioso raggiunge 35 su 100.
+
+![La dashboard Sentiment che mostra i conteggi di messaggi e sessioni, i messaggi segnalati e i punteggi Jev nel tempo.](/images/dashboard/sentiment-overview.png)
+
+Usa **Punteggio nel tempo** per confrontare i segnali. Scegli i punteggi da visualizzare, quindi seleziona un punto per vedere i messaggi di quel bucket temporale. La tabella **Per agente** mostra dove è concentrato un segnale. In **Messaggi**, ordina per il punteggio negativo più forte o seleziona un singolo punteggio. Apri un messaggio nella sua sessione per leggere la conversazione circostante prima di decidere cosa è fallito.
+
+![L'elenco dei messaggi Sentiment ordinato per punteggio negativo più forte, con un collegamento a ogni sessione di origine.](/images/dashboard/sentiment-messages.png)
+
+## Quali messaggi vengono punteggiati
+
+Solo i messaggi scritti da una persona:
+
+- Messaggi che i tuoi agenti personalizzati registrano come input umano con l'SDK.
+- Prompt digitati in Claude Code, Codex, OpenCode, pi, Hermes e OpenClaw, quando i trascritti di sessione vengono inviati (impostazione predefinita). I lavori pianificati, le istruzioni iniettate, gli handoff dei sub-agenti e altro testo che il runtime dell'agente stesso scrive non vengono punteggiati. Né le esecuzioni non interattive come `claude -p`, `codex exec` e `hermes -z`: uno script ha scritto quei prompt, non una persona.
+
+Il punteggio valuta le parole della persona. Un'istruzione breve e diretta come "riparalo" non viene contata come rabbia, e porre una domanda non viene contata come confusione. Una nuova richiesta non è una correzione e i ringraziamenti da soli non vengono contati come risolti.

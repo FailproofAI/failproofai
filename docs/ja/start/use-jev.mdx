@@ -1,0 +1,63 @@
+---
+title: "Jev を使う"
+description: "完了したセッションに対する Jev 評価、またはライブのツールコールレビュー用の Jev ポリシーを設定します。"
+icon: "sparkles"
+---
+
+Jev はエージェント実行の 2 つのタイミングで役立ちます。完了したセッションを既知の回答と照合してスコアリングするか、エージェントへの指示の文脈でツールコールをレビューするかのどちらかです。
+
+<Tabs>
+  <Tab title="Jev evals">
+    Jev eval は、「顧客は返金を求めましたか？はいまたはいいえで答えてください」のように、いくつかの既知の回答で採点できる質問に対して、完了したセッションをスコアリングする場合に使用します。セッション全体のパターンを見つけるのに役立ちます。
+
+    ## eval を作成する
+
+    Cloud ダッシュボードで **analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を記述し、下書きされたルールを確認して、**how it checks** が **decision model**（これが Jev）になっていることを確かめます。実際のセッションで[テスト](/ja/evaluations/test)してから有効にします。
+
+    ![質問を記述し、下書きを確認してデプロイする共通の eval 作成フォーム。このスクリーンショットはコードの下書きを示しています。Jev にはには固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
+
+    ## スコアを確認する
+
+    新しいセッションが完了したら、**analyse → checks → evals** を開いて評価を選択するか、Cloud CLI を使用します。
+
+    ```bash
+    fp evals --since 7d
+    fp evals --aggregate --since 7d
+    ```
+
+    CLI はスコアを読み取ります。Jev eval の作成は現在ダッシュボードで行います。質問の種類と例については、[Jev evaluations](/ja/evaluations/jev) を参照してください。
+  </Tab>
+  <Tab title="Jev policies">
+    文字列マッチングポリシーがツールコールの安全性を判断するためにリクエストの文脈を必要とする場合に、Jev ポリシーレビューを使用します。まず **observe** モードで開始することで、インストール済みのポリシーが各コールを引き続き処理しながら、Jev の回答を確認できます。
+
+    Jev のチェックはパックから提供されます。Failproof AI はチェックを同梱していないため、インストールするまで Jev は設定されていても何も確認しません。
+
+    ```bash
+    failproofai policies add FailproofAI/jev-policies
+    ```
+
+    ## Cloud Jev を設定する
+
+    Cloud ダッシュボードで **settings → api keys** を開き、**new key** の下で **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart) に記載されているとおり、`failproofai config` と組み合わせて使用します。Jev 設定が存在しないマシンでは、observe モードで Cloud Jev が有効になります。接続を確認するには以下を実行します。
+
+    ```bash
+    failproofai jev status
+    failproofai jev test
+    ```
+
+    ## 独自のエンドポイントを使用する
+
+    ローカルダッシュボードで **Settings → Jev** を開きます。プロバイダーを選択し、トークンを貼り付け、**observe** を選択して Jev をオンにします。
+
+    ![プロバイダー、トークンフィールド、および observe モードが選択されたローカルの Jev 設定パネル。](/images/dashboard/jev-settings.png)
+
+    またはターミナルからエンドポイントを設定してテストします。
+
+    ```bash
+    failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+    failproofai jev test
+    ```
+
+    フックされたエージェントに `README.md` のファイル読み取りツールを使用させます。そのツールコールがセッションに表示されることを確認してから、ローカルダッシュボードの **Policies → Activity** で内容を確認します。observe の結果が正しければ、[Jev policies](/ja/policies/jev) でいつ強制適用するかを説明しています。プロバイダーの詳細と設定については、[インテグレーションリファレンス](/ja/reference/jev) を参照してください。
+  </Tab>
+</Tabs>

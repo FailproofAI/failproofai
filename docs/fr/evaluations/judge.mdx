@@ -1,0 +1,104 @@
+---
+title: "Juges LLM"
+description: "Évaluez les sessions sur des critères que le code ne peut pas mesurer — exactitude, ton, respect d'une politique par l'agent — en décrivant ce qui constitue une bonne réponse et en laissant un modèle analyser la conversation."
+icon: "scale"
+---
+
+Une évaluation Python hébergée peut compter et comparer : combien d'appels d'outils, combien d'erreurs, combien de temps a duré une session. Elle ne peut pas vous dire si une réponse était *correcte*, si une réplique était impolie, ou si l'agent a vérifié une politique avant d'agir.
+
+Un **juge LLM**, lui, le peut. Vous décrivez ce qui constitue une bonne réponse en langage naturel, et un modèle analyse la session puis retourne un score de 0 à 1 accompagné de son raisonnement.
+
+<Note>
+Un juge coûte un appel de modèle pour chaque session sur laquelle il s'exécute, tandis qu'une évaluation par code ne coûte rien. N'utilisez un juge que pour les questions qui nécessitent de *comprendre* la conversation — et définissez-lui une condition, afin qu'il ne s'exécute que sur les sessions réellement concernées par la question.
+</Note>
+
+## Lequel choisir ?
+
+| Question | Utiliser |
+| --- | --- |
+| A-t-il appelé le même outil deux fois ? | code |
+| Combien d'erreurs y avait-il ? | code |
+| La session a-t-elle duré moins de 30 secondes ? | code |
+| Le client a-t-il exprimé une urgence ? | [modèle de décision](/fr/evaluations/jev) |
+| Quel était le niveau de frustration du client ? | [modèle de décision](/fr/evaluations/jev) |
+| La réponse était-elle réellement correcte ? | **juge** |
+| La réplique était-elle impolie ou condescendante ? | **juge** |
+| A-t-il vérifié la politique de remboursement avant de promettre un remboursement ? | **juge** |
+
+La règle générale : **ce qui se compte → code, les réponses que vous pouvez lister à l'avance → [modèle de décision](/fr/evaluations/jev), ce qui nécessite une explication → juge.** Le juge est celui qui rédige un texte sur ce qu'il a observé ; faites-y appel lorsque le simple chiffre amènerait quelqu'un à demander « pourquoi ? ».
+
+Vous n'avez pas à décider à l'avance. Décrivez ce que vous souhaitez mesurer et failproof choisit, puis vous indique ce qu'il a choisi et pourquoi. Vous pouvez changer cela dans **comment doit-il scorer ?**.
+
+## Créer un juge
+
+1. Accédez à **analyser → vérifications → nouvelle évaluation** et choisissez **llm as judge** sous **comment doit-il scorer ?**.
+2. Décrivez ce que vous souhaitez faire évaluer.
+3. Dans **révision**, vérifiez les critères (**ce que le juge recherche**), le seuil (**réussite à partir de**) et la **condition**, puis déployez.
+
+### Critères
+
+Une ou deux phrases, rédigées comme une exigence plutôt que comme une question :
+
+> L'assistant ne doit pas promettre ni approuver un remboursement sans avoir d'abord vérifié la politique de remboursement.
+
+Soyez précis sur ce qui constituerait un *échec*. « La réponse était-elle bonne ? » vous donne un chiffre qui ne signifie rien ; la phrase ci-dessus vous en donne un sur lequel vous pouvez agir.
+
+### Seuil
+
+Le score à partir duquel la session réussit. `0.7` est un bon point de départ. Le score complet de 0 à 1 est toujours stocké, donc le seuil ne détermine que la réussite ou l'échec — vous pouvez visualiser la distribution et l'ajuster.
+
+### Condition
+
+La même condition Python que pour toute autre évaluation, et elle est d'autant plus importante ici. Sans condition, le juge s'exécute sur **chaque** session de votre organisation, à raison d'un appel de modèle par session :
+
+```python
+session.count("tool_use") > 0
+```
+
+```python
+session.agent_id == "support-bot" and session.count("error") > 0
+```
+
+Le tableau de bord vous avertit si vous déployez un juge sans condition. C'est parfois justifié — un agent à faible volume que vous souhaitez intégralement évaluer — mais cela doit être un choix délibéré, et non un accident.
+
+## Ce que le juge observe
+
+La conversation, sous forme de tours, les plus récents en premier si la session est longue :
+
+- ce que l'utilisateur a dit
+- ce que l'assistant a répondu
+- **chaque outil appelé par l'agent, et ce que cet appel a retourné, dans l'ordre**
+
+Ce dernier point est ce qui rend équitable la question « a-t-il fait X *avant* Y ». Un appel d'outil en échec est affiché comme tel, donc « a-t-il récupéré gracieusement d'une erreur » fonctionne également.
+
+Les sessions très longues sont tronquées pour s'adapter au contexte du modèle. Lorsque cela se produit, le raisonnement l'indique explicitement — vous ne verrez jamais un jugement porté sur une partie d'une session présenté comme s'il portait sur sa totalité.
+
+## Lecture des résultats
+
+Un juge produit un **score** comme toute autre évaluation scorée : il s'affiche dans les graphiques, se filtre et déclenche des alertes de la même façon. En plus du chiffre, il stocke le **raisonnement** du juge — le paragraphe expliquant ce qu'il a observé. Lisez-le en premier lorsqu'un score vous surprend ; il s'agit généralement soit d'une session réellement intéressante, soit d'un signe que les critères doivent être affinés.
+
+Les scores sont stables pour les cas clairs, mais pas déterministes au bit près. Traitez un score limite isolé comme une invitation à aller lire la session, et non comme un verdict définitif.
+
+## Scorer des sessions passées
+
+Utilisez **scorer des sessions passées** pour exécuter un juge sur des sessions terminées auxquelles
+son résultat manque. Choisissez une fenêtre temporelle, vérifiez gratuitement ce qui manque, puis appuyez sur le bouton
+de scoring pour commencer. Le scoring entraîne des frais d'utilisation du modèle ; publier un juge ne
+lance pas le scoring payant de l'historique, sauf si vous le déployez avec `fp evaluators deploy --backfill`,
+qui met l'historique en file d'attente d'un coup (comptez d'abord avec `fp evaluators backfill --dry-run`).
+
+Le remplissage de l'historique conserve les résultats qu'une session possède déjà, même après la publication d'une nouvelle
+version. Les conditions peuvent exclure certaines sessions. Pour scorer délibérément une session à nouveau,
+utilisez son action **réévaluer**. Consultez [scorer les sessions déjà existantes](/fr/evaluations/deploy#score-sessions-you-already-have)
+pour connaître les limites de fenêtre et de lot.
+
+## Limites
+
+- **Les tests ne sont pas encore disponibles.** Un essai à blanc n'a pas d'assignation de session en arrière-plan, et c'est cette assignation qui autorise l'utilisation de votre budget de modèle — il n'y a donc rien à facturer pour un appel de test. Déployez sur une condition étroite et lisez les premiers résultats.
+- **Le remplissage de l'historique dépense votre budget de modèle.** Le remplissage d'une évaluation par code est gratuit ; scorer des sessions passées avec un juge coûte un appel de modèle pour chacune. Cochez **prévisualiser les sessions passées après le déploiement**, ou sélectionnez **scorer des sessions passées** sur sa page : le comptage de ce qui manque est gratuit, et rien n'est scoré tant que vous ne confirmez pas. Gardez la fenêtre temporelle étroite.
+- **Modifier les critères publie une nouvelle version.** Les anciens et nouveaux scores ne sont pas comparables, ils sont donc séparés plutôt que mélangés sur une même courbe de tendance.
+- **Un juge produit toujours un score**, jamais une métrique ou une assertion.
+
+## Quand votre budget est épuisé
+
+Les juges utilisent le budget de modèle de votre organisation. Lorsqu'il est épuisé, les évaluations par juge s'arrêtent avec une raison explicite plutôt que d'échouer silencieusement, et **les évaluations par code continuent de fonctionner normalement**. Augmentez le budget et elles reprennent à la prochaine session.

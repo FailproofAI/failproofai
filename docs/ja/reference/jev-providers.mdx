@@ -1,0 +1,275 @@
+---
+title: "Jevプロバイダーと自己キー設定"
+description: "ライブJevポリシーレビューを自己キーで利用する際のプロバイダーエンドポイント、モデルID、設定、およびフェイルバック動作のリファレンス。"
+icon: "key-round"
+---
+
+これは[Jevポリシー](/ja/policies/jev)を自己キーで利用する際のプロバイダーおよび設定リファレンスです。正規表現ポリシーは文字列を照合します。`rm -rf build/` のような意図的なコマンドと、計画に紛れ込んだ `rm -rf ~` を区別できないため、ある箇所では過剰にブロックし、別の箇所では不十分になります。**Jev**はTypeSafeのクラシファイアであり、実際に何を求めたかに照らしてツール呼び出しを読み取り、1回の高速リクエストでyes/no形式の質問群に回答します。
+
+Jevのエンドポイントとキーを設定すると、Failproof AIは各ツール呼び出しについて正規表現ポリシーと**並行して**Jevに問い合わせます。正規表現ポリシーの代わりではありません。
+
+- **hard**ポリシーのdenyは最終決定です。Jevはそれを解除できません。ポリシーは、明示的にreviewable（レビュー可能）とマークされ、対象のJevチェックが指定されていない限り、すべてhardです。したがって、何も記載のないカスタム・パック・Cloudポリシーはhardであり、常時有効な自己保護ガードは常にhardです。
+- **reviewable**ポリシーのdenyは解除される場合がありますが、そのポリシーが対象とする具体的な懸念についてJevに問い合わせが行われ、「問題なし」または「ユーザーがこれを要求した」と回答された場合のみです。ユーザーがその呼び出しを要求していない場合に懸念が実在すると判定されたチェックは、たとえそのチェック自身の判定がwarningのみであってもdenyを維持します。ツール呼び出し前のwarningはエージェントを停止させないためです。また、そのチェックがdenyを発行できるもの（シークレット露出、認証情報の窃取、破壊的削除など）である場合、その呼び出しに対して何も解除されません。
+- ブロックが**warning**に変わる場合があります。その呼び出しが指示したタスクのステップであり、それ以上に影響が及ばない場合、Jevはそのdenyをwarningにまで緩め、そのwarning（呼び出しの実際の問題点を示す）がポリシーのブロックに替わります。
+- Jevはまた、正規表現では表現できない有害性について独自にwarnまたはdenyすることがあります。
+- Jevが回答できない場合（タイムアウト、レート制限、サーバーエラー、クレジット不足、予期しないモデルバージョン）、その呼び出しはJevなしの場合とまったく同じ正規表現の結果を受け取ります。
+- Jevは、呼び出し全体を読み取り、かつ正確な懸念事項について問い合わせられた場合を除いて、ポリシー単独よりも呼び出しを許可方向に変えることはありません。それに満たない場合（呼び出し全体を送信するには大きすぎる、インジェクションの疑いがある）はクリアランスが取り消され、すべてのdenyが維持されます。
+
+<Note>
+Jevの設定がなければ何も変わりません。フックは従来通り正規表現ポリシーのみを実行します。設定ファイルがオプトインの全体です。
+</Note>
+
+<Tip>
+FailproofAI Cloudをお使いですか？自分のキーは不要です。`jev:evaluate` を持つキーで接続されたマシンは、組織のプランでJevを使用できます。[Jev through FailproofAI Cloud](/ja/reference/jev-cloud)を参照してください。
+</Tip>
+
+## 開始前の確認
+
+**failproofai 1.0.8-beta.0以降**をインストールし、エージェントが動作するマシンの[対応ハーネス](/ja/reference/harnesses)にフックをアタッチしてください。新しいマシンであれば[クイックスタート](/ja/start/quickstart)に従い、Cloudを使用しない場合は[ローカル適用の設定](/ja/start/setup#enforce-locally)を参照してください。インストール済みのCLIは `failproofai --version` で確認できます。
+
+以下のプロバイダーからAPIキーを取得するか、互換性のあるエンドポイントとそのキーを用意してください。Jevは `PreToolUse` または `PermissionRequest` ゲートで名前付きツール呼び出しをレビューします。独自の判定を発行することもできますが、既存のポリシーdenyを解除するには、[reviewable](/ja/policies/authority)としてマークされたポリシーがインストールされている必要があります。hardポリシーのdenyは最終決定のままです。
+
+## プロバイダーを選択する
+
+Jevには5つのルートからアクセスできます。いずれか1つのキーをご用意ください。
+
+| プロバイダー | `--provider` | エンドポイント | デフォルトモデル | 備考 |
+| --- | --- | --- | --- | --- |
+| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | 厳密なバージョン固定。 |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | リクエストはデータ保持なしのエンドポイントにのみルーティングされ、他のプロバイダーへのフォールバックはありません。`typesafe/jev-1.13-20260917` のような日付付きバージョンを報告します。 |
+| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Jevをエイリアスのみで識別するため、応答したバージョンは未検証として記録されます。 |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | `--account-id` が必要です。キーあたりHTTP 429が発生する前に、1秒あたり約6回の呼び出しが計測されました。 |
+| 独自エンドポイント | `custom` | `<base-url>/systemone` | `jev-1.13.0` | TypeSafeのリクエストボディを受け付け、どのモデルが応答したかを報告するエンドポイント。`https` のみ。ローカルテスト用にループバックホスト（`localhost`、`127.0.0.1`、`::1`）への平文 `http` は許可されます。 |
+
+<Warning>
+Vercelの自己キー持ち込み機能では、リクエストが失敗した場合にVercelの認証情報でサイレントに再試行されます。すべての呼び出しを自分のTypeSafeアカウントのみに課金・記録したい場合は、TypeSafeを直接使用してください。
+</Warning>
+
+## 設定する
+
+コマンド1つで、エンドポイントとキーを設定します。既存のポリシーが呼び出しを判断し続ける間にJevの判定を検査できるよう、まず `observe` モードで開始します。
+
+```bash
+failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+```
+
+### URLがプロバイダーを決定する
+
+プロバイダーを明示的に指定する必要はありません。URLの**ホスト**がプロバイダーを識別します。
+
+| URLホスト | プロバイダー | 追加要件 |
+| --- | --- | --- |
+| `api.typesafe.ai` | `typesafe` | — |
+| `openrouter.ai` | `openrouter` | — |
+| `ai-gateway.vercel.sh` | `vercel` | — |
+| `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
+| その他のホスト | `custom` | — 指定したURLがベースURLになります |
+
+これには3つの重要な動作があります。
+
+- **プロバイダー自身のAPIのURLはオーバーライドを書き込みません。** `--url https://api.typesafe.ai/v1` は `--provider typesafe` とまったく同じ設定を生成します。既知のプロバイダーで異なるパスまたはホストを指定すると、`--base-url` が保存するのと同様にベースURLとして保存されます。
+- **`--provider` は推論を上書きします。** これにより、独自のホストからプロバイダーのAPIを話すプロキシに接続できます。例：`--url https://jev-proxy.internal/v1 --provider typesafe`
+- **ホストと矛盾する `--provider` は拒否されます。** 推測は行いません。`--provider openrouter --url https://api.typesafe.ai/v1` は何も書き込まず理由を説明します。2つの指定がキーの送信先について矛盾しているためです。同様の矛盾は `jev setup --base-url` やダッシュボードのJev設定からも拒否されます。（`--provider custom` は矛盾ではありません。「このURLをそのまま使用する」という意味です。ただし、カスタムルートではアカウント固有のエンドポイントに到達できないCloudflareのホストは例外です。）
+
+`--url` は設定ファイルの `baseUrl` とまったく同様に検証され、同じメッセージで拒否されます。`https` を使用するか、ローカルテスト時はいずれのモードでもループバックホスト（`localhost`、`127.0.0.1`、`::1`）への平文 `http` が許可されます。リスク：ループバックサーバーは認証されないため、停止中に別のローカルプロセスがそのポートを取得して応答する可能性があります。ローカルテスト以外では `https` を使用してください。
+
+### キー
+
+`--key-stdin` でパイプ入力するか、ターミナルでこのフラグなしにコマンドを実行してマスクされたプロンプトでキーを貼り付けます。どちらの方法でも、キーは設定ファイルに直接保存され、表示されることはありません。
+
+<Tabs>
+  <Tab title="TypeSafe">
+    ```bash
+    failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+    ```
+  </Tab>
+  <Tab title="OpenRouter">
+    ```bash
+    failproofai jev --url https://openrouter.ai/api/v1 --mode observe --key-stdin < ~/openrouter.key
+    ```
+  </Tab>
+  <Tab title="Vercel">
+    ```bash
+    failproofai jev --url https://ai-gateway.vercel.sh/typesafe/v1 --mode observe \
+      --key-stdin < ~/vercel-gateway.key
+    ```
+  </Tab>
+  <Tab title="Cloudflare">
+    ```bash
+    failproofai jev --url https://api.cloudflare.com/client/v4 \
+      --account-id <32-hex-account-id> --mode observe --key-stdin < ~/cloudflare.token
+    ```
+  </Tab>
+  <Tab title="Custom">
+    ```bash
+    failproofai jev --url https://jev.internal.example.com/v1 --mode observe --key-stdin < ~/jev.key
+    ```
+  </Tab>
+</Tabs>
+
+`failproofai jev setup` は同じフラグを受け付け、すべての詳細設定に対応するロングハンドコマンドです。URLよりもプロバイダー名を指定したい場合は `setup --provider <kind>` を使用します。
+
+### `--token` とコスト
+
+`--token <token>` はキーをコマンドラインに記述します。マシンを設定する最も素早い方法ですが、設定ファイル以外にキーが残る唯一の方法でもあります。
+
+```bash
+failproofai jev --url https://openrouter.ai/api/v1 --token <token>
+```
+
+<Warning>
+コマンドライン引数はシェルの履歴ファイルに残り、コマンド実行中はプロセスリストにも表示されます。自分と同じユーザーとして実行されているプロセスなら `/proc` から読み取れます。`setup` は `--token` を使用するたびにこの旨を警告します。共有マシン、録画セッション、または履歴ファイルが同期される環境では `--key-stdin` を推奨します。この方法でキーを渡した場合は、必要に応じてキーをローテーションしてください。
+</Warning>
+
+`--token`、`--key-stdin`、`--key-from-env` は相互排他です。いずれか1つを指定してください。
+
+その後、キー、エンドポイント、および応答したJevを確認するために、小さなライブリクエストを1件送信します。
+
+```bash
+failproofai jev test
+```
+
+```text
+  failproofai jev test                                            ok · 523 ms
+
+  provider      cloudflare
+  model asked   typesafe/jev
+  answered by   jev-1.13.0 (Jev 1.13 family — verified)
+  latency       523 ms — within the 3000 ms timeout
+```
+
+`jev test` は、タイムアウト後に回答が届いた場合（すべてのフックが `timeout` として正規表現にフォールバックする）、またはチェックの質問に誤って回答した場合に、タイトルにその旨を示して終了コード1で終了します。
+
+フックはすべてのツール呼び出しで設定ファイルを読み込むため、次の呼び出しから適用されます。デーモンの有無にかかわらず再起動は不要です。
+
+## 動作を確認する
+
+```bash
+failproofai jev status
+failproofai jev status --json
+```
+
+`status` はプロバイダー、エンドポイント、モデル、モード、設定ファイルとそのパーミッションを表示します。キーは表示されません。その下に最近のアクティビティのサマリーも表示されます。Jevが評価した呼び出し数、正規表現にフォールバックした回数とその理由、レイテンシー、およびJevが解除したreviewableポリシーが確認できます。
+
+## 実際の呼び出しを確認する
+
+フックが設定されたエージェントで新しいセッションを開始します。ファイル読み取りツールを使って `README.md` のタイトルを報告するよう指示します。セッションにそのツール呼び出しが含まれていることを確認し、`failproofai jev status` を再度実行します。最近の評価済み呼び出し数が増加するはずです。[ローカルダッシュボード](/ja/reference/local-dashboard#review-policy-activity)の**Policies → Activity**を開いて、その呼び出しのJev判定とモードを確認してください。observeモードでは、ポリシーの結果が引き続き呼び出しを決定します。クリアランスはreviewableポリシーがマッチしてJevがすべての指定チェックをクリアした場合のみ表示されます。通常の読み取りではクリアすべきポリシーがない場合もあります。
+
+## Observeモード
+
+デフォルトは `enforce` です。Jevに判定を変更させずに観察のみ行うには、`observe` に切り替えます。JevはすべてのリクエストについてJevに問い合わせて判定を記録しますが、実際に適用されるのは正規表現の結果です。
+
+```bash
+failproofai jev setup --mode observe
+failproofai jev setup --mode enforce
+failproofai jev setup --mode off
+```
+
+`off` は設定（エンドポイントとキー）を保持しつつJevへの問い合わせを停止します。フックは設定なしの場合とまったく同じように正規表現ポリシーを実行し、`failproofai jev status` は「off (switched off)」と表示します。`--mode observe` または `--mode enforce` で元に戻せます。
+
+同じプロバイダーで `setup` を再実行すると保存済みのキーが維持されるため、モードの切り替えはフラグ1つで完了します。プロバイダーを切り替えると最初からやり直しになり、そのプロバイダーのキーが求められます。リクエストを別のホストに移す `--base-url` も同様です。保存されたキーは、それが入力されたホスト、またはそのプロバイダー自身のAPIにのみ送信されます。
+
+## 設定ファイル
+
+すべてのデータは `setup` によって書き込まれる1つのファイル `~/.failproofai/jev.json` に保存されます。
+
+```json
+{
+  "provider": "cloudflare",
+  "apiKey": "<your key>",
+  "accountId": "<32-hex-account-id>",
+  "mode": "enforce",
+  "timeoutMs": 3000
+}
+```
+
+| フィールド | 意味 |
+| --- | --- |
+| `provider` | `typesafe`、`openrouter`、`vercel`、`cloudflare`、`custom`、または `failproofai`（このフィールドの場合、キーはこのファイルではなくFailproofAI Cloudの接続から取得されます。[Jev through FailproofAI Cloud](/ja/reference/jev-cloud)を参照）。 |
+| `apiKey` | `Authorization: Bearer <key>` として送信されます。 |
+| `baseUrl` | `custom` では必須。それ以外ではプロバイダーのAPIベースを置き換えます。`https` が必要です。`localhost` への平文 `http` は `mode: observe` のみで許可されます。ローカルポートは認証されないため、プロキシが停止中はエージェントを含む同マシン上の任意のプロセスが代わりに応答する可能性があります。 |
+| `accountId` | Cloudflareのみ：32文字の小文字16進数。 |
+| `model` | プロバイダーのデフォルトモデルIDを置き換えます。バージョン付きIDはJev 1.13を指定する必要があります。APIキーのような形状の値は拒否され（返答にも含まれません）、`--model` に貼り付けられたキーはモデルとして保存・送信されることはありません。 |
+| `timeoutMs` | Jevの応答を待つ時間。超過した場合は正規表現の結果を使用します。100〜10000、デフォルトは3000。 |
+| `mode` | `enforce`（デフォルト）、`observe`、または `off`（設定を保持しつつJevを実行しない）。 |
+
+このファイルを保護する3つのルールがあります。
+
+- **オーナーのみ。** パーミッション `0600` で書き込まれます。他のユーザーまたはグループが読み取りまたは書き込みできるコピーは**拒否**され、`chmod 600 ~/.failproofai/jev.json` を実行するか `setup` を再実行するまで、フックは正規表現にフォールバックします。ディレクトリも確認されます。`~/.failproofai` は他のユーザーが**書き込み可能**であってはなりません。ファイル自身のパーミッションがどうであれ、書き込み権限を持つ者はファイルを置き換えられるためです。`setup` は書き込みビットを見つけた場合に削除します。`failproofai jev status` は設定が拒否された場合にその旨を表示し、ファイルに記載されているエンドポイントを示します。他者が変更した可能性があるため、`chmod` を実行する前に自分のファイルであることを確認してください。このようなファイルで `setup` を再実行すると、保存されたキーはプロバイダー自身のAPIにのみ持ち越されます。ファイルが示す別のエンドポイントにはキーの再入力（`--key-stdin`）が必要です。またはプロバイダーへのリクエストを元に戻すには `--base-url default` を使用します。
+- **グローバルのみ。** リポジトリはJevを有効化したり、別のエンドポイントに向けたり、モデルを選択したりできません。プロジェクト内の `.failproofai/jev.json` は無視され、プロバイダー、URL、モデル、アカウントIDはそのファイルからのみ読み取られます。リポジトリのエージェント設定で設定可能な環境変数からは読み取られません。（`FAILPROOFAI_HOME` はこれを回避する方法ではありません。Jevのみをリダイレクトするのではなく、ポリシーを含むfailproofaiディレクトリ全体を移動します。）
+- **キーのみが環境変数から取得できます。** ファイルに `apiKey` がない場合、`FAILPROOFAI_JEV_API_KEY` がそのセッションに対してキーを提供します（`setup --key-from-env` はそのようなファイルを書き込みます）。ファイルに保存されているキーを置き換えることはなく、ファイルなしにJevを有効にすることもできません。変数が設定されていない場合、そのシェルではJevは単純にオフになります。`failproofai jev status` はその旨を表示して終了コード0で終了し、設定はそのまま維持されます（`status --json` は `"reason": "no-env-key"` とともに `"status": "key-missing"` を報告します）。`failproofaid` デーモンはシェルの環境変数を参照しないため、`failproofai config` でセットアップされたマシンではキーをファイルに保存してください。
+
+## どのJevが応答するか
+
+Failproof AIの判定しきい値はJev 1.13で較正されているため、そのファミリーからの回答のみが使用されます。`jev-1.13.x`、またはOpenRouterの `typesafe/jev-1.13-<date>` が対象です。プロバイダーがJevをエイリアスのみで識別してバージョンを報告しない場合（Vercel、およびバージョンを報告しないCloudflare）、回答は使用されますが未検証として記録されます。`custom` エンドポイントは応答したモデルを報告する必要があります。唯一の例外は、設定した非バージョンの `--model` 名がエコーバックされた場合で、同様に未検証として記録されます。他のバージョンを報告した回答、またはバージョンを報告しない `custom` の回答は使用されません。その呼び出しは `model-mismatch` という理由で正規表現にフォールバックします。
+
+## Jevが回答できない場合
+
+以下のいずれかの場合、その呼び出しの正規表現結果にフォールバックし、理由とともに記録されます。`failproofai jev status` で合計を確認できます。
+
+| 理由 | 原因 |
+| --- | --- |
+| `timeout` | `timeoutMs` 以内に回答なし。 |
+| `http-429` | プロバイダーがキーをレート制限した。 |
+| `rate-limited` | Failproof AI自身のリミッターが呼び出しを送信前に保留した：1秒あたり5リクエスト、最大5件のバースト、プロバイダーが `429` を返した後はしばらく停止。プロバイダー側ではない。 |
+| `http-500`、`http-502`、`http-503`、… | プロバイダー側のサーバーエラー。正確なステータスが記録されます。 |
+| `out-of-credits` | HTTP 402：プロバイダーアカウントのクレジットが不足している。 |
+| `provider-refused` | Cloudflareからの「Model execution failed (Payment error)」というHTTP 402：プロバイダーがこのリクエストのモデル実行を拒否した。通常は課金の問題ではないため、クレジットを追加しても解決しない可能性があります。 |
+| `http-401`、`http-403` | キーが拒否された。 |
+| `http-404` | `<base>/systemone` に何もサービスが提供されていない。ベースURLが誤っています。`/systemone` はベースURLに追加されるため、すべてのプロバイダーはバージョンルートで提供します。`failproofai jev models` でエンドポイントが実際に提供しているものを確認できます。 |
+| `network` | エンドポイントに到達できなかった。 |
+| `http-301`、`http-302`、`http-307`、`http-308` | エンドポイントがリダイレクトを返した。リダイレクトは決して追従されないため、回答は常に設定に記載されたURLからのみ取得されます。`--base-url` を最終的なURLに設定してください。 |
+| `malformed` | エンドポイントが応答したが、Jevの回答形式ではなかった。JSONでないボディ、または回答が含まれないボディ。 |
+| `cloudflare-error`、`cloudflare-incomplete` | Cloudflareのエンベロープが失敗を報告した、またはジョブが完了していなかった。 |
+| `model-mismatch` | 1.13以外のJevバージョンが応答した、または `custom` エンドポイントが応答したモデルを報告しなかった。 |
+| `request-cut` | **障害ではありません。** Jevは応答しましたが、呼び出しの一部しか表示されなかったため、その回答は何もクリアしませんでした。[Jevが回答したが、呼び出し全体に対してではない場合](#when-jev-answered-but-not-on-the-whole-call)を参照してください。 |
+
+`failproofai jev status` には `upstream-error`（回答にプロバイダー自身のエラーが含まれていた）や `config` など、いくつかのまれな理由も表示されることがあり、名前のつかない理由は `other` として合計されます。
+
+`request-cut` はこのテーブルに含まれているのは、`failproofai jev status` が他の理由と一緒に合計するためであり、また、すべてのdenyが維持されるためです。ただし、これはプロバイダーについて何も示しません。リクエストは届いてJevはそれに回答しました。上の各行とは異なり、その回答は依然としてカウントされます。Jev自身のdenyまたはwarningは破棄されるのではなく、正規表現の結果に加えて適用されます。したがって、`request-cut` が連続して発生している場合は、エンドポイントに問題があるのではなく、全体を送信するには大きすぎる呼び出しが評価器に届いていることを意味します。クレジットを追加したりURLを変更しても数は変わりません。
+
+## Jevが回答したが、呼び出し全体に対してではない場合
+
+さらに2つの状況があります。どちらもJevの回答失敗ではありません。いずれも、呼び出しまたは会話のどれだけが1回のリクエストに収まったかに関するものです。
+
+**呼び出し自体の一部が収まらなかった。** ツール呼び出しは固定バジェット内で送信されますが、非常に大きなもの（非常に大きな `Write`、巨大なMCPボディ、上限までパディングされたコマンド）は収まった部分で送信されます。Jevは依然として回答し、その回答は依然としてカウントされます。Jev自身のdenyまたはwarningは通常通り適用されます。ただし、呼び出しの一部に対する判定は呼び出し全体への判定ではないため、**クリア**はできません。したがって、すべてのポリシーdenyが維持され、呼び出しは `request-cut` という理由でフォールバックとして記録されます。`failproofai jev status` で上記の理由と一緒に合計されます。このルールが示すこと：呼び出しを大きくするとクリアランスを失う可能性があり、クリアランスを得ることは決してできません。
+
+**メッセージが収まらなかった。** 長いプロンプトを貼り付けた場合、エージェントの最後のメッセージ、またはこの評価器自身のストアがすでに上限に達していたプロンプト。**何も変わりません**。呼び出しは他のものと同様に判定・クリア・記録され、フォールバックとしてはカウントされません。入力した内容の長さは判定を左右せず、カットによって同意を製造することはできません。プロンプトがすでに上限に達した状態で届いた場合、「あなたはこれを要求しなかった」という結論はそもそも導き出せなくなるだけで、逆の結論になるわけではありません。
+
+この2つの線引きは、テキストを書いたのが誰かという点にあります。呼び出しはエージェントのものであり、その長さが重大性を軽減できるルールはエージェントが悪用できるルールになります。プロンプトはあなたのものであり、その長さをシグナルとして扱うことは、仕様書やスタックトレースを貼り付けることへのペナルティでしかありません。
+
+## マシンから何が送信されるか
+
+Jevが評価する各ツール呼び出しについて、プロバイダーに1件のリクエストが送信されます。その内容：
+
+- ツール呼び出し自体（APIキー、Bearerトークン、`KEY=` 形式の割り当てなどのシークレットは編集済み）
+- 最近入力したプロンプト（エージェントのハーネスが追加したテキストは除去済み）
+- 最新プロンプト前のエージェントの最後のメッセージ（エージェント作成として標識付き）
+- ローカルで計算されたファクト（パスがプロジェクト内かどうかなど。プロジェクトとは最初のレビュー済み呼び出し時のセッションがあったもので、[セッションのためにピン留め](/ja/reference/jev-intent#the-project-root)されています）および現在のGitブランチ
+
+これは設定に記載されたエンドポイントにのみ、あなたのキーの下で送信されます。
+
+## オフにする
+
+```bash
+failproofai jev remove
+```
+
+これは `~/.failproofai/jev.json` を削除します。次のツール呼び出しから、フックは以前と同様に正規表現ポリシーのみを実行します。`~/.failproofai/state/semantic/` 以下のセッション別ストア（`sessions/` の記録済みプロンプト、`roots/` のプロジェクトルート）はそのまま残り、自然に期限切れになります。Jevへの問い合わせを停止しつつ設定を保持したい場合は、代わりに `failproofai jev setup --mode off` を使用してください。
+
+## コマンドリファレンス
+
+| コマンド | 結果 |
+| --- | --- |
+| `failproofai jev --url <url> --key-stdin` | 1つのコマンドで設定。プロバイダーはURLのホストから決定される |
+| `failproofai jev --url <url> --token <token>` | 同上。キーをコマンドラインに記述。履歴とプロセスリストに残る |
+| `failproofai jev setup --provider <kind> --key-stdin` | stdinからパイプしたキーで設定を書き込む |
+| `failproofai jev setup --provider <kind>` | 同上。マスクされたプロンプトでキーを入力 |
+| `failproofai jev setup --key-from-env` | キーを保存しない。セッションごとに `FAILPROOFAI_JEV_API_KEY` を読み取る |
+| `failproofai jev setup --mode observe` | モードを切り替える（`enforce`、`observe`、または `off`）。保存済みキーは維持 |
+| `failproofai jev setup --model <id>` / `--base-url <url>` | モデルまたはAPIベースを上書き。`default` で上書きを解除 |
+| `failproofai jev setup --timeout-ms <n>` | 呼び出しごとのバジェットを変更 |
+| `failproofai jev status [--json]` | 設定、パーミッション、最近のアクティビティ。キーは表示されない |
+| `failproofai jev test [--json]` | 1件のライブリクエスト：レイテンシーと応答したバージョン |
+| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | そのエンドポイントの `/models` が報告するモデルID。設定済みのものにマーク |
+| `failproofai jev remove` | 設定を削除。Jevをオフにする |

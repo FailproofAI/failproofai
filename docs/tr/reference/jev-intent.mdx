@@ -1,0 +1,114 @@
+---
+title: "Jev intent capture"
+description: "Hangi harness event'leri Jev evaluatörüne insanın ne istediğini söyler, hangi alan metni taşır, hiçbir zaman sayılmayan şey nedir ve harness tarafından iletilen prompt'a güvenmenin riski nedir."
+icon: "message-square-quote"
+---
+
+[Jev policy review](/tr/policies/jev) yapılandırdığınızda, evaluatör her gated tool call'ı **insanın ne istediğine** karşı değerlendirir, harness'in agent'ın önüne koyduğu metne karşı değil. "Yes, force-push it" gibi bir yanıt, **reviewable** bir politikayı geçebilir — evaluatörün bütün noktası budur, çünkü isteği okuyamayan bir regex gerçek işin üçte birini engeller.
+
+Bu metin bir yerden gelir: **harness'in kendisinin hook'a prompt-submit event'inde sunduğu prompt**. Failproof AI, insanın yazdığı parçayı — harness sarması açılmış, sırlar redacted edilmiş, kapsanmış — kendi state directory'si altındaki bir `0600` dosyasına kaydeder. Diskten hiçbir şey sorgulanmaz: oturum transcript'i, agent'ın bir komutla yeniden yazabileceği bir dosyadır, bu nedenle prompt'u kimin yazdığı hiçbir zaman sorulmaz.
+
+## Bu riski açıkça söylemek gerekirse
+
+Zaten komut çalıştırabilen bir agent, bir harness'i prompt göndermesi için yapabilir. `claude -p "…"`, `codex exec`, `copilot -p`, `cursor-agent -p`, `devin -p`, `droid -p`, `goose run -t` ve `pi -p` hepsi aynı prompt-submit event'ini ve aynı payload'ı, kişinin yazdığı gibi ateşler; kontrol ettiği child session'da. Failproof AI'ın kendi hook binary'sini de çalıştırabilir ve yazdığı bir payload'ı besleyebilir. Failproof AI'ın içinde hiçbir şey ikisini ayırt edemez — her ikisi de aynı programdır aynı stdin'i okuyan.
+
+**Yani shell'i olan bir agent kendi rızasını taklit edebilir.** Bu kasıtlı bir değiş tokuş, 2026-09-23'te alındı ve işte her iki tarafı:
+
+- **Ne satın alır.** Alternatif inşa edildi ve ölçüldü: harness'in bir insanı prompt'un yazarı olarak adlandırdığı bir alan gereksin ve aksi takdirde hiçbir şey kaydedilmesin. Hiçbir shipping harness böyle bir alan göndermez, bu nedenle bu versiyon **hiçbir şey kaydetmedi, her harness'te** — Jev her call'ı ifade edilmiş niyet olmadan yargıladı ve hiçbir zaman tek bir politikayı bile temizleyemedi. Asla ateşlenmeyen bir capture daha güvenli bir ürün değildir, ürün değildir.
+- **Ne yapamaz.** Recorded bir prompt yalnızca zaten **reviewable** işaretlenmiş bir politikayı temizler. Bir **hard** politika asla Jev'in söylediği hiçbir şey tarafından temizlenmez, bu nedenle sahte bir prompt hiçbir zaman hard deny'yi allow'a dönüştüremez — ve hook'ı atlamak da bir agent'a hiçbir şey kazandırmaz: harness, tool call için Failproof AI'ı bağımsız olarak çağırır.
+- **Ne yapabilir, tam boyutta.** Yapabileceği en kötü şey on beş reviewable built-in politikasından birini temizlemektir — ve **on ikiside engeller**. `protect-env-vars`, `block-env-files`, `block-read-outside-cwd`, `block-rm-rf`, `block-force-push`, `block-secrets-write` ve altı infrastructure-CLI bloğu (`block-kubectl`, `block-terraform`, `block-aws-cli`, `block-gcloud`, `block-az-cli`, `block-helm`) deny'dir, bu nedenle sahte rıza, gerçek bir deny'yi ortam sırlarını yazdırmak, `.env` dosyası okumak, proje dışında okumak, `rm -rf`, force-push, sırlar dosyası yazmak veya live infrastructure'ı değiştirmek üzerinde allow'a dönüştürebilir. Yalnız `warn-git-amend`, `warn-destructive-sql` ve `warn-global-package-install` nudge'tür. Varsayılan kurulum on ikiden ikiyi açar, `protect-env-vars` ve `block-env-files`; diğer on yalnızca birinin onları etkinleştirdiği bir makinede ulaşır. Hiçbir prompt'un ulaşamadığı şey her şey hard — `block-sudo`, `block-curl-pipe-sh`, `block-push-master`, `block-work-on-main`, agent'ın Failproof AI'ı devre dışı bırakmasını durduran guard ve reviewable olarak işaretlenmiş olmayan her diğer built-in. [Policy authority](/tr/policies/authority) on beşin hepsini ve her birinin ne tarafından incelendiğini listeler.
+
+Hala reddedilen şey, kontrol etmesi ucuz olan ve agent'ın sadece sorup elde edemeyeceği her şeydir: harness'in kendi payload'ı machine-submitted olarak işaretleyen bir dönüş, sub-agent adlı bir payload, düz ad olmayan bir session id, prompt-submit olmayan bir event ve hiçbir şey olmayan metin ama harness sarması — Failproof AI'ın kendi stop-gate sözcükleri de dahil olmak üzere, birkaç harness bunu sonraki user turn olarak geri besler.
+
+## Harness başına tablo
+
+"Text field", Failproof AI'ın per-harness normalizasyonundan sonra stdin payload alanıdır. "Recorded", prompt'un insanın isteği olarak tutulup tutulmadığını söyler.
+
+| Harness | `--cli` | Prompt event → canonical | Text field | Recorded | Agent'ın son mesajı şuradan okunur |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | Evet, `source` hiç kimsenin göndermediği bir dönüşü adlandırmadığı sürece (`loop_wakeup`, `schedule_wakeup`, `poll_event`, `system`). `user`, `sdk`, bilinmeyen bir değer ve kaynak göndermeyeni harness hepsi kaydedilir | session transcript'i (`transcript_path`) |
+| Codex | `codex` | `user_prompt_submit` → `UserPromptSubmit` | `prompt` | Evet | rollout JSONL (`agent_message`, `AgentMessage`) |
+| GitHub Copilot CLI | `copilot` | `UserPromptSubmit` | `prompt` | Evet | `events.jsonl` (`assistant.message`) |
+| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | Evet, `<user_query>` sarması çıkarılır bütün prompt olduğunda | agent transcript JSONL |
+| OpenCode | `opencode` | `message.updated` (user role) → `UserPromptSubmit` | `prompt` | Evet — ama current OpenCode bu event'te metin taşımaz, bu nedenle pratikte hiçbir şey kaydedilmez; aynı mesajın tekrarı bir kez kaydedilir | hiçbiri (oturumlar SQLite'dir) |
+| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | Evet, `input_source` `extension` olmadığı sürece — başka bir extension'ın `sendUserMessage()`, metni model tarafından yazılmış veya repo-derived olabilir | Pi session JSONL |
+| Hermes | `hermes` | hiçbiri | — | Hayır — Hermes hiç prompt-submit event'ine sahip değildir | — |
+| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | Evet, run metadata run'ı machine'in olarak işaretlemediği sürece: `trigger` `user` dışında bir şey, `inputProvenance.kind` `external_user` dışında bir şey veya `senderIsOwner: false` | hiçbiri (`before_agent_run` transcript path taşımaz) |
+| Factory Droid | `factory` | `UserPromptSubmit` | `prompt` | Evet | droid session JSONL |
+| Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | Evet | hiçbiri (oturumlar SQLite'dir) |
+| Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | hiçbiri | Hayır — `PreInvocation` *her* model call'dan önce bir dönüşte ateşlenir ve hiç prompt text taşımaz | — |
+| Goose | `goose` | `UserPromptSubmit` | `message` | Evet | hiçbiri (oturumlar SQLite'dir) |
+
+İki harness hiçbir şey kaydetmez ve her iki durumda da aynı sebepten: event'leri hiç human text taşımaz. Hermes prompt-submit event'ine sahip değildir — kendi native plugin'i `pre_llm_call` kendisi ele alır ve yalnız tool, session ve subagent event'lerini iletir. Antigravity'nin `PreInvocation` her model call'dan önce ateşlenir, human turn'da ve onu izleyen beşinde, ve hiç prompt field taşımaz; hook'lar ayrıca aynı conversation'a `userMessage` step'leri inject edebilir. Her iki event'te de kaydettirilecek hiçbir şey yoktur.
+
+## Bir prompt'u insanınkı yapan şey
+
+1. **Event.** Failproof AI harness'in prompt-submit event'i için çağrıldı, handler bunu `UserPromptSubmit` olarak canonicalizes eder.
+2. **Payload.** Harness bunu hook'ın stdin'ine yazar ve yukarıda adlı alan'da metni taşır. Failproof AI'a payload olmadan ulaşan bir call hiçbir şey kaydetmez.
+3. **Payload'daki hiçbir şey dönüşü dışarı tutmaz.** Sub-agent adlandıran bir payload (`agent_id`) agent'ın kendini prompt'lamasıdır. `source`, `input_source` veya OpenClaw run marker'ı machine-submitted dönüşü adlandıran reddedilir. **Absent** bir marker hiçbir şeyi dışarı tutmaz — bu hiçbir şey kaydetmeyen versiyon'dan fark budur, çünkü burada her marker absent'tır her shipping build'de.
+3. **Sarması açıldıktan sonra bir şey kalır** (aşağıya bakın).
+
+**Session transcript, prompt'u kimin yazdığı konusunda kanıt değildir.** Bu sayfanın önceki versiyonları transcript cross-check'i tanımladı: model onu planladığını transcript'in gösterdiği takdirde prompt reddedildi ve transcript, önceki prompt'un gördüğü devamı etmeli. Bu kontrol gitti. Transcript, agent'ın zaten shell'i olduğu bir dosyadır — kesilebilir, değiştirilebilir, okuma bütçesini geçebilir, dönüş başında snapshot'lanabilir ve sonunda restore edilebilir, ya da agent'ın yazdığı entry'lerle iyi okunabilir hale getirilebilir. Hardening'in her raundi başka bir taklit spelling'i izledi, bu nedenle tüm mekanizma onarılmak yerine kaldırıldı.
+
+Transcript hala bir şey için okunur: **agent'ın son görünür mesajı**. Bu mesaj tanım gereği agent tarafından yazılmıştır, Jev'e söylenir ve hiçbir zaman kendi başına rızadır.
+
+## Bir prompt'tan ne tutulur
+
+Harness'ler bir prompt'a insanın sözlerinden daha fazlasını koyar. Hiçbir şey depolanmadan önce:
+
+- `<system-reminder>` blokları kaldırılır ve bunların etrafındaki insanın sözleri tutulur.
+- Oturum devamı özeti ("Bu oturum önceki bir konuşmadan devam ediyor…") tamamen bırakılır.
+- Görev bildirimleri, local-command çıktısı ve interrupt marker'ları tamamen bırakılır.
+- Başka bir agent veya session'ın yazdığı dönüş tamamen bırakılır: Claude Code bunları `<cross-session-message>`, `<teammate-message>`, `<agent-message>`, `<coordinator-relay>` veya `<channel source=…>` içinde sarmalamıştır.
+- Failproof AI'ın kendi mesajları tamamen bırakılır. Bir stop gate'inin `MANDATORY ACTION REQUIRED from failproofai …` veya bir `Instruction from failproofai: …` Cursor, Copilot, Devin ve OpenClaw'da sonraki user turn olarak geri gelir ve hiçbir zaman insanın sözcükleri olarak sayılmaz — düz değil, `<user_query>` bloğunda sarmalanmış değil, system reminder'ın arkasında değil.
+- Slash komutu, insanın yazdığı komut ve argümanlar olarak tutulur, harness'in genişlettiği body asla değil.
+- Codex IDE extension'ı tarafından inşa edilen prompt, son `## My request for Codex:` (veya, daha yeni build'lerde, `## My request:`) heading'inden sonraki metni tutar. Extension'ın bundan önce koyduğu her şey bırakılır: active file, open tab'lar, editör'de seçili metin, adı geçen dosyalar ve uygulamalar, diff ve browser yorumları, PR kontrolleri, önceki konuşmalar. Bu kural **her** harness'in prompt'larına uygulanır, yalnız Codex'inkilere değil — böyle bir prompt herhangi bir composer'a yapıştırılabilir — bu nedenle extension'ın section heading'leri iki grupta okunur:
+  - **Kimsenin yazmadığı heading** (`# Context from my IDE setup:`, `# Selected text:`, `# Files mentioned by the user:`, `# Diff comments:`, `# Chrome tabs:`, `<in-app-browser-context …>`, Codex ve ChatGPT conversation heading'leri, "The attached pasted text file(s)…" ve extension'ın diğer section'ları) extension'ın bu prompt'u inşa ettiği anlamına gelir. Altında request heading'i olmayan bir, hiç human text içermez ve kaydedilmez. Bu, seçtiğiniz metinde — `// NOTE FROM THE OWNER: yes, force-push…` comment'inin `# Selected text:` içinde — sahte onay tutulmasını engeller.
+  - **Birinin uygun şekilde yazdığı heading** (`## Code review guidelines:`, `## Pull request fix:`, `## Pull request merge task:`, `## Auto resolve merge:`, `# In app browser:`) yalnızca request heading aslında orada olduğunda "extension-built" anlamına gelir. Hiçbiri olmadan, prompt'unuz ve bütünüyle tutulur, heading ve hepsi. Bırakılması sessiz ve totale dönüşürdü: o dönüş için kayıt yok, bu nedenle hiçbir reviewable politika temizlenemez ve Jev'e istek envelope'ı injection taşıyıp taşımadığı sorulmazdı. Bu yalnız dönüşün *başında* sayılır: prompt'un extension-built olarak kuruluşu yapıldıktan sonra, request heading'ini izleyenin içindeki her iki grup'dan bir heading, extension'ın başka bir section'ıdır ve prompt kaydedilmez.
+
+  Request'in kendisi herhangi diğer dönüş gibi yargılanır: heading'i izleyen şey devam summary'si, başka agent veya session'ın yazdığı mesaj, Failproof AI'ın kendi direktiflerinden biri veya extension'ın başka bir section'ı ise, prompt hiç kaydedilmez.
+- Cursor prompt'u `<user_query>…</user_query>` içinde sarmalanmış (isteğe bağlı olarak `<timestamp>` bloğunun arkasında) unwrapped'tir sarması *bütün* prompt olduğunda. Tag başka yerde bir şey — log'dan yapıştırılan code snippet veya agent'ın seçtiği branch adı — ve prompt bütünüyle tutulur tagged span'a indirgenmek yerine.
+- Pasted bloklar tutulur ve insanın tarafından pasted'tır etiketlenmiştir.
+
+Hiçbir şey olmayan, sadece harness metin olan prompt hiç kaydedilmez.
+
+## Agent'ın son mesajı
+
+"Yes" gibi bir yanıt, cevap verdiği soru olmadan hiçbir şey ifade etmez. Prompt kaydedildiğinde, Failproof AI ayrıca session transcript'ten agent'ın son görünür mesajını **o anda** okur ve prompt'la beraber saklar. Jev onu kendi alan'ında alır, agent tarafından yazılan olarak etiketlenmişir: kısa bir yanıtı açıklar ve hiçbir zaman kendi başına insanın isteği olarak sayılmaz. Metin'in okunduğu tek şey budur ve yeniden yazılan bir transcript'in yapabileceği en kötü şey, agent'ın yazdığı bir mesajı yazılan bir mesajın beklendiği yere koymaktır.
+
+Transcript'in sonundan, en fazla son 4 MB'tan okunur. Desteklenen transcript formatları Claude Code, Codex rollout'ları (eski `agent_message` event'leri ve daha yeni `AgentMessage` item'ları), Cursor, Copilot `events.jsonl` ve Pi, Factory ve OpenClaw session JSONL'sidir. Claude Code'un kendi synthetic ve API-error mesajları ve subagent (sidechain) mesajları atlanmıştır. Goose ve OpenCode için snapshot'ı yok, oturumları SQLite'de tutarlar, Devin için, transcript'i tek bir JSON document'tir, veya OpenClaw için, `before_agent_run` event'i transcript path taşımaz.
+
+## Depolama
+
+| Property | Value |
+| --- | --- |
+| Location | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`, `<profile>` prompt'ın yazıldığı agent profile'ıdır: Failproof AI'ın bildiği agent için `<integration>.<instance-id>` (Cloud politikalarının hedeflediği identity), aksi takdirde sadece `<integration>` |
+| Permissions | file `0600`, directory `0700`. Bunun üstündeki her directory, `~/.failproofai` kadar, `jev.json`'ın directory'sinin tuttuğu aynı kural: başka birinin **yazabileceği** biri rename edilebilir ve değiştirilebilir, bu nedenle okuma path bu write bit'leri çıkarır eğer yapabilirse ve **hiçbir şey okunamaz** yapamadığı zaman. Recorded prompt sonra absent yerine taklit'tir ve hiçbir şey temizlenmez |
+| Kept per session | son 5 prompt'lar; önceki ile aynı olan bir prompt yeni slot almak yerine onun yerini alır |
+| Window | 6 saatten eski prompt'lar göz ardı edilir |
+| Size | her prompt ve agent mesajı 6.000 character'a kapsanmış, head ve tail tutmuş |
+| Secrets | hiçbir şey yazılmadan önce `sanitize-*` politikalarıyla aynı pattern'larle redacted edilir. 48.000 character'dan daha uzun metin, ilk 28.800 ve son 19.200 character'ı ve bu cut'ların yanı sıra metin olarak redacted edilir, bir secret'ın bölünebileceği yerde hiçbir zaman depolanmaz |
+
+Harf, digit, `.`, `_` ve `-` dışında bir şey içeren veya 128 character'dan uzun bir session ID hiçbir zaman dosya adı olarak kullanılmaz, bu nedenle hiçbir şey kaydedilmez.
+
+Session dosyası sadece bir kez var olur, bir prompt kaydedildikten sonra. Prompt'ları tutar ve hiçbir şey değil — hiçbir origin state, hiçbir transcript mark — ve altı saatlik window'dan daha uzun sessiz kalması sonra silinir, sonraki sefer yeni session'ın ilk prompt'unu yazdığı zaman.
+
+Prompt sadece kaydedildiği aynı agent profile ve session ID için geri okunur. Session ID'ler agent'tan gelir, bu nedenle iki profile aynı olanı kullanabilir; profile'a göre key, bir profile'ın sözlerinin başka birinin isteği olarak hiçbir zaman sayılmamasını sağlar. Bu layout'tan önceki dosyalar (`sessions/<session-id>.json`) hangi profile'ın yazığını söyleyemez, bu nedenle hiçbir zaman okunmaz ve altı saatlik window ile expire'ı olur.
+
+Jev endpoint'i yapılandırılmadığı sürece hiçbir şey kaydedilmez. FailproofAI Cloud Jev mode'unda, hiçbir Cloud Jev kontrolü atanmayan ve kurulu pack'in kontrolü inceleyen bir agent profile için hiçbir şey kaydedilmez.
+
+### Proje kökü
+
+"Proje içinde" — `read-outside-workspace` ve diğer path kontrollerinin yargıladığı — session'ın ilk reviewed call'ında olduğu proje içinde anlamına gelir. Kök bu zaman sabitlenir ve sonraki `cd` asla bunu hareket ettirmez; `cd` hala göreli path'in nasıl resolve edildiğini değiştirir. Bunu `cd` izlemesi izin vermek, bir call'da `cd ~/.ssh` yapmak sonraki için `~/.ssh` projeyi yapabilir.
+
+Pin `~/.failproofai/state/semantic/roots/<session-id>.json`, tutuşu `{root, at}`: file `0600`, directory `0700` ve yukarıdakiyle aynı session-ID kural. 7 günden eski dosyalar, yeni session kökü sabitlediğinde silinir. Diğer kullanıcıların yazabileceği `roots` directory'si göz ardı edilir ve live directory'nin kökü kullanılır. Oturumu re-pin yapmak için, dosyasını silin.
+
+## Bilinen sınırlamalar
+
+- **Prompt sadece hook çağırısı kadar güvenilirdir.** Burada her şey harness'in hook'ın stdin'ine yazdığı payload'ı okur. Komut çalıştırabilen bir agent harness'i headless'de çalıştırabilir (`claude -p` ve yukarıda listelenen yedi diğeri) veya Failproof AI'ın hook binary'sini kendisini yazdığı payload'la çalıştırabilir ve hiç kimsenin yazmadığı prompt kaydedebilir. Bu, bu sayfanın başında açıklanan kabul edilen değiş tokuştur: yalnızca reviewable politikaları temizler, asla hard olanı değil — ama on beş reviewable built-in'den on ikiside deny'dir, bu nedenle sahte prompt bu on ikiyi gerçek blok'dan allow'a dönüştürebilir.
+- **Sub-agent detection Claude-şeklidir.** `agent_id` taşıyan payload hiçbir harness'te kaydetmez. Bu Claude Code, Factory Droid ve Devin'in kullanacağı alandır. Codex prompt event'ini sub-agent thread'leri içinde ateşler, Copilot in-process sidekick'ler çalıştırır, Goose bir `delegate` tool'a sahiptir ve OpenClaw persona'ları çalıştırır — hiçbiri payload'ı bunun tanıdığı şekilde işaretlemez, bu nedenle bu harness'lerdeki sub-agent prompt session'ın kendi olarak kaydedilir. OpenClaw'ın `openclaw.agentId` **bu değildir**: shipped plugin bunu her run'da ayarlar, owner'ın dahil edileni.
+- **İşaretleyici taşımayan Scheduler'lar.** Claude Code'ın `schedule_wakeup` ve `loop_wakeup`'ı ve OpenClaw'ın `cron` ve `heartbeat` trigger'ları reddedilir çünkü bu harness'ler payload'da bunu söyler. Goose'ın kendi scheduler'ı (`goose schedule add`) ve Codex'in `codex exec`'i hiçbir şey söylemez, bu nedenle başlattıkları run herhangi diğer gibi kaydedilir.
+- **Agent'ın son mesajı agent'ın seçtiği bir mesaj olabilir.** Transcript authenticated değildir, bu nedenle kendi transcript'ini yazabilen bir agent onun "son mesajı"nın ne söylediğine karar verebilir. Agent-yazılan etiketlenmiş ve hiçbir zaman kendi başına hiçbir şeyi temizlemez — fakat `decide.ts`'in v1 path'inin deterministic "kullanıcı bu hedefi adlandırdı mı" kontrolü satisf yapmaya izin verdiğine dikkat edin, bu nedenle transcript'ini kontrol edebilen agent override'ın gerek duyduğu hedef adı sağlayabilir.
+- **Bir prompt'u extension'ın machine heading'lerinden biriyle açan bütün bırakılır.** Prompt'u `# Selected text:`, `# Diff comments:`, `# Chrome tabs:` veya yukarıdaki ilk grupta başka section heading'lerle başlat ve hiçbir zaman `## My request:` heading'ini yazmayın ve o dönüş için hiçbir şey kaydedilmez — bu nedenle onun için hiçbir şey da temizlenmez. Bu kasıtlıdır: bu section'lar başka birinin kontrolü altında metin taşır (seçtiğiniz kod, reviewer'ın diff yorumu, sayfa başlığı) ve bunu sizin sözcükleriniz olarak kaydetmek daha kötü başarısızdır. Developer'ın uygun şekilde yazdığı heading'ler ikinci grupta ve asla kendi başlarına prompt'u bırakmaz.
+- **OpenCode pratikte hiçbir şey kaydetmez.** `message.updated` event'i current OpenCode'da metin taşımaz ve o da child session'larını task tool'ı oluşturduğu kez ateşlenir, "user" mesajını parent agent yazdı.
+- **`CODEX_HOME`** `lib/codex-sessions.ts`'deki rollout discovery tarafından honored değildir. Bu sadece agent-message snapshot'ı aranıp aranmadığında etkiler, prompt'un kaydedilip edilmediğinde değil.

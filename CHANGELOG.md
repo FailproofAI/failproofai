@@ -1,13 +1,20 @@
 # Changelog
 
+## 1.0.21 — 2026-12-04
+
+### Fixes
+
+- A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
+
 ## 1.0.20 — 2026-12-03
 
 ### Fixes
 
+- The always-on guard (`block-failproofai-commands`) is 1.0.17's again: it refuses failproofai's own commands, uninstalling it, and changes to its own state, and nothing else. The checks 1.0.18 added for agents' settings and hook files, installed code and `node_modules/.bin`, which refused ordinary commands under an agent's own directory, are removed (#1129)
+- The Codex interactive-session guard and the check of text typed into a running shell, also added in 1.0.18, are removed: a command that opens a shell or REPL, and text sent to one, are no longer refused (#1129)
 - Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) tell screen readers which event they open and whether they are open, and keep focus and the open row in place when a new event arrives (#575)
 - Tests: `resolveSubagentPath` refuses a project name that escapes the projects path and stops at a permission error (#628)
 - Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; objects and arrays deeper than 64 levels show as `[nested too deeply to display]` (#1123)
-- A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 
 ### Dependencies
 

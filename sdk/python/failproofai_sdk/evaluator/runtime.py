@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from failproofai_sdk import __version__
 from failproofai_sdk.evaluator.authoring import (
+    _has_no_results,
     ConditionResult,
     EvalDefinition,
     EvalResult,
@@ -797,6 +798,13 @@ class WorkerRuntime:
             result = await asyncio.wait_for(invocation, timeout=eval_timeout)
             if not isinstance(result, EvalResult):
                 raise TypeError("evaluation must return EvalResult")
+            if _has_no_results(result):
+                # `result_items` would refuse it with a bare ValueError.
+                raise _ResultMisnamed(
+                    definition.eval_key,
+                    getattr(definition.result_kind, "value", definition.result_kind),
+                    (),
+                )
             items = result.result_items(definition.eval_key)
             if not any(
                 item.result_key == definition.eval_key

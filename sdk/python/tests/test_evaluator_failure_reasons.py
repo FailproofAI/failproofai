@@ -567,3 +567,89 @@ def test_the_client_bounds_one_call_by_the_timeout_it_is_given():
     client.extend("a", request, timeout_seconds=90)
     client.extend("a", request)
     assert seen == [2.5, 30, 30]
+
+
+# --- review fix: an empty result is a missing primary result too ---------------
+
+
+@pytest.mark.parametrize("kind", [ResultKind.SCORE, ResultKind.METRIC])
+def test_an_empty_result_is_result_misnamed_with_nothing_got(kind):
+    evaluator = Evaluator(name="test", version="1")
+
+    @evaluator.eval("empty", version="1", result_kind=kind)
+    def empty(session):
+        return EvalResult()
+
+    client = FakeClient()
+    asyncio.run(_runtime(evaluator, client).process_assignment(client.assignment))
+
+    [(_, result)] = client.submissions
+    assert result.status.value == "failed"
+    assert result.error_code == "result_misnamed"
+    assert result.error_message == f"result must be named `empty` ({kind.value}); got no results"
+
+
+def test_the_sandbox_sends_an_empty_result_back_instead_of_raising():
+    # Through the real sandbox child (Linux): validation there skips an empty
+    # result, which then reaches the runtime's own check above.
+    from failproofai_sdk.evaluator import compile_evaluator
+
+    result = compile_evaluator("EvalResult()", timeout_seconds=10, eval_key="empty")(
+        FakeClient().session
+    )
+    assert isinstance(result, EvalResult)
+    assert result.score is None and not result.metrics and not result.assertions
+
+
+def test_a_hosted_empty_result_is_result_misnamed_end_to_end():
+    from failproofai_sdk.evaluator import PlannedRun, PlanResponse, source_checksum
+
+    source = "EvalResult()"
+
+    class Hosted(_HostedConditions):
+        def __init__(self):
+            super().__init__([])
+
+        def definitions(self, assignment, *, worker_id):
+            return DefinitionsResponse(
+                assignment_id=assignment.assignment_id,
+                catalog_revision="sha256:hosted",
+                definitions=(
+                    AssignmentDefinition(
+                        eval_key="empty",
+                        display_name="Empty",
+                        eval_version="1",
+                        result_kind=ResultKind.METRIC,
+                        execution_mode=ExecutionMode.PYTHON,
+                        source_checksum=source_checksum(None, source),
+                    ),
+                ),
+            )
+
+        def plan(self, assignment_id, request):
+            self.plans.append(request)
+            return PlanResponse(
+                assignment_id=assignment_id,
+                assignment_status="planned",
+                runs=(
+                    PlannedRun(
+                        "run-empty",
+                        "empty",
+                        "1",
+                        execution_mode=ExecutionMode.PYTHON,
+                        evaluator_source=source,
+                        source_checksum=source_checksum(None, source),
+                        timeout_seconds=10,
+                    ),
+                ),
+            )
+
+    client = Hosted()
+    asyncio.run(
+        _runtime(Evaluator(name="managed", version="1"), client).process_assignment(
+            client.assignment
+        )
+    )
+    [(_, result)] = client.submissions
+    assert result.error_code == "result_misnamed"
+    assert result.error_message == "result must be named `empty` (metric); got no results"

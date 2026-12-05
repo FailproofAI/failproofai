@@ -8,8 +8,8 @@
 
 use crate::worker::Worker;
 use fpai_ipc::{
-    ClientMessage, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, ServerMessage,
-    is_supported_protocol_version, peer, read_message, write_message,
+    ClientMessage, MAX_REQUEST_LEN, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, ServerMessage,
+    is_supported_protocol_version, peer, read_message_with_max, write_message,
 };
 use std::fs;
 use std::io;
@@ -317,7 +317,7 @@ pub fn handle_connection(stream: UnixStream, worker: &Worker) -> io::Result<()> 
     // (see CONNECTION_IO_TIMEOUT and Deadline).
     let mut io = Deadline::new(&stream, CONNECTION_IO_TIMEOUT);
 
-    let request: ClientMessage = match read_message(&mut io) {
+    let request: ClientMessage = match read_message_with_max(&mut io, MAX_REQUEST_LEN) {
         Ok(msg) => msg,
         Err(_) => return Ok(()), // malformed frame: nothing to respond to, nothing to act on
     };
@@ -594,6 +594,7 @@ fn evaluate(request: ClientMessage, worker: &Worker) -> ServerMessage {
 mod tests {
     use super::*;
     use crate::worker::WorkerCommand;
+    use fpai_ipc::read_message;
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
@@ -713,6 +714,40 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 self_report: None
             }
+        );
+    }
+
+    /// A hook request over `MAX_REQUEST_LEN` is dropped unanswered, while one
+    /// just under it still reaches dispatch (an Error from the broken worker).
+    #[test]
+    fn a_request_over_the_request_cap_is_dropped_and_one_under_it_is_answered() {
+        use std::io::Read;
+        let socket_path = temp_socket_path("request-cap");
+        let _guard = start_test_server(socket_path.clone());
+        let hook = |stdin_len: usize| ClientMessage::Hook {
+            protocol_version: PROTOCOL_VERSION,
+            hook_event: "PreToolUse".to_string(),
+            cli: "claude".to_string(),
+            stdin: "x".repeat(stdin_len),
+            cwd: None,
+            agent_settings_path: None,
+        };
+        let cap = MAX_REQUEST_LEN as usize;
+
+        let mut over = UnixStream::connect(&socket_path).unwrap();
+        // The server stops reading after the length prefix, so the rest of
+        // the write may fail; only the absence of a reply matters.
+        let _ = write_message(&mut over, &hook(cap + 1));
+        let mut reply = Vec::new();
+        let _ = over.read_to_end(&mut reply);
+        assert!(reply.is_empty(), "an over-cap request must get no reply");
+
+        let mut under = UnixStream::connect(&socket_path).unwrap();
+        write_message(&mut under, &hook(cap - 1024)).unwrap();
+        let response: ServerMessage = read_message(&mut under).unwrap();
+        assert!(
+            matches!(response, ServerMessage::Error { .. }),
+            "got {response:?}"
         );
     }
 

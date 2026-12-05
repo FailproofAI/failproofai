@@ -6,6 +6,7 @@
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
+- The daemon accepts a client request of at most 8 MiB, down from 16 MiB, which halves what 64 large requests can hold (about 1 GB before); every client already caps the payload it sends at 1 MiB, so no real request is refused. It also no longer allocates a frame's whole declared length before the body arrives (#1119)
 
 ## 1.0.20 — 2026-12-03
 
@@ -49,7 +50,6 @@
 
 ### Fixes
 
-- The daemon no longer allocates a frame's whole declared length (up to 16 MiB) before its body arrives: the buffer grows with the bytes received and never past the declared length (#1119)
 - The Codex interactive-session guard reads a `<` redirection's target the way the shell does: `bash < '/dev/stdin'`, `"/dev/stdin"`, `\/dev/stdin`, `/dev//tty` and a target only known at run time (`$IN`) count as the terminal, while `bash < setup.sh` and here-docs stay allowed (#1105)
 - The Codex interactive-session guard exempts only each program's own informational flags: `bash -h` (command hashing, the shell keeps running) and `psql -h host` are no longer read as help, while `bash --version`, `python3 -h` and `perl -v` still pass (#1105)
 - Self Reports: `policies --install` checks the CLI it hands to the MCP registration like the resolver does, so an older `failproofai` earlier on PATH is no longer registered (#1105)

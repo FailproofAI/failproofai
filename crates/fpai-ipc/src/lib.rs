@@ -10,4 +10,7 @@ pub use envelope::{
     ClientMessage, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, SelfReportLogEvent, SelfReportServer,
     ServerMessage, is_supported_protocol_version,
 };
-pub use framing::{FramingError, MAX_FRAME_LEN, read_message, write_message};
+pub use framing::{
+    FramingError, MAX_FRAME_LEN, MAX_REQUEST_LEN, read_message, read_message_with_max,
+    write_message,
+};

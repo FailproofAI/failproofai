@@ -15,6 +15,14 @@ use std::io::{self, Read, Write};
 /// allocation before a single byte of the body has even been read.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 
+/// Hard cap on a request a client sends the daemon. Every client caps its
+/// payload at 1 MiB (the CLI's stdin cap in `read-stdin.ts`, the OpenClaw
+/// plugin's `MAX_PAYLOAD_BYTES`, the Hermes plugin's `MAX_REQUEST_BYTES`), and
+/// escaping it into the envelope at most sextuples it, so every request a
+/// client can send fits. With the daemon's 64 connection handlers it bounds
+/// what requests can hold at 512 MiB, where [`MAX_FRAME_LEN`] allowed 1 GiB.
+pub const MAX_REQUEST_LEN: u32 = 8 * 1024 * 1024;
+
 /// Most of a body [`read_message`] allocates before any of it has arrived.
 /// A body no longer than this still takes a single allocation.
 const INITIAL_BODY_LEN: usize = 64 * 1024;
@@ -81,14 +89,20 @@ pub fn write_message<W: Write, T: Serialize>(
 /// body arrives: it is at most [`INITIAL_BODY_LEN`] or twice the bytes
 /// received, whichever is larger, and never longer than the declared length.
 pub fn read_message<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<T, FramingError> {
+    read_message_with_max(reader, MAX_FRAME_LEN)
+}
+
+/// [`read_message`] with a lower cap than [`MAX_FRAME_LEN`]: the daemon reads
+/// client requests with [`MAX_REQUEST_LEN`].
+pub fn read_message_with_max<R: Read, T: DeserializeOwned>(
+    reader: &mut R,
+    max: u32,
+) -> Result<T, FramingError> {
     let mut len_bytes = [0u8; 4];
     reader.read_exact(&mut len_bytes)?;
     let len = u32::from_be_bytes(len_bytes);
-    if len > MAX_FRAME_LEN {
-        return Err(FramingError::FrameTooLarge {
-            declared: len,
-            max: MAX_FRAME_LEN,
-        });
+    if len > max {
+        return Err(FramingError::FrameTooLarge { declared: len, max });
     }
     let len = len as usize;
     let mut body = Vec::new();
@@ -246,5 +260,29 @@ mod tests {
         let decoded: Sample = read_message(&mut reader).unwrap();
         assert_eq!(decoded, msg);
         assert_eq!(reader.data.position(), frame_len);
+    }
+
+    #[test]
+    fn read_message_with_max_rejects_a_frame_over_its_cap_before_reading_the_body() {
+        let mut buf = (MAX_REQUEST_LEN + 1).to_be_bytes().to_vec();
+        buf.extend_from_slice(b"{}");
+        let mut cursor = Cursor::new(buf);
+        let result: Result<serde_json::Value, _> =
+            read_message_with_max(&mut cursor, MAX_REQUEST_LEN);
+        assert!(matches!(
+            result,
+            Err(FramingError::FrameTooLarge { declared, max })
+                if declared == MAX_REQUEST_LEN + 1 && max == MAX_REQUEST_LEN
+        ));
+        assert_eq!(cursor.position(), 4, "the body must not be read");
+    }
+
+    #[test]
+    fn read_message_with_max_accepts_a_frame_at_its_cap() {
+        let mut buf = Vec::new();
+        write_message(&mut buf, &"x".repeat(100)).unwrap();
+        let cap = u32::try_from(buf.len() - 4).unwrap();
+        let value: String = read_message_with_max(&mut Cursor::new(buf), cap).unwrap();
+        assert_eq!(value.len(), 100);
     }
 }

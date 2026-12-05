@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
 from typing import Any, TypeVar
 
@@ -18,6 +18,9 @@ TRANSCRIPT_PATH = "/v1/evaluator/assignments/{assignment_id}/transcript"
 DEFINITIONS_PATH = "/v1/evaluator/assignments/{assignment_id}/definitions"
 PLAN_PATH = "/v1/evaluator/assignments/{assignment_id}/plan"
 HEARTBEAT_PATH = "/v1/evaluator/runs/heartbeat"
+# Renews a lease that has no plan yet, so a long condition phase fits it. A
+# server that predates it answers 404 and the worker stops asking.
+EXTEND_PATH = "/v1/evaluator/assignments/{assignment_id}/extend"
 RESULT_PATH = "/v1/evaluator/runs/{evaluation_run_id}/result"
 WORKER_ID_HEADER = "X-FailproofAI-Worker-Id"
 LEASE_GENERATION_HEADER = "X-FailproofAI-Lease-Generation"
@@ -56,6 +59,7 @@ ERROR_SPECS = {
     "run_not_found": {"http_status": 404, "retryable": False},
     "catalog_mismatch": {"http_status": 409, "retryable": False},
     "lease_lost": {"http_status": 409, "retryable": False},
+    "extension_limit": {"http_status": 409, "retryable": False},
     "plan_conflict": {"http_status": 409, "retryable": False},
     "submission_conflict": {"http_status": 409, "retryable": False},
     "retry_budget_exhausted": {"http_status": 409, "retryable": False},
@@ -116,7 +120,15 @@ def _wire(value: Any) -> Any:
     if isinstance(value, Enum):
         return value.value
     if hasattr(value, "__dataclass_fields__"):
-        return {key: _wire(item) for key, item in asdict(value).items()}
+        # An optional field a model lists in `_omit_when_none` is left off the
+        # wire while unset, so an additive field never reaches a server that
+        # predates it as an explicit null.
+        omit = getattr(type(value), "_omit_when_none", ())
+        return {
+            field.name: _wire(getattr(value, field.name))
+            for field in fields(value)
+            if not (field.name in omit and getattr(value, field.name) is None)
+        }
     if isinstance(value, (list, tuple)):
         return [_wire(item) for item in value]
     if isinstance(value, dict):
@@ -470,6 +482,12 @@ class SkippedEval(WireModel):
     eval_key: str
     eval_version: str
     reason_code: str
+    # A short reason beside the code, never customer text: `timed_out`,
+    # `rejected`, `no_sandbox_slot`, `lease_deadline`, or an exception's type
+    # name. Left off the wire when unset; a server that predates it ignores it.
+    error_type: str | None = None
+
+    _omit_when_none = ("error_type",)
 
     @classmethod
     def from_wire(cls, data: Mapping[str, Any]) -> SkippedEval:
@@ -477,6 +495,7 @@ class SkippedEval(WireModel):
             _string(data, "eval_key"),
             _string(data, "eval_version"),
             _string(data, "reason_code"),
+            _optional_string(data, "error_type"),
         )
 
 
@@ -599,6 +618,38 @@ class HeartbeatRequest(WireModel):
             runs=tuple(
                 HeartbeatRun.from_wire(item) for item in _object_list(data, "runs")
             ),
+        )
+
+
+@dataclass(frozen=True)
+class LeaseExtendRequest(WireModel):
+    """Renew a lease that is not planned yet (``EXTEND_PATH``)."""
+
+    worker_id: str
+    lease_generation: int
+    protocol_version: str = PROTOCOL_VERSION
+
+    @classmethod
+    def from_wire(cls, data: Mapping[str, Any]) -> LeaseExtendRequest:
+        validate_protocol_version(_string(data, "protocol_version"))
+        return cls(
+            worker_id=_string(data, "worker_id"),
+            lease_generation=_positive_integer(data, "lease_generation"),
+        )
+
+
+@dataclass(frozen=True)
+class LeaseExtendResponse(WireModel):
+    lease_expires_at: str
+    extensions_left: int
+    protocol_version: str = PROTOCOL_VERSION
+
+    @classmethod
+    def from_wire(cls, data: Mapping[str, Any]) -> LeaseExtendResponse:
+        validate_protocol_version(_string(data, "protocol_version"))
+        return cls(
+            lease_expires_at=_string(data, "lease_expires_at"),
+            extensions_left=_integer(data, "extensions_left"),
         )
 
 

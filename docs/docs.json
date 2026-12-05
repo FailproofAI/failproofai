@@ -241,6 +241,7 @@
                 "group": "Jev reference",
                 "pages": [
                   "reference/jev",
+                  "reference/jev-intent",
                   "reference/jev-evaluations",
                   "reference/jev-providers",
                   "reference/jev-cloud"

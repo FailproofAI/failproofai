@@ -448,7 +448,8 @@
                 "pages": [
                   "zh/reference/jev",
                   "zh/reference/jev-evaluations",
-                  "zh/reference/jev-providers"
+                  "zh/reference/jev-providers",
+                  "zh/reference/jev-cloud"
                 ]
               },
               {
@@ -647,7 +648,8 @@
                 "pages": [
                   "ja/reference/jev",
                   "ja/reference/jev-evaluations",
-                  "ja/reference/jev-providers"
+                  "ja/reference/jev-providers",
+                  "ja/reference/jev-cloud"
                 ]
               },
               {
@@ -784,7 +786,6 @@
               {
                 "group": "Get a policy",
                 "pages": [
-                  "ko/policies/authority",
                   "ko/policies/editor",
                   "ko/policies/packs"
                 ]

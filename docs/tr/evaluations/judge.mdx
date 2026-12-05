@@ -1,55 +1,55 @@
 ---
-title: "LLM hakim"
-description: "Oturumları kodun ölçemeyeceği şeyler üzerinden puanlandırın — doğruluk, ton, aracı bir ilkeyi izleyip izlemediği — iyi olanın nasıl görünmesi gerektiğini açıklayarak ve bir modele konuşmayı okumasını sağlayarak."
+title: "LLM hakimleri"
+description: "Oturumları kod ölçemeyecek şeyler üzerinden puanlayın — doğruluk, ton, aracının bir politikayı takip edip etmediği — iyi olanın nasıl olması gerektiğini açıklayarak ve bir modelin konuşmayı okumasına izin vererek."
 icon: "scale"
 ---
 
-Barındırılan bir Python değerlendirmesi şunu sayabilir ve karşılaştırabilir: kaç araç çağrısı, kaç hata, oturum ne kadar sürdü. Ancak bir yanıtın *doğru* olup olmadığını, bir yanıtın kaba olup olmadığını veya aracının hareket etmeden önce bir ilkeyi kontrol edip etmediğini söyleyemez.
+Barındırılan bir Python değerlendirmesi şunu sayabilir ve karşılaştırabilir: kaç araç çağrısı, kaç hata, bir oturum ne kadar sürdü. Ancak bir yanıtın *doğru* olup olmadığını, bir yanıtın kaba olup olmadığını veya aracının hareket etmeden önce bir politikayı kontrol edip etmediğini söyleyemez.
 
-Bir **LLM hakim** bunu yapabilir. İyi olanın nasıl görünmesi gerektiğini düz dille açıklarsınız ve model oturumu okuyarak 0 ile 1 arasında bir puan ve gerekçesini döndürür.
+Bir **LLM hakimi** yapabilir. İyi olanın nasıl olması gerektiğini düz bir dille açıklarsınız ve model oturumu okuyarak 0 ile 1 arasında bir puan ve gerekçesini döndürür.
 
 <Note>
-Bir hakim her çalıştırıldığı oturum için bir model çağrısı maliyetlidir ve bir kod değerlendirmesi hiçbir şey maliyetlemez. Bir hakimi yalnızca konuşmanın *anlaşılması* gereken sorular için kullanın — ve bunu bir koşulla sağlayın, böylece yalnızca sorunun gerçekten ilgili olduğu oturumlar üzerinde çalışsın.
+Bir hakim, üzerinde çalıştığı her oturum için bir model çağrısı maliyetlidir ve bir kod değerlendirmesi hiçbir şeye mal olmaz. Bir hakimi yalnızca konuşmanın *anlaşılması* gereken sorular için kullanın — ve bunu bir koşulla verin, böylece sorunun gerçekten ilgili olduğu oturumlar üzerinde çalışsın.
 </Note>
 
 ## Hangisini istiyorum?
 
-| Soru | Kullan |
+| Soru | Kullanın |
 | --- | --- |
 | Aynı aracı iki kez çağırdı mı? | kod |
-| Kaç hata vardı? | kod |
-| Oturum 30 saniyenin altında mıydı? | kod |
+| Kaç hata oldu? | kod |
+| Oturum 30 saniyenin altında mı kaldı? | kod |
 | Müşteri aciliyet ifade etti mi? | [karar modeli](/tr/evaluations/jev) |
-| Müşteri ne kadar hayal kırıklığına uğradı? | [karar modeli](/tr/evaluations/jev) |
+| Müşteri ne kadar hayal kırıklığına uğramıştı? | [karar modeli](/tr/evaluations/jev) |
 | Yanıt gerçekten doğru muydu? | **hakim** |
-| Yanıt kaba veya reddedici miydi? | **hakim** |
-| İade politikasını kontrol etmeden geri ödeme vaat etti mi? | **hakim** |
+| Yanıt kaba veya küçümseyici miydi? | **hakim** |
+| İade politikasını kontrol etmeden geri ödeme vaat etmeden önce mi kontrol etti? | **hakim** |
 
-Temel kural: **sayılabilir → kod, önceden listeleyebileceğiniz cevaplar → [karar modeli](/tr/evaluations/jev), bir açıklama gereken → hakim.** Hakim, gördüklerine dair düzyazı yazan kişidir; rakam birisini "neden?" diye soruya çıkaracaksa buna başvurun.
+Temel kural: **sayılabilir → kod, önceden listeleyebileceğiniz cevaplar → [karar modeli](/tr/evaluations/jev), bir açıklama gerektiriyor → hakim.** Hakim, gördüklerini anlatan metnin yazılı olmasıdır; biri "neden?" diye sorduğunda ulaşmanız gereken kişidir.
 
-Önceden karar vermeniz gerekmez. Ölçülmesini istediğinizi açıklayın ve failproof seçer, ardından hangi seçeneği seçtiğini ve neden seçtiğini söyler. Bunu **nasıl puanlandırılmalı?** altında değiştirebilirsiniz.
+Önceden karar vermeniz gerekmez. Ölçülmesini istediğinizi açıklayın ve failproof seçer, ardından hangi seçeneği seçtiğini ve nedenini söyler. Bunu **nasıl puanlanmalı?** altında değiştirebilirsiniz.
 
 ## Bir tane yazın
 
-1. **analiz → kontroller → yeni değerlendirme** bölümüne gidin ve **nasıl puanlandırılmalı?** altında **hakim olarak llm**'yi seçin.
-2. Neyin yargılanmasını istediğinizi açıklayın.
-3. **İnceleme** bölümünde kriterleri (**hakimin aradığı şey**), eşiği (**geçiş noktası**) ve **koşulu** kontrol edin, ardından dağıtın.
+1. **analiz → kontroller → yeni değerlendirme**ye gidin ve **nasıl puanlanmalı?** altında **llm as judge** seçin.
+2. Yargılanmasını istediğiniz şeyi açıklayın.
+3. **İnceleme** sayfasında kriterler (**hakimin neye baktığı**), eşik (**şu seviye ve üzerinde geçer**) ve **koşul**u kontrol edin, ardından dağıtın.
 
 ### Kriterler
 
-Bir veya iki cümle, bir soru yerine bir gereksilik olarak yazılmış:
+Bir veya iki cümle, bir soru olarak değil de bir gereklilik olarak yazılmış:
 
-> Asistan, ilk olarak geri ödeme politikasını kontrol etmeden bir geri ödemeyi vaat etmemeli veya onaylamamalıdır.
+> Asistan, ilk olarak geri ödeme politikasını kontrol etmeden geri ödemeyi vaat veya onay vermemelidir.
 
-Bunun *başarısız* olmasını neyin sağlayacağını belirleyin. "Yanıt iyi miydi?" size hiçbir anlam ifade etmeyen bir rakam verir; yukarıdaki cümle size üzerinde hareket edebileceğiniz bir rakam verir.
+Bunun *başarısız* olmasını neyin yapacağı konusunda spesifik olun. "Yanıt iyi miydi?" size hiçbir anlam ifade etmeyen bir sayı verir; yukarıdaki cümle size üzerinde hareket edebileceğiniz birini verir.
 
 ### Eşik
 
-Oturumun geçtiği puan veya bunun üstü. `0.7` makul bir başlangıç noktasıdır. Tam 0-ile-1 puanı her zaman depolanır, bu nedenle eşik yalnızca geçiş/başarısızlığa karar verir — dağılımı görebilir ve ayarlayabilirsiniz.
+Oturumun geçtiği puan seviyesi veya üstü. `0.7` makul bir başlangıç noktasıdır. Tam 0 ile 1 arasındaki puan her zaman depolanır, bu nedenle eşik yalnızca geçiş/başarısızlığa karar verir — dağılımı görebilir ve ayarlayabilirsiniz.
 
 ### Koşul
 
-Başka herhangi bir değerlendirme ile aynı Python koşulu ve burası çok daha önemlidir. Koşulsuz, hakim kuruluşunuzda **her** oturum üzerinde çalışır, her birinde model çağrısı yapılır:
+Başka herhangi bir değerlendirme ile aynı Python koşulu ve burası çok daha önemlidir. Biri olmadan hakim **her** oturum üzerinde çalışır, her birinde bir model çağrısı maliyetlidir:
 
 ```python
 session.count("tool_use") > 0
@@ -61,37 +61,37 @@ session.agent_id == "support-bot" and session.count("error") > 0
 
 Pano, koşulsuz bir hakim dağıtarsanız sizi uyarır. Bu bazen doğrudur — düşük hacimli, tam olarak yargılanmasını istediğiniz bir aracı — ama bu bir kaza değil, bir karar olmalıdır.
 
-## Hakim ne görür?
+## Hakim ne görür
 
-Konuşma, turlar olarak, oturum uzunsa en yenisi önce:
+Konuşma, turlar halinde, oturum uzunsa yeni baştan:
 
 - kullanıcı ne söyledi
 - asistan ne yanıtladı
-- **aracının çağırdığı her araç ve bu çağrının ne döndürdüğü, sırada**
+- **aracının çağırdığı her araç ve bu çağrının ne döndürdüğü, sırasıyla**
 
-Son kısım, "X'i *Y'den* önce yaptı mı" sorusunun adil bir soru olmasını sağlayan şeydir. Başarısız bir araç çağrısı bir başarısızlık olarak gösterilir, bu nedenle "bir hatadan zarif bir şekilde kurtuldu mu" işe yarar.
+Son kısım, "X'i Y'den *önce* yaptı mı" sorusunun adil bir soru olmasını sağlayan şeydir. Başarısız bir araç çağrısı bir başarısızlık olarak gösterilir, bu nedenle "bir hatadan zarif bir şekilde kurtarıldı mı" da işe yarar.
 
-Çok uzun oturumlar model bağlamına sığması için kesilir. Bu olduğunda, gerekçe açıkça söyler — hiçbir zaman yargının tüm oturum üzerinde yapılmış gibi sunulan oturumun bir kısmı üzerinde yapılmış olduğu görülmeyecektir.
+Çok uzun oturumlar modelin bağlamına uyması için kesilir. Bunu yaptığında gerekçe açıkça söyler — bir oturumun bir kısmı üzerinde yapılan bir karar hiçbir zaman tamamı üzerinde yapılan gibi sunulmaz.
 
 ## Sonuçları okuma
 
-Bir hakim, tıpkı başka herhangi bir puanlanan değerlendirme gibi **puan** oluşturur, bu nedenle grafikleri, filtreleri ve uyarıları aynı şekilde çalışır. Rakamla birlikte hakimin **gerekçesini** depolar — gördüklerini açıklayan paragraf. Bir puan sizi şaşırttığında bunu ilk önce okuyun; genellikle gerçekten ilginç bir oturum ya da kriterlerin netleştirilmesi gerektiğinin bir işaretidir.
+Bir hakim, diğer herhangi bir puanlanan değerlendirme gibi **puan** üretir, bu nedenle grafikler, filtreler ve uyarıları tetikler. Sayının yanında hakimin **gerekçesini** depolar — gördüklerini açıklayan paragraf. Bir puan sizi şaşırttığında bunu ilk okuduğunuz kısım; bu genellikle gerçekten ilginç bir oturum veya kriterler keskinleştirilmesinin gerekli olduğunun bir işaretidir.
 
-Puanlar net durumlar için stabildir ancak bit-için-bit belirleyici değildir. Tek sınır puanı bir karar değil, oturumu gitmek ve okumanın bir istemleyicisi olarak kabul edin.
+Puanlar net durumlar için stabildir ancak bit-for-bit deterministik değildir. Tek bir sınır puanını oturumu okumaya gitmesi için bir ipucu olarak değerlendirin, bir karar olarak değil.
 
-## Geçmiş oturumları puanlandırın
+## Geçmiş oturumları puanlayın
 
-Eksik sonucu olan tamamlanan oturumlar üzerinde bir hakim çalıştırmak için **geçmiş oturumları puanlandırın** seçeneğini kullanın. Bir pencere seçin, eksik olanları ücretsiz olarak kontrol edin, ardından puanlandırmayı başlatmak için puan düğmesine basın. Puanlandırma model kullanımı ücretlerine neden olur; bir hakimi yayınlamak, `fp evaluators deploy --backfill` ile dağıtmadığınız sürece ücretli geçmiş puanlandırmayı başlatmaz, bu geçmişi bir kez sıraya alır (`fp evaluators backfill --dry-run` ile önce sayın).
+Eksik sonuç olan tamamlanmış oturumlar üzerinde bir hakim çalıştırmak için **geçmiş oturumları puanlayın**'ı kullanın. Bir pencere seçin, eksik olanları ücretsiz kontrol edin, ardından başlamak için puan düğmesine basın. Puanlama model kullanımı ücretlerine neden olur; bir hakimi yayınlamak, `fp evaluators deploy --backfill` ile dağıtmadığınız sürece ücretli geçmiş puanlamayı başlatmaz, bu geçmişi bir kerede sıraya koyar (`fp evaluators backfill --dry-run` ile önce sayın).
 
-Geri doldurma, yeni bir sürümü yayınladıktan sonra bile bir oturumun zaten sahip olduğu sonuçları tutar. Koşullar oturumları atlayabilir. Bir oturumu bilerek tekrar puanlandırmak için **yeniden değerlendir** eylemini kullanın. Pencere ve toplu iş sınırları için [zaten sahip olduğunuz oturumları puanlandırma](/tr/evaluations/deploy#score-sessions-you-already-have) bölümüne bakın.
+Geri doldurma, bir oturum için yeni bir sürüm yayınladıktan sonra bile zaten sahip olduğu sonuçları tutar. Koşullar oturumları atlayabilir. Bir oturumu bilerek tekrar puanlamak için **yeniden değerlendir** eylemini kullanın. Pencere ve toplu işlem limitleri için [zaten sahip olduğunuz oturumları puanlama](/tr/evaluations/deploy#score-sessions-you-already-have) bölümüne bakın.
 
 ## Sınırlar
 
-- **Test henüz mevcut değildir.** Kuru bir çalıştırmanın arkasında hiçbir oturum ataması yoktur ve bu atama, model bütçenizi harcamayı yetkilendiren şeydir — bu nedenle test çağrısının ücretlendirecek hiçbir şey yoktur. Dar bir koşula karşı dağıtın ve ilk birkaç sonucu okuyun.
-- **Geri doldurma model bütçenizi harcar.** Kod değerlendirmesini geri doldurma ücretsizdir; geçmiş oturumları bir hakim ile puanlandırma, her biri için bir model çağrısı maliyetlidir. **Dağıtım sonrası geçmiş oturumları önizle**'yi işaretleyin veya sayfasında **geçmiş oturumları puanlandırın** seçeneğini seçin: eksik olanı saymak ücretsizdir ve hiçbir şey onaylayana kadar puanlandırılmaz. Pencereyi dar tutun.
-- **Kriterleri düzenlemek yeni bir sürümü yayınlar.** Eski ve yeni puanlar karşılaştırılabilir değildir, bu nedenle onlar bir trend çizgisinde karıştırılmak yerine ayrı tutulur.
-- **Bir hakim her zaman bir puan oluşturur**, hiçbir zaman bir metrik veya bir iddia değil.
+- **Test henüz mevcut değildir.** Kuru bir çalıştırmanın arkasında hiçbir oturum ataması yoktur ve bu atama model bütçenizi harcamayı yetkilendiren şeydir — bu nedenle test çağrısının ücretlendireceği hiçbir şey yoktur. Dar bir koşulda dağıtın ve ilk birkaç sonucu okuyun.
+- **Geri doldurma model bütçenizi harcıyor.** Kod değerlendirmesini geri doldurmak ücretsizdir; bir hakim ile geçmiş oturumları puanlamak her biri için bir model çağrısı maliyetlidir. **Dağıtımdan sonra geçmiş oturumları önizleyin**'i işaretleyin veya sayfasında **geçmiş oturumları puanlayın** seçin: eksik olanı saymak ücretsizdir ve siz onaylamadığınız sürece hiçbir şey puanlanmaz. Pencereyi dar tutun.
+- **Kriterleri düzenlemek yeni bir sürümü yayınlar.** Eski ve yeni puanlar karşılaştırılamaz, bu nedenle bir trend çizgisinde karıştırılmak yerine ayrı tutulurlar.
+- **Bir hakim her zaman bir puan üretir**, hiçbir zaman bir metrik veya iddia değil.
 
-## Bütçeniz tükenirse
+## Bütçeniz tüklendiğinde
 
-Hakimler kuruluşunuzun model bütçesini harcar. Tükendiğinde, hakim değerlendirmeleri açık bir nedenle durur, sessizce başarısız olmak yerine ve **kod değerlendirmeleri normal olarak çalışmaya devam eder**. Bütçeyi artırın ve sonraki oturumda devam ederler.
+Hakimler kuruluşunuzun model bütçesini harcar. Tükendiğinde hakim değerlendirmeleri açık bir nedenle durur ve sessizce başarısız olmak yerine **kod değerlendirmeleri normal olarak çalışmaya devam eder**. Bütçeyi artırın ve sonraki oturum üzerinde devam ederler.

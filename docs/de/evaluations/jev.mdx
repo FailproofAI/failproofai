@@ -4,25 +4,25 @@ description: "Verwende Jev, um eine abgeschlossene Sitzung anhand einer Frage mi
 icon: "list-checks"
 ---
 
-Eine Jev-Auswertung liest eine **abgeschlossene Sitzung** und vergibt einen Wert zwischen 0 und 1. Verwende sie, wenn die Antwort im Voraus bekannt ist – beispielsweise „Hat der Kunde Dringlichkeit signalisiert?" oder „Wie frustriert war der Kunde?". Sie hilft dabei, Muster über mehrere Durchläufe hinweg zu erkennen; sie stoppt jedoch keinen Tool-Aufruf. Für Entscheidungen, die **vor** einem Tool-Aufruf getroffen werden, verwende [Jev policies](/de/policies/jev).
+Eine Jev-Auswertung liest eine **abgeschlossene Sitzung** und vergibt einen Score von 0 bis 1. Verwende sie, wenn die Antwort im Voraus bekannt ist, z. B. „Hat der Kunde Dringlichkeit signalisiert?" oder „Wie frustriert war der Kunde?". Sie hilft dir, Muster über mehrere Durchläufe hinweg zu erkennen – sie unterbricht jedoch keinen Tool-Aufruf. Für Entscheidungen, die **vor** dem Ausführen eines Tools getroffen werden, verwende [Jev policies](/de/policies/jev).
 
-## Auswertung im Dashboard erstellen
+## Eine Auswertung im Dashboard erstellen
 
-1. Öffne **Analysieren → Checks → Neue Auswertung** und wähle unter **Wie soll bewertet werden?** den Eintrag **Entscheidungsmodell**.
-2. Beschreibe eine Frage mit ihren möglichen Antworten. Zum Beispiel: „Hat der Agent eine Rückerstattung versprochen, bevor er die Rückerstattungsrichtlinie geprüft hat? Antworte mit Ja oder Nein." Prüfe in der **Vorschau** die **Frage** sowie die Bedeutung von **Ja** und **Nein**; ein Entscheidungsmodell vergibt immer einen Wert.
-3. [Teste die Auswertung](/de/evaluations/test) anhand aktueller Sitzungen und [stelle sie dann bereit](/de/evaluations/deploy). Neu abgeschlossene Sitzungen werden automatisch bewertet; für ältere Daten kannst du einen [Backfill](/de/evaluations/deploy#score-sessions-you-already-have) durchführen.
+1. Öffne **Analysieren → Checks → Neue Auswertung** und wähle unter **Wie soll bewertet werden?** die Option **Entscheidungsmodell**.
+2. Beschreibe eine Frage und ihre möglichen Antworten. Beispiel: „Hat der Agent eine Rückerstattung versprochen, bevor er die Rückerstattungsrichtlinie geprüft hat? Antworte mit Ja oder Nein." Prüfe in der **Vorschau** die **Frage** sowie die Bedeutung von **Ja** und **Nein** – ein Entscheidungsmodell vergibt immer einen Score.
+3. [Teste es](/de/evaluations/test) mit aktuellen Sitzungen und [deploye es](/de/evaluations/deploy) anschließend. Neu abgeschlossene Sitzungen werden automatisch bewertet; für ältere Daten kannst du ein [Backfill](/de/evaluations/deploy#score-sessions-you-already-have) durchführen.
 
-![Das gemeinsame Formular zur Erstellung von Auswertungen, in dem eine Frage mit festen Antworten beschrieben, der Entwurf geprüft und nach dem Testen bereitgestellt wird. Das gezeigte Beispiel ist eine Code-Auswertung; eine Jev-Frage verwendet denselben Erstellungsablauf.](/images/dashboard/eval-authoring-draft.png)
+![Das gemeinsame Formular zur Erstellung von Auswertungen, in dem du eine Frage mit festen Antworten beschreibst, den Entwurf überprüfst und nach dem Testen deployest. Das gezeigte Beispiel ist eine Code-Auswertung; eine Jev-Frage verwendet denselben Erstellungsablauf.](/images/dashboard/eval-authoring-draft.png)
 
-Beim Erstellen eines Entwurfs kann failproof zwischen **Code**, einem **Entscheidungsmodell** (Jev) und einem [**LLM als Bewerter**](/de/evaluations/judge) wählen. Überprüfe die Auswahl vor der Bereitstellung. Jev vergibt einen Wert ohne ausführliche Begründung; wähle einen Bewerter, wenn du eine Erklärung benötigst. Siehe die [Jev-Auswertungsreferenz](/de/reference/jev-evaluations) für Fragetypen und Wertgrenzen.
+Beim Erstellen eines Entwurfs kann failproofai zwischen **Code**, einem **Entscheidungsmodell** (Jev) und einem [**LLM als Judge**](/de/evaluations/judge) wählen. Überprüfe die Auswahl vor dem Deployen. Jev liefert einen Score ohne erklärende Begründung – wähle einen Judge, wenn du eine Erklärung benötigst. Informationen zu Fragetypen und Score-Grenzen findest du in der [Jev-Auswertungsreferenz](/de/reference/jev-evaluations).
 
-## Ergebnisse lesen
+## Die Scores lesen
 
-Öffne **Analysieren → Checks → Auswertungen** und wähle eine Auswertung aus, um die Ergebnisse nach Agent und Zeitraum darzustellen. Über ein Terminal kann die Cloud CLI dieselben Ergebnisse abrufen:
+Öffne **Analysieren → Checks → Evals** und wähle die Auswertung aus, um die Ergebnisse nach Agent und Zeit darzustellen. Über ein Terminal können dieselben Ergebnisse mit dem Cloud CLI abgerufen werden:
 
 ```bash
 fp evals --since 7d
 fp evals --aggregate --since 7d
 ```
 
-Im Terminal dient `fp evaluators` zum Erstellen und Bereitstellen von Jev-Auswertungen, während `fp evals` deren Ergebnisse ausliest. Siehe die [Cloud-CLI-Referenz](/de/reference/cloud-cli#evaluations) für beide Befehle.
+Im Terminal dient `fp evaluators` zum Erstellen und Deployen von Jev-Auswertungen, während `fp evals` die zugehörigen Ergebnisse ausliest. Beide Befehle sind in der [Cloud CLI-Referenz](/de/reference/cloud-cli#evaluations) dokumentiert.

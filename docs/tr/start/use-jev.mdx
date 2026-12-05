@@ -1,24 +1,24 @@
 ---
-title: "Jev Kullanma"
+title: "Jev Kullanın"
 description: "Tamamlanan oturumlar için Jev değerlendirmelerini veya canlı araç çağrısı incelemesi için Jev politikalarını ayarlayın."
 icon: "sparkles"
 ---
 
-Jev, bir aracı çalıştırmasında iki noktada yardımcı olur: tamamlanan bir oturumu bilinen yanıtlara karşı puanla veya aracıdan istediğiniz bağlamında bir araç çağrısını incele.
+Jev, bir aracı çalıştırmanın iki noktasında yardımcı olur: tamamlanan bir oturumu bilinen yanıtlara karşı puanlandırın veya aracıya ne yapmasını istediğiniz bağlamında bir araç çağrısını inceleyin.
 
 <Tabs>
   <Tab title="Jev evals">
-    Tamamlanan bir oturum, "Müşteri iade talep etti mi? Evet ya da hayır cevapla." gibi birkaç bilinen yanıtı olan bir soruya karşı puanlandırılabildiğinde Jev eval kullan. Bu, oturumlar arasında desenleri bulmanıza yardımcı olur.
+    Tamamlanan bir oturum, "Müşteri iade talep etti mi? Evet veya hayır cevap verin." gibi birkaç bilinen yanıtı olan bir soruya karşı puanlandırılabileceği zaman Jev eval kullanın. Oturumlar arasında desenleri bulmanıza yardımcı olur.
 
-    ## Bir eval oluştur
+    ## Bir eval oluşturun
 
-    Cloud panosunda, **analyse → checks → new check** (veya **new evaluation**) aç. Tek bir sabit cevaplı soruyu açıkla, tasladığı kuralı gözden geçir ve **how it checks** öğesinin **decision model** olduğunu kontrol et — bu Jev'dir. Bunu gerçek oturumlar üzerinde [sına](/tr/evaluations/test), ardından etkinleştir.
+    Cloud panosu içinde, **analyse → checks → new check** (veya **new evaluation**) öğesini açın. Sabit yanıtlı bir soruyu açıklayın, tasarladığı kuralı gözden geçirin ve **how it checks** seçeneğinin **decision model** olduğunu kontrol edin — bu Jev'dir. Gerçek oturumlar üzerinde [test edin](/tr/evaluations/test), ardından etkinleştirin.
 
-    ![Bir soruyu açıkladığınız, taslağı gözden geçirdiğiniz ve dağıttığınız paylaşılan eval yazma formu. Bu ekran görüntüsü bir kod taslağını göstermektedir; Jev için sabit cevaplı bir soru kullanın.](/images/dashboard/eval-authoring-draft.png)
+    ![Bir soruyu açıkladığınız, taslağı gözden geçirdiğiniz ve dağıttığınız paylaşılan eval yazma formu. Bu ekran görüntüsü bir kod taslağını göstermektedir; Jev için sabit yanıtlı bir soru kullanın.](/images/dashboard/eval-authoring-draft.png)
 
-    ## Puanları oku
+    ## Puanları okuyun
 
-    Yeni bir oturum tamamlandıktan sonra, **analyse → checks → evals** aç ve değerlendirmeyi seç veya Cloud CLI'yi kullan:
+    Yeni bir oturum tamamlandıktan sonra, **analyse → checks → evals** öğesini açın ve değerlendirmeyi seçin veya Cloud CLI kullanın:
 
     ```bash
     fp evals --since 7d
@@ -28,36 +28,36 @@ Jev, bir aracı çalıştırmasında iki noktada yardımcı olur: tamamlanan bir
     CLI puanları okur; Jev eval oluşturmak şu anda panoyu kullanır. Soru türleri ve örnekler için [Jev evaluations](/tr/evaluations/jev) bölümüne bakın.
   </Tab>
   <Tab title="Jev policies">
-    String eşleştirme politikasının bir araç çağrısının güvenli olup olmadığına karar vermek için isteğinizin bağlamına ihtiyaç duyduğu durumlarda Jev politika incelemesi kullan. Yüklü politikalarınız her çağrıya karar verirken Jev'in yanıtlarını inceleyebilmek için **observe** modunda başla.
+    Bir dize-eşleştirme politikasının bir araç çağrısının güvenli olup olmadığına karar vermek için isteğinizin bağlamına ihtiyacı olduğunda Jev policy incelemesi kullanın. Yüklü politikalarınız her çağrıya karar vermeye devam ederken Jev'in yanıtlarını inceleyebilmeniz için **observe** modunda başlayın.
 
-    Jev'in kontrolleri bir paketten gelir; Failproof AI hiçbirini sevk etmez. Bunları kurduğunuz dek, Jev yapılandırılmış olsa bile hiçbir şey sormaz:
+    Jev'in kontrolleri bir paketten gelir; Failproof AI hiçbirini sevk etmez. Bunları yükleyene kadar, yapılandırılmış olsa bile Jev hiçbir şey sormaz:
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
     ```
 
-    ## Cloud Jev'i Ayarla
+    ## Cloud Jev'i ayarlayın
 
-    Cloud panosunda, **settings → api keys** aç ve **new key** altında **failproofai çalıştıran bir makine** seç. Bunu [quickstart](/tr/start/quickstart) başlangıcında gösterilen `failproofai config` ile kullan. Mevcut bir Jev yapılandırması olmayan bir makinede, bu Cloud Jev'i observe modunda etkinleştirir. Bağlantıyı kontrol et:
+    Cloud panosu içinde, **settings → api keys** öğesini açın ve **new key** bölümünde **a machine running failproofai** seçeneğini seçin. Bunu [quickstart](/tr/start/quickstart) bölümünde gösterildiği gibi `failproofai config` ile kullanın. Mevcut bir Jev yapılandırması olmayan bir makinede, bu Cloud Jev'i observe modunda etkinleştirir. Bağlantıyı şu şekilde kontrol edin:
 
     ```bash
     failproofai jev status
     failproofai jev test
     ```
 
-    ## Kendi son noktanı kullan
+    ## Kendi uç noktanızı kullanın
 
-    Yerel panosunda, **Settings → Jev** aç. Sağlayıcı seç, jetonunu yapıştır, **observe** seç ve Jev'i aç.
+    Yerel panoda, **Settings → Jev** öğesini açın. Sağlayıcıyı seçin, belirtecini yapıştırın, **observe** seçeneğini belirleyin ve Jev'i açın.
 
-    ![Bir sağlayıcı, jeton alanı ve observe modu seçilmiş yerel Jev ayarları paneli.](/images/dashboard/jev-settings.png)
+    ![Sağlayıcı, belirteç alanı ve observe modunun seçildiği yerel Jev ayarları paneli.](/images/dashboard/jev-settings.png)
 
-    Ya da son noktanı bir terminalden yapılandır ve sına:
+    Ya da uç noktanızı terminalden yapılandırın ve test edin:
 
     ```bash
     failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
     failproofai jev test
     ```
 
-    Bağlantılı bir aracıdan `README.md` üzerinde dosya okuma aracını kullanmasını iste. Araç çağrısının oturumda göründüğünü onayla, ardından yerel panosunda **Policies → Activity** altında incele. Observe sonuçları doğru göründüğünde, [Jev policies](/tr/policies/jev) uygulamaya ne zaman başlayacağını açıklar. Sağlayıcı ayrıntıları ve yapılandırması için [integration reference](/tr/reference/jev) bölümüne bakın.
+    Bağlı bir aracıya `README.md` üzerinde dosya okuma aracını kullanmasını isteyin. Araç çağrısının oturumda göründüğünü onaylayın, ardından yerel panoda **Policies → Activity** altında inceleyin. Observe sonuçları doğru göründüğünde, [Jev policies](/tr/policies/jev) uygulamaya ne zaman başlanacağını açıklar. Sağlayıcı ayrıntıları ve yapılandırma için [integration reference](/tr/reference/jev) bölümüne bakın.
   </Tab>
 </Tabs>

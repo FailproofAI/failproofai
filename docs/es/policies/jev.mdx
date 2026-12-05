@@ -1,10 +1,10 @@
 ---
 title: "Políticas de Jev"
-description: "Añade la revisión en tiempo real de Jev a las llamadas de herramientas controladas y examínala antes de aplicar sus decisiones."
+description: "Añade la revisión en tiempo real de Jev a las llamadas de herramientas controladas, e inspecciónala antes de que aplique sus decisiones."
 icon: "shield-check"
 ---
 
-Jev evalúa una llamada de herramienta en función de lo que la persona le pidió al agente que hiciera. Úsalo cuando una política basada en coincidencia de cadenas bloquee trabajo válido o pase por alto una acción riesgosa que requiere contexto. Responde junto con tus políticas en la puerta `PreToolUse` o `PermissionRequest`. Para obtener una puntuación **después** de que finalice una sesión, usa las [evaluaciones de Jev](/es/evaluations/jev).
+Jev evalúa una llamada de herramienta en función de lo que la persona le pidió al agente que hiciera. Úsalo cuando una política basada en coincidencia de cadenas bloquea trabajo válido o pasa por alto una acción arriesgada que requiere contexto. Responde junto con tus políticas en la puerta `PreToolUse` o `PermissionRequest`. Para obtener una puntuación **después** de que finalice una sesión, usa [evaluaciones de Jev](/es/evaluations/jev).
 
 ## Comienza en modo observación
 
@@ -30,16 +30,16 @@ failproofai jev status
 failproofai jev test
 ```
 
-`test` verifica el endpoint. Para comprobar la ruta del hook, pídele a un agente con hooks que use su herramienta de lectura de archivos en `README.md`. Confirma que esa llamada de herramienta aparezca en la sesión y luego revisa **Policies → Activity** en el [panel local](/es/reference/local-dashboard#review-policy-activity). El contador de Jev en `status` debería aumentar. El modo observación registra lo que Jev habría decidido, mientras que el resultado de tu política existente sigue aplicándose.
+`test` verifica el endpoint. Para comprobar la ruta del hook, pídele a un agente con hooks que use su herramienta de lectura de archivos sobre `README.md`. Confirma que esa llamada de herramienta aparece en la sesión y luego revisa **Policies → Activity** en el [panel local](/es/reference/local-dashboard#review-policy-activity). El contador de Jev en `status` debería aumentar. El modo observación registra lo que Jev habría decidido, mientras que el resultado de tu política existente sigue aplicándose.
 
-## Decide cuándo aplicar
+## Decide cuándo aplicar la ejecución
 
-Una política **hard** siempre tiene la última palabra. Jev solo puede revertir un deny de una política explícitamente marcada como **reviewable** y únicamente cuando haya evaluado la preocupación específica nombrada en esa política. Consulta la [autoridad de políticas](/es/policies/authority) antes de depender de una autorización. Jev también puede advertir o denegar por su cuenta. Si no puede responder, el resultado de la política decide esa llamada.
+Una política **hard** siempre tiene la última palabra. Jev solo puede levantar un bloqueo de una política marcada explícitamente como **reviewable** y únicamente cuando haya evaluado la preocupación específica nombrada en esa política. Consulta la [autoridad de políticas](/es/policies/authority) antes de depender de una aprobación de Jev. Jev también puede advertir o bloquear por su cuenta. Si no puede responder, el resultado de la política decide esa llamada.
 
-Una vez que los resultados del modo observación parezcan correctos, cambia al modo de aplicación en **Settings → Jev** o ejecuta:
+Una vez que los resultados en modo observación sean satisfactorios, cambia al modo de ejecución en **Settings → Jev** o ejecuta:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-Para URLs de proveedor, claves de Cloud, configuración, alternativas y datos enviados con cada solicitud, consulta la [referencia de integración de Jev](/es/reference/jev).
+Para URLs de proveedores, claves de Cloud, configuración, alternativas y los datos enviados con cada solicitud, consulta la [referencia de integración de Jev](/es/reference/jev).

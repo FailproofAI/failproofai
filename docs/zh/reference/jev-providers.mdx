@@ -1,81 +1,81 @@
 ---
-title: "Jev 提供商与自带密钥配置"
-description: "使用自带密钥进行实时 Jev 策略审查的提供商端点、模型 ID、配置及故障处理行为。"
+title: "Jev providers 和自带密钥配置"
+description: "使用自带密钥进行实时 Jev 策略审查的 provider 端点、模型 ID、配置及故障行为说明。"
 icon: "key-round"
 ---
 
-这是使用自带密钥配置 [Jev 策略](/zh/policies/jev) 的提供商与配置参考文档。正则策略匹配的是字符串，它无法区分你主动要求的 `rm -rf build/` 和不小心混入计划中的 `rm -rf ~`，因此在某些地方拦截过度，在另一些地方又拦截不足。**Jev** 是 TypeSafe 的分类器，它会结合你的实际请求来解读工具调用，并在一次快速请求中回答一系列是/否问题。
+这是使用自带密钥配置 [Jev 策略](/zh/policies/jev) 的 provider 和配置参考文档。正则策略匹配字符串，它无法区分你主动要求的 `rm -rf build/` 和不知不觉混入计划的 `rm -rf ~`，因此要么在某些地方过度拦截，要么在另一些地方拦截不足。**Jev** 是 TypeSafe 的分类器，它根据你的实际请求来解读调用，并在一次快速请求中对该调用回答一系列是/否问题。
 
-配置好自带的 Jev 端点和密钥后，Failproof AI 会**同时**向 Jev 询问每次工具调用，而非取代正则策略：
+配置好自己的 Jev 端点和密钥后，Failproof AI 会在每次工具调用时**同时**向 Jev 和正则策略进行咨询，而非以 Jev 取代正则策略：
 
-- **硬性**策略的拒绝是最终决定，Jev 无法撤销。除非策略被明确标记为可审查并指定了 Jev 检查项，否则默认都是硬性策略。因此，自定义策略、包策略或未作任何说明的 Cloud 策略均为硬性策略，始终启用的自我保护防护也始终是硬性策略。
-- **可审查**策略的拒绝可以被撤销，但前提是：Jev 被明确询问了该策略所关注的具体问题，且回答为"此处无异常"或"用户已请求此操作"。若某项检查确认存在问题，且用户并未请求该调用，则拒绝依然有效——即使该检查本身的判定只是警告，因为在工具调用之前，警告并不会阻止智能体继续执行。当该检查属于可拒绝类型（密钥暴露、凭据泄露、破坏性删除等）时，该调用的任何拦截都不会被撤销。
-- 若某次拦截所涉及的调用是你所布置任务的一个步骤，且影响范围未超出任务本身，则该拦截仍可转变为**警告**：Jev 会将自身的拒绝软化为警告，该警告会明确指出调用的具体问题，并替代策略的拦截。
-- Jev 也可以自主发出警告或拒绝，用于处理正则表达式无法描述的危害。
-- 若 Jev 无法给出答案（超时、速率限制、服务器错误、积分不足、模型版本不符），该调用将采用正则结果，与未配置 Jev 时完全相同。
-- 除非 Jev 读取了完整调用并被询问了具体关注点，否则 Jev 绝不会让调用的许可级别超过仅凭策略所允许的程度。任何不满足条件的情况——调用过大无法完整发送、疑似注入攻击——都会撤销放行资格，并保留所有拒绝。
+- **硬性**策略的拒绝是最终决定。Jev 无法解除它。除非策略被明确标记为可审查并指定了覆盖该策略的 Jev 检查项，否则所有策略都是硬性的。因此，未作任何说明的自定义策略、扩展包策略或 Cloud 策略均为硬性策略，始终启用的自我保护防护也始终是硬性策略。
+- **可审查**策略的拒绝可以被解除，但前提是：Jev 被询问了该策略所关注的确切问题，并回答"此处无异常"或"用户已请求此操作"。如果某项检查发现问题确实存在，且用户并未请求该调用，则拒绝保持有效——即使该检查本身的判定只是警告，因为在工具调用之前，警告并不会阻止 agent。而当该检查属于可以拒绝的类型（密钥暴露、凭据窃取、破坏性删除等）时，该调用的任何拦截都不会被解除。
+- 当调用是你所交代任务的一个步骤，且影响范围不超出该任务时，拦截仍可降级为**警告**：Jev 将自己的拒绝软化为警告，该警告——指出调用的实际问题所在——将取代策略的拦截。
+- Jev 也可以自主发出警告或拒绝，以应对正则无法描述的危害。
+- 如果 Jev 无法给出答案（超时、速率限制、服务器错误、无余额、意外的模型版本），该调用将使用正则结果，与没有 Jev 时完全一致。
+- 除非 Jev 读取了完整调用并被询问了确切的关注点，否则它绝不会让调用获得比单独执行策略更宽松的结果。若条件不满足——调用过大无法完整发送、疑似注入攻击——则解除授权将被撤回，所有拒绝保持有效。
 
 <Note>
-未配置 Jev 时，一切不变：Hook 会完全按照既有方式执行正则策略。配置文件本身就是完整的启用方式。
+未配置 Jev 时，一切不变：hooks 会像以往一样严格执行正则策略。配置文件本身就是完整的选择加入机制。
 </Note>
 
 <Tip>
-使用 FailproofAI Cloud？你无需自带密钥：通过携带 `jev:evaluate` 权限的密钥连接的机器，可以在你所在组织的套餐下使用 Jev。详见 [通过 FailproofAI Cloud 使用 Jev](/zh/reference/jev-cloud)。
+使用 FailproofAI Cloud？你无需自备密钥：持有 `jev:evaluate` 权限密钥的机器可以在组织的套餐中使用 Jev。详见 [通过 FailproofAI Cloud 使用 Jev](/zh/reference/jev-cloud)。
 </Tip>
 
 ## 开始之前
 
-安装 **failproofai 1.0.8-beta.0 或更高版本**，并将其 Hook 附加到运行智能体的机器上的[受支持运行环境](/zh/reference/harnesses)。如果是新机器，请参照[快速入门](/zh/start/quickstart)；如果不使用 Cloud，请参照[配置本地执行](/zh/start/setup#enforce-locally)。使用 `failproofai --version` 检查已安装的 CLI 版本。
+在你的 agent 运行的机器上安装 **failproofai 1.0.8-beta.0 或更高版本**，并将其 hooks 附加到[受支持的运行环境](/zh/reference/harnesses)中。如果是新机器，请参照[快速入门](/zh/start/quickstart)；如果不使用 Cloud，请参照[配置本地执行](/zh/start/setup#enforce-locally)。使用 `failproofai --version` 检查已安装的 CLI 版本。
 
-从下方提供商获取 API 密钥，或准备好兼容的端点及其密钥。Jev 会在 `PreToolUse` 或 `PermissionRequest` 门控处审查具名工具调用。它可以发出自己的判定，但撤销现有策略拒绝还需要安装一条标记为[可审查](/zh/policies/authority)的策略。硬性策略的拒绝始终是最终决定。
+从下方 provider 获取 API 密钥，或准备好兼容端点及其密钥。Jev 在 `PreToolUse` 或 `PermissionRequest` 门控处审查具名工具调用。它可以发出自己的判决，但解除现有策略拒绝还需要安装一条标记为[可审查](/zh/policies/authority)的策略。硬性策略的拒绝始终是最终决定。
 
-## 选择提供商
+## 选择 provider
 
-Jev 可通过五条路径访问，为其中任意一条提供密钥即可。
+Jev 可通过五种途径访问。为其中任意一种准备密钥即可。
 
-| 提供商 | `--provider` | 端点 | 默认模型 | 备注 |
+| Provider | `--provider` | 端点 | 默认模型 | 备注 |
 | --- | --- | --- | --- | --- |
-| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | 精确版本锁定。 |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | 请求仅路由至零数据保留端点，不回落至其他提供商。上报带日期的版本，如 `typesafe/jev-1.13-20260917`。 |
+| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | 精确版本固定。 |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | 请求仅路由到零数据保留端点，不会回退到其他 provider。返回类似 `typesafe/jev-1.13-20260917` 的日期版本。 |
 | Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | 仅通过别名标识 Jev，因此响应版本记录为未验证。 |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | 需要 `--account-id`。实测每个密钥约每秒六次调用后触发 HTTP 429。 |
-| 自定义端点 | `custom` | `<base-url>/systemone` | `jev-1.13.0` | 任何接受 TypeSafe 请求体并上报响应模型名称的端点。仅限 `https`；本地测试时允许使用明文 `http` 连接回环地址（`localhost`、`127.0.0.1`、`::1`）。 |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | 需要 `--account-id`。实测每个密钥约每秒六次调用后出现 HTTP 429。 |
+| 自定义端点 | `custom` | `<base-url>/systemone` | `jev-1.13.0` | 任何接受 TypeSafe 请求体并报告响应模型的端点。仅支持 `https`；本地测试时接受到回环主机（`localhost`、`127.0.0.1`、`::1`）的 `http` 明文连接。 |
 
 <Warning>
-使用 Vercel 自带密钥功能时，失败的请求会静默地使用 Vercel 的凭据重试。如果你需要所有调用都计费至你自己的 TypeSafe 账户且仅对该账户可见，请直接使用 TypeSafe。
+使用 Vercel 自带密钥功能时，失败的请求会静默地使用 Vercel 的凭据重试。如果你需要所有调用仅计入并仅可见于你自己的 TypeSafe 账户，请直接使用 TypeSafe。
 </Warning>
 
 ## 配置步骤
 
-一条命令，指定端点和密钥。先以 `observe` 模式启动，以便在现有策略继续决定调用的同时查看 Jev 的判定结果：
+一条命令，指定端点和密钥。先以 `observe` 模式启动，以便在现有策略继续决定调用的同时查看 Jev 的判决：
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
 ```
 
-### URL 决定提供商
+### URL 决定 provider
 
-你无需手动指定提供商：URL 的**主机名**就是提供商的标识。
+你无需手动指定 provider：URL 的**主机名**就是 provider 的标识。
 
-| URL 主机 | 提供商 | 额外参数 |
+| URL 主机名 | Provider | 额外需要 |
 | --- | --- | --- |
 | `api.typesafe.ai` | `typesafe` | — |
 | `openrouter.ai` | `openrouter` | — |
 | `ai-gateway.vercel.sh` | `vercel` | — |
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
-| 其他主机 | `custom` | — 你提供的 URL 即为基础 URL |
+| 其他主机名 | `custom` | — 你提供的 URL 即为基础 URL |
 
-由此衍生出三点规则：
+由此得出三点结论：
 
-- **使用提供商官方 API URL 时不会写入覆盖配置。** `--url https://api.typesafe.ai/v1` 产生的配置与 `--provider typesafe` 完全相同。若在已知提供商上指定不同路径或主机，则会作为基础 URL 存储，效果与 `--base-url` 相同。
-- **`--provider` 仍可覆盖自动推断**，这正是通过自有主机代理特定提供商 API 的方式：`--url https://jev-proxy.internal/v1 --provider typesafe`。
-- **`--provider` 与主机名矛盾时会被拒绝**，而非猜测。`--provider openrouter --url https://api.typesafe.ai/v1` 不会写入任何内容，并会说明原因：两者对密钥发送目标的指定相互矛盾。同样的组合在 `jev setup --base-url` 和控制台的 Jev 设置中也会被拒绝。（`--provider custom` 不构成矛盾——它表示"将此 URL 视为其本身"——但 Cloudflare 主机除外，因为自定义路由无法访问其按账户划分的端点。）
+- **使用 provider 自有 API 的 URL 不会写入覆盖配置。** `--url https://api.typesafe.ai/v1` 产生的配置与 `--provider typesafe` 完全相同。若在已知 provider 上使用不同路径或主机名，则会作为基础 URL 存储，效果与 `--base-url` 相同。
+- **`--provider` 仍然优先于自动推断**，这样你就可以通过自定义主机名的代理访问 provider API：`--url https://jev-proxy.internal/v1 --provider typesafe`。
+- **`--provider` 与主机名矛盾时会被拒绝**，而不是猜测意图。`--provider openrouter --url https://api.typesafe.ai/v1` 不会写入任何配置，并会说明原因：两者对密钥发送目标的指定相互矛盾。同样的组合在 `jev setup --base-url` 和控制台的 Jev 设置中也会被拒绝。（`--provider custom` 不构成矛盾——它的含义是"将此 URL 视为自身"——但 Cloudflare 主机名除外，其按账户区分的端点无法通过自定义路由访问。）
 
-`--url` 的验证方式与配置文件中的 `baseUrl` 完全相同，拒绝原因也相同：必须使用 `https`，或在任何模式下使用明文 `http` 连接回环地址（`localhost`、`127.0.0.1`、`::1`）。风险提示：回环服务器无需身份验证，因此在其停机期间，本地其他进程可能占用其端口并伪造响应；在本地测试以外的场景请使用 `https`。
+`--url` 的验证规则与配置文件中 `baseUrl` 字段的验证规则完全相同，拒绝时使用相同的说明：支持 `https`，或在任意模式下支持到回环主机（`localhost`、`127.0.0.1`、`::1`）的 `http` 明文连接。风险提示：回环服务器无需身份验证，当其下线时，另一个本地进程可能占用其端口并响应请求；在本地测试之外请使用 `https`。
 
 ### 密钥
 
-通过 `--key-stdin` 管道传入，或在终端中不带该参数运行命令，然后在遮掩的提示符处粘贴密钥。两种方式都会将密钥直接写入配置文件，且不会回显。
+通过 `--key-stdin` 管道传入，或在终端中运行命令时不带该参数，然后在遮蔽提示符处粘贴密钥。两种方式都会将密钥直接写入配置文件，且不会回显。
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -107,21 +107,21 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
   </Tab>
 </Tabs>
 
-`failproofai jev setup` 接受相同的参数，是完整的长格式命令：若你更倾向于指定提供商而非 URL，使用 `setup --provider <kind>`。
+`failproofai jev setup` 接受相同的参数，是完整的长格式命令：若你更倾向于指定 provider 名称而非 URL，可使用 `setup --provider <kind>`。
 
 ### `--token` 及其代价
 
-`--token <token>` 将密钥放在命令行上，这是配置机器最快的方式，也是唯一会将密钥留在配置文件以外位置的方式：
+`--token <token>` 将密钥放在命令行上，这是配置机器最快的方式，也是唯一一种让密钥留存于配置文件之外的方式：
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-命令行参数执行后会留在 Shell 历史文件中，且命令运行期间会出现在进程列表中——任何以你的身份运行的程序都可以通过 `/proc` 读取。每次使用 `--token` 时，`setup` 都会给出提示。在共享机器、录屏会话或历史文件会被同步的环境中，请优先使用 `--key-stdin`；如果曾以此方式传递过密钥且有安全顾虑，请及时轮换。
+命令行参数执行后会留存于 shell 历史文件中，且命令运行期间会出现在进程列表中——任何以你身份运行的程序都可以通过 `/proc` 读取到它。每次使用 `--token` 时，`setup` 都会给出提示。在共享机器上、在录制的会话中，或在历史文件会同步的任何环境中，请优先使用 `--key-stdin`；如果密钥已通过此方式传递且有安全顾虑，请及时轮换。
 </Warning>
 
-`--token`、`--key-stdin` 和 `--key-from-env` 三者互斥，只能选其一。
+`--token`、`--key-stdin` 和 `--key-from-env` 三者互斥：只能选其一。
 
 然后发送一个小型实时请求，验证密钥、端点以及响应的 Jev 版本：
 
@@ -138,9 +138,9 @@ failproofai jev test
   latency       523 ms — within the 3000 ms timeout
 ```
 
-当响应在超时时间之后才到达（每个 Hook 都会回落到正则，原因为 `timeout`）或检查问题的答案有误时，`jev test` 退出码为 1，并在标题中注明。
+当响应在超时后才到达（每个 hook 都会回退到正则，原因为 `timeout`）或对检查问题给出错误答案时，`jev test` 退出码为 1，并在标题中注明。
 
-Hook 在每次工具调用时读取配置，因此从下一次调用起立即生效，无论是否使用守护进程，均无需重启。
+Hooks 在每次工具调用时读取配置，因此从下一次调用起即生效。无论是否使用守护进程，都无需重启。
 
 ## 查看运行状态
 
@@ -149,15 +149,15 @@ failproofai jev status
 failproofai jev status --json
 ```
 
-`status` 显示提供商、端点、模型、模式、配置文件及其权限，但不显示密钥。下方还会汇总近期活动：Jev 评估的调用次数、回落到正则的频次及原因、延迟情况，以及它撤销的可审查策略。
+`status` 显示 provider、端点、模型、模式、配置文件及其权限，但不显示密钥。下方还会汇总近期活动：Jev 评估的调用次数、回退到正则的频率及原因、延迟，以及它解除了哪些可审查策略。
 
-## 验证真实调用
+## 验证实际调用
 
-在已附加 Hook 的智能体中开始新会话。要求它用文件读取工具读取 `README.md` 并上报标题。确认会话中包含该工具调用后，再次运行 `failproofai jev status`：近期已评估调用数应有所增加。在[本地控制台](/zh/reference/local-dashboard#review-policy-activity)的 **Policies → Activity** 中查看该调用的 Jev 判定结果和模式。在 observe 模式下，策略结果仍决定调用走向。只有当可审查策略匹配且 Jev 通过了所有指定检查时，才会出现放行记录；普通读取操作可能没有需要清除的策略。
+在已附加 hook 的 agent 中开启新会话。让其使用文件读取工具读取 `README.md` 并报告标题。确认会话中包含该工具调用后，再次运行 `failproofai jev status`：近期已评估调用数应有所增加。在[本地控制台](/zh/reference/local-dashboard#review-policy-activity)的**策略 → 活动**中查看该调用的 Jev 判决及模式。在 observe 模式下，策略结果仍然决定调用结果。只有当可审查策略匹配且 Jev 通过了所有指定检查时，才会出现解除记录；普通读取操作可能没有需要解除的策略。
 
-## 观察模式
+## Observe 模式
 
-`enforce` 是默认模式。若要在不影响任何决定的情况下观察 Jev，可切换到 `observe` 模式：Jev 仍会被询问且其判定会被记录，但最终执行的是正则结果。
+`enforce` 是默认模式。若想在不让 Jev 影响任何决定的情况下观察其运行，请切换到 `observe`：Jev 仍会被询问并记录判决，但实际执行的是正则结果。
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,13 +165,13 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` 保留配置（端点和密钥），停止询问 Jev：Hook 完全按照无配置时的方式执行正则策略，`failproofai jev status` 显示"off (switched off)"。使用 `--mode observe` 或 `--mode enforce` 切换回来。
+`off` 保留配置（端点和密钥），停止向 Jev 发送请求：hooks 完全按照无配置时的方式执行正则策略，`failproofai jev status` 显示"off (switched off)"。使用 `--mode observe` 或 `--mode enforce` 可切换回来。
 
-对同一提供商重新运行 `setup` 会保留已存储的密钥，因此切换模式只需一个参数。切换提供商会重新开始，并要求输入新提供商的密钥。将请求迁移到不同主机的 `--base-url` 也同样如此：已存储的密钥仅发送至最初提供该密钥的主机，或该提供商的官方 API。
+对同一 provider 重新运行 `setup` 会保留已存储的密钥，因此切换模式只需一个参数。切换 provider 则需重新开始，并提示输入新 provider 的密钥。将请求迁移到不同主机的 `--base-url` 也同样如此：已存储的密钥只会发送到其原始主机或该 provider 的自有 API。
 
 ## 配置文件
 
-所有内容存储在单一文件 `~/.failproofai/jev.json` 中，由 `setup` 写入：
+所有内容存放在 `setup` 写入的一个文件中：`~/.failproofai/jev.json`：
 
 ```json
 {
@@ -185,69 +185,69 @@ failproofai jev setup --mode off
 
 | 字段 | 含义 |
 | --- | --- |
-| `provider` | `typesafe`、`openrouter`、`vercel`、`cloudflare` 或 `custom`——或 `failproofai`，其密钥来自 FailproofAI Cloud 连接而非此文件（见 [通过 FailproofAI Cloud 使用 Jev](/zh/reference/jev-cloud)）。 |
+| `provider` | `typesafe`、`openrouter`、`vercel`、`cloudflare` 或 `custom`——或 `failproofai`，其密钥来自 FailproofAI Cloud 连接而非本文件（详见[通过 FailproofAI Cloud 使用 Jev](/zh/reference/jev-cloud)）。 |
 | `apiKey` | 以 `Authorization: Bearer <key>` 方式发送。 |
-| `baseUrl` | `custom` 时必填；否则替换提供商的 API 基础地址。必须使用 `https`。仅在 `mode: observe` 时接受明文 `http` 连接 `localhost`：本地端口无需身份验证，因此代理停机时，机器上的任何进程（包括被判定的智能体本身）都可能在其位置上响应。 |
+| `baseUrl` | `custom` 时必填；否则替换 provider 的 API 基础地址。必须为 `https`。仅在 `mode: observe` 时接受到 `localhost` 的 `http` 明文连接：本地端口无需身份验证，当你的代理下线时，机器上的任何进程（包括被判断的 agent）都可能在其位置上响应。 |
 | `accountId` | 仅限 Cloudflare：32 位小写十六进制字符。 |
-| `model` | 替换提供商的默认模型 ID。带版本号的 ID 必须指向 Jev 1.13。形似 API 密钥的值会被拒绝（且不会回显），因此误将密钥粘贴至 `--model` 不会被存储或作为模型名称发送。 |
-| `timeoutMs` | 工具调用等待 Jev 响应的超时时间，超时后使用正则结果。范围 100–10000，默认 3000。 |
+| `model` | 替换 provider 的默认模型 ID。版本化 ID 必须指向 Jev 1.13。形如 API 密钥的值会被拒绝（且不会回显），因此误填到 `--model` 的密钥不会被存储或作为模型名发送。 |
+| `timeoutMs` | 工具调用等待 Jev 响应的时长，超时后使用正则结果。范围 100–10000，默认 3000。 |
 | `mode` | `enforce`（默认）、`observe` 或 `off`（保留配置，不运行 Jev）。 |
 
-三条规则保护此文件：
+三条规则保护该文件：
 
-- **仅限所有者访问。** 文件权限为 `0600`。若其他用户或组可读可写，该文件将**被拒绝**，Hook 回落到正则，直到你运行 `chmod 600 ~/.failproofai/jev.json` 或重新运行 `setup`。目录本身也会被检查：`~/.failproofai` 不得被其他任何人**写入**，因为有写入权限者可以替换该文件，而不受文件自身权限限制。若 `setup` 发现写入位被设置，会将其移除。`failproofai jev status` 会显示配置被拒绝的情况，并显示文件中所记录的端点：他人可能已修改过该文件，因此在执行 `chmod` 之前请确认文件内容属于你。对这类文件重新运行 `setup`，只会将已存储的密钥发送至提供商官方 API；文件中指向其他端点的配置需要重新提供密钥（`--key-stdin`），或使用 `--base-url default` 将请求发回提供商。
-- **仅限全局配置。** 仓库无法开启 Jev、指向其他端点或选择模型：项目内的 `.failproofai/jev.json` 会被忽略，提供商、URL、模型和账户 ID 只从该全局文件读取，而非从环境变量读取（仓库的智能体设置可以设置环境变量）。（`FAILPROOFAI_HOME` 不能绕过此限制：它会移动整个 failproofai 目录，包括你的策略，而不是单独重定向 Jev。）
-- **仅密钥可从环境变量获取。** 若文件中没有 `apiKey`，`FAILPROOFAI_JEV_API_KEY` 会为该会话提供密钥（`setup --key-from-env` 写入的就是这种文件）。它不会替换文件中已有的密钥，也无法在没有配置文件的情况下开启 Jev。若环境变量未设置，Jev 在该 Shell 中simply处于关闭状态：`failproofai jev status` 会给出说明，退出码为 0，不修改配置（`status --json` 返回 `"status": "key-missing"` 及 `"reason": "no-env-key"`）。`failproofaid` 守护进程无法访问你的 Shell 环境，因此在使用 `failproofai config` 配置的机器上，请将密钥保存在文件中。
+- **仅限所有者访问。** 文件以 `0600` 权限写入。任何其他用户或组可读或可写的副本将被**拒绝**，hooks 回退到正则，直到你运行 `chmod 600 ~/.failproofai/jev.json` 或重新运行 `setup`。目录本身也会被检查：`~/.failproofai` 不得被其他任何人**写入**，因为有写入权限的人可以替换文件，无论文件本身的权限如何。`setup` 发现写入位被设置时会将其移除。`failproofai jev status` 会说明配置被拒绝的情况，并显示文件中指定的端点：他人可能已修改过该文件，因此在执行 `chmod` 之前请确认文件是你自己的。在此类文件上重新运行 `setup` 时，只会将已存储的密钥发送到 provider 的自有 API；文件中指定的任何其他端点需要重新提供密钥（`--key-stdin`），或使用 `--base-url default` 将请求返回到 provider。
+- **仅限全局配置。** 仓库无法开启 Jev、将其指向其他端点或选择模型：项目内的 `.failproofai/jev.json` 会被忽略，provider、URL、模型和账户 ID 只从上述文件读取——而非从环境变量读取（环境变量可由仓库的 agent 设置来设定）。（`FAILPROOFAI_HOME` 不能绕过此限制：它移动整个 failproofai 目录，包括你的策略，而不是单独重定向 Jev。）
+- **仅密钥可从环境变量获取。** 如果文件中没有 `apiKey`，`FAILPROOFAI_JEV_API_KEY` 会为该会话提供密钥（`setup --key-from-env` 会写入这样的文件）。它不会替换文件中已有的密钥，也无法在没有配置文件的情况下开启 Jev。当该变量未设置时，Jev 在该 shell 中仅为关闭状态：`failproofai jev status` 会给出说明，退出码为 0，不修改配置（`status --json` 会报告 `"status": "key-missing"`，并附带 `"reason": "no-env-key"`）。`failproofaid` 守护进程无法读取 shell 环境变量，因此在使用 `failproofai config` 配置的机器上，请将密钥保存在文件中。
 
 ## 响应的 Jev 版本
 
-Failproof AI 的决策阈值是基于 Jev 1.13 校准的，因此只有来自该版本系列的答案才会被采用：`jev-1.13.x`，或 OpenRouter 的 `typesafe/jev-1.13-<date>`。若提供商仅通过别名标识 Jev 且不上报版本（Vercel，以及不上报版本的 Cloudflare），该答案会被采用并记录为未验证。`custom` 端点必须上报响应的模型名称；唯一的例外是你为其配置的无版本号的 `--model` 名称，该名称被回传时同样记录为未验证。上报其他版本的答案，或 `custom` 端点未上报任何版本的答案，均不会被采用：该调用回落到正则，原因为 `model-mismatch`。
+Failproof AI 的决策阈值基于 Jev 1.13 进行校准，因此只有来自该系列的答案才会被采用：`jev-1.13.x`，或 OpenRouter 的 `typesafe/jev-1.13-<date>`。当 provider 仅通过别名标识 Jev 且不报告版本时（Vercel，以及 Cloudflare 未说明版本时），答案会被采用并记录为未验证。`custom` 端点必须报告响应的模型；唯一的例外是你为其配置的无版本 `--model` 名称，该名称被回显时同样记录为未验证。报告其他版本的答案，或 `custom` 答案未报告版本的情况，均不会被采用：该调用回退到正则，原因为 `model-mismatch`。
 
 ## Jev 无法给出答案时
 
-以下每种情况都会回落到该调用的正则结果，并记录相应原因，`failproofai jev status` 会汇总统计：
+以下每种情况都会回退到该调用的正则结果，并记录相应原因，`failproofai jev status` 会对各原因进行汇总：
 
 | 原因 | 触发条件 |
 | --- | --- |
-| `timeout` | 在 `timeoutMs` 内未收到响应。 |
-| `http-429` | 提供商对该密钥触发了速率限制。 |
-| `rate-limited` | Failproof AI 的内部限速器在发送前已将该调用拦截：每秒最多 5 个请求，突发上限为 5，提供商返回 `429` 后会短暂暂停。非提供商问题。 |
-| `http-500`、`http-502`、`http-503`、… | 提供商侧服务器错误，具体状态码会被记录。 |
-| `out-of-credits` | HTTP 402：提供商账户积分已耗尽。 |
-| `provider-refused` | Cloudflare 返回的 HTTP 402，提示"Model execution failed (Payment error)"：提供商拒绝在此请求上运行模型。通常与计费无关，充值不能解决此问题。 |
+| `timeout` | 在 `timeoutMs` 内未收到答案。 |
+| `http-429` | provider 对密钥进行了速率限制。 |
+| `rate-limited` | Failproof AI 自身的限速器在发送前拦截了该调用：每秒 5 次请求，突发上限 5 次，provider 返回 `429` 后短暂停止发送。非 provider 侧限制。 |
+| `http-500`、`http-502`、`http-503` 等 | provider 侧服务器错误。具体状态码会被记录。 |
+| `out-of-credits` | HTTP 402：provider 账户余额不足。 |
+| `provider-refused` | Cloudflare 返回 HTTP 402，内容为"Model execution failed (Payment error)"：provider 拒绝在此请求上运行模型。通常与计费无关，充值不会解决此问题。 |
 | `http-401`、`http-403` | 密钥被拒绝。 |
-| `http-404` | `<base>/systemone` 路径无响应，说明基础 URL 有误——`/systemone` 会被附加到基础 URL 后，每个提供商都在其版本根路径下提供该服务。`failproofai jev models` 可查看端点实际提供的内容。 |
-| `network` | 无法访问端点。 |
+| `http-404` | `<base>/systemone` 路径无响应，说明基础 URL 有误——系统会将 `/systemone` 拼接到基础 URL 上，每个 provider 在其版本根路径下提供该服务。`failproofai jev models` 可显示端点实际提供的内容。 |
+| `network` | 无法连接到端点。 |
 | `http-301`、`http-302`、`http-307`、`http-308` | 端点返回了重定向。重定向不会被跟随，因此答案只会来自配置中的 URL；请将 `--base-url` 设置为最终 URL。 |
-| `malformed` | 端点有响应，但不是 Jev 格式的答案——响应体不是 JSON，或其中没有答案字段。 |
+| `malformed` | 端点有响应，但内容不是 Jev 格式的答案——响应体不是 JSON，或其中没有答案字段。 |
 | `cloudflare-error`、`cloudflare-incomplete` | Cloudflare 信封报告了失败，或任务尚未完成。 |
-| `model-mismatch` | 响应来自 1.13 以外的 Jev 版本，或 `custom` 端点未上报响应的模型名称。 |
-| `request-cut` | **非服务中断。** Jev 已响应，但只看到了调用的部分内容，因此其答案未能撤销任何拦截。详见[Jev 已响应但未查看完整调用时](#when-jev-answered-but-not-on-the-whole-call)。 |
+| `model-mismatch` | 响应的 Jev 版本不是 1.13，或 `custom` 端点未说明响应的模型。 |
+| `request-cut` | **非服务中断。** Jev 已响应；但只收到了调用的部分内容，因此其答案未解除任何拦截。详见[Jev 已响应但未处理完整调用时](#when-jev-answered-but-not-on-the-whole-call)。 |
 
-`failproofai jev status` 还可能显示一些更罕见的原因，如 `upstream-error`（答案中包含提供商自身的错误）或 `config`，以及将所有无法命名的原因汇总为 `other`。
+`failproofai jev status` 还可能显示一些更罕见的原因，如 `upstream-error`（答案中携带了 provider 自身的错误）或 `config`，并将所有无法命名的原因汇总为 `other`。
 
-`request-cut` 列于此表是因为 `failproofai jev status` 会将其与其他原因一并统计，且它同样会保留所有拒绝。这是此处唯一与提供商无关的原因：请求已到达评估器且 Jev 已给出响应。与上方所有情况不同，该答案仍然有效——Jev 自身的拒绝或警告会在正则结果之上叠加，而非被丢弃。因此，若此类情况频繁出现，说明调用过大无法完整发送，而非端点异常，充值或更换 URL 无济于事。
+`request-cut` 列于此表，是因为 `failproofai jev status` 会将其与其他原因一同汇总，且它同样会保留所有拒绝。这是本表中唯一与 provider 状态无关的原因：请求已到达，Jev 已作出响应。与上方所有情况不同，该答案仍然有效——Jev 自身的拒绝或警告会在正则结果之上叠加应用，而非被丢弃。因此，如果该原因频繁出现，说明调用到达评估器时内容过大，无法完整发送，而非端点异常，充值或更换 URL 不会改变这一数字。
 
-## Jev 已响应但未查看完整调用时
+## Jev 已响应但未处理完整调用时
 
-还有两种情况，均非 Jev 响应失败，而是关于调用本身或对话有多少内容能够放入一次请求。
+还有两种情况，均不属于 Jev 未能给出答案。两者都涉及调用本身或对话历史中有多少内容被放入了单次请求。
 
-**调用本身有部分未能纳入。** 工具调用在固定预算内发送，对于超大调用——非常大的 `Write`、巨型 MCP 体、被填充至上限的命令——会发送能放入的部分。Jev 仍会响应，其答案仍然有效：自身的拒绝或警告照常生效。但它无法**撤销**任何拦截，因为基于部分调用给出的判定不代表对完整调用的判定。因此，所有策略拒绝依然有效，该调用会被记录为回落，原因为 `request-cut`，`failproofai jev status` 会将其与上述原因一并统计。这给出了一条规则：让调用变大可能会导致其失去放行资格，但绝不会因此获得放行。
+**调用本身有部分未能放入。** 工具调用在固定预算内发送，对于超大调用——非常大的 `Write`、巨型 MCP 体、被填充到上限的命令——系统会发送能放入的部分。Jev 仍会响应，其答案仍然有效：其自身的拒绝或警告照常应用。但它无法**解除**任何拦截，因为基于部分调用给出的判决不能视为对整个调用的判决。因此，所有策略拒绝保持有效，该调用以回退方式记录，原因为 `request-cut`，`failproofai jev status` 会将其与上述原因一同汇总。由此得出一条规则：让调用变大可能导致其失去解除资格，但绝不会换来解除资格。
 
-**某条消息未能纳入。** 你粘贴的长提示、智能体的最后一条消息，或已被此评估器自身存储截断的提示。**一切不变**：该调用的判定、放行和记录与其他任何调用完全相同，也不计入回落次数。你的输入长度从不决定判定结果，截断也不能制造同意：若提示在到达时已被截断，"你没有请求此操作"作为结论就根本无法从中得出，而非变成一个结论。
+**某条消息未能放入。** 你粘贴的长提示词、agent 的最后一条消息，或已被此评估器自身存储截断的提示词。**一切不变**：该调用的判决、解除和记录与其他任何调用完全相同，也不会被计为回退。你输入内容的长度永远不会决定判决结果，截断也无法凭空制造同意：当提示词到达时已被截断，"你没有请求此操作"就无法再作为可以得出的结论，而不是变成一个可以得出的结论。
 
-两者之间的界限在于文本的来源。调用是智能体写的，若允许其长度降低严重性，就等于给了智能体可利用的规则；提示是你写的，将其长度视为信号，只会惩罚粘贴规格文档或调用栈的行为。
+两者的区别在于谁写了这段文字。调用是 agent 写的，允许其长度降低严重性的规则将成为 agent 可利用的规则；提示词是你写的，将其长度视为信号只会惩罚粘贴规格文档或堆栈跟踪的用户。
 
-## 离开机器的数据
+## 哪些内容会离开本机
 
-对于 Jev 评估的每次工具调用，会向你的提供商发送一个请求，其中包含：
+对于 Jev 评估的每次工具调用，系统会向你的 provider 发送一个请求，其中包含：
 
-- 工具调用本身，其中 API 密钥、Bearer Token 和 `KEY=` 赋值等密钥信息已脱敏；
-- 你近期输入的提示，已移除智能体运行环境添加的文本；
-- 你最新提示之前智能体的最后一条消息，标注为智能体所写；
-- 本地计算的事实，例如路径是否在项目内——即会话首次被审查调用时所在的目录，[在会话期间固定](/zh/reference/jev-intent#the-project-root)——以及当前 git 分支。
+- 工具调用本身，API 密钥、Bearer token 和 `KEY=` 赋值等密钥信息已脱敏处理；
+- 你最近输入的提示词，agent 运行环境添加的文本已被移除；
+- 你最新提示词之前 agent 的最后一条消息，标注为 agent 编写；
+- 本地计算的信息，例如路径是否在项目目录内——会话首次被审查调用时所在的项目目录，[在会话期间固定](/zh/reference/jev-intent#the-project-root)——以及当前 git 分支。
 
-请求仅发送至你配置文件中的端点，使用你的密钥。
+请求仅发送到你配置的端点，使用你的密钥。
 
 ## 关闭 Jev
 
@@ -255,21 +255,21 @@ Failproof AI 的决策阈值是基于 Jev 1.13 校准的，因此只有来自该
 failproofai jev remove
 ```
 
-此命令会删除 `~/.failproofai/jev.json`。从下一次工具调用起，Hook 完全按照之前的方式执行正则策略。`~/.failproofai/state/semantic/` 下的按会话存储（`sessions/` 中的已记录提示、`roots/` 中的项目根目录）会保留原地，自然过期。若只想停止询问 Jev 但保留配置，请改用 `failproofai jev setup --mode off`。
+这将删除 `~/.failproofai/jev.json`。从下一次工具调用起，hooks 将完全恢复到之前的正则策略执行方式。`~/.failproofai/state/semantic/` 下的每会话存储（`sessions/` 中的已记录提示词、`roots/` 中的项目根目录）会保留原处并自然过期。若想停止询问 Jev 但保留配置，请改用 `failproofai jev setup --mode off`。
 
 ## 命令参考
 
 | 命令 | 效果 |
 | --- | --- |
-| `failproofai jev --url <url> --key-stdin` | 一条命令完成配置；提供商从 URL 主机名推断 |
-| `failproofai jev --url <url> --token <token>` | 同上，但密钥在命令行上——Shell 历史和进程列表中可见 |
-| `failproofai jev setup --provider <kind> --key-stdin` | 从 stdin 管道传入密钥，写入配置 |
-| `failproofai jev setup --provider <kind>` | 同上，在遮掩的提示符处输入密钥 |
+| `failproofai jev --url <url> --key-stdin` | 一条命令完成配置；provider 从 URL 主机名推断 |
+| `failproofai jev --url <url> --token <token>` | 同上，密钥在命令行上——shell 历史和进程列表可见 |
+| `failproofai jev setup --provider <kind> --key-stdin` | 从 stdin 管道写入密钥并生成配置 |
+| `failproofai jev setup --provider <kind>` | 同上，在遮蔽提示符处请求输入密钥 |
 | `failproofai jev setup --key-from-env` | 不存储密钥；每次会话从 `FAILPROOFAI_JEV_API_KEY` 读取 |
-| `failproofai jev setup --mode observe` | 切换模式（`enforce`、`observe` 或 `off`），保留已存储密钥 |
+| `failproofai jev setup --mode observe` | 切换模式（`enforce`、`observe` 或 `off`），保留已存储的密钥 |
 | `failproofai jev setup --model <id>` / `--base-url <url>` | 覆盖模型或 API 基础地址；`default` 清除覆盖 |
-| `failproofai jev setup --timeout-ms <n>` | 修改每次调用的超时时间 |
-| `failproofai jev status [--json]` | 配置、权限及近期活动；不显示密钥 |
-| `failproofai jev test [--json]` | 一次实时请求：延迟及响应版本 |
-| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | 该端点的 `/models` 上报的模型 ID，并标注当前配置的模型 |
+| `failproofai jev setup --timeout-ms <n>` | 更改每次调用的等待时长 |
+| `failproofai jev status [--json]` | 显示配置、权限和近期活动；不显示密钥 |
+| `failproofai jev test [--json]` | 发送一次实时请求：显示延迟和响应版本 |
+| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | 该端点 `/models` 报告的模型 ID，并标注当前配置的模型 |
 | `failproofai jev remove` | 删除配置；Jev 关闭 |

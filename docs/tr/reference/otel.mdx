@@ -1,14 +1,14 @@
 ---
 title: "OpenTelemetry CLI"
-description: "OTEL'i kod ajanları için etkinleştirin, teslimatı inceleyin ve önceki ayarlarınızı geri yükleyin."
+description: "Coding agenları için OTEL'e katılın, teslimatı inceleyin ve önceki ayarlarınızı geri yükleyin."
 icon: "radio"
 ---
 
-`failproofai otel`, FailproofAI Cloud'a isteğe bağlı OpenTelemetry raporlamasını yapılandırır. Önce makinenizi `failproofai config` ile bağlayın. OpenTelemetry alımı Cloud'da her zaman etkin olduğundan, etkinleştirmek için bir kuruluş değiştirme seçeneği yoktur.
+`failproofai otel`, FailproofAI Cloud'a isteğe bağlı OpenTelemetry raporlamasını yapılandırır. Önce makinenizi `failproofai config` ile bağlayın. OpenTelemetry alımı Cloud'da her zaman açıktır, bu nedenle açmak için bir kuruluş anahtarı yoktur.
 
-Etkileşimli kurulum, Cloud anahtar alanı ve ajan seçicisinden sonra OpenTelemetry hakkında sorar. İsteğe bağlı adım varsayılan olarak Hayır'dır. OTEL ajanlarını seçmek için Evet'i seçin; bağlantı yazıldıktan sonra aynı etkinleştirme kodu çalışır. Kurulumdan önce Esc tuşuna basılırsa hiçbir değişiklik uygulanmaz. Katılımsız kurulum, sağlanan bir anahtar, açık kaynak modu ve kaydedilmiş bir bağlantıyı tutmak sizi içeri almaz.
+Etkileşimli kurulum, Cloud anahtar alanı ve agent seçicisinden sonra OpenTelemetry hakkında sorar. İsteğe bağlı adım varsayılan olarak Hayır'dır. OTEL agenalarını seçmek için Evet'i seçin; bağlantı yazıldıktan sonra aynı etkinleştirme kodu çalışır. Kurulum öncesinde Esc'e basarsanız değişiklikler uygulanmaz. Katılımsız kurulum, sağlanan bir anahtar, açık kaynak modu ve kaydedilmiş bir bağlantıyı tutmak sizi katılımcı yapmaz.
 
-## Bir ajanı etkinleştirin
+## Agent etkinleştir
 
 ```bash
 failproofai otel enable claude
@@ -18,60 +18,60 @@ failproofai otel enable copilot
 failproofai otel enable all --yes
 ```
 
-Desteklenen ajanlar `claude`, `codex` ve `copilot` (VS Code) olarak adlandırılır. Copilot kurulumu bir VS Code yürütülebilir dosyası veya yüklü bir Copilot uzantısı gerektirir. Kalan bir ayarlar dizini tek başına yeterli değildir; kurulum ikisi de bulunamadığında Copilot'u atlar.
+Desteklenen agenlar `claude`, `codex` ve `copilot` (VS Code) olarak adlandırılır. Copilot kurulumu bir VS Code çalıştırılabilir dosyası veya kurulu bir Copilot uzantısı gerektirir. Kalan bir ayarlar dizini tek başına yeterli değildir; kurulum ikisi de bulunamadığında Copilot'u atlar.
 
-`--local`, doğrudan Cloud yerine yerel röle'ye gönderir. Copilot, ayarları kimlik doğrulama başlığını depolayamadığından röleyi otomatik olarak kullanır.
+`--local` doğrudan Cloud yerine yerel röleye gönderir. Copilot, ayarları kimlik doğrulama başlığını depolayamadığı için röleyi otomatik olarak kullanır.
 
-Röle yalnızca makinenizde dinler. Yapılandırılmış FailproofAI daemon, saniyeler içinde değişikliği alır; onu yeniden başlatmanıza gerek yoktur. Başka bir uygulama röle bağlantı noktasına sahipse, durum bunu kapalı olarak raporlar ve daemon çalışmaya devam eder.
+Rölesi sadece makinenizde dinler. Yapılandırılmış FailproofAI daemon değişikliği saniyeler içinde alır; daemon'u yeniden başlatmanız gerekmez. Başka bir uygulama rölesi portuna sahipse, durum bunu kapalı olarak bildirir ve daemon çalışmaya devam eder.
 
 <Warning>
-Metin yakalama varsayılan olarak açıktır. İstekleri ve araç ayrıntılarını atlamak için `--no-content` ekleyin. Ajan sürümleri farklı içerik denetimleri ortaya koyabilir; onu duyarlı verilerle kullanmadan önce ajanınızın ne dışa aktardığını gözden geçirin.
+Metin yakalama varsayılan olarak açıktır. İstemleri ve araç ayrıntılarını atlamak için `--no-content` ekleyin. Agent sürümleri farklı içerik denetimlerini açığa çıkarabilir; hassas verilerle kullanmadan önce agenınızın ne dışa aktardığını gözden geçirin.
 </Warning>
 
-Codex yalnızca konuşma günlüklerini dışa aktarır, iç çalışma zamanı izlemeleri veya ölçümleri değil. Codex yapılandırmanızda açık bir `log_user_prompt = false`, kapalı kalır; etkinleştirme, bu seçimi koruyorken bir not yazdırır.
+Codex yalnızca konuşma günlüklerini dışa aktarır, iç çalışma zamanı izlemeleri veya metriklerini değil. Codex yapılandırmanızda açık bir `log_user_prompt = false` kapalı kalır; etkinleştir bu seçimi koruduğu zaman not yazdırır.
 
 ### Bir raporlama yolunu seçin
 
-Bir ajan için transkript raporlaması açıksa, kurulum şunları sorar:
+Bir agent için transcript raporlaması açıksa, kurulum şu soruyu sorar:
 
-> failproofai zaten Claude Code oturumlarını Cloud'a gönderiyor. Onları bunun yerine OTEL ile göndersin mi? Claude Code için transkript yüklemesi durur.
+> failproofai zaten Claude Code oturumlarını Cloud'a gönderiyor. Bunları OTEL ile göndersin mi? Claude Code için transcript yüklemesi durur.
 
-Varsayılan Hayır'dır. `--yes` istem olmadan anahtarı kabul eder. Diğer ajanlar ve politika uygulaması etkilenmez.
+Varsayılan Hayır'dır. `--yes` istem olmadan anahtarı kabul eder. Diğer agenlar ve politika uygulaması etkilenmez.
 
-Codex kurulumu, toplayıcı değişikliğini onaylamadan önce daemon'un bekler ve ardından dışa aktarıcı ayarlarını yazar. Onay zaman aşımına uğrarsa, kurulum Codex'i başlatmadan önce beklemenizi uyarır.
+Codex kurulumu daemon'un collector değişikliğini onaylamasını bekler, ardından ihracat ayarlarını yazar. Onay zaman aşımına uğrarsa, kurulum Codex'i başlatmadan önce beklemenizi uyarır.
 
-Config v2, hatırlanan izleme listesini `agents.selected` adresinde tutar (ve algılama geçmişini `agents.seen` adresinde). Ajan başına transkript tercihi `collector.agents.<agent>.sessions` adresinde kalır, OTEL mülkiyeti `otel.agents` adresinde ve röle ayarları `collector.otlp.enabled` / `collector.otlp.port` adresinde kalır. Bu ayrı anahtarlar eski OTEL yapılandırmalarını okunabilir tutar: kurulum, taşıma tercihini veya ajanlar ayarlarınızı geri yüklemek için gereken durumu kaybetmeden izleme listesini değiştirebilir.
+Config v2 hatırlanan izleme listesini `agents.selected` adresinde tutar (ve algılama geçmişini `agents.seen` adresinde). Agent başına transcript tercihi `collector.agents.<agent>.sessions` adresinde kalır, OTEL mülkiyeti `otel.agents` adresinde ve rölesi ayarları `collector.otlp.enabled` / `collector.otlp.port` adresinde. Bu ayrı anahtarlar eski OTEL yapılandırmalarını okunaklı tutar: kurulum izleme listesini değiştirebilir, taşıma tercihini veya agent ayarlarınızı geri yüklemek için gereken durumu kaybetmeden.
 
-## Kurulumu inceleyin
+## Kurulumu incele
 
 ```bash
 failproofai otel status
 ```
 
-Durum, her ajanı, ayarlarının FailproofAI tarafından yönetilip yönetilmediğini, hedefini, kuruluşun alım anahtarını, röle durumunu ve son röle yükleme sonucunu gösterir.
+Durum her agenti, ayarlarının FailproofAI tarafından yönetilip yönetilmediğini, hedefini, kuruluşun alım anahtarını, rölesi durumunu ve son rölesi yükleme sonucunu gösterir.
 
-Kuruluş anahtarı için `unknown`, sunucunun sağlamadığı veya erişilemediği anlamına gelir. Bu bir hata değildir ve eski Cloud sürümünde yapılandırmayı engellenmez.
+Kuruluş anahtarı için `unknown`, sunucunun sağlamadığı veya erişilemediği anlamına gelir. Bu hata değildir ve daha eski bir Cloud sürümünde yapılandırmayı engellese.
 
-Cloud henüz OTEL'i desteklemiyorsa, röle reddedilen ihracatları atıp vermek yerine tutar. Eski Cloud sürümü kuruluş alımını kapalı olarak raporlarsa, `enable` hiçbir şey yazmaz ve bir hatayla çıkar.
+Cloud henüz OTEL'i desteklemiyorsa, rölesi reddedilen ihracatları atıp atmak yerine tutar. Daha eski bir Cloud sürümü kuruluş alımını kapalı olarak bildirirse, `enable` hiçbir şey yazmaz ve hata ile çıkar.
 
-## Bir uygulama için yapılandırmayı yazdırın
+## Bir uygulama için yapılandırma yazdır
 
 ```bash
 failproofai otel env --service my-agent
 failproofai otel env --service my-agent --local
 ```
 
-Çıktı, bir OTLP/HTTP dışa aktarıcısı için bir kabuk ortam bloğudur. Cloud çıktısı `OTEL_EXPORTER_OTLP_ENDPOINT`'i Cloud'un OTLP tabanına ayarlar, `https://<cloud>/otel` ve dışa aktarıcı `/v1/<signal>` ekler; `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` gibi sinyal başına değişken tam `https://<cloud>/otel/v1/logs` gerektirir. Yerel çıktı röleye işaret eder, `http://127.0.0.1:<port>`. Cloud çıktısı yapılandırılmış API anahtarını içerir; bunu bir gizli dizi olarak ele alın. Yerel çıktı anahtarı atlar. Yerel çıktıyı kullanmak için, önce rölenin çalışması için yerel bir ajanı etkinleştirin.
+Çıktı bir OTLP/HTTP ihracat için shell ortam bloğudur. Cloud çıktısı `OTEL_EXPORTER_OTLP_ENDPOINT` değerini Cloud'ın OTLP tabanına (`https://<cloud>/otel`) ayarlar ve ihracat `/v1/<signal>` ekler; `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` gibi sinyal başına değişken tam `https://<cloud>/otel/v1/logs` gerekir. Yerel çıktı röleyi işaret eder, `http://127.0.0.1:<port>`. Cloud çıktısı yapılandırılmış API anahtarını içerir; bunu gizli olarak değerlendirin. Yerel çıktı anahtarı atlar. Yerel çıktı kullanmak için, önce rölenin çalışması için yerel bir agent etkinleştirin.
 
-## Önceki ayarları geri yükleyin
+## Önceki ayarları geri yükle
 
 ```bash
 failproofai otel disable claude
 failproofai otel disable all
 ```
 
-Devre dışı bırakma, yalnızca FailproofAI'nin yazdığı ayarları geri yükler, ilgili olmayan değişiklikleri tutar ve her ajanın önceki transkript raporlama seçimini geri yükler. Son yönetilen yerel ajan devre dışı bırakıldığında, röle ihracatları kabul etmeyi durdurur.
+Devre dışı bırak yalnızca FailproofAI'ın yazdığı ayarları geri yükler, ilgisiz değişiklikleri tutar ve her agenın önceki transcript-raporlama seçimini geri yükler. Son yönetilen yerel agent devre dışı bırakıldığında, rölesi ihracat kabul etmeyi durdurur.
 
-Codex için, devre dışı bırakma ayrıca `collector.agents.codex.sessions_resume_after` (epoch milisaniye) kaydeder. Mevcut dağıtım baytları teslim edilmiş olarak kabul edilir; böylece OTEL ile yakalanan oturumlar tekrar yüklenmez; daha sonraki ekler hala transkript raporlaması yoluyla akar.
+Codex için, devre dışı bırak aynı zamanda `collector.agents.codex.sessions_resume_after` (epoch milisaniye) kaydeder. Mevcut aktarım baytları teslim edilmiş olarak kabul edilir, bu nedenle OTEL ile yakalanan oturumlar tekrar yüklenmez; daha sonraki ekler yine de transcript raporlamasından geçer.
 
-Her komut `--help` destekler. Uygulama ve kod ajanı örnekleri için [Cloud'da OpenTelemetry](/tr/agenteye/opentelemetry) bölümüne bakın.
+Her komut `--help` destekler. Uygulama ve coding-agent örnekleri için [Cloud'da OpenTelemetry](/tr/agenteye/opentelemetry) bölümüne bakın.

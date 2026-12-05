@@ -10,7 +10,7 @@
  * sessions live in a SQLite DB rather than a file with a stable mtime).
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, openSync, readSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, openSync, readSync, closeSync, fstatSync } from "node:fs";
 import { join } from "node:path";
 import { SELF_PROTECTION_POLICY } from "../hooks/self-protection-guard";
 import { currentReplayPack } from "./replay";
@@ -18,6 +18,7 @@ import { AUDIT_DETECTORS } from "./detectors";
 import type { TranscriptAuditResult, DetectorSessionState } from "./types";
 import type { IntegrationType } from "../hooks/types";
 import { auditCacheDir } from "../hooks/fp-home";
+import { SAFE_READ_FLAGS } from "../../lib/read-regular-file";
 
 let cachedEngineVersion: string | null = null;
 /** The replay-pack identity `cachedEngineVersion` was computed for. */
@@ -240,7 +241,8 @@ export function anchorHashFor(transcriptPath: string, upTo: number): string | nu
   if (upTo <= 0) return null;
   let fd: number | null = null;
   try {
-    fd = openSync(transcriptPath, "r");
+    fd = openSync(transcriptPath, SAFE_READ_FLAGS);
+    if (!fstatSync(fd).isFile()) return null;
     const head = Buffer.alloc(Math.min(ANCHOR_WINDOW, upTo));
     readSync(fd, head, 0, head.length, 0);
     const tailLen = Math.min(ANCHOR_WINDOW, upTo);

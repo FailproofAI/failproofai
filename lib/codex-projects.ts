@@ -9,7 +9,7 @@
  * convention (see `encodeFolderName` in `lib/paths.ts`), so a cwd present in both stores
  * naturally produces the same `name` and can be merged on the Claude side.
  */
-import { open, readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { encodeFolderName } from "./paths";
@@ -18,6 +18,7 @@ import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
 import { logWarn } from "./logger";
+import { openRegularFile } from "./read-regular-file";
 
 const CODEX_SESSIONS_ROOT = join(homedir(), ".codex", "sessions");
 const SESSION_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -44,9 +45,9 @@ async function safeReaddir(dir: string) {
 
 /** Read the first line of a file without loading the rest. */
 async function readFirstLine(filePath: string): Promise<string | null> {
-  let fh: Awaited<ReturnType<typeof open>> | null = null;
+  const fh = await openRegularFile(filePath);
+  if (!fh) return null;
   try {
-    fh = await open(filePath, "r");
     const buf = Buffer.alloc(FIRST_LINE_CHUNK_BYTES);
     const { bytesRead } = await fh.read(buf, 0, FIRST_LINE_CHUNK_BYTES, 0);
     if (bytesRead === 0) return null;
@@ -57,7 +58,7 @@ async function readFirstLine(filePath: string): Promise<string | null> {
   } catch {
     return null;
   } finally {
-    if (fh) await fh.close().catch(() => {});
+    await fh.close().catch(() => {});
   }
 }
 
@@ -124,13 +125,7 @@ async function scanCodexSessions(): Promise<CodexSessionMeta[]> {
       if (!cwd) return null;
       let fileMtime: Date;
       try {
-        const fh = await open(filePath, "r");
-        try {
-          const stat = await fh.stat();
-          fileMtime = stat.mtime;
-        } finally {
-          await fh.close().catch(() => {});
-        }
+        fileMtime = (await stat(filePath)).mtime;
       } catch {
         fileMtime = new Date(0);
       }

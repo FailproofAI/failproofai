@@ -13,10 +13,11 @@
  * present in multiple stores naturally produces the same `name` and merges in
  * `lib/projects.ts`.
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { encodeFolderName } from "./paths";
+import { readRegularFile } from "./read-regular-file";
 import type { ProjectFolder, SessionFile } from "./projects";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
@@ -85,12 +86,8 @@ async function scanCopilotSessions(): Promise<CopilotSessionMeta[]> {
 
   const settled = await batchAll(
     candidates.map((c) => async (): Promise<CopilotSessionMeta | null> => {
-      let workspaceText: string;
-      try {
-        workspaceText = await readFile(c.workspacePath, "utf-8");
-      } catch {
-        return null;
-      }
+      const workspaceText = await readRegularFile(c.workspacePath);
+      if (workspaceText === null) return null;
       const cwd = parseCwdFromWorkspace(workspaceText);
       if (!cwd) return null;
       // Prefer events.jsonl mtime when present (reflects last activity);

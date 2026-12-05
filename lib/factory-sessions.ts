@@ -21,12 +21,12 @@
  * Home override: set `FACTORY_HOME` (used by tests / to point at a copied
  * sessions dir).
  */
-import { readFile } from "node:fs/promises";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { decodeFolderName } from "./paths";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
   formatTimestamp,
@@ -288,12 +288,8 @@ export async function getFactorySessionLog(
 ): Promise<FactorySessionLogData | null> {
   const filePath = findFactoryTranscript(sessionId);
   if (!filePath) return null;
-  let content: string;
-  try {
-    content = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const content = await readRegularFile(filePath, Infinity);
+  if (content === null) return null;
   const rawLines = parseRawLines(content, "session");
   const entries = factoryLinesToLogEntries(rawLines, "session");
   // cwd lives on the `type:"session_start"` header line.

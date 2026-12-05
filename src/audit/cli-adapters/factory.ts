@@ -7,7 +7,7 @@
  * lib/factory-sessions.ts enumerates and parses them into the shared
  * LogEntry[] shape, so `logEntriesToEvents` handles the rest.
  */
-import { readFile } from "node:fs/promises";
+import { readRegularFile } from "../../../lib/read-regular-file";
 import {
   listFactoryTranscripts,
   factoryLinesToLogEntries,
@@ -43,12 +43,8 @@ export async function listFactoryTranscriptMetadata(
 export async function streamFactoryEvents(
   meta: TranscriptMetadata,
 ): Promise<NormalizedToolEvent[]> {
-  let content: string;
-  try {
-    content = await readFile(meta.transcriptPath, "utf-8");
-  } catch {
-    return [];
-  }
+  const content = await readRegularFile(meta.transcriptPath, Infinity);
+  if (content === null) return [];
 
   const rawLines = parseRawLines(content, "session");
   const entries = factoryLinesToLogEntries(rawLines, "session");

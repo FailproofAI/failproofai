@@ -10,7 +10,7 @@
  * for cwd/title enrichment. `logEntriesToEvents` handles the rest (tool-name +
  * tool-input canonicalization via the ANTIGRAVITY_* maps).
  */
-import { readFile } from "node:fs/promises";
+import { readRegularFile } from "../../../lib/read-regular-file";
 import {
   listAntigravityTranscripts,
   antigravityLinesToLogEntries,
@@ -51,12 +51,8 @@ export async function listAntigravityTranscriptMetadata(
 export async function streamAntigravityEvents(
   meta: TranscriptMetadata,
 ): Promise<NormalizedToolEvent[]> {
-  let content: string;
-  try {
-    content = await readFile(meta.transcriptPath, "utf-8");
-  } catch {
-    return [];
-  }
+  const content = await readRegularFile(meta.transcriptPath, Infinity);
+  if (content === null) return [];
 
   const rawLines = parseRawLines(content, "session");
   const entries = antigravityLinesToLogEntries(rawLines, "session");

@@ -16,10 +16,10 @@
  * Refs: https://cursor.com/docs/hooks
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
   isLogRecord,
@@ -397,12 +397,8 @@ export interface CursorSessionLogData {
 export async function getCursorSessionLog(sessionId: string): Promise<CursorSessionLogData | null> {
   const filePath = findCursorTranscript(sessionId);
   if (!filePath) return null;
-  let fileContent: string;
-  try {
-    fileContent = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   const { entries, rawLines, cwd } = await parseCursorLog(fileContent, "session");
   return { entries, rawLines, cwd, filePath };
 }

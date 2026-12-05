@@ -142,55 +142,27 @@ if (hookIdx >= 0) {
     await exitAfterFlush(1);
   }
   const eventType = args[hookIdx + 1];
-  const formatUnionDeny = (reason) =>
-    JSON.stringify({
-      decision: "block",
-      reason,
-      permission: "deny",
-      followup_message: reason,
-      hookSpecificOutput: {
-        hookEventName: eventType,
-        permissionDecision: "deny",
-        permissionDecisionReason: reason,
-      },
-    });
-  const KNOWN_HOOK_CLIS = new Set([
-    "claude",
-    "codex",
-    "copilot",
-    "cursor",
-    "opencode",
-    "pi",
-    "hermes",
-    "openclaw",
-    "factory",
-    "devin",
-    "antigravity",
-    "goose",
-  ]);
   const cliIdx = args.indexOf("--cli");
-  // Default cli=claude when --cli is omitted preserves back-compat for hooks
-  // installed before multi-CLI support landed. When --cli IS provided, match
-  // case-insensitively and fail closed with a clear warning if unrecognised
-  // instead of silently answering in Claude's response shape.
-  let cli = "claude";
-  if (cliIdx >= 0) {
-    const cliArg = args[cliIdx + 1];
-    const normalizedCli =
-      cliArg && !cliArg.startsWith("-") ? cliArg.toLowerCase() : undefined;
-    if (normalizedCli && KNOWN_HOOK_CLIS.has(normalizedCli)) {
-      cli = normalizedCli;
-    } else {
-      const displayArg =
-        cliArg && !cliArg.startsWith("-") ? `"${cliArg}"` : "(missing value)";
-      const knownList = [...KNOWN_HOOK_CLIS].join(", ");
-      const reason =
-        `failproofai --hook received unrecognised --cli value ${displayArg}. ` +
-        `Expected one of: ${knownList}. Failing closed.`;
-      process.stderr.write(`[failproofai] ${reason}\n`);
-      process.stdout.write(formatUnionDeny(reason));
-      await exitAfterFlush(2);
-    }
+  const cliArg = cliIdx >= 0 ? args[cliIdx + 1] : undefined;
+  const cliName = cliArg?.toLowerCase();
+  const KNOWN_HOOK_CLIS = new Set([
+    "claude", "codex", "copilot", "cursor", "opencode", "pi",
+    "hermes", "openclaw", "factory", "devin", "antigravity", "goose",
+  ]);
+  // Ids earlier releases installed hooks with: gemini until 0.0.13, and cline,
+  // grok, qwen and ori in 1.0.4-beta.1. Nothing removed those hooks, so they
+  // keep answering as claude without a warning, as they always have.
+  const RETIRED_HOOK_CLIS = new Set(["gemini", "cline", "grok", "qwen", "ori"]);
+  // No --cli means claude: hooks installed before multi-CLI support carry none.
+  // A given id is matched without regard to case (#1083). An unknown one still
+  // answers as claude, as it always has, so no existing hook starts blocking,
+  // but it is no longer silent.
+  const cli = KNOWN_HOOK_CLIS.has(cliName) ? cliName : "claude";
+  if (cliIdx >= 0 && cli !== cliName && !RETIRED_HOOK_CLIS.has(cliName)) {
+    process.stderr.write(
+      `[failproofai] Unrecognised --cli value ${cliArg === undefined ? "(missing)" : JSON.stringify(cliArg)}, `
+        + `answering in Claude Code's format. Expected one of: ${[...KNOWN_HOOK_CLIS].join(", ")}\n`,
+    );
   }
   const scopeIdx = args.indexOf("--agent-scope");
   const scopeArg = scopeIdx >= 0 ? args[scopeIdx + 1] : undefined;
@@ -330,7 +302,19 @@ if (hookIdx >= 0) {
       // the real one, and this runs only when the install is already broken.
       // Imperfect enforcement beats the zero bytes that were written before.
       try {
-        process.stdout.write(formatUnionDeny(reason));
+        process.stdout.write(
+          JSON.stringify({
+            decision: "block",
+            reason,
+            permission: "deny",
+            followup_message: reason,
+            hookSpecificOutput: {
+              hookEventName: eventType,
+              permissionDecision: "deny",
+              permissionDecisionReason: reason,
+            },
+          }),
+        );
         emitted = true;
       } catch {}
     }

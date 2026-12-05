@@ -3,15 +3,17 @@
  * `--hook <event> --cli <id>` validation in bin/failproofai.mjs (#1083).
  *
  * Omitting `--cli` keeps the default `claude` contract for back-compat.
- * When `--cli` IS supplied, matching is case-insensitive, and an unrecognised
- * or missing value warns on stderr and fails closed with the union deny shape
- * instead of silently answering in Claude's format.
+ * When `--cli` IS supplied, matching is case-insensitive. An unrecognised or
+ * missing value still answers exactly as `claude`, so no existing hook starts
+ * blocking, but warns on stderr. Ids earlier releases installed hooks with
+ * answer as `claude` without a warning, as they always have.
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
+import { installPolicyPackFixture } from "../e2e/helpers/fixture-env";
 
 const REPO_ROOT = resolve(__dirname, "../..");
 const BIN_PATH = resolve(REPO_ROOT, "bin/failproofai.mjs");
@@ -30,6 +32,8 @@ function createIsolatedFixture() {
     join(fpDir, "policies-config.json"),
     JSON.stringify({ enabledPolicies: ["block-sudo"] }),
   );
+  // block-sudo ships in the policy pack, so the fixture installs it.
+  installPolicyPackFixture(home, ["block-sudo"]);
 
   return { home, cwd };
 }
@@ -103,49 +107,50 @@ describe("bin/failproofai.mjs --hook --cli handling", () => {
     SUBPROCESS_TIMEOUT_MS,
   );
 
+  const sudo = { tool_name: "Bash", tool_input: { command: "sudo ls" } };
+
   it(
-    "warns on stderr and fails closed with the union deny shape for an unrecognised --cli value",
+    "answers an unrecognised --cli value exactly as claude, with a warning on stderr",
     () => {
       const fixture = createIsolatedFixture();
-      const res = runHookCli(fixture, ["--cli", "copliot"], {
-        tool_name: "Bash",
-        tool_input: { command: "sudo ls" },
-        cwd: fixture.cwd,
-      });
+      const baseline = runHookCli(fixture, [], { ...sudo, cwd: fixture.cwd });
+      const res = runHookCli(fixture, ["--cli", "copliot"], { ...sudo, cwd: fixture.cwd });
 
-      expect(res.exitCode).toBe(2);
       expect(res.stderr).toMatch(/unrecognised --cli value "copliot"/i);
-      expect(res.parsed).not.toBeNull();
-      expect(res.parsed?.decision).toBe("block");
-      expect(res.parsed?.permission).toBe("deny");
-      expect(typeof res.parsed?.reason).toBe("string");
-      expect(res.parsed?.followup_message).toBe(res.parsed?.reason);
-      const hookSpecificOutput = res.parsed?.hookSpecificOutput as
-        | Record<string, unknown>
-        | undefined;
-      expect(hookSpecificOutput?.hookEventName).toBe("PreToolUse");
-      expect(hookSpecificOutput?.permissionDecision).toBe("deny");
-      expect(hookSpecificOutput?.permissionDecisionReason).toBe(res.parsed?.reason);
+      expect(res.exitCode).toBe(baseline.exitCode);
+      expect(res.parsed).toEqual(baseline.parsed);
+      expect((res.parsed?.hookSpecificOutput as Record<string, unknown>)?.permissionDecision).toBe("deny");
     },
     SUBPROCESS_TIMEOUT_MS,
   );
 
   it(
-    "warns on stderr and fails closed when --cli is passed without a value",
+    "answers --cli with no value exactly as claude, with a warning on stderr",
     () => {
       const fixture = createIsolatedFixture();
-      const res = runHookCli(fixture, ["--cli"], {
-        tool_name: "Bash",
-        tool_input: { command: "sudo ls" },
-        cwd: fixture.cwd,
-      });
+      const baseline = runHookCli(fixture, [], { ...sudo, cwd: fixture.cwd });
+      const res = runHookCli(fixture, ["--cli"], { ...sudo, cwd: fixture.cwd });
 
-      expect(res.exitCode).toBe(2);
-      expect(res.stderr).toMatch(/unrecognised --cli value \(missing value\)/i);
-      expect(res.parsed?.decision).toBe("block");
-      expect(res.parsed?.permission).toBe("deny");
+      expect(res.stderr).toMatch(/unrecognised --cli value \(missing\)/i);
+      expect(res.exitCode).toBe(baseline.exitCode);
+      expect(res.parsed).toEqual(baseline.parsed);
     },
     SUBPROCESS_TIMEOUT_MS,
+  );
+
+  it(
+    "answers ids earlier releases installed (gemini, cline, grok, qwen, ori) as claude, without a warning",
+    () => {
+      const fixture = createIsolatedFixture();
+      const baseline = runHookCli(fixture, [], { ...sudo, cwd: fixture.cwd });
+      for (const id of ["gemini", "Gemini", "cline", "grok", "qwen", "ori"]) {
+        const res = runHookCli(fixture, ["--cli", id], { ...sudo, cwd: fixture.cwd });
+        expect(res.stderr, id).not.toMatch(/unrecognised --cli/i);
+        expect(res.exitCode, id).toBe(baseline.exitCode);
+        expect(res.parsed, id).toEqual(baseline.parsed);
+      }
+    },
+    SUBPROCESS_TIMEOUT_MS * 6,
   );
 
   it(

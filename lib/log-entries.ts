@@ -1,4 +1,4 @@
-import { readFile } from "fs/promises";
+import { access, constants, stat } from "fs/promises";
 import { join } from "path";
 import { getClaudeProjectsPath } from "./paths";
 import { resolveProjectPath } from "./projects";
@@ -7,6 +7,7 @@ import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
 import { formatDuration } from "./format-duration";
+import { readRegularFile } from "./read-regular-file";
 
 // ── Source Tagging ──
 
@@ -133,26 +134,39 @@ export function baseEntry(raw: Record<string, unknown>, timestamp: string, date:
   };
 }
 
+export function isLogRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** An id or name read from a transcript, as text; undefined when it is neither a string nor a number. */
+export function idText(value: unknown): string | undefined {
+  return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+}
+
+/** A missing or unreadable transcript timestamp should only discard its own record. */
+export function parseSessionTimestamp(value: unknown): Date | undefined {
+  if (!value || (typeof value !== "string" && typeof value !== "number")) return;
+  const date = new Date(value);
+  if (!Number.isNaN(date.getTime())) return date;
+}
+
 function extractToolResultContent(
   block: Record<string, unknown>
 ): { text?: string; images?: ToolResultImage[] } {
   const resultContent = block.content;
   if (typeof resultContent === "string") return { text: resultContent };
   if (Array.isArray(resultContent)) {
-    const arr = resultContent as Array<Record<string, unknown>>;
-    const textParts = arr
-      .filter((r) => r.type === "text")
-      .map((r) => r.text as string);
-    const images = arr
-      .filter((r) => r.type === "image")
-      .map((r) => {
-        const source = r.source as Record<string, unknown>;
-        return {
-          base64: source.data as string,
-          mediaType: source.media_type as string,
-        };
-      })
-      .filter((img) => img.base64 && img.mediaType);
+    const blocks = resultContent.filter(isLogRecord);
+    const textParts = blocks.flatMap(({ type, text }) =>
+      type === "text" && typeof text === "string" ? [text] : [],
+    );
+    const images = blocks.flatMap(({ type, source }) => {
+      if (type !== "image" || !isLogRecord(source)) return [];
+      const { data, media_type: mediaType } = source;
+      return typeof data === "string" && data && typeof mediaType === "string" && mediaType
+        ? [{ base64: data, mediaType }]
+        : [];
+    });
     return {
       text: textParts.length > 0 ? textParts.join("\n") : undefined,
       images: images.length > 0 ? images : undefined,
@@ -171,7 +185,8 @@ export function parseRawLines(fileContent: string, source?: LogSource): Record<s
     .filter((line) => line.trim() !== "")
     .flatMap((line) => {
       try {
-        const parsed = JSON.parse(line) as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(line);
+        if (!isLogRecord(parsed)) return [];
         if (source !== undefined) parsed._source = source;
         return [parsed];
       }
@@ -215,28 +230,31 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
     if (i > 0 && i % 200 === 0) await new Promise<void>(r => setImmediate(r));
 
     const line = lines[i];
-    let raw: Record<string, unknown>;
+    let raw: unknown;
     try {
-      raw = JSON.parse(line) as Record<string, unknown>;
+      raw = JSON.parse(line);
     } catch {
       continue;
     }
+    if (!isLogRecord(raw)) continue;
 
     // Collect raw line with source tag (mirrors parseRawLines with source)
     const rawCopy = { ...raw, _source: source };
     rawLines.push(rawCopy);
 
     const type = raw.type as string | undefined;
-    const timestamp = raw.timestamp as string;
-    if (!timestamp) continue;
+    const rawTimestamp = raw.timestamp;
+    const date = parseSessionTimestamp(rawTimestamp);
+    if (!date) continue;
 
-    const date = new Date(timestamp);
     const timestampMs = date.getTime();
+    const timestamp = typeof rawTimestamp === "string" ? rawTimestamp : date.toISOString();
 
     if (type === "user") {
       const message = raw.message as Record<string, unknown> | undefined;
       if (Array.isArray(message?.content)) {
-        const blocks = message.content as Array<Record<string, unknown>>;
+        const blocks = message.content.filter(isLogRecord);
+        if (blocks.length === 0 && message.content.length > 0) continue;
         const hasToolResult = blocks.some((b) => b.type === "tool_result");
         if (hasToolResult) {
           const toolUseResult = raw.toolUseResult as Record<string, unknown> | undefined;
@@ -273,36 +291,34 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
 
     if (type === "assistant") {
       const message = raw.message as Record<string, unknown> | undefined;
-      let content: ContentBlock[] = [];
+      const content: ContentBlock[] = [];
 
       if (Array.isArray(message?.content)) {
-        content = (message.content as Array<Record<string, unknown>>)
-          .filter((block) =>
-            ["text", "tool_use", "thinking"].includes(block.type as string)
-          )
-          .map((block) => {
-            if (block.type === "text") {
-              return { type: "text" as const, text: block.text as string };
-            }
-            if (block.type === "tool_use") {
-              const input = block.input as Record<string, unknown> | undefined;
-              return {
-                type: "tool_use" as const,
-                id: block.id as string,
-                name: block.name as string,
-                input: (block.input as Record<string, unknown>) ?? {},
-                ...(block.name === "Task" && input ? {
-                  subagentType: input.subagent_type as string | undefined,
-                  subagentDescription: input.description as string | undefined,
-                } : {}),
-              };
-            }
-            return {
-              type: "thinking" as const,
-              thinking: block.thinking as string,
-              signature: block.signature as string | undefined,
+        for (const block of message.content) {
+          if (!isLogRecord(block)) continue;
+          if (block.type === "text" && typeof block.text === "string") {
+            content.push({ type: "text", text: block.text });
+          } else if (block.type === "thinking" && typeof block.thinking === "string") {
+            content.push({
+              type: "thinking",
+              thinking: block.thinking,
+              signature: typeof block.signature === "string" ? block.signature : undefined,
+            });
+          } else if (block.type === "tool_use" && typeof block.name === "string") {
+            const input = block.input as Record<string, unknown> | undefined;
+            const tool: ToolUseBlock = {
+              type: "tool_use",
+              id: block.id as string,
+              name: block.name,
+              input: input ?? {},
             };
-          });
+            if (tool.name === "Task") {
+              if (typeof input?.subagent_type === "string") tool.subagentType = input.subagent_type;
+              if (typeof input?.description === "string") tool.subagentDescription = input.description;
+            }
+            content.push(tool);
+          }
+        }
       }
 
       if (content.length === 0) continue;
@@ -310,7 +326,11 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
       entries.push({
         type: "assistant",
         ...baseEntry(raw, timestamp, date, source),
-        message: { role: "assistant", content, model: message?.model as string | undefined },
+        message: {
+          role: "assistant",
+          content,
+          model: typeof message?.model === "string" ? message.model : undefined,
+        },
       });
       continue;
     }
@@ -411,7 +431,13 @@ export async function parseSessionLog(
   const projectDir = resolveProjectPath(projectName);
   const projectsPath = getClaudeProjectsPath();
   const filePath = join(projectDir, `${sessionId}.jsonl`);
-  const fileContent = await readFile(filePath, "utf-8");
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) {
+    // A missing transcript, or an unreadable regular one, keeps its own error.
+    // Anything else there reads as missing, so the page tries the other CLIs.
+    if ((await stat(filePath)).isFile()) await access(filePath, constants.R_OK);
+    throw Object.assign(new Error(`${filePath} is not a regular file`), { code: "ENOENT" });
+  }
 
   const { entries: sessionEntries, rawLines: sessionRawLines, subagentIds } =
     await parseFileContent(fileContent, "session");
@@ -426,7 +452,8 @@ export async function parseSessionLog(
       const agentSource: LogSource = `agent-${agentId}`;
       const agentPath = await resolveSubagentPath(projectsPath, projectName, sessionId, agentId);
       if (!agentPath) return null;
-      const agentContent = await readFile(agentPath, "utf-8");
+      const agentContent = await readRegularFile(agentPath, Infinity);
+      if (agentContent === null) return null;
       const { entries, rawLines } = await parseFileContent(agentContent, agentSource);
       return { entries, rawLines };
     }),

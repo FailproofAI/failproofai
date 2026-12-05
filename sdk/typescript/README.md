@@ -490,6 +490,11 @@ other tool format.
   otherwise. A missing or disabled file means the six default
   categories (`failproofai.DEFAULT_SELF_REPORT_CATEGORIES`).
   `failproofai.selfReportSettings()` returns what the file says.
+- **Off switch.** On a machine not connected to FailproofAI Cloud, `failproofai
+  self-report disable` (or a `self-report.json` that cannot be read) turns
+  recording off: the tool still answers `Recorded.` and records nothing. Use
+  `failproofai.selfReportEnabled()` to leave the tool out of your list
+  while it is off. A machine connected to FailproofAI Cloud is always on.
 - **Where a report lands.** An explicit `sessionId`, else the open `tool_use` of
   the report call that an adapter recorded (so inside a framework's tool loop it
   joins that agent, even with no `failproofai` scope around it), else the

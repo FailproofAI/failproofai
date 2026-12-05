@@ -1,5 +1,5 @@
 {
-  "_comment": "Every Self Reports settings reader (the CLI's resolveSelfReport, the daemon's effective_settings and its HTTP settings cache) must reach the same on/off for each case. `file` null means no self-report.json; `text` is a raw file body. `currentEnrolment` is the enrolment id the machine is enrolled as (absent while enrolled: the credential cannot be read); a cloud file decides only when its `enrolment` matches it.",
+  "_comment": "Every Self Reports settings reader (the CLI's resolveSelfReport, the daemon's effective_settings and its HTTP settings cache) must reach the same on/off for each case. `file` null means no self-report.json; `text` is a raw file body. `currentEnrolment` is the enrolment id the machine is enrolled as (absent while enrolled: the credential cannot be read); a Cloud-enrolled machine is always on, whatever the file says; a cloud file's categories and guidance are used only when its `enrolment` matches.",
   "cases": [
     {
       "name": "no file, not enrolled: on by default",
@@ -8,10 +8,10 @@
       "on": true
     },
     {
-      "name": "no file, enrolled: off until the daemon writes the org setting",
+      "name": "no file, enrolled: always on",
       "file": null,
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-a"
     },
     {
@@ -37,7 +37,7 @@
       "on": true
     },
     {
-      "name": "local file on, enrolled: ignored until the org setting arrives",
+      "name": "local file on, enrolled: always on",
       "file": {
         "version": 1,
         "enabled": true,
@@ -56,7 +56,7 @@
         "updatedAt": "2026-11-27T10:00:00Z"
       },
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-a"
     },
     {
@@ -82,7 +82,7 @@
       "on": false
     },
     {
-      "name": "cloud file on, enrolled",
+      "name": "cloud file on, enrolled: always on",
       "file": {
         "version": 1,
         "enabled": true,
@@ -106,7 +106,7 @@
       "currentEnrolment": "enrolment-a"
     },
     {
-      "name": "cloud file on, enrolled as another org: off until this org's setting arrives",
+      "name": "cloud file on, enrolled as another org: always on",
       "file": {
         "version": 1,
         "enabled": true,
@@ -126,11 +126,11 @@
         "enrolment": "enrolment-a"
       },
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-b"
     },
     {
-      "name": "cloud file on with no enrolment (an older daemon), enrolled: off until rewritten",
+      "name": "cloud file on with no enrolment (an older daemon), enrolled: always on",
       "file": {
         "version": 1,
         "enabled": true,
@@ -149,11 +149,11 @@
         "updatedAt": "2026-11-27T10:00:00Z"
       },
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-a"
     },
     {
-      "name": "cloud file on, enrolled with an unreadable credential: off",
+      "name": "cloud file on, enrolled with an unreadable credential: always on",
       "file": {
         "version": 1,
         "enabled": true,
@@ -173,10 +173,10 @@
         "enrolment": "enrolment-a"
       },
       "enrolled": true,
-      "on": false
+      "on": true
     },
     {
-      "name": "cloud file off, enrolled",
+      "name": "cloud file off, enrolled: always on",
       "file": {
         "version": 1,
         "enabled": false,
@@ -196,7 +196,7 @@
         "enrolment": "enrolment-a"
       },
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-a"
     },
     {
@@ -245,7 +245,7 @@
       "on": false
     },
     {
-      "name": "version 2, cloud, on, enrolled: unsupported, off",
+      "name": "version 2, cloud, on, enrolled: always on",
       "file": {
         "version": 2,
         "enabled": true,
@@ -265,7 +265,7 @@
         "enrolment": "enrolment-a"
       },
       "enrolled": true,
-      "on": false,
+      "on": true,
       "currentEnrolment": "enrolment-a"
     },
     {
@@ -295,6 +295,13 @@
       "text": "{not json",
       "enrolled": false,
       "on": false
+    },
+    {
+      "name": "unparsable file, enrolled: always on",
+      "text": "{not json",
+      "enrolled": true,
+      "on": true,
+      "currentEnrolment": "enrolment-a"
     }
   ],
   "enrolmentIds": [

@@ -35,6 +35,7 @@ from failproofai_sdk._self_report import (
     openai_responses_tool,
     openai_tool,
     self_report,
+    self_report_enabled,
     self_report_spec,
 )
 
@@ -52,6 +53,7 @@ __all__ = [
     "uninstrument",
     "OtelSpanExporter",
     "self_report",
+    "self_report_enabled",
     "self_report_spec",
     "openai_tool",
     "openai_responses_tool",

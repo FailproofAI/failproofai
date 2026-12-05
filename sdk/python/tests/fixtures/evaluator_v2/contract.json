@@ -1,5 +1,5 @@
 {
-  "fixture_revision": "evaluator-v2-2026-08-28.3",
+  "fixture_revision": "evaluator-v2-2026-12-04.1",
   "protocol": {
     "supported_major_versions": ["2"],
     "transcript_schema_version": "2",
@@ -12,6 +12,7 @@
     "definitions": "/v1/evaluator/assignments/{assignment_id}/definitions",
     "plan": "/v1/evaluator/assignments/{assignment_id}/plan",
     "heartbeat": "/v1/evaluator/runs/heartbeat",
+    "extend": "/v1/evaluator/assignments/{assignment_id}/extend",
     "result": "/v1/evaluator/runs/{evaluation_run_id}/result",
     "worker_id_header": "X-FailproofAI-Worker-Id",
     "lease_generation_header": "X-FailproofAI-Lease-Generation"
@@ -49,6 +50,7 @@
     "run_not_found": {"http_status": 404, "retryable": false},
     "catalog_mismatch": {"http_status": 409, "retryable": false},
     "lease_lost": {"http_status": 409, "retryable": false},
+    "extension_limit": {"http_status": 409, "retryable": false},
     "plan_conflict": {"http_status": 409, "retryable": false},
     "submission_conflict": {"http_status": 409, "retryable": false},
     "retry_budget_exhausted": {"http_status": 409, "retryable": false},
@@ -165,6 +167,12 @@
           "eval_key": "answer_groundedness",
           "eval_version": "2.1.0",
           "reason_code": "no_retrieval_events"
+        },
+        {
+          "eval_key": "billing_flow",
+          "eval_version": "1.0.0",
+          "reason_code": "lease_exhausted",
+          "error_type": "timed_out"
         }
       ]
     },
@@ -196,6 +204,16 @@
           "progress": 0.5
         }
       ]
+    },
+    "extend_request": {
+      "protocol_version": "2",
+      "worker_id": "pod-7f8c9",
+      "lease_generation": 3
+    },
+    "extend_response": {
+      "protocol_version": "2",
+      "lease_expires_at": "2026-08-28T12:04:00.000000Z",
+      "extensions_left": 3
     },
     "heartbeat_response": {
       "protocol_version": "2",

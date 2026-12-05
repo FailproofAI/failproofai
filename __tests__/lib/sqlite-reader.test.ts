@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { runInChild, REPO_ROOT } from "../helpers/fifo-child";
 import initSqlJs from "sql.js/dist/sql-asm.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { openSqliteReadonly } from "../../lib/sqlite-reader";
@@ -105,5 +107,121 @@ describe("portable SQLite reader", () => {
     } finally {
       reader?.close();
     }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "returns null for a FIFO at the database path instead of blocking (bounded child process)",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
+      temporaryDirectories.push(directory);
+      const path = join(directory, "agent.sqlite");
+      execFileSync("mkfifo", [path]);
+
+      const out = runInChild(
+        `const { openSqliteReadonly } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "sqlite-reader.ts"))});
+         return [await openSqliteReadonly(${JSON.stringify(path)}), await openSqliteReadonly(${JSON.stringify(path)}, { forcePortable: true })];`,
+        { env: {}, timeout: 10_000 },
+      );
+      expect(out).toEqual([null, null]);
+    },
+    20_000,
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "returns null for a FIFO at the WAL path instead of blocking (bounded child process)",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
+      temporaryDirectories.push(directory);
+      const path = join(directory, "agent.sqlite");
+      writeFileSync(path, "not a real database");
+      execFileSync("mkfifo", [`${path}-wal`]);
+
+      const out = runInChild(
+        `const { openSqliteReadonly } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "sqlite-reader.ts"))});
+         return [await openSqliteReadonly(${JSON.stringify(path)}), await openSqliteReadonly(${JSON.stringify(path)}, { forcePortable: true })];`,
+        { env: {}, timeout: 10_000 },
+      );
+      expect(out).toEqual([null, null]);
+    },
+    20_000,
+  );
+
+  /** A one-row database whose header says WAL mode, so SQLite also opens -wal and -shm. */
+  async function walModeDatabase(): Promise<string> {
+    const SQL = await initSqlJs();
+    const database = new SQL.Database();
+    database.run("CREATE TABLE t(x)");
+    database.run("INSERT INTO t VALUES (1)");
+    const bytes = database.export();
+    database.close();
+    bytes[18] = 2;
+    bytes[19] = 2;
+    const directory = mkdtempSync(join(tmpdir(), "fpai-sqlite-reader-"));
+    temporaryDirectories.push(directory);
+    const path = join(directory, "agent.sqlite");
+    writeFileSync(path, bytes);
+    return path;
+  }
+
+  /** Open with both tiers in a bounded child and run a query on each. */
+  function queryBothTiersInChild(path: string): unknown {
+    return runInChild(
+      `const { openSqliteReadonly } = await import(${JSON.stringify(join(REPO_ROOT, "lib", "sqlite-reader.ts"))});
+       const out = [];
+       for (const forcePortable of [false, true]) {
+         const reader = await openSqliteReadonly(${JSON.stringify(path)}, { forcePortable });
+         out.push(reader ? reader.query("SELECT x FROM t") : null);
+         reader?.close();
+       }
+       return out;`,
+      { env: {}, timeout: 10_000 },
+    );
+  }
+
+  it("still opens a database whose sidecars are regular files", async () => {
+    const path = await walModeDatabase();
+    writeFileSync(`${path}-shm`, "");
+    writeFileSync(`${path}-journal`, "");
+    for (const forcePortable of [false, true]) {
+      const reader = await openSqliteReadonly(path, { forcePortable });
+      expect(reader?.query("SELECT x FROM t")).toEqual([{ x: 1 }]);
+      reader?.close();
+    }
+  });
+
+  // A WAL that exists but cannot be reached is not a missing WAL: reading the
+  // database without it would drop its committed rows. Root reaches it anyway.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "returns null when the WAL exists but cannot be reached",
+    async () => {
+      const path = await walModeDatabase();
+      const locked = join(dirname(path), "locked");
+      mkdirSync(locked);
+      writeFileSync(join(locked, "wal"), "");
+      symlinkSync(join(locked, "wal"), `${path}-wal`);
+      chmodSync(locked, 0o600);
+      try {
+        expect(await openSqliteReadonly(path, { forcePortable: true })).toBeNull();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+    },
+  );
+
+  // node:sqlite opens -journal to look for a hot journal, even in WAL mode, and
+  // opens -wal and -shm read-only when it cannot write them. Each of these
+  // blocked the first query forever.
+  describe.skipIf(process.platform === "win32")("special sidecars (bounded child process)", () => {
+    it.each([
+      ["a FIFO at -journal", "-journal", "fifo"],
+      ["a read-only FIFO at -shm", "-shm", "fifo"],
+      ["a read-only FIFO at -wal", "-wal", "fifo"],
+      ["a symlink to /dev/zero at -wal", "-wal", "zero"],
+    ])("returns null for %s instead of blocking the first query", async (_name, suffix, kind) => {
+      const path = await walModeDatabase();
+      if (kind === "fifo") execFileSync("mkfifo", ["-m", "0444", `${path}${suffix}`]);
+      else symlinkSync("/dev/zero", `${path}${suffix}`);
+      expect(queryBothTiersInChild(path)).toEqual([null, null]);
+    }, 20_000);
   });
 });

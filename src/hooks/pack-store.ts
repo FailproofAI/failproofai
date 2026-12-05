@@ -46,6 +46,7 @@ import {
   readInstalledPacks,
 } from "./pack-manifest";
 import { isFirstPartyPack } from "./effective-reviewers";
+import { forgetUserPolicies } from "./hooks-config";
 import type { ResolvedPack, SemanticManifestEntry } from "./pack-manifest";
 import type { InstalledPackRecord } from "./pack-manifest";
 import type { PolicyCatalogEntry } from "./policy-types";
@@ -1257,6 +1258,7 @@ export function setPackPolicyEnabled(
   // Kept in the pack's declared order rather than the order things were toggled.
   pack.enabled = available.filter((n) => next.includes(n));
   writeAtomic(manifestPath, JSON.stringify({ schemaVersion: 1, packs }, null, 2) + "\n");
+  if (!on) forgetUserPolicies([name]);
   return { ok: true };
 }
 
@@ -1346,6 +1348,10 @@ export function removePack(id: string): string | null {
   // once nothing points at it, so keeping it makes a re-add offline-safe. Same
   // choice the cloud reconciler makes.
   writeAtomic(manifestPath, JSON.stringify({ schemaVersion: 1, packs: remaining }, null, 2) + "\n");
+  // Else `update` and setup read a leftover `enabledPolicies` as a selection
+  // with no pack behind it, and fetch the pack just removed.
+  const declared = Array.isArray(removed.policies) ? (removed.policies as Array<{ name?: unknown }>) : [];
+  forgetUserPolicies(declared.map((p) => p?.name).filter((n): n is string => typeof n === "string"));
   return removed.id;
 }
 

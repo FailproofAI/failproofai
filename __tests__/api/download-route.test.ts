@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { NextRequest } from "next/server";
+import { runInChild, REPO_ROOT } from "../helpers/fifo-child";
 
 const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
@@ -86,6 +88,26 @@ describe("api/download/[project]/[session] route", () => {
     const body = await res.text();
     expect(body).toBe(content);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "returns 404 for a FIFO transcript instead of a response that never ends (bounded child process)",
+    () => {
+      const dir = join(process.env.CLAUDE_PROJECTS_PATH as string, "proj");
+      mkdirSync(dir, { recursive: true });
+      execFileSync("mkfifo", [join(dir, `${VALID_UUID}.jsonl`)]);
+      const out = runInChild(
+        `const { NextRequest } = await import(${JSON.stringify(join(REPO_ROOT, "node_modules", "next", "server.js"))});
+         const { GET } = await import(${JSON.stringify(join(REPO_ROOT, "app", "api", "download", "[project]", "[session]", "route.ts"))});
+         const res = await GET(new NextRequest("http://localhost/api/download/proj/${VALID_UUID}"), {
+           params: Promise.resolve({ project: "proj", session: "${VALID_UUID}" }),
+         });
+         return [res.status, await res.text()];`,
+        { env: { HOME: tmpHome, CLAUDE_PROJECTS_PATH: process.env.CLAUDE_PROJECTS_PATH as string }, timeout: 15_000 },
+      );
+      expect(out).toEqual([404, JSON.stringify({ error: "Session log not found" })]);
+    },
+    30_000,
+  );
 
   it("returns a JSON document for opencode sessions, with session/message/part tables preserved", async () => {
     const exportPayload = {

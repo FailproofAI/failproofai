@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.0.21 — 2026-12-04
+
+### Fixes
+
+- A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
+- Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
+
+## 1.0.20 — 2026-12-03
+
+### Fixes
+
+- The always-on guard (`block-failproofai-commands`) is 1.0.17's again: it refuses failproofai's own commands, uninstalling it, and changes to its own state, and nothing else. The checks 1.0.18 added for agents' settings and hook files, installed code and `node_modules/.bin`, which refused ordinary commands under an agent's own directory, are removed (#1129)
+- The Codex interactive-session guard and the check of text typed into a running shell, also added in 1.0.18, are removed: a command that opens a shell or REPL, and text sent to one, are no longer refused (#1129)
+- Dashboard: rows in the session Hook Logs and Policies activity tables expand from the keyboard (Tab, then Enter or Space) tell screen readers which event they open and whether they are open, and keep focus and the open row in place when a new event arrives (#575)
+- Tests: `resolveSubagentPath` refuses a project name that escapes the projects path and stops at a permission error (#628)
+- Dashboard: a session whose transcript holds data nested thousands of levels deep loads instead of hanging; objects and arrays deeper than 64 levels show as `[nested too deeply to display]` (#1123)
+
+### Dependencies
+
+- Bump `ws` to 8.23.1 in the TypeScript SDK's `mastra-1` and `nextjs` integration fixtures for GHSA-37g9-w4hg-h9qr (#1127)
+
+## 1.0.19 — 2026-12-02
+
+### Features
+
+- Self Reports is always on for a machine connected to FailproofAI Cloud: the org's switch, a saved "off" and `config.json` no longer turn it off there, `self-report enable`/`disable` refuse, and it is on from the moment of connecting; off works as before when not connected (#1125)
+
+### Fixes
+
+- The Python and TypeScript SDKs obey Self Reports "off" on a machine not connected to Cloud, and are always on for a connected one (#1125)
+- The envelope-budget linearity test takes the minimum of several interleaved warm runs when comparing capped and half-cap cost, so a parallel vitest run's scheduler noise no longer flakes a linear ~2x ratio against `capped < half * 3`, while a return to quadratic cost still fails (#1118, fixes #1084)
+- A policy or pack removed with `policies remove` stays removed: the leftover `enabledPolicies` names are forgotten with it, so `failproofai config` and `failproofai update` no longer turn it back on (#1125)
+- `failproofai config` says Self Reports is on when it connects to Cloud, and `self-report status` no longer says Pi, Hermes and OpenClaw offer the tool while it is off (#1125)
+
+### Dependencies
+
+- Pin minimatch 11.0.9 for GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (#1125)
+
 ## 1.0.18 — 2026-11-30
 
 ### Features
@@ -605,7 +643,6 @@ Action needed if you use `instruct` policies with Hermes: an `instruct` no longe
 - Uploads, `fp` calls and evaluator calls carry a request id; the daemon also sends batch and machine ids, and `fp` errors show a `ref` (#872)
 
 ### Fixes
-
 
 - The daemon logs each failed upload attempt at warning level with its request id and batch id, so every attempt of a batch can be found; before, only the last one was visible (#872)
 - Parking a failed batch works when the spool and state directories are on different filesystems (e.g. separate Docker volumes); before, the batch stayed in the spool and was re-sent on every sweep. The move is crash-safe: the original is deleted only after the copy's directory entry is on disk (#872)

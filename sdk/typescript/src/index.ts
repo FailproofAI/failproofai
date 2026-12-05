@@ -91,6 +91,7 @@ export {
   openaiResponsesTool,
   openaiTool,
   selfReport,
+  selfReportEnabled,
   selfReportSettings,
   selfReportSettingsPath,
   selfReportSpec,

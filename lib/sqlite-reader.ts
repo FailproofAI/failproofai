@@ -17,7 +17,9 @@
  * NOTE: opencode and every CLI that already ships keep their existing CLI
  * shell-out — this layer is only for new SQLite integrations.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { logWarn } from "./logger";
+import { readRegularFileSync } from "./read-regular-file";
 import initSqlJs, { type SqlJsStatic } from "sql.js/dist/sql-asm.js";
 
 export interface SqliteReader {
@@ -215,17 +217,15 @@ function readPortableSnapshot(dbPath: string): Uint8Array {
   const walPath = `${dbPath}-wal`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const before = fileVersion(dbPath);
-    const main = readFileSync(dbPath);
+    const main = readRegularFileSync(dbPath, Infinity);
+    if (!main) throw new Error(`Cannot read SQLite database: ${dbPath}`);
     const afterMain = fileVersion(dbPath);
     if (!sameVersion(before, afterMain)) continue;
 
-    let wal: Uint8Array | null = null;
-    try {
-      wal = readFileSync(walPath);
-    } catch (error) {
-      // A missing WAL is an ordinary checkpointed database.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    // A missing WAL is an ordinary checkpointed database. Any other failure,
+    // including a stat error, means its committed changes cannot be read.
+    const wal = readRegularFileSync(walPath, Infinity);
+    if (!wal && statSync(walPath, { throwIfNoEntry: false })) throw new Error(`Cannot read SQLite WAL: ${walPath}`);
 
     const afterWal = fileVersion(dbPath);
     if (!sameVersion(before, afterWal)) continue;
@@ -260,6 +260,32 @@ async function trySqlJs(dbPath: string): Promise<SqliteReader | null> {
 }
 
 /**
+ * A FIFO or device at the database path or at a sidecar would block the open
+ * or the read forever: `node:sqlite` opens `-journal` to look for a hot
+ * journal, and `-wal` and `-shm` read-only when it cannot write them. A
+ * missing sidecar is fine, and a missing database means nothing to read.
+ *
+ * Known gap: `node:sqlite` opens these by path itself, without O_NONBLOCK, so a
+ * process that swaps one for a FIFO between this check and SQLite's open can
+ * still block. The sql.js tier reads through `readRegularFileSync` and has no
+ * such window. Closing it for the native tier needs SQLite to open files
+ * another way, which `node:sqlite` does not offer.
+ */
+function isSafeToOpen(dbPath: string): boolean {
+  for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`]) {
+    try {
+      if (!statSync(path).isFile()) {
+        logWarn(`Skipping SQLite database ${dbPath}: ${path} is not a regular file`);
+        return false;
+      }
+    } catch {
+      if (path === dbPath) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Open a SQLite database file READ-ONLY. Prefers a WAL-aware `node:sqlite`
  * connection (live data), falls back to a `sql.js` snapshot. Returns `null` on
  * any failure. Always `close()` the reader when done.
@@ -268,7 +294,7 @@ export async function openSqliteReadonly(
   dbPath: string,
   options: SqliteReaderOptions = {},
 ): Promise<SqliteReader | null> {
-  if (!existsSync(dbPath)) return null;
+  if (!isSafeToOpen(dbPath)) return null;
   if (!options.forcePortable) {
     const native = await tryNodeSqlite(dbPath);
     if (native) return native;

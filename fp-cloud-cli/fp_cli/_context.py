@@ -126,7 +126,7 @@ def plain_http_destination(url: Optional[str]) -> Optional[str]:
     """Where ``url`` would send a request in clear, or ``None`` when it would not.
 
     Every request this CLI makes carries a credential: the saved session cookie, an API
-    key, or (for `login`) the emailed code and the session it is exchanged for. Over plain
+    key, or (for `login`) the secret a session is collected with and that session. Over plain
     http to another machine, anyone on the network path reads them. Loopback has no such
     path, so `http://localhost` stays allowed for a local stack. failproofai applies the
     same rule to its own Cloud URL (`validateCloudUrl`, `cloud_client.rs`).

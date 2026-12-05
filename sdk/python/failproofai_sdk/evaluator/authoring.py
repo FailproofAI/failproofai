@@ -175,6 +175,15 @@ def _validate_result_text(
         )
 
 
+def _has_no_results(result: Any) -> bool:
+    """True for an ``EvalResult`` with no score, metric or assertion at all.
+
+    ``result_items`` refuses one with a ValueError; the runtime and the sandbox
+    check for it first so it is reported as a missing primary result.
+    """
+    return result.score is None and not result.metrics and not result.assertions
+
+
 @dataclass(frozen=True)
 class EvalResult:
     score: Score | None = None

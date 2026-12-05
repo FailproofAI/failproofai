@@ -19,14 +19,15 @@
  * Home override: `OPENCLAW_STATE_DIR`, then `OPENCLAW_HOME` (used by tests /
  * to point at a copied gateway config dir).
  */
-import { readFile } from "node:fs/promises";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
   formatTimestamp,
+  idText,
   parseRawLines,
   type LogEntry,
   type UserEntry,
@@ -116,10 +117,11 @@ export function openclawLinesToLogEntries(
 
     // Outer line `timestamp` is an ISO string; message.timestamp is epoch ms.
     const date = toDate(line.timestamp ?? m.timestamp, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
-      uuid: line.id != null ? String(line.id) : `openclaw-${i}`,
-      parentUuid: line.parentId != null ? String(line.parentId) : null,
+      uuid: idText(line.id) ?? `openclaw-${i}`,
+      parentUuid: idText(line.parentId) ?? null,
     };
     const base = baseEntry(raw, timestamp, date, source);
 
@@ -141,11 +143,8 @@ export function openclawLinesToLogEntries(
           if (b.type === "text" && typeof b.text === "string") {
             blocks.push({ type: "text", text: b.text });
           } else if (b.type === "toolCall") {
-            const id =
-              typeof b.id === "string"
-                ? b.id
-                : `${String(b.name ?? "tool")}-${blocks.length}`;
             const name = typeof b.name === "string" ? b.name : "tool";
+            const id = typeof b.id === "string" ? b.id : `${name}-${blocks.length}`;
             const input = isPlainObject(b.arguments) ? b.arguments : {};
             const block: ToolUseBlock = { type: "tool_use", id, name, input };
             blocks.push(block);
@@ -331,12 +330,8 @@ export async function getOpenClawSessionLog(
 
   const filePath = findOpenClawTranscript(sessionId);
   if (!filePath) return null;
-  let content: string;
-  try {
-    content = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const content = await readRegularFile(filePath, Infinity);
+  if (content === null) return null;
   const rawLines = parseRawLines(content, "session");
   const entries = openclawLinesToLogEntries(rawLines, "session");
   // cwd lives on the `type:"session"` header line.

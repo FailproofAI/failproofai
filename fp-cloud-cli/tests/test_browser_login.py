@@ -26,6 +26,8 @@ from fp_cli.app import app
 from fp_cli.commands import auth_cmds
 from fp_cli.errors import ApiError, AuthError, NetworkError
 
+from .conftest import mock_link_login
+
 BASE = "https://dash.test"
 LINK = f"{BASE}/cli/authorize?r=abc"
 STARTED = {
@@ -128,14 +130,18 @@ def test_a_servers_numbers_are_kept_to_a_range_this_client_can_live_with():
     route = respx.post(f"{BASE}/api/auth/cli/start")
     route.mock(return_value=_start(expires_in=10**9, interval=0.001))
     login = auth.start_browser_login(BASE)
-    assert (login.expires_in, login.interval) == (3600, 1)
+    assert (login.expires_in, login.interval) == (600, 1)
+    route.mock(return_value=_start(expires_in=3600))
+    assert auth.start_browser_login(BASE).expires_in == 600  # never past the 10 minutes `--help` promises
+    route.mock(return_value=_start(expires_in=90))
+    assert auth.start_browser_login(BASE).expires_in == 90
     route.mock(return_value=_start(expires_in="soon", interval=True))
     login = auth.start_browser_login(BASE)
     assert (login.expires_in, login.interval) == (600, 2)
     # JSON integers have no size limit, and a float can be infinite.
     route.mock(return_value=_start(expires_in=10**400, interval=10**400))
     login = auth.start_browser_login(BASE)
-    assert (login.expires_in, login.interval) == (3600, 30)
+    assert (login.expires_in, login.interval) == (600, 30)
     route.mock(return_value=httpx.Response(201, text=json.dumps(STARTED).replace("600", "Infinity")))
     assert auth.start_browser_login(BASE).expires_in == 600
 
@@ -357,9 +363,7 @@ class _Box:
     def __init__(self, *keys):
         self.keys = list(keys)
         self.ended = []
-        self.link = None
         self.shown = []
-        self.notes = []
 
     def working(self, _text):
         pass
@@ -367,15 +371,12 @@ class _Box:
     def show_link(self, intro, url):
         self.shown.append((intro, url))
 
-    def note(self, label, value=None):
-        self.notes.append(label)
-
     def waiting(self, _line, _keys):
         pass
 
     def link_ended(self, message):
         self.ended.append((message, list(self.keys)))
-        raise selectmod.SwitchSignIn()  # as Tab there does: it gets a test out of the loop
+        raise selectmod.LoginCancelled()  # as Esc there does: it gets a test out of the loop
 
     def wait_key(self, _seconds):
         key = self.keys.pop(0) if self.keys else None
@@ -422,10 +423,9 @@ def test_enter_pressed_during_the_last_poll_cannot_answer_a_screen_nobody_saw(ap
     # It would take the next link straight away, with the denial on screen for no time at all.
     monkeypatch.setattr(auth, "await_browser_approval", lambda *_a, **_k: final)
     box = _Box("ENTER", "")
-    with pytest.raises(selectmod.SwitchSignIn):
+    with pytest.raises(selectmod.LoginCancelled):
         auth_cmds._browser_login_in_box(_state(), BASE, box)
     assert [keys for _message, keys in box.ended] == [[]]
-    assert box.link is None, "the next time gets a new link, not this dead one"
 
 
 def test_esc_pressed_during_the_last_poll_of_a_denied_link_still_cancels(approved_link, monkeypatch):
@@ -436,47 +436,22 @@ def test_esc_pressed_during_the_last_poll_of_a_denied_link_still_cancels(approve
     assert box.ended == []
 
 
-def test_tab_pressed_during_the_last_poll_means_no_session(approved_link):
-    box = _Box("x", "\t")
-    with pytest.raises(selectmod.SwitchSignIn):
-        auth_cmds._browser_login_in_box(_state(), BASE, box)
-    assert approved_link == []
-    assert box.link is not None, "the approval is still there to come back to"
-
-
-def test_tab_pressed_during_the_last_poll_of_a_denied_link_answers_nothing(approved_link, monkeypatch):
-    monkeypatch.setattr(auth, "await_browser_approval", lambda *_a, **_k: "denied")
-    box = _Box("\t")
-    with pytest.raises(selectmod.SwitchSignIn):  # raised by the denied screen, once shown
-        auth_cmds._browser_login_in_box(_state(), BASE, box)
-    assert [message for message, _keys in box.ended] == ["not authorized"]
-
-
-def test_tab_away_and_back_finds_the_same_link(approved_link, monkeypatch):
-    # Asking again would spend the rate limit, leave rows behind, and open another browser tab.
-    starts, opened = [], []
+def test_a_link_that_ended_is_followed_by_a_new_one(approved_link, monkeypatch):
+    starts, outcomes = [], ["expired", "approved"]
 
     def start(*_a, **_k):
         starts.append(1)
-        return auth.BrowserLogin(LINK, "POLL", 60.0, 1.0)
-
-    def waited(_base, _login, *, tick, **_k):
-        tick(60.0, False)
-        return "approved"
+        return auth.BrowserLogin(f"{LINK}{len(starts)}", "POLL", 60.0, 1.0)
 
     monkeypatch.setattr(auth, "start_browser_login", start)
-    monkeypatch.setattr(auth, "can_open_browser", lambda *_a: True)
-    monkeypatch.setattr(auth, "open_url", opened.append)
-    monkeypatch.setattr(auth, "await_browser_approval", waited)
+    monkeypatch.setattr(auth, "await_browser_approval", lambda *_a, **_k: outcomes.pop(0))
+    box = _Box()
+    box.link_ended = lambda message: box.ended.append(message)  # Enter
 
-    box = _Box("\t")
-    with pytest.raises(selectmod.SwitchSignIn):
-        auth_cmds._browser_login_in_box(_state(), BASE, box)
     assert auth_cmds._browser_login_in_box(_state(), BASE, box)[0] == "tok"
 
-    assert starts == [1]
-    assert opened == [LINK]
-    assert box.shown == [(auth_cmds._LINK_OPENING, LINK), (auth_cmds._LINK_ANYWHERE, LINK)]
+    assert box.ended == ["that link expired"]
+    assert [url for _intro, url in box.shown] == [f"{LINK}1", f"{LINK}2"]
     assert approved_link == [1]
 
 
@@ -488,105 +463,38 @@ def test_the_link_goes_on_screen_before_any_browser_opens(approved_link, monkeyp
     assert [what for what, _url in box.shown] == [auth_cmds._LINK_OPENING, "opened"]
 
 
-class _EmailBox(_Box):
-    """``text_step`` answers from a script: text to accept, or a Tab with what had been typed."""
+def test_tab_does_nothing(approved_link, monkeypatch):
+    def waited(_base, _login, *, tick, **_k):
+        tick(60.0, False)
+        return "approved"
 
-    def __init__(self, *steps):
-        super().__init__()
-        self.steps = list(steps)
-        self.asked = []
-
-    def text_step(self, label, *, helper=None, value="", tab=False, **_k):
-        self.asked.append((label, value, tab, helper))
-        step = self.steps.pop(0)
-        if isinstance(step, Exception):
-            raise step
-        return step
-
-
-@pytest.fixture
-def emailed_code(monkeypatch):
-    monkeypatch.setattr(auth, "request_otp", lambda *_a, **_k: None)
-    monkeypatch.setattr(auth, "verify_otp", lambda *_a, **_k: ("tok-otp", 3600, CLAIMED["user"]))
-
-
-def test_tab_at_the_link_goes_to_the_email_and_back_keeping_what_was_typed(emailed_code, monkeypatch):
-    def left(*_a, **_k):
-        raise selectmod.SwitchSignIn()
-
-    monkeypatch.setattr(auth_cmds, "_browser_login_in_box", left)
-    box = _EmailBox(selectmod.SwitchSignIn("me@te"), "me@test", "123456")
-
-    method, creds = auth_cmds._sign_in_in_box(_state(), BASE, box, None)
-
-    assert (method, creds[0]) == ("email", "tok-otp")
-    assert [(label, value, tab) for label, value, tab, _helper in box.asked] == [
-        ("email", "", True), ("email", "me@te", True), ("code", "", False),
-    ]
-    assert box.asked[0][3] == "enter send a code · tab SSO · esc cancel"
-
-
-def test_login_starts_on_the_link_and_never_asks_for_an_email(approved_link):
-    box = _EmailBox()
-    method, creds = auth_cmds._sign_in_in_box(_state(), BASE, box, None)
-    assert (method, creds[0]) == ("browser", "tok")
-    assert approved_link == [1]
-    assert box.asked == []
-    assert box.shown == [(auth_cmds._LINK_ANYWHERE, LINK)]
-
-
-def _uses_the_code(box):
-    label, value, tab, helper = box.asked[0]
-    assert (label, value, tab) == ("email", "", False)
-    assert "tab" not in helper
-
-
-def test_a_cloud_without_browser_login_uses_the_code_and_offers_no_tab(emailed_code, monkeypatch):
-    monkeypatch.setattr(auth, "start_browser_login", lambda *_a, **_k: None)
-    box = _EmailBox("me@test", "123456")
-
-    method, _creds = auth_cmds._sign_in_in_box(_state(), BASE, box, None)
-
-    assert method == "email"
-    assert box.notes[0] == auth_cmds._NO_BROWSER_LOGIN
-    _uses_the_code(box)
+    monkeypatch.setattr(auth, "await_browser_approval", waited)
+    assert auth_cmds._browser_login_in_box(_state(), BASE, _Box("\t", "\t"))[0] == "tok"
 
 
 @pytest.mark.parametrize(
-    "failure",
-    [ApiError("Too many login attempts", status=429), NetworkError("answered HTTP 502")],
+    "failure,exit_code",
+    [(ApiError("Too many login attempts", status=429), 1), (NetworkError("answered HTTP 502"), 3)],
     ids=["rate-limited", "server-error"],
 )
-def test_failing_to_get_a_link_still_leaves_the_emailed_code(emailed_code, monkeypatch, failure):
-    # The link is only the default, so it must not be the only way in.
+def test_failing_to_get_a_link_says_to_try_again(monkeypatch, failure, exit_code):
     def refused(*_a, **_k):
         raise failure
 
     monkeypatch.setattr(auth, "start_browser_login", refused)
-    box = _EmailBox("me@test", "123456")
-
-    method, creds = auth_cmds._sign_in_in_box(_state(), BASE, box, None)
-
-    assert (method, creds[0]) == ("email", "tok-otp")
-    assert box.notes[0] == auth_cmds._NO_LINK_NOW
-    _uses_the_code(box)
+    with pytest.raises(type(failure)) as err:
+        auth_cmds._browser_login_in_box(_state(), BASE, _Box())
+    assert err.value.hint == "couldn't get a link — try again in a minute"
+    assert err.value.exit_code == exit_code
 
 
-def test_a_claim_that_fails_is_not_mistaken_for_having_no_link(approved_link, monkeypatch):
-    # Someone approved this. Dropping to a code would hide why it didn't work.
+def test_a_claim_that_fails_says_why(approved_link, monkeypatch):
     def refused(*_a, **_k):
         raise ApiError("approval_revoked", status=403)
 
     monkeypatch.setattr(auth, "claim_browser_login", refused)
     with pytest.raises(ApiError, match="approval_revoked"):
-        auth_cmds._sign_in_in_box(_state(), BASE, _EmailBox(), None)
-
-
-def test_the_email_flag_goes_straight_to_the_code(emailed_code, monkeypatch):
-    monkeypatch.setattr(auth, "start_browser_login", lambda *_a, **_k: pytest.fail("asked for a link"))
-    box = _EmailBox("123456")
-    assert auth_cmds._sign_in_in_box(_state(), BASE, box, "me@test")[0] == "email"
-    assert [label for label, *_rest in box.asked] == ["code"]
+        auth_cmds._browser_login_in_box(_state(), BASE, _Box())
 
 
 LONG_LINK = "https://app.befailproof.ai/cli/authorize?r=" + "a" * 64  # 107 characters
@@ -601,7 +509,7 @@ def test_a_link_stays_whole_and_its_rows_are_counted(monkeypatch, width, indent,
     console = Console(file=io.StringIO(), force_terminal=True, width=width, color_system=None)
     monkeypatch.setattr(output, "_stderr", console)
 
-    taken = output.print_login_link([("code", None)], "open this link:", LONG_LINK)
+    taken = output.print_login_link([("org", None)], "open this link:", LONG_LINK)
 
     printed = console.file.getvalue()
     # Right under the box, never inside its border. It lines up with the box when it fits, and
@@ -609,7 +517,7 @@ def test_a_link_stays_whole_and_its_rows_are_counted(monkeypatch, width, indent,
     under_the_box = printed.split("╯")[-1]
     assert under_the_box.strip("\n ") == LONG_LINK
     assert f"\n{indent}{LONG_LINK}\n" in under_the_box
-    box = ["╭─ ◆ fp ─╮", "welcome", "✓ code", "❯ open this link:", "╰────╯", "blank above the link"]
+    box = ["╭─ ◆ fp ─╮", "welcome", "✓ org", "❯ open this link:", "╰────╯", "blank above the link"]
     assert taken == len(box) + rows + len(["blank below the link"])
 
 
@@ -640,23 +548,6 @@ def test_the_box_leaves_the_link_alone_until_it_takes_it_down_row_by_row(monkeyp
         assert written_by(box._draw).count("\x1b[1A\x1b[2K") == 2
 
 
-def test_cancelling_leaves_no_prompt_behind(monkeypatch):
-    monkeypatch.setenv("TERM", "xterm")
-    console = Console(file=io.StringIO(), force_terminal=True, width=80, color_system=None)
-    monkeypatch.setattr(output, "_stderr", console)
-    monkeypatch.setattr("sys.stdin", SimpleNamespace(fileno=lambda: 0))
-    box = selectmod.LoginBox()
-    box._live = Live(console=console, auto_refresh=False)
-    box.active = "email"
-    with box._live:
-        box._draw()
-        console.file.seek(0)
-        console.file.truncate()
-        box.cancel(False)
-    closing = console.file.getvalue()
-    assert "cancelled" in closing and "❯ email" not in closing
-
-
 @pytest.mark.parametrize("step", ["start_browser_login", "claim_browser_login"])
 def test_ctrl_c_during_any_request_of_a_browser_login_cancels_calmly(approved_link, monkeypatch, step):
     def interrupted(*_a, **_k):
@@ -677,7 +568,6 @@ def test_ctrl_c_during_any_request_of_a_browser_login_cancels_calmly(approved_li
 @pytest.fixture
 def plain_terminal(monkeypatch):
     monkeypatch.setattr("fp_cli.select.stdin_is_tty", lambda: True)
-    monkeypatch.setattr("fp_cli.select.stderr_is_tty", lambda: True)
     monkeypatch.setattr("fp_cli.select.login_box_supported", lambda: False)
     # Never a real browser from a test run, wherever it runs.
     monkeypatch.setattr(auth, "open_url", lambda *_a, **_k: pytest.fail("opened a browser"))
@@ -700,62 +590,19 @@ def _fast_links(monkeypatch):
 
 
 @respx.mock
-def test_choosing_browser_signs_in_without_any_email(home, runner, plain_terminal, monkeypatch):
+def test_a_plain_terminal_goes_straight_to_the_link(home, runner, plain_terminal, monkeypatch):
     _fast_links(monkeypatch)
     respx.post(f"{BASE}/api/auth/cli/start").mock(return_value=_start())
     respx.post(f"{BASE}/api/auth/cli/claim").mock(return_value=httpx.Response(201, json=CLAIMED))
     _approved_on_first_poll()
-    otp = respx.post(f"{BASE}/api/auth/otp/request")
 
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     assert result.exit_code == 0, result.output
     assert LINK in result.output
-    assert not otp.called
+    assert "email" not in result.output
     cfg = config.load_config()
     assert (cfg.session_token, cfg.email, cfg.org) == ("tok-browser", "me@test", "acme")
-
-
-@respx.mock
-def test_a_cloud_without_browser_login_falls_back_to_the_emailed_code(home, runner, plain_terminal):
-    respx.post(f"{BASE}/api/auth/cli/start").mock(return_value=httpx.Response(404))
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-otp; Path=/"},
-        )
-    )
-    respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
-
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\nme@test\n123456\n")
-
-    assert result.exit_code == 0, result.output
-    assert "no browser login" in result.output
-    assert config.load_config().session_token == "tok-otp"
-
-
-@respx.mock
-@pytest.mark.parametrize("failed", [429, 500], ids=["rate-limited", "server-error"])
-def test_failing_to_get_a_link_on_a_plain_terminal_still_leaves_the_emailed_code(home, runner, plain_terminal, failed):
-    respx.post(f"{BASE}/api/auth/cli/start").mock(return_value=httpx.Response(failed, json={"error": "nope"}))
-    otp = respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-otp; Path=/"},
-        )
-    )
-    respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
-
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\nme@test\n123456\n")
-
-    assert result.exit_code == 0, result.output
-    assert auth_cmds._NO_LINK_NOW in result.output
-    assert otp.called
-    assert config.load_config().session_token == "tok-otp"
 
 
 @respx.mock
@@ -765,11 +612,10 @@ def test_a_cloud_that_dropped_the_kind_is_never_claimed_from(home, runner, plain
     )
     claim = respx.post(f"{BASE}/api/auth/cli/claim")
     poll = respx.post(f"{BASE}/api/auth/cli/poll")
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(return_value=httpx.Response(401))
 
-    runner.invoke(app, ["--base-url", BASE, "login"], input="\nme@test\n000000\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
+    assert result.exit_code == 4, result.output
     assert not poll.called and not claim.called
 
 
@@ -781,23 +627,11 @@ def test_a_link_that_ends_leaves_nothing_saved(home, runner, plain_terminal, mon
     respx.post(f"{BASE}/api/auth/cli/poll").mock(return_value=httpx.Response(200, json={"status": final}))
     claim = respx.post(f"{BASE}/api/auth/cli/claim")
 
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     assert result.exit_code == 4, result.output
     assert not claim.called
     assert config.load_config().session_token is None
-
-
-@respx.mock
-def test_an_email_at_the_prompt_is_the_email_and_starts_no_link(home, runner, plain_terminal):
-    start = respx.post(f"{BASE}/api/auth/cli/start")
-    otp = respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(return_value=httpx.Response(401))
-
-    runner.invoke(app, ["--base-url", BASE, "login"], input="me@test\n000000\n")
-
-    assert not start.called
-    assert json.loads(otp.calls[0].request.content)["email"] == "me@test"
 
 
 @respx.mock
@@ -810,7 +644,7 @@ def test_ctrl_c_while_waiting_cancels_calmly(home, runner, plain_terminal, monke
 
     monkeypatch.setattr(auth, "await_browser_approval", interrupted)
 
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     assert result.exit_code == 0, result.output
     assert "cancelled" in result.output
@@ -833,7 +667,7 @@ def test_the_plain_flow_says_when_it_is_reconnecting_once(home, runner, plain_te
     respx.post(f"{BASE}/api/auth/cli/claim").mock(return_value=httpx.Response(201, json=CLAIMED))
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
 
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     assert result.exit_code == 0, result.output
     assert result.output.count("reconnecting") == 1
@@ -850,94 +684,110 @@ def test_the_plain_flow_says_it_is_back_when_the_next_answer_is_the_approval(hom
     respx.post(f"{BASE}/api/auth/cli/claim").mock(return_value=httpx.Response(201, json=CLAIMED))
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
 
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="\n")
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
 
     assert result.exit_code == 0, result.output
     assert result.output.index("reconnecting") < result.output.index("back online")
 
 
 @respx.mock
-def test_a_redirected_stderr_keeps_the_old_prompts(home, runner, plain_terminal, monkeypatch):
-    # The link and the waiting would go to that file, and the person would watch nothing.
-    monkeypatch.setattr("fp_cli.select.stderr_is_tty", lambda: False)
-    start = respx.post(f"{BASE}/api/auth/cli/start")
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-otp; Path=/"},
-        )
-    )
+def test_an_install_without_login_links_says_to_upgrade_it(home, runner, plain_terminal):
+    respx.post(f"{BASE}/api/auth/cli/start").mock(return_value=httpx.Response(404))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
+    assert result.exit_code == 4, result.output
+    assert "too old" in result.output
+    assert "upgrade that install, or use an API key" in result.output
+    assert config.load_config().session_token is None
+
+
+@respx.mock
+@pytest.mark.parametrize("failed,exit_code", [(429, 1), (500, 3)], ids=["rate-limited", "server-error"])
+def test_failing_to_get_a_link_on_a_plain_terminal_says_to_try_again(home, runner, plain_terminal, failed, exit_code):
+    respx.post(f"{BASE}/api/auth/cli/start").mock(return_value=httpx.Response(failed, json={"error": "nope"}))
+    result = runner.invoke(app, ["--base-url", BASE, "login"])
+    assert result.exit_code == exit_code, result.output
+    assert "couldn't get a link — try again in a minute" in result.output
+
+
+# --- without a terminal, and --json ------------------------------------------
+
+
+@respx.mock
+@pytest.mark.parametrize("quiet", [[], ["--quiet"]], ids=["", "quiet"])
+def test_json_puts_the_link_on_stderr_and_only_the_answer_on_stdout(home, runner, approved_links, quiet):
+    start = mock_link_login("tok-json")
     respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
 
+    result = runner.invoke(app, [*quiet, "--base-url", BASE, "--json", "login"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"logged_in": True, "email": "me@test", "org": "acme", "expires_in_secs": 3600}
+    assert LINK in result.stderr and LINK not in result.stdout
+    assert start.call_count == 1
+    assert config.load_config().session_token == "tok-json"
+
+
+@respx.mock
+def test_a_pipe_gets_the_link_and_never_reads_stdin(home, runner, approved_links):
+    mock_link_login("tok-pipe")
+    respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
     result = runner.invoke(app, ["--base-url", BASE, "login"], input="me@test\n123456\n")
-
     assert result.exit_code == 0, result.output
-    assert not start.called
-    assert "browser link" not in result.output
-    assert config.load_config().session_token == "tok-otp"
+    assert LINK in result.stderr
+    assert config.load_config().session_token == "tok-pipe"
 
 
 @respx.mock
-def test_choosing_email_never_touches_the_browser_routes(home, runner, plain_terminal):
-    start = respx.post(f"{BASE}/api/auth/cli/start")
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-otp; Path=/"},
+def test_json_reports_a_link_nobody_approved(home, runner, approved_links):
+    mock_link_login()
+    respx.post(f"{BASE}/api/auth/cli/poll").mock(return_value=httpx.Response(200, json={"status": "expired"}))
+    result = runner.invoke(app, ["--base-url", BASE, "--json", "login"])
+    assert result.exit_code == 4
+    assert json.loads(result.stdout) == {
+        "error": "That link expired.", "exit_code": 4, "hint": "run fp login for a new link",
+    }
+    assert config.load_config().session_token is None
+
+
+@respx.mock
+def test_interrupting_a_script_does_not_read_as_a_login(home, runner, approved_links, monkeypatch):
+    mock_link_login()
+
+    def interrupted(*_a, **_k):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(auth, "await_browser_approval", interrupted)
+    result = runner.invoke(app, ["--base-url", BASE, "--json", "login"])
+    assert result.exit_code != 0
+    assert config.load_config().session_token is None
+
+
+# --- --email, which is gone ---------------------------------------------------
+
+
+@respx.mock
+@pytest.mark.parametrize("signed_in", [False, True])
+@pytest.mark.parametrize("flag", ["--email", "-e"])
+def test_the_email_flag_sends_nothing_and_says_so(home, runner, flag, signed_in):
+    if signed_in:
+        config.save_config(
+            config.CliConfig(base_url=BASE, session_token="t", expires_at="2999-01-01T00:00:00Z", email="me@test")
         )
-    )
-    respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
-
-    result = runner.invoke(app, ["--base-url", BASE, "login"], input="me@test\n123456\n")
-
-    assert result.exit_code == 0, result.output
-    assert not start.called
-
-
-@respx.mock
-@pytest.mark.parametrize(
-    "args,tty,stdin",
-    [
-        (["--base-url", BASE, "login", "--email", "me@test"], True, "123456\n"),
-        (["--base-url", BASE, "--json", "login"], True, "me@test\n123456\n"),
-        (["--base-url", BASE, "login"], False, "me@test\n123456\n"),
-    ],
-)
-def test_email_flag_json_and_no_terminal_are_never_offered_a_link(home, runner, monkeypatch, args, tty, stdin):
-    monkeypatch.setattr("fp_cli.select.stdin_is_tty", lambda: tty)
-    monkeypatch.setattr("fp_cli.select.login_box_supported", lambda: False)
-    start = respx.post(f"{BASE}/api/auth/cli/start")
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(
-        return_value=httpx.Response(
-            200,
-            json={"user": {"id": "u1", "email": "me@test"}, "expires_in_secs": 3600},
-            headers={"set-cookie": "ae_session=tok-otp; Path=/"},
-        )
-    )
-    respx.get(f"{BASE}/api/auth/session").mock(return_value=httpx.Response(200, json=SESSION))
-
-    result = runner.invoke(app, args, input=stdin)
-
-    assert result.exit_code == 0, result.output
-    assert not start.called
-    assert "browser link" not in result.output
-    assert config.load_config().session_token == "tok-otp"
+    anything = respx.route().mock(return_value=httpx.Response(200, json={}))
+    result = runner.invoke(app, ["--base-url", BASE, "login", flag, "me@test"])
+    assert result.exit_code == 2
+    assert "emailed codes were removed" in result.stderr
+    assert "fp login" in result.stderr and "API key" in result.stderr
+    assert not anything.called
 
 
-@respx.mock
-def test_a_blank_line_without_a_terminal_starts_no_link(home, runner, monkeypatch):
-    # At a terminal a blank answer means the link. Down a pipe nobody could see one.
-    monkeypatch.setattr("fp_cli.select.stdin_is_tty", lambda: False)
-    monkeypatch.setattr("fp_cli.select.login_box_supported", lambda: False)
-    start = respx.post(f"{BASE}/api/auth/cli/start")
-    respx.post(f"{BASE}/api/auth/otp/request").mock(return_value=httpx.Response(200, json={"ok": True}))
-    respx.post(f"{BASE}/api/auth/otp/verify").mock(return_value=httpx.Response(401))
+def test_the_email_flag_says_so_with_an_api_key_set_too(home, runner, monkeypatch):
+    monkeypatch.setenv("FP_API_KEY", "ak_test")
+    result = runner.invoke(app, ["--base-url", BASE, "login", "--email", "me@test"])
+    assert result.exit_code == 2
+    assert "emailed codes were removed" in result.stderr
+    assert runner.invoke(app, ["--base-url", BASE, "login"]).exit_code == 2  # still refused without it
 
-    runner.invoke(app, ["--base-url", BASE, "login"], input="\nme@test\n000000\n")
 
-    assert not start.called
+def test_the_email_flag_is_not_in_the_help(home, runner):
+    assert "--email" not in runner.invoke(app, ["login", "--help"]).output

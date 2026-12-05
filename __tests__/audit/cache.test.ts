@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import {
   CACHE_SCHEMA_VERSION,
   CACHE_TTL_MS,
+  TRANSCRIPT_PARSER_VERSIONS,
   readCachedTranscriptResult,
   writeCachedTranscriptResult,
 } from "../../src/audit/cache";
@@ -162,5 +163,35 @@ describe("per-transcript audit cache", () => {
     // constant means lowering one without the other fails here.
     const intervalMs = DEFAULT_AUDIT_INTERVAL_DAYS * 24 * 60 * 60_000;
     expect(CACHE_TTL_MS).toBeGreaterThan(intervalMs * 2);
+  });
+
+  // A parser that starts reading records it used to skip changes neither the
+  // transcript's mtime/size nor the builtins' hash, so without a parser
+  // version a Codex session cached as "0 tool calls" would be served for 30
+  // days after the fix shipped.
+  it("re-scans a Codex entry written before its parser version existed", () => {
+    const codex: TranscriptAuditResult = { ...FAKE_RESULT, cli: "codex", eventsScanned: 0 };
+    writeCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE, codex);
+    const path = cachePathFor(TRANSCRIPT_PATH);
+    const entry = JSON.parse(readFileSync(path, "utf-8"));
+    expect(entry.parserVersion).toBe(TRANSCRIPT_PARSER_VERSIONS.codex);
+    expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)?.cli).toBe("codex");
+
+    delete entry.parserVersion; // what every pre-upgrade entry looks like
+    writeFileSync(path, JSON.stringify(entry));
+    expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)).toBeNull();
+
+    writeFileSync(path, JSON.stringify({ ...entry, parserVersion: 1 }));
+    expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)).toBeNull();
+  });
+
+  it("keeps serving a cached entry for a CLI whose parser has no version", () => {
+    expect(TRANSCRIPT_PARSER_VERSIONS.claude).toBeUndefined();
+    writeCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE, FAKE_RESULT);
+    const path = cachePathFor(TRANSCRIPT_PATH);
+    const entry = JSON.parse(readFileSync(path, "utf-8"));
+    expect(entry.parserVersion).toBeUndefined();
+    writeFileSync(path, JSON.stringify(entry));
+    expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)?.eventsScanned).toBe(12);
   });
 });

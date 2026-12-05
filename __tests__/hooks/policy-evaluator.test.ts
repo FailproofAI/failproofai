@@ -65,7 +65,7 @@ describe("hooks/policy-evaluator", () => {
     const parsed = JSON.parse(result.stdout);
     expect(parsed.hookSpecificOutput.hookEventName).toBe("PostToolUse");
     expect(parsed.hookSpecificOutput.additionalContext).toBe(
-      "Blocked Read by failproofai because: JWT found, as per the policy configured by the user",
+      "Flagged Read output by failproofai because: JWT found, as per the policy configured by the user",
     );
     expect(result.policyName).toBe("failproofai/jwt-scrub");
     expect(result.reason).toBe("JWT found");
@@ -120,7 +120,7 @@ describe("hooks/policy-evaluator", () => {
     expect(parsed.decision).toBeUndefined();
     expect(
       (parsed.hookSpecificOutput as Record<string, unknown>).additionalContext,
-    ).toBe("Blocked Read by failproofai because: JWT found, as per the policy configured by the user");
+    ).toBe("Flagged Read output by failproofai because: JWT found, as per the policy configured by the user");
   });
 
   it("other event types use exit 2 for deny", async () => {
@@ -627,9 +627,10 @@ describe("hooks/policy-evaluator", () => {
   describe("params injection", () => {
     it("injects schema defaults into ctx.params when no policyParams in config", async () => {
       let capturedParams: unknown = null;
-      // Use BUILTIN_POLICIES to get a real policy with a params schema
-      const { BUILTIN_POLICIES } = await import("../../src/hooks/builtin-policies");
-      const orig = BUILTIN_POLICIES.find((p) => p.name === "block-sudo")!;
+      // A real policy with a params schema, from the frozen policy-pack fixture.
+      const { fixturePolicy, loadPolicyPackFixture } = await import("../helpers/policy-pack-fixture");
+      await loadPolicyPackFixture();
+      const orig = fixturePolicy("block-sudo");
 
       // The schema is passed AT REGISTRATION now, not looked up by name. That
       // is what lets a pack or cloud policy declare params at all — and it
@@ -679,8 +680,9 @@ describe("hooks/policy-evaluator", () => {
 
     it("overrides schema defaults with policyParams from config", async () => {
       let capturedParams: unknown = null;
-      const { BUILTIN_POLICIES } = await import("../../src/hooks/builtin-policies");
-      const orig = BUILTIN_POLICIES.find((p) => p.name === "block-sudo")!;
+      const { fixturePolicy, loadPolicyPackFixture } = await import("../helpers/policy-pack-fixture");
+      await loadPolicyPackFixture();
+      const orig = fixturePolicy("block-sudo");
 
       registerPolicy("block-sudo", orig.description, async (ctx) => {
         capturedParams = ctx.params;

@@ -16,12 +16,14 @@
  * Refs: https://cursor.com/docs/hooks
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
+  isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -169,7 +171,9 @@ export async function parseCursorLog(
     const line = lines[i];
     let raw: CursorRecord;
     try {
-      raw = JSON.parse(line) as CursorRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CursorRecord;
     } catch {
       continue;
     }
@@ -180,7 +184,7 @@ export async function parseCursorLog(
     // ── New `{role, message: {content: [...]}}` shape (cursor-agent 2026-04+) ──
     // No `type` / `timestamp`; synthesize a per-record timestamp by index so
     // entries sort in input order.
-    if (!raw.type && raw.role && raw.message?.content) {
+    if (!raw.type && raw.role && Array.isArray(raw.message?.content)) {
       const synthDate = new Date(SYNTH_T0 + i);
       const synthTs = synthDate.toISOString();
       const textParts = raw.message.content
@@ -229,10 +233,8 @@ export async function parseCursorLog(
       continue;
     }
 
-    const timestampStr = raw.timestamp;
-    if (!timestampStr) continue;
-    const date = new Date(timestampStr);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
     const timestamp = date.toISOString();
 
     const recType = raw.type;
@@ -395,12 +397,8 @@ export interface CursorSessionLogData {
 export async function getCursorSessionLog(sessionId: string): Promise<CursorSessionLogData | null> {
   const filePath = findCursorTranscript(sessionId);
   if (!filePath) return null;
-  let fileContent: string;
-  try {
-    fileContent = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   const { entries, rawLines, cwd } = await parseCursorLog(fileContent, "session");
   return { entries, rawLines, cwd, filePath };
 }

@@ -19,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from failproofai_sdk.evaluator.protocol import (
     CLAIM_PATH,
     DEFINITIONS_PATH,
+    EXTEND_PATH,
     HEARTBEAT_PATH,
     LEASE_GENERATION_HEADER,
     MAX_TRANSCRIPT_BYTES,
@@ -33,6 +34,8 @@ from failproofai_sdk.evaluator.protocol import (
     ErrorResponse,
     HeartbeatRequest,
     HeartbeatResponse,
+    LeaseExtendRequest,
+    LeaseExtendResponse,
     PlanRequest,
     PlanResponse,
     RegisterRequest,
@@ -225,6 +228,26 @@ class EvaluatorClient:
             )
         )
 
+    def extend(
+        self,
+        assignment_id: str,
+        request: LeaseExtendRequest,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> LeaseExtendResponse:
+        # Not retried: a lost extension costs nothing the next one won't give,
+        # and a retry after the lease moved on would only be refused. The caller
+        # bounds the wait by the lease it has left (`timeout_seconds`).
+        return LeaseExtendResponse.from_wire(
+            self._json(
+                "POST",
+                EXTEND_PATH.format(assignment_id=assignment_id),
+                request,
+                retry=False,
+                timeout_seconds=timeout_seconds,
+            )
+        )
+
     def heartbeat(self, request: HeartbeatRequest) -> HeartbeatResponse:
         return HeartbeatResponse.from_wire(
             self._json("POST", HEARTBEAT_PATH, request, retry=True)
@@ -261,7 +284,14 @@ class EvaluatorClient:
         retry: bool,
         headers: Mapping[str, str] | None = None,
         response_limit: int = _DEFAULT_RESPONSE_LIMIT,
+        timeout_seconds: float | None = None,
     ) -> dict[str, Any]:
+        # A per-call bound may only shorten the client's own timeout.
+        timeout = (
+            self._timeout_seconds
+            if timeout_seconds is None
+            else max(0.001, min(timeout_seconds, self._timeout_seconds))
+        )
         encoded = None
         request_headers = {
             "Accept": "application/json",
@@ -290,7 +320,7 @@ class EvaluatorClient:
                 self._url(path), data=encoded, headers=request_headers, method=method
             )
             try:
-                with self._opener(request, timeout=self._timeout_seconds) as response:
+                with self._opener(request, timeout=timeout) as response:
                     try:
                         return self._decode(
                             response.read(response_limit + 1), response_limit

@@ -73,6 +73,16 @@ export const CODEX_EVENT_MAP: Record<CodexHookEventType, HookEventType> = {
 export const CODEX_TOOL_MAP: Record<string, string> = {
   apply_patch: "Edit",
   write_stdin: "Bash",
+  // Transcripts (audit) name the shell tool `exec_command {cmd, workdir}`,
+  // both as a function_call and inside a code-mode `exec` snippet. Live hooks
+  // already receive `Bash`, so this entry only reaches the audit.
+  exec_command: "Bash",
+};
+
+// Codex tool-INPUT keys, keyed by canonical name. Only `exec_command`'s
+// transcript arguments need it; the live Bash payload is already `command`.
+export const CODEX_TOOL_INPUT_MAP: Record<string, Record<string, string>> = {
+  Bash: { cmd: "command", workdir: "cwd" },
 };
 
 // ── Hermes (hermes-agent) ───────────────────────────────────────────────────
@@ -1125,6 +1135,13 @@ export interface SessionMetadata {
   rawHookEventName?: string;
   /** Which agent CLI fired this hook (claude | codex | copilot | cursor | opencode | pi | hermes | openclaw | factory | devin | antigravity | goose). Set by handler.ts from --cli. */
   cli?: IntegrationType;
+  /**
+   * The settings file this hook was installed in, as the hook process resolved
+   * it from the agent's own environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * `HERMES_HOME`, …). Absent when it could not tell. The always-on guard
+   * protects it even where it sits outside every directory the guard knows.
+   */
+  agentSettingsPath?: string;
 }
 
 export interface ClaudeSettings {

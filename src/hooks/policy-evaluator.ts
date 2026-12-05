@@ -121,7 +121,13 @@ export function readPackPolicyParams(
   // Case-insensitively: the id reaches here from a manifest and from a source
   // somebody typed, and GitHub treats `failproofai/policies` and
   // `FailproofAI/policies` as one repository.
-  if (packId.toLowerCase() === CORE_SOURCE.toLowerCase()) return policyParams[policyName];
+  if (packId.toLowerCase() === CORE_SOURCE.toLowerCase()) {
+    // Both spellings the compiled builtins accepted, in their order: the
+    // namespaced `failproofai/<name>` before the bare name. Without the first, a
+    // machine that saved `policyParams["failproofai/block-sudo"]` kept its
+    // allowance until the pack replaced the builtin, then silently lost it.
+    return policyParams[`${DEFAULT_POLICY_NAMESPACE}/${policyName}`] ?? policyParams[policyName];
+  }
   return undefined;
 }
 
@@ -433,9 +439,10 @@ function formatDeny(
     displayTool = "operation";
   }
   // Jev's reason is its own sentences, ending in "."; no user configured the check.
-  const blockedMessage = byJev
-    ? `Blocked ${displayTool} by failproofai because: ${reason.replace(/[.\s]+$/, "")}, as flagged by Jev semantic review`
-    : `Blocked ${displayTool} by failproofai because: ${reason}, as per the policy configured by the user`;
+  const because = byJev
+    ? `because: ${reason.replace(/[.\s]+$/, "")}, as flagged by Jev semantic review`
+    : `because: ${reason}, as per the policy configured by the user`;
+  const blockedMessage = `Blocked ${displayTool} by failproofai ${because}`;
 
   // Cursor's hook protocol expects a flat `{permission, user_message,
   // agent_message}` shape for any blocking decision, regardless of which
@@ -818,10 +825,12 @@ function formatDeny(
         decision: "deny",
       };
     }
+    // additionalContext only adds a note: the output has already reached the
+    // model, so do not tell it the call was blocked.
     const response = {
       hookSpecificOutput: {
         hookEventName: eventType,
-        additionalContext: blockedMessage,
+        additionalContext: `Flagged ${displayTool} output by failproofai ${because}`,
       },
     };
     return {

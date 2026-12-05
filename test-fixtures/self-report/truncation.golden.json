@@ -1,0 +1,29 @@
+{
+  "comment": "How text is cut to 2000 characters, counted in Unicode code points (never UTF-16 units, never through a surrogate pair). input = pad_char repeated pad times + tail; the recorded value = the same pad + expected_tail. Every implementation (CLI, daemon, both SDKs) tests its plain code-point cut against `cases`.",
+  "max": 2000,
+  "cases": [
+    {"pad_char": "a", "pad": 1999, "tail": "😀 and more text", "expected_tail": "😀"},
+    {"pad_char": "a", "pad": 1998, "tail": "😀😀😀", "expected_tail": "😀😀"},
+    {"pad_char": "a", "pad": 2000, "tail": "😀", "expected_tail": ""},
+    {"pad_char": "a", "pad": 1999, "tail": "éè", "expected_tail": "é"},
+    {"pad_char": "😀", "pad": 2000, "tail": "x", "expected_tail": ""},
+    {"pad_char": "😀", "pad": 1999, "tail": "中文", "expected_tail": "中"},
+    {"pad_char": "a", "pad": 0, "tail": "short 😀", "expected_tail": "short 😀"}
+  ],
+  "detail_cut": {
+    "comment": "A report's DETAIL is cut to `max` code points without leaving part of a token at the end: a credential running past the cut would be kept as a fragment no secret scrubber recognises. If the code point right after the cut is not whitespace, the trailing run of non-whitespace is dropped; then trailing whitespace is dropped; an empty result is `marker`. Whitespace is exactly the characters in `whitespace`. Text that fits is kept whole. input and expected are lists of [text, repeat] joined in order. Every implementation's detail path (CLI hook and stdio, daemon HTTP, both SDKs) is tested against these.",
+    "marker": "[detail cut]",
+    "whitespace": " \t\n\r\f\u000b",
+    "cases": [
+      {"name": "fits", "input": [["short 😀", 1]], "expected": [["short 😀", 1]]},
+      {"name": "exactly max, one run", "input": [["a", 2000]], "expected": [["a", 2000]]},
+      {"name": "cut lands before a space", "input": [["a", 2000], [" more", 1]], "expected": [["a", 2000]]},
+      {"name": "a JWT straddling the cut", "input": [["token ", 1], ["eyJhbGciOiJIUzI1NiJ9.eyJ", 1], ["a", 2500], [".sig rejected", 1]], "expected": [["token", 1]]},
+      {"name": "one token longer than max", "input": [["eyJhbGciOiJIUzI1NiJ9.eyJ", 1], ["a", 3000], [".sig", 1]], "expected": [["[detail cut]", 1]]},
+      {"name": "cut lands just after a space", "input": [["a", 1999], [" ", 1], ["b", 10]], "expected": [["a", 1999]]},
+      {"name": "an emoji run past the cut", "input": [["x ", 1], ["😀", 2100]], "expected": [["x", 1]]},
+      {"name": "a newline before the token", "input": [["line one\n", 1], ["k", 2500]], "expected": [["line one", 1]]},
+      {"name": "trailing whitespace before the cut", "input": [["a b", 1], [" ", 1997], ["c", 5]], "expected": [["a b", 1]]}
+    ]
+  }
+}

@@ -17,10 +17,11 @@
  * Refs: https://cursor.com/docs/hooks (env: CURSOR_PROJECT_DIR,
  * CURSOR_TRANSCRIPT_PATH; transcript format intentionally unspecified).
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { decodeFolderName, encodeFolderName } from "./paths";
+import { readRegularFile } from "./read-regular-file";
 import type { ProjectFolder, SessionFile } from "./projects";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
@@ -100,12 +101,8 @@ async function findFirstUsableMeta(
   for (const name of candidates) {
     const path = join(dir, name);
     if ((await statMtime(path)) === null) continue;
-    let text: string;
-    try {
-      text = await readFile(path, "utf-8");
-    } catch {
-      continue;
-    }
+    const text = await readRegularFile(path);
+    if (text === null) continue;
     const cwd = parseCwdFromMetaText(text);
     if (cwd) return { path, cwd };
   }

@@ -5,7 +5,7 @@
  * SQLite transcripts as synthetic dashboard "projects" grouped by
  * (agentId, channel).
  */
-import { readFileSync } from "node:fs";
+import { readRegularFileSync } from "./read-regular-file";
 import { join } from "node:path";
 import { runtimeCache } from "./runtime-cache";
 import {
@@ -61,9 +61,11 @@ function readSessionsIndex(agentId: string): Map<string, SessionIndexMeta> {
     "sessions",
     "sessions.json",
   );
+  const bytes = readRegularFileSync(indexPath);
+  if (bytes === null) return out;
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(indexPath, "utf-8"));
+    raw = JSON.parse(bytes.toString("utf-8"));
   } catch {
     return out;
   }

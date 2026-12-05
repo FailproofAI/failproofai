@@ -9,7 +9,7 @@
 
 import { useState, useMemo, useEffect, useRef } from "react";
 import { SessionFile } from "@/lib/projects";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, newestFirst } from "@/lib/format-date";
 import {
   FILTER_PRESETS,
   ITEMS_PER_PAGE,
@@ -83,7 +83,7 @@ export default function SessionsList({ files, projectName }: SessionsListProps) 
   const filteredFiles = useMemo(() => {
     const byDate = filterByDate(normalizedFiles, filterPreset, dateRange);
     const byId = filterBySessionId(byDate, sessionIdFilter);
-    return byId.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+    return byId.sort((a, b) => newestFirst(a.lastModified.getTime(), b.lastModified.getTime()));
   }, [normalizedFiles, sessionIdFilter, filterPreset, dateRange]);
 
   const totalPages = Math.max(1, Math.ceil(filteredFiles.length / ITEMS_PER_PAGE));

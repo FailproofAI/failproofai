@@ -382,7 +382,13 @@ def test_sandbox_slot_wait_counts_against_the_timeout(monkeypatch):
         thread.join(timeout=15)
     elapsed = _time.monotonic() - started
 
-    assert errors == ["EvaluationTimeout"] * 3, errors
+    # The holder is killed by its budget. A run queued behind it either never
+    # gets a slot (SandboxSlotTimeout, an EvaluationTimeout) or gets one with a
+    # sliver of budget left and is killed like the holder; which is timing.
+    # test_a_held_slot_times_out_as_a_slot_wait pins the slot wait itself.
+    assert set(errors) <= {"EvaluationTimeout", "SandboxSlotTimeout"}, errors
+    assert len(errors) == 3, errors
+    assert issubclass(_source.SandboxSlotTimeout, _source.EvaluationTimeout)
     # Bounded by ~one budget, NOT three serialized ones — proving the queued runs
     # timed out on slot acquisition instead of each waiting then running in turn.
     assert elapsed < 2.5, f"queued sandboxes were not bounded by the timeout: {elapsed:.2f}s"
@@ -428,3 +434,18 @@ def test_comprehension_body_can_read_session():
         "reasoning=str([session.event_count for i in range(1)]))"
     )(Session(event_count=3))
     assert result.reasoning == "[3]"
+
+
+def test_a_held_slot_times_out_as_a_slot_wait(monkeypatch):
+    # Deterministic: the only slot is held, so the run can never start.
+    import threading
+
+    from failproofai_sdk.evaluator import source as _source
+
+    slots = threading.Semaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(_source, "_SANDBOX_SLOTS", slots)
+    evaluate = compile_evaluator("EvalResult(score=Score(1.0))", timeout_seconds=0.2)
+    with pytest.raises(_source.SandboxSlotTimeout):
+        evaluate(Session())
+    assert issubclass(_source.SandboxSlotTimeout, _source.EvaluationTimeout)

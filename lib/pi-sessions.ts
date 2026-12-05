@@ -46,12 +46,14 @@
  * assistant content must not be assumed homogeneous.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile } from "./read-regular-file";
 import {
   baseEntry,
+  isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -227,7 +229,9 @@ export async function parsePiLog(
     const line = lines[i];
     let raw: PiSessionRecord;
     try {
-      raw = JSON.parse(line) as PiSessionRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as PiSessionRecord;
     } catch {
       continue;
     }
@@ -235,10 +239,8 @@ export async function parsePiLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestampStr = raw.timestamp;
-    if (!timestampStr) continue;
-    const date = new Date(timestampStr);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
     const timestamp = date.toISOString();
 
     const recType = raw.type;
@@ -357,13 +359,8 @@ export interface PiSessionLogData {
 export async function getPiSessionLog(sessionId: string): Promise<PiSessionLogData | null> {
   const filePath = findPiTranscript(sessionId);
   if (!filePath) return null;
-  let fileContent: string;
-  try {
-    fileContent = await readFile(filePath, "utf-8");
-  } catch {
-    // The file vanished between findPiTranscript and read — fall open.
-    return null;
-  }
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   let parsed: PiParseResult;
   try {
     parsed = await parsePiLog(fileContent, "session");

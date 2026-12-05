@@ -19,7 +19,7 @@
  * missing `~/.pi/` returns `[]`, and a malformed JSONL falls open without
  * surfacing the session.
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { encodeFolderName } from "./paths";
@@ -28,6 +28,7 @@ import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
 import { logWarn } from "./logger";
+import { readRegularFile } from "./read-regular-file";
 
 /** Filename pattern for a Pi session JSONL: `<iso-timestamp>_<uuid>.jsonl`. */
 const SESSION_FILE_RE = /^[\d-]+T[\d-]+Z_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
@@ -64,12 +65,9 @@ async function statMtime(path: string): Promise<Date | null> {
  *  its `cwd` field. Returns null on read/parse failure or when the first
  *  record isn't `{type: "session"}`. */
 async function readSessionCwd(filePath: string): Promise<string | null> {
-  let text: string;
-  try {
-    text = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  // No size cap: real transcripts can be large.
+  const text = await readRegularFile(filePath, Infinity);
+  if (text === null) return null;
   const firstLine = text.indexOf("\n") >= 0 ? text.slice(0, text.indexOf("\n")) : text;
   if (!firstLine) return null;
   try {

@@ -33,6 +33,7 @@ import { useUrlParams } from "@/lib/use-url-params";
 import { pageToParam, paramToPage } from "@/lib/url-filter-serializers";
 import { getCliLabel, getCliBadgeClasses, KNOWN_CLI_IDS, isKnownCli, type CliId } from "@/lib/cli-registry";
 import { enforcementFor } from "@/src/hooks/enforcement-capability";
+import { activityRowKeys } from "@/lib/activity-row-key";
 import { formatRelativeTime } from "@/lib/format-duration";
 import { Button } from "@/components/ui/button";
 
@@ -479,7 +480,7 @@ function ActivityTab({
   const [page, setPage] = useState(() => paramToPage(url.get("page")));
   const [data, setData] = useState<HookActivityPayload | null>(null);
   const [activePauses, setActivePauses] = useState<ActivePause[]>([]);
-  const [expandedRow, setExpandedRow] = useState<number | null>(null);
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
   const [filterDecision, setFilterDecision] = useState<"" | "allow" | "deny" | "instruct">(() => {
     const v = url.get("decision");
@@ -605,17 +606,17 @@ function ActivityTab({
   }, [filterDecision, filterEventType, filterPolicy, filterSessionId, filterCli]);
 
   const items = data?.entries ?? [];
+  const rowKeys = activityRowKeys(items);
   const totalPages = data?.totalPages ?? 1;
 
-  const toggleRow = (idx: number) => {
+  const toggleRow = (key: string, item: (typeof items)[number]) => {
     setExpandedRow((prev) => {
-      const next = prev === idx ? null : idx;
-      const item = items[idx];
+      const next = prev === key ? null : key;
       capture("activity_row_toggled", {
         expanded: next !== null,
-        decision: item?.decision ?? null,
-        policy_name: item?.policyName ?? null,
-        event_type: item?.eventType ?? null,
+        decision: item.decision ?? null,
+        policy_name: item.policyName ?? null,
+        event_type: item.eventType ?? null,
       });
       return next;
     });
@@ -801,12 +802,13 @@ function ActivityTab({
               <tbody className="divide-y divide-border/30">
                 {items.map((item, i) => {
                   const isDeny = item.decision === "deny";
-                  const isExpanded = expandedRow === i;
+                  const rowKey = rowKeys[i];
+                  const isExpanded = expandedRow === rowKey;
                   const isInstruct = item.decision === "instruct";
                   return (
-                    <React.Fragment key={`${item.timestamp}-${i}`}>
+                    <React.Fragment key={rowKey}>
                       <tr
-                        onClick={() => toggleRow(i)}
+                        onClick={() => toggleRow(rowKey, item)}
                         className={`activity-data-row cursor-pointer transition-colors ${
                           isDeny
                             ? "bg-red-500/[0.03] hover:bg-red-500/[0.07] border-l-2 border-l-red-500/40"
@@ -818,11 +820,20 @@ function ActivityTab({
                         } ${isExpanded ? "bg-muted/20" : ""}`}
                       >
                         <td className="px-4 py-2">
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ${
-                              isExpanded ? "rotate-0" : "-rotate-90"
-                            }`}
-                          />
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); toggleRow(rowKey, item); }}
+                            aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? "Collapse" : "Expand"} hook event details: ${[item.eventType, item.toolName].filter(Boolean).join(" ")}, ${formatAbsoluteTime(item.timestamp)}`}
+                            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-sm"
+                          >
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ${
+                                isExpanded ? "rotate-0" : "-rotate-90"
+                              }`}
+                              aria-hidden="true"
+                            />
+                          </button>
                         </td>
                         <td
                           className="px-3 py-2 text-muted-foreground whitespace-nowrap"
@@ -1377,8 +1388,9 @@ function PoliciesTab({ onHooksInstallChange }: { onHooksInstallChange?: (install
     startTransition(async () => {
       try {
         setActionError(null);
-        if (toInstall.length > 0) await installHooksWebAction("user", toInstall);
+        const installed = toInstall.length > 0 ? await installHooksWebAction("user", toInstall) : {};
         if (toRemove.length > 0) await removeHooksWebAction("user", toRemove);
+        if (installed?.error) fireActionError("cli_apply", installed.error);
       } catch (e) {
         fireActionError("cli_apply", e instanceof Error ? e.message : "Failed to apply changes.");
       } finally {
@@ -1400,7 +1412,8 @@ function PoliciesTab({ onHooksInstallChange }: { onHooksInstallChange?: (install
     startTransition(async () => {
       try {
         setActionError(null);
-        await installHooksWebAction("user", targets);
+        const installed = await installHooksWebAction("user", targets);
+        if (installed?.error) fireActionError("cli_reinstall", installed.error);
       } catch (e) {
         fireActionError("cli_reinstall", e instanceof Error ? e.message : "Failed to reinstall.");
       } finally {

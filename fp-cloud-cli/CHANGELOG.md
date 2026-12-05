@@ -1,14 +1,14 @@
 # Changelog — `fp` CLI
 
-## 0.0.4b0 — 2026-11-16
+## 0.0.4 — 2026-12-02
 
-Open for the next release. `0.0.3` published on 2026-11-16 and the `bump` job
-moved the version here automatically; nothing has landed against `0.0.4b0` yet.
-Add entries as changes merge — this section becomes the GitHub Release body when
-it ships.
+### Removed
+
+- **`fp login` no longer signs in with an emailed code: it signs in from a link, or you use an API key.** The Tab key to switch to email is gone. `--email` / `-e` sends nothing and exits `2`, saying what to use instead. Without a terminal, or with `--json`, the link is printed on stderr and the command waits for someone to authorize it, up to 10 minutes; stdout still holds only the answer. Where nobody can open a link, use an API key (`--api-key` / `FP_API_KEY`). If a link can't be had, `fp login` says to try again in a minute; a self-hosted install too old to have login links has to be upgraded first. (#1126)
 
 ### Fixed
 
+- Preserve bracketed units in Cloud CLI query results, so column labels like `latency [ms]` keep their units in the terminal (#1031).
 - Plain `http://` is refused for a dashboard URL on any host but `localhost` and loopback addresses, whether it comes from `--base-url`, `FP_DASHBOARD_URL` or the saved config: every request carries your session, an API key or a sign-in code, and over plain http anyone on the network path could read them. `fp logout` still clears a session saved against such a URL, without sending it to the server. (#1057)
 
 ## 0.0.3 — 2026-11-16

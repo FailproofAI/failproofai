@@ -36,7 +36,7 @@ import { runHermesUpdateMigration } from "../../src/hooks/hermes-update";
 import { FAILPROOFAI_HOOK_MARKER } from "../../src/hooks/types";
 
 const ORIG_CWD = process.cwd();
-const PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py"];
+const PLUGIN_FILES = ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"];
 
 let tempDir: string;
 let packageRoot: string;
@@ -158,7 +158,7 @@ describe("linked Hermes plugin install", () => {
     // plugin.yaml says name: failproofai. Neither is proof of ownership.
     const lookalike = resolve(tempDir, "vendor", "hermes-plugin");
     mkdirSync(lookalike, { recursive: true });
-    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       writeFileSync(resolve(lookalike, f), f === "plugin.yaml" ? "name: failproofai\n" : "# not ours\n");
     }
     mkdirSync(resolve(home(), "plugins"), { recursive: true });
@@ -174,7 +174,7 @@ describe("linked Hermes plugin install", () => {
     const pkg = resolve(tempDir, "prefix", "lib", "node_modules", "failproofai");
     mkdirSync(resolve(pkg, "hermes-plugin"), { recursive: true });
     writeFileSync(resolve(pkg, "package.json"), JSON.stringify({ name: "failproofai", version: "1.0.9-beta.1" }));
-    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py"]) {
+    for (const f of ["plugin.yaml", "__init__.py", "client.py", "ledger.py", "self_report.py"]) {
       writeFileSync(resolve(pkg, "hermes-plugin", f), f === "plugin.yaml" ? "name: failproofai\n" : "#\n");
     }
     mkdirSync(resolve(home(), "plugins"), { recursive: true });

@@ -117,7 +117,7 @@
  * pass. What it does promise is that the formats seen leaking in practice — the
  * 25-character `sk-` gateway keys among them — do not.
  */
-import { SECRET_PATTERNS } from "../builtin-policies";
+import { SECRET_PATTERNS } from "../secret-patterns";
 
 export interface Redacted {
   text: string;

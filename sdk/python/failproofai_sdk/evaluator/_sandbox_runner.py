@@ -27,6 +27,7 @@ def _main() -> int:
             handle.read()
         )
     # Imported here, in the child, so the import cost is never on the worker's path.
+    from failproofai_sdk.evaluator.authoring import _has_no_results
     from failproofai_sdk.evaluator.protocol import SessionTranscript
     from failproofai_sdk.evaluator.source import (
         SANDBOX_MAX_RESULT_BYTES,
@@ -45,7 +46,9 @@ def _main() -> int:
         # enforces the 25-result limit + field validation, so a huge result
         # (`metrics={str(x):1 for x in range(100000)}`) raises here instead of
         # being serialized and shipped to the parent.
-        if kind == "evaluator":
+        # An empty result has nothing to bound, and is sent back as is: the
+        # runtime reports it as a missing primary result, not as ValueError.
+        if kind == "evaluator" and not _has_no_results(result):
             result.result_items(eval_key or "result")
         payload = pickle.dumps(("ok", result))
         if len(payload) > SANDBOX_MAX_RESULT_BYTES:

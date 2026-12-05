@@ -31,12 +31,14 @@
  *   https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
+import { readRegularFile, readRegularFileSync } from "./read-regular-file";
 import {
   baseEntry,
+  isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -111,7 +113,8 @@ export function findCopilotWorkspace(sessionId: string): string | null {
  */
 function readYamlScalar(path: string, key: string): string | undefined {
   try {
-    const text = readFileSync(path, "utf-8");
+    const text = readRegularFileSync(path)?.toString("utf-8");
+    if (text === undefined) return undefined;
     const re = new RegExp(`^${key}\\s*:\\s*(.+?)\\s*$`, "m");
     const m = text.match(re);
     if (!m) return undefined;
@@ -180,7 +183,9 @@ export async function parseCopilotLog(
     const line = lines[i];
     let raw: CopilotRecord;
     try {
-      raw = JSON.parse(line) as CopilotRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CopilotRecord;
     } catch {
       continue;
     }
@@ -188,10 +193,8 @@ export async function parseCopilotLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestampStr = raw.timestamp;
-    if (!timestampStr) continue;
-    const date = new Date(timestampStr);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
     const timestamp = date.toISOString();
 
     const recType = raw.type;
@@ -340,12 +343,8 @@ export async function getCopilotSessionLog(sessionId: string): Promise<CopilotSe
   // findCopilotTranscript only proves existence at lookup time; the file can be
   // removed/rotated before this readFile lands. Preserve the nullable contract
   // instead of throwing into the session page.
-  let fileContent: string;
-  try {
-    fileContent = await readFile(filePath, "utf-8");
-  } catch {
-    return null;
-  }
+  const fileContent = await readRegularFile(filePath, Infinity);
+  if (fileContent === null) return null;
   const { entries, rawLines, cwd } = await parseCopilotLog(fileContent, "session");
   // Fall back to workspace.yaml if events.jsonl didn't expose a session.start.
   const resolvedCwd = cwd ?? readCopilotWorkspaceCwd(sessionId);

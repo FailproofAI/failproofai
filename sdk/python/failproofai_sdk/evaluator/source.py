@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextvars
 import hashlib
 import os
 import pickle
@@ -123,6 +124,35 @@ class EvaluationTimeout(Exception):
     """
 
 
+# Set by the condition phase around one condition (#2221): the sandbox that runs
+# it sets this event once that condition's subprocess is launched, so a timer
+# that fires before then knows nothing of the condition ran, however late the
+# thread was scheduled or long the slot wait was.
+_SANDBOX_LAUNCHED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "failproofai_sandbox_launched", default=None
+)
+
+
+def mark_sandbox_launched() -> None:
+    """Note that this call's sandbox subprocess is running.
+
+    For a replacement of ``_run_sandboxed`` (the managed evaluator's) to call
+    once its own subprocess is launched, as ``_run_sandboxed`` does.
+    """
+    launched = _SANDBOX_LAUNCHED.get()
+    if launched is not None:
+        launched.set()
+
+
+class SandboxSlotTimeout(EvaluationTimeout):
+    """No sandbox slot came free within the budget; nothing was run.
+
+    An ``EvaluationTimeout``, so every existing handler still treats it as one.
+    The condition phase tells it apart: waiting behind other sandboxes is the
+    worker's load, never the condition author's error.
+    """
+
+
 class EvaluationSandboxUnavailable(Exception):
     """The killable-process sandbox could not be established.
 
@@ -210,12 +240,12 @@ def _run_sandboxed(
         deadline = time.monotonic() + wall_timeout
         acquire_timeout = deadline - time.monotonic()
         if acquire_timeout <= 0 or not _SANDBOX_SLOTS.acquire(timeout=acquire_timeout):
-            raise EvaluationTimeout("evaluation timed out waiting for a sandbox slot")
+            raise SandboxSlotTimeout("evaluation timed out waiting for a sandbox slot")
         try:
             if deadline - time.monotonic() <= 0:
                 # Slot acquired exactly at the deadline: a child launched now could
                 # only be killed immediately, so do not spawn one at all.
-                raise EvaluationTimeout("evaluation timed out waiting for a sandbox slot")
+                raise SandboxSlotTimeout("evaluation timed out waiting for a sandbox slot")
             try:
                 proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
                     [sys.executable, "-m", "failproofai_sdk.evaluator._sandbox_runner", path],
@@ -228,6 +258,7 @@ def _run_sandboxed(
                 raise EvaluationSandboxUnavailable(
                     f"could not start the evaluation sandbox: {error}"
                 ) from error
+            mark_sandbox_launched()
             out_fd = proc.stdout.fileno()
             try:
                 while True:
@@ -654,6 +685,90 @@ def compile_condition(
         )
 
     return condition
+
+
+def agent_id_condition(source: str) -> Callable[[Any], bool] | None:
+    """A condition that only compares ``session.agent_id`` with string literals,
+    as an in-process function; ``None`` for anything else.
+
+    Most hosted conditions only pick the agent an evaluation applies to
+    (``session.agent_id == "billing"``, ``session.agent_id in ("a", "b")``),
+    and each one cost a sandbox process and a copy of the whole transcript. These
+    run no customer code: the AST is matched against a closed grammar and
+    evaluated here with plain string comparisons, so they take no sandbox slot
+    and no lease time.
+
+    Grammar: ``session.agent_id ==|!= "x"`` (either side),
+    ``session.agent_id in|not in (<string literals>)`` (tuple, list or set),
+    and ``and`` / ``or`` / ``not`` over those. The source is validated exactly
+    as ``compile_condition`` validates it, so a rejected source is still rejected.
+    """
+    if not isinstance(source, str):
+        return None
+    try:
+        tree = ast.parse(source, mode="eval")
+    except SyntaxError:
+        return None
+    test = _agent_id_test(tree.body)
+    if test is None:
+        return None
+    _compile(source, field_name="condition_source", maximum=MAX_CONDITION_SOURCE_BYTES)
+
+    def condition(session: Any) -> bool:
+        return test(session.agent_id)
+
+    return condition
+
+
+def _is_agent_id(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "agent_id"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "session"
+    )
+
+
+def _string_constant(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _agent_id_test(node: ast.AST) -> Callable[[Any], bool] | None:
+    if isinstance(node, ast.BoolOp):
+        parts = [_agent_id_test(value) for value in node.values]
+        if any(part is None for part in parts):
+            return None
+        if isinstance(node.op, ast.And):
+            return lambda agent_id: all(part(agent_id) for part in parts)
+        return lambda agent_id: any(part(agent_id) for part in parts)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        inner = _agent_id_test(node.operand)
+        return None if inner is None else (lambda agent_id: not inner(agent_id))
+    if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+        return None
+    op, left, right = node.ops[0], node.left, node.comparators[0]
+    if isinstance(op, (ast.Eq, ast.NotEq)):
+        if _is_agent_id(right):
+            left, right = right, left
+        value = _string_constant(right)
+        if not _is_agent_id(left) or value is None:
+            return None
+        if isinstance(op, ast.Eq):
+            return lambda agent_id: agent_id == value
+        return lambda agent_id: agent_id != value
+    if isinstance(op, (ast.In, ast.NotIn)) and _is_agent_id(left):
+        if not isinstance(right, (ast.Tuple, ast.List, ast.Set)):
+            return None
+        values = [_string_constant(item) for item in right.elts]
+        if any(value is None for value in values):
+            return None
+        members = frozenset(values)
+        if isinstance(op, ast.In):
+            return lambda agent_id: agent_id in members
+        return lambda agent_id: agent_id not in members
+    return None
 
 
 def compile_evaluator(

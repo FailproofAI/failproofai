@@ -5,6 +5,7 @@
  * binary as a subprocess (no mocks). Each test runs against an isolated
  * fixture HOME so we don't pollute the user's ~/.codex/.
  */
+import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -39,17 +40,20 @@ function createCodexEnv(): { home: string; cwd: string; cleanup: () => void } {
   };
 }
 
-function writeConfig(cwd: string, enabledPolicies: string[]): void {
+function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void {
   const configPath = resolve(cwd, ".failproofai", "policies-config.json");
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify({ enabledPolicies }, null, 2));
+  // Policies ship as a pack; install it into this fixture's HOME too.
+  const named = enabledPolicies.filter((n) => n !== "block-failproofai-commands");
+  if (named.length > 0) installPolicyPackFixture(home, named);
 }
 
 describe("E2E: Codex integration — hook protocol", () => {
   it("PreToolUse: block-sudo denies via hookSpecificOutput.permissionDecision", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PreToolUse",
         CodexPayloads.preToolUse.bash("sudo apt install foo", env.cwd),
@@ -64,7 +68,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PreToolUse: snake_case --hook value (pre_tool_use) is canonicalized", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "pre_tool_use",
         CodexPayloads.preToolUse.bash("sudo rm -rf /", env.cwd),
@@ -82,7 +86,7 @@ describe("E2E: Codex integration — hook protocol", () => {
     try {
       // block-read-outside-cwd checks isAgentSettingsFile, which now covers
       // both .claude/settings*.json and .codex/hooks.json.
-      writeConfig(env.cwd, ["block-read-outside-cwd"]);
+      writeConfig(env.home, env.cwd, ["block-read-outside-cwd"]);
       const settingsPath = resolve(env.cwd, ".codex", "hooks.json");
       const result = runHook(
         "PreToolUse",
@@ -98,7 +102,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PostToolUse: deny emits a top-level {decision:\"block\"}, not additionalContext", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["sanitize-jwt"]);
+      writeConfig(env.home, env.cwd, ["sanitize-jwt"]);
       const result = runHook(
         "PostToolUse",
         CodexPayloads.postToolUse.bash(
@@ -117,7 +121,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("PermissionRequest: deny uses hookSpecificOutput.decision.behavior shape", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       const result = runHook(
         "PermissionRequest",
         CodexPayloads.permissionRequest.bash("sudo rm /", env.cwd),
@@ -132,7 +136,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("UserPromptSubmit: allow when no policy matches", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, []);
+      writeConfig(env.home, env.cwd, []);
       const result = runHook(
         "UserPromptSubmit",
         CodexPayloads.userPromptSubmit("Just a normal user prompt", env.cwd),
@@ -147,7 +151,7 @@ describe("E2E: Codex integration — hook protocol", () => {
   it("activity entry tags decision with integration: codex", () => {
     const env = createCodexEnv();
     try {
-      writeConfig(env.cwd, ["block-sudo"]);
+      writeConfig(env.home, env.cwd, ["block-sudo"]);
       runHook(
         "PreToolUse",
         CodexPayloads.preToolUse.bash("sudo cat /etc/passwd", env.cwd),
@@ -160,6 +164,25 @@ describe("E2E: Codex integration — hook protocol", () => {
       const last = JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
       expect(last.integration).toBe("codex");
       expect(last.decision).toBe("deny");
+    } finally {
+      env.cleanup();
+    }
+  });
+});
+
+describe("E2E: Codex integration — native apply_patch", () => {
+  const patchOf = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch", ""].join("\n");
+
+  it("PreToolUse: a native patch to project files is allowed", () => {
+    const env = createCodexEnv();
+    try {
+      writeConfig(env.home, env.cwd, []);
+      const patch = patchOf("*** Update File: src/app.ts", "@@", "-a", "+b", "*** Add File: node_modules/.bin/my-tool", "+exit 0");
+      const result = runHook("PreToolUse", CodexPayloads.preToolUse.applyPatch(patch, env.cwd), {
+        homeDir: env.home,
+        cli: "codex",
+      });
+      assertAllow(result);
     } finally {
       env.cleanup();
     }

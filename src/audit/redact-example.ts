@@ -42,7 +42,7 @@
  */
 import { homedir } from "node:os";
 
-import { SECRET_PATTERNS } from "../hooks/builtin-policies";
+import { SECRET_PATTERNS } from "../hooks/secret-patterns";
 
 /** Longest example we let through, after redaction. */
 export const REDACTED_EXAMPLE_MAX_CHARS = 160;

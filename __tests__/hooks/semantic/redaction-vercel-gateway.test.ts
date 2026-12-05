@@ -19,7 +19,7 @@
  * credential-shaped appears literally in a test source.
  */
 import { describe, expect, it } from "vitest";
-import { SECRET_PATTERNS } from "../../../src/hooks/builtin-policies";
+import { SECRET_PATTERNS } from "../../../src/hooks/secret-patterns";
 import { redactSecrets } from "../../../src/hooks/semantic/redact";
 import { ALNUM, prng, rnd } from "./redaction-fixtures";
 

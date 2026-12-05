@@ -52,6 +52,8 @@ import { homedir } from "node:os";
 import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
+  isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -227,7 +229,9 @@ export async function parsePiLog(
     const line = lines[i];
     let raw: PiSessionRecord;
     try {
-      raw = JSON.parse(line) as PiSessionRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as PiSessionRecord;
     } catch {
       continue;
     }
@@ -235,10 +239,8 @@ export async function parsePiLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestampStr = raw.timestamp;
-    if (!timestampStr) continue;
-    const date = new Date(timestampStr);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
     const timestamp = date.toISOString();
 
     const recType = raw.type;

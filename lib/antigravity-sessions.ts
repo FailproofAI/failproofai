@@ -33,7 +33,6 @@ import { join } from "node:path";
 import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
-  formatTimestamp,
   parseRawLines,
   type LogEntry,
   type UserEntry,
@@ -102,7 +101,8 @@ export function antigravityLinesToLogEntries(
   const entries: LogEntry[] = [];
   // FIFO of pending tool_use blocks keyed by uppercased tool name, so a later
   // RUN_COMMAND-type result step attaches to the right run_command call.
-  const pendingByType = new Map<string, Array<{ block: ToolUseBlock; startMs: number }>>();
+  // A dropped call keeps a null slot so its result cannot attach to a later call.
+  const pendingByType = new Map<string, Array<{ block: ToolUseBlock; startMs: number } | null>>();
   const baseMs = Date.now();
 
   for (let i = 0; i < lines.length; i++) {
@@ -112,15 +112,16 @@ export function antigravityLinesToLogEntries(
     if (!type || ANTIGRAVITY_META_STEP_TYPES.has(type)) continue;
 
     const date = toDate(line.created_at, baseMs + i);
-    const timestamp = date.toISOString();
+    const timestampMs = date.getTime();
     const stepIndex = typeof line.step_index === "number" ? line.step_index : i;
     const raw: Record<string, unknown> = {
       uuid: `antigravity-${stepIndex}`,
       parentUuid: null,
     };
-    const base = baseEntry(raw, timestamp, date, source);
+    const base = Number.isNaN(timestampMs) ? undefined : baseEntry(raw, date.toISOString(), date, source);
 
     if (type === "USER_INPUT") {
+      if (!base) continue;
       const text = typeof line.content === "string" ? line.content : "";
       entries.push({
         type: "user",
@@ -140,17 +141,21 @@ export function antigravityLinesToLogEntries(
           const call = line.tool_calls[j];
           if (!isPlainObject(call)) continue;
           const name = typeof call.name === "string" ? call.name : "tool";
-          const input = isPlainObject(call.args) ? call.args : {};
-          const id = `${name}-${stepIndex}-${j}`;
-          const block: ToolUseBlock = { type: "tool_use", id, name, input };
-          blocks.push(block);
           const key = name.toUpperCase();
           const queue = pendingByType.get(key) ?? [];
-          queue.push({ block, startMs: date.getTime() });
+          if (base) {
+            const input = isPlainObject(call.args) ? call.args : {};
+            const id = `${name}-${stepIndex}-${j}`;
+            const block: ToolUseBlock = { type: "tool_use", id, name, input };
+            blocks.push(block);
+            queue.push({ block, startMs: timestampMs });
+          } else {
+            queue.push(null);
+          }
           pendingByType.set(key, queue);
         }
       }
-      if (blocks.length === 0) continue;
+      if (!base || blocks.length === 0) continue;
       entries.push({
         type: "assistant",
         ...base,
@@ -162,13 +167,14 @@ export function antigravityLinesToLogEntries(
     // Any other step type is a tool-result step whose `type` is the uppercased
     // tool name (e.g. RUN_COMMAND for a run_command call). Pair it back onto the
     // oldest matching pending tool_use block.
-    const queue = pendingByType.get(type);
-    if (queue && queue.length > 0) {
-      const { block, startMs } = queue.shift()!;
-      const durationMs = Math.max(0, date.getTime() - startMs);
+    const pending = pendingByType.get(type)?.shift();
+    if (!base || pending === null) continue;
+    if (pending) {
+      const { block, startMs } = pending;
+      const durationMs = Math.max(0, timestampMs - startMs);
       block.result = {
-        timestamp,
-        timestampFormatted: formatTimestamp(date),
+        timestamp: base.timestamp,
+        timestampFormatted: base.timestampFormatted,
         content: typeof line.content === "string" ? line.content : "",
         durationMs,
         durationFormatted: formatDuration(durationMs),

@@ -25,6 +25,8 @@ import { runtimeCache } from "./runtime-cache";
 import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
+  isLogRecord,
+  parseSessionTimestamp,
   formatTimestamp,
   type LogEntry,
   type UserEntry,
@@ -130,7 +132,7 @@ export function findCodexTranscript(sessionId: string): string | null {
 // ── Parser ──
 
 interface CodexRecord {
-  timestamp?: string;
+  timestamp?: string | number;
   type?: string;
   payload?: Record<string, unknown>;
 }
@@ -236,7 +238,9 @@ export async function parseCodexLog(
     const line = lines[i];
     let raw: CodexRecord;
     try {
-      raw = JSON.parse(line) as CodexRecord;
+      const parsed: unknown = JSON.parse(line);
+      if (!isLogRecord(parsed)) continue;
+      raw = parsed as CodexRecord;
     } catch {
       continue;
     }
@@ -244,10 +248,9 @@ export async function parseCodexLog(
     const rawCopy = { ...(raw as Record<string, unknown>), _source: source };
     rawLines.push(rawCopy);
 
-    const timestamp = raw.timestamp;
-    if (!timestamp) continue;
-    const date = new Date(timestamp);
-    if (Number.isNaN(date.getTime())) continue;
+    const date = parseSessionTimestamp(raw.timestamp);
+    if (!date) continue;
+    const timestamp = typeof raw.timestamp === "string" ? raw.timestamp : date.toISOString();
 
     const recType = raw.type;
     const payload = raw.payload ?? {};
@@ -423,9 +426,10 @@ export async function parseCodexLog(
         const callId = payload.call_id as string | undefined;
         const block = callId ? toolUseById.get(callId) : undefined;
         if (block) {
-          const duration = payload.duration as { secs?: number; nanos?: number } | undefined;
+          const duration = isLogRecord(payload.duration) ? payload.duration : undefined;
           const durationMs = duration
-            ? (duration.secs ?? 0) * 1000 + Math.round((duration.nanos ?? 0) / 1e6)
+            ? (typeof duration.secs === "number" ? duration.secs : 0) * 1000 +
+              Math.round((typeof duration.nanos === "number" ? duration.nanos : 0) / 1e6)
             : Math.max(0, date.getTime() - (toolUseStartMs.get(callId!) ?? date.getTime()));
           const aggregated = payload.aggregated_output;
           block.result = {

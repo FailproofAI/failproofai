@@ -31,6 +31,7 @@ import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
   formatTimestamp,
+  idText,
   type LogEntry,
   type UserEntry,
   type AssistantEntry,
@@ -177,9 +178,10 @@ export function devinRowsToLogEntries(
 
     const role = typeof m.role === "string" ? m.role : "system";
     const date = messageDate(m, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
-      uuid: m.message_id != null ? String(m.message_id) : `devin-${i}`,
+      uuid: idText(m.message_id) ?? `devin-${i}`,
       parentUuid: null,
     };
     const base = baseEntry(raw, timestamp, date, source);

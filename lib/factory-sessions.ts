@@ -30,6 +30,7 @@ import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
   formatTimestamp,
+  idText,
   parseRawLines,
   type LogEntry,
   type UserEntry,
@@ -113,10 +114,11 @@ export function factoryLinesToLogEntries(
     const role = typeof m.role === "string" ? m.role : "system";
 
     const date = toDate(line.timestamp ?? m.timestamp, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
-      uuid: line.id != null ? String(line.id) : `factory-${i}`,
-      parentUuid: line.parentId != null ? String(line.parentId) : null,
+      uuid: idText(line.id) ?? `factory-${i}`,
+      parentUuid: idText(line.parentId) ?? null,
     };
     const base = baseEntry(raw, timestamp, date, source);
     const content = m.content;
@@ -129,8 +131,8 @@ export function factoryLinesToLogEntries(
           if (b.type === "text" && typeof b.text === "string") {
             blocks.push({ type: "text", text: b.text });
           } else if (b.type === "tool_use") {
-            const id = typeof b.id === "string" ? b.id : `${String(b.name ?? "tool")}-${blocks.length}`;
             const name = typeof b.name === "string" ? b.name : "tool";
+            const id = typeof b.id === "string" ? b.id : `${name}-${blocks.length}`;
             const input = isPlainObject(b.input) ? b.input : {};
             const block: ToolUseBlock = { type: "tool_use", id, name, input };
             blocks.push(block);

@@ -175,6 +175,7 @@ export function hermesRowsToLogEntries(
 
     const role = typeof m.role === "string" ? m.role : "system";
     const date = toDate(m.timestamp ?? m.time_created, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
       uuid: m.id != null ? String(m.id) : `hermes-${i}`,

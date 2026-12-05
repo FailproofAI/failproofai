@@ -27,6 +27,7 @@ import { runtimeCache } from "./runtime-cache";
 import {
   baseEntry,
   formatTimestamp,
+  idText,
   parseRawLines,
   type LogEntry,
   type UserEntry,
@@ -116,10 +117,11 @@ export function openclawLinesToLogEntries(
 
     // Outer line `timestamp` is an ISO string; message.timestamp is epoch ms.
     const date = toDate(line.timestamp ?? m.timestamp, baseMs + i);
+    if (Number.isNaN(date.getTime())) continue;
     const timestamp = date.toISOString();
     const raw: Record<string, unknown> = {
-      uuid: line.id != null ? String(line.id) : `openclaw-${i}`,
-      parentUuid: line.parentId != null ? String(line.parentId) : null,
+      uuid: idText(line.id) ?? `openclaw-${i}`,
+      parentUuid: idText(line.parentId) ?? null,
     };
     const base = baseEntry(raw, timestamp, date, source);
 
@@ -141,11 +143,8 @@ export function openclawLinesToLogEntries(
           if (b.type === "text" && typeof b.text === "string") {
             blocks.push({ type: "text", text: b.text });
           } else if (b.type === "toolCall") {
-            const id =
-              typeof b.id === "string"
-                ? b.id
-                : `${String(b.name ?? "tool")}-${blocks.length}`;
             const name = typeof b.name === "string" ? b.name : "tool";
+            const id = typeof b.id === "string" ? b.id : `${name}-${blocks.length}`;
             const input = isPlainObject(b.arguments) ? b.arguments : {};
             const block: ToolUseBlock = { type: "tool_use", id, name, input };
             blocks.push(block);

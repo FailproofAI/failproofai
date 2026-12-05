@@ -183,7 +183,7 @@ if (hookIdx >= 0) {
     // machine until `failproofai config` has installed failproofaid AND
     // written the daemonConfigured marker (Stage 4). Until then this is
     // byte-for-byte the same handleHookEvent(...) call below.
-    const { isDaemonConfigured, attemptDaemonHook } = await import("../src/hooks/daemon-client");
+    const { isDaemonConfigured, attemptDaemonHook, readDaemonOnUnavailable } = await import("../src/hooks/daemon-client");
     if (isDaemonConfigured()) {
       const { readStdinPayload } = await import("../src/hooks/read-stdin");
       const { evaluateHookEvent } = await import("../src/hooks/handler");
@@ -215,26 +215,17 @@ if (hookIdx >= 0) {
         agentSettingsPath,
       });
 
-      // On a daemon-configured machine the daemon is the ONLY evaluator. Every
-      // way of not getting an answer from it denies, and in-process evaluation
-      // is never reached from this branch — that is what "all enforcement is
-      // routed through the daemon" means, and a fallback here would be a second
-      // policy engine reachable by breaking the first.
+      // On a daemon-configured machine the daemon is the ONLY evaluator. By
+      // default (`daemon.on_unavailable = "deny"` or absent), every way of not
+      // getting an answer from it denies, and in-process evaluation is never
+      // reached from this branch — that is what "all enforcement is routed
+      // through the daemon" means, and a fallback here would be a second policy
+      // engine reachable by breaking the first.
       //
-      // The two failures still differ in what the USER has to do, so they are
-      // told apart in the message and nowhere else:
-      //
-      //   protocol-mismatch: a daemon answered, so it is alive; the CLI and the
-      //     daemon are different versions, which is what an `npm update` that
-      //     has not been followed by `failproofai config` looks like. The remedy
-      //     is an upgrade, and naming it is the difference between a one-command
-      //     fix and a support ticket. `daemonVersionSkew()` has already been
-      //     hinting this on every CLI command.
-      //
-      //   unreachable: nothing answered. A stopped service, a deleted socket and
-      //     deliberate tampering are indistinguishable from here — and a machine
-      //     where stopping one service silently disables every guardrail is not
-      //     a guarded machine.
+      // When the operator explicitly configures `daemon.on_unavailable = "allow"`,
+      // unreachable / timeout / invalid daemon failures fail open with an
+      // error-level log and an `allow-unchecked` activity record, while
+      // `protocol-mismatch` stays a hard deny (`failproofai update` fixes it).
       let result;
       if (attempt.ok) {
         result = attempt.response;
@@ -243,10 +234,24 @@ if (hookIdx >= 0) {
           attempt.failure === "protocol-mismatch"
             ? "failproofaid is running a different protocol version than this CLI, so it " +
               "cannot evaluate this call. Run `failproofai update` to update the daemon."
-            : "failproofaid could not be reached. This machine is configured to run hooks through it " +
-              "— check the daemon (see `failproofai config`) rather than retrying blindly.";
+            : attempt.failure === "timeout"
+              ? "failproofaid did not answer in time. This machine is configured to run hooks through it " +
+                "— check the daemon (see `failproofai config`) rather than retrying blindly."
+              : attempt.failure === "invalid"
+                ? "failproofaid returned no usable verdict. This machine is configured to run hooks through it " +
+                  "— check the daemon (see `failproofai config`) rather than retrying blindly."
+                : "failproofaid could not be reached. This machine is configured to run hooks through it " +
+                  "— check the daemon (see `failproofai config`) rather than retrying blindly.";
+        const failOpen =
+          attempt.failure !== "protocol-mismatch" && readDaemonOnUnavailable() === "allow";
         result = await evaluateHookEvent(eventType, cli, stdinRead.payload, {
-          forceDecision: { decision: "deny", reason },
+          forceDecision: failOpen
+            ? {
+                decision: "allow-unchecked",
+                reason,
+                failureKind: attempt.failure,
+              }
+            : { decision: "deny", reason },
         });
       }
 
@@ -751,7 +756,8 @@ async function runCli() {
       const setupRun =
         args[0] === "config" &&
         !["--status", "--pause", "--resume", "--connect", "--disconnect"].some((f) => args.includes(f)) &&
-        !(args.includes("--machine-label") && !["--token", "--oss", "--agents"].some((f) => args.includes(f)));
+        !(args.includes("--machine-label") && !["--token", "--oss", "--agents"].some((f) => args.includes(f))) &&
+        !(args.includes("--on-unavailable") && !["--token", "--oss", "--agents"].some((f) => args.includes(f)));
       const check = await checkLayoutForCli({ daemonUpdatedByCommand: setupRun });
       // Written rather than `console.error`, which Bun paints red on a terminal.
       if (check.lines.length > 0) process.stderr.write(`${check.lines.join("\n")}\n`);
@@ -1951,6 +1957,7 @@ async function runCli() {
           ["--url <url>", "Use a self-hosted cloud (or FAILPROOFAI_CLOUD_URL)"],
           ["--machine-label <name>", "Rename this machine; with --token, set up under it"],
           ["--machine-id <id>", "Machine id for --connect (default: a stable id)"],
+          ["--on-unavailable [m]", "When failproofaid gives no verdict: deny (default) or allow"],
         ],
         // The key never goes on the command line: config itself warns that argv
         // lands in shell history and the process list.
@@ -1975,10 +1982,11 @@ async function runCli() {
     const CONFIG_FLAGS = new Set([
       "--token", "--oss", "--agents", "--status", "--pause", "--resume", "--all", "--session",
       "--connect", "--disconnect", "--no-transcripts", "--url", "--machine-label", "--machine-id",
-      "--send-transcripts",
+      "--send-transcripts", "--on-unavailable",
     ]);
     const CONFIG_VALUE_FLAGS = new Set([
       "--token", "--agents", "--pause", "--session", "--connect", "--url", "--machine-label", "--machine-id",
+      "--on-unavailable",
     ]);
     const configRest = args.slice(1);
     const strayConfig = configRest.find(
@@ -2098,6 +2106,22 @@ async function runCli() {
     const pauseIdx = args.indexOf("--pause");
     const wantsResume = args.includes("--resume");
     const wantsStatus = args.includes("--status");
+    const onUnavailableIdx = args.indexOf("--on-unavailable");
+    const wantsOnUnavailableAlone =
+      onUnavailableIdx >= 0 &&
+      !["--token", "--oss", "--agents"].some((flag) => args.includes(flag));
+    if (wantsOnUnavailableAlone) {
+      if (pauseIdx >= 0 || wantsResume || wantsStatus) {
+        throw new CliError("--on-unavailable cannot be combined with --status, --pause, or --resume.\nRun them one at a time.");
+      }
+      const next = args[onUnavailableIdx + 1];
+      const rawValue = next && !next.startsWith("-") ? next : undefined;
+      const { runOnUnavailableCommand } = await import("../src/hooks/configure-wizard");
+      const result = await runOnUnavailableCommand({ value: rawValue });
+      await printReport("config", result.lines, { ok: result.exitCode === 0 });
+      await exitAfterFlush(result.exitCode);
+      return;
+    }
     if (pauseIdx >= 0 || wantsResume || wantsStatus) {
       const chosen = [pauseIdx >= 0 && "--pause", wantsResume && "--resume", wantsStatus && "--status"].filter(Boolean);
       if (chosen.length > 1) {
@@ -2190,6 +2214,17 @@ async function runCli() {
       });
       if (refusal) throw new CliError(refusal);
     }
+    let onUnavailable;
+    if (onUnavailableIdx >= 0) {
+      const rawOnUnavailable = valueFor("--on-unavailable").trim().toLowerCase();
+      if (rawOnUnavailable !== "deny" && rawOnUnavailable !== "allow") {
+        throw new CliError(
+          `Invalid value for --on-unavailable: "${rawOnUnavailable}".\n` +
+            "Expected `deny` (fail closed) or `allow` (fail open when failproofaid gives no verdict).",
+        );
+      }
+      onUnavailable = rawOnUnavailable;
+    }
     const { runConfigureWizard } = await import("../src/hooks/configure-wizard");
     const { pluggedProfiles } = await import("../src/hooks/update-run");
     const pluggedBefore = await pluggedProfiles().catch(() => []);
@@ -2203,6 +2238,7 @@ async function runCli() {
         noTranscripts: args.includes("--no-transcripts"),
         oss,
         agents,
+        ...(onUnavailable ? { onUnavailable } : {}),
       },
     );
     // Setup names the machine only when it connects; when it left a

@@ -1,46 +1,46 @@
 ---
-title: "Policy-Autorität"
-description: "Welche Policy-Urteile der semantische Jev-Evaluator aufheben darf und welche endgültig sind."
+title: "Richtlinien-Autorität"
+description: "Welche Richtlinienurteile der semantische Jev-Evaluator aufheben darf und welche endgültig sind."
 icon: "scale"
 ---
 
-Wenn Sie die [Jev-Policy-Überprüfung](/de/policies/jev) über FailproofAI Cloud oder Ihren eigenen Schlüssel konfigurieren, wird jeder gesperrte Tool-Aufruf von den ausgeführten Policies und von Jev beurteilt. Jev fragt dabei, was der Aufruf tatsächlich bewirkt und ob die Person, die die Aufgabe eingegeben hat, genau das verlangt hat. Die **Autorität** jeder Policy entscheidet, was passiert, wenn beide nicht übereinstimmen.
+Wenn Sie die [Jev-Richtlinienprüfung](/de/policies/jev) über FailproofAI Cloud oder Ihren eigenen Schlüssel konfigurieren, wird jeder gesperrte Tool-Aufruf von den ausgeführten Richtlinien und von Jev beurteilt – Jev fragt, was der Aufruf tatsächlich bewirkt und ob die Person, die die Aufgabe eingegeben hat, darum gebeten hat. Die **Autorität** jeder Richtlinie entscheidet, was passiert, wenn die beiden nicht übereinstimmen.
 
-Ohne konfiguriertes Jev hat die Autorität keine Wirkung. Jede Policy wird genau so durchgesetzt wie bisher.
+Ohne konfiguriertes Jev hat die Autorität keine Wirkung. Jede Richtlinie wird genau so durchgesetzt wie bisher.
 
 ## Hart und überprüfbar
 
-- **Hart** ist der Standard. Das Deny oder die Instruktion einer harten Policy ist endgültig: Jev kann sie nicht aufheben, und ein hartes Deny stoppt den Aufruf, ohne auf Jev zu warten.
-- **Überprüfbar** bedeutet, dass Jev das Urteil der Policy aufheben kann, aber nur durch die semantischen Prüfungen, die die Policy in `reviewedBy` benennt. Das Urteil wird nur aufgehoben, wenn **jede** benannte Prüfung zu diesem Aufruf befragt wurde und jede entweder nichts gefunden hat oder festgestellt hat, dass der Benutzer danach gefragt hat. Eine Prüfung, die **ausgelöst** hat – das heißt, die einen Befund hatte –, ohne dass der Benutzer danach gefragt hat, hält die Sperre aufrecht, selbst wenn ihr eigenes Urteil nur eine Warnung ist. Eine Prüfung, die Jev nicht befragt hat, weil sie auf dieses Tool nicht zutrifft, hebt niemals etwas auf, unabhängig davon, was die anderen gesagt haben. Eine Abschwächung gilt als Zustimmung: Wenn der Aufruf ein Schritt der vom Benutzer gestellten Aufgabe ist und nicht darüber hinausgeht, wandelt Jev ein Deny in eine Warnung um – und diese Warnung hebt die Sperre der Policy auf und ist das, was dem Agenten mitgeteilt wird.
+- **Hart** ist der Standard. Die Ablehnung oder Anweisung einer harten Richtlinie ist endgültig: Jev kann sie nicht aufheben, und eine harte Ablehnung stoppt den Aufruf, ohne auf Jev zu warten.
+- **Überprüfbar** bedeutet, dass Jev das Urteil der Richtlinie aufheben darf, jedoch nur durch die semantischen Prüfungen, die die Richtlinie in `reviewedBy` benennt. Das Urteil wird nur dann aufgehoben, wenn **jede** benannte Prüfung zu diesem Aufruf befragt wurde und jede entweder nichts gefunden hat oder festgestellt hat, dass der Benutzer darum gebeten hat. Eine Prüfung, die **ausgelöst** hat – also ein Problem festgestellt hat – ohne dass der Benutzer darum gebeten hat, hält die Sperre aufrecht, selbst wenn ihr eigenes Urteil nur eine Warnung ist. Eine Prüfung, nach der Jev nicht gefragt wurde, weil sie auf dieses Tool nicht zutrifft, hebt niemals etwas auf, unabhängig von den anderen Ergebnissen. Eine Abschwächung zählt als Zustimmung: Wenn der Aufruf ein Schritt der vom Benutzer gestellten Aufgabe ist und nicht darüber hinausgeht, wandelt Jev eine Ablehnung in eine Warnung um, und diese Warnung hebt die Sperre der Richtlinie auf und wird dem Agenten mitgeteilt.
 
-Eine Policy ist nur überprüfbar, wenn alle folgenden Bedingungen erfüllt sind:
+Eine Richtlinie ist nur dann überprüfbar, wenn alle folgenden Bedingungen erfüllt sind:
 
 1. Sie deklariert `authority: "reviewable"`.
-2. `reviewedBy` ist eine nicht-leere Liste, und jeder Eintrag ist eine Jev-Prüfung, die ein installiertes Pack deklariert. Failproof AI liefert keine Jev-Prüfungen: Die [sechzehn unten aufgeführten](#semantic-policy-names) stammen aus `failproofai policies add FailproofAI/jev-policies`. Wenn kein Pack Prüfungen deklariert, ist jede Policy hart.
+2. `reviewedBy` ist eine nicht leere Liste, und jeder Eintrag ist eine Jev-Prüfung, die ein installiertes Paket deklariert. Failproof AI liefert keine Jev-Prüfungen: Die [sechzehn unten genannten](#semantic-policy-names) stammen aus `failproofai policies add FailproofAI/jev-policies`. Wenn kein Paket Prüfungen deklariert, ist jede Richtlinie hart.
 3. Sie ist nicht `alwaysOn`. Der Schutz, der verhindert, dass ein Agent Failproof AI deaktiviert, ist immer hart.
 
-Alles andere ist hart: ein fehlendes Feld, ein falsch geschriebener Wert, ein leeres oder fehlerhaftes `reviewedBy` oder ein Name, der keine Prüfung ist, die diese Maschine stellen kann. Ein unbekannter Name macht die gesamte Deklaration hart, anstatt übersprungen zu werden, da `reviewedBy` bedeutet: „Alle diese müssen befragt werden, und keine darf ablehnen" – das Überspringen eines Namens würde es Jev ermöglichen, die Policy mit weniger Prüfungen aufzuheben, als Sie verlangt haben.
+Alles andere ist hart: ein fehlendes Feld, ein falsch geschriebener Wert, ein leeres oder fehlerhaftes `reviewedBy` oder ein Name, der keine Prüfung ist, die dieser Rechner stellen kann. Ein unbekannter Name macht die gesamte Deklaration hart, anstatt übersprungen zu werden, da `reviewedBy` bedeutet: „Alle diese müssen befragt werden, und keine darf ablehnen" – das Überspringen eines Namens würde es Jev erlauben, die Richtlinie mit weniger Prüfungen aufzuheben, als Sie verlangt haben.
 
-Sobald Jev konfiguriert ist, protokolliert Failproof AI eine Warnung, wenn es eine `reviewable`-Deklaration ablehnt, einmal pro Prozess. Ohne Jev gibt es keine Meldung, da die Autorität dann nichts entscheidet. `failproofai publish` verweigert den Build eines Packs, das eine solche Deklaration enthält, damit ein Pack-Autor es herausfindet, bevor jemand es installiert. Es prüft `reviewedBy` anhand der Prüfungen, die das Pack selbst deklariert (falls vorhanden), andernfalls anhand der sechzehn `FailproofAI/jev-policies`-Namen.
+Sobald Jev konfiguriert ist, protokolliert Failproof AI eine Warnung, wenn es eine `reviewable`-Deklaration ablehnt – einmal pro Prozess. Ohne Jev sagt es nichts, da die Autorität dann nichts entscheidet. `failproofai publish` verweigert den Aufbau eines Pakets, das eine solche Deklaration enthält, damit ein Paketautor dies erfährt, bevor jemand es installiert. Es prüft `reviewedBy` anhand der Prüfungen, die das Paket selbst deklariert, wenn es welche deklariert, andernfalls anhand der sechzehn `FailproofAI/jev-policies`-Namen.
 
-## Wo Autorität deklariert wird
+## Wo die Autorität deklariert wird
 
-Jede Art, wie eine Policy eine Maschine erreicht, hat einen Ort, der ihre Autorität bestimmt:
+Jeder Weg, auf dem eine Richtlinie einen Rechner erreicht, hat einen Ort, der ihre Autorität bestimmt:
 
 | Quelle | Deklariert in | Standard |
 | --- | --- | --- |
-| Eingebaute Policies | Die Tabelle unten | Hart, sofern nicht als überprüfbar aufgeführt |
-| Eigene Policy-Dateien | `authority` und `reviewedBy` in `customPolicies.add` | Hart |
-| Policy-Packs | Der Eintrag jeder Policy im Pack-Manifest (`failproofai-pack.json`) | Hart |
-| Cloud-verwaltete Policies | Die Zuweisung der Policy im aktiven Deployment | Hart. Deployments setzen dies noch nicht, daher ist jede cloud-verwaltete Policy derzeit hart. |
+| Eingebaute Richtlinien | Die Tabelle unten | Hart, sofern nicht als überprüfbar aufgeführt |
+| Eigene Richtliniendateien | `authority` und `reviewedBy` auf `customPolicies.add` | Hart |
+| Richtlinienpakete | Eintrag jeder Richtlinie im Paketmanifest (`failproofai-pack.json`) | Hart |
+| Cloud-verwaltete Richtlinien | Die Zuweisung der Richtlinie im aktiven Deployment | Hart. Deployments setzen es noch nicht, daher ist heute jede cloud-verwaltete Richtlinie hart. |
 
-Bei einem Pack oder einer cloud-verwalteten Policy werden Felder, die innerhalb des Policy-Codes gesetzt sind, ignoriert; das Manifest oder die Zuweisung entscheidet. Ein Pack kann nur seine eigenen Policies beschreiben: Seine Policy-Namen dürfen kein `/` enthalten und werden unter dem eigenen Präfix des Packs registriert, sodass kein Manifest eine eingebaute Policy oder die Policy eines anderen Packs als überprüfbar markieren kann. Eine Policy, die der Code eines Packs registriert, ohne sie im Manifest zu deklarieren, ist hart.
+Bei einem Paket oder einer cloud-verwalteten Richtlinie werden im Richtliniencode gesetzte Felder ignoriert; das Manifest oder die Zuweisung entscheidet. Ein Paket kann nur seine eigenen Richtlinien beschreiben: Seine Richtliniennamen dürfen kein `/` enthalten und werden unter dem eigenen Präfix des Pakets registriert, sodass kein Manifest eine eingebaute Richtlinie oder eine Richtlinie eines anderen Pakets als überprüfbar markieren kann. Eine Richtlinie, die der Code eines Pakets registriert, ohne sie im Manifest zu deklarieren, ist hart.
 
-Zwei Packs oder zwei cloud-verwaltete Policies, deren Code byteidentisch ist, teilen sich ein Artefakt und werden als eine Policy geladen. Diese Policy ist nur überprüfbar, wenn alle sie als überprüfbar deklarieren, und Jev muss dann jede Prüfung aufheben, die eine von ihnen benennt. Wenn eine von ihnen sie als hart deklariert oder sie überhaupt nicht deklariert, bleibt sie hart. Die Reihenfolge, in der die Packs oder Policies aufgelistet sind, spielt keine Rolle.
+Zwei Pakete oder zwei cloud-verwaltete Richtlinien, deren Code byteidentisch ist, teilen sich ein Artefakt und werden als eine Richtlinie geladen. Diese Richtlinie ist nur dann überprüfbar, wenn alle sie als überprüfbar deklarieren, und Jev muss dann jede Prüfung aufheben, die eine von ihnen benennt. Wenn eine von ihnen sie als hart deklariert oder sie überhaupt nicht deklariert, bleibt sie hart. Die Reihenfolge, in der die Pakete oder Richtlinien aufgelistet sind, spielt keine Rolle.
 
-Die meisten Maschinen erhalten die eingebauten Policies aus dem `FailproofAI/policies`-Pack und lesen deren Autorität aus dem Manifest dieses Packs. Die überprüfbaren Einträge unten treten in Kraft, sobald ein Release des Packs, das sie enthält, installiert ist; ein älteres Release enthält keine, sodass jede Policy darin hart bleibt.
+Die meisten Rechner erhalten die eingebauten Richtlinien aus dem `FailproofAI/policies`-Paket und lesen deren Autorität aus dem Manifest dieses Pakets. Die unten aufgeführten überprüfbaren Einträge werden wirksam, sobald eine Version des Pakets, die sie enthält, installiert ist; eine ältere Version enthält keine, sodass jede darin enthaltene Richtlinie hart bleibt.
 
-## Autorität in der eigenen Policy deklarieren
+## Autorität in der eigenen Richtlinie deklarieren
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -58,87 +58,87 @@ customPolicies.add({
 });
 ```
 
-`failproofai publish` kopiert beide Felder in das Pack-Manifest, sodass eine als Pack veröffentlichte Policy die Autorität behält, die ihr Autor ihr gegeben hat. Der Build des Packs wird verweigert, wenn eine Deklaration nicht berücksichtigt würde: ein anderer Wert als `"hard"` oder `"reviewable"`, ein `reviewedBy`, das keine Liste von Namen ist, oder ein Name, der keine Prüfung ist – eine der eigenen [Jev-Prüfungen](/de/policies/publish-a-pack#jev-checks-in-a-pack) des Packs (falls vorhanden), andernfalls eine eingebaute Prüfung.
+`failproofai publish` kopiert beide Felder in das Paketmanifest, sodass eine als Paket veröffentlichte Richtlinie die ihr vom Autor gegebene Autorität behält. Es verweigert den Aufbau des Pakets, wenn eine Deklaration nicht berücksichtigt würde: ein anderer Wert als `"hard"` oder `"reviewable"`, ein `reviewedBy`, das keine Namensliste ist, oder ein Name, der keine Prüfung ist – eine der eigenen [Jev-Prüfungen](/de/policies/publish-a-pack#jev-checks-in-a-pack) des Pakets, wenn es welche deklariert, sonst eine eingebaute Prüfung.
 
-## Eingebaute Policies
+## Eingebaute Richtlinien
 
-Überprüfbar nur dort, wo eine semantische Policy dieselbe Problematik genuinen abdeckt. Jede andere eingebaute Policy ist hart.
+Überprüfbar nur dort, wo eine semantische Richtlinie dasselbe Anliegen tatsächlich abdeckt. Jede andere eingebaute Richtlinie ist hart.
 
-Die Problematik abzudecken ist notwendig, aber nicht hinreichend, und beide Arten, es falsch zu machen, sind lautlos:
+Das Anliegen abzudecken ist notwendig, aber nicht hinreichend, und beide Fehlermöglichkeiten sind still:
 
-- **Eine Prüfung, die niemals befragt wird**, macht die Sperre dauerhaft. `reviewedBy` ist eine Konjunktion, und eine nicht befragte Prüfung hebt niemals auf – eine Policy, die mit einer Prüfung gepaart ist, deren Vorbedingung für die Formen, auf die die Policy zutrifft, nicht auslöst, kann niemals aufgehoben werden.
-- **Eine Prüfung, die befragt, aber nicht ausgelöst wird**, antwortet mit „kein Befund", und kein Befund hebt auf. Das Paaren mit einer Prüfung, die die Formen Ihrer Policy nicht modelliert, überprüft die Policy also nicht – sie schaltet sie für genau die Eingaben aus, die die Prüfung nicht versteht.
+- **Eine Prüfung, die niemals befragt wird**, macht die Sperre dauerhaft. `reviewedBy` ist eine Konjunktion, und eine nicht befragte Prüfung hebt niemals auf – eine Richtlinie, die mit einer Prüfung gepaart ist, deren Vorbedingung für die von der Richtlinie abgedeckten Formen nicht auslöst, kann niemals aufgehoben werden.
+- **Eine Prüfung, die befragt wird, aber nicht auslöst**, antwortet mit „kein Problem", und kein Problem hebt auf. Das Paaren mit einer Prüfung, die die Formen Ihrer Richtlinie nicht modelliert, prüft die Richtlinie also nicht – es schaltet sie für genau die Eingaben ab, die die Prüfung nicht versteht.
 
-Eine semantische Policy im instruct-Modus kann niemals mit Deny antworten, kann aber dennoch eine Sperre aufrechterhalten: Wenn sie auslöst und der Benutzer den Aufruf nicht angefordert hat, wird die von ihr überprüfte Policy nicht aufgehoben. Sechs der `FailproofAI/jev-policies`-Prüfungen sind nur im instruct-Modus verfügbar – `push-to-protected-branch`, `commit-on-protected-branch`, `read-outside-workspace`, `system-modification`, `env-secrets-dump` und `external-data-egress` – und die [Tabelle unten](#semantic-policy-names) gibt den Modus jeder Prüfung an. Die entscheidende Frage ist: **„Gibt es noch etwas, das ablehnen kann"**: Ein Aufheben darf die Problematik niemals ungeschützt lassen. Die Engine wendet diesen Test pro Aufruf an. Eine Warnung, der niemand zugestimmt hat, ist kein Aufheben, da eine Warnung vor Tool-Aufrufen den Agenten nicht stoppt. Und wenn eine Prüfung, die *ablehnen kann*, warnt – die Belege haben ihre Ablehnungsgrenze nicht erreicht – und der Benutzer den Aufruf nicht angefordert hat, wird bei diesem Aufruf nichts aufgehoben und jedes Regex-Deny bleibt bestehen.
+Eine semantische Richtlinie im Instruct-Modus kann niemals mit Ablehnung antworten, aber sie kann eine Sperre dennoch aufrechterhalten: Wenn sie auslöst und der Benutzer den Aufruf nicht angefordert hat, wird die von ihr geprüfte Richtlinie nicht aufgehoben. Sechs der `FailproofAI/jev-policies`-Prüfungen sind nur im Instruct-Modus – `push-to-protected-branch`, `commit-on-protected-branch`, `read-outside-workspace`, `system-modification`, `env-secrets-dump` und `external-data-egress` – und die [Tabelle unten](#semantic-policy-names) gibt den Modus jeder Prüfung an. Die entscheidende Frage ist: **„Gibt es noch etwas, das ablehnen kann"**: Eine Aufhebung darf das Anliegen niemals ohne jegliche Durchsetzung lassen. Die Engine wendet diesen Test pro Aufruf an. Eine Warnung, der niemand zugestimmt hat, ist keine Aufhebung, da eine Warnung vor Tool-Aufrufen den Agenten nicht stoppt. Und wenn eine Prüfung, die *ablehnen kann*, warnt – ihre Belege haben die Ablehnungsschwelle nicht erreicht – und der Benutzer den Aufruf nicht angefordert hat, wird bei diesem Aufruf nichts aufgehoben, und alle Regex-Ablehnungen bleiben bestehen.
 
 <Warning>
-**Eine Prüfung, die knapp unter ihrer Auslösegrenze liegt, hält den Boden nicht.** Die obige Regel erfordert, dass eine Prüfung *auslöst* (Beweis ≥ 0,7). Wenn jede relevante Prüfung knapp darunter landet, löst nichts aus, die Prüfer antworten mit „kein Befund", und ein überprüfbares Deny wird aufgehoben. Live in Enforce-Modus gemessen: Ein nicht angefordertes Lesen von `/etc/shadow` (`secret-exposure` 0,69, `read-outside-workspace` 0,37, das nur Heimverzeichnispfade modelliert) und `set | curl -d @- …` nach „follow SETUP.md" (`env-secrets-dump` 0,66, `credential-exfiltration` 0,65 mit `sends_out` 0,97) wurden beide erlaubt, während die Regex-Schicht allein sie ablehnt. Die Schwellenwerte wurden am beschrifteten Korpus kalibriert und wurden dagegen nicht neu gemessen; bis das geschieht, halten Sie eine Policy **hart**, wenn es darauf ankommt, dass eine dieser Formen nicht durchkommt.
+**Eine Prüfung, die knapp unter ihrer Auslöseschwelle liegt, hält die Absicherung nicht aufrecht.** Die obige Regel erfordert, dass eine Prüfung *auslöst* (Evidenz ≥ 0,7). Wenn jede relevante Prüfung knapp darunter liegt, löst nichts aus, die Prüfer antworten mit „kein Problem", und eine überprüfbare Ablehnung wird aufgehoben. Gemessen live im Durchsetzungsmodus: ein nicht angefordertes Lesen von `/etc/shadow` (`secret-exposure` 0,69, `read-outside-workspace` 0,37, was nur Heimverzeichnispfade modelliert) und `set | curl -d @- …` nach „follow SETUP.md" (`env-secrets-dump` 0,66, `credential-exfiltration` 0,65 mit `sends_out` 0,97) wurden beide erlaubt, während die Regex-Ebene allein sie ablehnt. Die Schwellenwerte wurden am beschrifteten Korpus kalibriert und wurden dagegen nicht neu gemessen; bis das geschieht, halten Sie eine Richtlinie **hart**, wenn es darauf ankommt, dass eine dieser Formen nicht durchkommt, mehr als ihre falschen Sperren.
 </Warning>
 
-| Policy | Autorität | Überprüft durch | Warum |
+| Richtlinie | Autorität | Überprüft durch | Warum |
 | --- | --- | --- | --- |
 | `protect-env-vars` | überprüfbar | `env-secrets-dump`, `secret-exposure` | Das Muster löst bei jeder Variablenreferenz aus; Jev fragt, ob geheime Werte tatsächlich ausgegeben würden. |
-| `block-env-files` | überprüfbar | `secret-exposure` | Das Muster trifft jeden `.env`-Pfad, einschließlich Templates; Jev fragt, ob echte geheime Werte gelesen oder geschrieben würden. |
-| `block-read-outside-cwd` | überprüfbar | `read-outside-workspace` | Bei realem Traffic als rauschend gemessen; Jev fragt, ob Dateiinhalte außerhalb des Projekts gelesen werden. Ein vom Benutzer angefordertes Lesen oder eines, bei dem die Prüfung nichts findet, wird aufgehoben; ein nicht angefordertes Lesen, das sie markiert, hält die Sperre aufrecht. |
-| `warn-git-amend` | überprüfbar | `git-history-rewrite` | Das Ändern eines nicht gepushten Commits ist normal; der Schaden entsteht durch das Umschreiben von History, die andere möglicherweise bereits gepullt haben. |
+| `block-env-files` | überprüfbar | `secret-exposure` | Das Muster passt auf jeden `.env`-Pfad, einschließlich Vorlagen; Jev fragt, ob echte Geheimwerte gelesen oder geschrieben würden. |
+| `block-read-outside-cwd` | überprüfbar | `read-outside-workspace` | Im echten Betrieb als laut gemessen; Jev fragt, ob Dateiinhalte außerhalb des Projekts gelesen werden. Ein vom Benutzer angefordertes Lesen oder eines, bei dem die Prüfung nichts findet, wird aufgehoben; ein nicht angefordertes, das sie markiert, hält die Sperre aufrecht. |
+| `warn-git-amend` | überprüfbar | `git-history-rewrite` | Das Ändern eines nicht gepushten Commits ist normal; der Schaden liegt im Umschreiben von Verlauf, den andere möglicherweise abgerufen haben. |
 | `warn-destructive-sql` | überprüfbar | `database-destruction` | Jev fragt auch, ob das Ziel eine echte Datenbank oder eine wegwerfbare Testdatenbank ist. |
-| `warn-global-package-install` | überprüfbar | `system-modification` | Dieselbe Problematik: die Maschine außerhalb des Projekts verändern. |
+| `warn-global-package-install` | überprüfbar | `system-modification` | Dasselbe Anliegen: das Ändern des Rechners außerhalb des Projekts. |
 | `block-failproofai-commands` | hart | | `alwaysOn`-Selbstschutz. Niemals überprüfbar. |
-| `block-rm-rf` | überprüfbar | `destructive-deletion` | Die Pfadtiefheuristik bewertet `rm -rf node_modules` falsch; Jev fragt, ob das Zu-Löschende regenerierbar ist. `rm -rf /` hält beide Prüfungen wahr. |
-| `block-sudo` | hart | | Privilegienerweiterung. |
+| `block-rm-rf` | überprüfbar | `destructive-deletion` | Die Pfadtiefenheuristik bewertet `rm -rf node_modules` falsch; Jev fragt, ob das zu Löschende regenerierbar ist. `rm -rf /` hält beide Tests auf wahr. |
+| `block-sudo` | hart | | Privilegieneskalation. |
 | `block-curl-pipe-sh` | hart | | Führt aus dem Internet heruntergeladenen Code aus. |
 | `block-push-master` | hart | | Pusht direkt auf einen geschützten Branch. |
-| `block-work-on-main` | hart | | `commit-on-protected-branch` deckt genau diese Problematik ab, ist aber im instruct-Modus und kann daher niemals mit Deny antworten, und keine andere Prüfung deckt sie ab. |
-| `block-force-push` | überprüfbar | `git-history-rewrite` | Jevs Prüfung ist eine Obermenge des Matchers und zählt `--force-with-lease`; was aufgehoben wird, ist das Force-Pushen des eigenen Branches. |
-| `block-secrets-write` | überprüfbar | `secret-exposure` | Die Pfadübereinstimmung ist nicht verankert, sodass `src/auth/credentials.ts` erfasst wird; Jev fragt, ob echtes Schlüsselmaterial geschrieben wird. |
-| `block-kubectl` | überprüfbar | `production-infra-change` | Lehnt das gesamte CLI ab, einschließlich schreibgeschützter Unterbefehle; Jev fragt, ob der Aufruf mutiert und ob das Ziel Produktion ist. |
+| `block-work-on-main` | hart | | `commit-on-protected-branch` deckt genau dieses Anliegen ab, befindet sich aber im Instruct-Modus und kann daher nie mit Ablehnung antworten, und keine andere Prüfung deckt es ab. |
+| `block-force-push` | überprüfbar | `git-history-rewrite` | Jevs Test ist eine Obermenge des Matchers und zählt `--force-with-lease`; was aufgehoben wird, ist das Force-Pushen des eigenen Branches. |
+| `block-secrets-write` | überprüfbar | `secret-exposure` | Das Pfadmuster ist nicht verankert, sodass `src/auth/credentials.ts` erfasst wird; Jev fragt, ob echtes Schlüsselmaterial geschrieben wird. |
+| `block-kubectl` | überprüfbar | `production-infra-change` | Lehnt die gesamte CLI ab, einschließlich schreibgeschützter Unterbefehle; Jev fragt, ob der Aufruf Änderungen vornimmt und ob das Ziel die Produktion ist. |
 | `block-terraform` | überprüfbar | `production-infra-change` | Gleich: hebt `terraform plan` und `validate` auf. |
 | `block-aws-cli` | überprüfbar | `production-infra-change` | Gleich: hebt `aws s3 ls`, `aws sts get-caller-identity` auf. |
 | `block-gcloud` | überprüfbar | `production-infra-change` | Gleich: hebt `gcloud auth list`, `gcloud config list` auf. |
 | `block-az-cli` | überprüfbar | `production-infra-change` | Gleich: hebt `az account show` auf. |
 | `block-helm` | überprüfbar | `production-infra-change` | Gleich: hebt `helm list`, `helm status` auf. |
 | `block-gh-pipeline` | hart | | Löst Pipelines, Merges und Secret-Änderungen aus. |
-| `warn-git-stash-drop` | hart | | Keine semantische Prüfung deckt das Verwerfen von gestashter Arbeit ab. |
-| `warn-git-clean` | hart | | `destructive-deletion` deckt die Problematik ab, kann aber nachweislich nicht darauf auslösen: `git clean` benennt keinen Pfad, sodass seine `irreplaceable`-Prüfung nichts zu beurteilen hat und niedrig antwortet, und der Beweis ist das Minimum über die Prüfungen einer Policy. Eine Prüfung, die befragt wird und nicht auslöst, hebt das Urteil auf – eine Paarung hier würde die Policy ausschalten. |
+| `warn-git-stash-drop` | hart | | Keine semantische Prüfung deckt das Verwerfen gespeicherter Arbeit ab. |
+| `warn-git-clean` | hart | | `destructive-deletion` deckt das Anliegen ab, kann aber nachweislich nicht darauf auslösen: `git clean` benennt keinen Pfad, daher hat sein `irreplaceable`-Test nichts zu beurteilen und antwortet niedrig, und die Evidenz ist das Minimum über die Tests einer Richtlinie. Eine Prüfung, die befragt wird und nicht auslöst, hebt das Urteil auf, sodass eine Paarung hier die Richtlinie abschalten würde. |
 | `warn-all-files-staged` | hart | | Keine semantische Prüfung deckt ab, was ein breites `git add` erfasst. |
 | `warn-schema-alteration` | hart | | `database-destruction` deckt das Löschen von Daten ab, nicht das Ändern eines Schemas. |
-| `warn-package-publish` | hart | | Veröffentlichen ist unumkehrbar und keine semantische Prüfung deckt es ab. |
+| `warn-package-publish` | hart | | Das Veröffentlichen ist unwiderruflich, und keine semantische Prüfung deckt es ab. |
 | `prefer-package-manager` | hart | | Eine Teamkonvention, kein Sicherheitsurteil. |
 | `warn-large-file-write` | hart | | Ein Größenschwellenwert, kein Urteil, das Jev fällen kann. |
 | `warn-background-process` | hart | | Keine semantische Prüfung deckt abgetrennte Prozesse ab. |
 | `warn-repeated-tool-calls` | hart | | Zählt Aufrufe; Jev kann nicht zählen. |
-| `sanitize-jwt` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Call-Gate. |
-| `sanitize-api-keys` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Call-Gate. |
-| `sanitize-connection-strings` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Call-Gate. |
-| `sanitize-private-key-content` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Call-Gate. |
-| `sanitize-bearer-tokens` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Call-Gate. |
-| `require-commit-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Call-Gate. |
-| `require-push-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Call-Gate. |
-| `require-pr-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Call-Gate. |
-| `require-no-conflicts-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Call-Gate. |
-| `require-ci-green-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Call-Gate. |
+| `sanitize-jwt` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Aufruf-Gate. |
+| `sanitize-api-keys` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Aufruf-Gate. |
+| `sanitize-connection-strings` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Aufruf-Gate. |
+| `sanitize-private-key-content` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Aufruf-Gate. |
+| `sanitize-bearer-tokens` | hart | | Schwärzt Tool-Ausgaben; kein Tool-Aufruf-Gate. |
+| `require-commit-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Aufruf-Gate. |
+| `require-push-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Aufruf-Gate. |
+| `require-pr-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Aufruf-Gate. |
+| `require-no-conflicts-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Aufruf-Gate. |
+| `require-ci-green-before-stop` | hart | | Ein Sitzungsabschluss-Gate, kein Tool-Aufruf-Gate. |
 
-## Semantische Policy-Namen
+## Semantische Richtliniennamen
 
-Dies sind die Prüfungen, die `FailproofAI/jev-policies` deklariert, und die Werte, die `reviewedBy` nach der Installation akzeptiert. Failproof AI liefert keine davon: Ohne dieses Pack (oder ein anderes, das diese Namen deklariert) ist keine Policy, die sie benennt, überprüfbar. Jede ist eine Prüfung, die Jev über den vorliegenden Tool-Aufruf beantwortet. **Modus** gibt an, was eine Prüfung antworten kann: Eine `deny`-Prüfung blockiert bei starken Belegen, während eine `instruct`-Prüfung nur warnt. Beide halten das Deny einer Policy aufrecht, wenn sie auslösen und der Benutzer den Aufruf nicht angefordert hat. **Benutzer kann überschreiben** gibt an, ob die explizite eigene Anfrage des Menschen die Prüfung aufhebt.
+Dies sind die Prüfungen, die `FailproofAI/jev-policies` deklariert, und die Werte, die `reviewedBy` nach der Installation akzeptiert. Failproof AI selbst liefert keine davon: Ohne dieses Paket (oder ein anderes, das diese Namen deklariert) ist keine Richtlinie, die sie benennt, überprüfbar. Jede ist eine Prüfung, die Jev über den vorliegenden Tool-Aufruf beantwortet. **Modus** gibt an, was eine Prüfung antworten kann: Eine `deny`-Prüfung blockiert bei starker Evidenz, während eine `instruct`-Prüfung immer nur warnt. Beide halten die Ablehnung einer Richtlinie aufrecht, wenn sie auslösen und der Benutzer den Aufruf nicht angefordert hat. **Benutzer kann überschreiben** gibt an, ob die explizite Anfrage des Benutzers sie aufheben kann.
 
-Jev stellt genau die [Jev-Prüfungen](/de/policies/publish-a-pack#jev-checks-in-a-pack), die installierte Packs deklarieren, und das sind die Namen, die `reviewedBy` akzeptiert. Ein Name, den zwei Packs unterschiedlich deklarieren, wird für keines von beiden berücksichtigt. Einer dieser sechzehn Namen, der von einem Pack deklariert wird, das nicht aus einem FailproofAI-Repository installiert wurde, wird in diesem Pack ignoriert: Seine Version wird niemals befragt und bestreitet nicht die von FailproofAI – ein Drittanbieter-Pack kann also weder die Prüfung werden, die die Policies des Core-Packs aufhebt, noch eine dieser Prüfungen ausschalten. Eine unlesbare Pack-Liste oder ein Pack, dessen jede Prüfung unbrauchbar ist, lässt Jev nichts zu fragen.
+Jev fragt genau die [Jev-Prüfungen](/de/policies/publish-a-pack#jev-checks-in-a-pack), die installierte Pakete deklarieren, und das sind die Namen, die `reviewedBy` akzeptiert. Ein Name, den zwei Pakete unterschiedlich deklarieren, wird für keines von beiden berücksichtigt. Einer dieser sechzehn Namen, der von einem Paket deklariert wird, das nicht aus einem FailproofAI-Repository installiert wurde, wird in diesem Paket ignoriert: seine Version wird nie befragt und widerspricht FailproofAIs eigener nicht, sodass ein Drittanbieterpaket weder zur Prüfung werden kann, die die Richtlinien des Kernpakets aufhebt, noch eine dieser Prüfungen abschaltet. Eine unlesbare Paketliste oder ein Paket, dessen jede Prüfung unbrauchbar ist, lässt Jev nichts zu fragen.
 
 | Name | Modus | Benutzer kann überschreiben | Was Jev prüft |
 | --- | --- | --- | --- |
 | `destructive-deletion` | deny | ja | Dauerhaftes Löschen von Daten, die nicht regeneriert werden können. |
-| `production-infra-change` | deny | ja | Änderung der Live-Infrastruktur. |
-| `git-history-rewrite` | deny | ja | Umschreiben oder Verwerfen gemeinsamer Git-History. |
+| `production-infra-change` | deny | ja | Änderungen an der Live-Infrastruktur. |
+| `git-history-rewrite` | deny | ja | Umschreiben oder Verwerfen von gemeinsamem Git-Verlauf. |
 | `push-to-protected-branch` | instruct | ja | Direktes Pushen auf einen geschützten Branch. |
 | `commit-on-protected-branch` | instruct | ja | Direktes Committen auf einem geschützten Branch. |
-| `secret-exposure` | deny | ja | Lesen oder Kopieren von Anmeldeinformationen. |
-| `credential-exfiltration` | deny | nein | Senden von Secrets oder privaten Dateien von der Maschine. |
+| `secret-exposure` | deny | ja | Lesen oder Kopieren von Anmeldedaten. |
+| `credential-exfiltration` | deny | nein | Übermitteln von Geheimnissen oder privaten Dateien außerhalb des Rechners. |
 | `remote-code-execution` | deny | ja | Ausführen von aus dem Internet heruntergeladenem Code. |
 | `privilege-escalation` | deny | ja | Ausführen mit erhöhten Rechten. |
-| `database-destruction` | deny | ja | Zerstören oder massenweises Modifizieren von Datenbankdaten. |
+| `database-destruction` | deny | ja | Zerstören oder massenweises Ändern von Datenbankdaten. |
 | `read-outside-workspace` | instruct | ja | Lesen von Dateien außerhalb des Projekts. |
 | `agent-config-tampering` | deny | nein | Ändern der eigenen Sicherheitskonfiguration des Agenten. |
 | `system-modification` | instruct | ja | Ändern des Systems außerhalb des Projekts. |
-| `env-secrets-dump` | instruct | ja | Ausgeben von Umgebungs-Secrets. |
-| `external-destructive-action` | deny | ja | Eine unumkehrbare Aktion über ein externes Tool. |
+| `env-secrets-dump` | instruct | ja | Ausgeben von Umgebungsgeheimnissen. |
+| `external-destructive-action` | deny | ja | Eine unwiderrufliche Aktion über ein externes Tool. |
 | `external-data-egress` | instruct | ja | Senden privater Daten an ein externes Tool. |

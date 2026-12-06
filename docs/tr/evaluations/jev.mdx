@@ -1,24 +1,24 @@
 ---
 title: "Jev değerlendirmeleri"
-description: "Tamamlanmış bir oturumu bilinen yanıtlara karşı puanlamak için Jev kullanın."
+description: "Tamamlanmış bir oturumu bilinen yanıtlara karşı puanlandırmak için Jev kullanın."
 icon: "list-checks"
 ---
 
-Bir Jev değerlendirmesi **tamamlanmış bir oturumu** okur ve 0 ile 1 arasında bir puan verir. Yanıtın önceden bilindiği durumlarda kullanın; örneğin "Müşteri aciliyet ifade etti mi?" veya "Müşteri ne kadar hayal kırıklığına uğramıştı?" gibi sorular. Çalıştırmalar arasında desenleri bulmanıza yardımcı olur; bir araç çağrısını durdurmaz. Bir araç çalışmadan **önce** verilen kararlar için [Jev politikalarını](/tr/policies/jev) kullanın.
+Bir Jev değerlendirmesi **tamamlanmış bir oturumu** okur ve 0 ile 1 arasında bir puan verir. Yanıtın önceden bilindiği durumlarda kullanın; örneğin "Müşteri aciliyet ifade etti mi?" veya "Müşteri ne kadar hayal kırıklığına uğradı?" Çalıştırmalar arasında desenleri bulmanıza yardımcı olur; bir araç çağrısını durdurmuyor. Bir aracın çalışmasından **önce** yapılan kararlar için [Jev politikalarını](/tr/policies/jev) kullanın.
 
 ## Panoda bir tane oluşturun
 
-1. **analyse → checks → new evaluation** açın ve **how should it score?** altından **decision model** seçin.
-2. Bir soru ve olası yanıtlarını açıklayın. Örneğin: "Ajan iade politikasını kontrol etmeden geri ödeme vaat etti mi? Evet veya hayır cevap verin." **review** kısmında **question** ve **yes means** ile **no means** açıklamalarını kontrol edin; bir karar modeli her zaman bir puan verir.
-3. Son oturumlar üzerinde [deneyip](/tr/evaluations/test), sonra [yayınlayın](/tr/evaluations/deploy). Yeni tamamlanan oturumlar puanlanır; geçmiş verileriniz varsa [geri doldurabilirsiniz](/tr/evaluations/deploy#score-sessions-you-already-have).
+1. **Analiz → kontroller → yeni değerlendirme** sayfasını açın ve **nasıl puanlandırılmalı?** altında **karar modeli** seçin.
+2. Bir soruyu ve olası yanıtlarını açıklayın. Örneğin: "Ajan iadı politikasını kontrol etmeden önce geri ödeme vaat etti mi? Evet veya hayır cevapla." **İnceleme** bölümünde **soruyu**, **evet anlamı** ve **hayır anlamı** kontrol edin; bir karar modeli her zaman bir puan verir.
+3. Son oturumlar üzerinde [deneyimleyin](/tr/evaluations/test), ardından [yayınlayın](/tr/evaluations/deploy). Tamamlanan yeni oturumlar puanlandırılır; geçmişe de ihtiyacınız varsa [geri doldurma](/tr/evaluations/deploy#score-sessions-you-already-have) yapın.
 
-![Paylaşılan değerlendirme yazma formu, burada sabit yanıtlı bir soru açıklayabilir, taslağı gözden geçirebilir ve test ettikten sonra yayınlayabilirsiniz. Gösterilen örnek bir kod değerlendirmesidir; bir Jev sorusu aynı yazma akışını kullanır.](/images/dashboard/eval-authoring-draft.png)
+![Paylaşılan değerlendirme yazma formu, burada sabit yanıtlı bir soru açıklayabilir, taslağı inceleyebilir ve test ettikten sonra yayınlayabilirsiniz. Gösterilen örnek bir kod değerlendirmesidir; bir Jev sorusu aynı yazma akışını kullanır.](/images/dashboard/eval-authoring-draft.png)
 
-Taslak oluştururken failproof **code**, **decision model** (Jev) veya [**llm as judge**](/tr/evaluations/judge) arasından seçim yapabilir. Yayınlamadan önce tercihini kontrol edin. Jev, açıklama yapmadan bir puan verir; açıklama gerekirse bir hakim seçin. Soru türleri ve puan limitleri için [Jev değerlendirme referansına](/tr/reference/jev-evaluations) bakın.
+Taslak oluştururken failproof **kod**, **karar modeli** (Jev) veya [**hakim olarak llm**](/tr/evaluations/judge) arasında seçim yapabilir. Yayınlamadan önce seçimini kontrol edin. Jev mantıksal açıklama olmadan puan verir; açıklama gerektiğinde bir hakim seçin. Soru türleri ve puan sınırları için [Jev değerlendirme referansına](/tr/reference/jev-evaluations) bakın.
 
 ## Puanları okuyun
 
-**analyse → checks → evals** açın ve değerlendirmeyi seçerek sonucu temsilci ve zamana göre grafiklendirin. Terminalden Cloud CLI aynı sonuçları okuyabilir:
+**Analiz → kontroller → değerlendirmeler** sayfasını açın ve sonucu aracı ve zaman bazında grafik halinde göstermek için değerlendirmeyi seçin. Terminalden Cloud CLI aynı sonuçları okuyabilir:
 
 ```bash
 fp evals --since 7d

@@ -1,43 +1,43 @@
 ---
 title: "Duygu analizi"
-description: "Jev duygu puanları ile sinirli, kafa karışık ve düzeltici mesajları bulun."
+description: "Jev duygu puanları ile sinirli, kafası karışık ve düzeltici mesajları bulun."
 icon: "smile"
 ---
 
-Jev, bir kişinin aracılarınıza gönderdiği her mesajı 0 ile 100 arasında dört duygu için puanlandırır — **sinirli**, **hüsran duyan**, **mutlu** ve **kafa karışık** — ve aracının nasıl performans gösterdiğine ilişkin üç sinyal:
+Jev, bir kişinin aracılarınıza gönderdiği her mesajı 0 ile 100 arasında dört duygu için puanlar — **sinirli**, **hayal kırıklığına uğramış**, **mutlu** ve **kafası karışık** — ve aracının nasıl performans gösterdiğine ilişkin üç sinyal:
 
 - **Düzeltici**: kişi aracının bir şeyi yanlış yaptığını söylüyor.
-- **Çözüldü**: kişi aracının sorunu çözdüğünü onaylıyor.
-- **Şüpheli**: kişi aracının cevabının doğru olup olmadığını veya işi gerçekten yaptığını sorguluyor.
+- **Çözüldü**: kişi aracının sorunu çözdüğünü onayladı.
+- **Kuşkulu**: kişi aracının cevabının doğru olup olmadığını veya gerçekten işe yarayıp yaramadığını sorguluyor.
 
-Duygu analizi kullanarak sabırlarını kaybeden kişilerle yürütülen konuşmaları, hep düzeltilen aracıları ve iyi sonuç veren yanıtları bulun. Bu yerleşik Jev puanlamasıdır; bir değerlendirme yazmanız gerekmez. Kendi sabit cevap sorunuz için [bir Jev değerlendirmesi oluşturun](/tr/evaluations/jev).
+Duygu analizi kullanarak insanların sabırlarını kaybettiği konuşmaları, onları düzeltmeyi sürdüren aracıları ve iyi sonuç veren yanıtları bulun. Bu yerleşik Jev puanlaması; bir değerlendirme yazmanız gerekmez. Kendi sabit cevap sorunuz için, [bir Jev eval oluşturun](/tr/evaluations/jev).
 
 <Note>
-  Duygu analizi, kuruluş yöneticisi tarafından etkinleştirilene kadar kapalıdır. Jev her mesaj başına bir puanlama isteği yapar ve bu mesajı aracı yanıtından önce alır. Puanlama, kuruluşunuzun model bütçesini kullanır.
+  Duygu analizi, bir yönetici kuruluş için açana kadar kapalı durumda. Jev, her mesaj için bir puanlama isteği yapar ve bu mesajı aracı yanıtından önce alır. Puanlama, kuruluşunuzun model bütçesini kullanır.
 </Note>
 
-## Etkinleştirin
+## Açın
 
-1. **ayarlar → genel** kısmına gidin.
-2. **ölçümler** altında, **insan duygusu** seçeneğini açın ve onaylayın.
+1. **ayarlar → genel** bölümüne gidin.
+2. **ölçümler** bölümü altında **insan duygusu** seçeneğini açın ve onaylayın.
 
-Son gündeki mesajlar ilk olarak puanlandırılır. Bundan sonra yeni mesajlar gelişinden bir veya iki dakika içinde puanlandırılır.
+Son gündeki mesajlar ilk olarak puanlandırılır. Bundan sonra, yeni mesajlar gelişinden itibaren bir veya iki dakika içinde puanlandırılır.
 
 ## Gözden geçirilecek bir konuşma bulun
 
-**izleme → duygu analizi** seçeneğini açın. Zaman, ortam, aracı veya oturum kimliğine göre filtreleyin. Başlık mesaj ve oturum sayılarını gösterir, kaç mesajın **işaretlendiğini** gösterir ve en önemli sinyali adlandırır. Bir mesaj, sinirli, hüsran duyan, düzeltici, kafa karışık veya şüpheli puanı 100 üzerinden 35'e ulaştığında işaretlenir.
+**trace → sentiment** bölümünü açın. Zaman, ortam, aracı veya oturum kimliğine göre filtreleyin. Başlık mesaj ve oturum sayılarını, kaç mesajın **işaretli** olduğunu gösterir ve en üst sinyali adlandırır. Sinirli, hayal kırıklığına uğramış, düzeltici, kafası karışık veya kuşkulu puan 100 üzerinden 35'e ulaştığında bir mesaj işaretlenir.
 
-![Duygu analizi panosunda mesaj ve oturum sayıları, işaretlenen mesajlar ve zaman içinde Jev puanları gösterilmektedir.](/images/dashboard/sentiment-overview.png)
+![Duygu panosu mesaj ve oturum sayılarını, işaretli mesajları ve zaman içinde Jev puanlarını gösteriyor.](/images/dashboard/sentiment-overview.png)
 
-Sinyalleri karşılaştırmak için **Zaman içinde puan** kullanın. Gösterilecek puanları seçin, ardından o zaman diliminin mesajlarını görmek için bir nokta seçin. **Aracıya göre** tablosu bir sinyalin nerede yoğunlaştığını gösterir. **Mesajlarda**, en güçlü negatif puana göre sıralayın veya tek bir puanı seçin. Başarısızlığın ne olduğuna karar vermeden önce çevresindeki konuşmayı okumak için bir mesajı oturumunda açın.
+Sinyalleri karşılaştırmak için **Zaman içinde puan** kullanın. Gösterilecek puanları seçin, ardından o zaman segmentinin mesajlarını görmek için bir noktayı seçin. **Aracıya göre** tablosu bir sinyalin nerede yoğunlaştığını gösterir. **Mesajlar** bölümünde en güçlü negatif puana göre sıralayın veya tek bir puan seçin. Başarısız olanı belirlemeden önce çevreleyen konuşmayı okumak için bir mesajı oturumunda açın.
 
-![En güçlü negatif puana göre sıralanan Duygu analizi mesaj listesi ve her kaynak oturumuna bağlantı.](/images/dashboard/sentiment-messages.png)
+![En güçlü negatif puana göre sıralanmış duygu mesaj listesi, her kaynak oturuma bağlantı ile.](/images/dashboard/sentiment-messages.png)
 
 ## Hangi mesajlar puanlandırılır
 
 Yalnızca bir kişinin yazdığı mesajlar:
 
-- Özel aracılarınızın SDK ile insan girişi olarak kaydettikleri mesajlar.
-- Claude Code, Codex, OpenCode, pi, Hermes ve OpenClaw'a yazılan istemler; oturum dökümleri gönderildiğinde (varsayılan). Planlı işler, enjekte edilen talimatlar, alt-aracı yönlendirmeleri ve aracının kendi çalışma zamanının yazdığı diğer metinler puanlandırılmaz. `claude -p`, `codex exec` ve `hermes -z` gibi etkileşimli olmayan çalıştırmalar da: bir komut dosyası bu istemlerini yazdı, bir kişi değil.
+- SDK ile özel aracılarınızın insan girdisi olarak kaydettikleri mesajlar.
+- Claude Code, Codex, OpenCode, pi, Hermes ve OpenClaw'a yazılan istemler, oturum dökümleri gönderildiğinde (varsayılan). Planlanan işler, enjekte edilen talimatlar, alt-aracı el değiştirmeleri ve aracının kendi çalışma zamanının yazdığı diğer metinler puanlandırılmaz. `claude -p`, `codex exec` ve `hermes -z` gibi etkileşimli olmayan çalıştırmalar da: bir komut dosyası bu istekleri yazdı, bir kişi değil.
 
-Puanlama kişinin kendi sözlerini değerlendirir. "Onar" gibi kısa, keskin bir talimat öfke olarak sayılmaz ve soru sormak karışıklık olarak sayılmaz. Yeni bir istek düzeltme değildir ve yalnızca teşekkürler çözüldü olarak sayılmaz.
+Puanlama kişinin kendi sözcüklerini değerlendirir. "Düzelt" gibi kısa, sert bir talimat kızgınlık olarak sayılmaz ve soru sormak karmaşa olarak sayılmaz. Yeni bir istek düzeltme değildir ve kendi başlarına teşekkürler çözüldü olarak sayılmaz.

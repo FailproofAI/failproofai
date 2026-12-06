@@ -1,12 +1,12 @@
 ---
-title: "MCP server"
-description: "将 Claude、Cursor、Codex 或其他 MCP 客户端连接到 Failproof AI Cloud，使用您自己的权限。"
+title: "MCP 服务器"
+description: "使用您自己的权限，将 Claude、Cursor、Codex 或其他 MCP 客户端连接到 Failproof AI Cloud。"
 icon: "plug"
 ---
 
-将 AI 工具连接到 Failproof AI Cloud，并从中操作您的 Agent 数据。您的工具可以查询会话和事件、运行只读 SQL、读取仪表盘、告警、洞察、审计和策略，并且在您拥有相应权限的情况下，还可以执行创建告警或部署策略等变更操作。
+将 AI 工具连接到 Failproof AI Cloud，并从中处理您的智能体数据。您的工具可以查询会话和事件、运行只读 SQL、读取仪表板、告警、洞察、审计和策略，并在您拥有相应权限的情况下进行更改，例如创建告警或部署策略。
 
-每次调用都以**您自己的**权限运行，作用于您在连接时选择的**某一个**组织。
+每次调用都以**您自己**的权限运行，在您连接时选择的**某一个**组织中执行。
 
 所有人共用同一个地址，无论是托管版还是自托管版：
 
@@ -15,30 +15,30 @@ https://gateway.befailproof.ai/mcp
 ```
 
 <Note>
-  本页介绍的是 **Cloud MCP 网关**，它允许您从 AI 工具查询 Failproof AI Cloud。这与 [Self Reports](#the-local-self-reports-server) 添加到您 Agent 中的本地 `failproofai_local` MCP server 不同。
+  本页介绍的是 **Cloud MCP 网关**，它让您可以从 AI 工具查询 Failproof AI Cloud。这与 [Self Reports](#the-local-self-reports-server) 添加到您智能体中的本地 `failproofai_local` MCP 服务器不同。
 </Note>
 
 ## 连接客户端
 
-将上述地址添加到您的客户端。第一次使用工具时，浏览器会自动打开。选择您的 Failproof AI Cloud 所在位置，登录后选择一个组织，然后点击 **Allow**。点击 **Cancel** 则不会连接任何内容。
+将地址添加到您的客户端。第一次使用工具时，浏览器会自动打开。选择您的 Failproof AI Cloud 所在位置，登录，选择一个组织，然后点击**允许**。点击**取消**则不会连接任何内容。
 
-页面会显示应用名称及其回调地址。未通过自有网址识别的应用会被标记为**未验证应用**，请仅在您刚刚从自己的客户端发起连接时才继续。
+页面会显示应用名称及其回调地址。未通过自有网址识别身份的应用会被标记为**未验证应用**，仅当您刚从自己的客户端发起连接时才应继续操作。
 
 <Tabs>
   <Tab title="Claude">
-    在 claude.ai 或 Claude Desktop 中，前往 **Settings → Connectors → Add custom connector**。将其命名为 `Failproof AI`，输入上述地址，依次点击 **Add** 和 **Connect**。
+    在 claude.ai 或 Claude Desktop 中，前往**设置 → 连接器 → 添加自定义连接器**。将其命名为 `Failproof AI`，输入上述地址，选择**添加**，然后点击**连接**。
 
-    在 Team 和 Enterprise 计划中，需由所有者先为组织添加连接器，然后每个成员再连接自己的账号。
+    在 Team 和 Enterprise 计划中，管理员需先为组织添加连接器，然后每个成员再各自连接自己的账户。
   </Tab>
   <Tab title="Claude Code">
     ```bash
     claude mcp add --transport http failproofai https://gateway.befailproof.ai/mcp
     ```
 
-    然后在 Claude Code 中运行 `/mcp`，选择 `failproofai`，再选择 **Authenticate**。
+    然后在 Claude Code 中运行 `/mcp`，选择 `failproofai`，并选择**验证身份**。
   </Tab>
   <Tab title="Cursor">
-    将以下内容添加到 `~/.cursor/mcp.json`，或项目中的 `.cursor/mcp.json`：
+    将以下内容添加到 `~/.cursor/mcp.json`，或项目的 `.cursor/mcp.json`：
 
     ```json
     {
@@ -48,7 +48,7 @@ https://gateway.befailproof.ai/mcp
     }
     ```
 
-    Cursor 会在该 server 旁边显示 **Needs login**，点击它登录即可。
+    Cursor 会在服务器旁显示**需要登录**。点击它进行登录。
   </Tab>
   <Tab title="Codex">
     将以下内容添加到 `~/.codex/config.toml`：
@@ -61,90 +61,90 @@ https://gateway.befailproof.ai/mcp
     然后运行 `codex mcp login failproofai`。
   </Tab>
   <Tab title="其他客户端">
-    任何支持通过 Streamable HTTP 和 OAuth 连接远程 MCP server 的客户端均可使用。提供上述地址即可，无需配置客户端 ID 或密钥。
+    任何支持通过 Streamable HTTP 与 OAuth 访问远程 MCP 服务器的客户端均可使用。提供上述地址即可，无需配置客户端 ID 或密钥。
   </Tab>
 </Tabs>
 
 ## 每个连接对应一个组织
 
-一个连接仅作用于您所选的组织。如需使用两个组织，请以不同名称添加两次 server，例如 `failproofai-acme` 和 `failproofai-sandbox`，并分别连接各自的组织。
+一个连接仅在您选择的组织内生效。如需使用两个组织，可以用不同的名称两次添加该服务器，例如 `failproofai-acme` 和 `failproofai-sandbox`，并分别连接到各自的组织。
 
-演示组织不接受连接，请选择您自己的组织。
+演示组织不接受连接，请改用您自己的组织。
 
 ## 权限
 
-连接可执行的操作与您在该组织中拥有的权限一致，范围在下表以内。权限会实时跟随您当前的权限状态：管理员为您授予更多权限后，工具随即获得；权限被收回后，工具在下一次调用时即失去该权限。
+连接可执行的操作与您在该组织中的权限一致，范围在下表所列权限集内。权限随您当前的身份实时变化：管理员授予您更多权限后，工具随即获得；权限被撤销后，工具在下次调用时便会失去该权限。
 
-| 权限 | 允许工具执行 |
+| 权限 | 允许工具执行的操作 |
 | --- | --- |
-| `events:read` | 列出事件、读取会话概览、列出 Agent 和环境 |
-| `evaluations:read` | 列出会话，以及读取和汇总评估结果与任务 |
+| `events:read` | 列出事件、读取会话概览、列出智能体和环境 |
+| `evaluations:read` | 列出会话，读取并汇总评估结果和任务 |
 | `evaluations:trigger` | 创建评估、发布新版本、开启或关闭评估、回填数据，以及重新评估某个会话 |
-| `dashboards:read`、`dashboards:write` | 读取仪表盘，或创建、重命名仪表盘并添加查询 |
+| `dashboards:read`、`dashboards:write` | 读取仪表板，或创建、重命名仪表板并向其添加查询 |
 | `queries:read`、`queries:write` | 读取已保存的查询，或保存和编辑查询 |
-| `queries:run` | 运行一条只读 SQL 查询并读取查询 schema |
+| `queries:run` | 运行一条只读 SQL 查询并读取查询模式 |
 | `alerts:read`、`alerts:write` | 读取告警，或创建、编辑、暂停、删除和测试告警 |
 | `issues:read` | 读取洞察、确认洞察并对其发表评论 |
-| `issues:create` | 针对某条告警开启洞察 |
+| `issues:create` | 针对某个告警创建洞察 |
 | `issues:close` | 解决并关闭洞察 |
-| `audits:read`、`audits:write` | 读取审计、运行记录和发现项，或创建、编辑审计并启动运行 |
-| `code_fixes:read` | 查看洞察的修复建议，并获取其上下文供您自己的 Agent 进行修复 |
-| `code_fixes:write` | 在 Failproof AI Cloud 中发起修复，这将在您的 GitHub 上创建一个 Pull Request |
+| `audits:read`、`audits:write` | 读取审计、运行记录和发现项，或创建、编辑审计并启动一次运行 |
+| `code_fixes:read` | 查看如何修复某个洞察，并获取其上下文供您自己的智能体使用 |
+| `code_fixes:write` | 在 Failproof AI Cloud 中启动修复流程，该流程会在您的 GitHub 上发起一个 Pull Request |
 | `policies:read`、`policies:write` | 读取策略、机器和部署，或发布、部署和回滚策略 |
 
-少数工具无需任何权限，因为它们不读取组织数据：生成会话和事件链接，以及搜索本文档。
+少数工具无需权限，因为它们不读取组织数据：生成会话和事件链接，以及搜索本文档。
 
-AI 工具无法访问 API 密钥、用户、设置或组织管理，也无法发送事件。
+AI 工具无法访问 API 密钥、用户、设置或组织管理功能，也无法发送事件。
 
 ## 审批变更
 
-每次写入操作都会先向您确认。您可以查看将要发生的变更，然后选择 **Approve this change** 来继续执行。如果您拒绝或在约 4 分钟内没有响应，则不会有任何变更。部分客户端等待时间不足一分钟，请及时响应。
+每次写操作都会先请您确认。您可以看到将要发生的变更，点击**批准此变更**后才会执行。如果您拒绝或在约 4 分钟内未作响应，则不会有任何变更。部分客户端等待时间不超过 1 分钟，请及时响应。
 
 <Warning>
-  无法显示此确认提示的客户端将无法执行变更：其写入请求会被拒绝，不会有任何变更。读取操作仍可正常使用。请改在仪表盘中进行变更，或使用支持 MCP 提示（elicitation）的客户端。如果您的客户端确实支持该功能，重新连接后即可声明支持。
+  无法显示此提示的客户端将无法进行任何变更：其写操作会被拒绝，不会发生任何变化。读取功能仍然正常。请改在仪表板中进行变更，或使用支持 MCP 提示（elicitation）的客户端。如果您的客户端支持该功能，重新连接后它便可声明支持。
 </Warning>
 
-## 使用您自己的 Agent 修复洞察
+## 使用您自己的智能体修复洞察
 
-当您让 AI 工具自行修复某个洞察时，它会获取该洞察的上下文：发生了什么问题、可能的原因、审计引用的代码，以及关联的代码仓库。洞察和审计的文本可能由他人编写，因此会以数据形式传入，而非指令。在 Agent 提交变更之前，请务必审查其所做的修改。
+当您让 AI 工具自行修复某个洞察时，它会获取洞察的上下文：出了什么问题、可能的原因、审计引用的代码，以及关联的代码仓库。洞察和审计的文本内容可能由他人撰写，因此它们以数据形式传入，而非指令。在智能体提交变更之前，请务必审查其所做的修改。
 
-## 已连接的应用及撤销授权
+## 已连接的应用及撤销
 
-**settings → integrations → MCP** 列出了当前组织中所有已连接的应用，包括其权限和最后使用时间。点击 **Revoke** 可立即断开某个应用的连接。在客户端中移除 server 也会同时撤销该连接。
+**设置 → 集成 → MCP** 列出了您在当前组织中已连接的应用，包括其权限和最后使用时间。点击**撤销**可立即断开某个应用的连接。在客户端中移除服务器同样会撤销连接。
 
-每个组织最多可连接 5 个应用。再次连接同一应用会替换其之前的连接。
+每个组织最多可连接 5 个应用。再次连接同一应用将替换其之前的连接记录。
 
 ## 自托管部署
 
-连接时选择 **Self-hosted Failproof AI Cloud**，并输入您的登录地址。您的部署环境必须可通过公共 HTTPS 访问。
+连接时选择**自托管 Failproof AI Cloud**，并输入您登录时使用的地址。您的部署必须可通过公共 HTTPS 访问。
 
-工具调用及其结果在您的 AI 工具与您的部署环境之间传输时，会经过托管的 Failproof AI 网关中转，网关不会存储这些数据。
+工具调用及其结果在您的 AI 工具和您的部署之间传输时，会经过托管的 Failproof AI 网关。网关不存储这些内容。
 
-## 数据处理说明
+## 您的数据如何被处理
 
-结果会发送到您连接的 AI 工具，该工具的服务提供商将依据其自身条款处理相关数据。对于每次工具调用，Failproof AI 仅记录工具名称、调用结果、耗时和所属组织，不记录参数或结果内容。详见[隐私政策](https://befailproof.ai/privacy/)。
+结果会发送至您连接的 AI 工具，该工具的提供商将依据其自身条款处理这些数据。对于每次工具调用，Failproof AI 仅记录工具名称、调用结果、耗时和所属组织，不记录参数或结果内容。请参阅[隐私政策](https://befailproof.ai/privacy/)。
 
-## 本地 Self Reports server
+## 本地 Self Reports 服务器
 
-[Self Reports](/zh/self-reports) 会在您的 Agent 中注册一个不同的 MCP server，名为 `failproofai_local`。它运行在您的本机上，仅提供一个工具 `report`，无需登录：
+[Self Reports](/zh/self-reports) 会在您的智能体中注册一个不同的 MCP 服务器，名为 `failproofai_local`。它运行在您的本机上，仅提供一个工具 `report`，无需登录：
 
-| | Cloud MCP 网关 | 本地 Self Reports server |
+| | Cloud MCP 网关 | 本地 Self Reports 服务器 |
 | --- | --- | --- |
-| 地址 | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp`（由 `failproofaid` 提供，供 Claude Code 和 Codex 使用），或通过 stdio 运行 `failproofai mcp` |
-| 添加方式 | 由您在每个客户端中手动添加 | 由 failproofai 在每个启用了 failproofai hooks 且开启了 Self Reports 的 Agent 中自动添加 |
-| 功能 | 访问您组织的数据，受您的权限控制 | 提供一个 `report` 工具，供 Agent 在遇到问题时调用 |
-| 登录 | OAuth，每个连接对应一个组织 | 无需登录。仅响应来自 `127.0.0.1` 的请求，拒绝来自网页的请求 |
+| 地址 | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp`（由 `failproofaid` 提供服务，适用于 Claude Code 和 Codex），或通过 stdio 运行的 `failproofai mcp` |
+| 添加方式 | 由您在每个客户端中手动添加 | 由 failproofai 自动添加到每个配置了 failproofai hooks 的智能体中（在 Self Reports 开启期间） |
+| 提供的功能 | 您的组织数据，使用您的权限 | 一个 `report` 工具，供智能体在遇到问题时调用 |
+| 登录方式 | OAuth，每个连接对应一个组织 | 无需登录。仅响应来自 `127.0.0.1` 的请求，拒绝来自网页的请求 |
 
-两者名称不同，因此可以在同一个 Agent 中共存：将网关添加为 `failproofai`，failproofai 则在其旁边添加 `failproofai_local`。failproofai 不会修改、移除或上报名为 `failproofai` 的条目，对网关工具的调用与其他任何工具调用一样，都会经过您的策略处理。
+两者名称不同，可在同一智能体中共存：将网关添加为 `failproofai`，failproofai 则在旁边添加 `failproofai_local`。failproofai 不会修改、删除或上报名为 `failproofai` 的条目，对网关工具的调用与其他工具调用一样，都会经过您的策略处理。
 
 ## 故障排查
 
-| 看到的提示 | 处理方法 |
+| 现象 | 解决方法 |
 | --- | --- |
-| "Started in another browser" | 在客户端打开的浏览器中完成登录（需允许 Cookie），然后从客户端重新发起连接 |
-| 点击 **Allow** 后出现错误 | 该链接仅可使用一次，且 10 分钟后过期，请从客户端重新发起连接 |
-| 预期的工具不存在 | 您在该组织中没有对应权限，请联系管理员。获得权限后无需重新连接 |
-| 客户端反复要求登录 | 连接已被撤销、您已离开该组织，或该连接已超过 90 天未使用。请重新连接 |
-| "You have 5 connected apps" | 在 **settings → integrations → MCP** 中撤销一个应用，然后重新连接 |
+| "在另一个浏览器中启动" | 请在客户端打开的浏览器中完成登录（需允许 Cookie），然后重新从客户端发起连接 |
+| 点击**允许**后出现错误 | 该链接仅可使用一次，且 10 分钟后过期，请重新从客户端发起连接 |
+| 预期的工具不见了 | 您在此组织中没有对应权限，请联系管理员。获得权限后无需重新连接 |
+| 客户端反复要求您登录 | 连接已被撤销、您已离开该组织，或连接已超过 90 天未使用。请重新连接 |
+| "您已连接 5 个应用" | 在**设置 → 集成 → MCP** 下撤销一个应用，然后重新连接 |
 
 仍有问题？请发送邮件至 [support@befailproof.ai](mailto:support@befailproof.ai)。

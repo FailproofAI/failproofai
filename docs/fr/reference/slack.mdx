@@ -1,12 +1,12 @@
 ---
 title: "Application Slack"
-description: "Interrogez l'agent failproof depuis Slack, obtenez des graphiques dans le fil de discussion, et approuvez les modifications avec un bouton."
+description: "Interrogez l'agent failproof depuis Slack, obtenez des graphiques dans le fil de discussion et approuvez les modifications avec un bouton."
 icon: "slack"
 ---
 
-Interrogez l'[agent failproof](/fr/sessions/assistant) depuis Slack. Mentionnez l'application dans un canal, envoyez-lui un message direct, ou utilisez `/failproof <question>`. Les réponses utilisent **vos propres** permissions Failproof AI, les graphiques apparaissent dans le fil de discussion, et toute action susceptible de modifier quelque chose vous demande d'abord votre approbation.
+Interrogez l'[agent failproof](/fr/sessions/assistant) depuis Slack. Mentionnez l'application dans un canal, envoyez-lui un message direct ou utilisez `/failproof <question>`. Les réponses utilisent **vos propres** permissions Failproof AI, les graphiques arrivent dans le fil de discussion, et tout ce qui entraînerait une modification vous demande d'abord de l'approuver.
 
-Il existe une seule application officielle. Elle fonctionne de la même manière que votre Failproof AI Cloud soit hébergé ou auto-hébergé.
+Il n'existe qu'une seule application officielle. Elle fonctionne de la même façon que votre Failproof AI Cloud soit hébergé ou auto-hébergé.
 
 <Note>
   Les réponses sont générées par des modèles d'IA et peuvent être inexactes. Vérifiez toute information importante en vous référant aux données source liées.
@@ -18,13 +18,13 @@ Vous avez besoin de la permission `settings:write` dans Failproof AI et, dans Sl
 
 <Tabs>
   <Tab title="Depuis Failproof AI">
-    1. Accédez à **paramètres → intégrations** et sélectionnez **Ajouter à Slack**.
+    1. Accédez à **paramètres → intégrations** et sélectionnez **Add to Slack**.
     2. Approuvez l'application dans Slack.
     3. De retour dans Failproof AI, confirmez la connexion de l'espace de travail à votre organisation.
   </Tab>
   <Tab title="Depuis Slack">
     1. Ajoutez l'application, puis ouvrez son onglet **Accueil**.
-    2. Choisissez **Continuer avec FailproofAI Cloud**, ou **Utiliser ma propre URL** et saisissez l'adresse à laquelle vous vous connectez.
+    2. Choisissez **Continue with FailproofAI Cloud**, ou **Use my own URL** et saisissez l'adresse à laquelle vous vous connectez.
     3. Sélectionnez le bouton Continuer, connectez-vous, choisissez l'organisation et confirmez. Le lien ne fonctionne qu'une seule fois et expire après 10 minutes.
   </Tab>
 </Tabs>
@@ -37,12 +37,12 @@ Vous n'avez pas de compte ? [Créez-en un](https://app.befailproof.ai/login) d'a
 
 La première fois que vous posez une question, l'application détermine quel membre vous êtes :
 
-- **Automatiquement, par e-mail**, si vous êtes membre à part entière de l'espace de travail connecté, que votre adresse e-mail Slack est confirmée, et qu'exactement un membre de l'organisation utilise cette adresse e-mail.
+- **Automatiquement, par e-mail**, lorsque vous êtes membre à part entière de l'espace de travail connecté, que votre e-mail Slack est confirmé et qu'un seul membre de l'organisation utilise cet e-mail.
 - **Sinon**, vous recevez un bouton privé **Lier votre compte** qui ouvre Failproof AI et associe votre utilisateur Slack à votre compte.
 
 ## Poser une question
 
-| Endroit | Comment |
+| Où | Comment |
 | --- | --- |
 | Un canal | Mentionnez l'application. Répondez dans son fil pour continuer, sans mention nécessaire |
 | Un message direct | Envoyez un message à l'application |
@@ -50,28 +50,28 @@ La première fois que vous posez une question, l'application détermine quel mem
 | Un canal Slack Connect | Mentionnez l'application |
 | Toute conversation dans laquelle l'application se trouve | `/failproof <question>` démarre un fil avec la réponse |
 | `/failproof help` | Découvrez ce que l'application peut faire |
-| `/failproof status` | Voir quelle organisation est connectée et sous quelle identité vous êtes lié |
-| `/failproof link` | Voir à quel compte Failproof AI vous êtes lié |
+| `/failproof status` | Voir quelle organisation est connectée et sous quel nom vous êtes associé |
+| `/failproof link` | Voir à quel compte Failproof AI vous êtes associé |
 
 Un fil correspond à une conversation. Les collègues peuvent mentionner l'application dans le même fil, et elle répond à chacun d'eux avec leurs propres permissions. Seule la personne qui a démarré le fil peut le poursuivre sans mention.
 
 Lorsque la réponse contient des données, l'application publie un graphique ou un tableau avec un lien pour l'ouvrir dans Failproof AI.
 
-## Approuver les modifications
+## Approuver des modifications
 
 Chaque modification effectuée par l'agent failproof affiche d'abord les boutons **Approuver** et **Annuler**, et Slack demande une confirmation supplémentaire avant **Approuver**. Seule la personne qui a posé la question peut y répondre, les boutons expirent après 5 minutes, et la modification est effectuée avec les permissions de cette personne.
 
-Depuis Slack, l'agent failproof peut modifier les requêtes et tableaux de bord enregistrés, les évaluations, les alertes, les audits, les insights et les politiques, et suggérer des corrections de code, à condition que vous disposiez de la permission correspondante. Il ne peut pas modifier les clés API, les utilisateurs ni les paramètres.
+Depuis Slack, l'agent failproof peut modifier les requêtes et tableaux de bord enregistrés, les évaluations, les alertes, les audits, les insights et les politiques, et suggérer des corrections de code, à condition que vous disposiez des permissions correspondantes. Il ne peut pas modifier les clés API, les utilisateurs ou les paramètres.
 
 ## Aperçus de liens
 
-Les liens Failproof AI vers des insights, sessions et évaluations collés dans Slack se déploient en cartes sur Failproof AI Cloud hébergé. Une carte n'affiche que ce que la personne qui l'a déclenchée peut voir. Les liens vers une adresse auto-hébergée ne se déploient pas, bien que les cartes dans les propres réponses de l'agent failproof apparaissent quand même.
+Les liens vers les insights, sessions et évaluations de Failproof AI collés dans Slack se déploient en cartes sur Failproof AI Cloud hébergé. Une carte n'affiche que ce que la personne qui l'a déclenchée peut voir. Les liens vers une adresse auto-hébergée ne se déploient pas, bien que les cartes dans les propres réponses de l'agent failproof s'affichent quand même.
 
 ## Canaux Slack Connect
 
-Les personnes d'un autre espace de travail peuvent utiliser l'application si elles sont membres de l'organisation, après avoir lié leur compte. Les réponses sont visibles par tous les participants à la conversation, y compris les personnes qui ne sont pas membres de votre organisation. Posez donc vos questions dans un endroit où tout le monde peut voir la réponse.
+Les personnes d'un autre espace de travail peuvent utiliser l'application si elles sont membres de l'organisation, après avoir lié leur compte. Les réponses sont visibles par tous les participants de la conversation, y compris les personnes qui ne sont pas membres de votre organisation. Posez donc vos questions dans des endroits où tout le monde peut voir la réponse.
 
-L'application ne répond qu'une fois que chaque autre espace de travail présent dans le canal a au moins une personne liée à l'organisation. En attendant, elle indique à la personne qui pose la question pourquoi elle ne peut pas répondre.
+L'application ne répond que lorsque chaque autre espace de travail dans le canal compte au moins une personne liée à l'organisation. Jusqu'à ce que cela soit fait, elle explique à la personne qui pose la question pourquoi.
 
 ## Permissions demandées par l'application
 
@@ -79,24 +79,24 @@ L'application ne répond qu'une fois que chaque autre espace de travail présent
 | --- | --- |
 | `app_mentions:read` | Savoir quand quelqu'un mentionne l'application |
 | `channels:history`, `groups:history`, `im:history`, `mpim:history` | Recevoir les messages directs et les réponses dans les fils de l'application. L'application ignore les autres messages et ne lit jamais les messages passés d'une conversation |
-| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Vérifier le type de conversation dans lequel elle se trouve, afin de savoir qui peut voir une réponse |
+| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Vérifier le type de conversation dans lequel elle se trouve, pour savoir qui peut voir une réponse |
 | `chat:write` | Publier des réponses et des boutons d'approbation |
 | `commands` | Fournir `/failproof` |
 | `files:write` | Publier des graphiques |
 | `links:read`, `links:write` | Afficher les aperçus des liens Failproof AI collés |
 | `users:read`, `users:read.email` | Vous associer à votre compte Failproof AI et afficher les noms |
 
-## Déconnecter
+## Déconnexion
 
-Accédez à **paramètres → intégrations** et sélectionnez **Déconnecter**, utilisez **Déconnecter** sur l'onglet **Accueil** de l'application, ou supprimez l'application de Slack.
+Accédez à **paramètres → intégrations** et sélectionnez **Déconnecter**, utilisez **Déconnecter** dans l'onglet **Accueil** de l'application, ou supprimez l'application de Slack.
 
-L'une ou l'autre de ces actions supprime la connexion de l'espace de travail, le jeton du bot, les comptes liés et les enregistrements de fils. Les conversations Slack passées restent lisibles dans le tableau de bord. L'organisation peut ensuite connecter immédiatement n'importe quel espace de travail.
+L'une ou l'autre de ces actions supprime la connexion de l'espace de travail, le jeton du bot, les comptes liés et les enregistrements de fils. Les conversations Slack passées restent lisibles dans le tableau de bord. L'organisation peut alors connecter n'importe quel espace de travail immédiatement.
 
 ## Données et confidentialité
 
-Les questions et réponses sont enregistrées en tant que conversations dans le tableau de bord de votre organisation, sous le nom de la personne qui a démarré le fil. Les données Slack ne sont jamais utilisées pour entraîner des modèles d'IA. Consultez la [politique de confidentialité](https://befailproof.ai/privacy/) pour savoir ce que l'application reçoit et combien de temps les données sont conservées.
+Les questions et les réponses sont enregistrées sous forme de conversations dans le tableau de bord de votre organisation, associées à la personne qui a démarré le fil. Les données Slack ne sont jamais utilisées pour entraîner des modèles d'IA. Consultez la [politique de confidentialité](https://befailproof.ai/privacy/) pour savoir ce que l'application reçoit et combien de temps cela est conservé.
 
-## Dépannage
+## Résolution des problèmes
 
 | Ce que vous voyez | Que faire |
 | --- | --- |

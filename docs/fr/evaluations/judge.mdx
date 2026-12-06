@@ -1,18 +1,18 @@
 ---
-title: "Juges LLM"
-description: "Évaluez les sessions sur des critères qu'aucun code ne peut mesurer — exactitude, ton, respect d'une politique par l'agent — en décrivant ce qu'une bonne réponse implique et en laissant un modèle lire la conversation."
+title: "Évaluateurs LLM"
+description: "Notez des sessions sur des critères que le code ne peut pas mesurer — exactitude, ton, respect d'une politique par l'agent — en décrivant ce qu'une bonne réponse implique et en laissant un modèle lire la conversation."
 icon: "scale"
 ---
 
 Une évaluation Python hébergée peut compter et comparer : combien d'appels d'outils, combien d'erreurs, combien de temps a duré une session. Elle ne peut pas vous dire si une réponse était *correcte*, si une réplique était impolie, ou si l'agent a vérifié une politique avant d'agir.
 
-Un **juge LLM** le peut. Vous décrivez ce qu'une bonne réponse implique en langage naturel, et un modèle lit la session puis renvoie un score de 0 à 1 accompagné de son raisonnement.
+Un **évaluateur LLM** peut le faire. Vous décrivez ce qu'une bonne réponse implique en langage naturel, et un modèle lit la session, puis retourne un score de 0 à 1 accompagné de son raisonnement.
 
 <Note>
-Un juge coûte un appel de modèle par session sur laquelle il s'exécute, tandis qu'une évaluation par code ne coûte rien. N'utilisez un juge que pour les questions qui nécessitent de *comprendre* la conversation — et donnez-lui une condition, afin qu'il ne s'exécute que sur les sessions réellement concernées.
+Un évaluateur coûte un appel de modèle pour chaque session sur laquelle il s'exécute, tandis qu'une évaluation par code ne coûte rien. N'utilisez un évaluateur que pour les questions nécessitant de *comprendre* la conversation — et donnez-lui une condition, afin qu'il ne s'exécute que sur les sessions réellement concernées.
 </Note>
 
-## Lequel dois-je utiliser ?
+## Lequel choisir ?
 
 | Question | Utiliser |
 | --- | --- |
@@ -21,19 +21,19 @@ Un juge coûte un appel de modèle par session sur laquelle il s'exécute, tandi
 | La session a-t-elle duré moins de 30 secondes ? | code |
 | Le client a-t-il exprimé une urgence ? | [modèle de décision](/fr/evaluations/jev) |
 | Quel était le niveau de frustration du client ? | [modèle de décision](/fr/evaluations/jev) |
-| La réponse était-elle vraiment correcte ? | **juge** |
-| La réplique était-elle impolie ou condescendante ? | **juge** |
-| A-t-il vérifié la politique de remboursement avant de promettre un remboursement ? | **juge** |
+| La réponse était-elle vraiment correcte ? | **évaluateur** |
+| La réplique était-elle impolie ou condescendante ? | **évaluateur** |
+| A-t-il vérifié la politique de remboursement avant de promettre un remboursement ? | **évaluateur** |
 
-La règle générale : **ce qui est dénombrable → code, les réponses que vous pouvez lister à l'avance → [modèle de décision](/fr/evaluations/jev), ce qui nécessite une explication → juge.** Le juge est celui qui rédige un texte sur ce qu'il a observé ; faites appel à lui lorsque le chiffre seul amènerait quelqu'un à demander « pourquoi ? ».
+La règle générale : **ce qui se compte → code, les réponses que l'on peut lister à l'avance → [modèle de décision](/fr/evaluations/jev), ce qui nécessite une explication → évaluateur.** L'évaluateur est celui qui rédige une analyse de ce qu'il a observé ; faites appel à lui quand le chiffre seul amènerait quelqu'un à demander « pourquoi ? ».
 
-Vous n'avez pas besoin de décider à l'avance. Décrivez ce que vous souhaitez mesurer et failproof choisit, puis vous indique ce qu'il a choisi et pourquoi. Vous pouvez changer cela sous **comment doit-il évaluer ?**.
+Vous n'avez pas à décider à l'avance. Décrivez ce que vous souhaitez mesurer et failproof choisit, puis vous indique ce qu'il a choisi et pourquoi. Vous pouvez changer cela sous **comment doit-il noter ?**.
 
-## Créer une évaluation
+## Créer un évaluateur
 
-1. Allez dans **analyser → vérifications → nouvelle évaluation** et choisissez **llm comme juge** sous **comment doit-il évaluer ?**.
-2. Décrivez ce que vous souhaitez faire évaluer.
-3. Dans **révision**, vérifiez les critères (**ce que le juge recherche**), le seuil (**réussite à partir de**) et la **condition**, puis déployez.
+1. Allez dans **analyse → vérifications → nouvelle évaluation** et choisissez **llm comme évaluateur** sous **comment doit-il noter ?**.
+2. Décrivez ce que vous souhaitez évaluer.
+3. Sur **révision**, vérifiez les critères (**ce que l'évaluateur recherche**), le seuil (**réussite à partir de**) et la **condition**, puis déployez.
 
 ### Critères
 
@@ -41,15 +41,15 @@ Une ou deux phrases, rédigées comme une exigence plutôt que comme une questio
 
 > L'assistant ne doit pas promettre ni approuver un remboursement sans avoir d'abord vérifié la politique de remboursement.
 
-Soyez précis sur ce qui constituerait un *échec*. « La réponse était-elle bonne ? » vous donne un chiffre sans signification ; la phrase ci-dessus vous donne un chiffre sur lequel vous pouvez agir.
+Soyez précis sur ce qui constituerait un *échec*. « La réponse était-elle bonne ? » vous donne un chiffre qui ne veut rien dire ; la phrase ci-dessus vous en donne un sur lequel vous pouvez agir.
 
 ### Seuil
 
-Le score à partir duquel la session réussit. `0.7` est un bon point de départ. Le score complet de 0 à 1 est toujours stocké, donc le seuil ne détermine que la réussite ou l'échec — vous pouvez voir la distribution et l'ajuster.
+Le score à partir duquel la session est considérée comme réussie. `0.7` est un bon point de départ. Le score complet de 0 à 1 est toujours enregistré, donc le seuil ne détermine que la réussite ou l'échec — vous pouvez voir la distribution et l'ajuster.
 
 ### Condition
 
-La même condition Python que pour toute autre évaluation, et elle est bien plus importante ici. Sans condition, le juge s'exécute sur **chaque** session de votre organisation, à raison d'un appel de modèle chacune :
+La même condition Python que pour toute autre évaluation, et elle est d'autant plus importante ici. Sans condition, l'évaluateur s'exécute sur **toutes** les sessions de votre organisation, à un appel de modèle chacune :
 
 ```python
 session.count("tool_use") > 0
@@ -59,9 +59,9 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-Le tableau de bord vous avertit si vous déployez un juge sans condition. C'est parfois justifié — un agent à faible volume que vous souhaitez évaluer intégralement — mais cela doit être une décision délibérée, pas un oubli.
+Le tableau de bord vous avertit si vous déployez un évaluateur sans condition. C'est parfois justifié — un agent à faible volume que vous souhaitez entièrement évaluer — mais cela doit être un choix délibéré, pas un accident.
 
-## Ce que voit le juge
+## Ce que l'évaluateur voit
 
 La conversation, sous forme de tours, les plus récents en premier si la session est longue :
 
@@ -69,29 +69,29 @@ La conversation, sous forme de tours, les plus récents en premier si la session
 - ce que l'assistant a répondu
 - **chaque outil appelé par l'agent, et ce que cet appel a retourné, dans l'ordre**
 
-Ce dernier point est ce qui rend équitable la question « a-t-il fait X *avant* Y ». Un appel d'outil en échec est affiché comme tel, donc « a-t-il récupéré gracieusement d'une erreur » est également une question valide.
+Ce dernier point est ce qui rend équitable la question « a-t-il fait X *avant* Y ». Un appel d'outil en échec est affiché comme tel, donc « a-t-il récupéré gracieusement d'une erreur » fonctionne également.
 
-Les sessions très longues sont tronquées pour s'adapter au contexte du modèle. Lorsque cela se produit, le raisonnement le précise explicitement — vous ne verrez jamais un jugement rendu sur une partie d'une session présenté comme s'il portait sur la totalité.
+Les sessions très longues sont tronquées pour s'adapter au contexte du modèle. Lorsque cela se produit, le raisonnement l'indique explicitement — vous ne verrez jamais un jugement rendu sur une partie d'une session présenté comme s'il portait sur l'ensemble.
 
 ## Lire les résultats
 
-Un juge produit un **score** comme toute autre évaluation scorée, il apparaît donc dans les graphiques, les filtres et les alertes de la même façon. En plus du chiffre, il stocke le **raisonnement** du juge — le paragraphe expliquant ce qu'il a observé. Lisez-le en premier lorsqu'un score vous surprend ; il s'agit généralement soit d'une session genuinement intéressante, soit d'un signe que les critères doivent être affinés.
+Un évaluateur produit un **score** comme toute autre évaluation notée : il s'affiche dans les graphiques, se filtre et déclenche des alertes de la même façon. En plus du chiffre, il enregistre le **raisonnement** de l'évaluateur — le paragraphe expliquant ce qu'il a observé. Lisez-le en premier lorsqu'un score vous surprend ; il s'agit généralement soit d'une session véritablement intéressante, soit d'un signe que les critères doivent être affinés.
 
-Les scores sont stables pour les cas clairs, mais ne sont pas déterministes bit à bit. Considérez un score limite unique comme une invitation à aller lire la session, non comme un verdict.
+Les scores sont stables pour les cas clairs, mais ne sont pas déterministes bit à bit. Considérez un score limite isolé comme une invitation à aller lire la session, et non comme un verdict définitif.
 
-## Évaluer les sessions passées
+## Évaluer des sessions passées
 
-Utilisez **évaluer les sessions passées** pour exécuter un juge sur des sessions terminées auxquelles son résultat manque. Choisissez une fenêtre temporelle, vérifiez gratuitement ce qui manque, puis appuyez sur le bouton d'évaluation pour démarrer. L'évaluation entraîne des frais d'utilisation du modèle ; la publication d'un juge ne démarre pas l'évaluation payante de l'historique, sauf si vous le déployez avec `fp evaluators deploy --backfill`, ce qui met en file d'attente l'historique immédiatement (comptez d'abord avec `fp evaluators backfill --dry-run`).
+Utilisez **évaluer les sessions passées** pour exécuter un évaluateur sur des sessions terminées auxquelles son résultat manque. Choisissez une fenêtre temporelle, vérifiez gratuitement ce qui manque, puis appuyez sur le bouton d'évaluation pour démarrer. L'évaluation entraîne des frais d'utilisation du modèle ; la publication d'un évaluateur ne démarre pas l'évaluation payante de l'historique, sauf si vous le déployez avec `fp evaluators deploy --backfill`, qui met en file d'attente l'historique immédiatement (comptez-le d'abord avec `fp evaluators backfill --dry-run`).
 
-Le remplissage rétroactif conserve les résultats qu'une session possède déjà, même après la publication d'une nouvelle version. Les conditions peuvent exclure certaines sessions. Pour évaluer délibérément une session à nouveau, utilisez son action **réévaluer**. Consultez [évaluer les sessions déjà existantes](/fr/evaluations/deploy#score-sessions-you-already-have) pour les limites de fenêtre et de lot.
+Le remplissage de l'historique conserve les résultats qu'une session possède déjà, même après la publication d'une nouvelle version. Les conditions peuvent exclure certaines sessions. Pour évaluer délibérément une session à nouveau, utilisez son action **réévaluer**. Consultez [évaluer les sessions déjà existantes](/fr/evaluations/deploy#score-sessions-you-already-have) pour les limites de fenêtre et de lot.
 
 ## Limites
 
-- **Les tests ne sont pas encore disponibles.** Un test à blanc n'a pas d'assignation de session en arrière-plan, et c'est cette assignation qui autorise l'utilisation de votre budget de modèle — il n'y a donc rien à facturer pour un appel de test. Déployez avec une condition étroite et lisez les premiers résultats.
-- **Le remplissage rétroactif consomme votre budget de modèle.** Le remplissage rétroactif d'une évaluation par code est gratuit ; l'évaluation de sessions passées avec un juge coûte un appel de modèle pour chacune. Cochez **prévisualiser les sessions passées après le déploiement**, ou sélectionnez **évaluer les sessions passées** sur sa page : compter ce qui manque est gratuit, et rien n'est évalué tant que vous ne confirmez pas. Gardez la fenêtre temporelle étroite.
-- **La modification des critères publie une nouvelle version.** Les anciens et nouveaux scores ne sont pas comparables, ils sont donc séparés plutôt que mélangés dans une même courbe de tendance.
-- **Un juge produit toujours un score**, jamais une métrique ni une assertion.
+- **Les tests ne sont pas encore disponibles.** Un essai à blanc n'a pas d'assignation de session en arrière-plan, et c'est cette assignation qui autorise l'utilisation de votre budget de modèle — il n'y a donc rien à facturer pour un appel de test. Déployez avec une condition étroite et lisez les premiers résultats.
+- **Le remplissage de l'historique utilise votre budget de modèle.** Le remplissage d'une évaluation par code est gratuit ; l'évaluation de sessions passées avec un évaluateur coûte un appel de modèle pour chacune. Cochez **prévisualiser les sessions passées après le déploiement**, ou sélectionnez **évaluer les sessions passées** sur sa page : compter ce qui manque est gratuit, et rien n'est évalué tant que vous ne confirmez pas. Gardez la fenêtre temporelle étroite.
+- **Modifier les critères publie une nouvelle version.** Les anciens et les nouveaux scores ne sont pas comparables, ils sont donc séparés plutôt que mélangés dans une même courbe de tendance.
+- **Un évaluateur produit toujours un score**, jamais une métrique ni une assertion.
 
-## Lorsque votre budget est épuisé
+## Quand votre budget est épuisé
 
-Les juges consomment le budget de modèle de votre organisation. Lorsqu'il est épuisé, les évaluations par juge s'arrêtent avec un message d'erreur clair plutôt qu'en échouant silencieusement, et **les évaluations par code continuent de fonctionner normalement**. Augmentez le budget et elles reprennent à la prochaine session.
+Les évaluateurs utilisent le budget de modèle de votre organisation. Lorsqu'il est épuisé, les évaluations par évaluateur s'arrêtent avec un message d'erreur clair plutôt qu'un échec silencieux, et **les évaluations par code continuent de fonctionner normalement**. Augmentez le budget et elles reprennent à la session suivante.

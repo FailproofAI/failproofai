@@ -1,53 +1,53 @@
 ---
-title: "Jev providers and own-key setup"
-description: "Provider endpoints, model IDs, configuration, and failure behavior for live Jev policy review with your own key."
+title: "ספקיות Jev וההגדרה של מפתח משלך"
+description: "נקודות קצה של ספקיות, מזהי מודל, תצורה והתנהגות כשל לביקורת מדיניות Jev חי עם המפתח שלך."
 icon: "key-round"
 ---
 
-זהו ההתייחסות ללספק ולהגדרה עבור [Jev policies](/he/policies/jev) עם המפתח שלך. מדיניות regex מתאימות מחרוזות. הן לא יכולות להבחין בין `rm -rf build/` שביקשת ל-`rm -rf ~` שהחליק לתוך תוכנית, אז הן חוסמות יותר מדי במקום אחד וקצת מדי במקום אחר. **Jev**, המסווג של TypeSafe, קורא את הקריאה בהשוואה למה שפעולה ביקשת בעצם ומענה לסט של שאלות כן/לא עליה בבקשה מהירה אחת.
+זהו ספקיות וקובץ התייחסות לתצורה עבור [מדיניות Jev](/he/policies/jev) עם המפתח שלך. מדיניות Regex משווה מחרוזות. הן לא יכולות להבחין בין `rm -rf build/` שביקשת ל-`rm -rf ~` שהחליק לתוך תוכנית, כך שהן חוסמות יותר מדי במקום אחד וקצת מדי במקום אחר. **Jev**, המסווג של TypeSafe, קורא את הקריאה מול מה שבאמת ביקשת ומענה לסדרה של שאלות כן/לא עליה בבקשה מהירה אחת.
 
-כשקצה Jev שלך ומפתח מוגדרים, Failproof AI שואל את Jev על כל קריאת כלי **ליד** מדיניות regex, לעולם לא במקומן:
+כאשר Jev endpoint ומפתח משלך מוגדרים, Failproof AI שואל את Jev על כל קריאת כלי **לצד** מדיניות ה-regex, לעולם לא במקום שלהם:
 
-- **hard** דחיית מדיניות סופית. Jev לא יכול לנקות אותה. כל מדיניות היא hard אלא אם כן היא מסומנת במפורש כ-reviewable וקובעת בדיקות Jev שמכסות אותה, כך שמדיניות custom, pack או Cloud שלא אומרת כלום היא hard, וגם השמירה העצמית שתמיד פעילה היא תמיד hard.
-- **reviewable** דחיית מדיניות עשויה להיות מנוקה, אך רק כאשר Jev נשאל על הדאגה המדויקת שהמדיניות מכסה והשיב "שום דבר כאן" או "המשתמש ביקש את זה". בדיקה שמוצאת את הדאגה כממשית, כאשר המשתמש לא ביקש את הקריאה, שומרת על הדחיה — גם כאשר פסק הדין שלה הוא רק אזהרה, מכיוון שלפני קריאת כלי אזהרה לא עוצרת סוכן. וכאשר בדיקה זו יכולה לדחות (חשיפת סודות, הוצאת אישורים, מחיקה הרסנית, ...), שום דבר לא נקוי בקריאה זו.
-- חסימה עדיין יכולה להיות **warning** כאשר הקריאה היא שלב של המשימה שנתת והגיעה לעוד הלאה: Jev משנה את הדחיה שלו לאזהרה, והאזהרה הזו — שמתארת מה בעיה בקריאה — מחליפה את החסימה של המדיניות.
-- Jev יכול גם להזהיר או לדחות בעצמו, על נזק ש-regex לא מתאר.
-- אם Jev לא יכול לענות (timeout, rate limit, server error, no credits, unexpected model version), הקריאה הזו מקבלת את תוצאת ה-regex, בדיוק כמו בלי Jev.
-- Jev לא עושה קריאה יותר permissive מהמדיניויות שלך לבדן אלא אם היא קראה את כל הקריאה ונשאלה על הדאגה המדויקת. כל דבר פחות — קריאה גדולה מדי לשליחה כאחד, injection חשוד — משלח את ההשמטות ושומר על כל דחיה.
+- הדחיית **hard** של מדיניות היא סופית. Jev לא יכול להסיר אותה. כל מדיניות היא hard אלא אם כן היא מסומנת בצורה מפורשת כ-reviewable ושמות את בדיקות Jev המכסות אותה, כך שמדיניות custom, pack או Cloud שלא אומרת כלום היא hard, וסנט ההגנה העצמי שתמיד פועל הוא תמיד hard.
+- הדחיית **reviewable** של מדיניות עשויה להיות מסולקת, אך רק כאשר Jev נשאל על הדאגה המדויקת שהמדיניות מכסה והשיב "אין כאן דבר" או "המשתמש ביקש את זה". בדיקה שמוצאת את הדאגה כאמת, כאשר המשתמש לא ביקש את הקריאה, שומרת על הדחיית — אפילו כאשר הפסק של זה הוא רק אזהרה, מכיוון שלפני קריאת כלי אזהרה לא עוצרת את הסוכן. וכאשר בדיקה זו היא אחת שיכולה להדחות (חשיפת סוד, קחילוץ אישור, מחיקה הרסנית, ...), שום דבר לא מנוקה על הקריאה ההיא.
+- בלוק עדיין יכול להיות **אזהרה** כאשר הקריאה היא שלב של המשימה שנתת והגיעה לא קדימה: Jev מרכך את הדחייה שלו לאזהרה, וההודעה ההיא — בשם מה שבאמת לא בסדר עם הקריאה — מחליפה את הבלוק של המדיניות.
+- Jev יכול גם להזהיר או להדחות בעצמו, על הנזק שלא regex מתאר.
+- אם Jev לא יכול לענות (timeout, rate limit, שגיאת שרת, אין credits, גרסת מודל בלתי צפויה), הקריאה הזו מקבלת את תוצאת ה-regex, בדיוק כמו ללא Jev.
+- Jev לעולם לא הופך קריאה ליותר מתירנית מהמדיניות שלך לבדן אלא אם היא קרא את כל הקריאה ונשאלה על הדאגה המדויקת. כל דבר פחות — קריאה גדולה מכדי לשלוח כולה, injection חשוד — מסיר את ההסרות ושומר על כל דחיית.
 
 <Note>
-בלי הגדרת Jev שום דבר לא משתנה: hooks מריצים את מדיניות ה-regex בדיוק כמו תמיד. ההגדרה היא כל ה-opt-in.
+ללא תצורת Jev שום דבר לא משתנה: hooks מריצים את מדיניות regex בדיוק כפי שהם תמיד עשו. התצורה היא כל ה-opt-in.
 </Note>
 
 <Tip>
-On FailproofAI Cloud? אתה לא צריך מפתח משלך: מכונה המחוברת עם מפתח שנושא `jev:evaluate` יכולה להשתמש ב-Jev בתוכנית של הארגון שלך. ראה [Jev through FailproofAI Cloud](/he/reference/jev-cloud).
+על FailproofAI Cloud? אתה לא צריך מפתח משלך: מכונה המחוברת עם מפתח שנוצר עם `jev:evaluate` יכול להשתמש ב-Jev בתוכנית של הארגון שלך. ראה [Jev דרך FailproofAI Cloud](/he/reference/jev-cloud).
 </Tip>
 
 ## לפני שתתחיל
 
-התקן **failproofai 1.0.8-beta.0 או יותר חדש** ולחבר את hooks שלו ל-[supported harness](/he/reference/harnesses) על המכונה שבה הסוכן שלך פועל. עקוב אחר ה-[quickstart](/he/start/quickstart) אם זה מכונה חדשה, או [set up local enforcement](/he/start/setup#enforce-locally) אם אתה לא משתמש ב-Cloud. בדוק את ה-CLI המותקן עם `failproofai --version`.
+התקן **failproofai 1.0.8-beta.0 או חדש יותר** ודבק את ה-hooks שלו ל-[harness נתמך](/he/reference/harnesses) על המכונה שבה הסוכן שלך פועל. עקוב אחר ה-[quickstart](/he/start/quickstart) אם זו מכונה חדשה, או [הגדר אכיפה מקומית](/he/start/setup#enforce-locally) אם לא משתמש בCloud. בדוק את ה-CLI המותקן עם `failproofai --version`.
 
-קבל API key מלספק למטה, או הכינו endpoint תואם ומפתח שלו. Jev סוקר קריאות כלי בשם ב-gate `PreToolUse` או `PermissionRequest`. הוא יכול להנפיק פסק דין משלו, אך ניקוי דחיית מדיניות קיימת דורש גם מדיניות מותקנת שסומנה [reviewable](/he/policies/authority). דחיות מדיניות hard נשארות סופיות.
+קבל מפתח API מספק מטה, או הכן endpoint תואם ואת המפתח שלו. Jev בוחן קריאות כלי בשם ב-`PreToolUse` או בשער `PermissionRequest`. היא יכולה להוציא פסק דין משלה, אך הסרת דחיית מדיניות קיימת דורשת גם מדיניות מותקנת המסומנת [reviewable](/he/policies/authority). דחיית מדיניות hard נשארת סופית.
 
 ## בחר ספק
 
-Jev ניתן להשגה דרך חמש נתיבים. הביאו מפתח לכל אחד מהם.
+Jev ניתן להשג דרך חמישה מסלולים. הבא מפתח לכל אחד מהם.
 
-| Provider | `--provider` | Endpoint | Default model | Notes |
+| ספק | `--provider` | Endpoint | מודל ברירת מחדל | הערות |
 | --- | --- | --- | --- | --- |
-| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Exact version pin. |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Requests are routed to zero-data-retention endpoints only, with no fallback to another provider. Reports a dated version such as `typesafe/jev-1.13-20260917`. |
-| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Names Jev only by an alias, so the answering version is recorded as unverified. |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | Needs `--account-id`. About six calls a second per key were measured before HTTP 429. |
-| Your own endpoint | `custom` | `<base-url>/systemone` | `jev-1.13.0` | Any endpoint that accepts TypeSafe's request body and reports which model answered. `https` only; plain `http` to a loopback host (`localhost`, `127.0.0.1`, `::1`) is accepted for local testing. |
+| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | סיכה מדויקת של גרסה. |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | בקשות מנותבות לנקודות קצה בלבד בשמירת אפס נתונים, ללא חזרה לספק אחר. דוחות גרסה מתוארכת כגון `typesafe/jev-1.13-20260917`. |
+| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | שמות Jev רק לפי כינוי, כך שהגרסה המענה מתועדת כלא מאומתת. |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | צריך `--account-id`. בערך שש קריאות בשנייה לכל מפתח נמדדו לפני HTTP 429. |
+| ה-endpoint שלך | `custom` | `<base-url>/systemone` | `jev-1.13.0` | כל endpoint שמקבל גוף בקשה של TypeSafe וקובע איזה מודל ענה. `https` בלבד; `http` רגיל ל-loopback host (`localhost`, `127.0.0.1`, `::1`) מקובל לבדיקה מקומית. |
 
 <Warning>
-עם תכונת bring-your-own-key של Vercel, בקשה כושלת מנסה שוב בשקט עם אישורים של Vercel. אם אתה צריך כל קריאה להיחייב, ולראות, רק בחשבון TypeSafe שלך, השתמש ישירות ב-TypeSafe.
+עם תכונת bring-your-own-key של Vercel, בקשה כושלת מנסה שוב בשקט עם אישורי Vercel. אם אתה צריך כל קריאה לחייב ולראות רק לחשבון TypeSafe שלך, השתמש ב-TypeSafe ישירות.
 </Warning>
 
 ## הגדר זאת
 
-פקודה אחת, ה-endpoint והמפתח. התחל במצב `observe` כדי שתוכל לבדוק את פסקי הדין של Jev בזמן שהמדיניויות הקיימות ממשיכות להחליט על קריאות:
+פקודה אחת, endpoint והמפתח. התחל בתוך `observe` mode כדי שתוכל לבדוק את פסקי הדין של Jev בעוד המדיניות הקיימות ממשיכות להחליט על קריאות:
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
@@ -55,27 +55,27 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
 
 ### ה-URL בוחר את הספק
 
-אתה לא צריך לשמור על שם הספק: **host** של ה-URL היא איזה זה.
+אתה לא צריך להשם את הספק: **host** של ה-URL הוא איזה אחד.
 
-| URL host | Provider | Also needs |
+| URL host | ספק | גם צריך |
 | --- | --- | --- |
 | `api.typesafe.ai` | `typesafe` | — |
 | `openrouter.ai` | `openrouter` | — |
 | `ai-gateway.vercel.sh` | `vercel` | — |
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
-| any other host | `custom` | — the URL you gave is the base URL |
+| כל host אחר | `custom` | — ה-URL שנתת הוא ה-URL הבסיסי |
 
-שלוש דברים נובעים מזה:
+שלושה דברים עוקבים מזה:
 
-- **URL שהוא ה-API של הספק כתב שום override.** `--url https://api.typesafe.ai/v1` מייצר בדיוק את ההגדרה `--provider typesafe` יכול להיות. תן נתיב או host שונה על ספק ידוע וזה מאוחסן כ-base URL, כמו `--base-url` היה מאחסן אותו.
-- **`--provider` עדיין עוקף את ההסקה**, שזו הדרך שלך להגיע לproxy שמדבר ל-API של ספק מ-host משלך: `--url https://jev-proxy.internal/v1 --provider typesafe`.
-- **`--provider` שסותר את ה-host מסורב**, לא ניחוש. `--provider openrouter --url https://api.typesafe.ai/v1` לא כותב שום דבר ואומר למה: שתי הכתיבות לא מסכימות לגבי היכן המפתח שלך עומד להישלח. אותו צמד מסורב מ-`jev setup --base-url` וממחברת ההגדרות של Jev. (`--provider custom` לא סתירה — זה אומר "תייחס ל-URL זה כלעצמו" — חוץ מ-host של Cloudflare, שקצה לכל חשבון אתה custom route לא יכול להגיע אליו.)
+- **URL שהוא ה-API של הספק עצמו לא כותב override.** `--url https://api.typesafe.ai/v1` מייצר בדיוק את התצורה שהיה `--provider typesafe`. תן נתיב או host שונה על ספק ידוע והוא מאוחסן כ-URL בסיסי, כמו `--base-url` היה מאחסן אותו.
+- **`--provider` עדיין עוקף את ההסקה**, שהיא כיצד אתה מגיע לפרוקסי שדובר ה-API של ספק מ-host של שלך: `--url https://jev-proxy.internal/v1 --provider typesafe`.
+- **`--provider` המנוגד ל-host מסרב**, לא מנחש. `--provider openrouter --url https://api.typesafe.ai/v1` לא כותב שום דבר ואומר למה: שתי הסימנים לא מסכימות היכן המפתח שלך עומד להישלח. אותו צמד מסרב מ-`jev setup --base-url` ומלוח המינהל של הגדרות Jev. (`--provider custom` לא סתירה — זה אומר "תטפל ל-URL זה כמו לעצמו" — למעט ב-host של Cloudflare, שסנט לכל חשבון endpoint אומצע מסלול custom לא יכול להגיע.)
 
-`--url` מאומת בדיוק כמו `baseUrl` בקובץ הקונפיגורציה, ומסורב באותם המילים: `https`, או plain `http` ל-loopback host (`localhost`, `127.0.0.1`, `::1`) בכל מצב. סיכון: שום דבר לא מאמת שרת loopback, אז בזמן שהוא למטה תהליך מקומי אחר יכול לקחת את ה-port שלו ולענות; השתמש ב-`https` בחוץ בדיקה מקומית.
+`--url` מאומת בדיוק כמו `baseUrl` בקובץ התצורה, ומסורב באותם דברים: `https`, או `http` רגיל ל-loopback host (`localhost`, `127.0.0.1`, `::1`) בכל mode. סיכון: שום דבר לא מאמת שרת loopback, כך שבזמן שהוא למטה תהליך מקומי אחר יכול להחזיק את הפורט שלו ולענות; השתמש ב-`https` מחוץ לבדיקה מקומית.
 
 ### המפתח
 
-Pipe זה עם `--key-stdin`, או הרץ את הפקודה בטרמינל בלי זה והדבק את המפתח ב-masked prompt. בכל מקרה זה הולך ישר לקובץ הקונפיגורציה ולא נדפס אי פעם חזרה.
+יצק אותו עם `--key-stdin`, או הרץ את הפקודה בטרמינל בלעדיו והדבק את המפתח בבקשה מוסווית. כך או כך זה הולך ישירות לקובץ התצורה ולעולם לא מודפס בחזרה.
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -107,23 +107,23 @@ Pipe זה עם `--key-stdin`, או הרץ את הפקודה בטרמינל בל�
   </Tab>
 </Tabs>
 
-`failproofai jev setup` לוקח אותם flags וזה long-hand לכל זה: `setup --provider <kind>` שבו היית מעדיף לשמור על שם הספק מאשר ה-URL.
+`failproofai jev setup` לוקח את אותם דגלים והוא הסימון הארוך לכל זה: `setup --provider <kind>` שבו הייתה מעדיפה להשם את הספק מאשר ה-URL.
 
-### `--token`, והמחיר שלו
+### `--token`, וכמה זה עולה
 
-`--token <token>` שם את המפתח על command line, שהוא הדרך המהירה ביותר להגדיר מכונה והכתיב היחיד שמשאיר את המפתח בכל מקום אבל קובץ הקונפיגורציה:
+`--token <token>` מכניס את המפתח לשורת הפקודה, שהוא הדרך המהירה ביותר להגדיר מכונה והסימון היחיד שמשאיר את המפתח בכל מקום אך קובץ התצורה:
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-command-line argument זו בקובץ ההיסטוריה של הקליפה שלך אחר כך, וכאשר הפקודה פועלת זה בתהליך list — קריא מ-`/proc` על ידי כל דבר שפועל כמוך. `setup` אומר כך בכל פעם `--token` משמש. העדפה `--key-stdin` על מכונה שאתה משתף, בהקלטה מוקלטת, או בכל מקום שקובץ ההיסטוריה מסונכרן; סובב מפתח שהעברת בדרך זו אם זה משנה.
+טיעון שורת פקודה נמצא בקובץ ההיסטוריה של הקליפה שלך אחר כך, וכאשר הפקודה פועלת היא נמצאת ברשימת התהליכים — קרואה מ-`/proc` על ידי כל דבר הפועל כמוך. `setup` אומר כך בכל פעם ש-`--token` משמש. העדיף `--key-stdin` על מכונה שאתה משתף, בהפעלה מוקלטת, או בכל מקום שקובץ ההיסטוריה סינכרון; סובב מפתח שעברת בדרך זו אם זה משנה.
 </Warning>
 
 `--token`, `--key-stdin` ו-`--key-from-env` בלעדיים זה לזה: תן אחד.
 
-אז שלח בקשה חיה קטנה אחת כדי לבדוק את המפתח, את ה-endpoint ו-Jev איזה ענה:
+אז שלח בקשה חיה קטנה אחת כדי לבדוק את המפתח, את ה-endpoint ואיזה Jev ענה:
 
 ```bash
 failproofai jev test
@@ -138,9 +138,9 @@ failproofai jev test
   latency       523 ms — within the 3000 ms timeout
 ```
 
-`jev test` יוצא 1, ואומר כך בכותרתו, כאשר התשובה מגיעה אחרי ה-timeout (כל hook חזרה ל-regex כ-`timeout`) או תשובות שלו בדוק שאלה בעיה.
+`jev test` יוצא 1, ואומר כן בכותרת שלה, כאשר התשובה מגיעה אחרי ה-timeout (כל hook ייפול אחורה לריגקס כ-`timeout`) או מענים את שאלת הבדיקה שלה בצורה שגויה.
 
-Hooks קורא את ההגדרה בכל קריאת כלי, אז זה חל מהאחת הבאה. אין שום דבר כדי הפעלה מחדש, עם או בלי daemon.
+Hooks קורא את התצורה בכל קריאת כלי, כך שהוא חל מהאחת הבאה. אין שום דבר להפעיל מחדש, עם או בלי demon.
 
 ## בדוק מה זה עושה
 
@@ -149,15 +149,15 @@ failproofai jev status
 failproofai jev status --json
 ```
 
-`status` מציג את הספק, endpoint, model, mode, קובץ הקונפיגורציה והרשויות שלו, ולא אי פעם את המפתח. תחתיו זה מסכם פעילות אחרונה: כמה קריאות Jev הערך, כמה פעמים זה חזר ל-regex ולמה, latency שלו, ואילו מדיניויות reviewable זה נקה.
+`status` מציג את הספק, את ה-endpoint, את המודל, את ה-mode, את קובץ התצורה והרשאותיו, ולעולם לא את המפתח. מתחתיו הוא מסכם פעילות אחרונה: כמה קריאות Jev הערך, כמה פעמים הוא נפל אחורה לריגקס ולמה, החביון שלו, וחלק אחד מאיזו מדיניות reviewable הוא הסיר.
 
 ## אמת קריאה אמיתית
 
-התחל session חדש ב-hooked agent. בקש ממנו להשתמש בכלי קריאת הקובץ שלו ב-`README.md` וספר את הכותרת. אמת שה-session מכיל קריאה כלי זו, אז הרץ `failproofai jev status` שוב: הספר המוערך קריאה לאחרונה שלו צריך להגדיל. פתח **Policies → Activity** ב-[local dashboard](/he/reference/local-dashboard#review-policy-activity) כדי לבדוק את פסק הדין Jev של הקריאה ו-mode. ב-observe mode, תוצאת המדיניות עדיין מחליטה על הקריאה. ניקיון מופיע רק אם מדיניות reviewable התאימה ו-Jev נקה כל בדיקה בשם; קריאה רגילה אולי אין מדיניות לניקוי.
+התחל סשן חדש בסוכן ה-hooked. בקש ממנו להשתמש בכלי קריאת הקובץ שלו ב-`README.md` ולדווח את הכותרת. אמת שהסשן מכיל את הקריאה הזו, אז הרץ `failproofai jev status` שוב: מספר הקריאות הערוכות האחרון שלו צריך להעלות. פתח **Policies → Activity** בלוח המינהל [local dashboard](/he/reference/local-dashboard#review-policy-activity) כדי לבדוק את פסק הדין Jev וה-mode של הקריאה. במצב observe, תוצאת המדיניות עדיין מחליטה על הקריאה. הסרה מופיעה רק אם מדיניות reviewable תאמה והסיר Jev כל בדיקה בשם; קריאה רגילה אולי לא הייתה לה מדיניות להסיר.
 
-## Observe mode
+## Mode Observe
 
-`enforce` הוא ברירת המחדל. כדי לצפות ב-Jev בלי לתן לו לשנות כל החלטה, העבור ל-`observe`: Jev עדיין שואל ופסקי הדין שלו מתועדים, אך תוצאת ה-regex היא מה כופה.
+`enforce` הוא ברירת המחדל. כדי לצפות ב-Jev ללא שהוא משנה כל החלטה, עבור ל-`observe`: Jev עדיין שואל ופסקי הדין שלה תועדים, אך תוצאת ה-regex היא מה שמתאכף.
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,13 +165,13 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` שומר על ההגדרה — ה-endpoint והמפתח — ופוסק לשאול את Jev: hooks מריצים את מדיניות ה-regex בדיוק כמו בלי הגדרה, ו-`failproofai jev status` אומר "off (switched off)". קחו חזרה עם `--mode observe` או `--mode enforce`.
+`off` שומר את התצורה — את ה-endpoint ואת המפתח — ומפסיק להשאל Jev: hooks מריצים את מדיניות regex בדיוק כמו בלעדיי תצורה, ו-`failproofai jev status` אומר "off (switched off)". החזור עם `--mode observe` או `--mode enforce`.
 
-Re-running `setup` לאותו ספק שומר על המפתח המאוחסן, אז switch mode הוא flag אחד. switching provider מתחיל בחדש וביקש את המפתח של ספק זה. כך גם `--base-url` שמעביר בקשות ל-host אחר: מפתח מאוחסן הוא רק שלח ל-host שהוא ניתן עבור, או ל-API שלו של הספק.
+הרצת `setup` מחדש לאותו ספק שומרת את המפתח המאוחסן, כך שבדל mode הוא דגל אחד. החלפת ספק מתחילה מחדש ושואלת למפתח של ספק זה. אותו דבר עם `--base-url` שמעביר בקשות ל-host אחר: מפתח מאוחסן משלח רק ל-host שהוא ניתן עבורו, או ל-API של הספק שלו.
 
-## קובץ הקונפיגורציה
+## קובץ התצורה
 
-כל דבר חי בקובץ אחד, `~/.failproofai/jev.json`, כתוב על ידי `setup`:
+הכל נמצא בקובץ אחד, `~/.failproofai/jev.json`, כתוב על ידי `setup`:
 
 ```json
 {
@@ -183,71 +183,71 @@ Re-running `setup` לאותו ספק שומר על המפתח המאוחסן, א
 }
 ```
 
-| Field | Meaning |
+| שדה | משמעות |
 | --- | --- |
-| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` או `custom` — או `failproofai`, שהמפתח שלו מגיע מחיבור FailproofAI Cloud במקום קובץ זה (ראה [Jev through FailproofAI Cloud](/he/reference/jev-cloud)). |
-| `apiKey` | שלח בתור `Authorization: Bearer <key>`. |
-| `baseUrl` | נדרש עבור `custom`; מחליף את בסיס ה-API של הספק אחרת. חייב להיות `https`. Plain `http` ל-`localhost` מקובל רק עם `mode: observe`: שום דבר לא מאמת שרת loopback, אז בזמן proxy שלך למטה כל תהליך על המכונה, כולל הסוכן המשפט, יכול לענות במקומו. |
-| `accountId` | Cloudflare only: 32 lowercase hex characters. |
-| `model` | מחליף את מזהה המודל של ברירת המחדל של הספק. מזהה מעודן צריך לשמור את Jev 1.13. ערך שצוּרת כמו API key מסורב (ולא חוזר אחורה), אז מפתח הדבקת ל-`--model` לא אי פעם מאוחסן או נשלח כמו המודל. |
-| `timeoutMs` | כמה זמן קריאת כלי מחכה ל-Jev לפני שימוש בתוצאת ה-regex. 100–10000, default 3000. |
-| `mode` | `enforce` (default), `observe`, או `off` (שמור את ההגדרה, בלא הרץ Jev). |
+| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` או `custom` — או `failproofai`, שהמפתח שלה מגיע מחיבור FailproofAI Cloud במקום קובץ זה (ראה [Jev דרך FailproofAI Cloud](/he/reference/jev-cloud)). |
+| `apiKey` | שלח כ-`Authorization: Bearer <key>`. |
+| `baseUrl` | נדרש עבור `custom`; מחליף את בסיס ה-API של הספק אחרת. חייב להיות `https`. `http` רגיל ל-`localhost` מקובל רק עם `mode: observe`: שום דבר לא מאמת שרת מקומי, כך שבזמן שהפרוקסי שלך למטה כל תהליך במכונה, כולל הסוכן שמשפטו, יכול לענות במקומו. |
+| `accountId` | Cloudflare בלבד: 32 תווים hex קטנים. |
+| `model` | מחליף את מזהה המודל של ברירת המחדל של הספק. מזהה מעוצב בגרסה חייב להשם Jev 1.13. ערך שצורתו כמו מפתח API מסורב (ולא חוזר בחזרה), כך שמפתח שלא זוקק ל-`--model` לעולם לא מאוחסן או נשלח כמודל. |
+| `timeoutMs` | כמה זמן קריאת כלי מחכה ל-Jev לפני שימוש בתוצאת ה-regex. 100–10000, ברירת מחדל 3000. |
+| `mode` | `enforce` (ברירת מחדל), `observe`, או `off` (שמור את התצורה, הרץ לא Jev). |
 
-שלוש כללים להגן עליו:
+שלוש כללים מגנים עליה:
 
-- **Owner-only.** זה כתוב עם הרשויות `0600`. עותק שכל משתמש או קבוצה אחרת יכול לקרוא או לכתוב מסורב, וhooks חזור ל-regex עד שתריץ `chmod 600 ~/.failproofai/jev.json` או `setup` שוב. הספרייה נבדקת גם: `~/.failproofai` חייב להיות לא **writable** על ידי מישהו אחר, כי מי שיכול לכתוב שם יכול להחליף את הקובץ כל הרשויות שלו. `setup` לוקח את write bits האלה אם זה מוצא אותם. `failproofai jev status` אומר כאשר הגדרה כושלת ומציגה את ה-endpoint הקובץ קובע: מישהו אחר יכול היה לשנות אותו, אז בדוק שזה שלך לפני שאתה `chmod`. Re-running `setup` על קובץ כזה נושא המפתח המאוחסן שלו רק ל-API שלו של הספק; כל endpoint אחר זה קובע צורך את המפתח שוב (`--key-stdin`), או `--base-url default` לשלוח בקשות חזרה ל-ספק.
-- **Global only.** A repository cannot turn Jev on, point it at another endpoint or pick its model: a `.failproofai/jev.json` inside a project is ignored, and the provider, URL, model and account id are read only from that file — never from the environment, which a repository's agent settings can set. (`FAILPROOFAI_HOME` is not a way around that: it moves the whole failproofai directory, your policies included, rather than redirecting Jev on its own.)
-- **המפתח לבדו עשוי לבוא מה-environment.** אם לקובץ אין `apiKey`, `FAILPROOFAI_JEV_API_KEY` מספק אותו לאותו session (`setup --key-from-env` כתוב קובץ כזה). זה לא יחליף מפתח הקובץ מחזיק, וזה לא יכול להפעיל את Jev בלי קובץ. כאשר המשתנה לא מוגדר, Jev פשוט off עבור shell זה: `failproofai jev status` אומר כך, יוצא 0 ועוזב את ההגדרה לבדו (`status --json` דוחים `"status": "key-missing"` עם `"reason": "no-env-key"`). The `failproofaid` daemon does not see your shell's environment, so on a machine set up with `failproofai config`, keep the key in the file.
+- **בעל בלבד.** זה כתוב עם הרשאות `0600`. עותק שכל משתמש או קבוצה אחרת יכול לקרוא או לכתוב מסורב, וhooks נופלים אחורה לריגקס עד שתרץ `chmod 600 ~/.failproofai/jev.json` או `setup` שוב. ה-directory בדוק גם: `~/.failproofai` לא חייב להיות **writable** על ידי מישהו אחר, מכיוון שמי שיכול לכתוב שם יכול להחליף את הקובץ מה שהרשאותיו שלו. `setup` מוציא את bits write אלה אם הוא מוצא אותם. `failproofai jev status` אומר כאשר תצורה דחתה וראה את ה-endpoint שהקובץ שם: מישהו אחר יכול להיות שינה אותו, אז בדוק שזה שלך לפני שתרץ `chmod`. הרץ את `setup` מחדש על קובץ כזה נושא המפתח המאוחסן שלו רק ל-API של הספק; כל endpoint אחר שהוא שם צריך את המפתח שוב (`--key-stdin`), או `--base-url default` לשלוח בקשות חזרה לספק.
+- **כללי בלבד.** ריפוזיטוריום לא יכול להפעיל את Jev, להצביע אותו לendpoint אחר או לבחור את המודל שלו: `.failproofai/jev.json` בתוך פרויקט מתוך משהו, וספק, URL, מודל וחשבון id נקראים רק מקובץ זה — לעולם לא מהסביבה, שהגדרות הסוכן של ריפוזיטוריום יכולה להגדיר. (`FAILPROOFAI_HOME` לא דרך סביב זה: הוא מעביר את כל ספריית failproofai, המדיניות שלך כלול, במקום לשנות כיוון Jev בעצמו.)
+- **המפתח לבד עשוי להגיע מהסביבה.** אם הקובץ אין `apiKey`, `FAILPROOFAI_JEV_API_KEY` מספק אותו לסשן זה (`setup --key-from-env` כותב קובץ כזה). הוא לעולם לא מחליף מפתח שהקובץ מחזיק, והוא לא יכול להפעיל את Jev ללא הקובץ. במקום שהמשתנה לא הוגדר, Jev פשוט כבוי לאותו shell: `failproofai jev status` אומר כך, יוצא 0 ועוזב את התצורה לבד (`status --json` דוחה `"status": "key-missing"` עם `"reason": "no-env-key"`). daemon `failproofaid` לא רואה את הסביבה של shell שלך, אז במכונה שהוגדרה עם `failproofai config`, שמור את המפתח בקובץ.
 
-## איזה Jev משיב
+## איזה Jev מענה
 
-סף הקבלות החלטה של Failproof AI כיול נעשה על Jev 1.13, אז תשובה משמשת רק כאשר היא מגיעה מאותה משפחה: `jev-1.13.x`, או OpenRouter הוא `typesafe/jev-1.13-<date>`. כאשר ספק קובע את Jev רק על ידי alias ודוח אין גרסה (Vercel, וCloudflare כאשר זה לא אומר), התשובה משמשת ומתועדת כלא מאומת. `custom` endpoint חייב לדוח את המודל שענה; היוצא מן הכלל היחיד הוא שם לא גרסא `--model` אתה קונפיגורציה עבור זה, שמהוד חזרה, מתועדת כלא מאומת באותו אופן. תשובה המדיווחת על כל גרסה אחרת, או `custom` תשובה שדיווחה אחד, לא משמשת: הקריאה חזרה ל-regex עם הסיבה `model-mismatch`.
+סף ההחלטה של Failproof AI כיול על Jev 1.13, כך שתשובה משמשת רק כאשר היא מגיעה מאותה משפחה: `jev-1.13.x`, או `typesafe/jev-1.13-<date>` של OpenRouter. בו ספק שם Jev רק בכינוי וקובע שום גרסה (Vercel, וCloudflare כאשר זה לא עושה), התשובה משמשת ותועדת כלא מאומתת. `custom` endpoint חייב לדווח את המודל שענה; הוא חריג אחד הוא שם `--model` לא מעוצב שקבעת עבורו, שהוד חזרה, מתועד כלא מאומת באותו אופן. תשובה המדווחת גרסה אחרת, או תשובה `custom` המדווחת לא אחת, לא משמשת: הקריאה הזו נופלת אחורה לריגקס עם הסיבה `model-mismatch`.
 
 ## כאשר Jev לא יכול לענות
 
-כל אלה חזור ל-תוצאת ה-regex לאותה קריאה וכתוב עם הסיבה שלה, שם `failproofai jev status` סה"כ:
+כל אלה נופלים אחורה לתוצאת ה-regex לאותה קריאה ותועדים עם הסיבה שלהם, שתוך זה סיכומי `failproofai jev status`:
 
-| Reason | Cause |
+| סיבה | סיבה |
 | --- | --- |
 | `timeout` | אין תשובה בתוך `timeoutMs`. |
 | `http-429` | הספק rate-limited את המפתח. |
-| `rate-limited` | Failproof AI של הוא מחבק limiter אחז בקריאה לפני שליחה: 5 בקשות שנייה, בפרצים של עד 5, ואף לרגע אחרי ספק תשובות `429`. לא הספק. |
-| `http-500`, `http-502`, `http-503`, … | שגיאת שרת בספק. סטטוס מדויק מתועד. |
-| `out-of-credits` | HTTP 402: חשבון הספק אין קרדיט הנותרים. |
-| `provider-refused` | HTTP 402 מCloudflare קוראות "Model execution failed (Payment error)": הספק כללי לא להריץ את המודל בבקשה זו. בדרך כלל לא חיוב, אז toppping up לא יזוז זה. |
-| `http-401`, `http-403` | המפתח הסרב. |
-| `http-404` | שום דבר לא מוגש ב-`<base>/systemone`, אז ה-base URL הוא כנראה — `/systemone` מוספה, וכל ספק מוגש זה ב-גרסה root שלו. `failproofai jev models` מציג מה endpoint זה הוגש. |
-| `network` | ה-endpoint לא יכול להיות מושג. |
-| `http-301`, `http-302`, `http-307`, `http-308` | ה-endpoint ענה עם redirect. Redirects לא אי פעם עקוב, אז התשובה רק אי פעם מגיע מה-URL בקונפיגורציה שלך; קבע `--base-url` ל-URL הסופי. |
-| `malformed` | ה-endpoint ענה, אך לא עם תשובה Jev — גוף שזה לא JSON, או אחד עם ללא תשובות בזה. |
-| `cloudflare-error`, `cloudflare-incomplete` | Cloudflare envelope דוח כישלון, או עבודה שלא הסתיימה. |
-| `model-mismatch` | גרסה Jev אחרת מ-1.13 ענה, או `custom` endpoint לא אומר איזה מודל ענה. |
-| `request-cut` | **לא outage.** Jev ענה; זה הוגש רק חלק מהקריאה, אז התשובה שלה נקה כלום. ראה [When Jev answered, but not on the whole call](#when-jev-answered-but-not-on-the-whole-call). |
+| `rate-limited` | limiter משלך של Failproof AI החזיק את הקריאה חזרה לפני שלחה: 5 בקשות שנייה, בפרצים של עד 5, ואף לרגע אחרי ספק מענה `429`. לא הספק. |
+| `http-500`, `http-502`, `http-503`, … | שגיאת שרת בספק. הסטטוס המדויק תועד. |
+| `out-of-credits` | HTTP 402: חשבון הספק אין credits שנשארו. |
+| `provider-refused` | HTTP 402 מCloudflare קרא "Model execution failed (Payment error)": הספק סירב להרוץ את המודל בבקשה זו. בדרך כלל לא חיוב, אז טעינת סכום לא תעביר אותה. |
+| `http-401`, `http-403` | המפתח מסורב. |
+| `http-404` | שום דבר לא שרת ב-`<base>/systemone`, אז בסיס ה-URL לא נכון — `/systemone` מתוספת להה, וכל ספק משרת אותו ב-שורש הגרסה שלה. `failproofai jev models` מראה מה ה-endpoint עושה משרת. |
+| `network` | ה-endpoint לא יכול להגיע. |
+| `http-301`, `http-302`, `http-307`, `http-308` | ה-endpoint ענה עם ניתוב. ניתוביים לעולם לא עקובו, אז התשובה מגיעה רק מה-URL בתצורה שלך; קבע `--base-url` ל-URL הסופי. |
+| `malformed` | ה-endpoint ענה, אך לא עם תשובה Jev — גוף שזה לא JSON, או אחד ללא תשובות בתוך זה. |
+| `cloudflare-error`, `cloudflare-incomplete` | מעטפת Cloudflare דיווחה כשל, או עבודה שלא סיימה. |
+| `model-mismatch` | גרסה Jev אחרת מ-1.13 ענה, או endpoint `custom` לא אמר איזה מודל ענה. |
+| `request-cut` | **לא הפסקה.** Jev ענה; הוא הראה רק חלק מהקריאה, כך שתשובתה הסרה כלום. ראה [כאשר Jev ענה, אבל לא על כל הקריאה](#when-jev-answered-but-not-on-the-whole-call). |
 
-`failproofai jev status` יכול להציג כמה סיבות יותר נדירות גם, כגון `upstream-error` (התשובה נשאה שגיאה משלו של הספק) או `config`, וסה"כ כל סיבה זה לא יכול לשמור על שם כ-`other`.
+`failproofai jev status` יכול להראות גם סיבות נדירות יותר, כגון `upstream-error` (התשובה נשאה שגיאה משלהם של הספק) או `config`, וסכום כל סיבה שהוא לא יכול להשם כ-`other`.
 
-`request-cut` נמצא בטבלה זו כי `failproofai jev status` סה"כ זה עם השאר, וכי זה גם עוזב כל deny עומד. זו הסיבה האחת כאן שאומרת שום דבר על הספק שלך: הבקשה מגיעה וJev ענה אותה. בניגוד כל שורה מעליה, התשובה עדיין סופרת — Jev של מקומה deny או warning חל על גבי תוצאת ה-regex במקום להיות מחוסל. אז ריצה שלהם אומר קריאות מגיעות evaluator גדול מדי לשלוח כל שלם, לא שה-endpoint שלך נוח-be, וקרן או שינוי ה-URL לא יזוז המספר.
+`request-cut` בטבלה זו מכיוון ש-`failproofai jev status` מסכם אותה עם השאר, וכי היא גם משאיר כל דחיית עומד. זהו הסיבה היחידה כאן שלא אומרת שום דבר על הספק שלך: הבקשה הגיעה ו-Jev ענה. שלא כמו כל שורה מעליה, התשובה ההיא עדיין סוכנת — Jev של שלה `deny` או אזהרה מחילה על גבי תוצאת ה-regex במקום להיות מנושא. כך ריצה שלהם אומרת קריאות מגיעות evaluator גדול מדי לשלוח כל, לא שה-endpoint שלך אינו טוב, וטעינת credits או שינוי ה-URL לא תעביר את המספר.
 
-## כאשר Jev ענה, אך לא על כל קריאה
+## כאשר Jev ענה, אבל לא על כל הקריאה
 
-שתי דברים יותר יכול להתרחש, לא ולא אחד הוא Jev כושל לענות. שני הן על כמה קריאה, או קונברסציה, מתאים ל-בקשה אחת.
+שני דברים נוספים יכולים לקרות, וגם לא הוא Jev נכשל לענות. שניהם על כמה מהקריאה, או מהשיחה, התאים לבקשה אחת.
 
-**חלק קריאה עצמה לא מתאים.** כלי קריאה נשלח בתוך תקציב קבוע, וחריג אחד — גדול מאוד `Write`, עצום MCP גוף, פקודה מרופדת לכל cap — נשלח עם מה מתאים. Jev עדיין ענה, והתשובה שלו עדיין סופרת: מקומה deny או warning חל כרגיל. מה זה לא יכול לעשות הוא **ברור** כלום, כי פסק דין נתן על חלק קריאה לא פסק דין קריאה. אז כל מדיניות deny עומד, והקריאה מתועדת כ-fallback עם הסיבה `request-cut`, שם `failproofai jev status` סה"כ לצד הסיבות מעל. הכלל זה נותן לך: יצור קריאה גדולה יותר יכול לעלות זה clearances, ויכול לא תמיד קנות אחד.
+**חלק מהקריאה עצמה לא התאים.** קריאת כלי נשלחת בתוך תקציב קבוע, וגדול מכדי — `Write` גדול מאוד, גוף MCP ענק, פקודה מרופדת לכובע — נשלח עם מה שהתאים. Jev עדיין מענה, וההשפעה שלה עדיין סוכנת: שלה `deny` או אזהרה מחילה כרגיל. מה שהוא לא יכול לעשות הוא **הסרה** כלום, מכיוון ספק דעת נתון על חלק קריאה הוא לא פסק דעת בקריאה. אז כל מדיניות דחיית עומד, וקריאה מתועדת כחזרה לאחור עם הסיבה `request-cut`, שתוך זה סיכומי `failproofai jev status` לצד הסיבות מעל. הכלל זה נותן לך: גדל קריאה יכול לעלות אותו ברור שלו, וכן לעולם לא לקנות אחד.
 
-**הודעה לא מתאימה.** ארוך prompt הדביקו, סוכן האחרון הודעה, או prompt זה evaluator של קורא עצמו כבר capped. **שום דבר לא משתנה**: הקריאה משפט, נקה וכתוב בדיוק כמו כל אחר, וזה לא סופר כ-fallback. אורך מה סוג אתה לא להחליט פסק דין, וחתוך לא ניתן לא יצור הסכמה: איפה prompt הגיע כבר capped, "אתה לא בקש זה" עוצרת להיות מסקנה שיכול להיות משמש עליו בכלל, במקום להיות אחד.
+**הודעה לא התאימה.** הודעה ארוכה שהדקתה, ההודעה האחרונה של הסוכן, או הודעה זה evaluator שלו עצמו מאחסן כבר קפה. **שום דבר לא משתנה**: הקריאה משפטה, הסרה ותועדת בדיוק כמו כל אחר, ולא סוכן כחזרה לאחור. אורך של מה שאתה כתוב לעולם מחליט ספק דעת, וגזור לא יכול ליצור הסכמה: בו הודעה הגיעה כבר קפה, "לא ביקשת את זה" מפסיק להיות מסקנה שיכול להיות משיכה מזה בכלל, במקום להיות אחד.
 
-הקו בין שתיים הן מי כתב טקסט. הקריאה היא סוכן של, וכלל זה תן אורך להחסיר חומרה היה כלל הסוכן יכול להשתמש; your prompt היא שלך, וטיפול אורך כ-signal רק אי פעם ענש הדבקת spec או stack trace.
+הקו בין שני הוא מי כתב את הטקסט. הקריאה היא של הסוכן, וכלל שתן אורך שלה כו חומרה היא כלל סוכן יכול להשתמש; הודעה שלך היא שלך, וטיפול אורך שלה כאות רק אימפלי מעונש הדבקת spec או stack trace.
 
 ## מה עוזב את המכונה
 
-עבור כל כלי קריאה Jev הערך, בקשה אחת הולך לספק שלך, נושא:
+לכל קריאת כלי Jev משפטה, בקשה אחת הולכת לספק שלך, בהנצחה:
 
-- כלי קריאה עצמה, עם סודות כגון API keys, bearer tokens ו-`KEY=` הקצבות מחוסלות;
-- הprompts האחרונים אתה סוג, עם טקסט agent harness שלך הוסיף הוסר;
-- סוכן האחרון ההודעה לפני prompt האחרון שלך, תויוג כמו agent-written;
-- עובדות מחושבות מקומית, כגון אם נתיב בתוך פרויקט — אחד ה-session היה בראשון מבקר קריאה, [pinned לאותו session](/he/reference/jev-intent#the-project-root) — וגזע git הנוכחי.
+- הקריאה עצמה, עם סודות כגון מפתחות API, סימני bearer ו-`KEY=` הקצבות מחושבות;
+- ההודעות האחרונות שהקלדת, עם טקסט ה-harness של הסוכן שלך הוסיף הוסר;
+- ההודעה האחרונה של הסוכן לפני ההודעה החדשה שלך, מתויג כסוכן-כתוב;
+- עובדות מחושבות מקומית, כגון אם נתיב בתוך הפרויקט — האחד שהסשן היה בו בקריאה ראשונה שנבדקה, [pinned לסשן](/he/reference/jev-intent#the-project-root) — וסניף git הנוכחי.
 
-זה הולך רק ל-endpoint בהגדרה שלך, תחת המפתח שלך.
+זה הולך רק ל-endpoint בתצורה שלך, תחת המפתח שלך.
 
 ## כבה את זה
 
@@ -255,21 +255,21 @@ Re-running `setup` לאותו ספק שומר על המפתח המאוחסן, א
 failproofai jev remove
 ```
 
-זה מחיקות `~/.failproofai/jev.json`. מהקריאה הבאה כלי, hooks מריצים ה-regex מדיניויות בדיוק כמו לפני. לכל-session חנויות תחת `~/.failproofai/state/semantic/` (מתועדות prompts בתוך `sessions/`, פרויקט roots בתוך `roots/`) עוזב במקום וגיל החוצה. כדי להפסיק לשאול Jev אך שמור ההגדרה, השתמש `failproofai jev setup --mode off` במקום.
+זה מוחק `~/.failproofai/jev.json`. מקריאה הכלי הבאה, hooks מריץ את מדיניות regex בדיוק כמו לפני. החנויות לכל-סשן תחת `~/.failproofai/state/semantic/` (הודעות מוקלטות `sessions/`, שורשי פרויקט ב`roots/`) משמר במקום ויוצא. כדי להפסיק להשאל Jev אך שמור את התצורה, השתמש ב-`failproofai jev setup --mode off` במקום.
 
-## Command reference
+## ייחוס פקודה
 
-| Command | Outcome |
+| פקודה | תוצאה |
 | --- | --- |
-| `failproofai jev --url <url> --key-stdin` | הגדר זאת בפקודה אחת; הספק מגיע מ-host של ה-URL |
-| `failproofai jev --url <url> --token <token>` | אותו דבר, עם המפתח על command line — ההיסטוריה שלך וה-process list ראו אותו |
-| `failproofai jev setup --provider <kind> --key-stdin` | כתוב את ההגדרה מ-stdin קנאל קנה |
-| `failproofai jev setup --provider <kind>` | אותו דבר, שואל את המפתח ב-masked prompt |
-| `failproofai jev setup --key-from-env` | אל תאחסן מפתח; קרא `FAILPROOFAI_JEV_API_KEY` לכל session |
-| `failproofai jev setup --mode observe` | Switch mode (`enforce`, `observe` או `off`), שמירה על המפתח המאוחסן |
-| `failproofai jev setup --model <id>` / `--base-url <url>` | עקוף את המודל או בסיס API; `default` מנקה את העקיפה |
-| `failproofai jev setup --timeout-ms <n>` | שנה לכל-קריאה תקציב |
-| `failproofai jev status [--json]` | הגדרה, הרשויות ופעילות אחרונה; לא אי פעם המפתח |
-| `failproofai jev test [--json]` | בקשה חיה אחת: latency והגרסה שענה |
-| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | מודל ids שה-`/models` של endpoint זה דוחים, סימון את הקונפיגורציה |
-| `failproofai jev remove` | מחיקה את ההגדרה; Jev הוא off |
+| `failproofai jev --url <url> --key-stdin` | תעד אותו בפקודה אחת; הספק מגיע מ-host של ה-URL |
+| `failproofai jev --url <url> --token <token>` | אותו דבר, עם המפתח בשורת הפקודה — ההיסטוריה שלך וחלות התהליך ראה אותו |
+| `failproofai jev setup --provider <kind> --key-stdin` | כתוב את התצורה מ-key צינור ב-stdin |
+| `failproofai jev setup --provider <kind>` | אותו דבר, שואל למפתח בהודעה מוסווית |
+| `failproofai jev setup --key-from-env` | אל מחסן מפתח; קרא `FAILPROOFAI_JEV_API_KEY` לכל סשן |
+| `failproofai jev setup --mode observe` | החלף mode (`enforce`, `observe` או `off`), שמור את המפתח המאוחסן |
+| `failproofai jev setup --model <id>` / `--base-url <url>` | עקוב את המודל או בסיס ה-API; `default` נקה ההתעלמות |
+| `failproofai jev setup --timeout-ms <n>` | שנה את תקציב לכל-קריאה |
+| `failproofai jev status [--json]` | תצורה, הרשאות ופעילות אחרונה; לעולם לא את המפתח |
+| `failproofai jev test [--json]` | בקשה חיה אחת: סופי וגרסה שענה |
+| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | את מזהי המודל שקובץ `/models` של ה-endpoint ביטויים דוחה, בסימן קובע אחד |
+| `failproofai jev remove` | מחק את התצורה; Jev כבוי |

@@ -1,14 +1,14 @@
 ---
 title: "OpenTelemetry CLI"
-description: "הפעל את OTEL לעבור קודים, בדוק משלוח והחזר את ההגדרות הקודמות שלך."
+description: "הפעל את OTEL לסוכנים לכתיבת קוד, בדוק את ההעברה, והחזר את ההגדרות הקודמות שלך."
 icon: "radio"
 ---
 
 `failproofai otel` מגדיר דיווח OpenTelemetry אופציונלי ל-FailproofAI Cloud. קודם כל התחבר למכונה שלך עם `failproofai config`. ingest של OpenTelemetry תמיד פעיל ב-Cloud, כך שאין מתג ארגון להפעלה.
 
-ההתקנה האינטראקטיבית שואלת על OpenTelemetry לאחר שדה מפתח Cloud ובחירת ה-agent. השלב האופציונלי מוגדר כברירת מחדל ל-No. בחר Yes כדי לבחור OTEL agents; אותו קוד הפעלה פועל לאחר כתיבת החיבור. Esc לפני ההתקנה לא מחיל שינויים. התקנה ללא השגחה, מפתח מסופק, מצב קוד פתוח, והשמירה על חיבור שמור לא מחייבים אותך להצטרף.
+ההתקנה האינטראקטיבית שואלת לגבי OpenTelemetry לאחר שדה Cloud key ובחירת הסוכן. השלב האופציונלי מתחייב לא כברירת מחדל. בחר כן לבחירת סוכני OTEL; הקוד להפעלה זהה פועל לאחר שהחיבור נכתב. Esc לפני ההתקנה לא מחיל שינויים. התקנה ללא התערבות, מפתח מסופק, מצב קוד פתוח, וגם שמירת חיבור קיים לא מפעילים אותך.
 
-## הפעל agent
+## הפעל סוכן
 
 ```bash
 failproofai otel enable claude
@@ -18,50 +18,50 @@ failproofai otel enable copilot
 failproofai otel enable all --yes
 ```
 
-ה-agents הנתמכים הם `claude`, `codex`, ו-`copilot` (VS Code). הגדרת Copilot דורשת executable של VS Code או הרחבת Copilot מותקנת. ספרייה של הגדרות שנשארה לבד אינה מספיקה; ההתקנה דילגת על Copilot כאשר לא נמצא אף אחד מהם.
+הסוכנים הנתמכים הם `claude`, `codex`, ו-`copilot` (VS Code). התקנת Copilot דורשת קובץ הפעלה של VS Code או הרחבת Copilot מותקנת. ספריית הגדרות שנותרה בלבד אינה מספיקה; ההתקנה דילגה על Copilot כאשר אף אחת לא נמצאת.
 
-`--local` שולח ל-relay המקומי במקום ישירות ל-Cloud. Copilot משתמש ב-relay באופן אוטומטי מכיוון שההגדרות שלו לא יכולות לאחסן את כותרת ההזדהות.
+`--local` שולח ל-relay המקומי במקום ישירות ל-Cloud. Copilot משתמש ב-relay באופן אוטומטי מכיוון שהגדרותיו לא יכולות לאחסן את כותרת ההזדהות.
 
-ה-relay מאזין רק על המכונה שלך. ה-daemon FailproofAI שלך שהוגדר בורר את השינוי תוך שניות; אתה לא צריך להפעיל אותו מחדש. אם יישום אחר בעל את יציאת ה-relay, דוחות סטטוס זה כ-off וה-daemon ממשיך לרוץ.
+ה-relay מקשיב רק במכונה שלך. ה-daemon של FailproofAI המוגדר שלך אוסף את השינוי תוך שניות; אתה לא צריך להפעיל אותו מחדש. אם יישום אחר מחזיק את יציאת ה-relay, דוחות סטטוס עליו כמכובה וה-daemon ממשיך לפעול.
 
 <Warning>
-לכידת טקסט פועלת כברירת מחדל. הוסף `--no-content` כדי להשמיט הנחיות ופרטי כלים. גרסאות agent יכולות לחשוף בקרות תוכן שונות; בדוק מה ה-agent שלך מייצא לפני השימוש בו עם נתונים רגישים.
+לכידת טקסט פועלת כברירת מחדל. הוסף `--no-content` כדי להשמיט הנחיות ופרטי כלים. גרסאות סוכן יכולות לחשוף בקרות תוכן שונות; בדוק מה הסוכן שלך מייצא לפני השימוש בו עם נתונים רגישים.
 </Warning>
 
-Codex מייצא רישומי שיחה בלבד, לא traces או metrics של זמן ריצה פנימי. `log_user_prompt = false` מפורש בתצורה Codex שלך נשאר off; enable הדפס הערה כאשר זה שומר על הבחירה הזו.
+Codex מייצא רישומי שיחה בלבד, לא עקבות וריאציות סביבה פנימיות או מדדים. `log_user_prompt = false` מפורש בתצורת Codex שלך נשאר כבוי; הפעלה מדפיסה הערה כאשר היא משמרת בחירה זו.
 
 ### בחר נתיב דיווח אחד
 
-אם דיווח תמלול פועל עבור agent, ההתקנה שואלת:
+אם דיווח תמלול פעיל לסוכן, ההתקנה שואלת:
 
 > failproofai כבר שולח Claude Code sessions ל-Cloud. לשלוח אותם עם OTEL במקום? העלאת תמלול עבור Claude Code עוצרת.
 
-ברירת המחדל היא No. `--yes` מקבל את המעבר ללא הנחיה. agents וביצוע מדיניות אחרים לא מושפעים.
+ברירת המחדל היא לא. `--yes` מקבל את המעבר ללא הנחיות. סוכנים אחרים והטלת מדיניות אינם מושפעים.
 
-ההתקנה של Codex חוכה לאישור ה-daemon את שינוי ה-collector לפני כתיבת הגדרות ה-exporter שלו. אם ההאשור תוקבע לפני הזמן, ההתקנה מזהירה אותך להמתין לפני הפעלת Codex.
+התקנת Codex מחכה ל-daemon כדי לאשר את שינוי העופרת לפני כתיבת הגדרות ה-exporter שלה. אם האישור פוג זמן, ההתקנה מזהירה אותך להמתין לפני הפעלת Codex.
 
-Config v2 שומר את רשימת ה-tracing הנזכרת ב-`agents.selected` (והיסטוריית גילוי ב-`agents.seen`). ההעדפה לכל agent תמלול נשארת ב-`collector.agents.<agent>.sessions`, בעלות OTEL ב-`otel.agents`, והגדרות relay ב-`collector.otlp.enabled` / `collector.otlp.port`. מפתחות נפרדים אלה משומרים תצורות OTEL ישנות קריאה: ההתקנה יכולה לשנות את רשימת ה-tracing ללא אובדן העדפת התחבורה או המצב הדרוש לשחזור הגדרות ה-agent שלך.
+Config v2 שומר את רשימת ה-tracing שזכורה ב-`agents.selected` (והיסטוריית גילוי ב-`agents.seen`). ההעדפה של תמלול לסוכן נותרה ב-`collector.agents.<agent>.sessions`, בעלות OTEL ב-`otel.agents`, והגדרות relay ב-`collector.otlp.enabled` / `collector.otlp.port`. מפתחות נפרדים אלה משמרים קונפיגורציות OTEL ישנות קריאות: ההתקנה יכולה לשנות את רשימת ה-tracing ללא אובדן העדפת ההובלה או המצב הדרוש לשחזור הגדרות הסוכן שלך.
 
-## בדוק הגדרה
+## בדוק התקנה
 
 ```bash
 failproofai otel status
 ```
 
-סטטוס מציג כל agent, האם ההגדרות שלו מנוהלות על ידי FailproofAI, היעד שלו, מתג ingest של הארגון, מצב relay, ותוצאת ההעלאה האחרונה של relay.
+סטטוס מציג כל סוכן, האם ההגדרות שלו מנוהלות על ידי FailproofAI, היעד שלו, מתג ה-ingest של הארגון, מצב relay, והתוצאה של העלאת ה-relay האחרונה.
 
 `unknown` עבור מתג הארגון פירושו שהשרת לא סיפק אותו או לא הצליח להגיע. זה לא שגיאה ואינו מונע תצורה בגרסת Cloud ישנה יותר.
 
-אם Cloud עדיין לא תומך ב-OTEL, ה-relay שומר על exports מדוחה במקום למחוק אותם. אם גרסת Cloud ישנה יותר מדווחת ingest של ארגון כ-off, `enable` לא כותב כלום ויוצא בשגיאה.
+אם Cloud עדיין לא תומך ב-OTEL, ה-relay שומר ייצוא מורחק במקום להשליך אותו. אם גרסת Cloud ישנה יותר מדווחת על ה-ingest של הארגון כמכובה, `enable` לא כותב שום דבר ויוצא עם שגיאה.
 
-## הדפס תצורה עבור יישום
+## הדפס קונפיגורציה לאפליקציה
 
 ```bash
 failproofai otel env --service my-agent
 failproofai otel env --service my-agent --local
 ```
 
-הפלט הוא בלוק סביבת shell עבור exporter OTLP/HTTP. פלט Cloud מגדיר את `OTEL_EXPORTER_OTLP_ENDPOINT` לבסיס OTLP של Cloud, `https://<cloud>/otel`, וה-exporter מוסיף `/v1/<signal>`; משתנה לכל-signal כגון `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` צריך את ה-`https://<cloud>/otel/v1/logs` המלא. פלט מקומי מצביע על ה-relay, `http://127.0.0.1:<port>`. פלט Cloud כולל את מפתח ה-API שהוגדר; התייחס אליו כסוד. פלט מקומי משמיט את המפתח. כדי להשתמש בפלט מקומי, קודם כל הפעל agent מקומי כדי שה-relay יפעל.
+הפלט הוא בלוק סביבה של shell עבור exporter OTLP/HTTP. פלט Cloud קובע את `OTEL_EXPORTER_OTLP_ENDPOINT` לבסיס OTLP של Cloud, `https://<cloud>/otel`, וה-exporter מוסיף `/v1/<signal>`; משתנה לכל סוכן כגון `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` צריך את ה-`https://<cloud>/otel/v1/logs` המלא. פלט מקומי מצביע ב-relay, `http://127.0.0.1:<port>`. פלט Cloud כולל את מפתח ה-API המוגדר; הטוף אותו כסוד. פלט מקומי משמיט את המפתח. כדי להשתמש בפלט מקומי, קודם כל הפעל סוכן מקומי כדי שה-relay יפעל.
 
 ## החזר הגדרות קודמות
 
@@ -70,8 +70,8 @@ failproofai otel disable claude
 failproofai otel disable all
 ```
 
-Disable משחזר רק את ההגדרות ש-FailproofAI כתב, שומר על שינויים לא קשורים, ומשחזר את בחירת דיווח התמלול הקודם של כל agent. כאשר agent מקומי מנוהל אחרון מכבה, ה-relay מפסיק לקבל exports.
+Disable משחזר רק את ההגדרות שכתב FailproofAI, שומר שינויים לא קשורים, ומשחזר את בחירת דיווח התמלול הקודמת של כל סוכן. כאשר הסוכן המקומי המנוהל האחרון מושבת, ה-relay מפסיק לקבל ייצוא.
 
-עבור Codex, disable גם records `collector.agents.codex.sessions_resume_after` (epoch milliseconds). bytes rollout קיימים מטופלים כמעובדים כך שסשנים שנלכדו עם OTEL לא יועלו שוב; append מאוחר יותר עדיין זורם דרך דיווח תמלול.
+עבור Codex, disable גם מתעד את `collector.agents.codex.sessions_resume_after` (epoch milliseconds). בתים קיימים של rollout מטופלים כמועברים כך שהפעלות שצולמו עם OTEL לא יוחזרו שוב; התוספות המאוחרות עדיין זורמות דרך דיווח התמלול.
 
-כל פקודה תומכת ב-`--help`. ראה [OpenTelemetry ב-Cloud](/he/agenteye/opentelemetry) לדוגמאות יישום ו-coding-agent.
+כל פקודה תומכת ב-`--help`. ראה [OpenTelemetry in Cloud](/he/agenteye/opentelemetry) לדוגמאות יישום וסוכן קידוד.

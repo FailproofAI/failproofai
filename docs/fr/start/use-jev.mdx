@@ -1,10 +1,10 @@
 ---
 title: "Utiliser Jev"
-description: "Configurer des évaluations Jev pour les sessions terminées ou des politiques Jev pour la révision des appels d'outils en direct."
+description: "Configurer les évaluations Jev pour les sessions terminées ou les politiques Jev pour la révision des appels d'outils en direct."
 icon: "sparkles"
 ---
 
-Jev intervient à deux moments dans l'exécution d'un agent : noter une session terminée par rapport à des réponses connues, ou examiner un appel d'outil dans le contexte de ce que vous avez demandé à l'agent de faire.
+Jev intervient à deux moments dans l'exécution d'un agent : évaluer une session terminée par rapport à des réponses connues, ou examiner un appel d'outil dans le contexte de ce que vous avez demandé à l'agent de faire.
 
 <Tabs>
   <Tab title="Évaluations Jev">
@@ -18,17 +18,17 @@ Jev intervient à deux moments dans l'exécution d'un agent : noter une session 
 
     ## Lire les scores
 
-    Après la fin d'une nouvelle session, ouvrez **analyser → vérifications → évaluations** et sélectionnez l'évaluation, ou utilisez le CLI Cloud :
+    Après la fin d'une nouvelle session, ouvrez **analyser → vérifications → évals** et sélectionnez l'évaluation, ou utilisez le CLI Cloud :
 
     ```bash
     fp evals --since 7d
     fp evals --aggregate --since 7d
     ```
 
-    Le CLI lit les scores ; la création d'une évaluation Jev s'effectue actuellement via le tableau de bord. Consultez [les évaluations Jev](/fr/evaluations/jev) pour les types de questions et les exemples.
+    Le CLI lit les scores ; la création d'une évaluation Jev se fait actuellement via le tableau de bord. Consultez les [évaluations Jev](/fr/evaluations/jev) pour les types de questions et les exemples.
   </Tab>
   <Tab title="Politiques Jev">
-    Utilisez la révision par politique Jev lorsqu'une politique de correspondance de chaînes a besoin du contexte de votre requête pour décider si un appel d'outil est sûr. Commencez en mode **observation** afin de pouvoir inspecter les réponses de Jev pendant que vos politiques installées continuent à décider de chaque appel.
+    Utilisez la révision par politique Jev lorsqu'une politique de correspondance de chaînes a besoin du contexte de votre requête pour déterminer si un appel d'outil est sûr. Commencez en mode **observer** pour pouvoir inspecter les réponses de Jev pendant que vos politiques installées continuent de décider chaque appel.
 
     Les vérifications de Jev proviennent d'un pack ; Failproof AI n'en fournit aucun. Tant que vous ne les installez pas, Jev ne pose aucune question, même lorsqu'il est configuré :
 
@@ -38,7 +38,7 @@ Jev intervient à deux moments dans l'exécution d'un agent : noter une session 
 
     ## Configurer Cloud Jev
 
-    Dans le tableau de bord Cloud, ouvrez **paramètres → clés API** et, sous **nouvelle clé**, choisissez **une machine exécutant failproofai**. Utilisez-la avec `failproofai config` comme indiqué dans le [démarrage rapide](/fr/start/quickstart). Sur une machine sans configuration Jev existante, cela active Cloud Jev en mode observation. Vérifiez la connexion avec :
+    Dans le tableau de bord Cloud, ouvrez **paramètres → clés api** et, sous **nouvelle clé**, choisissez **une machine exécutant failproofai**. Utilisez-la avec `failproofai config` comme indiqué dans le [démarrage rapide](/fr/start/quickstart). Sur une machine sans configuration Jev existante, cela active Cloud Jev en mode observer. Vérifiez la connexion avec :
 
     ```bash
     failproofai jev status
@@ -47,9 +47,9 @@ Jev intervient à deux moments dans l'exécution d'un agent : noter une session 
 
     ## Utiliser votre propre point de terminaison
 
-    Dans le tableau de bord local, ouvrez **Paramètres → Jev**. Choisissez le fournisseur, collez son jeton, sélectionnez **observation**, et activez Jev.
+    Dans le tableau de bord local, ouvrez **Paramètres → Jev**. Choisissez le fournisseur, collez son jeton, sélectionnez **observer**, et activez Jev.
 
-    ![Le panneau de paramètres Jev local avec un fournisseur, un champ de jeton et le mode observation sélectionné.](/images/dashboard/jev-settings.png)
+    ![Le panneau de paramètres Jev local avec un fournisseur, un champ de jeton et le mode observer sélectionné.](/images/dashboard/jev-settings.png)
 
     Ou configurez et testez votre point de terminaison depuis un terminal :
 
@@ -58,6 +58,6 @@ Jev intervient à deux moments dans l'exécution d'un agent : noter une session 
     failproofai jev test
     ```
 
-    Demandez à un agent connecté d'utiliser son outil de lecture de fichiers sur `README.md`. Confirmez que cet appel d'outil apparaît dans la session, puis inspectez-le sous **Politiques → Activité** dans le tableau de bord local. Une fois que les résultats en mode observation semblent corrects, [les politiques Jev](/fr/policies/jev) expliquent quand appliquer la conformité. Pour les détails sur les fournisseurs et la configuration, consultez la [référence d'intégration](/fr/reference/jev).
+    Demandez à un agent connecté d'utiliser son outil de lecture de fichiers sur `README.md`. Confirmez que cet appel d'outil apparaît dans la session, puis inspectez-le sous **Politiques → Activité** dans le tableau de bord local. Une fois que les résultats en mode observer semblent corrects, [Politiques Jev](/fr/policies/jev) explique quand appliquer les règles. Pour les détails des fournisseurs et la configuration, consultez la [référence d'intégration](/fr/reference/jev).
   </Tab>
 </Tabs>

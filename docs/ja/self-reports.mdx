@@ -1,26 +1,26 @@
 ---
 title: "セルフレポート"
-description: "エージェントがループ、認証情報の破損、コンテキストの欠如、実行不可能なリクエストなど、行き詰まっている状況を通知できるようにします。"
+description: "エージェントがループ、認証情報の破損、コンテキスト不足、実行不可能なリクエストなどで行き詰まったときに報告できるようにします。"
 icon: "flag"
 ---
 
-セルフレポートは、すべてのエージェントに `report` というツールを1つ追加します。自力で作業を進められなくなったエージェントは、カテゴリと事実を述べた1文を指定してこのツールを呼び出します。Failproof AI はその呼び出しをエージェントのセッション上の `self_report` イベントとして記録し、ツールは `Recorded.` と返答します。
+セルフレポートは、すべてのエージェントに `report` というツールを1つ追加します。自力では進められなくなったエージェントは、カテゴリと事実に基づく1文を添えてこのツールを呼び出します。Failproof AI はその呼び出しをエージェントのセッション上の `self_report` イベントとして記録し、ツールは `Recorded.` と返答します。
 
-レポートによってエージェントのブロックが解除されることはなく、判断が変更されることもありません。レポート後、エージェントは問題を回避するか、ユーザーにブロックの原因を伝えます。いかなるポリシーもレポートをブロックしたり書き換えたりすることはできません。failproofai のフックは、ポリシー、セッションの一時停止、Jev レビューよりも先にこの呼び出しを許可します。
+レポートはエージェントのブロック状態を解除したり、判断を変えたりすることは一切ありません。その後、エージェントは問題を回避するか、ブロックしている内容をユーザーに伝えます。いかなるポリシーもレポートをブロックしたり書き換えたりすることはできません。failproofai のフックは、ポリシー、セッションの一時停止、Jev レビューよりも先に呼び出しを許可します。
 
 ## レポートの表示場所
 
-レポートは組織内部のみに表示されます。Failproof AI Cloud では、レポートはエージェントのセッションタイムラインのエージェントが作成した時点と、`self_report` イベント自体に表示されます。Cloud の監査エージェントは、セッションのトランスクリプトを読む際に常にレポートを確認できます。セルフレポート専用のページはありません。Cloud がセルフレポート用に保持しているのは、カテゴリとガイダンス、およびアラートです。
+レポートは組織内部のものです。Failproof AI Cloud では、レポートはエージェントのセッションタイムライン上で、エージェントが作成した時点と `self_report` イベント自体に表示されます。Cloud の監査エージェントは、セッションのトランスクリプトを読む際に常にレポートを確認できます。セルフレポート専用のページはありません。Cloud がセルフレポートのために保持するのは、カテゴリ、ガイダンス、アラートです。
 
 ## デフォルトで有効
 
-セルフレポートは failproofai がインストールされると同時に有効になります。`failproofai policies --install` と `failproofai config` は、フックをインストールするすべてのエージェントに `failproofai_local` MCP サーバーを登録し、すべてのリーダーが同じ設定を参照できるようにデフォルトカテゴリを含む `~/.failproofai/self-report.json` を書き込みます。
+セルフレポートは failproofai のインストール直後から有効になります。`failproofai policies --install` および `failproofai config` は、フックをインストールするすべてのエージェントに `failproofai_local` MCP サーバーを登録し、すべての読み取り元が同じ設定を参照できるよう `~/.failproofai/self-report.json` にデフォルトのカテゴリを書き込みます。
 
 <Tabs>
   <Tab title="Failproof AI Cloud">
-    Failproof AI Cloud に接続されているマシンでは、セルフレポートは常に有効であり、無効にすることはできません。`failproofai self-report enable` と `disable` はそこでは拒否され、無効にしていたマシンも接続すると再び有効になります。
+    Failproof AI Cloud に接続されたマシンでは、セルフレポートは常に有効であり、無効にすることはできません。`failproofai self-report enable` と `disable` はそこでは拒否され、無効化されていたマシンも接続すると再び有効になります。
 
-    カテゴリとガイダンスは組織から提供されます。`failproofaid` はポリシーのポーリング時にそれらを `~/.failproofai/self-report.json` に書き込み、failproofai フックを持つすべてのエージェントに `failproofai_local` MCP サーバーを追加します。接続後、最初のポーリングが行われるまではデフォルトカテゴリが適用されます。このファイルはそれを書き込んだポーリングの登録に紐付けられます。マシンが別の組織に切り替わったり、新しいトークンで再接続したりした後は、新しい登録の内容が書き込まれるまでデフォルトが適用されます。
+    カテゴリとガイダンスは組織から提供されます。`failproofaid` はポリシーのポーリング時にそれらを `~/.failproofai/self-report.json` に書き込み、failproofai フックを持つすべてのエージェントに `failproofai_local` MCP サーバーを追加します。接続後の最初のポーリングが完了するまでは、デフォルトのカテゴリが適用されます。このファイルはそれを書き込んだポーリングの登録に紐付けられています。マシンが別の組織に切り替わったり、新しいトークンで再接続したりした場合、新しい登録の設定が書き込まれるまでデフォルトが適用されます。
   </Tab>
   <Tab title="ローカル（オープンソース）">
     ```bash
@@ -30,74 +30,74 @@ icon: "flag"
     failproofai self-report test --agent claude
     ```
 
-    設定ファイルがなく、`~/.failproofai/config.json` に `selfReport` ブロックもない場合、セルフレポートはデフォルトカテゴリで有効になります。
+    設定ファイルがなく、`~/.failproofai/config.json` に `selfReport` ブロックがない場合、セルフレポートはデフォルトのカテゴリで有効になります。
 
-    `failproofai self-report disable` で無効にできます。これにより `~/.failproofai/config.json` の `selfReport` ブロックと `~/.failproofai/self-report.json` に `enabled: false` が書き込まれ、すべてのエージェントから MCP エントリが削除されます。カテゴリは次回のために保持されます。すでに実行中のエージェントはロード済みのツールをそのまま保持しますが、以降の呼び出しは許可されるものの記録はされません。明示的な `enabled: false` は常に優先されます。後でインストールしても無効のままです。
+    `failproofai self-report disable` で無効化できます。これは `~/.failproofai/config.json` の `selfReport` ブロックおよび `~/.failproofai/self-report.json` に `enabled: false` を書き込み、すべてのエージェントから MCP エントリを削除します。カテゴリは次回のために保持されます。すでに実行中のエージェントは読み込んだツールを保持しますが、以降の呼び出しは許可されるものの記録はされません。明示的な `enabled: false` は常に優先されます。後からインストールしても無効のままです。
 
-    `failproofai self-report enable` で再び有効にし、MCP サーバーを再登録します。デフォルトカテゴリを置き換えるには `--categories-file <file>`（`{name, description}` の JSON リスト）を渡します。ツールの説明に指示を追加するには `--guidance "<text>"` を渡します。
+    `failproofai self-report enable` で再び有効にし、MCP サーバーを再登録します。デフォルトのカテゴリを置き換えるには `--categories-file <file>`（`{name, description}` の JSON リスト）を渡します。ツールの説明に指示を追加するには `--guidance "<text>"` を渡します。
 
-    `test` は指定したエージェントとして1件のレポートをエンドツーエンドで送信し、記録先を表示します。
+    `test` は指定したエージェントとしてレポートをエンドツーエンドで送信し、どこに記録されたかを表示します。
   </Tab>
 </Tabs>
 
-接続されていないマシンでは、解析できない設定ファイルはオフとみなされるため、壊れたファイルが記録を開始することはありません。`failproofai self-report enable` または `disable` を実行して再書き込みしてください。
+接続されていないマシンでは、解析できない設定ファイルはオフとして扱われるため、壊れたファイルが記録を開始することはありません。`failproofai self-report enable` または `disable` を実行して再書き込みしてください。
 
 ## カテゴリ
 
-組織独自のリストを設定すると、デフォルトリストは完全に置き換えられます。名前は小文字、数字、アンダースコアのみ使用可能で、リストには1〜32個のカテゴリを設定できます。
+組織独自のリストはこれらをすべて置き換えます。名前は小文字の英字、数字、アンダースコアのみ使用でき、リストには 1 〜 32 のカテゴリを含められます。
 
 | カテゴリ | エージェントに表示される説明 |
 | --- | --- |
 | `looping` | 同じステップまたは循環するステップを繰り返しており、進展がない。 |
-| `cannot_do_request` | ユーザーがここでは実行できないことを要求している。機能、ツール、権限が不足しているか、不正な手段によってのみ可能である。 |
+| `cannot_do_request` | ユーザーがここでは実行できないことを要求した：機能、ツール、権限の不足、または不正な手段によってのみ可能な内容。 |
 | `invalid_tool_or_credential` | 必要なツール、MCP サーバー、プラグイン、API キー、またはトークンが壊れている、無効、期限切れ、または拒否されている。 |
-| `missing_context` | 必要な情報またはアクセス権が不足しており、自力で取得できない。通常の確認のための質問には使用しない。 |
-| `repeated_tool_failure` | コマンドまたはツールが複数の異なる試行で失敗し、作業がブロックされている。単一のエラーは該当しない。 |
-| `task_failure` | 真剣に試みたが、タスクを完了できなかった、または他のカテゴリに当てはまらない何かがブロックしている。拒否やポリシーブロックには使用しない。 |
+| `missing_context` | 必要な情報またはアクセス権が不足しており、自分では取得できない。通常の確認のための質問には使用しない。 |
+| `repeated_tool_failure` | コマンドまたはツールが複数回の明確に異なる試行で失敗し、ブロックされている。単一のエラーでは不十分。 |
+| `task_failure` | 真剣に試みたにもかかわらずタスクを完了できなかった、または他のカテゴリに当てはまらない何かがブロックしている。拒否やポリシーブロックには使用しない。 |
 
-レポートは常にリスト上のカテゴリで分類されます。存在しないカテゴリ、`Invalid Tool Or Credential` のような近似スペルのカテゴリ、またはリストに存在しない名前は、正規化後に一致するリスト名に解決されます。一致がない場合は、カテゴリまたは詳細にキーワードが含まれる最初のカテゴリに解決されます（トークンの欠如や 401 は `invalid_tool_or_credential`、循環は `looping`）。それでも一致しない場合は `task_failure`、またはそれが存在しないリストの最初のカテゴリに解決されます。詳細は2,000文字（Unicode コードポイント単位のため、絵文字などの基本多言語面外の文字は1文字としてカウントされ、分割されません）に切り詰められ、単語の途中では切り詰められません。切り詰め位置が単語の途中に当たる場合、その単語全体が削除されます。これにより、切り詰め位置を超えた長いトークンやキーが部分的に保持されることはなく、難読化が機能しなくなることもありません。単一の単語がこの長さを超える場合、`[detail cut]` と記録されます。スキーマをロードせずにツールを呼び出したエージェントが引数名を推測することがあるため、`detail` が欠落または空の場合は `summary`、`sentence`、`message`、`description`、`reason`、`text`、`details` の中で最初に空でないものが代わりに記録されます。`category` が欠落している場合は `type` または `kind` が使用されます。その他の未知の引数は無視され、呼び出しが拒否されることはありません。
+レポートは常にリスト上のカテゴリのもとに提出されます。存在しないカテゴリ、`Invalid Tool Or Credential` のような近似的なスペル、またはリストにない名前は、正規化後にリスト上の名前に解決されます。解決できない場合は、カテゴリまたは詳細にキーワードが含まれる最初のカテゴリに解決されます（トークンの不足や 401 は `invalid_tool_or_credential`、循環は `looping`）。それでも解決できない場合は `task_failure`、またはそれが含まれないリストの最初のカテゴリになります。詳細は 2,000 文字（Unicode コードポイント単位のため、絵文字やその他の基本多言語面外の文字は 1 としてカウントされ、分割されることはない）に切り詰められ、単語の途中で切られることはありません。切り詰め位置が単語の中にある場合、その単語全体が省かれるため、長いトークンやキーが途中で保持されることはなく、マスキングが機能しなくなることもありません。それより長い単一の単語からなる詳細は `[detail cut]` として表示されます。スキーマを読み込まずにツールを呼び出すエージェントが引数名を推測することがあるため、`detail` が存在しないか空の場合は `summary`、`sentence`、`message`、`description`、`reason`、`text`、`details` の中で最初の空でない値が代わりに記録されます。`category` が存在しない場合は `type` または `kind` が使用されます。その他の未知の引数は無視され、呼び出しが拒否されることはありません。
 
-## エージェントのサポート
+## エージェントサポート
 
-failproofai は各エージェントのユーザーレベル MCP 設定に `failproofai_local` という名前の MCP サーバーを1つ登録します。ただし、Pi、Hermes、OpenClaw は例外で、これらのツールは failproofai 独自の拡張機能またはプラグインから提供されます（後述）。エージェントはこのツールを `mcp__failproofai_local__report`（Claude Code、Codex、Factory、Devin、Pi）、`failproofai_local_report`（OpenCode）、`mcp_failproofai_local_report`（Hermes、Antigravity）、または `failproofai_local__report`（OpenClaw、Goose）として認識します。この名前は、[Cloud MCP ゲートウェイ](/ja/reference/mcp) が通常登録される名前である `failproofai` とは異なるため、両者は共存できます。`failproofai` という名前のサーバーのツールは、どのエージェントのスペルでも、ポリシーを通過することはありません。すべてのエントリは stdio 経由で `failproofai mcp --agent <agent>` を実行します。Claude Code と Codex はかつて、フックが実行される間はデーモンのローカルサーバー `http://127.0.0.1:4319/mcp` を指定していましたが、エントリはユーザーごとであり、プロジェクトがフックを無効にできる（`.claude/settings.local.json` の `disableAllHooks`）上、そのエンドポイントはフックが記録するエージェントについては何も記録しないため、そのようなプロジェクトのレポートは失われていました。stdio 経由では、フックが記録しなかったレポートをサーバーが記録します（[フックが実行されない場合](#when-the-hooks-do-not-run)を参照）。また、他のすべてのエージェントのレポートはサーバーによって記録されます。サーバーはセッションを見つけるためにエージェントの作業ディレクトリが必要です（後述）。すべてのエントリは failproofai のものとしてマークされているため、削除しても自分で追加したサーバーには影響しません。
+failproofai は各エージェントのユーザーレベル MCP 設定に `failproofai_local` という名前の MCP サーバーを1つ登録します。ただし、Pi、Hermes、OpenClaw はツールが failproofai 独自の拡張機能またはプラグインから提供されます（後述）。エージェントはツールを `mcp__failproofai_local__report`（Claude Code、Codex、Factory、Devin、Pi）、`failproofai_local_report`（OpenCode）、`mcp_failproofai_local_report`（Hermes、Antigravity）、または `failproofai_local__report`（OpenClaw、Goose）として認識します。この名前は `failproofai` ではありません。`failproofai` は [Cloud MCP ゲートウェイ](/ja/reference/mcp)が通常登録される名前であり、両者は共存できます。`failproofai` という名前のサーバーのツールは、エージェントのスペルに関係なく、ポリシーを通過することはありません。すべてのエントリは stdio 経由で `failproofai mcp --agent <agent>` を実行します。Claude Code と Codex はかつてフックの実行中にデーモンのローカルサーバー `http://127.0.0.1:4319/mcp` を参照していましたが、エントリはユーザー単位であり、プロジェクトがフックをオフにすること（`.claude/settings.local.json` の `disableAllHooks`）が可能で、そのエンドポイントはフックが記録しているエージェントのものは記録しないため、そのようなプロジェクトのレポートが失われていました。stdio 経由では、フックが記録しなかったレポートをサーバーが記録します（[フックが実行されない場合](#when-the-hooks-do-not-run)を参照）。他のすべてのエージェントのレポートはサーバーが記録しますが、セッションを見つけるためにエージェントの作業ディレクトリが必要です（後述）。すべてのエントリは failproofai のものとしてマークされるため、削除しても自分で追加したサーバーには影響しません。
 
-同期は、npm がデーモンの Node の隣にインストールした `failproofai` として stdio コマンドを書き込みます。これにより、サービス独自の `PATH` 下でも検出できます。エージェントの更新に失敗した場合、デーモンのログにエージェント名と理由が記録されます。デーモンの起動時に `failproofai self-report sync` が再実行されます。以前のバージョンが書き込んだ HTTP エントリは、次の同期で stdio に移行されます。`failproofai self-report status` は見つかったエントリを修復します。実行中のエージェントは起動時にロードしたサーバーをそのまま使用します。デーモンの HTTP サーバー（`FAILPROOFAI_SELF_REPORT_PORT` で移動可能）は、このアカウントのソケット背後のデーモンとして応答することを確認してから（両方ともデーモンのインスタンス ID を持つ）データを送信する Hermes および OpenClaw プラグインと、手動で書き込まれたエントリに対して引き続き応答します。
+同期は、デーモンの Node の隣に npm がインストールした `failproofai` として stdio コマンドを書き込むため、サービス独自の `PATH` 下でも見つけることができます。エージェントを更新できない場合、デーモンのログにエージェントと理由が記録されます。デーモン起動時に `failproofai self-report sync` が再実行されます。以前のバージョンが書き込んだ HTTP エントリは次の同期で stdio に移行され、`failproofai self-report status` は見つけたものを修復します。実行中のエージェントは起動時に読み込んだサーバーを保持します。デーモンの HTTP サーバー（`FAILPROOFAI_SELF_REPORT_PORT` で移動可能）は、このアカウントのソケットの背後にあるデーモンとして応答することを確認する Hermes プラグインと OpenClaw プラグイン（どちらもデーモンのインスタンス ID を持つ）、および手動で書き込まれたエントリのために引き続き機能します。
 
-### ツールがモデルに到達する方法
+### ツールがモデルに届く方法
 
-サーバーは MCP ハンドシェイク時に短い指示を送信します。レポートするタイミング、カテゴリ名、ガイダンスです。一部のエージェントは MCP ツールをオンデマンドでのみ、ツール検索の背後でロードするため、モデルには名前のみが表示され説明はありません。failproofai は、すべてのエージェントにおいてツールを直接、またはモデルの前に指示を配置することで、これを維持します。
+サーバーは MCP ハンドシェイクで簡単な指示を送信します。いつレポートするか、カテゴリ名、ガイダンスです。いくつかのエージェントは MCP ツールをオンデマンドでのみ読み込み、ツール検索の背後に隠れます。その場合モデルには名前のみが表示され、説明はありません。failproofai はすべてのエージェントにおいて、ツールを直接、またはモデルの前に指示を置くことで対応しています。
 
-| エージェント | ツールと指示がモデルに到達する方法 |
+| エージェント | ツールと指示がモデルに届く方法 |
 | --- | --- |
 | Claude Code | エントリに `alwaysLoad: true` が設定されているため、ツールはツール検索の後ろに延期されません。サーバーの指示はシステムプロンプトに含まれます。 |
-| Codex | コードモード（Codex 0.172）では、ツールは `exec` を通じて実行され、MCP ツールは延期され、サーバーの指示とツールの説明は最初の約250文字しか表示されません。そのため、両方とも先頭に何をすべきかを記載します。行き詰まったら、`failproofai_local` の `report` ツールを `category` と1文の `detail` を指定して呼び出してください。同じ指示（カテゴリとガイダンスを含む）は、グローバルな `~/.codex/AGENTS.md`（`CODEX_HOME` が設定されている場合はその下、`AGENTS.override.md` が存在する場合は Codex がそちらを読むため `AGENTS.override.md`）のマーカーブロック（`{/* failproofai:self-reports:start */}` から `{/* failproofai:self-reports:end */}`）にも含まれます。Codex はすべてのセッションでこれを読み込みます。さらに1行追記されます。`report` がリストにない場合は、ツールから `failproofai_local` を検索してください。マーカー外は一切変更されません。ブロックを削除すると、他に何も残っていない場合のみファイルが削除されます。 |
+| Codex | コードモード（Codex 0.172）ではツールは `exec` 経由で実行され、MCP ツールは延期され、サーバーの指示とツールの説明はそれぞれ最初の約 250 文字しか表示されません。そのため両方の冒頭に何をすべきかを記述しています。行き詰まったら、`failproofai_local` の `report` ツールを `category` と1文の `detail` を添えて呼び出してください。同じ指示（カテゴリとガイダンスを含む）は、グローバルの `~/.codex/AGENTS.md`（設定時は `CODEX_HOME` 配下、`AGENTS.override.md` が存在する場合はそちら、Codex がそちらを読み込むため）のマーカーブロック（`{/* failproofai:self-reports:start */}` から `{/* failproofai:self-reports:end */}`）にも記載され、Codex はすべてのセッションでそれを読み込みます。さらに1行追加されます：`report` がリストにない場合は `failproofai_local` をツール検索してください。マーカー外の内容は変更されません。ブロックを削除すると、他に何も残っていない場合のみファイルが削除されます。 |
 | Cursor | MCP ツールは直接リストされます。 |
-| Copilot CLI | ツールは直接リストされます。Copilot はビルトインの許可リスト（または `--allow-all-mcp-server-instructions`）に対してのみサーバーの指示を渡すため、同じ指示はマーク付きの `~/.copilot/instructions/failproofai-self-reports.instructions.md`（`COPILOT_HOME` が設定されている場合はその下）に記載され、エントリと同時に書き込み・削除されます。 |
+| Copilot CLI | ツールは直接リストされます。Copilot はビルトインの許可リスト（または `--allow-all-mcp-server-instructions` を指定した場合）のみサーバー指示を渡すため、同じ指示がマーカー付きの `~/.copilot/instructions/failproofai-self-reports.instructions.md`（設定時は `COPILOT_HOME` 配下）にも書き込まれ、エントリと共に書き込み・削除されます。 |
 | OpenCode | MCP ツールは直接リストされます。 |
 | Pi | failproofai の Pi 拡張機能がツールを登録し、指示はシステムプロンプトに含まれます。 |
-| Hermes | failproofai の Hermes プラグインがツールをネイティブに登録し、Hermes の延期なしリストに追加します。これにより `tools.tool_search` で非表示にならず、指示は `pre_llm_call` コンテキストに含まれます。 |
-| OpenClaw | failproofai の OpenClaw プラグインが `catalogMode: "direct-only"` のツールを登録します。Tool Search は延期しません。`before_prompt_build` は指示をシステムコンテキスト（`appendSystemContext`）と現在のターンのコンテキスト（`appendContext`）の両方として返します。システムコピーだけではモデルがレポートしないケースが見られたためです。 |
-| Factory | droid は MCP ツールをツール検索の後ろに延期します（サーバーごとの設定はありません）。指示は SessionStart コンテキストとして届くため、モデルは延期リストから `report` をロードすることを認識します。 |
-| Devin | Devin は MCP ツールを `tool_search` の後ろに延期することがあり（サーバーごとの設定はありません）、モデルは最初にツール名を確認してからロードする場合があります。 |
-| Antigravity | エントリに `eager: true` が設定されているため、ツールは `call_mcp_tool` ラッパーの後ろではなく直接表示されます。Antigravity は MCP サーバーの指示を無視するため、failproofai はグローバルカスタマイズルート `~/.gemini/config/plugins/failproofai-self-reports/`（`plugin.json`、`rules/AGENTS.md` の指示、`.failproofai-managed` マーカー）にプラグインを追加します。Antigravity はこのルールをすべてのセッションにマージします。マーカーのないその名前のディレクトリへの書き込みや削除は行いません。 |
+| Hermes | failproofai の Hermes プラグインがツールをネイティブに登録し、Hermes の延期なしリストに追加します。そのため `tools.tool_search` で隠れることなく、指示は `pre_llm_call` コンテキストに含まれます。 |
+| OpenClaw | failproofai の OpenClaw プラグインが `catalogMode: "direct-only"` のツールを登録し、ツール検索では延期されません。`before_prompt_build` は指示をシステムコンテキスト（`appendSystemContext`）と現在のターンのコンテキスト（`appendContext`）の両方として返します。システムコピーだけではモデルがレポートしないケースがあったためです。 |
+| Factory | droid は MCP ツールをツール検索の背後に延期し、サーバー単位の設定はありません。指示は SessionStart コンテキストとして届くため、モデルは延期リストから `report` を読み込む必要があることを認識します。 |
+| Devin | Devin は MCP ツールを `tool_search` の背後に延期することがあり、サーバー単位の設定はありません。そのためモデルは最初にツール名を確認してから読み込む場合があります。 |
+| Antigravity | エントリに `eager: true` が設定されているため、ツールは `call_mcp_tool` ラッパーの背後ではなく直接提供されます。Antigravity は MCP サーバーの指示を無視するため、failproofai はグローバルカスタマイズルート `~/.gemini/config/plugins/failproofai-self-reports/`（`plugin.json`、`rules/AGENTS.md` に指示、`.failproofai-managed` マーカー）にプラグインを追加します。Antigravity はこれらのルールをすべてのセッションにマージします。マーカーのないその名前のディレクトリへの書き込みや削除は行われません。 |
 | Goose | 拡張機能のツールは直接リストされます。 |
 
-Pi 0.99 より前は MCP サポートがなく、0.99 以降（1.7.0 で確認）では、エントリに `"exposure": "direct"` が設定されていない限り、MCP サーバーのツールは Pi の `codemode` の後ろに隠れます。MCP エントリの代わりに、failproofai フックを持つすべての Pi がすでにロードしている failproofai の Pi 拡張機能が、すべての Pi バージョンで `mcp__failproofai_local__report` としてツール自体を登録します（サーバーの指示は Pi のシステムプロンプトに含まれます）。Pi の起動時に `failproofai mcp --agent pi` にツールを要求し、セッション開始時またはプロンプト送信時に最大1分に1回再要求します。各呼び出しをそこに渡すため、テキスト、カテゴリ、記録は他のすべてのエージェントと同じです。セルフレポートがオフの間に起動した Pi は、セルフレポートがオンになった後の次のプロンプトでリロードなしにツールを取得します。オフにするとアクティブなツールからツールが削除されます。Hermes および OpenClaw プラグインもデーモンのセルフレポートサーバーに対して同様の処理を行います。ゲートウェイの起動時（その後は毎分、指示とオン/オフスイッチのために）サーバーにツールを要求し、各呼び出しをゲートウェイの作業ディレクトリとともに `?agent=hermes` または `?agent=openclaw` として送信します。これにより、MCP 呼び出しと同様に帰属、重複排除、ログ記録が行われます。デーモンがない場合、またはセルフレポートがオフの間は、モデルにツールは表示されません。Hermes プラグインはその状態でもツールを登録しますが非表示にします。セルフレポートがオフの状態で起動したゲートウェイは、`self-report enable` から1分以内に再起動なしでツールを表示します。Hermes では、ツールのスキーマは登録時に固定されます（デーモンがまだ応答していない場合は短い汎用スキーマ）。新しいカテゴリはゲートウェイの次の起動時にスキーマに反映されますが、指示を通じてモデルにはすぐに反映されます。`self-report sync` は Pi、Hermes、OpenClaw の MCP エントリを書き込まず、以前のバージョンが書き込んだものはすべてのプロファイルから削除します。`failproofai update`（および新しいバージョンでの最初の `failproofai config`）は、ゲートウェイを再起動する前に Hermes または OpenClaw のエントリを削除します。再起動したゲートウェイは再度ロードしません。OpenClaw はそうしないと stdio サーバーも起動してしまいます。
+Pi 0.99 以前は MCP をサポートしておらず、0.99 以降（1.7.0 で確認）は MCP サーバーのツールがエントリに `"exposure": "direct"` を設定しない限り Pi の `codemode` の背後に隠れます。MCP エントリの代わりに、failproofai フックを持つすべての Pi がすでに読み込んでいる failproofai の Pi 拡張機能が、すべての Pi バージョンで `mcp__failproofai_local__report` としてツールを直接登録し、サーバーの指示を Pi のシステムプロンプトに含めます。Pi 起動時に `failproofai mcp --agent pi` にツールを問い合わせ、セッション開始またはプロンプト送信時にも最大1分に1回再問い合わせし、各呼び出しをそれに渡します。これにより、テキスト、カテゴリ、記録は他のすべてのエージェントと同じになります。セルフレポートがオフのときに起動した Pi は、次のプロンプトの後にセルフレポートがオンになってからツールを取得します。リロードは不要で、オフにするとツールが Pi のアクティブなツールから取り除かれます。Hermes プラグインと OpenClaw プラグインもデーモンのセルフレポートサーバーに対して同様に動作します。ゲートウェイ起動時（およびその後毎分、指示とオン/オフの切り替えのため）にツールを問い合わせ、各呼び出しを `?agent=hermes` または `?agent=openclaw` とゲートウェイの作業ディレクトリを付けて送信します。これにより、MCP 呼び出しと同様に帰属、重複排除、ログ記録が行われます。デーモンがない場合、またはセルフレポートがオフの間は、モデルにツールは表示されません。Hermes プラグインはその場合でもツールを登録しますが非表示にします。そのため、セルフレポートがオフのときに起動したゲートウェイでも、`self-report enable` から1分以内に再起動なしでツールが表示されます。Hermes ではツールのスキーマは登録時に固定されます（デーモンがまだ応答していない場合は短い汎用スキーマ）。そのため、新しいカテゴリはゲートウェイの次回起動時にスキーマに反映されますが、指示を通じてモデルにはすぐに届きます。`self-report sync` は Pi、Hermes、OpenClaw の MCP エントリを書き込まず、以前のバージョンが書き込んだものはすべてのプロファイルから削除します。`failproofai update`（および新しいバージョンでの最初の `failproofai config`）はゲートウェイを再起動する前に Hermes または OpenClaw のエントリを削除するため、再起動したゲートウェイが再読み込みすることはありません。そうしないと OpenClaw が stdio サーバーも起動してしまいます。
 
-エージェントのフックが MCP ツール呼び出しとそれが属するサーバーを確認できる場合、フックがレポートを記録します。できない場合、failproofai の MCP サーバーが記録します。サーバーはそのエージェントの最新セッションにレポートを帰属させます。過去6時間にフックが確認したセッションを対象に、サーバーの作業ディレクトリにあるものを優先し、なければその上下のディレクトリを確認します。どちらもない場合、過去6時間のエージェントのすべてのセッションが1つのディレクトリにある場合のみそのエージェントの最新セッションを使用し、それ以外の場合はプロジェクト間で推測するのではなく `unattributed` としてファイルします。検索は、他のエージェントやプロジェクトがどれほどフックを使用していても、過去6時間に書き込まれたフックアクティビティのすべてのページを読み取るため、まだウィンドウ内にあるセッションは見つかります。レポートの帰属先エージェントは、そのセッション自体のフックイベントから決定されます。
+エージェントのフックが MCP ツール呼び出しとそのサーバーを確認できる場合、フックがレポートを記録します。できない場合は failproofai の MCP サーバーが記録します。サーバーはエージェントの直近の作業ディレクトリのセッション（過去6時間以内にフックで確認されたもの）にレポートを帰属させます。サーバーの作業ディレクトリにあるものを優先し、次にその上下のディレクトリを探します。どちらもない場合、過去6時間のエージェントのセッションがすべて1つのディレクトリにある場合のみ最新セッションを使用し、そうでなければプロジェクト間の推測を避けるために `unattributed` としてファイルします。この検索は過去6時間に書き込まれたフックアクティビティのすべてのページを読み込みます。他のエージェントやプロジェクトがフックをいくら使っていても、ウィンドウ内にあるセッションは見つかります。レポートが帰属されるエージェントはそのセッション自身のフックイベントから決まります。
 
-これらのエージェントが stdio 経由で登録される理由は次のとおりです。MCP エントリはプロジェクトではなくユーザーごとであるため、HTTP URL は `?agent=` しか伝えられず、サーバーはどのプロジェクトから呼び出されたかを判断できません。デーモンの HTTP サーバーはそのようなエントリ（手動で書き込まれたもの、または以前のバージョンが次の同期まで書き込んだもの）に引き続き応答しますが、プロジェクト間での推測は行いません。作業ディレクトリがない場合、エージェントの最新セッションが使用されるのは、最近のすべてのセッションが1つのディレクトリにある場合のみで、そうでなければ `unattributed` として記録されます。セルフレポートがオフの間は何も記録されません。
+これらのエージェントが stdio 経由で登録されるのはこの理由からです。MCP エントリはプロジェクト単位ではなくユーザー単位であるため、HTTP URL では `?agent=` しか伝えられず、サーバーはどのプロジェクトから呼び出されたかを判断できません。デーモンの HTTP サーバーはそのようなエントリ（手動で書いたもの、または次の同期まで以前のバージョンが書いたもの）にも応答しますが、プロジェクト間での推測は行いません。作業ディレクトリがない場合、そのエージェントの最近のセッションがすべて1つのディレクトリにある場合のみ最新セッションを使用し、それ以外は `unattributed` としてファイルします。セルフレポートがオフの間は何も記録しません。
 
-| エージェント | サーバーの登録先 | 記録者 |
+| エージェント | サーバーの登録場所 | 記録者 |
 | --- | --- | --- |
 | Claude Code | `~/.claude.json` | フック、またはフックがオフの間は MCP サーバー |
 | Codex | `~/.codex/config.toml`、および上記の `~/.codex/AGENTS.md` のブロック | フック、または Codex がフックを信頼していない間は MCP サーバー |
-| Cursor | `~/.cursor/mcp.json` | MCP サーバー。Cursor のツールフックは呼び出しを `MCP:report` と命名し（サーバー名なし）、`report` が他のサーバーのものかを区別できないため、他の呼び出しと同様にポリシーを通過します。デーモンに到達できない場合、他のすべての呼び出しと同様に拒否されます |
+| Cursor | `~/.cursor/mcp.json` | MCP サーバー。Cursor のツールフックはサーバーなしで `MCP:report` として呼び出しに名前を付けるため、我々の `report` を他のサーバーのものと区別できず、呼び出しは他と同様にポリシーを通過します。デーモンに到達できない場合は他のすべての呼び出しと同様に拒否されます |
 | Copilot CLI | `~/.copilot/mcp-config.json`、および上記の指示ファイル | MCP サーバー |
 | OpenCode | `~/.config/opencode/opencode.json` | MCP サーバー |
 | Pi | failproofai の Pi 拡張機能 | MCP サーバー |
-| Hermes | failproofai の Hermes プラグイン（各プロファイル） | デーモンのセルフレポートサーバー |
-| OpenClaw | failproofai の OpenClaw プラグイン（各プロファイル） | デーモンのセルフレポートサーバー |
+| Hermes | failproofai の Hermes プラグイン（各プロファイル内） | デーモンのセルフレポートサーバー |
+| OpenClaw | failproofai の OpenClaw プラグイン（各プロファイル内） | デーモンのセルフレポートサーバー |
 | Factory | `~/.factory/mcp.json` | MCP サーバー |
 | Devin | `~/.config/devin/mcp_config.json` | MCP サーバー |
 | Antigravity | `~/.gemini/config/mcp_config.json`、および上記のプラグイン | MCP サーバー |
@@ -105,75 +105,75 @@ Pi 0.99 より前は MCP サポートがなく、0.99 以降（1.7.0 で確認�
 
 ### フックが実行されない場合
 
-Claude Code と Codex は failproofai のフックをスキップしながら MCP サーバーをロードできます。その場合、フックはレポートを記録しません。
+Claude Code と Codex は failproofai のフックをスキップしながら MCP サーバーを読み込むことがあり、その場合フックがレポートを記録しません。
 
-- Codex 0.129 以降では、`~/.codex/hooks.json` のフックは現在のハッシュで一度承認された場合にのみ実行されます。Codex のシステム設定（`/etc/codex/config.toml`、`failproofai config` が sudo 権限を持つ場合に配置）のフックは承認なしに実行されます。
-- Claude Code は `disableAllHooks: true` ではフックを実行せず、マネージドの `allowManagedHooksOnly: true` ではマネージドのフックのみを実行します。
+- Codex 0.129 以降は、`~/.codex/hooks.json` のフックを人が現在のハッシュで信頼した場合のみ実行します。Codex のシステム設定（`/etc/codex/config.toml`、`failproofai config` が sudo 権限を持つ場合にそこに配置）のフックは信頼なしで実行されます。
+- Claude Code は `disableAllHooks: true` のときフックを実行せず、`allowManagedHooksOnly: true` が管理されている場合は管理されたフックのみ実行します。
 
-そのため、stdio サーバーは、エージェントのフックが同じ呼び出しをすでに記録していない限り、Claude Code または Codex のレポートを自ら記録します。エージェントは MCP 呼び出しを送信する前にフックを実行するため、サーバーは同じレポートのフックの記録を、過去2分以内かつ同じ作業ディレクトリのものとして検索します。各フックの記録は1つの呼び出しのみを保証します。別のプロジェクトでの同じ内容、または2回目の同一呼び出しは記録されます。レポートはいずれにせよ1回だけ記録され、エージェントの実行中にフックを信頼しても何も変わりません。サーバーが記録するレポートは、エージェント独自のファイルが示すセッション（Codex のロールアウト、そのディレクトリの Claude Code のトランスクリプト）に記録されます。`self-report sync` はこれらのエージェントを stdio 経由で登録し、デーモンのエンドポイントには登録しません（デーモンのエンドポイントはこれらについて何も記録しません）。`self-report status` は各エージェントのレポートを誰が記録するかを示し、未承認の Codex については、フックを承認する方法を示します。`failproofai config` を再実行して sudo を許可するか、`codex` を一度開いて承認します。
+そのため、同じエージェントのフックがすでに同じ呼び出しを記録していない限り、stdio サーバーが Claude Code または Codex のレポートを自ら記録します。エージェントは MCP 呼び出しを送信する前にフックを実行するため、サーバーは同じレポートのフック記録を過去2分以内かつ同じ作業ディレクトリで探し、各フック記録は1つの呼び出しのみを保証します。別のプロジェクトの同じ内容や、2回目の同一呼び出しは記録されます。レポートはいずれにせよ1回だけ記録され、エージェントの実行中に人がフックを信頼しても何も変わりません。サーバーが記録したレポートはエージェント自身のファイル（Codex のロールアウト、そのディレクトリの Claude Code のトランスクリプト）が示すセッションに記録されます。`self-report sync` はこれらのエージェントを stdio で登録し、デーモンのエンドポイントには登録しません。デーモンのエンドポイントはこれらのエージェントについて何も記録しません。`self-report status` は各エージェントのレポートを誰が記録しているか、また未信頼の Codex については信頼する方法（`failproofai config` を再実行して sudo を許可するか、`codex` を一度開いて承認する）を表示します。
 
 ### Devin と Claude Code のフック
 
-Devin は `~/.claude/settings.json` のフックと独自のフックの両方を実行するため、`report` への Devin 呼び出しは failproofai のフックに2回到達します。1回は Devin として、1回は Claude Code としてです。Devin のレポートはその MCP サーバーによって記録されるため、Claude Code フックは Devin から来た呼び出しだけを残します。フックはフックより上の `devin` プロセス、または Devin のペイロード（`call-…` ツール呼び出し ID とトランスクリプトパスなし）によってこれを識別します。レポートは Devin のものとして1回だけ記録されます。
+Devin は自身のフックに加えて `~/.claude/settings.json` のフックも実行するため、`report` への Devin の呼び出しは failproofai のフックに2回届きます。1回は Devin として、もう1回は Claude Code としてです。Devin のレポートは MCP サーバーによって記録されるため、Claude Code のフックは Devin からの呼び出しを単独で残します。フックはフックの上の `devin` プロセス、または Devin のペイロード（`call-…` ツール呼び出し ID とトランスクリプトパスなし）によって Devin からの呼び出しを識別します。レポートは Devin のものとして1回記録されます。
 
 ### 他のエージェントのサーバー
 
-Devin は他のエージェントの設定の MCP サーバーもリストします。`~/.claude.json`（ユーザーおよびプロジェクトごとのサーバー）、プロジェクトの `.mcp.json`、実行ディレクトリの `.cursor/mcp.json` です。名前ごとに1つのサーバーを保持し、独自の `~/.config/devin/mcp_config.json` がインポートされたものより優先されますが、作業ディレクトリの `.cursor/mcp.json`（Devin がホームディレクトリで実行している場合は `~/.cursor/mcp.json`）は Devin 自身のものより優先されます。他の名前のサーバーは我々のサーバーの隣にリストされます。`devin mcp list` に表示される `failproofai` または `failproofai-local` は、`failproofai_local` のみを書き込む failproofai からではなく、それらのファイルのいずれか（例：Claude Code プロジェクトの `mcpServers`）からのものです。
+Devin は他のエージェントの設定の MCP サーバーもリストします。`~/.claude.json`（ユーザーおよびプロジェクト単位のサーバー）、プロジェクトの `.mcp.json`、実行ディレクトリの `.cursor/mcp.json` です。Devin は名前ごとに1つのサーバーを保持し、`~/.config/devin/mcp_config.json` がインポートされたものより優先されます。ただし、作業ディレクトリの `.cursor/mcp.json`（Devin がホームディレクトリで実行している場合は `~/.cursor/mcp.json`）は Devin 自身のものより優先されます。他の名前のサーバーは我々のものと並んでリストされます。`devin mcp list` に表示される `failproofai` または `failproofai-local` は、failproofai からではなくそれらのファイルの1つ（例えば Claude Code プロジェクトの `mcpServers`）から来ています。failproofai が書き込むのは常に `failproofai_local` のみです。
 
 ### Cursor の承認
 
-`cursor-agent mcp list` に `failproofai_local` が「not loaded (needs approval)」と表示される場合、`cursor-agent mcp enable failproofai_local` を実行してください。cursor-agent はプロジェクトの `.cursor/mcp.json` のサーバーについて承認を求めるため、例えばホームディレクトリをプロジェクトとして実行している場合にこれが発生します。承認はプロジェクトごとおよびエントリごとであるため、failproofai は代わりに書き込みません。`self-report sync` と `self-report status` は Cursor についてその旨を通知します。
+`cursor-agent mcp list` で `failproofai_local` が「not loaded (needs approval)」と表示される場合は、`cursor-agent mcp enable failproofai_local` を実行してください。cursor-agent はプロジェクトの `.cursor/mcp.json` のサーバーについて承認を求めます。例えば、ホームディレクトリをプロジェクトとして実行している場合にこれが発生します。承認はプロジェクトとエントリごとに行われるため、failproofai が代わりに書き込むことはありません。`self-report sync` と `self-report status` は Cursor についてその旨を表示します。
 
-Antigravity では、MCP 呼び出しがその `call_mcp_tool` ラッパーを経由することがあります。フックは、ラッパーがサーバー `failproofai_local` とツール `report` を指定している場合にのみ、ポリシーより先にその呼び出しを通過させます。他のサーバーへのラップされた呼び出しは通常通りポリシーを通過します。
+Antigravity では、MCP 呼び出しが `call_mcp_tool` ラッパーを通じて来ることがあります。フックはそのラッパーがサーバー `failproofai_local` とツール `report` を指定している場合のみ、ポリシーより先に呼び出しを通過させます。他のサーバーへのラップされた呼び出しは通常通りポリシーを通過します。
 
-`failproofai self-report status` はすべての情報を一か所にまとめて表示します。オン/オフの状態と設定の出所、設定ファイル、カテゴリ、デーモンのエンドポイント（デーモンが設定されていない場合は `not running (agents use stdio)`）、各エージェントのトランスポート（URL またはコマンド）、レポートを記録する主体、問題のあるエージェントの修正方法、最後の `update` のゲートウェイ行が含まれます。`--json` はすべてを JSON として出力します。
+`failproofai self-report status` はすべてを1か所にまとめて表示します。オン/オフとその設定の出典、設定ファイル、カテゴリ、デーモンのエンドポイント（デーモンが設定されていない場合は `not running (agents use stdio)`）、各エージェントのトランスポート、URL またはコマンド、レポートを記録する者、問題のあるエージェントへの修正方法、最後の `update` のゲートウェイ行が含まれます。`--json` ですべてを JSON として出力します。
 
-`enable` と `disable` は「`Self Reports: on for 12 agents`」のような1行を表示します。更新できなかったエージェントがある場合はその名前も表示されます。`policies --install`、`policies --uninstall`、`config`、`update` は、すべて正常に動作した場合はセルフレポートについて何も表示せず、更新できなかったエージェントがある場合はエージェント名を記載した1行を表示します。また、ルーティンのゲートウェイ行（`hermes/default  already current, gateway restarting`）は省略し、自分で再起動が必要なゲートウェイのみを表示します。`self-report status` は最後の更新からのゲートウェイ行を表示します。`self-report sync` はすべての変更をリストします。
+`enable` と `disable` は `Self Reports: on for 12 agents` のような1行を出力し、更新できなかったエージェントがあればその名前も表示します。`policies --install`、`policies --uninstall`、`config`、`update` はすべて正常に動作した場合はセルフレポートについて何も出力せず、更新できなかったエージェントがある場合はその名前を1行で出力します。また、定型的なゲートウェイ行（`hermes/default  already current, gateway restarting`）は省略し、自分で再起動する必要があるゲートウェイのみ出力します。`self-report status` は最後の更新のゲートウェイ行を表示します。`self-report sync` はすべての変更をリストします。
 
-failproofai が書き込んでいない `failproofai_local` という名前の MCP サーバーがすでに存在する場合、それはそのまま残され、競合として報告されます。[Cloud MCP ゲートウェイ](/ja/reference/mcp) などの `failproofai` という名前のサーバーは一切操作も報告もされません。`failproofai_local` の隣に配置され、そのツールは他のサーバーと同様にポリシーを通過します。
+failproofai が書き込んでいない `failproofai_local` という名前の MCP サーバーがすでに存在する場合、それはそのままにされ、競合として報告されます。`failproofai` という名前のサーバー（[Cloud MCP ゲートウェイ](/ja/reference/mcp)など）は一切操作または報告されません。`failproofai_local` の隣に位置し、そのツールは他のサーバーと同様にポリシーを通過します。
 
 ## ツール呼び出しが失敗した場合
 
-セッションごとに1回、エージェントを明らかにブロックするツール呼び出しの失敗後、failproofai はモデルが読む1行を追加します。「If this blocks you and you can't fix it, call failproofai_local's `report` tool once.」明らかにブロックする失敗とは次のとおりです。
+セッションごとに1回、エージェントを明らかにブロックするツール呼び出しの失敗後に、failproofai はモデルが読む1行を追加します。「これによってブロックされており自分で修正できない場合は、failproofai_local の `report` ツールを1回呼び出してください。」明らかにブロックしている失敗とは以下の場合です。
 
-- 認証または認証情報のエラー。エラー出力または短い結果が 401 または 403、unauthorized、forbidden、authentication failed、無効または期限切れのキー/トークン/認証情報、または設定されていない `*_TOKEN`、`*_KEY`、`*_SECRET` を示している場合。
-- 同じツール、またはシェル呼び出しの場合は同じプログラムが、セッションの以前にすでに失敗している場合。
+- 認証または認証情報のエラー：エラー出力または短い結果が 401 または 403、unauthorized、forbidden、authentication failed、invalid または expired なキー/トークン/認証情報、または設定されていない `*_TOKEN`、`*_KEY`、`*_SECRET` を含む場合
+- 同じツール、またはシェル呼び出しの場合は同じプログラムが、そのセッション内で既に以前に失敗している場合
 
-ゼロ以外の終了コードが1回だけの場合は通常の作業であり、行は追加されません。読み取り専用の探索が何度失敗しても追加されません。`ls`、`cat`、`grep`、`find`、`test` などのコマンド、`git status` や `git log`、Read、Glob、Grep などのツールは、認証エラーでない限り対象外です。成功した呼び出しの後、レポート呼び出し自体の後、failproofai の拒否が原因の失敗の後（それはすでにブロックとして記録されています）、またはセルフレポートがオフの間は行が追加されません。これはセルフレポートの一部であり、ポリシーではなく、ポリシーの回答を置き換えることはありません。
+通常の作業では終了コードが非ゼロになることもあり、その場合は行が追加されません。読み取り専用の探索が失敗してもどれだけ繰り返しても同様です。`ls`、`cat`、`grep`、`find`、`test` などのコマンド、`git status`、`git log`、Read、Glob、Grep などのツールは、認証エラーでない限り対象外です。成功した呼び出しの後、report 呼び出し自体の後、failproofai の deny が引き起こした失敗の後（それはすでにブロックとして記録されている）、またはセルフレポートがオフの間は行が追加されません。これはポリシーではなくセルフレポートの一部であり、ポリシーの回答を置き換えることはありません。
 
-| エージェント | 行が追加される場所 |
+| エージェント | 行の送信先 |
 | --- | --- |
 | Claude Code | PostToolUse および PostToolUseFailure の `additionalContext` |
 | Codex | PostToolUse の `additionalContext` |
 | Cursor | postToolUse の `additional_context` |
-| Copilot CLI | postToolUseFailure の `additionalContext`（postToolUse はブロックのみを読み取ります） |
-| Factory | PostToolUse フィードバック。droid がモデルのみに見えるメッセージとして追加します |
-| OpenCode、Pi、Hermes、OpenClaw、Devin、Antigravity、Goose | なし：これらのエージェントにはツール実行後にコンテキストを追加するチャネルがありません（OpenCode の唯一のルートは新しいプロンプトです） |
+| Copilot CLI | postToolUseFailure の `additionalContext`（postToolUse はブロックのみを読む） |
+| Factory | PostToolUse フィードバック。droid がモデルのみに見えるメッセージとして追加 |
+| OpenCode、Pi、Hermes、OpenClaw、Devin、Antigravity、Goose | なし：これらのエージェントにはツール実行後にコンテキストを追加するチャネルがない（OpenCode の唯一の経路は新しいプロンプト） |
 
 ## デーモンのログ
 
-デーモンのログ（`~/.failproofai/logs/daemon.log`、マシンログでアップロードされます）には、すべてのセルフレポート MCP イベントの行が含まれます。各 `initialize` と `tools/list`、エージェント、カテゴリ、記録されたセッション、記録されたか/スキップされたかとその理由を含む各 `tools/call`、および各同期の結果が含まれます。書き込みの失敗、カテゴリが推測されたレポート（行には `inferred_category=true` とエージェントが送信した `raw_category`（空の場合あり）が示されます。名前のような形式でないカテゴリ（トークンなど）は `(N characters, not shown)` としてのみ表示されます）、および読み取れない設定ファイルは警告として記録されます。1行にはレポートの詳細の最初の40文字のみが含まれます。シークレットはすべての内容からスクラブされ、文字境界で切り詰められ、続きがある場合は `...` が付加されます。各エージェントの子プロセスとして実行される stdio サーバーは、イベントをソケット経由でデーモンに送信し、デーモンを待機しません。デーモンがない場合、またはこれより古いバージョンの場合、イベントはドロップされます。
+デーモンのログ（`~/.failproofai/logs/daemon.log`、マシンログでアップロードされる）には、すべてのセルフレポート MCP イベントの行が含まれます。各 `initialize` と `tools/list`、エージェント、カテゴリ、記録されたセッション、記録されたか/スキップされたかとその理由を含む各 `tools/call`、各同期の結果です。書き込み失敗、カテゴリが推測されたレポート（行に `inferred_category=true` とエージェントが送信した `raw_category` が含まれます。名前らしくないカテゴリ（トークンなど）は `(N characters, not shown)` としてのみ表示されます）、読み取り不可能な設定ファイルは警告として記録されます。1行にはレポートの詳細の最初の40文字までが含まれ、全体からシークレットを削除した後、文字境界で切り詰められ、後続がある場合は `...` が付きます。各エージェントの子プロセスとして実行される stdio サーバーは、イベントをソケット経由でデーモンに送信し、待機しません。デーモンがない場合、またはこれより古いバージョンの場合、イベントはドロップされます。
 
 ## コンテナ
 
-コンテナ内では、`failproofaid` をコンテナのメインプロセスとしてフォアグラウンドで実行し、エージェントをその隣で起動してください。レポートは他のすべてのフックイベントと同様に、デーモンを通じてのみ Failproof AI Cloud に到達します。デーモンなしでは、エージェントは引き続き stdio 経由でツールを取得できますが、レポートはコンテナのディスク上に留まります。
+コンテナ内では、エージェントをその隣で起動しながら、`failproofaid` をコンテナのメインプロセスとしてフォアグラウンドで実行します。レポートは他のすべてのフックイベントと同様に、デーモンを通じてのみ Failproof AI Cloud に届きます。デーモンなしでもエージェントは stdio 経由でツールを取得できますが、レポートはコンテナ内のディスクに残ります。
 
-手動で起動したデーモンにはサービスユニットがないため、ユニットが提供するコマンドを使用できません。
+手動で起動したデーモンにはサービスユニットがないため、ユニットが提供するコマンドはありません。
 
-- **起動時の同期**は `FAILPROOFAI_CLI_CMD` で指定された CLI を実行します。設定されていない場合、デーモンは `PATH` から `failproofai` を探し、次に npm のグローバル bin（`$NPM_CONFIG_PREFIX/bin`、`~/.npm-global/bin`、`/usr/local/bin`）と `~/.bun/bin` を確認します。`npm install -g failproofai` の後、エージェントはデーモンの起動時に HTTP に移行します。CLI が他の場所にある場合、`FAILPROOFAI_CLI_CMD` を実行するコマンドに設定するか、デーモン起動後に `failproofai self-report sync` を1回実行してください。
-- **ポリシーワーカー**はデーモンが受信するすべてのフック（Claude Code を含むすべてのエージェントから）を評価します。`FAILPROOFAI_WORKER_CMD` がない場合、デーモンは作業ディレクトリからの相対パスで `dist/worker.mjs` を探します。見つからない場合、デーモンを経由するすべてのフックはフェイルクローズドになります。例えば Claude Code のツール呼び出しは拒否されます。`policies --install --cli hermes`（または `openclaw`）は完全に拒否されます。インストールされたパッケージのワーカーに設定してください。
+- **起動時の同期**は `FAILPROOFAI_CLI_CMD` で指定された CLI を実行します。なければ、デーモンは `PATH` 上の `failproofai`、次に npm のグローバル bin（`$NPM_CONFIG_PREFIX/bin`、`~/.npm-global/bin`、`/usr/local/bin`）および `~/.bun/bin` を検索します。`npm install -g failproofai` の後、エージェントはデーモン起動時に HTTP に移行します。CLI が他の場所にある場合は、`FAILPROOFAI_CLI_CMD` をその実行コマンドに設定するか、デーモン起動後に `failproofai self-report sync` を実行してください。
+- **ポリシーワーカー**はデーモンが受け取るすべてのフック（Claude Code を含むすべてのエージェントから）を評価します。`FAILPROOFAI_WORKER_CMD` がない場合、デーモンは作業ディレクトリからの相対パスで `dist/worker.mjs` を探します。見つからない場合、デーモンを経由するすべてのフックはクローズドフェイルします。例えば Claude Code のツール呼び出しは拒否されます。`policies --install --cli hermes`（または `openclaw`）は完全に拒否されます。インストールされたパッケージのワーカーを設定してください。
 
   ```bash
   export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
   failproofaid &
   ```
 
-## 独自のエージェント
+## 独自エージェント
 
-Python および TypeScript SDK は、LangChain、LangGraph、CrewAI、LlamaIndex、Pydantic AI、Vercel AI SDK、Mastra 向けの既製ツールとして `failproofai_report` という名前の同じツールを提供します。また、生の OpenAI および Anthropic ツール定義としても提供します。[Python カスタムエージェント](/ja/start/integrations/custom-agents#self-reports)と [TypeScript カスタムエージェント](/ja/reference/custom-agents-typescript#self-reports)を参照してください。SDK のレポートは `source: "sdk"` を持ち、コーディングエージェントからのレポートは `source: "mcp"` を持ちます。
+Python および TypeScript SDK は、LangChain、LangGraph、CrewAI、LlamaIndex、Pydantic AI、Vercel AI SDK、Mastra 向けの既製ツールとして、また生の OpenAI および Anthropic ツール定義として、同じ `failproofai_report` という名前のツールを提供しています。[Python カスタムエージェント](/ja/start/integrations/custom-agents#self-reports)および [TypeScript カスタムエージェント](/ja/reference/custom-agents-typescript#self-reports)を参照してください。SDK からのレポートは `source: "sdk"` を持ち、コーディングエージェントからのレポートは `source: "mcp"` を持ちます。
 
 ## プライバシー
 
-ツールの説明は、ユーザーにレポートについて言及する必要がないことをエージェントに伝えます。ターミナルエージェントは引き続き画面にツール呼び出しを表示します。独自の UI では、`is_self_report_tool(name)`（Python）または `isSelfReportTool(name)`（TypeScript）を使用して非表示にしてください。
+ツールの説明はエージェントに対して、ユーザーにレポートについて言及する必要はないと伝えます。ターミナルエージェントは画面にツール呼び出しを表示します。独自の UI では、`is_self_report_tool(name)`（Python）または `isSelfReportTool(name)`（TypeScript）で非表示にしてください。
 
-レポートにはカテゴリ、エージェントの1文の詳細、そしてそれが発生したセッション、エージェント、環境が含まれます。セッションの他のイベントとともにアップロードされます。
+レポートにはカテゴリ、エージェントの1文の詳細、そのセッション、エージェント、発生元の環境が含まれます。セッションの他のイベントと共にアップロードされます。

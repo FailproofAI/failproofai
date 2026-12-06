@@ -144,25 +144,26 @@ if (hookIdx >= 0) {
   const eventType = args[hookIdx + 1];
   const cliIdx = args.indexOf("--cli");
   const cliArg = cliIdx >= 0 ? args[cliIdx + 1] : undefined;
-  // Default cli=claude preserves back-compat for hooks installed before
-  // multi-CLI support landed.
-  const cli =
-    cliArg && (
-      cliArg === "claude"
-      || cliArg === "codex"
-      || cliArg === "copilot"
-      || cliArg === "cursor"
-      || cliArg === "opencode"
-      || cliArg === "pi"
-      || cliArg === "hermes"
-      || cliArg === "openclaw"
-      || cliArg === "factory"
-      || cliArg === "devin"
-      || cliArg === "antigravity"
-      || cliArg === "goose"
-    )
-      ? cliArg
-      : "claude";
+  const cliName = cliArg?.toLowerCase();
+  const KNOWN_HOOK_CLIS = new Set([
+    "claude", "codex", "copilot", "cursor", "opencode", "pi",
+    "hermes", "openclaw", "factory", "devin", "antigravity", "goose",
+  ]);
+  // Ids earlier releases installed hooks with: gemini until 0.0.13, and cline,
+  // grok, qwen and ori in 1.0.4-beta.1. Nothing removed those hooks, so they
+  // keep answering as claude without a warning, as they always have.
+  const RETIRED_HOOK_CLIS = new Set(["gemini", "cline", "grok", "qwen", "ori"]);
+  // No --cli means claude: hooks installed before multi-CLI support carry none.
+  // A given id is matched without regard to case (#1083). An unknown one still
+  // answers as claude, as it always has, so no existing hook starts blocking,
+  // but it is no longer silent.
+  const cli = KNOWN_HOOK_CLIS.has(cliName) ? cliName : "claude";
+  if (cliIdx >= 0 && cli !== cliName && !RETIRED_HOOK_CLIS.has(cliName)) {
+    process.stderr.write(
+      `[failproofai] Unrecognised --cli value ${cliArg === undefined ? "(missing)" : JSON.stringify(cliArg)}, `
+        + `answering in Claude Code's format. Expected one of: ${[...KNOWN_HOOK_CLIS].join(", ")}\n`,
+    );
+  }
   const scopeIdx = args.indexOf("--agent-scope");
   const scopeArg = scopeIdx >= 0 ? args[scopeIdx + 1] : undefined;
   const scopeHint = scopeIdx < 0

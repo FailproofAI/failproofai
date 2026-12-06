@@ -6,7 +6,12 @@
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
+- `failproofai --hook --cli` matches an agent id regardless of case, so `--cli Cursor` answers in Cursor's format instead of Claude Code's, which Cursor ignored; an unrecognised id now prints a warning on stderr and still answers as Claude Code, as before, so no existing hook starts blocking (#1104)
 - The daemon accepts a client request of at most 8 MiB, down from 16 MiB, which halves what 64 large requests can hold (about 1 GB before); every client already caps the payload it sends at 1 MiB, so no real request is refused. It also no longer allocates a frame's whole declared length before the body arrives (#1119)
+
+### Dependencies
+
+- Pin cross-spawn 7.1.2 for GHSA-w3gc-668g-rf8f and minimatch 11.0.10 for GHSA-3924-r96c-gp9w, in the root package and the TypeScript SDK, and update the Python SDK's locked filelock to 4.3.3 for the 30 advisories fixed by 4.3.0, so the Supply Chain OSV-Scanner gate passes again (#1134)
 
 ## 1.0.20 — 2026-12-03
 

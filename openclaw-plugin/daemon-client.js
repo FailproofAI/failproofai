@@ -54,12 +54,19 @@ export const RESPONSE_TIMEOUT_MS = 30_000;
 // 100 ms.
 export const UNREACHABLE_RETRY_DELAY_MS = 100;
 
+// Agent-facing text: say what the agent can do, never point it at the
+// FailproofAI CLI, which agents are blocked from running (#1025). The
+// operator remedy (`failproofai config` / `failproofai update`) goes in
+// `detail`, which hooks.js writes to the gateway log only.
 const PROTOCOL_MISMATCH_MESSAGE =
   "failproofaid is running a different protocol version than this plugin, so it cannot " +
-  "evaluate this call. Run `failproofai update` to update the daemon.";
+  "evaluate this call. Stop and tell the user that FailproofAI's local daemon needs " +
+  "updating. Do not try to inspect or fix FailproofAI yourself; its CLI is not " +
+  "available to agents.";
 const UNREACHABLE_MESSAGE =
-  "failproofaid could not be reached. This machine is configured to run hooks through it " +
-  "— check the daemon (see `failproofai config`) rather than retrying blindly.";
+  "This is usually transient: retry this exact call once. If it is blocked again, " +
+  "stop and tell the user that FailproofAI's local daemon is not responding. Do not " +
+  "try to inspect or fix FailproofAI yourself; its CLI is not available to agents.";
 
 // active.json schema that can target policies at agents (crates/failproofaid
 // cloud_policies.rs SCOPED_DESIRED_STATE_SCHEMA_VERSION).
@@ -130,7 +137,11 @@ function readHookResult(message, protocolVersion) {
     return failed("invalid", "failproofaid returned a non-object response");
   }
   if (message.protocolVersion !== protocolVersion) {
-    return { ...failed("protocol-mismatch", PROTOCOL_MISMATCH_MESSAGE), daemonVersion: message.protocolVersion };
+    return {
+      ...failed("protocol-mismatch", PROTOCOL_MISMATCH_MESSAGE),
+      daemonVersion: message.protocolVersion,
+      detail: "operator: run `failproofai update` to update the daemon",
+    };
   }
   if (message.type === "error") {
     const detail = typeof message.message === "string" && message.message ? message.message : "no detail";
@@ -240,8 +251,14 @@ export async function requestHookVerdict(request) {
  * never lost behind the second's.
  */
 async function requestWithRetry(protocolVersion, request, { startedAt, budgetMs, deadline }) {
+  // The operator remedy rides in `detail` (gateway log only), once, on the
+  // result that is finally returned unreachable (#1025).
+  const withOperatorHint = (result) =>
+    result.failure === "unreachable"
+      ? { ...result, detail: `${result.detail}; operator: check the daemon with \`failproofai config\`` }
+      : result;
   const noTimeToRetry = (first) =>
-    ({ ...first, detail: `${first.detail}; no time left in the ${budgetMs} ms budget to retry` });
+    withOperatorHint({ ...first, detail: `${first.detail}; no time left in the ${budgetMs} ms budget to retry` });
 
   const first = await requestOnce(protocolVersion, { ...request, deadline, budgetMs });
   if (first.ok || first.failure !== "unreachable") return first;
@@ -253,12 +270,12 @@ async function requestWithRetry(protocolVersion, request, { startedAt, budgetMs,
 
   const second = await requestOnce(protocolVersion, { ...request, deadline, budgetMs });
   if (second.ok) return second;
-  return {
+  return withOperatorHint({
     ...second,
     detail:
       `attempt 1: ${first.detail}; attempt 2: ${second.detail ?? second.message}; ` +
       `2 attempts, ${Math.round(performance.now() - startedAt)} ms total`,
-  };
+  });
 }
 
 function requestOnce(protocolVersion, {

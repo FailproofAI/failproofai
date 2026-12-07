@@ -41,8 +41,13 @@ Every message, in both directions, is:
 ```
 
 A declared length over `MAX_FRAME_LEN` (16 MiB) is rejected without
-allocating a body buffer for it — a hook payload is at most 1 MiB (see
-`handler.ts`'s own stdin cap), so 16 MiB is headroom, not an expected size.
+allocating a body buffer for it. The daemon reads client requests with a lower
+cap, `MAX_REQUEST_LEN` (8 MiB): every client caps the payload it sends at
+1 MiB, and escaping it into the envelope at most sextuples it, so no request a
+client can send comes near it. With 64 connection handlers, requests can hold
+at most 512 MiB of the daemon's memory.
+Below the cap, the body buffer grows as bytes arrive rather than being
+allocated at the declared length up front.
 
 ## Envelope
 
@@ -205,8 +210,9 @@ there.
 
 ## Malformed input handling
 
-- A frame whose declared length exceeds `MAX_FRAME_LEN`: connection closed,
-  no response, no allocation attempted for the declared size.
+- A frame whose declared length exceeds `MAX_FRAME_LEN` (a request:
+  `MAX_REQUEST_LEN`): connection closed, no response, no allocation attempted
+  for the declared size.
 - A syntactically invalid or truncated frame: connection closed, no response.
 - A well-formed frame with an unrecognized `"type"`: fails to deserialize,
   same as above.

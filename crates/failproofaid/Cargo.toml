@@ -19,7 +19,7 @@ fpai-collect = { path = "../fpai-collect" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 # Layout 2 keeps the cloud credential in credentials.toml's [cloud] table, so
 # the daemon has to read TOML to find its own enrolment. Already in the tree via
 # fpai-collect, which parses the same file's [ingest] table.

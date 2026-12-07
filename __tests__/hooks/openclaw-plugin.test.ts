@@ -334,6 +334,21 @@ describe("openclaw-plugin daemon-client: requestHookVerdict", () => {
     expect(result).toMatchObject({ ok: false, failure: "unreachable" });
   });
 
+  // #1025: the agent-facing reason must say what the agent can do. Pointing
+  // it at `failproofai config` sent it into a command it is blocked from
+  // running, and "rather than retrying blindly" discouraged the one retry
+  // that would have worked. The operator remedy belongs in `detail`, which
+  // only reaches the gateway log.
+  it("tells the agent to retry once, and keeps the CLI pointer in the log detail", async () => {
+    const result = await requestHookVerdict({ event: "before_tool_call", payload: {}, socketPath });
+    expect(result).toMatchObject({ ok: false, failure: "unreachable" });
+    expect(result.message).toContain("retry this exact call once");
+    expect(result.message).toContain("tell the user that FailproofAI's local daemon is not responding");
+    expect(result.message).not.toContain("failproofai config");
+    expect(result.message).not.toContain("retrying blindly");
+    expect(result.detail).toContain("operator: check the daemon with `failproofai config`");
+  });
+
   // The plugin runs on the OpenClaw gateway's own event loop, shared with
   // every agent on it. A healthy daemon accepts in the kernel at once, but
   // the gateway only hears about it once it has finished whatever it is

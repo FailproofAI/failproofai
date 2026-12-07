@@ -4,23 +4,23 @@ description: "La telemetría de uso que Failproof AI Cloud envía sobre sí mism
 icon: "chart-no-axes-column"
 ---
 
-Failproof AI Cloud envía telemetría de uso **sobre el propio software** a sus mantenedores. Nunca incluye los datos de tus agentes. En una instalación autohospedada está activada por defecto y puedes desactivarla.
+Failproof AI Cloud envía telemetría de uso **sobre el propio software** a sus mantenedores. Nunca incluye los datos de tus agentes. En una instalación autohospedada está activada por defecto, y puedes desactivarla.
 
 ## Qué se recopila
 
-Cada evento incluye cinco dimensiones y ningún dato que identifique a una persona:
+Cada evento lleva cinco dimensiones y nada que identifique a una persona:
 
 | Dimensión | Ejemplo | Qué es |
 | --- | --- | --- |
 | `product` | `agenteye` | Qué producto lo envió |
 | `component` | `dashboard`, `server`, `cli` | Qué parte del producto lo envió |
 | `app_version` | `0.0.1-beta.81` | La versión que estás ejecutando |
-| `deployment_kind` | `self_hosted` | Si es una instalación de cliente, nuestra demo, nuestro QA o una máquina de desarrollo |
+| `deployment_kind` | `self_hosted` | Si se trata de una instalación de cliente, nuestra demo, nuestro QA o una máquina de desarrollo |
 | `org_id` | un UUID | En qué organización ocurrió la acción, como identificador opaco |
 
-Además de esas dimensiones, los eventos registran **qué se usó, nunca qué contenía**: qué página se visitó (como patrón de ruta, por ejemplo `/:org/sessions/:id`, nunca la URL real), cuántos filtros de qué tipo se aplicaron, si una acción tuvo éxito y cuánto tiempo tardó.
+Además de esas, los eventos registran **qué se usó, nunca qué contenía**: qué página se visualizó (como patrón de ruta, por ejemplo `/:org/sessions/:id`, nunca la URL real), cuántos filtros de qué tipo se aplicaron, si una acción tuvo éxito y cuánto tiempo tomó.
 
-La app de Slack registra conexiones y desconexiones de espacios de trabajo, vinculaciones de cuentas, preguntas realizadas, gráficos publicados, decisiones de aprobación y errores por categoría fija. Nunca incluye el espacio de trabajo de Slack, IDs de usuario o canal, correos electrónicos, preguntas, respuestas, SQL ni tokens.
+La aplicación de Slack registra conexiones y desconexiones de espacios de trabajo, vinculaciones de cuentas, preguntas realizadas, gráficos publicados, decisiones de aprobación y fallos por categoría fija. Nunca incluye el espacio de trabajo de Slack, IDs de usuario o canal, correo electrónico, preguntas, respuestas, SQL ni tokens.
 
 ### El nombre de tu organización
 
@@ -28,29 +28,29 @@ Junto al `org_id` opaco, registramos el nombre de tu organización, el slug de U
 
 ### Los totales de uso de tu organización
 
-El servidor reporta los totales de uso medidos de cada organización, los mismos números que ves en la página de Uso. Son solo conteos: eventos, sesiones, agentes, entornos, ejecuciones de evaluación, puntuaciones, ejecuciones de auditoría, consultas guardadas, dashboards, alertas, issues, claves de API y miembros, más las fechas de la ventana de medición. No contienen identificadores, nombres ni texto de consultas, y se envían independientemente de si hay alguien con sesión iniciada.
+El servidor reporta los totales de uso medido de cada organización, los mismos números que ves en la página de Uso. Son solo contadores: eventos, sesiones, agentes, entornos, ejecuciones de evaluación, puntuaciones, ejecuciones de auditoría, consultas guardadas, dashboards, alertas, incidencias, claves de API y miembros, más las fechas de la ventana de medición. No contienen identificadores, nombres ni texto de consultas, y llegan independientemente de si alguien ha iniciado sesión.
 
 ## Qué nunca se recopila
 
-- **Sin prompts, respuestas de modelos ni contenido de eventos**, ni como texto, prefijo ni hash
-- **Sin identificadores de sesión, agente o traza**
-- **Sin nombres de puntuaciones de evaluadores**
-- **Sin mensajes de error, texto de excepciones ni cuerpos de respuesta**, solo un código de estado y una categoría de una lista fija
-- **Sin argumentos de herramientas, SQL ni texto de consultas**
-- **Sin detalles de aplicaciones conectadas.** Conectar o revocar un cliente MCP envía a lo sumo un conteo de permisos, nunca el nombre de la app ni ningún token
-- **Sin direcciones de correo electrónico**
-- **Sin URLs de referencia ni cadenas de consulta**
-- **Sin grabación de pantalla, captura del DOM ni seguimiento de clics o cursor**
+- **Ni prompts, respuestas del modelo ni contenido de eventos**, ni como texto, prefijo ni hash
+- **Ni identificadores de sesión, agente ni traza**
+- **Ni nombres de puntuaciones de evaluadores**
+- **Ni mensajes de error, texto de excepciones ni cuerpos de respuesta**, solo un código de estado y una categoría de una lista fija
+- **Ni argumentos de herramientas, SQL ni texto de consultas**
+- **Ni detalles de aplicaciones conectadas.** Conectar o revocar un cliente MCP envía como máximo un recuento de permisos, nunca el nombre de la aplicación ni ningún token
+- **Ni direcciones de correo electrónico**
+- **Ni URLs de referencia ni cadenas de consulta**
+- **Ni grabación de pantalla, captura del DOM ni seguimiento de clics y cursor**
 
 ## Desactivarla en una instalación autohospedada
 
-Establece `DO_NOT_TRACK=1` tanto en el dashboard como en el servidor. Cada uno decide de forma independiente, por lo que establecerlo solo en uno deja al otro enviando reportes. Reinicia el servidor para que el cambio surta efecto.
+Establece `DO_NOT_TRACK=1` tanto en el dashboard como en el servidor. Cada uno decide de forma independiente, por lo que configurarlo solo en uno deja al otro enviando datos. Reinicia el servidor para que el cambio surta efecto.
 
-El README de tu versión describe las demás opciones para desactivar la telemetría y cómo confirmar que está desactivada.
+El README de tu versión describe las otras opciones para rechazar la telemetría y cómo confirmar que está desactivada.
 
-## Un ping al darte de baja
+## Un ping al desactivarla
 
-Si te das de baja mediante una configuración del producto en lugar de `DO_NOT_TRACK`, el dashboard puede enviar **un único ping anónimo** que lo registra, con una probabilidad de 1 en 1000 por inicio de proceso. Nos indica cuántos operadores desactivan la telemetría. No contiene identificadores: ni organización, usuario, nombre de host, URL ni IP, solo el producto, componente, versión, tipo de despliegue y motivo. Un servidor que se ha dado de baja no envía nada.
+Si rechazas la telemetría con una configuración del producto en lugar de `DO_NOT_TRACK`, el dashboard puede enviar **un ping anónimo** que lo registre, con una probabilidad de 1 en 1000 por inicio de proceso. Nos indica cuántos operadores desactivan la telemetría. No contiene identificadores: ni organización, usuario, nombre de host, URL ni IP, solo el producto, componente, versión, tipo de despliegue y motivo. Un servidor que ha rechazado la telemetría no envía nada.
 
 Nunca se envía cuando usas `DO_NOT_TRACK`, por eso esa es la opción a usar si tu política prohíbe cualquier telemetría saliente.
 

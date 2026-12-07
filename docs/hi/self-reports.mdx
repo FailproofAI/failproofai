@@ -1,26 +1,26 @@
 ---
 title: "Self Reports"
-description: "अपने एजेंटों को बताने दें कि वे कब फंसे हुए हैं: लूपिंग, टूटी हुई क्रेडेंशियल, संदर्भ की कमी, या ऐसी अनुरोध जो वे नहीं कर सकते।"
+description: "अपने agents को बताने दें कि वे कब फंसे हुए हैं: looping, टूटी हुई credentials, missing context, या ऐसे request जो वे नहीं कर सकते।"
 icon: "flag"
 ---
 
-Self Reports प्रत्येक एजेंट को एक अतिरिक्त टूल देता है, `report`। एक एजेंट जो अवरुद्ध है और अपने आप पर प्रगति नहीं कर सकता है, वह इसे एक श्रेणी और एक तथ्यात्मक वाक्य के साथ कॉल करता है। Failproof AI एजेंट के सेशन पर कॉल को `self_report` इवेंट के रूप में रिकॉर्ड करता है, और टूल `Recorded.` का जवाब देता है।
+Self Reports हर agent को एक अतिरिक्त tool देता है: `report`। एक agent जो blocked है और अपने आप progress नहीं कर सकता है, वह इसे एक category और एक factual sentence के साथ call करता है। Failproof AI call को agent के session पर `self_report` event के रूप में record करता है, और tool `Recorded.` का जवाब देता है।
 
-एक रिपोर्ट कभी भी एजेंट को अनब्लॉक नहीं करती है और कभी भी निर्णय नहीं बदलती है। इसके बाद एजेंट समस्या के आसपास काम करता है या उपयोगकर्ता को बताता है कि क्या इसे ब्लॉक कर रहा है। कोई भी नीति एक रिपोर्ट को ब्लॉक या फिर से लिख नहीं सकती: failproofai का हुक किसी भी नीति, सेशन पॉज़, या Jev समीक्षा से पहले कॉल की अनुमति देता है।
+एक report कभी agent को unblock नहीं करता और कभी किसी decision को change नहीं करता। इसके बाद agent समस्या के around काम करता है या user को बताता है कि क्या इसे block कर रहा है। कोई भी policy एक report को block या rewrite नहीं कर सकता: failproofai का hook किसी भी policy, session pause, या Jev review से पहले call को allow करता है।
 
-## रिपोर्ट कहाँ दिखाई देती हैं
+## Reports कहाँ दिखाई देते हैं
 
-रिपोर्ट आपके संगठन के लिए आंतरिक हैं। Failproof AI Cloud में एक रिपोर्ट एजेंट के सेशन टाइमलाइन पर दिखाई देती है, उस बिंदु पर जहां एजेंट ने इसे बनाया था, और `self_report` इवेंट पर। Cloud ऑडिट एजेंट हमेशा देखता है रिपोर्ट जब यह सेशन के टेप को पढ़ता है। कोई अलग Self Reports पृष्ठ नहीं है: जो Cloud Self Reports के लिए रखता है वह इसकी श्रेणियां, मार्गदर्शन और सतर्कताएं हैं।
+Reports आपके organization के लिए internal हैं। Failproof AI Cloud में एक report agent के session timeline पर, जहाँ agent ने इसे बनाया था वहां दिखाई देता है, और `self_report` event पर भी। Cloud audit agent हमेशा reports देखता है जब वह session के transcript को read करता है। कोई अलग Self Reports page नहीं है: जो Cloud Self Reports के लिए रखता है वह इसकी categories, guidance, और alerts हैं।
 
 ## डिफ़ॉल्ट रूप से चालू
 
-Self Reports failproofai स्थापित होने के बाद ही चालू हो जाता है। `failproofai policies --install` और `failproofai config` प्रत्येक एजेंट के लिए `failproofai_local` MCP सर्वर को पंजीकृत करते हैं जिसके लिए वे हुक स्थापित करते हैं, और डिफ़ॉल्ट श्रेणियों के साथ `~/.failproofai/self-report.json` लिखते हैं ताकि हर रीडर समान सेटिंग्स देखे।
+Self Reports failproofai install होने के तुरंत बाद चालू हो जाता है। `failproofai policies --install` और `failproofai config` हर agent में `failproofai_local` MCP server को register करते हैं जिसके लिए वे hooks install करते हैं, और `~/.failproofai/self-report.json` को default categories के साथ लिखते हैं ताकि हर reader एक ही settings देख सके।
 
 <Tabs>
   <Tab title="Failproof AI Cloud">
-    Failproof AI Cloud से जुड़ी एक मशीन पर, Self Reports हमेशा चालू रहता है और इसे बंद नहीं किया जा सकता। `failproofai self-report enable` और `disable` वहां मना कर देते हैं, और एक मशीन जिसने इसे बंद किया था, एक बार जुड़ने के बाद फिर से चालू हो जाती है।
+    Failproof AI Cloud से जुड़ी machine पर, Self Reports हमेशा चालू रहता है और इसे बंद नहीं किया जा सकता। `failproofai self-report enable` और `disable` वहां refuse करते हैं, और एक machine जिसने इसे बंद किया था वह connect होने के बाद फिर से चालू हो जाता है।
 
-    श्रेणियां और मार्गदर्शन आपके संगठन से आते हैं। `failproofaid` इसके नीति पोल पर `~/.failproofai/self-report.json` में लिखता है और हर एजेंट को `failproofai_local` MCP सर्वर जोड़ता है जिसके पास failproofai हुक हैं। पहले पोल के बाद तक जुड़ने के बाद, डिफ़ॉल्ट श्रेणियां लागू होती हैं। फाइल उस नामांकन से बंधी होती है जिसके पोल ने इसे लिखा: मशीन के बाद दूसरे संगठन में स्विच करने, या एक नए टोकन के साथ पुनः जुड़ने के बाद, डिफ़ॉल्ट लागू होते हैं जब तक नए नामांकन के अपने लिखे न जाएं।
+    Categories और guidance आपके organization से आते हैं। `failproofaid` अपने policy poll पर उन्हें `~/.failproofai/self-report.json` में लिखता है और हर agent में जिसके पास failproofai hooks हैं `failproofai_local` MCP server को add करता है। पहले poll के बाद तक connect करने के लिए, default categories लागू होती हैं। File उस enrolment से bound है जिसके poll ने इसे लिखा था: machine के बाद दूसरे organization में switch करने के बाद, या नए token के साथ reconnect करने के बाद, नए enrolment के अपने defaults लिखे जाने तक defaults लागू होती हैं।
   </Tab>
   <Tab title="Local (open source)">
     ```bash
@@ -30,127 +30,127 @@ Self Reports failproofai स्थापित होने के बाद ह
     failproofai self-report test --agent claude
     ```
 
-    कोई सेटिंग्स फाइल और `~/.failproofai/config.json` में कोई `selfReport` ब्लॉक नहीं होने पर, Self Reports डिफ़ॉल्ट श्रेणियों के साथ चालू होता है।
+    कोई settings file और `~/.failproofai/config.json` में कोई `selfReport` block के बिना, Self Reports default categories के साथ चालू है।
 
-    `failproofai self-report disable` इसे बंद कर देता है। यह `~/.failproofai/config.json` के `selfReport` ब्लॉक और `~/.failproofai/self-report.json` में `enabled: false` लिखता है, और हर एजेंट से MCP प्रविष्टियां हटाता है। आपकी श्रेणियां अगली बार के लिए रखी जाती हैं। एक एजेंट जो पहले से ही चल रहा है, अपने द्वारा लोड किया गया टूल रखता है, लेकिन तब से इसके कॉल की अनुमति दी जाती है और रिकॉर्ड नहीं किया जाता है। एक स्पष्ट `enabled: false` हमेशा जीत: एक बाद में इंस्टॉल इसे बंद रखता है।
+    `failproofai self-report disable` इसे बंद कर देता है। यह `~/.failproofai/config.json` के `selfReport` block और `~/.failproofai/self-report.json` में `enabled: false` लिखता है, और हर agent से MCP entries को remove करता है। आपकी categories अगली बार के लिए रखी जाती हैं। एक agent जो पहले से चल रहा है उस tool को रखता है जो उसने load किया, लेकिन तब से इसके calls को allow किया जाता है और record नहीं किया जाता। एक explicit `enabled: false` हमेशा जीत जाता है: एक later install इसे बंद रखता है।
 
-    `failproofai self-report enable` इसे फिर से चालू करता है और MCP सर्वर को फिर से पंजीकृत करता है। डिफ़ॉल्ट श्रेणियों को प्रतिस्थापित करने के लिए, `--categories-file <file>` पास करें, `{name, description}` की एक JSON सूची। टूल के विवरण में निर्देश जोड़ने के लिए, `--guidance "<text>"` पास करें।
+    `failproofai self-report enable` इसे फिर से चालू करता है और MCP server को फिर से register करता है। Default categories को replace करने के लिए, `--categories-file <file>` pass करें, `{name, description}` की एक JSON list। Tool के description में instructions append करने के लिए, `--guidance "<text>"` pass करें।
 
-    `test` एक रिपोर्ट को अंत से अंत तक भेजता है जैसे आप जिस एजेंट को नाम देते हैं और दिखाता है कि यह कहां उतरा।
+    `test` एक report को end to end भेजता है जैसा कि आप named agent हैं और दिखाता है कि यह कहां उतरा।
   </Tab>
 </Tabs>
 
-एक मशीन पर जो जुड़ी नहीं है, एक सेटिंग्स फाइल जो पार्स नहीं की जा सकती है, वह बंद के रूप में गिनी जाती है, इसलिए एक टूटी हुई फाइल कभी रिकॉर्ड नहीं करती है। `failproofai self-report enable` या `disable` चलाएं इसे फिर से लिखने के लिए।
+एक machine जो connected नहीं है, एक settings file जो parse नहीं हो सकता है recording बंद मानी जाती है, इसलिए एक broken file कभी record नहीं करता। इसे फिर से लिखने के लिए `failproofai self-report enable` या `disable` चलाएं।
 
-## श्रेणियां
+## Categories
 
-एक संगठन की अपनी सूची इन्हें पूरी तरह से प्रतिस्थापित करती है। नाम लोअरकेस अक्षर, संख्याएं और अंडरस्कोर हैं; एक सूची में 1 से 32 श्रेणियां होती हैं।
+एक organization की अपनी list इन्हें पूरी तरह से replace करती है। Names lowercase letters, digits, और underscores हैं; एक list में 1 से 32 categories होती हैं।
 
-| श्रेणी | एजेंट को दिखाया गया विवरण |
+| Category | Agent को दिखाई जाने वाली Description |
 | --- | --- |
-| `looping` | आप बिना प्रगति किए एक ही या गोलाकार चरणों को दोहराते रहते हैं। |
-| `cannot_do_request` | उपयोगकर्ता ने कुछ ऐसा मांगा है जो आप यहां नहीं कर सकते: एक अनुपलब्ध क्षमता, टूल या अनुमति, या यह केवल धोखाधड़ी करके संभव है। |
-| `invalid_tool_or_credential` | एक टूल, MCP सर्वर, प्लगइन, API कुंजी या टोकन जिसकी आपको आवश्यकता है टूट गया है, अमान्य है, समाप्त हो गया है या अस्वीकृत है। |
-| `missing_context` | जानकारी या एक्सेस जिसकी आपको आवश्यकता है अनुपलब्ध है और आप इसे स्वयं नहीं प्राप्त कर सकते। सामान्य स्पष्टीकरण प्रश्नों के लिए नहीं। |
-| `repeated_tool_failure` | एक आदेश या टूल कई अलग-अलग प्रयासों पर विफल हो गया है और आपको ब्लॉक कर रहा है। एक एकल त्रुटि काफी नहीं है। |
-| `task_failure` | आपने वास्तव में कोशिश की और कार्य को पूरा नहीं कर सके, या कुछ और आपको ब्लॉक करता है जो कोई अन्य श्रेणी वर्णन नहीं करती है। इनकार या नीति ब्लॉक के लिए नहीं। |
+| `looping` | आप बिना progress बनाए same या circular steps को बार-बार दोहरा रहे हैं। |
+| `cannot_do_request` | User ने कुछ ऐसा माँगा जो आप यहाँ नहीं कर सकते: एक missing capability, tool या permission, या यह केवल cheating करके ही संभव है। |
+| `invalid_tool_or_credential` | एक tool, MCP server, plugin, API key या token जिसकी आपको जरूरत है broken, invalid, expired या rejected है। |
+| `missing_context` | Information या access जिसकी आपको जरूरत है missing है और आप इसे खुद नहीं प्राप्त कर सकते। Normal clarifying questions के लिए नहीं। |
+| `repeated_tool_failure` | एक command या tool कई distinct attempts पर fail हुआ है और आपको block कर रहा है। Single error काफी नहीं है। |
+| `task_failure` | आपने genuinely कोशिश की और task complete नहीं कर सके, या कुछ और आपको block कर रहा है जो कोई अन्य category describe नहीं करता। Refusals या policy blocks के लिए नहीं। |
 
-एक रिपोर्ट हमेशा सूची पर एक श्रेणी के तहत दायर की जाती है। एक लापता श्रेणी, `Invalid Tool Or Credential` जैसी निकटवर्ती गलत वर्तनी, या एक नाम जो सूचीबद्ध नहीं है, उस सूचीबद्ध नाम में हल किया जाता है जिसे यह सामान्य करता है, अन्यथा सूचीबद्ध श्रेणी के पहले जिनके कीवर्ड श्रेणी या विवरण में दिखाई देते हैं (एक गुम टोकन या एक 401 `invalid_tool_or_credential` है, गोल घूमना `looping` है), अन्यथा `task_failure` के लिए, या एक सूची की पहली श्रेणी के लिए इसके बिना। विवरण को 2,000 वर्णों तक काट दिया जाता है (Unicode कोड बिंदु, इसलिए एक इमोजी या बेसिक मल्टीलिंगुअल प्लेन के बाहर अन्य वर्ण एक बार गिनती है और कभी विभाजित नहीं होता है), और कभी एक शब्द के बीच में नहीं: जब कट किसी एक के अंदर उतरता है, वह पूरा शब्द चला जाता है, इसलिए एक लंबा टोकन या कुंजी कट से आगे चलना कभी आंशिक रूप से रखा नहीं जाता है, जहां संपादन इसे अब पहचान नहीं सकता है। एक विवरण जो उससे एक शब्द लंबा है `[detail cut]` पढ़ता है। एक एजेंट जो इसके स्कीमा को लोड किए बिना टूल को कॉल करता है कभी-कभी तर्क नामों का अनुमान लगाता है, इसलिए जब `detail` अनुपलब्ध या खाली होता है, तो पहली गैर-खाली `summary`, `sentence`, `message`, `description`, `reason`, `text` और `details` रिकॉर्ड किया जाता है, और जब `category` है, `type` या `kind`। अन्य अज्ञात तर्क अनदेखे किए जाते हैं; एक कॉल कभी अस्वीकार नहीं किया जाता है।
+एक report हमेशा list पर एक category के तहत filed जाता है। एक missing category, एक near-miss spelling जैसे `Invalid Tool Or Credential`, या एक name जो listed नहीं है, वह listed name को resolve किया जाता है जिसमें यह normalises करता है, अन्यथा first listed category के keywords जो category या detail में दिखाई देते हैं (एक missing token या एक 401 `invalid_tool_or_credential` है, circles में जाना `looping` है), अन्यथा `task_failure` के लिए, या एक list के बिना first category के लिए। Detail को 2,000 characters तक cut किया जाता है (Unicode code points, इसलिए एक emoji या Basic Multilingual Plane के बाहर अन्य character एक बार count होते हैं और कभी split नहीं होते हैं), और कभी word के बीच में नहीं: जब cut एक word के अंदर land करता है, तो वह पूरा word चला जाता है, इसलिए एक long token या key जो cut के पास चलती है कभी part में नहीं रखी जाती है, जहां redaction अब इसे recognize नहीं कर सकता। एक detail जो single word से लंबा है वह `[detail cut]` reads करता है। एक agent जो tool को बिना इसके schema को load किए call करता है, कभी-कभी argument names को guess करता है, इसलिए जब `detail` missing या empty है तो पहला non-empty of `summary`, `sentence`, `message`, `description`, `reason`, `text` और `details` record किया जाता है, और जब `category` है, `type` या `kind`। अन्य unknown arguments को ignore किया जाता है; एक call कभी reject नहीं होती है।
 
-## एजेंट समर्थन
+## Agent support
 
-failproofai प्रत्येक एजेंट की उपयोगकर्ता-स्तर की MCP सेटिंग्स में एक MCP सर्वर, नाम `failproofai_local` पंजीकृत करता है, Pi, Hermes और OpenClaw को छोड़कर, जिनका टूल failproofai के अपने एक्सटेंशन या प्लगइन से आता है (नीचे देखें)। एजेंट टूल को `mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) या `failproofai_local__report` (OpenClaw, Goose) के रूप में देखते हैं। नाम `failproofai` नहीं है, जो [Cloud MCP गेटवे](/hi/reference/mcp) का आमतौर पर जोड़ा जाने वाला नाम है, इसलिए दोनों सह-अस्तित्व में हैं; एक सर्वर का कोई भी टूल जिसका नाम `failproofai` है, कभी भी किसी भी एजेंट की वर्तनी में आपकी नीतियों को पार नहीं किया जाता है। हर प्रविष्टि stdin पर `failproofai mcp --agent <agent>` चलाती है। Claude Code और Codex पहले डेमन के स्थानीय सर्वर, `http://127.0.0.1:4319/mcp` पर इशारा करते थे, जबकि उनके हुक चलेंगे, लेकिन प्रविष्टि प्रति-उपयोगकर्ता है और एक प्रोजेक्ट हुक को बंद कर सकता है (`disableAllHooks` में `.claude/settings.local.json`), और वह एंडपॉइंट एक एजेंट के लिए कुछ नहीं रिकॉर्ड करता है जिसका हुक रिकॉर्ड करता है, इसलिए ऐसे प्रोजेक्ट की रिपोर्ट खो गई। stdin पर सर्वर हर रिपोर्ट को रिकॉर्ड करता है जिसे हुक ने नहीं किया ([जब हुक नहीं चलते](#when-the-hooks-do-not-run) देखें), और हर दूसरे एजेंट की रिपोर्ट सर्वर द्वारा रिकॉर्ड की जाती है, जिसे सेशन खोजने के लिए एजेंट की कार्य निर्देशिका की आवश्यकता होती है (नीचे देखें)। हर प्रविष्टि failproofai के रूप में चिह्नित है, इसलिए इसे हटाना कभी भी एक सर्वर को नहीं छूता है जिसे आपने जोड़ा।
+failproofai हर agent के user-level MCP settings में एक MCP server register करता है, नाम `failproofai_local`, Pi, Hermes और OpenClaw को छोड़कर, जिनका tool failproofai के अपने extension या plugin से आता है (नीचे देखें)। Agents tool को `mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) या `failproofai_local__report` (OpenClaw, Goose) के रूप में देखते हैं। Name `failproofai` नहीं है, जो [Cloud MCP gateway](/hi/reference/mcp) आमतौर पर add किया जाता है के तहत name है, इसलिए दोनों coexist होते हैं; एक server का कोई भी tool जिसका नाम `failproofai` है कभी आपकी policies से past नहीं होता है, किसी भी agent की spelling में। हर entry stdio पर `failproofai mcp --agent <agent>` चलाता है। Claude Code और Codex पहले daemon के local server `http://127.0.0.1:4319/mcp` पर point करते थे, जबकि उनके hooks चलते थे, लेकिन entry per user है और एक project hooks को बंद कर सकता है (`disableAllHooks` में `.claude/settings.local.json`), और वह endpoint एक agent के लिए कुछ नहीं record करता है जिसका hook record करता है, इसलिए ऐसे project के reports lost थे। Stdio पर server किसी भी report को record करता है जो hook नहीं करता (देखें [When the hooks do not run](#when-the-hooks-do-not-run)), और हर दूसरे agent का report server द्वारा record किया जाता है, जिसे session खोजने के लिए agent की working directory की जरूरत है (नीचे देखें)। हर entry failproofai के रूप में marked है, इसलिए इसे remove करने से कभी server को touch नहीं किया जाता है जो आपने add किया।
 
-सिंक stdio कमांड को उस failproofai के रूप में लिखता है जो npm ने डेमन के Node के बगल में स्थापित किया है, इसलिए यह इसे सेवा के अपने `PATH` के तहत भी खोजता है, और जब यह एक एजेंट को अपडेट नहीं कर सकता तो डेमन के लॉग में एजेंट और कारण का नाम होता है। जब डेमन शुरू होता है, यह `failproofai self-report sync` को फिर से चलाता है। एक HTTP प्रविष्टि जो एक पहले के संस्करण ने लिखी थी वह अगले सिंक द्वारा stdio में स्थानांतरित की जाती है, और `failproofai self-report status` इसे मरम्मत करता है जो वह पाता है। एक चलने वाला एजेंट स्टार्टअप पर लोड किया गया सर्वर रखता है। डेमन का HTTP सर्वर (`FAILPROOFAI_SELF_REPORT_PORT` इसे स्थानांतरित करता है) अभी भी Hermes और OpenClaw प्लगइन परोसता है, जो जांचते हैं कि यह इस खाते की सॉकेट के पीछे डेमन के रूप में उत्तर देता है (दोनों डेमन का उदाहरण आईडी ले जाते हैं) इससे पहले कि वे इसे कुछ भेजते हैं, और कोई प्रविष्टि हाथ से लिखी गई है।
+Sync stdio command को `failproofai` के रूप में लिखता है जो npm ने daemon के Node के साथ install किया, इसलिए यह service के अपने `PATH` के तहत भी इसे ढूंढता है, और जब यह agent को update नहीं कर सकता तो daemon का log agent और reason का नाम देता है। जब daemon start होता है, तो यह `failproofai self-report sync` को फिर से चलाता है। एक HTTP entry एक earlier version ने लिखा था वह next sync द्वारा stdio में move किया जाता है, और `failproofai self-report status` इसे repair करता है जो वह ढूंढता है। एक running agent उस server को रखता है जो उसने startup पर load किया था। Daemon का HTTP server (`FAILPROOFAI_SELF_REPORT_PORT` इसे move करता है) अभी भी Hermes और OpenClaw plugins serve करता है, जो check करते हैं कि यह इस account के socket के पीछे daemon के रूप में answer करता है (दोनों daemon का instance id carry करते हैं) इससे पहले कि वह इसे कुछ भेजता है, और कोई भी entry जो hand द्वारा लिखा गया था।
 
-ये एजेंट stdin पर पंजीकृत हैं उस कारण से: MCP प्रविष्टि प्रति-प्रोजेक्ट नहीं बल्कि प्रति-उपयोगकर्ता है, इसलिए एक HTTP URL केवल `?agent=` ले जा सकता था, और सर्वर बता नहीं सकता कि कौन सा प्रोजेक्ट कॉल किया। डेमन का HTTP सर्वर अभी भी इस तरह एक प्रविष्टि का उत्तर देता है (एक हाथ से लिखी गई, या एक पहले के संस्करण द्वारा जब तक अगला सिंक), लेकिन यह कभी प्रोजेक्ट में नहीं सोचता: कोई कार्य निर्देशिका नहीं होने पर, यह रिपोर्ट को उस एजेंट के सबसे नए सेशन के तहत फाइल करता है केवल जब उस एजेंट के सभी हाल के सेशन एक निर्देशिका में हैं, और अन्यथा `unattributed` के रूप में। यह Self Reports बंद होने के दौरान कुछ नहीं रिकॉर्ड करता है।
+ये agents इसी कारण से stdio पर register हैं: MCP entry per user है, per project नहीं, इसलिए एक HTTP URL केवल `?agent=` carry कर सकता है, और server नहीं बता सकता कि किस project ने call किया। Daemon का HTTP server अभी भी ऐसी entry को answer करता है (एक hand द्वारा लिखी गई, या एक earlier version द्वारा next sync तक), लेकिन यह कभी projects के across guess नहीं करता: कोई working directory के साथ, यह report को उस agent के newest session के तहत file करता है केवल जब सभी agent के recent sessions एक directory में हैं, और otherwise `unattributed` के रूप में। यह कुछ भी record नहीं करता है जबकि Self Reports बंद है।
 
-| एजेंट | सर्वर कहाँ पंजीकृत है | द्वारा रिकॉर्ड किया गया |
+| Agent | Server कहाँ register है | Recorded by |
 | --- | --- | --- |
-| Claude Code | `~/.claude.json` | हुक, या MCP सर्वर जबकि हुक बंद हैं |
-| Codex | `~/.codex/config.toml`, साथ ही `~/.codex/AGENTS.md` में ब्लॉक | हुक, या MCP सर्वर जबकि Codex ने हुक पर विश्वास नहीं किया है |
-| Cursor | `~/.cursor/mcp.json` | MCP सर्वर। Cursor के टूल हुक कॉल को `MCP:report` के रूप में नाम देते हैं, सर्वर के बिना, इसलिए यह हमारे `report` को किसी दूसरे सर्वर के `report` से अलग नहीं बता सकता, और कॉल नीतियों के माध्यम से किसी अन्य की तरह जाता है। जब डेमन तक नहीं पहुंचा जा सकता, यह हर दूसरे कॉल के साथ इनकार कर दिया जाता है |
-| Copilot CLI | `~/.copilot/mcp-config.json`, साथ ही ऊपर की निर्देश फाइल | MCP सर्वर |
-| OpenCode | `~/.config/opencode/opencode.json` | MCP सर्वर |
-| Pi | failproofai का Pi एक्सटेंशन | MCP सर्वर |
-| Hermes | failproofai का Hermes प्लगइन, हर प्रोफाइल में | डेमन का Self Reports सर्वर |
-| OpenClaw | failproofai का OpenClaw प्लगइन, हर प्रोफाइल में | डेमन का Self Reports सर्वर |
-| Factory | `~/.factory/mcp.json` | MCP सर्वर |
-| Devin | `~/.config/devin/mcp_config.json` | MCP सर्वर |
-| Antigravity | `~/.gemini/config/mcp_config.json`, साथ ही ऊपर का प्लगइन | MCP सर्वर |
-| Goose | `~/.config/goose/config.yaml` | MCP सर्वर |
+| Claude Code | `~/.claude.json` | Hook, या MCP server जबकि hooks off हैं |
+| Codex | `~/.codex/config.toml`, plus ऊपर `~/.codex/AGENTS.md` में block | Hook, या MCP server जबकि Codex hooks को trust नहीं करता |
+| Cursor | `~/.cursor/mcp.json` | MCP server. Cursor का tool hook call को `MCP:report` नाम देता है, server के बिना, इसलिए यह हमारे `report` को दूसरे server के से नहीं बता सकता, और call policies की तरह किसी और के through चलती है। जब daemon को reach नहीं किया जा सकता, तो यह हर दूसरे call के साथ deny किया जाता है |
+| Copilot CLI | `~/.copilot/mcp-config.json`, plus ऊपर instructions file | MCP server |
+| OpenCode | `~/.config/opencode/opencode.json` | MCP server |
+| Pi | failproofai का Pi extension | MCP server |
+| Hermes | failproofai का Hermes plugin, हर profile में | Daemon का Self Reports server |
+| OpenClaw | failproofai का OpenClaw plugin, हर profile में | Daemon का Self Reports server |
+| Factory | `~/.factory/mcp.json` | MCP server |
+| Devin | `~/.config/devin/mcp_config.json` | MCP server |
+| Antigravity | `~/.gemini/config/mcp_config.json`, plus ऊपर plugin | MCP server |
+| Goose | `~/.config/goose/config.yaml` | MCP server |
 
-### जब हुक नहीं चलते
+### When the hooks do not run
 
-Claude Code और Codex MCP सर्वर को लोड कर सकते हैं जबकि failproofai के हुक को छोड़ देते हैं, और फिर कोई हुक रिपोर्ट रिकॉर्ड नहीं करता:
+Claude Code और Codex MCP server को load कर सकते हैं जबकि failproofai के hooks को skip करते हैं, और फिर कोई hook report को record नहीं करता:
 
-- Codex 0.129 और बाद में `~/.codex/hooks.json` से एक हुक चलाता है केवल जब एक व्यक्ति ने इसे अपने वर्तमान हैश पर विश्वास किया। Codex की सिस्टम कॉन्फ़िग में हुक (`/etc/codex/config.toml`, जहां `failproofai config` बिना sudo के रखता है) बिना विश्वास के चलते हैं।
-- Claude Code `disableAllHooks: true` के साथ कोई हुक नहीं चलाता है, और केवल प्रबंधित `allowManagedHooksOnly: true` के साथ।
+- Codex 0.129 और बाद में `~/.codex/hooks.json` से एक hook को केवल run करता है एक बार जब एक person ने इसे trust किया, इसके current hash पर। Codex के system config (`/etc/codex/config.toml`, जहाँ `failproofai config` उन्हें रखता है जब उसके पास sudo है) में hooks trust के बिना run होते हैं।
+- Claude Code `disableAllHooks: true` के साथ कोई hooks run नहीं करता है, और केवल managed ones को एक managed `allowManagedHooksOnly: true` के साथ।
 
-तो stdio सर्वर एक Claude Code या Codex रिपोर्ट को स्वयं रिकॉर्ड करता है जब तक कि उस एजेंट का हुक पहले से उसी कॉल को रिकॉर्ड न कर चुका हो: एजेंट MCP कॉल भेजने से पहले अपने हुक को चलाता है, इसलिए सर्वर एक ही रिपोर्ट के हुक के रिकॉर्ड को खोजता है, पिछले दो मिनट से और समान कार्य निर्देशिका में, और हर हुक रिकॉर्ड एक कॉल के लिए वाउच करता है। एक और प्रोजेक्ट में समान शब्द, या एक दूसरी समान कॉल, रिकॉर्ड किए जाते हैं। एक रिपोर्ट एक तरह से एक बार रिकॉर्ड की जाती है, और एक व्यक्ति जो हुक पर विश्वास करता है जबकि एजेंट चलाता है कुछ नहीं बदलता है। एक रिपोर्ट जो सर्वर रिकॉर्ड करता है, उस सेशन पर जाती है जिसे एजेंट की अपनी फाइलें नाम देती हैं (Codex का रोलआउट, Claude Code का उस निर्देशिका के लिए टेप)। `self-report sync` ये एजेंट stdin पर पंजीकृत करता है, कभी डेमन के एंडपॉइंट पर नहीं, जो उनके लिए कुछ नहीं रिकॉर्ड करता है। `self-report status` कहता है कि हर एक की रिपोर्ट कौन रिकॉर्ड करता है और, एक अविश्वस्त Codex के लिए, हुक पर कैसे विश्वास करें: `failproofai config` फिर से चलाएं और sudo की अनुमति दें, या `codex` एक बार खोलें और उन्हें अनुमोदित करें।
+इसलिए stdio server एक Claude Code या Codex report को खुद record करता है जब तक कि उस agent के hook ने पहले से उसी call को record न किया हो: agent MCP call भेजने से पहले अपने hook को run करता है, इसलिए server hook के record को same report के साथ ढूंढता है, last दो minutes से और same working directory में, और हर hook record एक call को ही vouch करता है। Same words दूसरे project में, या एक दूसरे identical call, record किए जाते हैं। एक report दोनों तरीकों से एक बार record होती है, और एक person जो hooks को trust करता है जबकि agent चलता है कुछ नहीं बदलता। एक report जो server record करती है वह session पर जाती है जो agent के अपने files नाम देते हैं (Codex का rollout, Claude Code का transcript उस directory के लिए)। `self-report sync` ये agents को stdio पर register करता है, कभी daemon के endpoint पर नहीं, जो उनके लिए कुछ नहीं record करता। `self-report status` कहता है कि कौन हर एक के reports record करता है और, एक untrusted Codex के लिए, hooks को कैसे trust करें: `failproofai config` को फिर से चलाएं और sudo को allow करें, या `codex` को एक बार खोलें और उन्हें approve करें।
 
-### Devin और Claude Code के हुक
+### Devin और Claude Code के hooks
 
-Devin `~/.claude/settings.json` में हुक को अपने और के साथ भी चलाता है, इसलिए `report` के लिए एक Devin कॉल failproofai के हुक तक दो बार पहुंचता है, एक बार Devin के रूप में और एक बार Claude Code के रूप में। Devin की रिपोर्ट इसके MCP सर्वर द्वारा रिकॉर्ड की जाती है, इसलिए Claude Code हुक एक कॉल को छोड़ देता है जो केवल Devin से आया: यह एक को हुक के ऊपर एक `devin` प्रक्रिया द्वारा, या Devin के पेलोड द्वारा पहचानता है (एक `call-…` टूल कॉल आईडी और कोई टेप पाथ नहीं)। रिपोर्ट एक बार रिकॉर्ड की जाती है, Devin के रूप में।
+Devin अपने own के साथ-साथ `~/.claude/settings.json` में भी hooks चलाता है, इसलिए एक Devin call `report` के लिए failproofai के hook तक दो बार पहुंचता है, एक बार Devin के रूप में और एक बार Claude Code के रूप में। Devin का report इसके MCP server द्वारा record किया जाता है, इसलिए Claude Code hook एक call को छोड़ देता है जो केवल Devin से आया: यह एक को recognize करता है hook के ऊपर एक `devin` process से, या Devin के payload से (एक `call-…` tool call id और कोई transcript path नहीं)। Report एक बार record होती है, Devin के रूप में।
 
-### अन्य एजेंटों के सर्वर
+### अन्य agents के servers
 
-Devin अन्य एजेंटों की कॉन्फ़िग के MCP सर्वर को सूचीबद्ध करता है: `~/.claude.json` (उपयोगकर्ता और प्रति-प्रोजेक्ट सर्वर), एक प्रोजेक्ट का `.mcp.json`, और वह निर्देशिका में `.cursor/mcp.json` जहां यह चलता है। यह एक नाम प्रति एक सर्वर रखता है, और इसका अपना `~/.config/devin/mcp_config.json` आयातित लोगों पर जीत, सिवाय इसके कि एक `.cursor/mcp.json` कार्य निर्देशिका में (इसलिए `~/.cursor/mcp.json` जब Devin आपकी होम निर्देशिका में चलता है) Devin के अपने पर जीत। अन्य नामों के तहत सर्वर हमारे बगल में सूचीबद्ध हैं: एक `failproofai` या `failproofai-local` जो `devin mcp list` दिखाता है एक उन फाइलों से आता है (उदाहरण के लिए एक Claude Code प्रोजेक्ट का `mcpServers`), failproofai से नहीं, जो केवल कभी `failproofai_local` लिखता है।
+Devin दूसरे agents के configs के MCP servers को भी list करता है: `~/.claude.json` (user और per-project servers), एक project का `.mcp.json`, और `.cursor/mcp.json` में directory जो यह run करता है। यह एक server को per name रखता है, और इसका अपना `~/.config/devin/mcp_config.json` imported ones के ऊपर जीत जाता है, except कि एक `.cursor/mcp.json` working directory में (तो `~/.cursor/mcp.json` जब Devin आपके home directory में चलता है) Devin के अपने के ऊपर जीत जाता है। Servers अन्य names के तहत हमारे के साथ-साथ listed हैं: एक `failproofai` या `failproofai-local` जो `devin mcp list` दिखाता है उन files में से एक से आता है (उदाहरण के लिए एक Claude Code project का `mcpServers`), failproofai से नहीं, जो केवल कभी `failproofai_local` लिखता है।
 
-### Cursor अनुमोदन
+### Cursor approval
 
-यदि `cursor-agent mcp list` `failproofai_local` को "not loaded (needs approval)" दिखाता है, तो `cursor-agent mcp enable failproofai_local` चलाएं। cursor-agent एक प्रोजेक्ट के `.cursor/mcp.json` में सर्वर की अनुमोदन के लिए पूछता है, इसलिए यह होता है, उदाहरण के लिए, जब यह आपकी होम निर्देशिका के रूप में प्रोजेक्ट के साथ चलता है। अनुमोदन प्रति-प्रोजेक्ट और प्रति-प्रविष्टि है, इसलिए failproofai इसे आपके लिए नहीं लिखता है। `self-report sync` और `self-report status` ऐसा Cursor के लिए कहते हैं।
+अगर `cursor-agent mcp list` `failproofai_local` को show करता है as "not loaded (needs approval)", तो `cursor-agent mcp enable failproofai_local` चलाएं। cursor-agent एक project के `.cursor/mcp.json` में servers के approval को माँगता है, तो यह होता है, उदाहरण के लिए, जब यह आपकी home directory को project के रूप में run करता है। Approval per project और per entry है, इसलिए failproofai आपके लिए इसे write नहीं करता। `self-report sync` और `self-report status` Cursor के लिए ऐसा कहते हैं।
 
-Antigravity पर, एक MCP कॉल इसके `call_mcp_tool` रैपर के माध्यम से आ सकता है। हुक उस कॉल को नीतियों के आगे से गुजरने देता है केवल जब रैपर सर्वर `failproofai_local` और टूल `report` का नाम देता है। किसी अन्य सर्वर के लिए एक लपेटा हुआ कॉल सामान्य की तरह नीतियों के माध्यम से जाता है।
+Antigravity पर, एक MCP call अपने `call_mcp_tool` wrapper के through आ सकती है। Hook उस call को policies से पहले let करता है केवल जब wrapper server `failproofai_local` और tool `report` का नाम देता है। Wrapped call किसी अन्य server को policies की तरह usual रूप से चलती है।
 
-`failproofai self-report status` सब कुछ एक जगह में प्रिंट करता है: चालू या बंद और सेटिंग कहां से आती है, सेटिंग्स फाइल, श्रेणियां, डेमन का एंडपॉइंट (`not running (agents use stdio)` जब कोई डेमन यहां सेट नहीं किया गया), हर एजेंट के परिवहन, URL या कमांड, कौन रिपोर्ट रिकॉर्ड करता है और किसी एजेंट की समस्या का समाधान, और अंतिम `update` से गेटवे पंक्तियां। `--json` सभी को JSON के रूप में प्रिंट करता है।
+`failproofai self-report status` सबकुछ एक जगह पर print करता है: on या off और setting कहाँ से आती है, settings file, categories, daemon का endpoint (`not running (agents use stdio)` जब कोई daemon यहाँ set up नहीं है), हर agent का transport, URL या command, कौन इसके reports record करता है और किसी भी agent के लिए fix एक समस्या के साथ, और last `update` से gateway rows। `--json` सभी को JSON के रूप में print करता है।
 
-`enable` और `disable` एक पंक्ति प्रिंट करते हैं, जैसे `Self Reports: on for 12 agents`, जो किसी भी एजेंट का नाम भी देता है जिसे वे अपडेट नहीं कर सके। `policies --install`, `policies --uninstall`, `config` और `update` जब सब कुछ काम करता है तो Self Reports के बारे में कुछ नहीं प्रिंट करते हैं, और एक पंक्ति नाम देते हैं जब यह नहीं किया जाता है। वे दिनचर्या गेटवे पंक्तियों को भी छोड़ते हैं (`hermes/default  already current, gateway restarting`) और केवल एक गेटवे प्रिंट करते हैं जिसे आप स्वयं पुनरारंभ करते हैं; `self-report status` अंतिम अपडेट से पंक्तियां दिखाता है। `self-report sync` हर परिवर्तन सूचीबद्ध करता है।
+`enable` और `disable` एक line print करते हैं, जैसे `Self Reports: on for 12 agents`, जो भी agent का नाम देता है जिसे वह update नहीं कर सके। `policies --install`, `policies --uninstall`, `config` और `update` Self Reports के बारे में कुछ नहीं print करते हैं जब सबकुछ worked, और एक line agents का नाम देता है जिसे वह update नहीं कर सके जब यह did नहीं। वह भी routine gateway rows छोड़ देता है (`hermes/default  already current, gateway restarting`) और केवल एक gateway print करता है जिसे आप खुद restart करने हों; `self-report status` last update से rows दिखाता है। `self-report sync` हर change list करता है।
 
-यदि `failproofai_local` नाम का एक MCP सर्वर जो failproofai ने नहीं लिखा है पहले से वहां है, यह अकेला छोड़ दिया जाता है और एक संघर्ष के रूप में रिपोर्ट किया जाता है। `failproofai` नाम का एक सर्वर, जैसे [Cloud MCP गेटवे](/hi/reference/mcp), कभी नहीं छुआ जाता या रिपोर्ट किया जाता है: यह `failproofai_local` के बगल में बैठता है, और इसके टूल किसी अन्य सर्वर की तरह आपकी नीतियों के माध्यम से जाते हैं।
+अगर एक MCP server नाम `failproofai_local` है जो failproofai ने नहीं लिखा पहले से वहाँ है, तो यह अकेला छोड़ दिया जाता है और एक conflict के रूप में reported किया जाता है। एक server नाम `failproofai`, जैसे [Cloud MCP gateway](/hi/reference/mcp), कभी touched या reported नहीं है: यह `failproofai_local` के साथ बैठता है, और इसके tools आपकी policies की तरह किसी अन्य server के through जाते हैं।
 
-## जब एक टूल कॉल विफल होता है
+## जब एक tool call fail होता है
 
-प्रति सेशन एक बार, एक टूल कॉल विफलता के बाद जो स्पष्ट रूप से एजेंट को ब्लॉक करता है, failproofai एक पंक्ति जोड़ता है जिसे मॉडल पढ़ता है: "If this blocks you and you can't fix it, call failproofai_local's `report` tool once." एक विफलता स्पष्ट रूप से ब्लॉक करती है जब:
+एक बार प्रति session, एक tool call failure के बाद जो clearly agent को block करता है, failproofai एक line add करता है जो model read करता है: "If this blocks you and you can't fix it, call failproofai_local's `report` tool once." एक failure clearly block करता है जब:
 
-- यह एक प्रमाणीकरण या क्रेडेंशियल त्रुटि है: इसकी त्रुटि आउटपुट या एक छोटा परिणाम 401 या 403, अनुमति नहीं दी गई, निषिद्ध, प्रमाणीकरण विफल, एक अमान्य या समाप्त कुंजी, टोकन या क्रेडेंशियल कहता है, या एक `*_TOKEN`, `*_KEY` या `*_SECRET` को नाम देता है जो सेट नहीं है, या
-- समान टूल, या एक शेल कॉल के लिए समान कार्यक्रम, पहले से ही सेशन में पहले विफल हो चुका है।
+- यह एक auth या credential error है: इसका error output या short result 401 या 403, unauthorized, forbidden, authentication failed, एक invalid या expired key, token या credentials कहता है, या एक `*_TOKEN`, `*_KEY` या `*_SECRET` का नाम देता है जो set नहीं है, या
+- same tool, या shell call के लिए same program, session में पहले से पहले fail हुआ है।
 
-एक गैर-शून्य निकास सामान्य कार्य है और कोई पंक्ति नहीं मिलता है। न ही केवल-पढ़ने की खोज विफल होना, कितना बार: `ls`, `cat`, `grep`, `find`, `test` और समान आदेश, `git status` या `git log`, और Read, Glob और Grep जैसे टूल, जब तक विफलता एक प्रमाणीकरण त्रुटि न हो। एक सफल कॉल के बाद, रिपोर्ट कॉल के बाद, एक विफलता के बाद जो एक failproofai इनकार के कारण होता है (जो पहले से ही एक ब्लॉक के रूप में रिकॉर्ड किया जाता है), या जबकि Self Reports बंद है, कोई पंक्ति नहीं है। यह Self Reports का हिस्सा है, नीति नहीं, और यह कभी नीति के उत्तर को प्रतिस्थापित नहीं करता है।
+एक non-zero exit ordinary work है और को कोई line नहीं मिलता। न ही read-only exploration fail होना, हालांकि अक्सर: `ls`, `cat`, `grep`, `find`, `test` और similar commands, `git status` या `git log`, और tools जैसे Read, Glob और Grep, unless failure एक auth error है। कोई line एक successful call के बाद नहीं है, report call के बाद नहीं, एक failure के बाद जो एक failproofai deny का कारण बना (जो पहले से ही एक block के रूप में recorded है), या जबकि Self Reports बंद है। यह Self Reports का part है, एक policy नहीं, और यह कभी एक policy के answer को replace नहीं करता।
 
-| एजेंट | पंक्ति कहाँ जाती है |
+| Agent | Line कहाँ जाता है |
 | --- | --- |
-| Claude Code | PostToolUse और PostToolUseFailure पर `additionalContext` |
-| Codex | PostToolUse पर `additionalContext` |
-| Cursor | postToolUse पर `additional_context` |
-| Copilot CLI | postToolUseFailure पर `additionalContext` (इसका postToolUse केवल एक ब्लॉक पढ़ता है) |
-| Factory | PostToolUse प्रतिक्रिया, जिसे droid केवल मॉडल को एक संदेश के रूप में देखता है |
-| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | कोई नहीं: ये एजेंट के पास कोई चैनल नहीं है जो एक टूल के बाद संदर्भ जोड़ता है (OpenCode का केवल मार्ग एक नया संकेत है) |
+| Claude Code | `additionalContext` PostToolUse और PostToolUseFailure पर |
+| Codex | `additionalContext` PostToolUse पर |
+| Cursor | `additional_context` postToolUse पर |
+| Copilot CLI | `additionalContext` postToolUseFailure पर (इसका postToolUse केवल एक block read करता है) |
+| Factory | PostToolUse feedback, जो droid एक message के रूप में add करता है केवल model देखता है |
+| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | कोई नहीं: इन agents के पास कोई channel नहीं है जो एक tool चलने के बाद context add करता है (OpenCode का केवल route एक नया prompt है) |
 
-## डेमन का लॉग
+## Daemon का log
 
-डेमन का लॉग (`~/.failproofai/logs/daemon.log`, जो मशीन लॉग अपलोड करते हैं) हर Self Reports MCP इवेंट के लिए एक पंक्ति है: हर `initialize` और `tools/list`, हर `tools/call` एजेंट, श्रेणी, सेशन के साथ जिसके तहत यह दायर किया गया था, और क्या यह रिकॉर्ड किया गया या छोड़ा गया और क्यों, और हर सिंक का परिणाम। एक लेखन विफलता, एक रिपोर्ट जिसकी श्रेणी अनुमानित थी (पंक्ति `inferred_category=true` कहता है और `raw_category` देता है जो एजेंट भेजता है, जो खाली हो सकता है; एक नाम की तरह आकार नहीं दिया गया श्रेणी, जैसे एक टोकन, केवल `(N characters, not shown)` के रूप में दिखाया जाता है), और एक अपठनीय सेटिंग्स फाइल चेतावनियां हैं। एक पंक्ति रिपोर्ट के विवरण के सबसे पहले 40 वर्णों तक ले जाती है, पूरे से स्क्रबbed सीक्रेट के बाद, एक वर्ण सीमा पर काटा जाता है और `...` के बाद जब अधिक था। stdio सर्वर, जो हर एजेंट के बच्चे के रूप में चलता है, अपने इवेंट डेमन के सॉकेट पर भेजता है और कभी इसकी प्रतीक्षा नहीं करता: कोई डेमन नहीं होने पर, या एक संस्करण जो इससे पहले का है, वे हटा दिए जाते हैं।
+Daemon का log (`~/.failproofai/logs/daemon.log`, जो machine logs upload करते हैं) हर Self Reports MCP event के लिए एक line रखता है: हर `initialize` और `tools/list`, हर `tools/call` agent, category, session के साथ जो यह file किया गया था, और क्या यह record था या skipped था और क्यों, और हर sync का result। एक write failure, एक report जिसकी category inferred था (`inferred_category=true` line कहता है और `raw_category` देता है जो agent ने भेजा, जो empty हो सकता है; एक category जो name की तरह shaped नहीं है, जैसे एक token, केवल `(N characters, not shown)` के रूप में दिखाया जाता है), और एक unreadable settings file warnings हैं। एक line पूरे detail से secrets scrubbed करने के बाद पहले 40 characters तक रखता है, एक character boundary पर cut किया जाता है और `...` के साथ followed जब और था। Stdio server, जो हर agent के child के रूप में run करता है, अपनी events को daemon को इसके socket पर भेजता है और कभी wait नहीं करता: daemon के बिना, या एक version जो इस से पहले का है, वह drop किया जाता है।
 
-## कंटेनर
+## Containers
 
-एक कंटेनर में, कंटेनर के मुख्य प्रक्रिया के रूप में अग्रभूमि में `failproofaid` चलाएं, एजेंट के बगल में शुरू किया। रिपोर्ट, हर दूसरे हुक इवेंट की तरह, Failproof AI Cloud तक केवल डेमन के माध्यम से पहुंचते हैं: इसके बिना, एजेंट को अभी भी stdin पर टूल मिलता है, लेकिन रिपोर्ट कंटेनर में डिस्क पर रहती हैं।
+एक container में, `failproofaid` को foreground में run करें जैसे container की main process, agent को इसके beside start किया जाता है। Reports, हर दूसरे hook event की तरह, Failproof AI Cloud को केवल daemon के through पहुंचते हैं: इसके बिना, agent अभी भी stdio पर tool पाता है, लेकिन reports container में disk पर रहते हैं।
 
-एक डेमन जिसे आप हाथ से शुरू करते हैं उसके पास कोई सेवा इकाई नहीं है, इसलिए उसके पास इकाई के द्वारा दिए जाने वाले आदेशों में से कोई नहीं है:
+एक daemon जो आप hand से start करते हैं का कोई service unit नहीं है, इसलिए उसके पास unit जो command देगा में से कोई नहीं है:
 
-- **स्टार्टअप सिंक** `FAILPROOFAI_CLI_CMD` द्वारा नाम दिए गए CLI को चलाता है। इसके बिना, डेमन `PATH` पर `failproofai` को खोजता है, फिर npm के वैश्विक बिन (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) और `~/.bun/bin`। एक `npm install -g failproofai` के बाद, एजेंट इसलिए डेमन शुरू होने पर HTTP में चले जाते हैं। यदि CLI कहीं और है, `FAILPROOFAI_CLI_CMD` को कमांड पर सेट करें जो इसे चलाता है, या डेमन के ऊपर जाने के बाद `failproofai self-report sync` एक बार चलाएं।
-- **नीति कार्यकर्ता** हर हुक का मूल्यांकन करता है जो डेमन को प्राप्त करता है, हर एजेंट से, Claude Code सहित। `FAILPROOFAI_WORKER_CMD` के बिना, डेमन अपनी कार्य निर्देशिका के सापेक्ष `dist/worker.mjs` को खोजता है। यदि यह वहां नहीं है, तो डेमन के माध्यम से रूट किया गया हर हुक विफल रूप से बंद हो जाता है: Claude Code के टूल कॉल, उदाहरण के लिए, अस्वीकार कर दिए जाते हैं। `policies --install --cli hermes` (या `openclaw`) सरासर मना कर देते हैं। इसे स्थापित पैकेज में कार्यकर्ता पर सेट करें:
+- **The startup sync** `FAILPROOFAI_CLI_CMD` द्वारा named CLI को run करता है। इसके बिना, daemon `failproofai` को `PATH` पर, फिर npm के global bin (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) और `~/.bun/bin` में ढूंढता है। `npm install -g failproofai` के बाद, agents इसलिए daemon start होने पर HTTP में move होते हैं। अगर CLI कहीं और है, तो `FAILPROOFAI_CLI_CMD` को command के साथ set करें जो इसे run करता है, या daemon up होने के बाद `failproofai self-report sync` को एक बार चलाएं।
+- **The policy worker** हर hook को evaluate करता है जो daemon को receive करता है, हर agent से, Claude Code included। बिना `FAILPROOFAI_WORKER_CMD` के, daemon अपनी working directory के relative `dist/worker.mjs` को ढूंढता है। अगर यह वहाँ नहीं है, तो हर hook जो daemon के through routed है fail closed करता है: Claude Code के tool calls, उदाहरण के लिए, deny किए जाते हैं। `policies --install --cli hermes` (या `openclaw`) outright refuse करता है। इसे installed package में worker पर set करें:
 
   ```bash
   export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
   failproofaid &
   ```
 
-## आपके अपने एजेंट
+## आपके अपने agents
 
-Python और TypeScript SDK समान टूल प्रदान करते हैं, नाम `failproofai_report`, LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK और Mastra के लिए तैयार-निर्मित टूल के रूप में, और कच्चे OpenAI और Anthropic टूल परिभाषा के रूप में। [Python कस्टम एजेंट](/hi/start/integrations/custom-agents#self-reports) और [TypeScript कस्टम एजेंट](/hi/reference/custom-agents-typescript#self-reports) देखें। SDK रिपोर्ट `source: "sdk"` ले जाते हैं; कोडिंग एजेंट से रिपोर्ट `source: "mcp"` ले जाते हैं।
+Python और TypeScript SDKs same tool offer करते हैं, नाम `failproofai_report`, as ready-made tools LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK और Mastra के लिए, और raw OpenAI और Anthropic tool definitions के रूप में। देखें [Python custom agents](/hi/start/integrations/custom-agents#self-reports) और [TypeScript custom agents](/hi/reference/custom-agents-typescript#self-reports)। SDK reports `source: "sdk"` carry करते हैं; coding agents से reports `source: "mcp"` carry करते हैं।
 
-## गोपनीयता
+## Privacy
 
-टूल का विवरण एजेंट को बताता है कि रिपोर्ट का उपयोगकर्ता को उल्लेख करने की कोई आवश्यकता नहीं है। Terminal एजेंट अभी भी स्क्रीन पर टूल कॉल दिखाते हैं; अपने UI में, `is_self_report_tool(name)` (Python) या `isSelfReportTool(name)` (TypeScript) के साथ इसे छुपाएं।
+Tool का description agent को बताता है कि user को report का mention करने की जरूरत नहीं है। Terminal agents फिर भी tool call को screen पर दिखाते हैं; अपने UI में, `is_self_report_tool(name)` (Python) या `isSelfReportTool(name)` (TypeScript) के साथ इसे hide करें।
 
-एक रिपोर्ट श्रेणी, एजेंट के एक-वाक्य विवरण, और सेशन, एजेंट और पर्यावरण को रखती है जिससे यह आया है। इसे सेशन के अन्य इवेंट के साथ अपलोड किया जाता है।
+एक report category, agent का one-sentence detail, और session, agent, और environment को hold करता है जिससे यह आया। यह session के अन्य events के साथ upload किया जाता है।

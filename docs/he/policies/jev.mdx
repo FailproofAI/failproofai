@@ -4,42 +4,42 @@ description: "הוסף סקירה חיה של Jev לקריאות כלים מוג
 icon: "shield-check"
 ---
 
-Jev קורא קריאת כלי מול מה שהאדם ביקש מהסוכן לעשות. השתמש בו כאשר מדיניות התאמת מחרוזות חוסמת עבודה תקפה או מחמיצה פעולה מסוכנת הדורשת הקשר. זה עונה לצד המדיניויות שלך בשער `PreToolUse` או `PermissionRequest`. לציון **לאחר** שהפגישה מסתיימת, השתמש ב-[הערכות Jev](/he/evaluations/jev).
+Jev קורא קריאת כלים מול מה שהאדם ביקש מהסוכן לעשות. השתמש בו כאשר מדיניות התאמת מחרוזות חוסמת עבודה תקפה או מחמיצה פעולה מסוכנת הדורשת הקשר. זה עונה לצד המדיניויות שלך בשער `PreToolUse` או `PermissionRequest`. לניקוד **לאחר** שפגישה מסתיימת, השתמש ב[הערכות Jev](/he/evaluations/jev).
 
 ## התחל במצב צפייה
 
-התקן את Failproof AI והדביק hooks לתוך [harness נתמך](/he/reference/harnesses). השתמש ב-failproofai 1.0.8-beta.0 או חדש יותר.
+התקן את Failproof AI והצמד ווים ל[רתמה נתמכת](/he/reference/harnesses). השתמש ב-Failproof AI 1.0.8-beta.0 או חדש יותר.
 
-Failproof AI משלח ללא בדיקות Jev. התקן אותן כחבילה, או ל-Jev אין מה לשאול ולעולם לא יוקרא:
+Failproof AI לא משלח בדיקות Jev. התקן אותם כחבילה, אחרת ל-Jev אין מה לשאול ואף פעם לא יקראו:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-לאחר מכן בחר כיצד בקשות מגיעות אל Jev:
+לאחר מכן בחר כיצד בקשות מגיעות ל-Jev:
 
 | נתיב | שלב ראשון |
 | --- | --- |
-| FailproofAI Cloud | התחבר עם מפתח **machine** הנושא `jev:evaluate`. על מכונה ללא הגדרת Jev, `failproofai config` מפעיל את Jev במצב צפייה. |
-| הספק שלך | בלוח הבקרה המקומי, פתח **Settings → Jev**, בחר את הספק, הדבק את הטוקן שלו, וכן בחר **observe**. או הרץ `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
+| FailproofAI Cloud | התחבר עם מפתח **machine** הנושא `jev:evaluate`. במכונה ללא תצורת Jev, `failproofai config` מפעיל את Jev במצב צפייה. |
+| הספק שלך | בלוח הבקרה המקומי, פתח **Settings → Jev**, בחר את הספק, הדבק את הטוקן שלו, ובחר **observe**. או הפעל `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`. |
 
-![הגדרות Jev של לוח הבקרה המקומי: ספק, endpoint, טוקן, ומצב צפייה לפני הפעלת Jev.](/images/dashboard/jev-settings.png)
+![הגדרות Jev של לוח הבקרה המקומי: ספק, endpoint, token, ומצב צפייה לפני הפעלת Jev.](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` בודק את endpoint. כדי לבדוק את נתיב ה-hook, בקש מסוכן מחובר להשתמש בכלי קריאת הקובץ שלו על `README.md`. אשר שקריאת הכלי הזאת מופיעה בפגישה, ואז בדוק את **Policies → Activity** בלוח [הבקרה המקומי](/he/reference/local-dashboard#review-policy-activity). ספירת ה-Jev ב-`status` צריכה להגדיל. מצב צפייה רושם מה Jev היה מחליט בעוד שתוצאת המדיניות הקיימת שלך עדיין חלה.
+`test` בודק את ה-endpoint. כדי לבדוק את נתיב ה-hook, בקש מסוכן מחובר להשתמש בכלי קריאת הקבצים שלו ב-`README.md`. אשר שקריאת הכלים הזו מופיעה בפגישה, ואז בדוק **Policies → Activity** בלוח [בקרה מקומי](/he/reference/local-dashboard#review-policy-activity). ספירת Jev ב-`status` צריכה להיות גדלה. מצב צפייה רושם מה היה Jev מחליט בעוד שתוצאת המדיניות הקיימת שלך עדיין חלה.
 
-## תחליט מתי לאכוף
+## החלט מתי לאכוף
 
-מדיניות **hard** תמיד קובעת את המילה האחרונה. Jev עשוי לרוקן שלילה רק ממדיניות שסומנה במפורש כ-**reviewable** וזה רק כאשר זה בדק את החשש בשם המדיניות הזאת. ראה [policy authority](/he/policies/authority) לפני שאתה מסתמך על קנה מידה. Jev יכול גם להזהיר או לשלול בעצמו. אם זה לא יכול לענות, תוצאת המדיניות מחליטה על קריאה זאת.
+מדיניות **hard** תמיד יש לה את המילה האחרונה. Jev עשוי לנקות deny רק ממדיניות שסומנה במפורש **reviewable** ורק כאשר הוא בדק את הדאגה הנקובה של המדיניות. ראה [סמכות מדיניות](/he/policies/authority) לפני שאתה מסתמך על ניקוי. Jev יכול גם להזהיר או לשלול בעצמו. אם זה לא יכול לענות, תוצאת המדיניות החליטה על הקריאה הזו.
 
-ברגע שתוצאות הצפייה נראות נכונות, עבור למצב אכיפה ב-**Settings → Jev** או הרץ:
+ברגע שתוצאות הצפייה נראות נכונות, עבור למצב אכיפה ב-**Settings → Jev** או הפעל:
 
 ```bash
 failproofai jev setup --mode enforce
 ```
 
-לכתובות URL של ספקים, מפתחות Cloud, תצורה, חזרות חלודה, וטונים שנשלחו עם כל בקשה, ראה את [התייחסות שילוב Jev](/he/reference/jev).
+לכתובות URL של ספקים, מפתחות Cloud, תצורה, חזרות חלודה, ונתונים שנשלחים עם כל בקשה, ראה את [התייחסות שילוב Jev](/he/reference/jev).

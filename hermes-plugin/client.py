@@ -27,6 +27,10 @@ class EvaluationError(RuntimeError):
     """The daemon could not return a trustworthy policy verdict."""
 
 
+class UnsupportedProtocolError(EvaluationError):
+    """The daemon answered, but in a protocol version this plugin cannot use."""
+
+
 @dataclass(frozen=True)
 class PolicyVerdict:
     decision: str
@@ -181,12 +185,12 @@ def evaluate_policy(
         # Asked again after the answer: a targeted deployment activated while
         # the older daemon was evaluating makes its answer unsafe too.
         if _agent_targeted_deployment():
-            raise EvaluationError("failproofai protocol version mismatch")
+            raise UnsupportedProtocolError("failproofai protocol version mismatch")
 
     if not isinstance(response, dict):
         raise EvaluationError("failproofaid returned a non-object response")
     if response.get("protocolVersion") != version:
-        raise EvaluationError("failproofaid protocol version mismatch")
+        raise UnsupportedProtocolError("failproofaid protocol version mismatch")
     if response.get("type") == "error":
         message = response.get("message")
         raise EvaluationError(str(message or "failproofaid could not evaluate the policy"))

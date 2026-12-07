@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from .client import PolicyVerdict, evaluate_policy
+from .client import PolicyVerdict, UnsupportedProtocolError, evaluate_policy
 from .ledger import InstructionLedger, LedgerError
 from .self_report import SelfReportTool, register_self_report_tool
 
@@ -677,17 +677,27 @@ class FailproofAIPlugin:
             return None
         # Agent-facing text: say what the agent can do, never point it at the
         # FailproofAI CLI, which agents are blocked from running (#1025). The
-        # operator detail is the log line above.
-        return {
-            "action": "block",
-            "message": (
+        # operator detail is the log line above. A protocol mismatch is not a
+        # connection failure: the daemon answered, and retrying cannot help
+        # until the plugin and daemon versions are brought back in step.
+        if isinstance(error, UnsupportedProtocolError):
+            message = (
+                "FailproofAI could not check this call, so it was blocked. Its "
+                "local daemon answered using an unsupported protocol version, so "
+                "retrying will not help. Stop and tell the user that the "
+                "FailproofAI plugin and daemon versions are incompatible. Do not "
+                "try to inspect or fix FailproofAI yourself; its CLI is not "
+                "available to agents."
+            )
+        else:
+            message = (
                 "FailproofAI could not check this call, so it was blocked. This is "
                 "usually transient: retry this exact call once. If it is blocked "
                 "again, stop and tell the user that FailproofAI's local daemon is "
                 "not responding. Do not try to inspect or fix FailproofAI yourself; "
                 "its CLI is not available to agents."
-            ),
-        }
+            )
+        return {"action": "block", "message": message}
 
     def _evaluate(
         self, event: str, payload: Mapping[str, Any], timeout_ms: int | None = None

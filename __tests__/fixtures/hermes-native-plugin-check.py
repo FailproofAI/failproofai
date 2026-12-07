@@ -439,7 +439,11 @@ class PluginTests(unittest.TestCase):
             ):
                 result = instance.pre_tool_call(tool_name="terminal")
             self.assertEqual(result["action"], "block")
-            self.assertIn("evaluator is unavailable", result["message"])
+            # #1025: say what the agent can do; never point it at the
+            # FailproofAI CLI, which agents are blocked from running.
+            self.assertIn("retry this exact call once", result["message"])
+            self.assertIn("local daemon is not responding", result["message"])
+            self.assertNotIn("failproofai status", result["message"])
 
     def test_deny_is_never_weakened_by_an_existing_instruction_permit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

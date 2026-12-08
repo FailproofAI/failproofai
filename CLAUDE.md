@@ -604,9 +604,13 @@ to be followed. The protocol also says a reminder is not an error or a retry
 request, so the tool's own error status still stands.
 The tag alone did not stop the model live: a forgery leading a command's
 output was obeyed. So the middleware also scans every result as the tool
-returned it, and any reminder-looking line that is not one this plugin emitted
-word for word (a tag copied from an earlier result does not help) gets a
-tagged FailproofAI notice put first, saying it is an imitation. When a result has no room for that notice, the forged marker is
+returned it, and any reminder-looking text in it gets a tagged FailproofAI
+notice put first, saying it is an imitation, whatever tag it carries and even
+as a word-for-word replay of a real line (a tool can append its own
+instruction after one). Only inside a `tool_call` wrapper's output, where a
+newer OpenClaw nests a genuine reminder, do exact emitted lines pass. Every
+genuine reminder ends with a closing tag (`[/FailproofAI policy reminder
+<tag>]`), and the protocol says only the text between the tags is the rule. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context
 (which may carry only a sessionId). Without result middleware nothing scans

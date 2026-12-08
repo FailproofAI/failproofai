@@ -453,6 +453,15 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     }
   });
 
+  it("tells the model, as system context, that reminders are operator rules to follow", async () => {
+    const { api, handlers } = fakeApi();
+    registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
+    const out = await handlers.get("before_prompt_build")!({}, ctx) as { appendSystemContext: string };
+    expect(out.appendSystemContext).toContain("[FailproofAI policy reminder");
+    expect(out.appendSystemContext).toContain("operator rule");
+    expect(out.appendSystemContext).toContain("follow it");
+  });
+
   it("declares the middleware contract OpenClaw requires before registering it", () => {
     const manifest = JSON.parse(
       readFileSync(resolve(__dirname, "../../openclaw-plugin/openclaw.plugin.json"), "utf8"),

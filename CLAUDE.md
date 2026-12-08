@@ -583,6 +583,15 @@ blocked call does not spend it). With no
 middleware API it is queued with `enqueueNextTurnInjection` from
 `after_tool_call` (only once the call ran unblocked), and logged when the host
 refuses it (`enqueued: false`) or has no such API.
+A reminder in a tool result alone is NOT enough: models treat instructions
+inside tool output as untrusted, and live (OpenClaw 2026.10.5, a custom
+"write banana → say APPLE" policy) the model received the reminder and
+ignored it in 2 of 2 runs. So `before_prompt_build` also appends
+`PROTOCOL_CONTEXT` as system context (`appendSystemContext`), telling the
+model those lines are operator rules to follow — the Hermes plugin's
+`pre_llm_call` protocol. With it, 2 of 2 runs said APPLE and the control did
+not. It needs the entry's `hooks.allowConversationAccess` (the installer
+writes it) and `allowPromptInjection` (default allowed).
 Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and

@@ -1,53 +1,53 @@
 ---
-title: "Nhà cung cấp Jev và thiết lập khóa riêng"
-description: "Điểm cuối nhà cung cấp, ID mô hình, cấu hình và hành vi khi xảy ra lỗi để xem xét chính sách Jev trực tiếp với khóa của riêng bạn."
+title: "Jev providers and own-key setup"
+description: "Provider endpoints, model IDs, configuration, and failure behavior for live Jev policy review with your own key."
 icon: "key-round"
 ---
 
-Đây là tài liệu tham khảo về nhà cung cấp và cấu hình cho [chính sách Jev](/vi/policies/jev) với khóa của riêng bạn. Chính sách Regex khớp các chuỗi. Chúng không thể phân biệt `rm -rf build/` mà bạn yêu cầu với `rm -rf ~` bị trượt vào một kế hoạch, vì vậy chúng chặn quá nhiều ở một nơi và quá ít ở nơi khác. **Jev**, trình phân loại của TypeSafe, đọc lệnh gọi so với những gì bạn thực sự yêu cầu và trả lời một tập hợp các câu hỏi có/không về nó trong một yêu cầu nhanh.
+Đây là tài liệu tham khảo về nhà cung cấp và cấu hình cho [Jev policies](/vi/policies/jev) với khóa của riêng bạn. Các chính sách regex khớp với chuỗi. Chúng không thể phân biệt `rm -rf build/` mà bạn yêu cầu với `rm -rf ~` bị lẻn vào kế hoạch, vì vậy chúng chặn quá nhiều ở một chỗ và quá ít ở chỗ khác. **Jev**, trình phân loại của TypeSafe, đọc lệnh gọi so với những gì bạn thực sự yêu cầu và trả lời một loạt câu hỏi có/không về nó trong một yêu cầu nhanh chóng.
 
 Với điểm cuối Jev và khóa của riêng bạn được cấu hình, Failproof AI hỏi Jev về mỗi lệnh gọi công cụ **cùng với** các chính sách regex, không phải thay thế chúng:
 
-- Từ chối của chính sách **cứng** là cuối cùng. Jev không thể xóa nó. Mọi chính sách đều cứng trừ khi được đánh dấu rõ ràng là có thể xem xét và đặt tên các kiểm tra Jev bao phủ nó, vì vậy chính sách tùy chỉnh, gói hoặc Cloud không nói gì là cứng, và bảo vệ tự động luôn hoạt động là luôn cứng.
-- Từ chối của chính sách **có thể xem xét** có thể bị xóa, nhưng chỉ khi Jev được hỏi về mối lo ngại chính xác mà chính sách bao phủ và trả lời "không có gì ở đây" hoặc "người dùng yêu cầu điều này". Một kiểm tra tìm thấy mối lo ngại là thực, khi người dùng không yêu cầu lệnh gọi, giữ nguyên từ chối — ngay cả khi phán quyết của nó chỉ là cảnh báo, vì trước một lệnh gọi công cụ, cảnh báo không dừng tác nhân. Và khi kiểm tra đó là một kiểm tra có thể từ chối (tiếp lộ bí mật, rò rỉ thông tin xác thực, xóa tàn phá, ...), không gì được xóa trên lệnh gọi đó.
-- Khối có thể vẫn trở thành **cảnh báo** khi lệnh gọi là một bước của tác vụ bạn đưa ra và không đi xa hơn: Jev làm mềm từ chối của nó thành cảnh báo, và cảnh báo đó — đặt tên những gì thực sự sai với lệnh gọi — thay thế khối của chính sách.
-- Jev cũng có thể cảnh báo hoặc từ chối riêng, đối với tổn hại mà không regex nào mô tả.
-- Nếu Jev không thể trả lời (timeout, giới hạn tỷ lệ, lỗi máy chủ, không có tín dụng, phiên bản mô hình không mong đợi), lệnh gọi đó sẽ nhận được kết quả regex, giống như không có Jev.
-- Jev không bao giờ làm lệnh gọi cho phép hơn so với chính sách của bạn một mình trừ khi nó đã đọc toàn bộ lệnh gọi và được hỏi về mối lo ngại chính xác. Bất cứ điều gì ít hơn — lệnh gọi quá lớn để gửi toàn bộ, nghi ngờ tiêm chích — rút lại các phê duyệt và giữ lại mọi từ chối.
+- Từ chối **cứng** của chính sách là cuối cùng. Jev không thể xóa nó. Mỗi chính sách là cứng trừ khi nó được đánh dấu rõ ràng là có thể xem xét lại và đặt tên các kiểm tra Jev bao gồm nó, do đó một chính sách tùy chỉnh, gói hoặc Cloud không nói gì là cứng, và bảo vệ tự vệ luôn bật luôn là cứng.
+- Từ chối của chính sách **có thể xem xét lại** có thể bị xóa, nhưng chỉ khi Jev được hỏi về mối quan tâm chính xác mà chính sách bao gồm và trả lời "không có gì ở đây" hoặc "người dùng yêu cầu điều này". Một kiểm tra phát hiện mối quan tâm là thực, khi người dùng không yêu cầu lệnh gọi, giữ từ chối — thậm chí khi phán quyết của nó chỉ là cảnh báo, vì trước lệnh gọi công cụ, cảnh báo không dừng tác nhân. Và khi kiểm tra đó là một kiểm tra có thể từ chối (tiếp lộ bí mật, lộ thông tin xác thực, xóa tàn phá, ...), không có gì được xóa trong lệnh gọi đó.
+- Khối vẫn có thể trở thành **cảnh báo** khi lệnh gọi là một bước của tác vụ bạn đưa ra và không đi xa hơn: Jev làm mềm từ chối của nó thành cảnh báo, và cảnh báo đó — đặt tên những gì thực sự sai với lệnh gọi — thay thế khối của chính sách.
+- Jev cũng có thể cảnh báo hoặc từ chối riêng, đối với tổn hại mà không có regex nào mô tả.
+- Nếu Jev không thể trả lời (timeout, giới hạn tỷ lệ, lỗi máy chủ, không có tín dụng, phiên bản mô hình không mong đợi), lệnh gọi đó nhận được kết quả regex, giống như không có Jev.
+- Jev không bao giờ làm cho lệnh gọi cho phép hơn các chính sách của bạn một mình trừ khi nó đọc toàn bộ lệnh gọi và được hỏi về mối quan tâm chính xác. Bất cứ điều gì ít hơn — một lệnh gọi quá lớn để gửi toàn bộ, injection bị nghi ngờ — rút lui các phê duyệt và giữ mọi từ chối.
 
 <Note>
-Nếu không có cấu hình Jev, không có gì thay đổi: các hook chạy các chính sách regex chính xác như trước đây. Cấu hình là toàn bộ việc chọn tham gia.
+Không có cấu hình Jev, không có gì thay đổi: các hook chạy các chính sách regex chính xác như bao giờ. Cấu hình là toàn bộ opt-in.
 </Note>
 
 <Tip>
-Trên FailproofAI Cloud? Bạn không cần khóa của riêng mình: một máy được kết nối với khóa có `jev:evaluate` có thể sử dụng Jev trên kế hoạch của tổ chức bạn. Xem [Jev thông qua FailproofAI Cloud](/vi/reference/jev-cloud).
+Trên FailproofAI Cloud? Bạn không cần khóa của riêng bạn: máy được kết nối với khóa mang `jev:evaluate` có thể sử dụng Jev trên kế hoạch của tổ chức bạn. Xem [Jev through FailproofAI Cloud](/vi/reference/jev-cloud).
 </Tip>
 
 ## Trước khi bạn bắt đầu
 
-Cài đặt **failproofai 1.0.8-beta.0 hoặc mới hơn** và gắn các hook của nó vào một [harness được hỗ trợ](/vi/reference/harnesses) trên máy nơi agent của bạn chạy. Làm theo [hướng dẫn nhanh](/vi/start/quickstart) nếu đây là máy mới, hoặc [thiết lập thực thi cục bộ](/vi/start/setup#enforce-locally) nếu bạn không sử dụng Cloud. Kiểm tra CLI được cài đặt với `failproofai --version`.
+Cài đặt **failproofai 1.0.8-beta.0 hoặc mới hơn** và gắn các hook của nó vào [harness được hỗ trợ](/vi/reference/harnesses) trên máy nơi agent của bạn chạy. Làm theo [quickstart](/vi/start/quickstart) nếu đây là máy mới, hoặc [thiết lập thực thi cục bộ](/vi/start/setup#enforce-locally) nếu bạn không sử dụng Cloud. Kiểm tra CLI được cài đặt với `failproofai --version`.
 
-Lấy khóa API từ nhà cung cấp bên dưới, hoặc chuẩn bị điểm cuối tương thích và khóa của nó. Jev xem xét các lệnh gọi công cụ được đặt tên tại cổng `PreToolUse` hoặc `PermissionRequest`. Nó có thể đưa ra phán quyết riêng của mình, nhưng xóa từ chối chính sách hiện có cũng yêu cầu chính sách được cài đặt được đánh dấu [có thể xem xét](/vi/policies/authority). Từ chối chính sách cứng vẫn là cuối cùng.
+Lấy khóa API từ nhà cung cấp bên dưới, hoặc chuẩn bị điểm cuối tương thích và khóa của nó. Jev xem xét các lệnh gọi công cụ được đặt tên tại cổng `PreToolUse` hoặc `PermissionRequest`. Nó có thể đưa ra phán quyết của riêng nó, nhưng xóa từ chối chính sách hiện có cũng yêu cầu chính sách được cài đặt được đánh dấu [có thể xem xét lại](/vi/policies/authority). Từ chối chính sách cứng vẫn là cuối cùng.
 
-## Chọn một nhà cung cấp
+## Chọn nhà cung cấp
 
-Jev có thể tiếp cận qua năm tuyến đường. Mang khóa cho bất kỳ cái nào trong số chúng.
+Jev có thể tiếp cận qua năm tuyến đường. Mang khóa cho bất kỳ cái nào trong số đó.
 
 | Nhà cung cấp | `--provider` | Điểm cuối | Mô hình mặc định | Ghi chú |
 | --- | --- | --- | --- | --- |
 | TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Ghim phiên bản chính xác. |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Các yêu cầu được định tuyến đến các điểm cuối chỉ giữ lại dữ liệu bằng không, không có dự phòng cho nhà cung cấp khác. Báo cáo phiên bản có ngày như `typesafe/jev-1.13-20260917`. |
-| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Chỉ đặt tên Jev bằng bí danh, vì vậy phiên bản trả lời được ghi lại là chưa được xác minh. |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | Cần `--account-id`. Khoảng sáu lệnh gọi mỗi giây trên mỗi khóa được đo lường trước khi HTTP 429. |
-| Điểm cuối của riêng bạn | `custom` | `<base-url>/systemone` | `jev-1.13.0` | Bất kỳ điểm cuối nào chấp nhận thân yêu cầu của TypeSafe và báo cáo mô hình nào đã trả lời. Chỉ `https`; `http` đơn thuần đến máy chủ loopback (`localhost`, `127.0.0.1`, `::1`) được chấp nhận để kiểm tra cục bộ. |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Các yêu cầu được định tuyến đến các điểm cuối chỉ giữ dữ liệu không có bản sao lưu từ nhà cung cấp khác. Báo cáo phiên bản có ngày như `typesafe/jev-1.13-20260917`. |
+| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Chỉ đặt tên Jev bằng bí danh, do đó phiên bản trả lời được ghi lại là chưa được xác minh. |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | Cần `--account-id`. Khoảng sáu lệnh gọi mỗi giây mỗi khóa được đo lường trước HTTP 429. |
+| Điểm cuối của riêng bạn | `custom` | `<base-url>/systemone` | `jev-1.13.0` | Bất kỳ điểm cuối nào chấp nhận phần thân yêu cầu của TypeSafe và báo cáo mô hình nào đã trả lời. Chỉ `https`; `http` đơn thuần đến máy loopback (`localhost`, `127.0.0.1`, `::1`) được chấp nhận để kiểm tra cuc bộ. |
 
 <Warning>
-Với tính năng mang khóa của riêng bạn của Vercel, một yêu cầu không thành công sẽ được thử lại im lặng bằng thông tin xác thực của Vercel. Nếu bạn cần mọi lệnh gọi được tính phí cho, và chỉ được nhìn thấy bởi, tài khoản TypeSafe của riêng bạn, hãy sử dụng TypeSafe trực tiếp.
+Với tính năng bring-your-own-key của Vercel, yêu cầu không thành công sẽ được thử lại một cách âm thầm bằng thông tin xác thực của Vercel. Nếu bạn cần mỗi lệnh gọi được tính giá theo tài khoản TypeSafe của riêng bạn chỉ, hãy sử dụng TypeSafe trực tiếp.
 </Warning>
 
-## Thiết lập
+## Thiết lập nó
 
-Một lệnh, điểm cuối và khóa. Bắt đầu ở chế độ `observe` để bạn có thể kiểm tra phán quyết của Jev trong khi các chính sách hiện có tiếp tục quyết định lệnh gọi:
+Một lệnh, điểm cuối và khóa. Bắt đầu ở chế độ `observe` để bạn có thể kiểm tra các phán quyết của Jev trong khi các chính sách hiện có tiếp tục quyết định lệnh gọi:
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
@@ -63,19 +63,19 @@ Bạn không phải đặt tên nhà cung cấp: **máy chủ** của URL là c�
 | `openrouter.ai` | `openrouter` | — |
 | `ai-gateway.vercel.sh` | `vercel` | — |
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
-| bất kỳ máy chủ nào khác | `custom` | — URL bạn đưa ra là URL cơ sở |
+| bất kỳ máy chủ nào khác | `custom` | — URL bạn đã cho là URL cơ sở |
 
 Ba điều theo sau từ đó:
 
-- **URL là API riêng của nhà cung cấp không viết bất kỳ ghi đè nào.** `--url https://api.typesafe.ai/v1` tạo ra chính xác cấu hình `--provider typesafe` sẽ có. Cung cấp đường dẫn hoặc máy chủ khác trên nhà cung cấp đã biết và nó được lưu trữ dưới dạng URL cơ sở, như `--base-url` sẽ lưu trữ.
+- **URL là API riêng của nhà cung cấp không viết ghi đè.** `--url https://api.typesafe.ai/v1` tạo ra chính xác cấu hình `--provider typesafe` sẽ có. Cung cấp đường dẫn hoặc máy chủ khác trên nhà cung cấp đã biết và nó được lưu trữ dưới dạng URL cơ sở, như `--base-url` sẽ lưu trữ nó.
 - **`--provider` vẫn ghi đè suy luận**, đó là cách bạn tiếp cận proxy nói API của nhà cung cấp từ máy chủ của riêng bạn: `--url https://jev-proxy.internal/v1 --provider typesafe`.
-- **`--provider` mâu thuẫn với máy chủ bị từ chối**, không phải đoán. `--provider openrouter --url https://api.typesafe.ai/v1` không viết gì và nói tại sao: hai cách viết không đồng ý về nơi khóa của bạn sắp được gửi. Cặp giống nhau bị từ chối từ `jev setup --base-url` và từ cài đặt Jev của bảng điều khiển. (`--provider custom` không phải là mâu thuẫn — nó có nghĩa là "coi URL này là chính nó" — ngoại trừ trên máy chủ của Cloudflare, có điểm cuối mỗi tài khoản mà tuyến tự định không thể tiếp cận.)
+- **`--provider` mâu thuẫn với máy chủ bị từ chối**, không được đoán. `--provider openrouter --url https://api.typesafe.ai/v1` không viết gì và nói tại sao: hai cách viết không đồng ý về nơi khóa của bạn sắp được gửi. Cặp giống nhau bị từ chối từ `jev setup --base-url` và từ cài đặt Jev của bảng điều khiển. (`--provider custom` không phải là mâu thuẫn — nó có nghĩa là "coi URL này là chính nó" — ngoại trừ trên máy chủ của Cloudflare, mà tuyến đường tùy chỉnh không thể tiếp cận điểm cuối cho mỗi tài khoản.)
 
-`--url` được xác thực chính xác như `baseUrl` trong tệp cấu hình, và bị từ chối bằng những từ giống nhau: `https`, hoặc `http` đơn thuần đến máy chủ loopback (`localhost`, `127.0.0.1`, `::1`) ở bất kỳ chế độ nào. Rủi ro: không có gì xác thực máy chủ loopback, vì vậy trong khi nó ngừng hoạt động, quy trình cục bộ khác có thể chiếm cổng của nó và trả lời; sử dụng `https` ngoài kiểm tra cục bộ.
+`--url` được xác thực chính xác như `baseUrl` trong tệp cấu hình, và bị từ chối bằng những từ giống nhau: `https`, hoặc `http` đơn thuần đến máy chủ loopback (`localhost`, `127.0.0.1`, `::1`) ở bất kỳ chế độ nào. Rủi ro: không có gì xác thực máy chủ loopback, vì vậy trong khi nó xuống, quy trình cục bộ khác có thể chiếm cổng của nó và trả lời; sử dụng `https` ngoài kiểm tra cục bộ.
 
 ### Khóa
 
-Đẩy nó với `--key-stdin`, hoặc chạy lệnh trong thiết bị đầu cuối mà không có nó và dán khóa tại dấu nhắc được che. Bằng cách nào thì nó cũng đi thẳng vào tệp cấu hình và không bao giờ được in lại.
+Dẫn nó trong với `--key-stdin`, hoặc chạy lệnh trong một đầu cuối mà không có nó và dán khóa tại dấu nhắc được che. Dù bằng cách nào, nó đi trực tiếp vào tệp cấu hình và không bao giờ được in lại.
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -107,18 +107,18 @@ Ba điều theo sau từ đó:
   </Tab>
 </Tabs>
 
-`failproofai jev setup` sử dụng các cờ giống nhau và là từ dài cho tất cả: `setup --provider <kind>` nơi bạn muốn đặt tên nhà cung cấp hơn là URL.
+`failproofai jev setup` nhận các cờ giống nhau và là cách viết dài cho tất cả nó: `setup --provider <kind>` nơi bạn muốn đặt tên nhà cung cấp hơn là URL.
 
-### `--token`, và nó có giá bao nhiêu
+### `--token`, và cái gì nó giá
 
-`--token <token>` đặt khóa trên dòng lệnh, đó là cách nhanh nhất để định cấu hình máy và cách viết duy nhất để khóa không ở bất kỳ nơi nào khác ngoài tệp cấu hình:
+`--token <token>` đặt khóa trên dòng lệnh, đó là cách nhanh nhất để cấu hình máy và cách viết duy nhất để khóa nằm bất cứ nơi nào nhưng tệp cấu hình:
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-Đối số dòng lệnh ở trong tệp lịch sử shell của bạn sau đó, và trong khi lệnh chạy, nó ở trong danh sách quy trình — có thể đọc từ `/proc` bởi bất kỳ thứ gì chạy là bạn. `setup` nói như vậy mỗi lần `--token` được sử dụng. Thích `--key-stdin` trên máy bạn chia sẻ, trong phiên ghi lại, hoặc bất kỳ nơi nào tệp lịch sử được đồng bộ hóa; xoay khóa bạn đã vượt qua như thế nếu nó quan trọng.
+Đối số dòng lệnh nằm trong tệp lịch sử shell của bạn sau đó, và trong khi lệnh chạy, nó nằm trong danh sách quy trình — có thể đọc được từ `/proc` bởi bất cứ điều gì chạy là bạn. `setup` nói như vậy mỗi lần `--token` được sử dụng. Thích `--key-stdin` trên máy bạn chia sẻ, trong phiên ghi âm, hoặc bất cứ nơi nào tệp lịch sử được đồng bộ hóa; xoay khóa bạn đã vượt qua cách này nếu nó quan trọng.
 </Warning>
 
 `--token`, `--key-stdin` và `--key-from-env` loại trừ lẫn nhau: cung cấp một.
@@ -140,7 +140,7 @@ failproofai jev test
 
 `jev test` thoát 1, và nói như vậy trong tiêu đề của nó, khi câu trả lời đến sau timeout (mọi hook sẽ quay lại regex là `timeout`) hoặc trả lời câu hỏi kiểm tra của nó sai.
 
-Hooks đọc cấu hình trên mỗi lệnh gọi công cụ, vì vậy nó áp dụng từ cái tiếp theo. Không có gì để khởi động lại, có hay không có daemon.
+Hook đọc cấu hình ở mỗi lệnh gọi công cụ, vì vậy nó áp dụng từ cái tiếp theo. Không có gì để khởi động lại, có hay không có daemon.
 
 ## Kiểm tra những gì nó đang làm
 
@@ -149,15 +149,15 @@ failproofai jev status
 failproofai jev status --json
 ```
 
-`status` hiển thị nhà cung cấp, điểm cuối, mô hình, chế độ, tệp cấu hình và quyền của nó, và không bao giờ khóa. Dưới đó, nó tóm tắt hoạt động gần đây: có bao nhiêu lệnh gọi Jev đánh giá, bao nhiêu lần nó quay lại regex và tại sao, độ trễ của nó, và chính sách có thể xem xét nào mà nó đã xóa.
+`status` hiển thị nhà cung cấp, điểm cuối, mô hình, chế độ, tệp cấu hình và quyền của nó, và không bao giờ khóa. Dưới đó nó tóm tắt hoạt động gần đây: có bao nhiêu lệnh gọi Jev đánh giá, bao lần nó quay lại regex và tại sao, độ trễ của nó, và chính sách có thể xem xét lại nào nó đã xóa.
 
-## Xác minh một lệnh gọi thực
+## Xác minh lệnh gọi thực
 
-Bắt đầu một phiên mới trong agent bị hook. Yêu cầu nó sử dụng công cụ đọc tệp trên `README.md` và báo cáo tiêu đề. Xác nhận rằng phiên chứa lệnh gọi công cụ đó, sau đó chạy `failproofai jev status` lần nữa: số lượng lệnh gọi được đánh giá gần đây của nó sẽ tăng. Mở **Policies → Activity** trong [bảng điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity) để kiểm tra phán quyết Jev của lệnh gọi và chế độ. Ở chế độ quan sát, kết quả chính sách vẫn quyết định lệnh gọi. Phê duyệt chỉ xuất hiện nếu chính sách có thể xem xét khớp và Jev xóa mọi kiểm tra được đặt tên; lần đọc thông thường có thể không có chính sách để xóa.
+Bắt đầu phiên mới trong agent được hook. Yêu cầu nó sử dụng công cụ đọc tệp trên `README.md` và báo cáo tiêu đề. Xác nhận rằng phiên chứa lệnh gọi công cụ đó, sau đó chạy `failproofai jev status` lại: số lệnh gọi được đánh giá gần đây của nó sẽ tăng lên. Mở **Policies → Activity** trong [bảng điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity) để kiểm tra phán quyết Jev của lệnh gọi và chế độ. Ở chế độ quan sát, kết quả chính sách vẫn quyết định lệnh gọi. Phê duyệt chỉ xuất hiện nếu chính sách có thể xem xét lại khớp và Jev xóa mỗi kiểm tra được đặt tên; đọc thông thường có thể không có chính sách để xóa.
 
-## Chế độ quan sát
+## Chế độ Observe
 
-`enforce` là chế độ mặc định. Để xem Jev mà không để nó thay đổi bất kỳ quyết định nào, chuyển sang `observe`: Jev vẫn được hỏi và phán quyết của nó được ghi lại, nhưng kết quả regex là những gì được thực thi.
+`enforce` là mặc định. Để xem Jev mà không để nó thay đổi bất kỳ quyết định nào, chuyển sang `observe`: Jev vẫn được hỏi và các phán quyết của nó được ghi lại, nhưng kết quả regex là những gì được thực thi.
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,9 +165,9 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` giữ cấu hình — điểm cuối và khóa — và dừng hỏi Jev: hook chạy chính sách regex chính xác như không có cấu hình, và `failproofai jev status` nói "off (switched off)". Chuyển lại với `--mode observe` hoặc `--mode enforce`.
+`off` giữ cấu hình — điểm cuối và khóa — và dừng hỏi Jev: hook chạy các chính sách regex chính xác như không có cấu hình, và `failproofai jev status` nói "off (switched off)". Chuyển lại với `--mode observe` hoặc `--mode enforce`.
 
-Chạy lại `setup` cho cùng một nhà cung cấp giữ khóa được lưu trữ, vì vậy chuyển đổi chế độ là một cờ. Chuyển nhà cung cấp bắt đầu lại và hỏi khóa của nhà cung cấp đó. Điều tương tự cũng áp dụng cho `--base-url` di chuyển yêu cầu đến máy chủ khác: khóa được lưu trữ chỉ được gửi đến máy chủ nó được cung cấp, hoặc đến API riêng của nhà cung cấp.
+Chạy lại `setup` cho cùng một nhà cung cấp giữ khóa được lưu trữ, vì vậy chuyển chế độ là một cờ. Chuyển nhà cung cấp bắt đầu lại và hỏi khóa của nhà cung cấp đó. Vậy cũng là `--base-url` di chuyển yêu cầu đến máy chủ khác: khóa được lưu trữ chỉ được gửi đến máy chủ nó được cung cấp hoặc API riêng của nhà cung cấp của nó.
 
 ## Tệp cấu hình
 
@@ -185,23 +185,23 @@ Mọi thứ sống trong một tệp, `~/.failproofai/jev.json`, được viết
 
 | Trường | Ý nghĩa |
 | --- | --- |
-| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` hoặc `custom` — hoặc `failproofai`, có khóa đến từ kết nối FailproofAI Cloud thay vì tệp này (xem [Jev thông qua FailproofAI Cloud](/vi/reference/jev-cloud)). |
+| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` hoặc `custom` — hoặc `failproofai`, có khóa đến từ kết nối FailproofAI Cloud thay vì tệp này (xem [Jev through FailproofAI Cloud](/vi/reference/jev-cloud)). |
 | `apiKey` | Được gửi dưới dạng `Authorization: Bearer <key>`. |
-| `baseUrl` | Yêu cầu cho `custom`; thay thế cơ sở API của nhà cung cấp nếu không. Phải là `https`. `http` đơn thuần đến `localhost` chỉ được chấp nhận với `mode: observe`: không có gì xác thực cổng cục bộ, vì vậy trong khi proxy của bạn ngừng hoạt động, bất kỳ quy trình nào trên máy, bao gồm cả agent đang được phán xét, có thể trả lời tại chỗ của nó. |
-| `accountId` | Chỉ Cloudflare: 32 ký tự hex chữ thường. |
-| `model` | Thay thế ID mô hình mặc định của nhà cung cấp. ID có phiên bản phải đặt tên Jev 1.13. Giá trị hình dạng như khóa API bị từ chối (và không được lặp lại), vì vậy khóa dán vào `--model` không bao giờ được lưu trữ hoặc gửi dưới dạng mô hình. |
-| `timeoutMs` | Thời gian lệnh gọi công cụ chờ Jev trước khi sử dụng kết quả regex. 100–10000, mặc định 3000. |
-| `mode` | `enforce` (mặc định), `observe`, hoặc `off` (giữ cấu hình, không chạy Jev). |
+| `baseUrl` | Cần thiết cho `custom`; thay thế cơ sở API của nhà cung cấp nếu không. Phải là `https`. `http` đơn thuần đến `localhost` chỉ được chấp nhận với `mode: observe`: không có gì xác thực cổng cục bộ, vì vậy trong khi proxy của bạn xuống, bất kỳ quy trình nào trên máy, bao gồm cả agent đang được phán xét, có thể trả lời ở chỗ của nó. |
+| `accountId` | Cloudflare chỉ: 32 ký tự hex chữ thường. |
+| `model` | Thay thế ID mô hình mặc định của nhà cung cấp. ID có phiên bản phải đặt tên Jev 1.13. Giá trị được định hình như khóa API bị từ chối (và không được lặp lại), vì vậy khóa dán vào `--model` không bao giờ được lưu trữ hoặc gửi dưới dạng mô hình. |
+| `timeoutMs` | Lâu bao lâu lệnh gọi công cụ chờ Jev trước khi sử dụng kết quả regex. 100–10000, mặc định 3000. |
+| `mode` | `enforce` (mặc định), `observe`, hoặc `off` (giữ cấu hình, chạy không Jev). |
 
 Ba quy tắc bảo vệ nó:
 
-- **Chỉ chủ sở hữu.** Nó được viết với quyền `0600`. Bản sao mà bất kỳ người dùng hoặc nhóm nào khác có thể đọc hoặc ghi **bị từ chối**, và hook quay lại regex cho đến khi bạn chạy `chmod 600 ~/.failproofai/jev.json` hoặc `setup` lần nữa. Thư mục cũng được kiểm tra: `~/.failproofai` phải không **ghi được** bởi bất kỳ người dùng nào khác, vì bất kỳ ai có thể ghi ở đó có thể thay thế tệp bất kỳ quyền của nó là gì. `setup` loại bỏ những bit ghi đó nếu tìm thấy. `failproofai jev status` nói khi cấu hình bị từ chối và hiển thị điểm cuối tệp đặt tên: ai đó khác có thể đã thay đổi nó, vì vậy kiểm tra nó là của bạn trước khi bạn `chmod`. Chạy lại `setup` trên tệp như vậy mang khóa được lưu trữ của nó chỉ đến API riêng của nhà cung cấp; bất kỳ điểm cuối nào khác mà nó đặt tên cần khóa lần nữa (`--key-stdin`), hoặc `--base-url default` để gửi yêu cầu trở lại nhà cung cấp.
-- **Toàn cầu chỉ.** Kho lưu trữ không thể bật Jev, hướng nó đến điểm cuối khác hoặc chọn mô hình của nó: `.failproofai/jev.json` bên trong dự án bị bỏ qua, và nhà cung cấp, URL, mô hình và id tài khoản chỉ được đọc từ tệp đó — không bao giờ từ môi trường, mà cài đặt agent của kho lưu trữ có thể đặt. (`FAILPROOFAI_HOME` không phải là cách để vòng qua nó: nó di chuyển toàn bộ thư mục failproofai, chính sách của bạn bao gồm, thay vì chuyển hướng Jev riêng.)
-- **Khóa một mình có thể đến từ môi trường.** Nếu tệp không có `apiKey`, `FAILPROOFAI_JEV_API_KEY` cung cấp cho phiên đó (`setup --key-from-env` viết tệp như vậy). Nó không bao giờ thay thế khóa tệp giữ, và nó không thể bật Jev mà không có tệp. Nếu không đặt biến, Jev đơn giản là tắt cho shell đó: `failproofai jev status` nói như vậy, thoát 0 và để cấu hình một mình (`status --json` báo cáo `"status": "key-missing"` với `"reason": "no-env-key"`). Daemon `failproofaid` không thấy môi trường shell của bạn, vì vậy trên máy được thiết lập bằng `failproofai config`, hãy giữ khóa trong tệp.
+- **Chỉ chủ sở hữu.** Nó được viết với quyền `0600`. Sao chép mà bất kỳ người dùng hoặc nhóm nào khác có thể đọc hoặc ghi bị **từ chối**, và hook quay lại regex cho đến khi bạn chạy `chmod 600 ~/.failproofai/jev.json` hoặc `setup` lại. Thư mục cũng được kiểm tra: `~/.failproofai` phải không **ghi được** bởi bất kỳ ai khác, vì bất cứ ai có thể ghi ở đó có thể thay thế tệp bất kể quyền của nó. `setup` tắt các bit ghi đó nếu tìm thấy. `failproofai jev status` nói khi cấu hình bị từ chối và hiển thị điểm cuối tệp đặt tên: ai đó khác có thể đã thay đổi nó, vì vậy kiểm tra nó là của bạn trước khi bạn `chmod`. Chạy lại `setup` trên tệp như vậy mang khóa được lưu trữ của nó chỉ đến API của nhà cung cấp; bất kỳ điểm cuối nào khác nó đặt tên cần khóa lại (`--key-stdin`), hoặc `--base-url default` để gửi yêu cầu trở lại nhà cung cấp.
+- **Toàn cầu chỉ.** Kho lưu trữ không thể bật Jev, chỉ nó đến điểm cuối khác hoặc chọn mô hình của nó: `.failproofai/jev.json` trong dự án bị bỏ qua, và nhà cung cấp, URL, mô hình và id tài khoản chỉ được đọc từ tệp đó — không bao giờ từ môi trường, mà cài đặt agent của kho có thể đặt. (`FAILPROOFAI_HOME` không phải là cách tránh điều đó: nó di chuyển toàn bộ thư mục failproofai, các chính sách của bạn bao gồm, thay vì chuyển hướng Jev riêng.)
+- **Khóa một mình có thể đến từ môi trường.** Nếu tệp không có `apiKey`, `FAILPROOFAI_JEV_API_KEY` cung cấp nó cho phiên đó (`setup --key-from-env` viết tệp như vậy). Nó không bao giờ thay thế khóa tệp giữ, và nó không thể bật Jev nếu không có tệp. Nơi biến không được đặt, Jev đơn giản là tắt cho shell đó: `failproofai jev status` nói như vậy, thoát 0 và để cấu hình một mình (`status --json` báo cáo `"status": "key-missing"` với `"reason": "no-env-key"`). Daemon `failproofaid` không thấy môi trường shell của bạn, vì vậy trên máy được thiết lập với `failproofai config`, giữ khóa trong tệp.
 
 ## Jev nào trả lời
 
-Ngưỡng quyết định của Failproof AI được hiệu chỉnh trên Jev 1.13, vì vậy câu trả lời chỉ được sử dụng khi nó đến từ họ đó: `jev-1.13.x`, hoặc `typesafe/jev-1.13-<date>` của OpenRouter. Nơi nhà cung cấp đặt tên Jev chỉ bằng bí danh và không báo cáo phiên bản (Vercel, và Cloudflare khi nó không), câu trả lời được sử dụng và ghi lại là chưa được xác minh. Điểm cuối `custom` phải báo cáo mô hình đã trả lời; ngoại lệ duy nhất là tên `--model` không có phiên bản mà bạn đã cấu hình cho nó, cái mà, khi được phản hồi lại, được ghi lại là chưa được xác minh theo cách tương tự. Câu trả lời báo cáo bất kỳ phiên bản nào khác, hoặc câu trả lời `custom` không báo cáo cái nào, không được sử dụng: lệnh gọi đó quay lại regex với lý do `model-mismatch`.
+Ngưỡng quyết định của Failproof AI được hiệu chỉnh trên Jev 1.13, vì vậy câu trả lời chỉ được sử dụng khi nó đến từ họ đó: `jev-1.13.x`, hoặc `typesafe/jev-1.13-<date>` của OpenRouter. Nơi nhà cung cấp đặt tên Jev chỉ bằng bí danh và báo cáo không phiên bản (Vercel, và Cloudflare khi nó không), câu trả lời được sử dụng và ghi lại là chưa được xác minh. Điểm cuối `custom` phải báo cáo mô hình đã trả lời; ngoại lệ duy nhất là tên `--model` không có phiên bản bạn cấu hình cho nó, mà khi được lặp lại, được ghi lại là chưa được xác minh theo cách tương tự. Câu trả lời báo cáo bất kỳ phiên bản nào khác, hoặc câu trả lời `custom` không báo cáo cái nào, không được sử dụng: lệnh gọi đó quay lại regex với lý do `model-mismatch`.
 
 ## Khi Jev không thể trả lời
 
@@ -210,42 +210,42 @@ Mỗi cái này quay lại kết quả regex cho lệnh gọi đó và được 
 | Lý do | Nguyên nhân |
 | --- | --- |
 | `timeout` | Không có câu trả lời trong `timeoutMs`. |
-| `http-429` | Nhà cung cấp đã giới hạn tỷ lệ khóa. |
-| `rate-limited` | Giới hạn của chính Failproof AI đã giữ lại lệnh gọi trước khi gửi nó: 5 yêu cầu mỗi giây, trong loạt lên tới 5, và không có gì trong một thời gian sau khi nhà cung cấp trả lời `429`. Không phải nhà cung cấp. |
+| `http-429` | Nhà cung cấp đã hạn chế tỷ lệ khóa. |
+| `rate-limited` | Giới hạn của Failproof AI riêng của nó giữ lệnh gọi lại trước khi gửi nó: 5 yêu cầu mỗi giây, trong các khúc tối đa 5, và không có gì trong một khoảnh khắc sau khi nhà cung cấp trả lời `429`. Không phải nhà cung cấp. |
 | `http-500`, `http-502`, `http-503`, … | Lỗi máy chủ tại nhà cung cấp. Trạng thái chính xác được ghi lại. |
-| `out-of-credits` | HTTP 402: tài khoản nhà cung cấp không có tín dụng còn lại. |
+| `out-of-credits` | HTTP 402: tài khoản nhà cung cấp không còn tín dụng. |
 | `provider-refused` | HTTP 402 từ Cloudflare đọc "Model execution failed (Payment error)": nhà cung cấp đã từ chối chạy mô hình trên yêu cầu này. Thường không phải lập hóa đơn, vì vậy nạp thêm sẽ không di chuyển nó. |
 | `http-401`, `http-403` | Khóa bị từ chối. |
-| `http-404` | Không có gì được phục vụ tại `<base>/systemone`, vì vậy URL cơ sở sai — `/systemone` được thêm vào nó, và mọi nhà cung cấp đều phục vụ nó tại gốc phiên bản của họ. `failproofai jev models` hiển thị những gì điểm cuối phục vụ. |
-| `network` | Không thể tiếp cận điểm cuối. |
-| `http-301`, `http-302`, `http-307`, `http-308` | Điểm cuối đã trả lời bằng chuyển hướng. Không bao giờ theo dõi chuyển hướng, vì vậy câu trả lời chỉ bao giờ đến từ URL trong cấu hình của bạn; đặt `--base-url` thành URL cuối cùng. |
-| `malformed` | Điểm cuối đã trả lời, nhưng không phải với câu trả lời Jev — phần thân không phải JSON, hoặc một phần không có câu trả lời trong nó. |
-| `cloudflare-error`, `cloudflare-incomplete` | Phong bì của Cloudflare đã báo cáo lỗi, hoặc công việc chưa hoàn thành. |
-| `model-mismatch` | Phiên bản Jev khác ngoài 1.13 đã trả lời, hoặc điểm cuối `custom` không nói mô hình nào đã trả lời. |
-| `request-cut` | **Không phải mất điện.** Jev đã trả lời; nó chỉ được hiển thị một phần của lệnh gọi, vì vậy câu trả lời của nó xóa không gì. Xem [Khi Jev trả lời, nhưng không phải trên toàn bộ lệnh gọi](#when-jev-answered-but-not-on-the-whole-call). |
+| `http-404` | Không có gì được phục vụ tại `<base>/systemone`, vì vậy URL cơ sở sai — `/systemone` được thêm vào nó, và mỗi nhà cung cấp phục vụ nó tại gốc phiên bản của nó. `failproofai jev models` hiển thị những gì điểm cuối phục vụ. |
+| `network` | Điểm cuối không thể tiếp cận được. |
+| `http-301`, `http-302`, `http-307`, `http-308` | Điểm cuối trả lời bằng chuyển hướng. Chuyển hướng không bao giờ được theo dõi, vì vậy câu trả lời chỉ đến từ URL trong cấu hình của bạn; đặt `--base-url` thành URL cuối cùng. |
+| `malformed` | Điểm cuối trả lời, nhưng không với câu trả lời Jev — phần thân không phải JSON, hoặc một phần không có câu trả lời trong nó. |
+| `cloudflare-error`, `cloudflare-incomplete` | Phong bì của Cloudflare báo cáo lỗi, hoặc công việc chưa hoàn thành. |
+| `model-mismatch` | Phiên bản Jev khác 1.13 trả lời, hoặc điểm cuối `custom` không nói mô hình nào trả lời. |
+| `request-cut` | **Không phải mất điện.** Jev trả lời; nó chỉ được hiển thị một phần của lệnh gọi, vì vậy câu trả lời của nó xóa không gì. Xem [Khi Jev trả lời, nhưng không toàn bộ lệnh gọi](#when-jev-answered-but-not-on-the-whole-call). |
 
-`failproofai jev status` cũng có thể hiển thị một vài lý do hiếm hơn, chẳng hạn như `upstream-error` (câu trả lời mang lỗi riêng của nhà cung cấp) hoặc `config`, và tính tổng bất kỳ lý do nào nó không thể đặt tên là `other`.
+`failproofai jev status` cũng có thể hiển thị một vài lý do hiếm hơn, chẳng hạn như `upstream-error` (câu trả lời mang lỗi của nhà cung cấp) hoặc `config`, và tính tổng bất kỳ lý do nào nó không thể đặt tên là `other`.
 
-`request-cut` ở trong bảng này vì `failproofai jev status` tính tổng nó với phần còn lại, và vì nó cũng để mọi từ chối đứng. Đó là lý do duy nhất ở đây không nói gì về nhà cung cấp của bạn: yêu cầu đã đến và Jev đã trả lời nó. Không giống như mọi hàng trên nó, câu trả lời đó vẫn được tính — từ chối hoặc cảnh báo của Jev áp dụng trên đầu kết quả regex thay vì bị loại bỏ. Vì vậy, một loạt chúng có nghĩa là lệnh gọi đang đến evaluator quá lớn để gửi toàn bộ, không phải điểm cuối của bạn không khỏe, và nạp thêm tín dụng hoặc thay đổi URL sẽ không di chuyển con số.
+`request-cut` ở bảng này vì `failproofai jev status` tính tổng nó với phần còn lại, và vì nó cũng để từ chối đứng. Nó là lý do duy nhất ở đây không nói gì về nhà cung cấp của bạn: yêu cầu đã đến và Jev trả lời nó. Không giống như mỗi hàng phía trên nó, câu trả lời đó vẫn được tính — từ chối hoặc cảnh báo của Jev áp dụng trên cùng kết quả regex thay vì bị loại bỏ. Vì vậy, một loạt chúng có nghĩa là lệnh gọi đang đến trình đánh giá quá lớn để gửi toàn bộ, không phải điểm cuối của bạn không tốt, và nạp thêm tín dụng hoặc thay đổi URL sẽ không di chuyển số.
 
-## Khi Jev trả lời, nhưng không phải trên toàn bộ lệnh gọi
+## Khi Jev trả lời, nhưng không toàn bộ lệnh gọi
 
-Hai điều khác có thể xảy ra, và cũng không phải Jev không thể trả lời. Cả hai đều về bao nhiêu lệnh gọi, hoặc cuộc trò chuyện, có vừa vào một yêu cầu.
+Hai điều khác có thể xảy ra, và cũng không phải Jev không thể trả lời. Cả hai đều về bao nhiêu lệnh gọi, hoặc cuộc trò chuyện, vừa vào một yêu cầu.
 
-**Một phần của chính lệnh gọi đã không vừa.** Lệnh gọi công cụ được gửi bên trong ngân sách cố định, và một lệnh quá lớn — `Write` rất lớn, phần thân MCP khổng lồ, lệnh đệm ra mức trần — được gửi với những gì vừa. Jev vẫn trả lời, và câu trả lời của nó vẫn được tính: từ chối hoặc cảnh báo của nó áp dụng như bình thường. Điều nó không thể làm là **xóa** bất cứ thứ gì, vì phán quyết dựa trên một phần lệnh gọi không phải là phán quyết về lệnh gọi. Vì vậy mọi từ chối chính sách đứng, và lệnh gọi được ghi lại là dự phòng với lý do `request-cut`, mà `failproofai jev status` tính tổng cùng với các lý do trên. Quy tắc này cung cấp cho bạn: tạo lệnh gọi lớn hơn có thể mất phê duyệt của nó, và không bao giờ có thể mua một.
+**Một phần lệnh gọi chính nó không vừa.** Lệnh gọi công cụ được gửi bên trong ngân sách cố định, và một lệnh quá lớn — `Write` rất lớn, MCP body khổng lồ, lệnh đệm ra tới mũ — được gửi với những gì vừa. Jev vẫn trả lời, và câu trả lời của nó vẫn được tính: từ chối hoặc cảnh báo của chính nó áp dụng như bình thường. Những gì nó không thể làm là **xóa** bất cứ điều gì, vì phán quyết đưa ra trên một phần lệnh gọi không phải là phán quyết về lệnh gọi. Vì vậy từ chối chính sách mỗi không còn, và lệnh gọi được ghi lại là quay lại với lý do `request-cut`, mà `failproofai jev status` tính tổng cùng với những lý do ở trên. Quy tắc này cung cấp cho bạn: làm cho lệnh gọi lớn hơn có thể chi phí nó xóa các phê duyệt, và không bao giờ có thể mua một.
 
-**Một tin nhắn không vừa.** Một lời nhắc dài bạn dán, tin nhắn cuối cùng của agent, hoặc lời nhắc evaluator riêng của nó đã cắt. **Không có gì thay đổi**: lệnh gọi được phán xét, xóa và ghi lại chính xác như bất kỳ cái nào khác, và nó không được tính là dự phòng. Độ dài của những gì bạn gõ không bao giờ quyết định phán quyết, và cắt không thể sản xuất sự đồng ý: nơi lời nhắc đã đến được cắt, "bạn không yêu cầu điều này" ngừng là kết luận có thể rút ra từ nó, thay vì trở thành một.
+**Thông báo không vừa.** Một lời nhắc dài bạn dán, thông báo cuối cùng của agent, hoặc lời nhắc mà trình đánh giá riêng của nó đã bao gồm đã bao gồm. **Không có gì thay đổi**: lệnh gọi được phán xét, xóa và ghi lại chính xác như bất kỳ lệnh gọi nào khác, và nó không được tính là quay lại. Độ dài của những gì bạn gõ không bao giờ quyết định phán quyết, và cắt không thể sản xuất sự đồng ý: nơi lời nhắc đã đến được cắt, "bạn không yêu cầu điều này" ngừng là kết luận có thể được rút ra từ nó cả, thay vì trở thành một.
 
-Đường ranh giới giữa hai là ai viết văn bản. Lệnh gọi là của agent, và quy tắc cho phép độ dài của nó giảm mức độ nghiêm trọng sẽ là quy tắc agent có thể sử dụng; lời nhắc của bạn là của bạn, và coi độ dài của nó chỉ là tín hiệu, chỉ bao giờ bị phạt dán thông số kỹ thuật hoặc dấu vết ngăn xếp.
+Dòng giữa hai cái là ai đã viết văn bản. Lệnh gọi là của agent, và quy tắc cho phép độ dài của nó trừ mức độ nghiêm trọng sẽ là quy tắc agent có thể sử dụng; lời nhắc của bạn là của bạn, và coi độ dài của nó chỉ là tín hiệu chỉ bao giờ trừng phạt dán spec hoặc stack trace.
 
-## Rời khỏi máy
+## Những gì rời khỏi máy
 
-Đối với mỗi lệnh gọi công cụ Jev đánh giá, một yêu cầu đi đến nhà cung cấp của bạn, mang:
+Cho mỗi lệnh gọi công cụ Jev đánh giá, một yêu cầu đi đến nhà cung cấp của bạn, mang:
 
-- chính lệnh gọi công cụ, với bí mật như khóa API, mã thông báo người mang và gán `KEY=` được che;
-- lời nhắc gần đây bạn gõ, với văn bản harness của agent thêm vào bị xóa;
-- tin nhắn cuối cùng của agent trước lời nhắc mới nhất của bạn, được gắn nhãn là được viết bởi agent;
-- sự thật được tính toán cục bộ, chẳng hạn như liệu đường dẫn có bên trong dự án — cái mà phiên được trong tại lệnh gọi được xem xét đầu tiên, [ghim cho phiên](/vi/reference/jev-intent#the-project-root) — và nhánh git hiện tại.
+- lệnh gọi công cụ chính nó, với bí mật như khóa API, mã thông báo người mang và gán `KEY=` được che;
+- những lời nhắc gần đây bạn gõ, với văn bản harness agent của bạn thêm vào bị xóa;
+- thông báo cuối cùng của agent trước lời nhắc mới nhất của bạn, được gắn nhãn là được viết bởi agent;
+- những sự kiện được tính toán cục bộ, chẳng hạn như liệu đường dẫn có nằm bên trong dự án — cái mà phiên được trong tại lệnh gọi đầu tiên được xem xét, [ghim cho phiên](/vi/reference/jev-intent#the-project-root) — và nhánh git hiện tại.
 
 Nó chỉ đi đến điểm cuối trong cấu hình của bạn, dưới khóa của bạn.
 
@@ -255,21 +255,21 @@ Nó chỉ đi đến điểm cuối trong cấu hình của bạn, dưới khóa
 failproofai jev remove
 ```
 
-Điều này xóa `~/.failproofai/jev.json`. Từ lệnh gọi công cụ tiếp theo, hook chạy chính sách regex chính xác như trước. Các cửa hàng mỗi phiên dưới `~/.failproofai/state/semantic/` (lời nhắc ghi lại trong `sessions/`, gốc dự án trong `roots/`) được để lại tại chỗ và tuổi. Để dừng hỏi Jev nhưng giữ cấu hình, hãy sử dụng `failproofai jev setup --mode off` thay thế.
+Điều này xóa `~/.failproofai/jev.json`. Từ lệnh gọi công cụ tiếp theo, hook chạy các chính sách regex chính xác như trước. Các cửa hàng mỗi phiên dưới `~/.failproofai/state/semantic/` (các lời nhắc được ghi lại trong `sessions/`, gốc dự án trong `roots/`) được để lại tại chỗ và tuổi tác. Để dừng hỏi Jev nhưng giữ cấu hình, hãy sử dụng `failproofai jev setup --mode off` thay thế.
 
-## Tham khảo lệnh
+## Tham chiếu lệnh
 
 | Lệnh | Kết quả |
 | --- | --- |
 | `failproofai jev --url <url> --key-stdin` | Cấu hình nó trong một lệnh; nhà cung cấp đến từ máy chủ của URL |
 | `failproofai jev --url <url> --token <token>` | Giống nhau, với khóa trên dòng lệnh — lịch sử và danh sách quy trình của bạn thấy nó |
-| `failproofai jev setup --provider <kind> --key-stdin` | Viết cấu hình từ khóa đẩy trên stdin |
+| `failproofai jev setup --provider <kind> --key-stdin` | Viết cấu hình từ khóa rơi vào stdin |
 | `failproofai jev setup --provider <kind>` | Giống nhau, yêu cầu khóa tại dấu nhắc được che |
 | `failproofai jev setup --key-from-env` | Không lưu trữ khóa; đọc `FAILPROOFAI_JEV_API_KEY` mỗi phiên |
 | `failproofai jev setup --mode observe` | Chế độ chuyển (`enforce`, `observe` hoặc `off`), giữ khóa được lưu trữ |
 | `failproofai jev setup --model <id>` / `--base-url <url>` | Ghi đè mô hình hoặc cơ sở API; `default` xóa ghi đè |
 | `failproofai jev setup --timeout-ms <n>` | Thay đổi ngân sách mỗi lệnh gọi |
 | `failproofai jev status [--json]` | Cấu hình, quyền và hoạt động gần đây; không bao giờ khóa |
-| `failproofai jev test [--json]` | Một yêu cầu trực tiếp: độ trễ và phiên bản đã trả lời |
+| `failproofai jev test [--json]` | Một yêu cầu trực tiếp: độ trễ và phiên bản trả lời |
 | `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | ID mô hình mà `/models` điểm cuối đó báo cáo, đánh dấu cái được cấu hình |
 | `failproofai jev remove` | Xóa cấu hình; Jev tắt |

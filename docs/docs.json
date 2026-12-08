@@ -448,7 +448,8 @@
                 "pages": [
                   "zh/reference/jev",
                   "zh/reference/jev-evaluations",
-                  "zh/reference/jev-providers"
+                  "zh/reference/jev-providers",
+                  "zh/reference/jev-cloud"
                 ]
               },
               {
@@ -647,7 +648,8 @@
                 "pages": [
                   "ja/reference/jev",
                   "ja/reference/jev-evaluations",
-                  "ja/reference/jev-providers"
+                  "ja/reference/jev-providers",
+                  "ja/reference/jev-cloud"
                 ]
               },
               {
@@ -846,7 +848,8 @@
                 "pages": [
                   "ko/reference/jev",
                   "ko/reference/jev-evaluations",
-                  "ko/reference/jev-providers"
+                  "ko/reference/jev-providers",
+                  "ko/reference/jev-cloud"
                 ]
               },
               {

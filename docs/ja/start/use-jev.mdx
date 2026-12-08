@@ -1,36 +1,36 @@
 ---
-title: "Jevを使う"
-description: "完了したセッションのJev評価、またはライブのツール呼び出し審査のためのJevポリシーをセットアップします。"
+title: "Jevを使用する"
+description: "完了したセッションのJev評価、またはライブのツール呼び出しレビュー用のJevポリシーを設定します。"
 icon: "sparkles"
 ---
 
-Jevはエージェント実行の2つのタイミングで役立ちます。完了したセッションを既知の回答と照合してスコアリングするか、エージェントに依頼した内容のコンテキストに基づいてツール呼び出しを審査します。
+Jevはエージェント実行の2つのタイミングで役立ちます。完了したセッションを既知の回答と照合してスコアリングするか、エージェントへの指示のコンテキストでツール呼び出しをレビューします。
 
 <Tabs>
   <Tab title="Jev evals">
-    Jev evalは、完了したセッションを「顧客は返金を求めましたか？はいまたはいいえで答えてください。」のような、いくつかの既知の回答を持つ質問に対してスコアリングできる場合に使用します。セッション全体のパターンを見つけるのに役立ちます。
+    「顧客は返金を求めましたか？はいかいいえで答えてください。」のように、完了したセッションをいくつかの既知の回答がある質問に対してスコアリングできる場合は、Jev evalを使用します。セッション全体のパターンを発見するのに役立ちます。
 
-    ## 評価を作成する
+    ## evalを作成する
 
-    Cloudダッシュボードで、**analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を1つ記述し、ドラフトされたルールを確認して、**how it checks** が **decision model** — つまりJevになっていることを確認してください。実際のセッションで[テスト](/ja/evaluations/test)してから、有効にします。
+    Cloudダッシュボードで、**analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を記述し、作成されたルールを確認して、**how it checks** が **decision model**（これがJev）になっていることを確認します。実際のセッションで[テスト](/ja/evaluations/test)してから、有効にします。
 
-    ![質問を記述し、ドラフトを確認してデプロイする共有の評価作成フォーム。このスクリーンショットはコードのドラフトを示しています。Jevには固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
+    ![質問を記述し、ドラフトを確認してデプロイする共有eval作成フォーム。このスクリーンショットはコードのドラフトを示していますが、Jevには固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
 
     ## スコアを確認する
 
-    新しいセッションが完了したら、**analyse → checks → evals** を開いて評価を選択するか、Cloud CLIを使用します：
+    新しいセッションが完了したら、**analyse → checks → evals** を開いて評価を選択するか、Cloud CLIを使用します。
 
     ```bash
     fp evals --since 7d
     fp evals --aggregate --since 7d
     ```
 
-    CLIはスコアを読み取ります。Jev evalの作成は現在ダッシュボードで行います。質問の種類と例については、[Jev evaluations](/ja/evaluations/jev) を参照してください。
+    CLIはスコアを読み取ります。Jev evalの作成は現在ダッシュボードで行います。質問の種類と例については、[Jev evaluations](/ja/evaluations/jev)を参照してください。
   </Tab>
   <Tab title="Jev policies">
-    文字列マッチングポリシーがツール呼び出しの安全性を判断するためにリクエストのコンテキストを必要とする場合に、Jevポリシーレビューを使用します。まず **observe** モードで開始することで、インストール済みのポリシーが各呼び出しを引き続き判断しながら、Jevの回答を確認できます。
+    文字列マッチングポリシーがツール呼び出しの安全性を判断するためにリクエストのコンテキストを必要とする場合は、Jevポリシーレビューを使用します。まず **observe** モードで開始し、インストール済みのポリシーが各呼び出しを引き続き処理しながら、Jevの回答を確認できるようにします。
 
-    JevのチェックはパックからロードされますがFailproof AIは何も同梱していません。インストールするまで、Jevが設定されていても何も確認しません：
+    JevのチェックはパックからロードされますがFailproof AIはいずれも提供していません。インストールするまで、Jevは設定されていても何も確認しません。
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
@@ -38,7 +38,7 @@ Jevはエージェント実行の2つのタイミングで役立ちます。完�
 
     ## Cloud Jevをセットアップする
 
-    Cloudダッシュボードで、**settings → api keys** を開き、**new key** の下で **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)に示されているように、`failproofai config` とともに使用します。既存のJev設定がないマシンでは、Cloud JevがObserveモードで有効になります。接続を確認するには：
+    Cloudダッシュボードで、**settings → api keys** を開き、**new key** の下で **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)に記載の通り、`failproofai config` と併せて使用します。既存のJev設定がないマシンでは、observeモードでCloud Jevが有効になります。接続を確認するには以下を実行します。
 
     ```bash
     failproofai jev status
@@ -51,13 +51,13 @@ Jevはエージェント実行の2つのタイミングで役立ちます。完�
 
     ![プロバイダー、トークンフィールド、observeモードが選択されたローカルのJev設定パネル。](/images/dashboard/jev-settings.png)
 
-    またはターミナルからエンドポイントを設定してテストします：
+    またはターミナルからエンドポイントの設定とテストを行います。
 
     ```bash
     failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
     failproofai jev test
     ```
 
-    フックされたエージェントに `README.md` のファイル読み取りツールを使用させてください。そのツール呼び出しがセッションに表示されることを確認し、ローカルダッシュボードの **Policies → Activity** で確認します。observeの結果が正しく見えたら、[Jev policies](/ja/policies/jev) でいつ強制するかを説明しています。プロバイダーの詳細と設定については、[インテグレーションリファレンス](/ja/reference/jev)を参照してください。
+    フックされたエージェントに `README.md` のファイル読み取りツールを使用させます。そのツール呼び出しがセッションに表示されることを確認したら、ローカルダッシュボードの **Policies → Activity** で確認します。observeの結果が正しく見えたら、[Jev policies](/ja/policies/jev)でいつ強制するかを説明しています。プロバイダーの詳細と設定については、[インテグレーションリファレンス](/ja/reference/jev)を参照してください。
   </Tab>
 </Tabs>

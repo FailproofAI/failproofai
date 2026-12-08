@@ -1,111 +1,111 @@
 ---
 title: "Slack 应用"
-description: "在 Slack 中向 failproof agent 提问，在对话线程中获取图表，并通过按钮审批变更。"
+description: "在 Slack 中向 failproof 智能体提问，在消息线程中获取图表，并通过按钮审批变更。"
 icon: "slack"
 ---
 
-在 Slack 中使用 [failproof agent](/zh/sessions/assistant)。在频道中 @提及应用、向其发送私信，或使用 `/failproof <问题>`。回答将使用**你自己的** Failproof AI 权限，图表会出现在对话线程中，任何可能引发变更的操作都会先请你审批。
+在 Slack 中与 [failproof 智能体](/zh/sessions/assistant) 交互。在频道中 @ 提及应用、直接发送消息，或使用 `/failproof <问题>`。回答使用**您自己的** Failproof AI 权限，图表会出现在消息线程中，任何涉及变更的操作都会先请您审批。
 
-目前只有一个官方应用，无论你的 Failproof AI Cloud 是托管版还是自托管版，使用体验完全相同。
+目前只有一个官方应用，无论您的 Failproof AI Cloud 是托管版还是自托管版，使用体验完全一致。
 
 <Note>
-  回答由 AI 模型生成，可能存在不准确之处。请务必对照关联的源数据核实重要信息。
+  回答由 AI 模型生成，可能存在不准确之处。重要内容请务必核对所引用的原始数据。
 </Note>
 
 ## 连接工作区
 
-你需要在 Failproof AI 中拥有 `settings:write` 权限，并且在 Slack 中是工作区管理员或所有者，或者是负责添加应用的人员。
+您需要在 Failproof AI 中拥有 `settings:write` 权限，同时在 Slack 中是工作区管理员或所有者，或者是负责添加应用的人员。
 
 <Tabs>
   <Tab title="从 Failproof AI 操作">
     1. 前往 **设置 → 集成**，选择 **Add to Slack**。
     2. 在 Slack 中授权该应用。
-    3. 返回 Failproof AI，确认将工作区连接到你的组织。
+    3. 返回 Failproof AI，确认将工作区连接到您的组织。
   </Tab>
   <Tab title="从 Slack 操作">
-    1. 添加应用后，打开其 **主页** 标签。
-    2. 选择 **Continue with FailproofAI Cloud**，或选择 **Use my own URL** 并输入你登录时使用的地址。
-    3. 点击继续按钮，登录后选择组织并确认。该链接仅可使用一次，10 分钟后失效。
+    1. 添加应用后，打开其 **主页** 标签页。
+    2. 选择 **Continue with FailproofAI Cloud**，或选择 **Use my own URL** 并输入您登录时使用的地址。
+    3. 点击继续按钮，登录后选择组织并确认。该链接只能使用一次，10 分钟后失效。
   </Tab>
 </Tabs>
 
-一个工作区只能连接到一个组织，一个组织也只能连接到一个工作区。
+一个工作区只能连接一个组织，一个组织也只能连接一个工作区。
 
 还没有账户？请先[注册](https://app.befailproof.ai/login)，再进行连接。
 
-## 你在 Slack 中的身份
+## 您在 Slack 中的身份
 
-首次提问时，应用会自动识别你的成员身份：
+首次提问时，应用会自动识别您的身份：
 
-- **通过邮箱自动匹配**：当你是已连接工作区的正式成员、Slack 邮箱已验证，且组织中恰好只有一位成员使用该邮箱时，系统会自动完成匹配。
-- **其他情况**，你会收到一个私密的 **Link your account** 按钮，点击后将跳转至 Failproof AI 完成 Slack 账户关联。
+- **通过邮箱自动匹配**：当您是已连接工作区的正式成员、Slack 邮箱已验证，且组织中恰好有一位成员使用该邮箱时，系统会自动完成匹配。
+- **其他情况下**，您会收到一个私信发送的 **Link your account** 按钮，点击后将跳转到 Failproof AI，完成 Slack 账号与您账户的关联。
 
 ## 提问方式
 
-| 位置 | 操作方式 |
+| 场景 | 操作方式 |
 | --- | --- |
-| 频道 | @提及应用。后续在其对话线程中回复即可，无需再次提及 |
-| 私信 | 直接向应用发送消息 |
-| 包含应用的群组私信 | @提及应用，之后在对话线程中回复即可继续 |
-| Slack Connect 频道 | @提及应用 |
-| 任何包含应用的对话 | `/failproof <问题>` 将以对话线程形式给出回答 |
+| 频道中 | 提及（@）应用。在其消息线程中回复即可继续，无需再次提及 |
+| 直接消息 | 直接向应用发送消息 |
+| 应用所在的群组直接消息 | 提及应用，之后在线程中回复即可继续 |
+| Slack Connect 频道 | 提及应用 |
+| 应用所在的任意会话 | `/failproof <问题>` 会开启一个包含回答的消息线程 |
 | `/failproof help` | 查看应用的功能说明 |
-| `/failproof status` | 查看已连接的组织及你的关联账户 |
-| `/failproof link` | 查看已关联的 Failproof AI 账户 |
+| `/failproof status` | 查看已连接的组织及您关联的账号身份 |
+| `/failproof link` | 查看您已关联的 Failproof AI 账户 |
 
-一个线程对应一段对话。同事可以在同一线程中 @提及应用，应用会根据各自的权限分别作答。只有发起线程的人可以在不提及应用的情况下继续对话。
+一个消息线程对应一次对话。同事可以在同一线程中提及应用，应用会根据各自的权限分别作答。只有发起线程的人可以在无需提及的情况下继续对话。
 
 当回答涉及数据时，应用会发布图表或表格，并附上在 Failproof AI 中打开的链接。
 
 ## 审批变更
 
-failproof agent 执行的每项变更都会先显示 **Approve** 和 **Cancel** 按钮，点击 **Approve** 前 Slack 还会再次确认。只有提问者本人可以操作这些按钮，按钮在 5 分钟后失效，变更将以该用户的权限执行。
+failproof 智能体执行的每项变更都会先显示 **Approve** 和 **Cancel** 按钮，且 Slack 在 **Approve** 前会再次确认。只有提问者本人才能操作这些按钮，按钮在 5 分钟后失效，变更将以该用户的权限执行。
 
-在 Slack 中，failproof agent 可以变更已保存的查询和仪表板、评估、告警、审计、洞察和策略，以及建议代码修复——前提是你持有相应权限。它无法变更 API 密钥、用户或设置。
+在 Slack 中，failproof 智能体可在您拥有相应权限的前提下，变更已保存的查询与仪表板、评估、告警、审计、洞察和策略，并提供代码修复建议。它无法变更 API 密钥、用户信息或系统设置。
 
 ## 链接预览
 
-在托管版 Failproof AI Cloud 中，粘贴到 Slack 的 Failproof AI 洞察、会话和评估链接会展开为卡片。卡片仅显示触发者有权查看的内容。自托管地址的链接不会展开，但 failproof agent 自身回答中的卡片仍会正常显示。
+在托管版 Failproof AI Cloud 中，粘贴到 Slack 的 Failproof AI 洞察、会话和评估链接会自动展开为卡片。卡片仅显示触发者有权查看的内容。自托管地址的链接不会展开，但 failproof 智能体自身回答中的卡片仍会正常显示。
 
 ## Slack Connect 频道
 
-来自其他工作区的用户，只要是该组织的成员并已完成账户关联，即可使用该应用。回答对对话中的所有人可见，包括不属于你组织的人员，请在提问前确认所有人都可以看到该回答。
+来自其他工作区的成员，在加入组织并完成账号关联后，即可使用该应用。回答对会话中的所有人可见，包括不属于您组织的成员，因此请注意在所有人都能看到回答的场合谨慎提问。
 
-只有当频道中其他工作区都有人完成了与组织的账户关联后，应用才会开始回答。在此之前，它会向提问者说明原因。
+只有当频道中其他所有工作区都有成员完成了与组织的账号关联后，应用才会开始作答。在此之前，应用会告知提问者原因。
 
 ## 应用申请的权限
 
 | Slack 权限 | 用途 |
 | --- | --- |
-| `app_mentions:read` | 识别何时有人 @提及应用 |
-| `channels:history`、`groups:history`、`im:history`、`mpim:history` | 接收私信及应用线程中的回复。应用会忽略其他消息，且不会读取对话的历史消息 |
-| `channels:read`、`groups:read`、`im:read`、`mpim:read` | 检查所在对话的类型，以确定哪些人可以看到回答 |
+| `app_mentions:read` | 识别何时有人提及应用 |
+| `channels:history`、`groups:history`、`im:history`、`mpim:history` | 接收直接消息及应用线程中的回复。应用会忽略其他消息，不会读取会话的历史记录 |
+| `channels:read`、`groups:read`、`im:read`、`mpim:read` | 判断当前会话类型，以确定哪些人可以看到回答 |
 | `chat:write` | 发布回答和审批按钮 |
 | `commands` | 提供 `/failproof` 命令 |
 | `files:write` | 发布图表 |
-| `links:read`、`links:write` | 展示粘贴的 Failproof AI 链接预览 |
-| `users:read`、`users:read.email` | 将你与 Failproof AI 账户匹配，并显示姓名 |
+| `links:read`、`links:write` | 显示粘贴的 Failproof AI 链接预览 |
+| `users:read`、`users:read.email` | 将您与 Failproof AI 账户关联，并显示名称 |
 
 ## 断开连接
 
-前往 **设置 → 集成** 并选择 **Disconnect**，或在应用的 **主页** 标签上使用 **Disconnect**，也可以直接从 Slack 中移除应用。
+前往 **设置 → 集成** 并选择 **Disconnect**，或在应用的 **主页** 标签页选择 **Disconnect**，也可以直接从 Slack 中移除该应用。
 
-以上任意操作均会删除工作区的连接、Bot Token、已关联账户及线程记录。过去的 Slack 对话仍可在仪表板中查看。断开连接后，组织可以立即重新连接任意工作区。
+以上任意操作都会删除工作区的连接、机器人 Token、关联账号及消息线程记录。Slack 中过去的会话仍可在仪表板中查看。组织之后可立即连接任意工作区。
 
 ## 数据与隐私
 
-问答内容将以对话形式保存在你组织的仪表板中，归属于发起线程的人员。Slack 数据不会被用于训练 AI 模型。有关应用接收的数据及其保留时长，请参阅[隐私政策](https://befailproof.ai/privacy/)。
+提问和回答会作为对话保存在您组织的仪表板中，归属于发起线程的用户。Slack 数据不会用于训练 AI 模型。有关应用接收的数据及保存时长，请参阅[隐私政策](https://befailproof.ai/privacy/)。
 
 ## 故障排查
 
 | 看到的提示 | 处理方式 |
 | --- | --- |
-| "This workspace isn't connected to a FailproofAI Cloud yet." | 由工作区管理员打开应用的 **主页** 标签并选择一个 Cloud |
-| "This link expired or was already used." | 在 **主页** 标签上重新选择你的 Cloud 以获取新链接 |
-| "This org is already connected to a Slack workspace." | 请先在设置中断开连接 |
-| "That Slack workspace is connected to another org." | 请先从该组织中断开连接 |
-| "Link your account to use the assistant." | 点击按钮并在 Failproof AI 中确认 |
-| 应用在群组私信中无响应 | 重新将应用添加到 Slack 以授予群组权限，已有连接不受影响 |
-| "I won't post answers from your organization here" | 由该工作区中属于该组织成员的人 @提及应用并完成账户关联 |
+| "This workspace isn't connected to a FailproofAI Cloud yet." | 由工作区管理员打开应用的 **主页** 标签页并选择云实例 |
+| "This link expired or was already used." | 在 **主页** 标签页重新选择您的 Cloud 以获取新链接 |
+| "This org is already connected to a Slack workspace." | 请先在设置中断开现有连接 |
+| "That Slack workspace is connected to another org." | 请先从该组织中断开该工作区的连接 |
+| "Link your account to use the assistant." | 点击按钮并在 Failproof AI 中确认关联 |
+| 应用在群组直接消息中不回复 | 重新将应用添加到 Slack 以授予群组权限，您的连接将保留 |
+| "I won't post answers from your organization here" | 由该工作区中属于组织成员的人提及应用并完成账号关联 |
 
 仍有问题？请发送邮件至 [support@befailproof.ai](mailto:support@befailproof.ai)。

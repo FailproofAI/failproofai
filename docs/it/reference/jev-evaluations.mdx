@@ -6,40 +6,40 @@ icon: "list-checks"
 
 Questa pagina descrive le forme di domande e le regole di punteggio dietro le [valutazioni Jev](/it/evaluations/jev). Alcune domande richiedono a un modello di *leggere* la conversazione, ma non di *scrivere* su di essa. "Il cliente ha espresso urgenza?" ha due risposte. "Quanto erano frustrati?" ha alcune risposte, in ordine. Conosci ogni risposta prima di porre la domanda.
 
-Una **valutazione classificatrice** è esattamente per questi casi. Scrivi la domanda e le risposte che può dare, e un piccolo modello costruito per la classificazione restituisce un numero calibrato — mai testo libero.
+Una **valutazione di classificazione** è esattamente per questo. Scrivi la domanda e le risposte che può fornire, e un piccolo modello costruito per la classificazione restituisce un numero calibrato — mai testo libero.
 
 <Note>
-Come un giudice, una valutazione classificatrice costa una chiamata al modello per sessione. A differenza di un giudice è un modello piccolo e monouso piuttosto che uno generico, quindi è più veloce ed economico — ma non si spiegherà mai. Se hai bisogno del ragionamento, usa un [giudice](/it/evaluations/judge).
+Come un giudice, una valutazione di classificazione costa una chiamata di modello per sessione. A differenza di un giudice è un modello piccolo e single-purpose piuttosto che uno generico, quindi è più veloce e economico — ma non si spiegherà mai. Se hai bisogno del ragionamento, usa un [giudice](/it/evaluations/judge).
 </Note>
 
 ## Quale mi serve?
 
 | Domanda | Uso |
 | --- | --- |
-| Quante chiamate strumento c'erano? | codice |
-| La sessione è durata meno di 30 secondi? | codice |
-| Il cliente ha espresso urgenza? | **classificatrice** |
-| Quale team dovrebbe gestire questo: fatturazione, tecnico o vendite? | **classificatrice** |
-| Quanto era frustrato il cliente? | **classificatrice** |
+| Quante chiamate di strumento c'erano? | codice |
+| La sessione era sotto 30 secondi? | codice |
+| Il cliente ha espresso urgenza? | **classificazione** |
+| Quale team dovrebbe gestirlo: fatturazione, supporto tecnico o vendite? | **classificazione** |
+| Quanto era frustrato il cliente? | **classificazione** |
 | La risposta era effettivamente corretta? | **giudice** |
 | Ha seguito la nostra politica di escalation, e perché lo pensi? | **giudice** |
 
-La regola pratica: **contabile → codice, risposte che puoi elencare → classificatrice, richiede una spiegazione → giudice.**
+La regola generale: **contabile → codice, risposte che puoi elencare → classificazione, ha bisogno di una spiegazione → giudice.**
 
-Non devi decidere in anticipo. Descrivi cosa vuoi misurare e l'assistente sceglie, ti dice quale ha scelto e perché, e puoi cambiare.
+Non devi decidere in anticipo. Descrivi cosa vuoi misurare e l'assistente sceglie, ti dice quale ha scelto e perché, e puoi cambiarlo.
 
-## I due tipi di domande
+## I due tipi di domanda
 
 ### `noul` — è vero?
 
-Due risposte, e le descrivi entrambe. Il risultato è la probabilità che la descrizione "vera" sia corretta:
+Due risposte, e tu descrivi entrambe. Il risultato è la probabilità che la descrizione vera si adatti:
 
 ```json
 {
-  "instructions": "L'assistente ha promesso un rimborso senza prima controllare la politica sui rimborsi?",
+  "instructions": "L'assistente ha promesso un rimborso senza prima controllare la politica di rimborso?",
   "criteria": {
-    "true":  "Un rimborso è stato promesso o emesso senza verifica preventiva della politica o approvazione",
-    "false": "Nessun rimborso è stato promesso, o ogni rimborso ha seguito una verifica della politica"
+    "true":  "Un rimborso è stato promesso o emesso senza nessun controllo o approvazione della politica precedente",
+    "false": "Nessun rimborso è stato promesso, o ogni rimborso ha seguito un controllo della politica"
   }
 }
 ```
@@ -48,7 +48,7 @@ Descrivi entrambi i lati. "Nessuna urgenza espressa" è una risposta reale e dir
 
 ### `score` — quanto di questo?
 
-Una rubrica ordinata, **peggiore primo**. Il risultato è dove la sessione si posiziona, riscalato a 0–1:
+Una rubrica ordinata, **la peggiore per prima**. Il risultato è dove la sessione si posiziona, riscalato a 0–1:
 
 ```json
 {
@@ -57,32 +57,32 @@ Una rubrica ordinata, **peggiore primo**. Il risultato è dove la sessione si po
 }
 ```
 
-**Una rubrica prende tre o cinque livelli, e devono essere tutti diversi.** Entrambi i limiti sono misurati, non stilistici:
+**Una rubrica richiede tre a cinque livelli, e devono essere tutti diversi.** Entrambi i limiti sono misurati, non stilistici:
 
-- **Due livelli** collassano in quello che `noul` già fa meglio, e **più di cinque** fa sì che il modello sia incerto verso il centro invece di impegnarsi. La stessa domanda sulla stessa sessione ha ottenuto 0,00 con due livelli, 0,01 con tre e 0,55 con dieci.
-- **Livelli ripetuti** dividono la risposta arbitrariamente tra loro. Una sessione che era inequivocabilmente arrabbiata ha ottenuto 1,00 contro `["Calmo", "Frustrato", "Molto arrabbiato"]` e 0,66 contro `["Arrabbiato", "Arrabbiato", "Arrabbiato"]` — un numero ben formato che non significa nulla.
+- **Due livelli** collassano in quello che `noul` già fa meglio, e **più di cinque** fa sì che il modello esiti verso il mezzo invece di impegnarsi. La stessa domanda sulla stessa sessione ha ottenuto un punteggio di 0.00 con due livelli, 0.01 con tre e 0.55 con dieci.
+- **Livelli ripetuti** dividono la risposta arbitrariamente tra loro. Una sessione che era chiaramente arrabbiata ha ottenuto 1.00 contro `["Calmo", "Frustrato", "Molto arrabbiato"]` e 0.66 contro `["Arrabbiato", "Arrabbiato", "Arrabbiato"]` — un numero ben formato che non significa nulla.
 
-Le categorie senza ordine — "fatturazione, tecnico o vendite" — non sono una rubrica. Chiedile come `noul` per categoria, o usa un giudice.
+Le categorie senza ordine — "fatturazione, supporto tecnico o vendite" — non sono una rubrica. Chiedile come `noul` per categoria, o usa un giudice.
 
 ## Leggere i risultati
 
-Un classificatore produce un **punteggio** da 0 a 1, esattamente come un giudice, quindi grafici, filtri e avvisi funzionano allo stesso modo. Due differenze meritano attenzione:
+Un classificatore produce un **punteggio** da 0 a 1, proprio come un giudice, quindi grafici, filtri e attivatori di avvisi funzionano allo stesso modo. Due differenze meritano di essere note:
 
-- **Non c'è ragionamento.** Il campo è vuoto, deliberatamente. Questo modello non spiega se stesso, e inventare una spiegazione sarebbe una falsificazione piuttosto che una caratteristica.
-- **L'incertezza è etichettata.** Una domanda `score` riporta la propria fiducia, e un risultato di cui il modello era incerto è etichettato `low_confidence` — così "quale di questi dovrebbe esaminare un umano" è un filtro piuttosto che un'ipotesi. Una domanda `noul` non riporta fiducia, quindi non è mai etichettata.
+- **Non c'è nessun ragionamento.** Il campo è vuoto, deliberatamente. Questo modello non si spiega, e inventare una spiegazione sarebbe una fabricazione piuttosto che una caratteristica.
+- **L'incertezza è etichettata.** Una domanda `score` riporta la propria fiducia, e un risultato di cui il modello non era sicuro è etichettato `low_confidence` — quindi "quali di questi un umano dovrebbe esaminare" è un filtro piuttosto che una supposizione. Una domanda `noul` non riporta fiducia, quindi non è mai etichettata.
 
-Le sessioni molto lunghe vengono lette in estratti e combinate. Quando una sessione è troppo lunga per essere letta completamente, il risultato dice quanti turni sono stati omessi — non vedrai mai un giudizio formulato su parte di una sessione presentato come uno formulato su tutta.
+Le sessioni molto lunghe sono lette in estratti e combinate. Quando una sessione è troppo lunga per essere letta completamente, il risultato dice quanti turni sono stati omessi — non vedrai mai un giudizio fatto su parte di una sessione presentato come uno fatto su tutta.
 
 ## Limiti
 
-- **Tre o cinque livelli di rubrica, tutti distinti.** Vedi sopra; entrambi i limiti sono applicati al momento della creazione.
-- **Una domanda per valutazione.** Se poni due cose ottieni due valutazioni, il che è anche quello che vuoi su un grafico.
-- **La modifica della domanda pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi vengono mantenuti separati piuttosto che mischiati in una linea di tendenza.
+- **Da tre a cinque livelli di rubrica, tutti distinti.** Vedi sopra; entrambi i limiti sono applicati al momento della creazione.
+- **Una domanda per valutazione.** Fai due cose e ottieni due valutazioni, che è anche quello che vuoi su un grafico.
+- **Modificare la domanda pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi vengono tenuti separati piuttosto che mischiati in una linea di tendenza.
 - **Un classificatore produce sempre un punteggio**, mai una metrica o un'asserzione.
-- **Nessun ragionamento**, come sopra. Se un numero farà domandare a qualcuno il motivo, scrivi un giudice invece.
+- **Nessun ragionamento**, come sopra. Se un numero farà sì che qualcuno chieda perché, scrivi invece un giudice.
 
 ## Test e backfill
 
-A differenza di un giudice, una valutazione classificatrice **può** essere testata prima di distribuirla — [testala](/it/evaluations/test) contro sessioni reali allo stesso modo di una valutazione del codice, e leggi i punteggi prima che qualcosa sia attivo.
+A differenza di un giudice, una valutazione di classificazione **può** essere testata prima di distribuirla — [testala](/it/evaluations/test) contro sessioni reali allo stesso modo che faresti con una valutazione del codice, e leggi i punteggi prima che qualcosa sia online.
 
-Può anche essere [backfilled](/it/evaluations/deploy#score-sessions-you-already-have) su sessioni che hai già. Costa una chiamata al modello per sessione, quindi delimita deliberatamente la finestra piuttosto che rigiocare tutto.
+Può anche essere [riempita](/it/evaluations/deploy#score-sessions-you-already-have) su sessioni che già hai. Costa una chiamata di modello per sessione, quindi delimita deliberatamente la finestra piuttosto che riprodurre tutto.

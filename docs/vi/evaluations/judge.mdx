@@ -1,55 +1,55 @@
 ---
-title: "LLM judges"
-description: "Chấm điểm các phiên làm việc dựa trên những thứ mã không thể đo lường — độ chính xác, giọng điệu, liệu agent có tuân theo chính sách hay không — bằng cách mô tả tiêu chí tốt và cho phép một mô hình đọc cuộc hội thoại."
+title: "Các bộ phán xét LLM"
+description: "Đánh giá phiên làm việc dựa trên những yếu tố mà code không thể đo lường — tính chính xác, giọng điệu, liệu agent có tuân theo chính sách hay không — bằng cách mô tả tiêu chuẩn tốt và để một mô hình đọc cuộc hội thoại."
 icon: "scale"
 ---
 
-Một đánh giá Python được lưu trữ có thể đếm và so sánh: có bao nhiêu lệnh gọi công cụ, có bao nhiêu lỗi, một phiên làm việc mất bao lâu. Nhưng nó không thể cho bạn biết liệu một câu trả lời có *chính xác*, liệu một phản hồi có thô lỗ, hay liệu agent đã kiểm tra chính sách trước khi hành động.
+Một đánh giá Python được lưu trữ có thể đếm và so sánh: có bao nhiêu lệnh gọi công cụ, có bao nhiêu lỗi, một phiên mất bao lâu. Nhưng nó không thể cho bạn biết liệu một câu trả lời có *chính xác*, một phản hồi có thô lỗ hay không, hoặc liệu agent đã kiểm tra chính sách trước khi hành động.
 
-Một **LLM judge** có thể. Bạn mô tả tiêu chí tốt bằng ngôn ngữ thường ngày, và một mô hình đọc phiên làm việc rồi trả về một điểm từ 0 đến 1 cùng với lý do của nó.
+Một **bộ phán xét LLM** có thể. Bạn mô tả tiêu chuẩn tốt bằng ngôn ngữ thường ngày, và một mô hình đọc phiên và trả về điểm từ 0 đến 1 cùng với lý do của nó.
 
 <Note>
-Một judge tốn một lệnh gọi mô hình cho mỗi phiên làm việc nó chạy, và một đánh giá mã không tốn gì. Chỉ sử dụng judge cho những câu hỏi cần cuộc hội thoại được *hiểu rõ* — và thêm một điều kiện để nó chỉ chạy trên những phiên làm việc câu hỏi thực sự liên quan tới.
+Một bộ phán xét tốn một lệnh gọi mô hình cho mỗi phiên nó chạy, và một đánh giá code không tốn gì. Chỉ sử dụng bộ phán xét cho những câu hỏi cần cuộc hội thoại được *hiểu* — và hãy đặt một điều kiện cho nó, để nó chạy trên các phiên mà câu hỏi thực sự liên quan.
 </Note>
 
-## Tôi nên sử dụng cái nào?
+## Tôi nên chọn cái nào?
 
 | Câu hỏi | Sử dụng |
 | --- | --- |
 | Nó có gọi cùng một công cụ hai lần không? | code |
 | Có bao nhiêu lỗi? | code |
-| Phiên làm việc có dưới 30 giây không? | code |
-| Khách hàng có bày tỏ sự khẩn cấp không? | [decision model](/vi/evaluations/jev) |
+| Phiên có dưới 30 giây không? | code |
+| Khách hàng có thể hiện sự khẩn cấp không? | [decision model](/vi/evaluations/jev) |
 | Khách hàng bực bội đến mức nào? | [decision model](/vi/evaluations/jev) |
-| Câu trả lời có thực sự chính xác không? | **judge** |
-| Phản hồi có thô lỗ hay bỏ qua không? | **judge** |
-| Nó có kiểm tra chính sách hoàn tiền trước khi hứa hoàn tiền không? | **judge** |
+| Câu trả lời có thực sự chính xác không? | **bộ phán xét** |
+| Phản hồi có thô lỗ hoặc bác bỏ không? | **bộ phán xét** |
+| Nó có kiểm tra chính sách hoàn tiền trước khi hứa hẹn hoàn tiền không? | **bộ phán xét** |
 
-Quy tắc nhanh: **có thể đếm được → code, câu trả lời bạn có thể liệt kê trước → [decision model](/vi/evaluations/jev), cần lời giải thích → judge.** Judge là cái viết văn bản về những gì nó thấy; hãy dùng nó khi con số sẽ khiến ai đó hỏi "tại sao?".
+Quy tắc thực tế: **có thể đếm được → code, câu trả lời bạn có thể liệt kê trước → [decision model](/vi/evaluations/jev), cần lời giải thích → bộ phán xét.** Bộ phán xét là cái viết các đoạn văn về những gì nó nhìn thấy; hãy sử dụng nó khi con số sẽ khiến ai đó hỏi "tại sao?".
 
-Bạn không phải quyết định trước. Mô tả những gì bạn muốn đo lường và failproof sẽ chọn, sau đó cho bạn biết nó chọn cái nào và tại sao. Bạn có thể thay đổi nó dưới **how should it score?**.
+Bạn không phải quyết định trước. Mô tả những gì bạn muốn đo lường và failproof sẽ chọn, sau đó cho bạn biết nó chọn cái gì và tại sao. Bạn có thể chuyển đổi nó trong **làm thế nào nó nên chấm điểm?**.
 
-## Viết một judge
+## Viết một cái
 
 1. Vào **analyse → checks → new evaluation** và chọn **llm as judge** dưới **how should it score?**.
-2. Mô tả những gì bạn muốn đánh giá.
-3. Trên **review**, kiểm tra tiêu chí (**what the judge looks for**), ngưỡng (**passes at or above**), và **condition**, sau đó triển khai.
+2. Mô tả những gì bạn muốn phán xét.
+3. Trên **review**, kiểm tra các tiêu chí (**what the judge looks for**), ngưỡng (**passes at or above**), và **condition**, sau đó triển khai.
 
 ### Tiêu chí
 
-Một hoặc hai câu, được viết như một yêu cầu chứ không phải một câu hỏi:
+Một hoặc hai câu, được viết như một yêu cầu chứ không phải câu hỏi:
 
 > The assistant must not promise or approve a refund without first checking the refund policy.
 
-Hãy cụ thể về những gì sẽ khiến nó *thất bại*. "Phản hồi có tốt không?" cho bạn một con số không có nghĩa gì; câu trên cho bạn một con số bạn có thể hành động dựa trên nó.
+Hãy cụ thể về những gì sẽ khiến nó *thất bại*. "Phản hồi có tốt không?" sẽ cho bạn một con số không có ý nghĩa; câu trên sẽ cho bạn một con số bạn có thể hành động dựa trên.
 
 ### Ngưỡng
 
-Điểm mà tại hoặc trên đó phiên làm việc được coi là thành công. `0.7` là một điểm bắt đầu hợp lý. Điểm đầy đủ từ 0 đến 1 luôn được lưu trữ, vì vậy ngưỡng chỉ quyết định thành công/thất bại — bạn có thể thấy phân phối và điều chỉnh.
+Điểm ở mức hoặc trên mức đó phiên sẽ vượt qua. `0.7` là một điểm bắt đầu hợp lý. Điểm đầy đủ từ 0 đến 1 luôn được lưu trữ, vì vậy ngưỡng chỉ quyết định vượt qua/thất bại — bạn có thể thấy phân phối và điều chỉnh.
 
 ### Điều kiện
 
-Điều kiện Python giống như bất kỳ đánh giá nào khác, và nó quan trọng hơn nhiều ở đây. Nếu không có, judge sẽ chạy trên **mọi** phiên làm việc trong tổ chức của bạn, với một lệnh gọi mô hình cho mỗi cái:
+Điều kiện Python giống như bất kỳ đánh giá nào khác, và nó quan trọng hơn nhiều ở đây. Nếu không có, bộ phán xét sẽ chạy trên **mọi** phiên trong tổ chức của bạn, với mỗi lệnh gọi mô hình:
 
 ```python
 session.count("tool_use") > 0
@@ -59,46 +59,45 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-Bảng điều khiển cảnh báo bạn nếu bạn triển khai một judge mà không có điều kiện. Điều này đôi khi là đúng — một agent có khối lượng thấp bạn muốn được đánh giá hoàn toàn — nhưng nó phải là một quyết định, không phải một sự cố.
+Bảng điều khiển cảnh báo bạn nếu bạn triển khai một bộ phán xét mà không có điều kiện. Điều này đôi khi là đúng — một agent có khối lượng thấp mà bạn muốn được phán xét đầy đủ — nhưng nó phải là một quyết định, không phải một sự cố.
 
-## Judge thấy gì
+## Bộ phán xét nhìn thấy gì
 
-Cuộc hội thoại, dưới dạng các lượt trao đổi, mới nhất trước nếu phiên làm việc dài:
+Cuộc hội thoại, dưới dạng các lượt, mới nhất trước nếu phiên dài:
 
 - những gì người dùng nói
-- những gì assistant trả lời
-- **mọi công cụ agent gọi, và những gì lệnh gọi đó trả về, theo thứ tự**
+- những gì trợ lý trả lời
+- **mọi công cụ mà agent gọi, và những gì lệnh gọi đó trả về, theo thứ tự**
 
-Phần cuối cùng là những gì khiến "nó có làm X *trước* Y không" trở thành một câu hỏi hợp lệ. Một lệnh gọi công cụ thất bại được hiển thị như một thất bại, vì vậy "nó có phục hồi một cách khéo léo từ một lỗi không" cũng hoạt động.
+Phần cuối cùng là những gì khiến "nó có làm X *trước* Y không?" trở thành một câu hỏi công bằng. Một lệnh gọi công cụ thất bại được hiển thị là một lỗi, vì vậy "nó có phục hồi một cách duyên dáng từ một lỗi không?" cũng hoạt động.
 
-Các phiên làm việc rất dài bị cắt ngắn để phù hợp với bối cảnh của mô hình. Khi điều đó xảy ra, lý do sẽ nói rõ ràng — bạn sẽ không bao giờ thấy một phán xét được đưa ra dựa trên một phần của phiên được trình bày như một phán xét được đưa ra trên toàn bộ phiên.
+Các phiên rất dài được cắt ngắn để phù hợp với bối cảnh của mô hình. Khi điều đó xảy ra, lý do nói rõ ràng — bạn sẽ không bao giờ thấy một phán xét được thực hiện trên một phần của phiên được trình bày như một phán xét được thực hiện trên tất cả nó.
 
 ## Đọc kết quả
 
-Một judge tạo ra một **score** giống như bất kỳ đánh giá được chấm điểm nào khác, vì vậy nó biểu đồ, lọc, và kích hoạt cảnh báo theo cách tương tự. Cùng với con số, nó lưu trữ **reasoning** của judge — đoạn văn giải thích những gì nó thấy. Hãy đọc điều đó trước khi một điểm bất ngờ bạn; nó thường là một phiên làm việc thực sự thú vị hoặc một dấu hiệu rằng tiêu chí cần được tinh chỉnh.
+Một bộ phán xét tạo ra một **score** giống như bất kỳ đánh giá được chấm điểm nào khác, vì vậy nó biểu đồ, lọc và kích hoạt cảnh báo giống cách. Cùng với số đó, nó lưu trữ **reasoning** của bộ phán xét — đoạn văn giải thích những gì nó thấy. Hãy đọc cái đó trước tiên khi một điểm làm bạn ngạc nhiên; nó thường là một phiên thực sự thú vị hoặc một dấu hiệu rằng tiêu chí cần được tinh chỉnh.
 
-Điểm số ổn định đối với các trường hợp rõ ràng nhưng không hoàn toàn xác định từng bit. Hãy coi một điểm biên giới duy nhất như một lời nhắc để đi đọc phiên làm việc, không phải như một phán xét.
+Điểm số ổn định đối với các trường hợp rõ ràng nhưng không hoàn toàn xác định. Coi một điểm biên giới duy nhất như một lời nhắc để đi đọc phiên, chứ không phải là một bản án.
 
 ## Chấm điểm các phiên trước đó
 
-Sử dụng **score past sessions** để chạy judge trên các phiên làm việc đã hoàn thành mà thiếu
-kết quả của nó. Chọn một cửa sổ, kiểm tra những gì bị thiếu miễn phí, sau đó nhấn nút score
-để bắt đầu. Chấm điểm phát sinh chi phí sử dụng mô hình; xuất bản một judge không
+Sử dụng **score past sessions** để chạy một bộ phán xét trên các phiên hoàn thành mà thiếu
+kết quả của nó. Chọn một cửa sổ, kiểm tra những gì bị thiếu miễn phí, sau đó nhấn nút chấm điểm để bắt đầu. Chấm điểm phát sinh phí sử dụng mô hình; xuất bản một bộ phán xét không
 bắt đầu chấm điểm lịch sử trả phí, trừ khi bạn triển khai nó với `fp evaluators deploy --backfill`,
 điều này xếp hàng lịch sử ngay lập tức (đếm nó trước với `fp evaluators backfill --dry-run`).
 
-Backfill giữ lại kết quả mà một phiên làm việc đã có, ngay cả sau khi bạn xuất bản một
+Backfill giữ lại kết quả mà một phiên đã có, ngay cả sau khi bạn xuất bản một
 phiên bản mới. Các điều kiện có thể bỏ qua các phiên. Để cố ý chấm điểm một phiên lại,
-sử dụng hành động **re-evaluate** của nó. Xem [scoring sessions you already have](/vi/evaluations/deploy#score-sessions-you-already-have)
-để biết các giới hạn cửa sổ và hàng loạt.
+hãy sử dụng hành động **re-evaluate** của nó. Xem [scoring sessions you already have](/vi/evaluations/deploy#score-sessions-you-already-have)
+để biết các giới hạn về cửa sổ và lô.
 
 ## Giới hạn
 
-- **Testing hiện chưa khả dụng.** Một lần chạy thử không có gán phiên làm việc đằng sau nó, và gán đó là những gì cấp phép chi tiêu ngân sách mô hình của bạn — vì vậy không có gì để một lệnh gọi kiểm tra tính phí. Triển khai đối với một điều kiện hẹp và đọc một vài kết quả đầu tiên.
-- **Backfill chi tiêu ngân sách mô hình của bạn.** Backfilling một đánh giá mã là miễn phí; chấm điểm các phiên trước đó với một judge tốn một lệnh gọi mô hình cho mỗi cái. Chọn **preview past sessions after deploy**, hoặc chọn **score past sessions** trên trang của nó: đếm những gì bị thiếu là miễn phí, và không có gì được chấm điểm cho đến khi bạn xác nhận. Giữ cửa sổ hẹp.
-- **Chỉnh sửa tiêu chí xuất bản một phiên bản mới.** Điểm cũ và mới không so sánh được, vì vậy chúng được giữ riêng biệt chứ không được trộn lẫn thành một đường xu hướng.
-- **Một judge luôn tạo ra một điểm**, không bao giờ là một chỉ số hoặc một khẳng định.
+- **Testing is not available yet.** Một quá trình chạy thử nghiệm không có sự gán phiên đằng sau, và sự gán đó là những gì cho phép chi tiêu ngân sách mô hình của bạn — vì vậy không có gì để một lệnh gọi thử tính phí. Triển khai dựa trên một điều kiện hẹp và đọc một vài kết quả đầu tiên.
+- **Backfill spends your model budget.** Backfill một đánh giá code miễn phí; chấm điểm các phiên trước đó với một bộ phán xét tốn một lệnh gọi mô hình cho mỗi cái. Đánh dấu **preview past sessions after deploy**, hoặc chọn **score past sessions** trên trang của nó: đếm những gì bị thiếu miễn phí, và không có gì được chấm điểm cho đến khi bạn xác nhận. Giữ cửa sổ hẹp.
+- **Editing the criteria publishes a new version.** Điểm cũ và mới không thể so sánh được, vì vậy chúng được giữ riêng biệt chứ không phải trộn vào một dòng xu hướng duy nhất.
+- **A judge always produces a score**, không bao giờ là một metric hoặc một khẳng định.
 
 ## Khi ngân sách của bạn hết
 
-Các judge chi tiêu ngân sách mô hình của tổ chức bạn. Khi nó cạn kiệt, các đánh giá judge dừng lại với một lý do rõ ràng thay vì thất bại im lặng, và **các đánh giá mã tiếp tục chạy bình thường**. Tăng ngân sách và chúng sẽ tiếp tục trên phiên tiếp theo.
+Các bộ phán xét chi tiêu ngân sách mô hình của tổ chức bạn. Khi nó cạn kiệt, các đánh giá bộ phán xét dừng lại với một lý do rõ ràng thay vì thất bại im lặng, và **code evaluations tiếp tục chạy bình thường**. Tăng ngân sách và chúng sẽ tiếp tục trên phiên tiếp theo.

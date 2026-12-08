@@ -156,6 +156,48 @@ describe("OpenClaw instruct reminder store", () => {
     expect(next.result.content[0].text).toContain("second reminder");
   });
 
+  describe("a reminder whose result had no room", () => {
+    const images = { content: Array.from({ length: 200 }, () => ({ type: "image", mimeType: "image/png", data: "x" })) };
+    const laterCall = (over: Record<string, unknown> = {}) =>
+      middlewareEvent({ toolCallId: "call-later", args: { command: "ls" }, ...over });
+
+    it("goes to the run's next call, even one that filed no reminder", () => {
+      const store = createReminderStore();
+      store.put(instruct, call, ctx);
+      expect(store.attach(middlewareEvent({ result: images }), middlewareCtx)).toBeUndefined();
+      const out = store.attach(laterCall(), middlewareCtx) as { result: typeof result };
+      expect(out.result.content[0].text).toContain("double-check the target branch");
+      // Delivered once: the carry is cleared.
+      expect(store.attach(laterCall({ toolCallId: "call-after" }), middlewareCtx)).toBeUndefined();
+    });
+
+    it("is not spent on a blocked call", () => {
+      const store = createReminderStore();
+      store.put(instruct, call, ctx);
+      store.attach(middlewareEvent({ result: images }), middlewareCtx);
+      const blocked = { content: [{ type: "text", text: "no" }], details: { status: "blocked" } };
+      expect(store.attach(laterCall({ result: blocked }), middlewareCtx)).toBeUndefined();
+      expect(store.attach(laterCall({ toolCallId: "call-after" }), middlewareCtx)).toBeDefined();
+    });
+
+    it("stays with its own run", () => {
+      const store = createReminderStore();
+      store.put(instruct, call, ctx);
+      store.attach(middlewareEvent({ result: images }), middlewareCtx);
+      expect(store.attach(laterCall(), { ...middlewareCtx, runId: "run-other" })).toBeUndefined();
+      expect(store.attach(laterCall(), middlewareCtx)).toBeDefined();
+    });
+
+    it("expires like any handoff", () => {
+      let now = 0;
+      const store = createReminderStore({ ttlMs: 1000, now: () => now });
+      store.put(instruct, call, ctx);
+      store.attach(middlewareEvent({ result: images }), middlewareCtx);
+      now = 1001;
+      expect(store.attach(laterCall(), middlewareCtx)).toBeUndefined();
+    });
+  });
+
   it("does not mark a reminder delivered when the result could not carry it", () => {
     const store = createReminderStore();
     const images = { content: Array.from({ length: 200 }, () => ({ type: "image", mimeType: "image/png", data: "x" })) };
@@ -358,6 +400,22 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     await handlers.get("after_tool_call")!({ ...second, result }, ctx);
     await flush();
     expect(enqueueNextTurnInjection).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a refused reminder on the run's next call, even one with no reminder of its own", async () => {
+    const enqueueNextTurnInjection = vi.fn()
+      .mockResolvedValueOnce({ enqueued: false })
+      .mockResolvedValue({ enqueued: true });
+    const { api, handlers } = fallbackApi(enqueueNextTurnInjection);
+    registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
+    await handlers.get("before_tool_call")!(call, ctx);
+    await handlers.get("after_tool_call")!(ranCall, ctx);
+    await flush();
+    // A later call that filed nothing still carries the refused reminder.
+    await handlers.get("after_tool_call")!({ toolName: "exec", params: { command: "ls" }, toolCallId: "call-2", result }, ctx);
+    await flush();
+    expect(enqueueNextTurnInjection).toHaveBeenCalledTimes(2);
+    expect(enqueueNextTurnInjection.mock.calls[1][0]).toMatchObject({ text: expect.stringContaining("double-check") });
   });
 
   it("logs the reminder when it has no way to deliver it, and still does not block", async () => {

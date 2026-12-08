@@ -133,10 +133,16 @@ function queueNextTurnReminder(api, claimed, payload, ctx) {
     .then((res) => {
       // The host can refuse without throwing (OpenClaw caps distinct pending
       // injections per plugin and session).
-      if (res && res.enqueued === false) undelivered("OpenClaw did not queue a policy reminder");
-      else claimed.commit();
+      // Handed back to the run either way, so a later call can try again.
+      if (res && res.enqueued === false) {
+        claimed.release();
+        undelivered("OpenClaw did not queue a policy reminder");
+      } else claimed.commit();
     })
-    .catch((err) => undelivered(`could not queue a policy reminder (${err?.message ?? String(err)})`));
+    .catch((err) => {
+      claimed.release();
+      undelivered(`could not queue a policy reminder (${err?.message ?? String(err)})`);
+    });
 }
 
 const blockedReason = (message) => `FailproofAI could not check this call, so it was blocked: ${message}`;

@@ -240,35 +240,63 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return undefined;
   }
 
-  const deliveryKey = (entry, run, r) => `${entry.scope}\0${run}\0${r.policies}\0${r.reason}`;
+  const runKey = (scope, run) => `${scope}\0${run}`;
+  const deliveryKey = (scope, run, r) => `${runKey(scope, run)}\0${r.policies}\0${r.reason}`;
+  const reminderKey = (r) => `${r.policies}\0${r.reason}`;
+
+  // carry: `${scope}\0${run}` → {reminders, expiresAt}. Reminders a call's
+  // result could not carry (no room) wait here for the next executed call of
+  // the same session run, under the same expiry and size bounds. Only a call
+  // with both a scope and a run id can carry over: otherwise there is no safe
+  // way to tell which later call belongs to the same run.
+  const carry = new Map();
+
+  function pruneCarry(at) {
+    for (const [key, held] of carry) if (held.expiresAt <= at) carry.delete(key);
+  }
 
   /**
-   * Take the reminders filed for a call that has produced `result`. Returns
-   * `{reminders, commit}`, or undefined when there is nothing to deliver.
-   * `commit()` records the reminders as delivered; call it only once they
-   * have actually reached the model, so one that found no carrier is still
-   * delivered on a later call.
+   * Take the reminders for a call that has produced `result`: its own, plus
+   * any its session run is still carrying. Returns `{reminders, commit,
+   * release}`, or undefined when there is nothing to deliver.
+   * `commit()` records them as delivered (call it once they reached the
+   * model); `release()` hands them back to the run's carry, for a later call,
+   * when this result could not carry them.
    */
   function claim(event, ctx, args) {
     const at = now();
     prune(at);
+    pruneCarry(at);
     const e = event || {};
     const callId = callIdOf(e, ctx);
     const entry = find(callId, digestKeyOf(scopeOf(e, ctx), e.toolName, args), ownerOf(e, ctx));
-    if (!entry) return undefined;
-    remove(entry);
+    if (entry) remove(entry);
+    // A blocked call delivers nothing: its own reminder claimed a call that
+    // did not run, and the run's carry waits for one that does.
     if (unexecuted(e.result)) return undefined;
-    const run = entry.run || runOf(e, ctx);
-    const scoped = Boolean(entry.scope && run);
-    const fresh = scoped
-      ? entry.reminders.filter((r) => !delivered.has(deliveryKey(entry, run, r)))
-      : entry.reminders;
+    const scope = entry?.scope || scopeOf(e, ctx);
+    const run = entry?.run || runOf(e, ctx);
+    const scoped = Boolean(scope && run);
+    const key = scoped ? runKey(scope, run) : "";
+    const carried = scoped ? carry.get(key)?.reminders ?? [] : [];
+    const seen = new Set();
+    const fresh = [...(entry?.reminders ?? []), ...carried].filter((r) => {
+      const k = reminderKey(r);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return !scoped || !delivered.has(deliveryKey(scope, run, r));
+    });
     if (fresh.length === 0) return undefined;
     const commit = () => {
       if (!scoped) return;
-      for (const r of fresh) boundedSet(delivered, deliveryKey(entry, run, r), true, MAX_DELIVERED);
+      for (const r of fresh) boundedSet(delivered, deliveryKey(scope, run, r), true, MAX_DELIVERED);
+      carry.delete(key);
     };
-    return { reminders: fresh, commit };
+    const release = () => {
+      if (!scoped) return;
+      boundedSet(carry, key, { reminders: fresh, expiresAt: now() + ttlMs }, MAX_PENDING);
+    };
+    return { reminders: fresh, commit, release };
   }
 
   return {
@@ -319,7 +347,11 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         const claimed = claim(e, ctx, e.args);
         if (!claimed) return undefined;
         const result = prependReminder(e.result, boundedReminderText(claimed.reminders));
-        if (result === e.result) return undefined;
+        if (result === e.result) {
+          // No room on this result: keep them for the run's next call.
+          claimed.release();
+          return undefined;
+        }
         claimed.commit();
         return { result };
       } catch {
@@ -347,6 +379,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         if (!scope) return;
         for (const entry of [...order]) if (entry.scope === scope) remove(entry);
         for (const key of delivered.keys()) if (key.startsWith(`${scope}\0`)) delivered.delete(key);
+        for (const key of carry.keys()) if (key.startsWith(`${scope}\0`)) carry.delete(key);
       } catch { /* nothing to clear */ }
     },
 

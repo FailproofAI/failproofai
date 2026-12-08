@@ -577,7 +577,9 @@ across sessions (`sessionId` is not compared: the middleware may take it from a
 fallback the tool hook does not use); only when one side has no id does it
 fall back to a FIFO queue keyed by tool name + argument digest. It is skipped
 on a call another plugin blocked, attached once per session run, and never
-cuts the tool's own output to fit (no room = not attached, delivered later). With no
+cuts the tool's own output to fit: with no room, the reminder is carried to
+the next executed call of the same session run (same expiry and bounds; a
+blocked call does not spend it). With no
 middleware API it is queued with `enqueueNextTurnInjection` from
 `after_tool_call` (only once the call ran unblocked), and logged when the host
 refuses it (`enqueued: false`) or has no such API.

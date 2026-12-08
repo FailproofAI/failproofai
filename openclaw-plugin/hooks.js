@@ -17,11 +17,12 @@
  * turn-end gate is the exception — a revise cannot bring the daemon back, so
  * forcing one would loop the turn instead of protecting anything.
  */
-import { boundedReminderText, createReminderStore } from "./instruct-reminder.js";
+import { boundedReminderText, sharedReminderStore } from "./instruct-reminder.js";
 import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
-const sharedReminders = createReminderStore();
+// Process-wide, not per module copy: see sharedReminderStore().
+const sharedReminders = sharedReminderStore();
 /** Shared with the Self Reports tool, so its reports land in the workspace the hooks saw. */
 export const sharedWorkspace = createWorkspaceContext();
 

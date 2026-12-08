@@ -566,9 +566,15 @@ copy; `tool_result_persist` rewrites only the saved transcript). It needs
 entry's `enabled: true` (which OpenClaw counts as explicitly enabled); a
 rejected registration is only logged by the gateway, never thrown. The
 middleware must never throw: OpenClaw replaces the whole result with
-"Tool output unavailable due to post-processing error." when one does. A
-reminder is matched by call id (else tool name + argument digest), skipped on a
-call another plugin blocked, and attached once per session run. With no
+"Tool output unavailable due to post-processing error." when one does. The
+handoff store lives on `globalThis` (versioned `Symbol.for` key), not in module
+scope: `openclaw agent --local` registers the hooks from one captured copy of
+the plugin and resolves the middleware from another, so a module-level store
+silently delivered nothing there (live-verified, and pinned by a two-copy
+test). A reminder is matched by call id; only when one side has no id does it
+fall back to a FIFO queue keyed by tool name + argument digest. It is skipped
+on a call another plugin blocked, attached once per session run, and never
+cuts the tool's own output to fit (no room = not attached, delivered later). With no
 middleware API it is queued with `enqueueNextTurnInjection` from
 `after_tool_call` (only once the call ran unblocked), and logged when the host
 refuses it (`enqueued: false`) or has no such API.

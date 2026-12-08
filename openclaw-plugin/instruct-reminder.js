@@ -134,9 +134,14 @@ export function prependReminder(result, text) {
     if (result.content.length < MAX_CONTENT_BLOCKS) {
       return { ...result, content: [block, ...result.content] };
     }
+    // At the block limit the reminder can only share the first text block,
+    // and only when the tool's own text still fits whole beside it: never cut
+    // the output to make room for advice. Otherwise the result stays as it is,
+    // and the reminder waits for a later call.
     const first = result.content[0];
     if (first?.type === "text" && typeof first.text === "string") {
-      const merged = clip(`${block.text}\n${first.text}`, MAX_TEXT_CHARS);
+      const merged = `${block.text}\n${first.text}`;
+      if (merged.length > MAX_TEXT_CHARS) return result;
       return { ...result, content: [{ ...first, text: merged }, ...result.content.slice(1)] };
     }
     return result;
@@ -152,37 +157,42 @@ function boundedSet(map, key, value, limit) {
 }
 
 export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () => Date.now() } = {}) {
-  // pending: handoff key → {reminders, expiresAt, keys}. A reminder is filed
-  // under the call id AND the tool+arguments digest, so a call whose id the
-  // host did not pass to one side is still matched; claiming removes both.
-  const pending = new Map();
+  // One entry per filed call: {reminders, expiresAt, scope, run, callId,
+  // digestKey}. `byId` finds an entry by its call id, which is unique on its
+  // own, so the two hook contexts need not agree on which session field they
+  // carry. `queues` holds every entry, oldest first, under its session-scoped
+  // tool+arguments digest: the fallback for a side that has no call id. An
+  // entry with a known id is never handed to a call with a different id.
+  const byId = new Map();
+  const queues = new Map();
+  const order = new Set(); // every live entry, oldest first, for the size bound
   // delivered: `${scope}\0${run}\0${policies}\0${reason}` → true. A reminder is
   // attached once per session run, so a run that repeats the command does not
   // repeat the text.
   const delivered = new Map();
 
+  function remove(entry) {
+    order.delete(entry);
+    if (entry.callId && byId.get(entry.callId) === entry) byId.delete(entry.callId);
+    const queue = queues.get(entry.digestKey);
+    if (!queue) return;
+    const at = queue.indexOf(entry);
+    if (at >= 0) queue.splice(at, 1);
+    if (queue.length === 0) queues.delete(entry.digestKey);
+  }
+
   function prune(at) {
-    for (const [key, entry] of pending) if (entry.expiresAt <= at) pending.delete(key);
+    for (const entry of [...order]) if (entry.expiresAt <= at) remove(entry);
   }
 
-  function keysFor(scope, callId, toolName, args) {
-    const keys = [];
-    // A call id is unique on its own; the two hook contexts need not agree on
-    // which session field they carry for it to match.
-    if (callId) keys.push(`id:${callId}`);
-    keys.push(`${scope}\0call:${String(toolName ?? "")}\0${argsDigest(args)}`);
-    return keys;
-  }
+  const digestKeyOf = (scope, toolName, args) =>
+    `${scope}\0call:${String(toolName ?? "")}\0${argsDigest(args)}`;
 
-  /** The entry filed for this call. A digest match is refused when both
-   *  sides carry a call id and the ids differ: that is another call with the
-   *  same arguments, and its reminder is not this call's. */
-  function find(keys, callId) {
-    for (const key of keys) {
-      const entry = pending.get(key);
-      if (!entry) continue;
-      if (callId && entry.callId && entry.callId !== callId) continue;
-      return entry;
+  function find(callId, digestKey) {
+    if (callId && byId.has(callId)) return byId.get(callId);
+    for (const entry of queues.get(digestKey) ?? []) {
+      // Only when one side has no id; two known ids that differ are two calls.
+      if (!callId || !entry.callId) return entry;
     }
     return undefined;
   }
@@ -201,10 +211,9 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     prune(at);
     const e = event || {};
     const callId = callIdOf(e, ctx);
-    const keys = keysFor(scopeOf(e, ctx), callId, e.toolName, args);
-    const entry = find(keys, callId);
+    const entry = find(callId, digestKeyOf(scopeOf(e, ctx), e.toolName, args));
     if (!entry) return undefined;
-    for (const key of entry.keys) if (pending.get(key) === entry) pending.delete(key);
+    remove(entry);
     if (unexecuted(e.result)) return undefined;
     const run = entry.run || runOf(e, ctx);
     const scoped = Boolean(entry.scope && run);
@@ -228,19 +237,28 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         const p = payload || {};
         const scope = scopeOf(payload, ctx);
         const callId = callIdOf(p, ctx);
-        const keys = keysFor(scope, callId, p.toolName, p.params);
         const reminder = reminderFromVerdict(verdict);
-        const existing = find(keys, callId);
-        const reminders = existing ? [...existing.reminders, reminder] : [reminder];
+        // The same call filed again keeps one entry; any other call gets its own.
+        const same = callId ? byId.get(callId) : undefined;
+        if (same) {
+          same.reminders.push(reminder);
+          same.expiresAt = at + ttlMs;
+          return;
+        }
         const entry = {
-          reminders,
+          reminders: [reminder],
           expiresAt: at + ttlMs,
-          keys,
           scope,
           run: runOf(payload, ctx),
-          callId: callId || existing?.callId || "",
+          callId,
+          digestKey: digestKeyOf(scope, p.toolName, p.params),
         };
-        for (const key of keys) boundedSet(pending, key, entry, MAX_PENDING);
+        order.add(entry);
+        if (callId) byId.set(callId, entry);
+        const queue = queues.get(entry.digestKey);
+        if (queue) queue.push(entry);
+        else queues.set(entry.digestKey, [entry]);
+        while (order.size > MAX_PENDING) remove(order.values().next().value);
       } catch { /* a reminder that cannot be filed is dropped, never thrown */ }
     },
 
@@ -277,14 +295,35 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
       try {
         const scope = scopeOf(payload, ctx);
         if (!scope) return;
-        for (const [key, entry] of pending) if (entry.scope === scope) pending.delete(key);
+        for (const entry of [...order]) if (entry.scope === scope) remove(entry);
         for (const key of delivered.keys()) if (key.startsWith(`${scope}\0`)) delivered.delete(key);
       } catch { /* nothing to clear */ }
     },
 
-    /** For tests: how many handoff keys are waiting. */
+    /** For tests: how many filed calls are waiting. */
     get pendingSize() {
-      return pending.size;
+      return order.size;
     },
   };
+}
+
+/** Bump the version whenever the store's shape changes, so a newer plugin
+ *  copy never uses an older one's store left in a long-running process. */
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v1");
+
+/**
+ * The one store for this process. OpenClaw can load this plugin more than
+ * once in a process, each copy with its own module scope: `openclaw agent
+ * --local` registers the hooks from one captured copy and resolves the
+ * tool-result middleware from another. A module-level store would leave
+ * before_tool_call's handoff where the middleware cannot see it.
+ */
+export function sharedReminderStore() {
+  const existing = globalThis[SHARED_STORE_KEY];
+  if (existing && typeof existing.put === "function" && typeof existing.attach === "function") {
+    return existing;
+  }
+  const store = createReminderStore();
+  globalThis[SHARED_STORE_KEY] = store;
+  return store;
 }

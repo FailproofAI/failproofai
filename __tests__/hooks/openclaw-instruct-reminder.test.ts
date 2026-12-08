@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   createReminderStore,
   prependReminder,
@@ -9,6 +11,8 @@ import {
   reminderText,
 } from "../../openclaw-plugin/instruct-reminder.js";
 import { registerFailproofaiHooks } from "../../openclaw-plugin/hooks.js";
+
+const PLUGIN_DIR = resolve(__dirname, "../../openclaw-plugin");
 
 const instruct = {
   permission: "instruct",
@@ -89,6 +93,28 @@ describe("OpenClaw instruct reminder store", () => {
     expect(forA.result.content[0].text).toContain("double-check the target branch");
   });
 
+  it("gives an unrelated call with the same arguments and its own id nothing", () => {
+    const store = createReminderStore();
+    store.put(instruct, call, ctx);
+    expect(store.attach(middlewareEvent({ toolCallId: "call-unrelated" }), middlewareCtx)).toBeUndefined();
+    expect(store.attach(middlewareEvent(), middlewareCtx)).toBeDefined();
+  });
+
+  it("keeps id-less calls with the same arguments apart, oldest first", () => {
+    const store = createReminderStore();
+    const idless = { toolName: "exec", params: { command: "git commit --amend" } };
+    const second = { ...instruct, reason: "second reminder", policyName: "b", policyNames: ["b"] };
+    store.put(instruct, idless, ctx);
+    store.put(second, idless, ctx);
+    expect(store.pendingSize).toBe(2);
+
+    const first = store.attach(middlewareEvent({ toolCallId: undefined }), middlewareCtx) as { result: typeof result };
+    expect(first.result.content[0].text).toContain("double-check the target branch");
+    expect(first.result.content[0].text).not.toContain("second reminder");
+    const next = store.attach(middlewareEvent({ toolCallId: undefined }), middlewareCtx) as { result: typeof result };
+    expect(next.result.content[0].text).toContain("second reminder");
+  });
+
   it("does not mark a reminder delivered when the result could not carry it", () => {
     const store = createReminderStore();
     const images = { content: Array.from({ length: 200 }, () => ({ type: "image", mimeType: "image/png", data: "x" })) };
@@ -167,11 +193,20 @@ describe("OpenClaw reminder formatting", () => {
     expect(out.content[0].text).toBe("reminder\nb0");
   });
 
-  it("keeps a clipped merge within 100,000 characters, ellipsis included", () => {
-    const full = { content: [{ type: "text", text: "y".repeat(99_999) }, ...Array.from({ length: 199 }, () => ({ type: "text", text: "z" }))] };
-    const out = prependReminder(full, "reminder") as typeof full;
-    expect(out.content[0].text.length).toBeLessThanOrEqual(100_000);
-    expect(out.content[0].text.endsWith("…")).toBe(true);
+  it("never cuts the tool's own output to fit a reminder at the limits", () => {
+    const big = "y".repeat(100_000);
+    const full = { content: [{ type: "text", text: big }, ...Array.from({ length: 199 }, () => ({ type: "text", text: "z" }))] };
+    expect(prependReminder(full, "reminder")).toBe(full);
+    expect(full.content[0].text).toBe(big);
+  });
+
+  it("leaves a reminder that found no room undelivered for a later call", () => {
+    const store = createReminderStore();
+    const full = { content: [{ type: "text", text: "y".repeat(100_000) }, ...Array.from({ length: 199 }, () => ({ type: "text", text: "z" }))] };
+    store.put(instruct, call, ctx);
+    expect(store.attach(middlewareEvent({ result: full }), middlewareCtx)).toBeUndefined();
+    store.put(instruct, { ...call, toolCallId: "call-2" }, ctx);
+    expect(store.attach(middlewareEvent({ toolCallId: "call-2" }), middlewareCtx)).toBeDefined();
   });
 
   it("returns a result it cannot carry a reminder on as it is", () => {
@@ -290,6 +325,33 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     expect(await handlers.get("before_tool_call")!(call, ctx)).toBeUndefined();
     await handlers.get("after_tool_call")!(ranCall, ctx);
     expect(logged.join("\n")).toContain("could not deliver a policy reminder");
+  });
+
+  it("delivers when the hooks and the middleware come from two captured copies (agent --local)", async () => {
+    // `openclaw agent --local` registers the hooks from one captured copy of
+    // the plugin and resolves the middleware from another, each with its own
+    // module scope. Both must reach the same handoff.
+    const root = mkdtempSync(join(tmpdir(), "fpai-openclaw-capture-"));
+    try {
+      const copies = await Promise.all(["one", "two"].map(async (name) => {
+        const capture = join(root, name, "node_modules", "openclaw-plugin");
+        cpSync(PLUGIN_DIR, capture, { recursive: true });
+        return import(pathToFileURL(join(capture, "hooks.js")).href);
+      }));
+      const hooksSide = fakeApi();
+      const middlewareSide = fakeApi();
+      copies[0].registerFailproofaiHooks(hooksSide.api, { evaluate: instructing });
+      copies[1].registerFailproofaiHooks(middlewareSide.api, { evaluate: instructing });
+
+      expect(await hooksSide.handlers.get("before_tool_call")!({ ...call, toolCallId: "capture-call" }, ctx)).toBeUndefined();
+      const out = await middlewareSide.middlewares[0].handler(
+        middlewareEvent({ toolCallId: "capture-call" }),
+        middlewareCtx,
+      ) as { result: typeof result };
+      expect(out.result.content[0].text).toMatch(/^\[FailproofAI policy reminder/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("declares the middleware contract OpenClaw requires before registering it", () => {

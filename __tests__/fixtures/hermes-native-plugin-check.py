@@ -439,7 +439,28 @@ class PluginTests(unittest.TestCase):
             ):
                 result = instance.pre_tool_call(tool_name="terminal")
             self.assertEqual(result["action"], "block")
-            self.assertIn("evaluator is unavailable", result["message"])
+            # #1025: say what the agent can do; never point it at the
+            # FailproofAI CLI, which agents are blocked from running.
+            self.assertIn("retry this exact call once", result["message"])
+            self.assertIn("local daemon is not responding", result["message"])
+            self.assertNotIn("failproofai status", result["message"])
+
+            # A daemon that answers in an unsupported protocol version is not
+            # unresponsive, and retrying cannot bring the versions into step.
+            with patch.object(
+                plugin,
+                "evaluate_policy",
+                side_effect=client.UnsupportedProtocolError(
+                    "failproofaid protocol version mismatch"
+                ),
+            ):
+                result = instance.pre_tool_call(tool_name="terminal")
+            self.assertEqual(result["action"], "block")
+            self.assertIn("unsupported protocol version", result["message"])
+            self.assertIn("versions are incompatible", result["message"])
+            self.assertNotIn("retry this exact call once", result["message"])
+            self.assertNotIn("not responding", result["message"])
+            self.assertNotIn("failproofai status", result["message"])
 
     def test_deny_is_never_weakened_by_an_existing_instruction_permit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1761,7 +1782,7 @@ class ProtocolCompatibilityTests(unittest.TestCase):
         result, received = self._evaluate(
             [{"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"}], schema=3
         )
-        self.assertIsInstance(result, client.EvaluationError)
+        self.assertIsInstance(result, client.UnsupportedProtocolError)
         self.assertEqual(len(received), 1)
 
     def test_a_targeted_deployment_during_the_retry_discards_its_answer(self) -> None:
@@ -1778,21 +1799,21 @@ class ProtocolCompatibilityTests(unittest.TestCase):
             {"protocolVersion": 1, "decision": "allow", "policyNames": [], "reason": None,
              "matchedPolicies": [], "durationMs": 1, "toolName": "Bash", "_before_reply": install_schema_3},
         ])
-        self.assertIsInstance(result, client.EvaluationError)
+        self.assertIsInstance(result, client.UnsupportedProtocolError)
         self.assertEqual([r["protocolVersion"] for r in received], [2, 1])
 
     def test_no_fallback_where_the_deployment_cannot_be_read(self) -> None:
         result, received = self._evaluate(
             [{"type": "error", "protocolVersion": 1, "message": "protocol version mismatch"}], raw="{"
         )
-        self.assertIsInstance(result, client.EvaluationError)
+        self.assertIsInstance(result, client.UnsupportedProtocolError)
         self.assertEqual(len(received), 1)
 
     def test_no_retry_below_the_oldest_supported_version(self) -> None:
         result, received = self._evaluate([
             {"type": "error", "protocolVersion": 0, "message": "protocol version mismatch"},
         ])
-        self.assertIsInstance(result, client.EvaluationError)
+        self.assertIsInstance(result, client.UnsupportedProtocolError)
         self.assertIn("protocol version mismatch", str(result))
         self.assertEqual(len(received), 1)
 

@@ -203,7 +203,7 @@ head1 "PHASE 4 — ENFORCE: the cloud policy actually blocks"
 OUT=$(hook "echo forbidden-by-cloud")
 has "a command the cloud policy forbids is DENIED" "$OUT" '"permissionDecision":"deny"'
 has "…for the policy's stated reason" "$OUT" "blocked by the cloud-managed policy"
-hasnt "…denied by the policy, not by a fail-closed daemon" "$OUT" "could not be reached"
+hasnt "…denied by the policy, not by a fail-closed daemon" "$OUT" "local daemon is not responding"
 
 OUT=$(hook "echo hello")
 hasnt "an unrelated command is not denied" "$OUT" '"permissionDecision":"deny"'

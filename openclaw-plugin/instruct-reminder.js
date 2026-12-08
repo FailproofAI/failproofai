@@ -1,0 +1,235 @@
+/**
+ * instruct() on OpenClaw: the call runs, and the reminder is put at the start
+ * of that call's own result.
+ *
+ * An instruct verdict is advice about a call that may well be right. Blocking
+ * the call to deliver it read as an error to the model, which then worked
+ * around the block (seen on Hermes, which made the same change first). So
+ * before_tool_call lets the call through and leaves the reminder here, and the
+ * tool-result middleware (api.registerAgentToolResultMiddleware, the only
+ * OpenClaw seam that rewrites a result before the model reads it) claims it by
+ * the call's identity and prepends it.
+ *
+ * Every function here is total: the middleware must never throw, because
+ * OpenClaw replaces the whole tool result with a failure when one does.
+ */
+import { createHash } from "node:crypto";
+
+/** A reminder waits this long for its call's result. Calls that run longer
+ *  (a slow exec) still finish well inside it; a handoff whose call never
+ *  produced a result (aborted run) is dropped after it. */
+export const REMINDER_HANDOFF_TTL_MS = 30 * 60 * 1000;
+const MAX_PENDING = 1000;
+const MAX_DELIVERED = 2000;
+
+/** The full reminder is used while it stays this short; past it, the compact
+ *  form (as on Hermes: at most 3 reminders, policy ≤80 chars, reason ≤160). */
+const FULL_REMINDER_MAX_CHARS = 2000;
+const COMPACT_POLICY_CHARS = 80;
+const COMPACT_REASON_CHARS = 160;
+const COMPACT_MAX_REMINDERS = 3;
+/** OpenClaw's own limits on a middleware result (tool-result-middleware.ts). */
+const MAX_CONTENT_BLOCKS = 200;
+const MAX_TEXT_CHARS = 100_000;
+
+const INSTRUCTION_PREFIX = /^Instruction from failproofai:\s*/;
+
+const nonEmpty = (v) => (typeof v === "string" && v.length > 0) || typeof v === "number";
+
+function scopeOf(payload, ctx) {
+  const p = payload || {};
+  const c = ctx || {};
+  for (const v of [c.sessionKey, p.sessionKey, c.sessionId, p.sessionId, c.runId, p.runId]) {
+    if (nonEmpty(v)) return String(v);
+  }
+  return "";
+}
+
+function runOf(payload, ctx) {
+  const p = payload || {};
+  const c = ctx || {};
+  for (const v of [c.runId, p.runId]) if (nonEmpty(v)) return String(v);
+  return "";
+}
+
+function callIdOf(event, ctx) {
+  const e = event || {};
+  const c = ctx || {};
+  for (const v of [e.toolCallId, c.toolCallId]) if (typeof v === "string" && v.length > 0) return v;
+  return "";
+}
+
+function argsDigest(args) {
+  let encoded;
+  try {
+    encoded = JSON.stringify(sortKeys(args ?? {}));
+  } catch {
+    encoded = String(args);
+  }
+  return createHash("sha256").update(String(encoded)).digest("hex");
+}
+
+function sortKeys(value, seen = new WeakSet()) {
+  if (value === null || typeof value !== "object") return value;
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((v) => sortKeys(v, seen));
+  const out = {};
+  for (const key of Object.keys(value).sort()) out[key] = sortKeys(value[key], seen);
+  return out;
+}
+
+function policiesOf(verdict) {
+  if (Array.isArray(verdict?.policyNames) && verdict.policyNames.length > 0) {
+    return verdict.policyNames.map(String).join(", ");
+  }
+  return verdict?.policyName ? String(verdict.policyName) : "failproofai";
+}
+
+function clip(text, limit) {
+  return text.length <= limit ? text : `${text.slice(0, limit).trimEnd()}…`;
+}
+
+/** One reminder from an instruct verdict: {policies, reason}. */
+export function reminderFromVerdict(verdict) {
+  const reason = String(verdict?.reason ?? "").replace(INSTRUCTION_PREFIX, "").trim();
+  return { policies: policiesOf(verdict), reason: reason || "review this call against your operator's policy" };
+}
+
+/** The text put at the start of the result. Same wording as the Hermes plugin. */
+export function reminderText(reminders, compact = false) {
+  const shown = compact ? reminders.slice(0, COMPACT_MAX_REMINDERS) : reminders;
+  const lines = shown.map((r) => {
+    const policies = compact ? clip(r.policies, COMPACT_POLICY_CHARS) : r.policies;
+    const reason = compact ? clip(r.reason, COMPACT_REASON_CHARS) : r.reason;
+    return `[FailproofAI policy reminder (${policies})] ${reason}`;
+  });
+  if (shown.length < reminders.length) {
+    lines.push(`(+${reminders.length - shown.length} more FailproofAI policy reminders)`);
+  }
+  return `${lines.join("\n")} — the tool call ran; apply this when you use its result.`;
+}
+
+function boundedReminderText(reminders) {
+  const full = reminderText(reminders);
+  return full.length <= FULL_REMINDER_MAX_CHARS ? full : reminderText(reminders, true);
+}
+
+/** True for a call that did not run (another plugin blocked it): a reminder
+ *  there would claim a call ran that did not. */
+function unexecuted(result) {
+  const details = result?.details;
+  return details !== null && typeof details === "object" && details.status === "blocked";
+}
+
+/**
+ * `result` with `text` as its first text. Returns `result` itself when it
+ * cannot carry one; never throws.
+ */
+export function prependReminder(result, text) {
+  try {
+    if (!result || typeof result !== "object" || !Array.isArray(result.content)) return result;
+    const block = { type: "text", text: clip(text, MAX_TEXT_CHARS) };
+    if (result.content.length < MAX_CONTENT_BLOCKS) {
+      return { ...result, content: [block, ...result.content] };
+    }
+    const first = result.content[0];
+    if (first?.type === "text" && typeof first.text === "string") {
+      const merged = clip(`${block.text}\n${first.text}`, MAX_TEXT_CHARS);
+      return { ...result, content: [{ ...first, text: merged }, ...result.content.slice(1)] };
+    }
+    return result;
+  } catch {
+    return result;
+  }
+}
+
+function boundedSet(map, key, value, limit) {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) map.delete(map.keys().next().value);
+}
+
+export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () => Date.now() } = {}) {
+  // pending: handoff key → {reminders, expiresAt, keys}. A reminder is filed
+  // under the call id AND the tool+arguments digest, so a call whose id the
+  // host did not pass to one side is still matched; claiming removes both.
+  const pending = new Map();
+  // delivered: `${scope}\0${run}\0${policies}\0${reason}` → true. A reminder is
+  // attached once per session run, so a run that repeats the command does not
+  // repeat the text.
+  const delivered = new Map();
+
+  function prune(at) {
+    for (const [key, entry] of pending) if (entry.expiresAt <= at) pending.delete(key);
+  }
+
+  function keysFor(scope, callId, toolName, args) {
+    const keys = [];
+    // A call id is unique on its own; the two hook contexts need not agree on
+    // which session field they carry for it to match.
+    if (callId) keys.push(`id:${callId}`);
+    keys.push(`${scope}\0call:${String(toolName ?? "")}\0${argsDigest(args)}`);
+    return keys;
+  }
+
+  return {
+    /** File an instruct verdict for the call before_tool_call is letting through. */
+    put(verdict, payload, ctx) {
+      try {
+        const at = now();
+        prune(at);
+        const p = payload || {};
+        const scope = scopeOf(payload, ctx);
+        const keys = keysFor(scope, callIdOf(p, ctx), p.toolName, p.params);
+        const reminder = reminderFromVerdict(verdict);
+        const existing = keys.map((k) => pending.get(k)).find(Boolean);
+        const reminders = existing ? [...existing.reminders, reminder] : [reminder];
+        const entry = { reminders, expiresAt: at + ttlMs, keys, scope, run: runOf(payload, ctx) };
+        for (const key of keys) boundedSet(pending, key, entry, MAX_PENDING);
+      } catch { /* a reminder that cannot be filed is dropped, never thrown */ }
+    },
+
+    /** The middleware body: the result with its reminder, or undefined. */
+    attach(event, ctx) {
+      try {
+        const at = now();
+        prune(at);
+        const e = event || {};
+        const scope = scopeOf(e, ctx);
+        const keys = keysFor(scope, callIdOf(e, ctx), e.toolName, e.args);
+        const entry = keys.map((k) => pending.get(k)).find(Boolean);
+        if (!entry) return undefined;
+        for (const key of entry.keys) pending.delete(key);
+        if (unexecuted(e.result)) return undefined;
+        const run = entry.run || runOf(e, ctx);
+        const fresh = entry.reminders.filter((r) => {
+          if (!entry.scope || !run) return true;
+          const key = `${entry.scope}\0${run}\0${r.policies}\0${r.reason}`;
+          if (delivered.has(key)) return false;
+          boundedSet(delivered, key, true, MAX_DELIVERED);
+          return true;
+        });
+        if (fresh.length === 0) return undefined;
+        const result = prependReminder(e.result, boundedReminderText(fresh));
+        return result === e.result ? undefined : { result };
+      } catch {
+        return undefined;
+      }
+    },
+
+    clear(payload, ctx) {
+      try {
+        const scope = scopeOf(payload, ctx);
+        if (!scope) return;
+        for (const [key, entry] of pending) if (entry.scope === scope) pending.delete(key);
+        for (const key of delivered.keys()) if (key.startsWith(`${scope}\0`)) delivered.delete(key);
+      } catch { /* nothing to clear */ }
+    },
+
+    /** For tests: how many handoff keys are waiting. */
+    get pendingSize() {
+      return pending.size;
+    },
+  };
+}

@@ -8,9 +8,9 @@
  * each verdict over its Unix socket (daemon-client.js), the way the Hermes
  * plugin does. The daemon answers with the flat `{permission, reason}` verdict
  * `failproofai --hook <event> --cli openclaw` prints; hooks.js maps it to each
- * hook's native return shape. On before_tool_call, an `instruct` verdict uses a
- * one-shot blockReason as OpenClaw's model-visible instruction channel; retries
- * from the same session/policy are allowed for a short window.
+ * hook's native return shape. On before_tool_call, an `instruct` verdict lets
+ * the call run; its reminder is put at the start of that call's result by a
+ * tool-result middleware (instruct-reminder.js), never by blocking the call.
  *
  * Marker comment for failproofai's installer detection (do not remove):
  *   __failproofai_hook__: true

@@ -17,11 +17,11 @@
  * turn-end gate is the exception — a revise cannot bring the daemon back, so
  * forcing one would loop the turn instead of protecting anything.
  */
-import { createInstructRetryGate, mapBeforeToolVerdict } from "./instruct-retry-gate.js";
+import { createReminderStore, reminderFromVerdict } from "./instruct-reminder.js";
 import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
-const sharedRetryGate = createInstructRetryGate();
+const sharedReminders = createReminderStore();
 /** Shared with the Self Reports tool, so its reports land in the workspace the hooks saw. */
 export const sharedWorkspace = createWorkspaceContext();
 
@@ -87,6 +87,44 @@ function logFailure(api, event, message) {
   process.stderr.write(`${line}\n`);
 }
 
+/** Register the middleware that puts an instruct reminder on its call's
+ *  result. False when this OpenClaw has no such seam. */
+function registerReminderMiddleware(api, reminders) {
+  if (typeof api?.registerAgentToolResultMiddleware !== "function") return false;
+  try {
+    api.registerAgentToolResultMiddleware(
+      (event, ctx) => reminders.attach(event, ctx),
+      { runtimes: ["openclaw"] },
+    );
+    return true;
+  } catch (err) {
+    logFailure(api, "tool result middleware", err?.message ?? String(err));
+    return false;
+  }
+}
+
+/** An OpenClaw without tool-result middleware: the reminder reaches the model
+ *  on the next turn instead. The call itself is never blocked for it. */
+function queueNextTurnReminder(api, verdict, payload, ctx) {
+  const reminder = reminderFromVerdict(verdict);
+  const line = `[FailproofAI policy reminder (${reminder.policies})] ${reminder.reason}`;
+  const owner = api?.session?.workflow ?? api;
+  const enqueue = api?.session?.workflow?.enqueueNextTurnInjection ?? api?.enqueueNextTurnInjection;
+  const sessionKey = (ctx || {}).sessionKey ?? (payload || {}).sessionKey;
+  if (typeof enqueue !== "function" || !sessionKey) {
+    logFailure(api, "before_tool_call", `could not deliver a policy reminder: ${line}`);
+    return;
+  }
+  Promise.resolve()
+    .then(() => enqueue.call(owner, {
+      sessionKey,
+      ...(ctx?.agentId ? { agentId: ctx.agentId } : {}),
+      text: `${line} — this applies to a tool call that already ran.`,
+      idempotencyKey: `failproofai:${reminder.policies}:${reminder.reason}`.slice(0, 200),
+    }))
+    .catch((err) => logFailure(api, "before_tool_call", `could not queue a policy reminder: ${err?.message ?? String(err)}`));
+}
+
 const blockedReason = (message) => `FailproofAI could not check this call, so it was blocked: ${message}`;
 
 /**
@@ -95,9 +133,11 @@ const blockedReason = (message) => `FailproofAI could not check this call, so it
  */
 export function registerFailproofaiHooks(api, {
   evaluate = defaultEvaluate,
-  retryGate = sharedRetryGate,
+  reminders = sharedReminders,
   workspace = sharedWorkspace,
 } = {}) {
+  // instruct() rides on the call's own result (instruct-reminder.js).
+  const resultMiddleware = registerReminderMiddleware(api, reminders);
   const ask = async (event, payload) => {
     let result;
     try {
@@ -117,9 +157,8 @@ export function registerFailproofaiHooks(api, {
     return result ?? { ok: false, message: "no verdict" };
   };
 
-  // before_tool_call → PreToolUse. Deny always blocks. Instruct blocks the
-  // first matching attempt only, using blockReason to give the model the
-  // instruction, then permits retries from that session/policy for 5 minutes.
+  // before_tool_call → PreToolUse. Deny blocks. Instruct lets the call run and
+  // hands its reminder to the tool-result middleware.
   api.on(
     "before_tool_call",
     async (payload, ctx) => {
@@ -131,7 +170,15 @@ export function registerFailproofaiHooks(api, {
         hook_event_name: "before_tool_call",
       });
       if (!result.ok) return { block: true, blockReason: blockedReason(result.message) };
-      return mapBeforeToolVerdict(result.verdict, payload, ctx, retryGate);
+      const verdict = result.verdict;
+      if (verdict.permission === "deny") {
+        return { block: true, blockReason: verdict.reason || "Blocked by failproofai" };
+      }
+      if (verdict.permission === "instruct") {
+        if (resultMiddleware) reminders.put(verdict, payload, ctx);
+        else queueNextTurnReminder(api, verdict, payload, ctx);
+      }
+      return undefined;
     },
     HOOK_OPTIONS,
   );
@@ -192,7 +239,7 @@ export function registerFailproofaiHooks(api, {
           hook_event_name: event,
         });
         if (event === "session_end") {
-          retryGate.clear(payload, ctx);
+          reminders.clear(payload, ctx);
           workspace.clear(payload, ctx);
         }
         return undefined;

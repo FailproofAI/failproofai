@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- OpenClaw: an `instruct` policy no longer blocks the tool call it advises on. The call runs and the reminder is put at the start of that call's own result, as on Hermes; blocking a call that may well be right read as an error, and the model worked around it (#PR)
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
 - `failproofai --hook --cli` matches an agent id regardless of case, so `--cli Cursor` answers in Cursor's format instead of Claude Code's, which Cursor ignored; an unrecognised id now prints a warning on stderr and still answers as Claude Code, as before, so no existing hook starts blocking (#1104)

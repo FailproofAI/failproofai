@@ -557,9 +557,20 @@ canonicalizes via the `OPENCLAW_*` maps in `types.ts` (single source of truth).
 `stopHookActive`, ≈ Claude's Stop payload), so the 5 `require-*-before-stop`
 builtins **enforce** on OpenClaw — a deny becomes a `{action:"revise"}` that
 re-runs the turn (unlike Hermes, which has no Stop event at all). **Instruct**
-on `PreToolUse` uses a model-visible `blockReason` to interrupt the first
-matching tool attempt, then permits retries from that session/policy for five
-minutes; other non-Stop events still degrade to allow + stderr note. On Stop it
+on `PreToolUse` never blocks: the call runs and the reminder goes at the START
+of that call's own result, through `api.registerAgentToolResultMiddleware`
+(`openclaw-plugin/instruct-reminder.js`) — the only OpenClaw seam that rewrites
+a result before the model reads it (`after_tool_call` is fire-and-forget on a
+copy; `tool_result_persist` rewrites only the saved transcript). It needs
+`contracts.agentToolResultMiddleware: ["openclaw"]` in the manifest and the
+entry's `enabled: true` (which OpenClaw counts as explicitly enabled); a
+rejected registration is only logged by the gateway, never thrown. The
+middleware must never throw: OpenClaw replaces the whole result with
+"Tool output unavailable due to post-processing error." when one does. A
+reminder is matched by call id (else tool name + argument digest), skipped on a
+call another plugin blocked, and attached once per session run. With no
+middleware API it is queued with `enqueueNextTurnInjection`, else logged.
+Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and
 `message_sending` (outbound-message cancel gate — an OpenClaw-only capability,

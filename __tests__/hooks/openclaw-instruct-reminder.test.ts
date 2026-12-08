@@ -93,6 +93,47 @@ describe("OpenClaw instruct reminder store", () => {
     expect(forA.result.content[0].text).toContain("double-check the target branch");
   });
 
+  it("keeps concurrent sessions apart when their provider reuses a call id", () => {
+    // Provider call ids repeat across sessions; two sessions both get
+    // `call_shared` for different commands, and B finishes first.
+    const store = createReminderStore();
+    const ctxA = { sessionKey: "agent:main:a", runId: "run-a" };
+    const ctxB = { sessionKey: "agent:main:b", runId: "run-b" };
+    const forB = { ...instruct, reason: "reminder for B", policyName: "b", policyNames: ["b"] };
+    store.put(instruct, { toolName: "exec", params: { command: "git commit --amend" }, toolCallId: "call_shared" }, ctxA);
+    store.put(forB, { toolName: "exec", params: { command: "git push" }, toolCallId: "call_shared" }, ctxB);
+    expect(store.pendingSize).toBe(2);
+
+    const b = store.attach(
+      middlewareEvent({ toolCallId: "call_shared", args: { command: "git push" } }),
+      { runtime: "openclaw", ...ctxB },
+    ) as { result: typeof result };
+    expect(b.result.content[0].text).toContain("reminder for B");
+    expect(b.result.content[0].text).not.toContain("double-check");
+
+    const a = store.attach(
+      middlewareEvent({ toolCallId: "call_shared" }),
+      { runtime: "openclaw", ...ctxA },
+    ) as { result: typeof result };
+    expect(a.result.content[0].text).toContain("double-check the target branch");
+    expect(a.result.content[0].text).not.toContain("reminder for B");
+  });
+
+  it("still matches a call whose two contexts disagree only on sessionId", () => {
+    const store = createReminderStore();
+    store.put(instruct, call, { sessionKey: "s", runId: "run-1", sessionId: "store-id" });
+    expect(
+      store.attach(middlewareEvent(), { runtime: "openclaw", sessionKey: "s", runId: "run-1", sessionId: "transcript-id" }),
+    ).toBeDefined();
+  });
+
+  it("keeps two runs of one session apart under a reused call id", () => {
+    const store = createReminderStore();
+    store.put(instruct, call, { sessionKey: "s", runId: "run-1" });
+    expect(store.attach(middlewareEvent(), { runtime: "openclaw", sessionKey: "s", runId: "run-2" })).toBeUndefined();
+    expect(store.attach(middlewareEvent(), { runtime: "openclaw", sessionKey: "s", runId: "run-1" })).toBeDefined();
+  });
+
   it("gives an unrelated call with the same arguments and its own id nothing", () => {
     const store = createReminderStore();
     store.put(instruct, call, ctx);

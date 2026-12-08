@@ -52,6 +52,35 @@ function runOf(payload, ctx) {
   return "";
 }
 
+/**
+ * Who a call belongs to. Only the run id and the session key: both hooks take
+ * them from the same run parameters, while the middleware's sessionId may come
+ * from a fallback (sessionManager.getSessionId()) the tool hook does not use,
+ * so comparing it could miss a call's own reminder. A run id already names one
+ * run of one session.
+ */
+function ownerOf(payload, ctx) {
+  const p = payload || {};
+  const c = ctx || {};
+  const pick = (...vs) => {
+    for (const v of vs) if (nonEmpty(v)) return String(v);
+    return "";
+  };
+  return {
+    runId: pick(c.runId, p.runId),
+    sessionKey: pick(c.sessionKey, p.sessionKey),
+  };
+}
+
+/** Same owner: every identity field both sides carry agrees. Provider call
+ *  ids repeat across sessions and runs, so an id alone does not name a call. */
+function sameOwner(a, b) {
+  for (const field of ["runId", "sessionKey"]) {
+    if (a[field] && b[field] && a[field] !== b[field]) return false;
+  }
+  return true;
+}
+
 function callIdOf(event, ctx) {
   const e = event || {};
   const c = ctx || {};
@@ -157,12 +186,13 @@ function boundedSet(map, key, value, limit) {
 }
 
 export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () => Date.now() } = {}) {
-  // One entry per filed call: {reminders, expiresAt, scope, run, callId,
-  // digestKey}. `byId` finds an entry by its call id, which is unique on its
-  // own, so the two hook contexts need not agree on which session field they
-  // carry. `queues` holds every entry, oldest first, under its session-scoped
-  // tool+arguments digest: the fallback for a side that has no call id. An
-  // entry with a known id is never handed to a call with a different id.
+  // One entry per filed call: {reminders, expiresAt, scope, run, owner,
+  // callId, digestKey}. `byId` lists the entries filed under a call id; an
+  // entry matches only a call of the same owner (sameOwner), because
+  // providers reuse call ids across sessions and runs. `queues` holds every
+  // entry, oldest first, under its session-scoped tool+arguments digest: the
+  // fallback for a side that has no call id. An entry with a known id is
+  // never handed to a call with a different id.
   const byId = new Map();
   const queues = new Map();
   const order = new Set(); // every live entry, oldest first, for the size bound
@@ -173,7 +203,12 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
   function remove(entry) {
     order.delete(entry);
-    if (entry.callId && byId.get(entry.callId) === entry) byId.delete(entry.callId);
+    const same = entry.callId ? byId.get(entry.callId) : undefined;
+    if (same) {
+      const i = same.indexOf(entry);
+      if (i >= 0) same.splice(i, 1);
+      if (same.length === 0) byId.delete(entry.callId);
+    }
     const queue = queues.get(entry.digestKey);
     if (!queue) return;
     const at = queue.indexOf(entry);
@@ -188,9 +223,17 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   const digestKeyOf = (scope, toolName, args) =>
     `${scope}\0call:${String(toolName ?? "")}\0${argsDigest(args)}`;
 
-  function find(callId, digestKey) {
-    if (callId && byId.has(callId)) return byId.get(callId);
+  function findById(callId, owner) {
+    return (byId.get(callId) ?? []).find((entry) => sameOwner(entry.owner, owner));
+  }
+
+  function find(callId, digestKey, owner) {
+    if (callId) {
+      const own = findById(callId, owner);
+      if (own) return own;
+    }
     for (const entry of queues.get(digestKey) ?? []) {
+      if (!sameOwner(entry.owner, owner)) continue;
       // Only when one side has no id; two known ids that differ are two calls.
       if (!callId || !entry.callId) return entry;
     }
@@ -211,7 +254,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     prune(at);
     const e = event || {};
     const callId = callIdOf(e, ctx);
-    const entry = find(callId, digestKeyOf(scopeOf(e, ctx), e.toolName, args));
+    const entry = find(callId, digestKeyOf(scopeOf(e, ctx), e.toolName, args), ownerOf(e, ctx));
     if (!entry) return undefined;
     remove(entry);
     if (unexecuted(e.result)) return undefined;
@@ -238,8 +281,10 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         const scope = scopeOf(payload, ctx);
         const callId = callIdOf(p, ctx);
         const reminder = reminderFromVerdict(verdict);
-        // The same call filed again keeps one entry; any other call gets its own.
-        const same = callId ? byId.get(callId) : undefined;
+        const owner = ownerOf(payload, ctx);
+        // The same call filed again keeps one entry; any other call, including
+        // another session's call that happens to share the id, gets its own.
+        const same = callId ? findById(callId, owner) : undefined;
         if (same) {
           same.reminders.push(reminder);
           same.expiresAt = at + ttlMs;
@@ -250,11 +295,16 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
           expiresAt: at + ttlMs,
           scope,
           run: runOf(payload, ctx),
+          owner,
           callId,
           digestKey: digestKeyOf(scope, p.toolName, p.params),
         };
         order.add(entry);
-        if (callId) byId.set(callId, entry);
+        if (callId) {
+          const list = byId.get(callId);
+          if (list) list.push(entry);
+          else byId.set(callId, [entry]);
+        }
         const queue = queues.get(entry.digestKey);
         if (queue) queue.push(entry);
         else queues.set(entry.digestKey, [entry]);
@@ -309,7 +359,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v1");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v2");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

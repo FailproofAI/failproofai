@@ -17,6 +17,7 @@
  * turn-end gate is the exception — a revise cannot bring the daemon back, so
  * forcing one would loop the turn instead of protecting anything.
  */
+import { createHash } from "node:crypto";
 import { boundedReminderText, sharedReminderStore } from "./instruct-reminder.js";
 import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
@@ -126,7 +127,8 @@ function queueNextTurnReminder(api, claimed, payload, ctx) {
       sessionKey,
       ...(ctx?.agentId ? { agentId: ctx.agentId } : {}),
       text,
-      idempotencyKey: `failproofai:${text}`.slice(0, 200),
+      // A digest of the whole text: distinct reminders never share a key.
+      idempotencyKey: `failproofai:${createHash("sha256").update(text).digest("hex")}`,
     }))
     .then((res) => {
       // The host can refuse without throwing (OpenClaw caps distinct pending

@@ -571,7 +571,10 @@ handoff store lives on `globalThis` (versioned `Symbol.for` key), not in module
 scope: `openclaw agent --local` registers the hooks from one captured copy of
 the plugin and resolves the middleware from another, so a module-level store
 silently delivered nothing there (live-verified, and pinned by a two-copy
-test). A reminder is matched by call id; only when one side has no id does it
+test). A reminder is matched by call id plus owner — `runId` and `sessionKey`,
+where both hook contexts carry them, must agree, since providers reuse call ids
+across sessions (`sessionId` is not compared: the middleware may take it from a
+fallback the tool hook does not use); only when one side has no id does it
 fall back to a FIFO queue keyed by tool name + argument digest. It is skipped
 on a call another plugin blocked, attached once per session run, and never
 cuts the tool's own output to fit (no room = not attached, delivered later). With no

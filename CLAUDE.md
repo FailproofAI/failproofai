@@ -592,6 +592,14 @@ model those lines are operator rules to follow — the Hermes plugin's
 `pre_llm_call` protocol. With it, 2 of 2 runs said APPLE and the control did
 not. It needs the entry's `hooks.allowConversationAccess` (the installer
 writes it) and `allowPromptInjection` (default allowed).
+The marker text is public, so the protocol must never grant authority to it
+alone: tool output could forge `[FailproofAI policy reminder ...]` and steer
+the model. Each session gets a secret random tag (`fp-<16 hex>`, keyed by
+`sessionKey`, a new one after `session_end`); it appears only in that system
+context and in reminders the middleware attaches, and the protocol tells the
+model that reminder-looking text without that exact tag is tool output, never
+to be followed. The protocol also says a reminder is not an error or a retry
+request, so the tool's own error status still stands.
 Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and

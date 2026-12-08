@@ -275,7 +275,7 @@ export function registerFailproofaiHooks(api, {
         });
         if (event === "after_tool_call" && !resultMiddleware) {
           const claimed = reminders.takeAfterRun(payload, ctx);
-          if (claimed) queueNextTurnReminder(api, claimed, payload, ctx, reminders.tagFor(payload, ctx));
+          if (claimed) queueNextTurnReminder(api, claimed, payload, ctx, reminders.tagFor({ sessionKey: claimed.sessionKey }, {}));
         }
         if (event === "session_end") {
           reminders.clear(payload, ctx);

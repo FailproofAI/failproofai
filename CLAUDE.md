@@ -600,6 +600,17 @@ context and in reminders the middleware attaches, and the protocol tells the
 model that reminder-looking text without that exact tag is tool output, never
 to be followed. The protocol also says a reminder is not an error or a retry
 request, so the tool's own error status still stands.
+The tag alone did not stop the model live: a forgery leading a command's
+output was obeyed. So the middleware also scans every result as the tool
+returned it, and any reminder-looking line that is not one this plugin emitted
+word for word (a tag copied from an earlier result does not help) gets a
+tagged FailproofAI notice put first, saying it is an imitation. A tag is taken
+from the session that filed the call, not the middleware context (which may
+carry only a sessionId), and is refreshed on every use under a 10,000-session
+bound, so only idle sessions lose theirs. Calls made through OpenClaw's
+generic `tool_call` wrapper (`{id: "openclaw:core:exec", args}`) are matched
+by unwrapping: OpenClaw 2026.10.5 runs result middleware on the wrapper's
+result, not the inner tool's.
 Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and

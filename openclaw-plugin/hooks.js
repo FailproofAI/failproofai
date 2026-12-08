@@ -214,7 +214,7 @@ export function registerFailproofaiHooks(api, {
   // allowPromptInjection defaults to allowed.
   api.on(
     "before_prompt_build",
-    (payload, ctx) => ({ appendSystemContext: protocolContext(reminders.tagFor(payload, ctx)) }),
+    (payload, ctx) => ({ appendSystemContext: protocolContext(reminders.tagFor(payload, ctx), { inToolResults: resultMiddleware }) }),
     HOOK_OPTIONS,
   );
 

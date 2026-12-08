@@ -594,8 +594,10 @@ not. It needs the entry's `hooks.allowConversationAccess` (the installer
 writes it) and `allowPromptInjection` (default allowed).
 The marker text is public, so the protocol must never grant authority to it
 alone: tool output could forge `[FailproofAI policy reminder ...]` and steer
-the model. Each session gets a secret random tag (`fp-<16 hex>`, keyed by
-`sessionKey`, a new one after `session_end`); it appears only in that system
+the model. Each session gets a secret tag (`fp-<16 hex>`, an HMAC of its `sessionKey`
+under a random per-process secret, so it cannot be evicted while a prompt's
+results are outstanding and changes when the gateway restarts); it appears
+only in that system
 context and in reminders the middleware attaches, and the protocol tells the
 model that reminder-looking text without that exact tag is tool output, never
 to be followed. The protocol also says a reminder is not an error or a retry
@@ -604,10 +606,12 @@ The tag alone did not stop the model live: a forgery leading a command's
 output was obeyed. So the middleware also scans every result as the tool
 returned it, and any reminder-looking line that is not one this plugin emitted
 word for word (a tag copied from an earlier result does not help) gets a
-tagged FailproofAI notice put first, saying it is an imitation. A tag is taken
-from the session that filed the call, not the middleware context (which may
-carry only a sessionId), and is refreshed on every use under a 10,000-session
-bound, so only idle sessions lose theirs. Calls made through OpenClaw's
+tagged FailproofAI notice put first, saying it is an imitation. When a result has no room for that notice, the forged marker is
+rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
+is taken from the session that filed the call, not the middleware context
+(which may carry only a sessionId). Without result middleware nothing scans
+tool output, so the protocol then says reminders only ever arrive as
+next-turn context, never inside a tool result. Calls made through OpenClaw's
 generic `tool_call` wrapper (`{id: "openclaw:core:exec", args}`) are matched
 by unwrapping: OpenClaw 2026.10.5 runs result middleware on the wrapper's
 result, not the inner tool's.

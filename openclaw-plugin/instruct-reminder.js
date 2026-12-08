@@ -86,8 +86,9 @@ function policiesOf(verdict) {
   return verdict?.policyName ? String(verdict.policyName) : "failproofai";
 }
 
+/** At most `limit` characters, the ellipsis included. */
 function clip(text, limit) {
-  return text.length <= limit ? text : `${text.slice(0, limit).trimEnd()}…`;
+  return text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
 }
 
 /** One reminder from an instruct verdict: {policies, reason}. */
@@ -110,7 +111,7 @@ export function reminderText(reminders, compact = false) {
   return `${lines.join("\n")} — the tool call ran; apply this when you use its result.`;
 }
 
-function boundedReminderText(reminders) {
+export function boundedReminderText(reminders) {
   const full = reminderText(reminders);
   return full.length <= FULL_REMINDER_MAX_CHARS ? full : reminderText(reminders, true);
 }
@@ -173,6 +174,51 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return keys;
   }
 
+  /** The entry filed for this call. A digest match is refused when both
+   *  sides carry a call id and the ids differ: that is another call with the
+   *  same arguments, and its reminder is not this call's. */
+  function find(keys, callId) {
+    for (const key of keys) {
+      const entry = pending.get(key);
+      if (!entry) continue;
+      if (callId && entry.callId && entry.callId !== callId) continue;
+      return entry;
+    }
+    return undefined;
+  }
+
+  const deliveryKey = (entry, run, r) => `${entry.scope}\0${run}\0${r.policies}\0${r.reason}`;
+
+  /**
+   * Take the reminders filed for a call that has produced `result`. Returns
+   * `{reminders, commit}`, or undefined when there is nothing to deliver.
+   * `commit()` records the reminders as delivered; call it only once they
+   * have actually reached the model, so one that found no carrier is still
+   * delivered on a later call.
+   */
+  function claim(event, ctx, args) {
+    const at = now();
+    prune(at);
+    const e = event || {};
+    const callId = callIdOf(e, ctx);
+    const keys = keysFor(scopeOf(e, ctx), callId, e.toolName, args);
+    const entry = find(keys, callId);
+    if (!entry) return undefined;
+    for (const key of entry.keys) if (pending.get(key) === entry) pending.delete(key);
+    if (unexecuted(e.result)) return undefined;
+    const run = entry.run || runOf(e, ctx);
+    const scoped = Boolean(entry.scope && run);
+    const fresh = scoped
+      ? entry.reminders.filter((r) => !delivered.has(deliveryKey(entry, run, r)))
+      : entry.reminders;
+    if (fresh.length === 0) return undefined;
+    const commit = () => {
+      if (!scoped) return;
+      for (const r of fresh) boundedSet(delivered, deliveryKey(entry, run, r), true, MAX_DELIVERED);
+    };
+    return { reminders: fresh, commit };
+  }
+
   return {
     /** File an instruct verdict for the call before_tool_call is letting through. */
     put(verdict, payload, ctx) {
@@ -181,11 +227,19 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         prune(at);
         const p = payload || {};
         const scope = scopeOf(payload, ctx);
-        const keys = keysFor(scope, callIdOf(p, ctx), p.toolName, p.params);
+        const callId = callIdOf(p, ctx);
+        const keys = keysFor(scope, callId, p.toolName, p.params);
         const reminder = reminderFromVerdict(verdict);
-        const existing = keys.map((k) => pending.get(k)).find(Boolean);
+        const existing = find(keys, callId);
         const reminders = existing ? [...existing.reminders, reminder] : [reminder];
-        const entry = { reminders, expiresAt: at + ttlMs, keys, scope, run: runOf(payload, ctx) };
+        const entry = {
+          reminders,
+          expiresAt: at + ttlMs,
+          keys,
+          scope,
+          run: runOf(payload, ctx),
+          callId: callId || existing?.callId || "",
+        };
         for (const key of keys) boundedSet(pending, key, entry, MAX_PENDING);
       } catch { /* a reminder that cannot be filed is dropped, never thrown */ }
     },
@@ -193,26 +247,27 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     /** The middleware body: the result with its reminder, or undefined. */
     attach(event, ctx) {
       try {
-        const at = now();
-        prune(at);
         const e = event || {};
-        const scope = scopeOf(e, ctx);
-        const keys = keysFor(scope, callIdOf(e, ctx), e.toolName, e.args);
-        const entry = keys.map((k) => pending.get(k)).find(Boolean);
-        if (!entry) return undefined;
-        for (const key of entry.keys) pending.delete(key);
-        if (unexecuted(e.result)) return undefined;
-        const run = entry.run || runOf(e, ctx);
-        const fresh = entry.reminders.filter((r) => {
-          if (!entry.scope || !run) return true;
-          const key = `${entry.scope}\0${run}\0${r.policies}\0${r.reason}`;
-          if (delivered.has(key)) return false;
-          boundedSet(delivered, key, true, MAX_DELIVERED);
-          return true;
-        });
-        if (fresh.length === 0) return undefined;
-        const result = prependReminder(e.result, boundedReminderText(fresh));
-        return result === e.result ? undefined : { result };
+        const claimed = claim(e, ctx, e.args);
+        if (!claimed) return undefined;
+        const result = prependReminder(e.result, boundedReminderText(claimed.reminders));
+        if (result === e.result) return undefined;
+        claimed.commit();
+        return { result };
+      } catch {
+        return undefined;
+      }
+    },
+
+    /**
+     * For a host without tool-result middleware: the reminders for a call
+     * after_tool_call has seen run (none for a call another plugin blocked).
+     * The caller commits them once the host has accepted them.
+     */
+    takeAfterRun(event, ctx) {
+      try {
+        const e = event || {};
+        return claim(e, ctx, e.params);
       } catch {
         return undefined;
       }

@@ -569,7 +569,9 @@ middleware must never throw: OpenClaw replaces the whole result with
 "Tool output unavailable due to post-processing error." when one does. A
 reminder is matched by call id (else tool name + argument digest), skipped on a
 call another plugin blocked, and attached once per session run. With no
-middleware API it is queued with `enqueueNextTurnInjection`, else logged.
+middleware API it is queued with `enqueueNextTurnInjection` from
+`after_tool_call` (only once the call ran unblocked), and logged when the host
+refuses it (`enqueued: false`) or has no such API.
 Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and

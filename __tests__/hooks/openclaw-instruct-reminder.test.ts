@@ -75,6 +75,30 @@ describe("OpenClaw instruct reminder store", () => {
     expect(same).toBeDefined();
   });
 
+  it("never hands one call's reminder to another call with the same arguments", () => {
+    const store = createReminderStore();
+    const other = { ...instruct, reason: "a different reminder", policyName: "b", policyNames: ["b"] };
+    store.put(instruct, call, ctx);
+    store.put(other, { ...call, toolCallId: "call-2" }, ctx);
+
+    const forB = store.attach(middlewareEvent({ toolCallId: "call-2" }), middlewareCtx) as { result: typeof result };
+    expect(forB.result.content[0].text).toContain("a different reminder");
+    expect(forB.result.content[0].text).not.toContain("double-check");
+
+    const forA = store.attach(middlewareEvent(), middlewareCtx) as { result: typeof result };
+    expect(forA.result.content[0].text).toContain("double-check the target branch");
+  });
+
+  it("does not mark a reminder delivered when the result could not carry it", () => {
+    const store = createReminderStore();
+    const images = { content: Array.from({ length: 200 }, () => ({ type: "image", mimeType: "image/png", data: "x" })) };
+    store.put(instruct, call, ctx);
+    expect(store.attach(middlewareEvent({ result: images }), middlewareCtx)).toBeUndefined();
+
+    store.put(instruct, { ...call, toolCallId: "call-2" }, ctx);
+    expect(store.attach(middlewareEvent({ toolCallId: "call-2" }), middlewareCtx)).toBeDefined();
+  });
+
   it("does not attach to a call another plugin blocked", () => {
     const store = createReminderStore();
     store.put(instruct, call, ctx);
@@ -143,6 +167,13 @@ describe("OpenClaw reminder formatting", () => {
     expect(out.content[0].text).toBe("reminder\nb0");
   });
 
+  it("keeps a clipped merge within 100,000 characters, ellipsis included", () => {
+    const full = { content: [{ type: "text", text: "y".repeat(99_999) }, ...Array.from({ length: 199 }, () => ({ type: "text", text: "z" }))] };
+    const out = prependReminder(full, "reminder") as typeof full;
+    expect(out.content[0].text.length).toBeLessThanOrEqual(100_000);
+    expect(out.content[0].text.endsWith("…")).toBe(true);
+  });
+
   it("returns a result it cannot carry a reminder on as it is", () => {
     const images = { content: Array.from({ length: 200 }, () => ({ type: "image", mimeType: "image/png", data: "x" })) };
     expect(prependReminder(images, "reminder")).toBe(images);
@@ -195,15 +226,28 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     expect(await handlers.get("before_tool_call")!(call, ctx)).toEqual({ block: true, blockReason: "no" });
   });
 
-  it("queues the reminder for the next turn on an OpenClaw without middleware", async () => {
-    const enqueueNextTurnInjection = vi.fn(async () => ({ enqueued: true, id: "1", sessionKey: ctx.sessionKey }));
-    const { api, handlers } = fakeApi({
+  // Without middleware the reminder waits for after_tool_call, so it is only
+  // queued for a call that actually ran.
+  const ranCall = { ...call, result };
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  function fallbackApi(enqueue?: (...a: unknown[]) => unknown) {
+    return fakeApi({
       registerAgentToolResultMiddleware: undefined,
-      session: { workflow: { enqueueNextTurnInjection } },
+      ...(enqueue ? { session: { workflow: { enqueueNextTurnInjection: enqueue } } } : {}),
     });
+  }
+
+  it("queues the reminder for the next turn once the call has run, on an OpenClaw without middleware", async () => {
+    const enqueueNextTurnInjection = vi.fn(async () => ({ enqueued: true, id: "1", sessionKey: ctx.sessionKey }));
+    const { api, handlers } = fallbackApi(enqueueNextTurnInjection);
     registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
     expect(await handlers.get("before_tool_call")!(call, ctx)).toBeUndefined();
-    await new Promise((r) => setImmediate(r));
+    await flush();
+    expect(enqueueNextTurnInjection).not.toHaveBeenCalled();
+
+    await handlers.get("after_tool_call")!(ranCall, ctx);
+    await flush();
     expect(enqueueNextTurnInjection).toHaveBeenCalledWith(expect.objectContaining({
       sessionKey: "agent:main:main",
       agentId: "main",
@@ -211,10 +255,40 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     }));
   });
 
+  it("queues nothing for a call another plugin blocked", async () => {
+    const enqueueNextTurnInjection = vi.fn(async () => ({ enqueued: true }));
+    const { api, handlers } = fallbackApi(enqueueNextTurnInjection);
+    registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
+    await handlers.get("before_tool_call")!(call, ctx);
+    const blocked = { content: [{ type: "text", text: "no" }], details: { status: "blocked" } };
+    await handlers.get("after_tool_call")!({ ...call, result: blocked }, ctx);
+    await flush();
+    expect(enqueueNextTurnInjection).not.toHaveBeenCalled();
+  });
+
+  it("logs a reminder the host refuses to queue, and delivers it on a later call", async () => {
+    const enqueueNextTurnInjection = vi.fn()
+      .mockResolvedValueOnce({ enqueued: false })
+      .mockResolvedValue({ enqueued: true });
+    const { api, handlers, logged } = fallbackApi(enqueueNextTurnInjection);
+    registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
+    await handlers.get("before_tool_call")!(call, ctx);
+    await handlers.get("after_tool_call")!(ranCall, ctx);
+    await flush();
+    expect(logged.join("\n")).toContain("OpenClaw did not queue a policy reminder");
+
+    const second = { ...call, toolCallId: "call-2" };
+    await handlers.get("before_tool_call")!(second, ctx);
+    await handlers.get("after_tool_call")!({ ...second, result }, ctx);
+    await flush();
+    expect(enqueueNextTurnInjection).toHaveBeenCalledTimes(2);
+  });
+
   it("logs the reminder when it has no way to deliver it, and still does not block", async () => {
-    const { api, handlers, logged } = fakeApi({ registerAgentToolResultMiddleware: undefined });
+    const { api, handlers, logged } = fallbackApi();
     registerFailproofaiHooks(api, { evaluate: instructing, reminders: createReminderStore() });
     expect(await handlers.get("before_tool_call")!(call, ctx)).toBeUndefined();
+    await handlers.get("after_tool_call")!(ranCall, ctx);
     expect(logged.join("\n")).toContain("could not deliver a policy reminder");
   });
 

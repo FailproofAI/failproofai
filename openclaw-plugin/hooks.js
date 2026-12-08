@@ -17,7 +17,7 @@
  * turn-end gate is the exception — a revise cannot bring the daemon back, so
  * forcing one would loop the turn instead of protecting anything.
  */
-import { createReminderStore, reminderFromVerdict } from "./instruct-reminder.js";
+import { boundedReminderText, createReminderStore } from "./instruct-reminder.js";
 import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
@@ -103,26 +103,37 @@ function registerReminderMiddleware(api, reminders) {
   }
 }
 
-/** An OpenClaw without tool-result middleware: the reminder reaches the model
- *  on the next turn instead. The call itself is never blocked for it. */
-function queueNextTurnReminder(api, verdict, payload, ctx) {
-  const reminder = reminderFromVerdict(verdict);
-  const line = `[FailproofAI policy reminder (${reminder.policies})] ${reminder.reason}`;
+/**
+ * An OpenClaw without tool-result middleware: once after_tool_call has seen
+ * the call run (`claimed` comes from reminders.takeAfterRun, which returns
+ * nothing for a call another plugin blocked), queue its reminder for the next
+ * turn. The call itself is never blocked for it. A reminder the host does not
+ * take is logged, so it is never silently lost.
+ */
+function queueNextTurnReminder(api, claimed, payload, ctx) {
+  const text = boundedReminderText(claimed.reminders);
   const owner = api?.session?.workflow ?? api;
   const enqueue = api?.session?.workflow?.enqueueNextTurnInjection ?? api?.enqueueNextTurnInjection;
   const sessionKey = (ctx || {}).sessionKey ?? (payload || {}).sessionKey;
+  const undelivered = (why) => logFailure(api, "after_tool_call", `${why}: ${text}`);
   if (typeof enqueue !== "function" || !sessionKey) {
-    logFailure(api, "before_tool_call", `could not deliver a policy reminder: ${line}`);
+    undelivered("could not deliver a policy reminder");
     return;
   }
   Promise.resolve()
     .then(() => enqueue.call(owner, {
       sessionKey,
       ...(ctx?.agentId ? { agentId: ctx.agentId } : {}),
-      text: `${line} — this applies to a tool call that already ran.`,
-      idempotencyKey: `failproofai:${reminder.policies}:${reminder.reason}`.slice(0, 200),
+      text,
+      idempotencyKey: `failproofai:${text}`.slice(0, 200),
     }))
-    .catch((err) => logFailure(api, "before_tool_call", `could not queue a policy reminder: ${err?.message ?? String(err)}`));
+    .then((res) => {
+      // The host can refuse without throwing (OpenClaw caps distinct pending
+      // injections per plugin and session).
+      if (res && res.enqueued === false) undelivered("OpenClaw did not queue a policy reminder");
+      else claimed.commit();
+    })
+    .catch((err) => undelivered(`could not queue a policy reminder (${err?.message ?? String(err)})`));
 }
 
 const blockedReason = (message) => `FailproofAI could not check this call, so it was blocked: ${message}`;
@@ -175,8 +186,9 @@ export function registerFailproofaiHooks(api, {
         return { block: true, blockReason: verdict.reason || "Blocked by failproofai" };
       }
       if (verdict.permission === "instruct") {
-        if (resultMiddleware) reminders.put(verdict, payload, ctx);
-        else queueNextTurnReminder(api, verdict, payload, ctx);
+        // Delivered on the result by the middleware, or, without one, queued
+        // by after_tool_call once the call has actually run.
+        reminders.put(verdict, payload, ctx);
       }
       return undefined;
     },
@@ -238,6 +250,10 @@ export function registerFailproofaiHooks(api, {
           reason: p.reason,
           hook_event_name: event,
         });
+        if (event === "after_tool_call" && !resultMiddleware) {
+          const claimed = reminders.takeAfterRun(payload, ctx);
+          if (claimed) queueNextTurnReminder(api, claimed, payload, ctx);
+        }
         if (event === "session_end") {
           reminders.clear(payload, ctx);
           workspace.clear(payload, ctx);

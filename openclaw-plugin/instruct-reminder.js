@@ -372,6 +372,10 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   // attached once per session run, so a run that repeats the command does not
   // repeat the text.
   const delivered = new Map();
+  // copyDelivered: the same keys, for reminders shown on a tool_call wrapper's
+  // result as COPIES (see claim). Kept apart from `delivered` so a copy is
+  // shown once per run without ever suppressing its source call's own result.
+  const copyDelivered = new Map();
   // A session's secret reminder tag is derived, not stored: an HMAC of its
   // session key under a random secret this store makes once per process. So a
   // tag a prompt named can never be evicted before that prompt's results
@@ -505,27 +509,38 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     const run = entry?.run || runOf(e, ctx);
     const scoped = Boolean(runScope && run);
     const key = scoped ? runKey(runScope, run) : "";
-    const carried = scoped ? carry.get(key)?.reminders ?? [] : [];
+    const held = scoped ? carry.get(key) : undefined;
+    const carried = held?.reminders ?? [];
+    // A copy keeps its provenance through the carry, so delivering it later
+    // still never counts as its source call's own delivery.
+    for (const k of held?.copiedKeys ?? []) copied.add(k);
+    // The call's own reminder is its own, whatever a carried copy says.
+    for (const r of own?.reminders ?? []) copied.delete(reminderKey(r));
     const seen = new Set();
     const fresh = [...filed, ...carried].filter((r) => {
       const k = reminderKey(r);
       if (seen.has(k)) return false;
       seen.add(k);
-      return !scoped || !delivered.has(deliveryKey(runScope, run, r));
+      if (!scoped) return true;
+      const dk = deliveryKey(runScope, run, r);
+      if (delivered.has(dk)) return false;
+      // A copy is shown once per run however many wrappers repeat the command.
+      return !(copied.has(k) && copyDelivered.has(dk));
     });
     if (fresh.length === 0) return undefined;
     const commit = () => {
       for (const n of nested) if (n.callId) n.copied = true;
       if (!scoped) return;
       for (const r of fresh) {
-        if (copied.has(reminderKey(r))) continue;
-        boundedSet(delivered, deliveryKey(runScope, run, r), true, MAX_DELIVERED);
+        const target = copied.has(reminderKey(r)) ? copyDelivered : delivered;
+        boundedSet(target, deliveryKey(runScope, run, r), true, MAX_DELIVERED);
       }
       carry.delete(key);
     };
     const release = () => {
       if (!scoped) return;
-      boundedSet(carry, key, { reminders: fresh, expiresAt: now() + ttlMs }, MAX_PENDING);
+      const copiedKeys = fresh.map(reminderKey).filter((k) => copied.has(k));
+      boundedSet(carry, key, { reminders: fresh, copiedKeys, expiresAt: now() + ttlMs }, MAX_PENDING);
     };
     // The session that filed the call names the tag: the middleware context
     // may carry only a sessionId, which would give a tag the prompt never named.
@@ -629,6 +644,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         if (!scope) return;
         for (const entry of [...order]) if (entry.scope === scope) remove(entry);
         for (const key of delivered.keys()) if (key.startsWith(`${scope}\0`)) delivered.delete(key);
+        for (const key of copyDelivered.keys()) if (key.startsWith(`${scope}\0`)) copyDelivered.delete(key);
         for (const key of carry.keys()) if (key.startsWith(`${scope}\0`)) carry.delete(key);
       } catch { /* nothing to clear */ }
     },
@@ -651,7 +667,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v14");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v15");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

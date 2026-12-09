@@ -164,6 +164,33 @@ describe("OpenClaw instruct reminder store", () => {
       expect(standaloneOut.result.content[0].text).not.toContain("INNER_RULE");
     });
 
+    it("shows a copied reminder once per run when identical wrapped calls repeat", () => {
+      // OpenClaw gives inner exec calls ids but runs the middleware on the
+      // wrapper, so each wrapped call files a fresh id-bearing inner entry.
+      const store = createReminderStore();
+      store.put(instruct, { ...call, toolCallId: "inner-1" }, ctx);
+      expect(store.attach(wrapped(), middlewareCtx)).toBeDefined();
+      store.put(instruct, { ...call, toolCallId: "inner-2" }, ctx);
+      expect(store.attach({ ...wrapped(), toolCallId: "outer-call-2" }, middlewareCtx)).toBeUndefined();
+    });
+
+    it("keeps a carried copy from suppressing its source call's own reminder", () => {
+      // The wrapper copies a pending standalone reminder but has no room for
+      // it; the next executed call delivers the carried copy; the standalone
+      // result must still get its own reminder.
+      const store = createReminderStore();
+      store.put(instruct, { ...call, toolCallId: "standalone-call" }, ctx);
+      const full = { content: [{ type: "text", text: "y".repeat(100_000) }, ...Array.from({ length: 199 }, () => ({ type: "text", text: "z" }))] };
+      expect(store.attach({ ...wrapped(), result: full }, middlewareCtx)).toBeUndefined();
+      const later = store.attach(
+        middlewareEvent({ toolCallId: "plain-later", args: { command: "ls" } }), middlewareCtx,
+      ) as { result: typeof result };
+      expect(later.result.content[0].text).toContain("double-check the target branch");
+      const own = store.attach(middlewareEvent({ toolCallId: "standalone-call" }), middlewareCtx) as
+        { result: typeof result };
+      expect(own.result.content[0].text).toContain("double-check the target branch");
+    });
+
     it("consumes an id-less inner entry, which no other result could claim by id", () => {
       const store = createReminderStore();
       store.put(instruct, { toolName: "exec", params: { command: "git commit --amend" } }, ctx);

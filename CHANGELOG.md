@@ -8,6 +8,7 @@
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
 - `failproofai --hook --cli` matches an agent id regardless of case, so `--cli Cursor` answers in Cursor's format instead of Claude Code's, which Cursor ignored; an unrecognised id now prints a warning on stderr and still answers as Claude Code, as before, so no existing hook starts blocking (#1104)
 - The daemon accepts a client request of at most 8 MiB, down from 16 MiB, which halves what 64 large requests can hold (about 1 GB before); every client already caps the payload it sends at 1 MiB, so no real request is refused. It also no longer allocates a frame's whole declared length before the body arrives (#1119)
+- Dashboard: a project-list URL whose `q` keyword holds a stray or broken `%` escape (`?q=100%`) no longer crashes the page; that keyword is kept as typed. A `from`/`to` date the month does not have (`2024-02-30`) is ignored instead of rolling over to the next month (#1137)
 
 ### Dependencies
 

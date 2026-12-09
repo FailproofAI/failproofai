@@ -44,6 +44,16 @@ server.on("error", (err) => {
 
 console.error(`[failproofai-worker] listening on ${socketPath}`);
 
+// Harness packs (tier 2) that declare transcripts: their sessions are tailed
+// here into the SDK spool failproofaid ships. Never allowed to take the
+// worker down: hook evaluation is what this process is for.
+try {
+  const { startHarnessTranscriptCollector } = await import("../src/hooks/harness-pack/transcripts");
+  startHarnessTranscriptCollector();
+} catch (err) {
+  console.error(`[failproofai-worker] harness transcript collection is off: ${err instanceof Error ? err.message : String(err)}`);
+}
+
 function shutdown() {
   server.close(() => process.exit(0));
 }

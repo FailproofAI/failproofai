@@ -961,6 +961,20 @@ landing here.
   missing adapter. `failproofai config` never installs tier-2 hooks.
 - **The daemon needs nothing**: it relays `cli` as a string, and its roster ignores
   ids it does not know.
+- **Transcripts** (optional `transcripts: {roots, match, format}` in the manifest;
+  `transcript-read.ts` pure, `transcripts.ts` I/O): one canonical `TranscriptRecord`
+  sits between a harness's lines and three consumers. The COLLECTOR runs every 30 s
+  in the warm worker (`startHarnessTranscriptCollector`, budgeted per pass), tails
+  files with per-harness byte cursors (`harnesses/cursors/<id>.json`, inode-checked,
+  whole lines only) and writes SDK-format events (`agent_id` = harness id,
+  microsecond timestamps) into `custom-agents/events/`, the spool failproofaid
+  already ships: still no daemon change. Publish-then-advance, so a crash re-reads
+  to byte-identical events the server dedups. The AUDIT (`cli-adapters/harness-packs.ts`)
+  replays the canonicalized tool calls on an unfiltered run. The DASHBOARD
+  (`lib/harness-pack-sessions.ts`) renders records as Claude-shaped lines through
+  `parseLogContent`. `ProjectCli` and the audit's `cli` fields are `HarnessId`.
+  The harnesses repo's kit imports only `transcript-read.ts`, so keep that module
+  free of anything beyond `manifest.ts` and `normalize.ts`.
 - Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),
   `FAILPROOFAI_PACK_BASE_URL` (the release host, shared with policy packs).
 

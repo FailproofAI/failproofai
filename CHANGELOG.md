@@ -5,6 +5,7 @@
 ### Features
 
 - Harness packs: support for agent CLIs failproofai does not ship itself. `failproofai harness add <harness>` installs one from the `FailproofAI/harnesses` repository, where each harness's own community maintains it, and writes its hooks; `harness remove` takes them out, `harness list` shows them, and `failproofai update` moves them to the newest release. A pack maps the CLI's events, tool names and argument keys onto the ones policies are written against and answers in a built-in CLI's format. One that cannot load, or a file call with no path to check, is denied for that harness only. AdaL is the first pack, ported from #614 (#1152)
+- Harness packs can declare where their CLI keeps session transcripts (Claude-shaped JSONL, or read line by line by the pack's adapter). Their sessions then reach FailproofAI Cloud through the daemon's existing event spool, are replayed by `failproofai audit`, and appear in the dashboard's projects and session pages, with tool calls under the same canonical names policies use (#PR)
 
 ### Fixes
 

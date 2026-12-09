@@ -6,14 +6,15 @@
  * set of audit-only detectors. Counts are aggregated per (policy|detector) and
  * rendered as a table to stdout plus a markdown report.
  */
-import type { IntegrationType } from "../hooks/types";
+import type { HarnessId, IntegrationType } from "../hooks/types";
 
 /**
  * A single tool-use event extracted from a transcript, canonicalized to the
  * shape failproofai's policy engine + audit detectors expect.
  */
 export interface NormalizedToolEvent {
-  cli: IntegrationType;
+  /** A tier-1 CLI, or a harness pack's id (tier 2). */
+  cli: HarnessId;
   sessionId: string;
   transcriptPath: string;
   /** Working directory of the session at the time of the event. */
@@ -36,7 +37,8 @@ export interface NormalizedToolEvent {
 
 /** Metadata about a single transcript (one session's JSONL file). */
 export interface TranscriptMetadata {
-  cli: IntegrationType;
+  /** A tier-1 CLI, or a harness pack's id (tier 2). */
+  cli: HarnessId;
   /** Encoded project folder name (e.g. "-home-user-project"). */
   projectName: string;
   sessionId: string;
@@ -122,7 +124,8 @@ export interface AuditCount {
 export interface TranscriptAuditResult {
   /** Cache key: matches TranscriptMetadata.transcriptPath. */
   transcriptPath: string;
-  cli: IntegrationType;
+  /** A tier-1 CLI, or a harness pack's id (tier 2). */
+  cli: HarnessId;
   projectName: string;
   sessionId: string;
   mtimeMs: number;
@@ -151,7 +154,7 @@ export interface AuditResult {
   version: number;
   scannedAt: string;
   scope: {
-    cli: IntegrationType[];
+    cli: HarnessId[];
     projects: string[] | "all";
     since: string | null;
   };
@@ -199,13 +202,14 @@ export type AuditProgress =
   | {
       kind: "discovered";
       /** Every agent the audit covers, in scan order, with how many transcripts it has to scan (0 included). */
-      agents: Array<{ cli: IntegrationType; transcripts: number }>;
+      agents: Array<{ cli: HarnessId; transcripts: number }>;
       /** How many policies each tool call is replayed against: the builtins that can fire on a tool event. */
       policies: number;
     }
   | {
       kind: "transcript";
-      cli: IntegrationType;
+      /** A tier-1 CLI, or a harness pack's id (tier 2). */
+  cli: HarnessId;
       /** This transcript's hits, by policy or detector name. Empty when it found nothing or could not be scanned. */
       hitsByName: Record<string, number>;
     };

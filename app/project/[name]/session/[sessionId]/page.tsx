@@ -14,6 +14,7 @@ import { getCachedFactorySessionLog } from "@/lib/factory-sessions";
 import { getCachedDevinSessionLog } from "@/lib/devin-sessions";
 import { getCachedAntigravitySessionLog } from "@/lib/antigravity-sessions";
 import { getCachedGooseSessionLog } from "@/lib/goose-sessions";
+import { getCachedHarnessPackSessionLog } from "@/lib/harness-pack-sessions";
 import { decodeFolderName } from "@/lib/paths";
 import { limitDepth } from "@/lib/limit-depth";
 import { baseSessionId } from "@/lib/utils/session-id";
@@ -58,7 +59,10 @@ export default async function SessionPage({ params }: SessionPageProps) {
   let entries: LogEntry[] | null = null;
   let rawLines: Record<string, unknown>[] | null = null;
   let error: string | null = null;
-  let cli: "claude" | "codex" | "copilot" | "cursor" | "opencode" | "pi" | "hermes" | "openclaw" | "factory" | "devin" | "antigravity" | "goose" = "claude";
+  let cli: "claude" | "codex" | "copilot" | "cursor" | "opencode" | "pi" | "hermes" | "openclaw" | "factory" | "devin" | "antigravity" | "goose" | "harness-pack" = "claude";
+  // For a harness pack session: its id (the badge) and display name (the header).
+  let packLabel: string | null = null;
+  let packId: string | null = null;
   let externalCwd: string | undefined;
 
   try {
@@ -149,7 +153,17 @@ export default async function SessionPage({ params }: SessionPageProps) {
                             externalCwd = goose.cwd;
                             cli = "goose";
                           } else {
-                            error = "Session log file not found.";
+                            const pack = await getCachedHarnessPackSessionLog(decodedSessionId).catch(() => null);
+                            if (pack) {
+                              entries = pack.entries;
+                              rawLines = pack.rawLines;
+                              externalCwd = pack.cwd;
+                              cli = "harness-pack";
+                              packLabel = pack.displayName;
+                              packId = pack.harness;
+                            } else {
+                              error = "Session log file not found.";
+                            }
                           }
                         }
                       }
@@ -191,7 +205,9 @@ export default async function SessionPage({ params }: SessionPageProps) {
                         ? `Antigravity CLI${externalCwd ? ` · ${externalCwd}` : ""}`
                         : cli === "goose"
                           ? `Goose${externalCwd ? ` · ${externalCwd}` : ""}`
-                          : decodedName;
+                          : cli === "harness-pack"
+                            ? `${packLabel ?? "Harness"}${externalCwd ? ` · ${externalCwd}` : ""}`
+                            : decodedName;
 
   return (
     <main className="min-h-screen bg-background">
@@ -209,7 +225,7 @@ export default async function SessionPage({ params }: SessionPageProps) {
             <h1 className="text-4xl font-bold text-foreground">
               Session Log
             </h1>
-            <CliBadge cli={cli} />
+            <CliBadge cli={cli === "harness-pack" ? (packId ?? cli) : cli} />
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">
@@ -220,7 +236,7 @@ export default async function SessionPage({ params }: SessionPageProps) {
               <span className="font-medium">Session:</span> {decodedSessionId}
               <CopyButton text={decodedSessionId} />
             </p>
-            {entries && rawLines && (
+            {entries && rawLines && cli !== "harness-pack" && (
               <div className="flex items-center gap-4">
                 <p className="text-muted-foreground">
                   <span className="font-medium">{rawLines.length}</span> log lines
@@ -267,7 +283,9 @@ export default async function SessionPage({ params }: SessionPageProps) {
                                     ? "Factory Droid"
                                     : cli === "devin"
                                       ? "Devin CLI"
-                                      : "Antigravity CLI"))
+                                      : cli === "harness-pack"
+                                        ? (packLabel ?? "Harness")
+                                        : "Antigravity CLI"))
                 : decodedName
             }
             sessionId={decodedSessionId}

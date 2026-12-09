@@ -132,7 +132,7 @@ export const CACHE_SCHEMA_VERSION = 4;
  * codex 2: Codex code mode (`custom_tool_call` exec / apply_patch) is parsed.
  * Before it every Codex 0.146+ session cached as zero tool calls.
  */
-export const TRANSCRIPT_PARSER_VERSIONS: Partial<Record<IntegrationType, number>> = {
+export const TRANSCRIPT_PARSER_VERSIONS: Partial<Record<IntegrationType, number>> & Record<string, number | undefined> = {
   codex: 2,
 };
 

@@ -7,7 +7,7 @@
  *
  * Add a new CLI by writing a sibling module and registering it here.
  */
-import type { IntegrationType } from "../../hooks/types";
+import type { HarnessId, IntegrationType } from "../../hooks/types";
 import type { NormalizedToolEvent, TranscriptMetadata } from "../types";
 import type { ListOpts } from "./claude";
 
@@ -41,7 +41,8 @@ export interface IncrementalEvents {
 }
 
 export interface CliAdapter {
-  cli: IntegrationType;
+  /** A tier-1 CLI, or a harness pack's id for the adapter packs share. */
+  cli: HarnessId;
   listTranscripts: (opts?: ListOpts) => Promise<TranscriptMetadata[]>;
   streamEvents: (meta: TranscriptMetadata) => Promise<NormalizedToolEvent[]>;
   /**

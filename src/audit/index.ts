@@ -13,7 +13,16 @@ import { ALWAYS_ON_POLICY_NAMES } from "../hooks/self-protection-guard";
 import { readInstalledPacks } from "../hooks/pack-manifest";
 import { getAllPolicies, normalizePolicyName } from "../hooks/policy-registry";
 import { INTEGRATION_TYPES, type IntegrationType } from "../hooks/types";
-import { ADAPTERS } from "./cli-adapters";
+import { ADAPTERS, type CliAdapter } from "./cli-adapters";
+import { listHarnessPackTranscripts, streamHarnessPackEvents } from "./cli-adapters/harness-packs";
+import { isTier1Id } from "../hooks/harness-pack/manifest";
+import type { HarnessId } from "../hooks/types";
+
+/** The adapter for a transcript's agent: tier 1's own, or the one every harness pack shares. */
+function auditAdapterFor(cli: HarnessId): CliAdapter {
+  if (isTier1Id(cli)) return ADAPTERS[cli];
+  return { cli, listTranscripts: listHarnessPackTranscripts, streamEvents: streamHarnessPackEvents };
+}
 import { AUDIT_DETECTORS } from "./detectors";
 import { severityForBuiltin } from "./features";
 import { readCachedTranscript, writeCachedTranscriptResult } from "./cache";
@@ -132,7 +141,7 @@ async function scanOneTranscript(
     rangeByName: {},
   };
 
-  const adapter = ADAPTERS[meta.cli];
+  const adapter = auditAdapterFor(meta.cli);
   // Stream failures must propagate so the orchestrator counts them in
   // `errors` rather than silently returning an empty hits map.
   let events: NormalizedToolEvent[];
@@ -437,6 +446,18 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     }
     allTranscripts.push(...list);
   }
+  // Harness packs (tier 2) that declare transcripts, on an unfiltered audit:
+  // `--cli` names tier-1 agents, so a filtered run means just those.
+  const scannedAgents: HarnessId[] = [...clis];
+  if (!opts.clis) {
+    try {
+      const packs = await listHarnessPackTranscripts({ projects: opts.projects, sinceMs });
+      allTranscripts.push(...packs);
+      for (const meta of packs) if (!scannedAgents.includes(meta.cli)) scannedAgents.push(meta.cli);
+    } catch {
+      // A pack that cannot be read must not fail the audit.
+    }
+  }
 
   // Progress is reported through this and nothing else, so a callback that
   // throws can never reach the scan below — where a throw inside a task would
@@ -449,11 +470,11 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     }
   };
   if (opts.onProgress) {
-    const perAgent = new Map<IntegrationType, number>();
+    const perAgent = new Map<HarnessId, number>();
     for (const meta of allTranscripts) perAgent.set(meta.cli, (perAgent.get(meta.cli) ?? 0) + 1);
     report({
       kind: "discovered",
-      agents: clis.map((cli) => ({ cli, transcripts: perAgent.get(cli) ?? 0 })),
+      agents: scannedAgents.map((cli) => ({ cli, transcripts: perAgent.get(cli) ?? 0 })),
       // The builtins `initReplay` registered that can fire on a tool event. The
       // require-*-before-stop policies match only Stop, which a replay never
       // sends, so counting them would claim checks that never run.
@@ -568,7 +589,7 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     version: 2,
     scannedAt: new Date(startedAt).toISOString(),
     scope: {
-      cli: clis,
+      cli: scannedAgents,
       projects: opts.projects ?? "all",
       since: opts.since ?? null,
     },

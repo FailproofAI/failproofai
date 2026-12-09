@@ -65,7 +65,7 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
   const adapter = mod.default;
   if (!adapter || typeof adapter !== "object") throw new Error(`adapter for ${id} has no default export`);
   const a = adapter as Record<string, unknown>;
-  for (const fn of ["normalize", "encode"] as const) {
+  for (const fn of ["normalize", "encode", "transcript"] as const) {
     if (a[fn] !== undefined && typeof a[fn] !== "function") throw new Error(`adapter for ${id}: ${fn} is not a function`);
   }
   adapterCache.set(digest, adapter as HarnessAdapter);

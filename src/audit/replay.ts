@@ -37,6 +37,7 @@ import {
   setAllPolicies,
 } from "../hooks/policy-registry";
 import type { RegisteredPolicy } from "../hooks/policy-types";
+import { isTier1Id } from "../hooks/harness-pack/manifest";
 import type { SessionMetadata } from "../hooks/types";
 import type { NormalizedToolEvent } from "./types";
 
@@ -205,7 +206,8 @@ export async function replayEvent(event: NormalizedToolEvent): Promise<ReplayHit
     sessionId: event.sessionId,
     transcriptPath: event.transcriptPath,
     cwd: event.cwd,
-    cli: event.cli,
+    // A harness pack's id goes in `harness`; `cli` is a tier-1 protocol only.
+    ...(isTier1Id(event.cli) ? { cli: event.cli } : { harness: event.cli }),
   };
 
   const baseToolPayload: Record<string, unknown> = {

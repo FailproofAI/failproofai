@@ -95,6 +95,34 @@ export interface HarnessCapability {
   evidence: string;
 }
 
+/**
+ * Where a harness keeps its session transcripts, and how to read a line.
+ * Optional: a pack without it is enforced on its hooks and nothing more.
+ *
+ *  - `claude-jsonl`: Claude Code's transcript line shape, read by failproofai.
+ *  - `adapter`: each line goes to the adapter's pure `transcript()` function.
+ */
+export interface HarnessTranscripts {
+  /** Directories under the user's home (`~/…`) searched for transcript files. */
+  roots: string[];
+  /** A transcript file's name ends with this (`.jsonl`, `transcript.jsonl`). */
+  match: string;
+  format: "claude-jsonl" | "adapter";
+}
+
+/**
+ * One thing a transcript line said, in the shape every consumer reads: the
+ * collector (Cloud events), the audit (policy replay) and the dashboard.
+ * `name` and `input` of a tool use are the harness's OWN; the manifest's maps
+ * canonicalize them, exactly as on the hook path.
+ */
+export type TranscriptRecord =
+  | { kind: "session"; sessionId?: string; cwd?: string; timestamp?: string }
+  | { kind: "user"; timestamp: string; text: string }
+  | { kind: "assistant"; timestamp: string; text?: string; model?: string }
+  | { kind: "tool_use"; timestamp: string; id: string; name: string; input: Record<string, unknown> }
+  | { kind: "tool_result"; timestamp: string; id: string; output?: string; error?: string };
+
 export interface HarnessManifest {
   apiVersion: 1;
   id: string;
@@ -116,6 +144,7 @@ export interface HarnessManifest {
   /** Payload path (`a.b`, `a[0]`) → canonical field, applied before anything else. */
   payloadFields: Record<string, string>;
   capabilities: Partial<Record<HookEventType, HarnessCapability>>;
+  transcripts?: HarnessTranscripts;
 }
 
 /** The canonical shape a pack's adapter receives and returns. */
@@ -147,6 +176,11 @@ export interface HarnessAdapter {
     policyNames: string[];
     answer: { exitCode: number; stdout: string; stderr: string };
   }): { exitCode: number; stdout: string; stderr: string } | undefined;
+  /**
+   * One transcript line → what it said. Only with `transcripts.format:
+   * "adapter"`. Pure, like the rest: it is handed the line, never the file.
+   */
+  transcript?(line: string, ctx: { path: string; sessionId: string; lineNumber: number }): TranscriptRecord[];
 }
 
 const TIER1 = new Set<string>(INTEGRATION_TYPES);
@@ -309,6 +343,19 @@ export function parseHarnessManifest(value: unknown): HarnessManifest {
     }
   }
 
+  let transcripts: HarnessTranscripts | undefined;
+  if (value.transcripts !== undefined) {
+    const t = value.transcripts;
+    if (!isObject(t)) fail(id, "transcripts must be an object");
+    if (!Array.isArray(t.roots) || t.roots.length === 0 || t.roots.length > 8) fail(id, "transcripts.roots must list 1 to 8 directories");
+    const roots = (t.roots as unknown[]).map((r) => transcriptRoot(id, r));
+    if (typeof t.match !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(t.match)) {
+      fail(id, "transcripts.match must be a file-name ending such as .jsonl");
+    }
+    if (t.format !== "claude-jsonl" && t.format !== "adapter") fail(id, `transcripts.format must be "claude-jsonl" or "adapter"`);
+    transcripts = { roots, match: t.match as string, format: t.format };
+  }
+
   return {
     apiVersion: 1,
     id,
@@ -324,5 +371,16 @@ export function parseHarnessManifest(value: unknown): HarnessManifest {
     toolInputs,
     payloadFields,
     capabilities,
+    ...(transcripts ? { transcripts } : {}),
   };
+}
+
+/** A transcript root: under the user's home only, no `..`, read but never written. */
+function transcriptRoot(id: string, v: unknown): string {
+  if (typeof v !== "string" || !v.startsWith("~/")) fail(id, "transcripts.roots entries must start with ~/");
+  const rest = (v as string).slice(2);
+  if (rest === "" || rest.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
+    fail(id, `transcripts root ${JSON.stringify(v)} must name a directory under ~/ with no empty, . or .. segments`);
+  }
+  return v as string;
 }

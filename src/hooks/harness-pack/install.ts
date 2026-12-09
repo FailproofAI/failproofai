@@ -46,7 +46,11 @@ function isOurs(entry: unknown, id: string): boolean {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   const e = entry as Record<string, unknown>;
   const command = typeof e.command === "string" ? e.command : "";
-  return command.includes("failproofai") && new RegExp(`--hook \\S+ --cli ${id}(\\s|$)`).test(command);
+  // The shape alone, not the binary's name: a user-scope hook runs the
+  // installed binary by its full path, which need not contain "failproofai"
+  // (an override, a renamed or relocated install), and requiring it left
+  // such hooks behind on `remove` and duplicated them on a re-add.
+  return new RegExp(`(^|\\s)--hook \\S+ --cli ${id}(\\s|$)`).test(command);
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

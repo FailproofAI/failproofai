@@ -287,6 +287,16 @@ describe("harness hook writers", () => {
     expect(list[0].command).toContain("--cli adal");
   });
 
+  it("finds its own hooks whatever the installed binary is called", () => {
+    const settings: Record<string, unknown> = {};
+    writeHarnessHooks(m, settings, "user", "/opt/tools/fp-renamed");
+    writeHarnessHooks(m, settings, "user", "/opt/tools/fp-renamed");
+    const hooks = settings.hooks as Record<string, Array<{ hooks: unknown[] }>>;
+    expect(hooks.PreToolUse).toHaveLength(1);
+    expect(removeHarnessHooks(m, settings)).toBe(Object.keys(m.events).length);
+    expect(settings.hooks).toBeUndefined();
+  });
+
   it("leaves another harness's (or a tier-1 CLI's) marked entries alone", () => {
     const settings: Record<string, unknown> = {
       hooks: {

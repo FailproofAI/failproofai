@@ -77,9 +77,13 @@ const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pac
 const harnessDir = process.env.FAILPROOFAI_HARNESS_DIR!;
 
 function install(records: Record<string, unknown>): void {
-  mkdirSync(harnessDir, { recursive: true });
-  writeFileSync(join(harnessDir, "installed.json"), JSON.stringify({ version: 1, harnesses: records }));
+  mkdirSync(join(harnessDir, "records"), { recursive: true });
+  for (const [id, r] of Object.entries(records)) {
+    writeFileSync(join(harnessDir, "records", `${id}.json`), JSON.stringify(r));
+  }
 }
+
+const recordFile = (id: string) => join(harnessDir, "records", `${id}.json`);
 
 function record(manifest: Record<string, unknown> = ADAL, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -180,7 +184,7 @@ describe("a harness pack on the hook path", () => {
   });
 
   it("denies when the record cannot be read at all", async () => {
-    writeFileSync(join(harnessDir, "installed.json"), "{ not json");
+    writeFileSync(recordFile("adal"), "{ not json");
     const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
     expect(out.evaluation?.decision).toBe("deny");
   });
@@ -250,9 +254,9 @@ describe("a harness pack on the hook path", () => {
   });
 
   it("answers an unreadable record in the protocol the sidecar remembers", async () => {
-    install({ adal: record({ ...ADAL, respondAs: "goose" }) });
-    writeFileSync(join(harnessDir, "protocols.json"), JSON.stringify({ adal: "goose" }));
-    writeFileSync(join(harnessDir, "installed.json"), "{ not json");
+    mkdirSync(join(harnessDir, "protocols"), { recursive: true });
+    writeFileSync(join(harnessDir, "protocols", "adal"), "goose\n");
+    writeFileSync(recordFile("adal"), "{ not json");
     const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
     expect(parse(out.stdout)).toMatchObject({ decision: "block" });
   });

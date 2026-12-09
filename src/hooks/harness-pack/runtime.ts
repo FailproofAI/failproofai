@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { RESPOND_AS_IDS, parseHarnessManifest, type HarnessAdapter, type HarnessManifest, type RespondAs } from "./manifest";
-import { adapterPath, readHarnessProtocols, readInstalledHarnesses, sha256, type InstalledHarnessRecord } from "./store";
+import { adapterPath, readHarnessProtocol, readHarnessRecord, sha256, type InstalledHarnessRecord } from "./store";
 
 export type ResolvedHarness =
   | { kind: "ok"; id: string; record: InstalledHarnessRecord; manifest: HarnessManifest; adapter: HarnessAdapter | null }
@@ -37,7 +37,7 @@ function asRespondAs(value: unknown): RespondAs | null {
 function declaredRespondAs(id: string, record: unknown): RespondAs {
   return (
     asRespondAs((record as { manifest?: { respondAs?: unknown } } | undefined)?.manifest?.respondAs) ??
-    asRespondAs(readHarnessProtocols()[id]) ??
+    asRespondAs(readHarnessProtocol(id)) ??
     "claude"
   );
 }
@@ -65,12 +65,14 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
  * be loaded comes back `broken`, with the protocol to deny in.
  */
 export async function resolveHarness(id: string): Promise<ResolvedHarness> {
-  const installed = readInstalledHarnesses();
-  if (installed.state === "unreadable") {
-    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: installed.reason };
+  const read = readHarnessRecord(id);
+  if (read.state === "unreadable") {
+    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: read.reason };
   }
-  const record = installed.records[id];
-  if (!record) return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: `harness ${id} is not installed` };
+  if (read.state === "absent") {
+    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: `harness ${id} is not installed` };
+  }
+  const record = read.record;
   const respondAs = declaredRespondAs(id, record);
   let manifest: HarnessManifest;
   try {

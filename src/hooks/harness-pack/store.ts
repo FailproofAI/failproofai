@@ -3,7 +3,8 @@
  *
  * ## Layout
  *
- *   ~/.failproofai/harnesses/installed.json       which harnesses, and their manifests
+ *   ~/.failproofai/harnesses/records/<id>.json    one harness, with its manifest
+ *   ~/.failproofai/harnesses/protocols/<id>       its respondAs, for when its record cannot be read
  *   ~/.failproofai/harnesses/adapters/<sha>.mjs   adapter modules, content-addressed
  *
  * The manifest is EMBEDDED in the record rather than kept as a file beside it,
@@ -23,13 +24,13 @@
  * ## Never on the hook path
  *
  * Everything that touches the network lives here and is reached only from the
- * `harness` command and `failproofai update`. The hook path reads
- * `installed.json` and the adapter file, nothing else.
+ * `harness` command and `failproofai update`. The hook path reads one
+ * record, its protocol file and its adapter, nothing else.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { harnessesDir, harnessesInstalledFile } from "../fp-home";
+import { harnessesDir } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
 import { HARNESS_SOURCE, harnessIdProblem, parseHarnessManifest, type HarnessManifest } from "./manifest";
 
@@ -63,73 +64,133 @@ export interface InstalledHarnessRecord {
    * not be rolled back. `remove` and the next `update` clean them.
    */
   strays?: Array<{ path: string; schema: HarnessManifest["install"]["schema"] }>;
-}
-
-interface InstalledFile {
-  version: 1;
-  harnesses: Record<string, InstalledHarnessRecord>;
+  /**
+   * Set while (or after) a release is being written to the hook sites and not
+   * every site has taken it yet: an interrupted or partly failed add or
+   * update. `update` treats a pending record as not current and retries.
+   */
+  pending?: boolean;
 }
 
 export function harnessesRoot(): string {
   return process.env.FAILPROOFAI_HARNESS_DIR ?? harnessesDir();
 }
 
-function installedPath(): string {
-  return process.env.FAILPROOFAI_HARNESS_DIR ? resolve(harnessesRoot(), "installed.json") : harnessesInstalledFile();
+/**
+ * One file per harness. Two `harness add` runs for different harnesses never
+ * write the same file, so neither can drop the other's record, and there is no
+ * shared file to lock (an earlier single `installed.json` needed a lock, and
+ * every way of recovering a crashed holder's lock had a takeover race).
+ */
+function recordsDir(): string {
+  return resolve(harnessesRoot(), "records");
+}
+
+export function recordPath(id: string): string {
+  return resolve(recordsDir(), `${id}.json`);
+}
+
+/**
+ * The harness's `respondAs`, kept beside its record. When the record cannot
+ * be read, this is how a broken pack's deny is still written in a format its
+ * harness reads: a Claude-shaped deny is an ALLOW to a harness that answers as
+ * goose or factory.
+ */
+function protocolPath(id: string): string {
+  return resolve(harnessesRoot(), "protocols", id);
 }
 
 export function adapterPath(digest: string): string {
   return resolve(harnessesRoot(), "adapters", `${digest}.mjs`);
 }
 
+/** One harness's record. ABSENT is not installed; UNREADABLE was declared and cannot be known. */
+export type HarnessRecordRead =
+  | { state: "absent" }
+  | { state: "ok"; record: InstalledHarnessRecord }
+  | { state: "unreadable"; reason: string };
+
+export function readHarnessRecord(id: string): HarnessRecordRead {
+  const path = recordPath(id);
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { state: "absent" };
+    return { state: "unreadable", reason: `${path}: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || (parsed as { id?: unknown }).id !== id) {
+      return { state: "unreadable", reason: `${path} is not a record of harness ${id}` };
+    }
+    return { state: "ok", record: parsed as InstalledHarnessRecord };
+  } catch (err) {
+    return { state: "unreadable", reason: `${path}: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/** The respondAs remembered for a harness, or null. */
+export function readHarnessProtocol(id: string): string | null {
+  try {
+    return readFileSync(protocolPath(id), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * What `installed.json` says. Never throws.
- *
- * ABSENT is a machine with no harness packs, which is normal. PRESENT AND
- * UNREADABLE is different: something was declared and cannot be known, so the
- * caller must treat every pack-shaped `--cli` as broken rather than unknown.
+ * Every installed harness. Never throws. `errors` names records that exist and
+ * cannot be read; `state` is unreadable only when the directory itself is.
  */
 export type InstalledHarnesses =
-  | { state: "absent"; records: Record<string, never> }
-  | { state: "ok"; records: Record<string, InstalledHarnessRecord> }
-  | { state: "unreadable"; records: Record<string, never>; reason: string };
+  | { state: "absent"; records: Record<string, never>; errors: Record<string, never> }
+  | { state: "ok"; records: Record<string, InstalledHarnessRecord>; errors: Record<string, string> }
+  | { state: "unreadable"; records: Record<string, never>; errors: Record<string, never>; reason: string };
 
 export function readInstalledHarnesses(): InstalledHarnesses {
-  const path = installedPath();
-  if (!existsSync(path)) return { state: "absent", records: {} };
+  const dir = recordsDir();
+  let names: string[];
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<InstalledFile>;
-    // An array is an object too, and an empty one would read as "nothing
-    // installed": every recorded harness would then be answered as an unknown
-    // agent instead of as a broken one.
-    if (
-      !parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.version !== 1 ||
-      typeof parsed.harnesses !== "object" || !parsed.harnesses || Array.isArray(parsed.harnesses)
-    ) {
-      return { state: "unreadable", records: {}, reason: `${path} is not a harness record this failproofai can read` };
-    }
-    return { state: "ok", records: parsed.harnesses as Record<string, InstalledHarnessRecord> };
+    names = readdirSync(dir);
   } catch (err) {
-    return { state: "unreadable", records: {}, reason: `${path}: ${err instanceof Error ? err.message : String(err)}` };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { state: "absent", records: {}, errors: {} };
+    return { state: "unreadable", records: {}, errors: {}, reason: `${dir}: ${err instanceof Error ? err.message : String(err)}` };
   }
+  const records: Record<string, InstalledHarnessRecord> = {};
+  const errors: Record<string, string> = {};
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const id = name.slice(0, -".json".length);
+    if (harnessIdProblem(id) !== null) continue;
+    const read = readHarnessRecord(id);
+    if (read.state === "ok") records[id] = read.record;
+    else if (read.state === "unreadable") errors[id] = read.reason;
+  }
+  if (Object.keys(records).length === 0 && Object.keys(errors).length === 0) return { state: "absent", records: {}, errors: {} };
+  return { state: "ok", records, errors };
 }
 
 /**
  * Should a `--cli <id>` that is not tier 1 be answered as a harness pack?
  *
- * Yes when it is installed; also yes when the record is unreadable and the id
- * could be a pack, because then the honest answer is "declared and broken",
- * not "never heard of it".
+ * Yes when its record exists, readable or not: an unreadable record is
+ * "declared and broken", which denies, never "never heard of it", which would
+ * answer as claude. Yes too when the records directory itself cannot be read.
  */
 export function isHarnessPackCli(id: string): boolean {
   if (harnessIdProblem(id) !== null) return false;
-  const installed = readInstalledHarnesses();
-  if (installed.state === "unreadable") return true;
-  return Object.prototype.hasOwnProperty.call(installed.records, id);
+  if (existsSync(recordPath(id))) return true;
+  try {
+    readdirSync(recordsDir());
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 function writeAtomic(target: string, bytes: Buffer | string): void {
-  const temp = `${target}.${process.pid}.tmp`;
+  const temp = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(temp, bytes);
@@ -140,147 +201,21 @@ function writeAtomic(target: string, bytes: Buffer | string): void {
   }
 }
 
-function protocolsPath(): string {
-  return resolve(harnessesRoot(), "protocols.json");
-}
-
-/**
- * Each installed harness's `respondAs`, kept beside the record. When
- * `installed.json` cannot be read, this is how a broken pack's deny is still
- * written in a format its harness reads: a Claude-shaped deny is an ALLOW to a
- * harness that answers as goose or factory.
- */
-export function readHarnessProtocols(): Record<string, string> {
-  try {
-    const parsed = JSON.parse(readFileSync(protocolsPath(), "utf8")) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeInstalled(records: Record<string, InstalledHarnessRecord>): void {
-  const body: InstalledFile = { version: 1, harnesses: records };
-  const protocols: Record<string, string> = {};
-  for (const [id, r] of Object.entries(records)) {
-    const respondAs = (r.manifest as { respondAs?: unknown } | undefined)?.respondAs;
-    if (typeof respondAs === "string") protocols[id] = respondAs;
-  }
-  // The sidecar first: a crash between the two leaves an entry for a harness
-  // the record does not name yet, which nothing reads.
-  writeAtomic(protocolsPath(), JSON.stringify(protocols, null, 2) + "\n");
-  writeAtomic(installedPath(), JSON.stringify(body, null, 2) + "\n");
-}
-
-const LOCK_STALE_MS = 30_000;
-const LOCK_WAIT_MS = 10_000;
-
-/** What a lock file holds, read from one open file so its age and its token are the same lock's. */
-function readLock(lock: string): { token: string; ageMs: number } | null {
-  let fd: number;
-  try {
-    fd = openSync(lock, "r");
-  } catch {
-    return null;
-  }
-  try {
-    return { token: readFileSync(fd, "utf8"), ageMs: Date.now() - fstatSync(fd).mtimeMs };
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/**
- * Take a stale lock away, but only the one that was judged stale.
- *
- * Deleting it by name is a race: several processes can judge it stale, and a
- * late one deletes the FRESH lock an earlier one has just created. So takeover
- * goes through a second, exclusive lock (`<lock>.reap`): only its holder may
- * remove the main lock, and only after re-reading it under the reap lock and
- * finding the same token, still stale. A process that judged the old lock
- * stale and arrives after someone else took over finds a fresh token and
- * leaves it alone. The reap lock is held for microseconds; one older than the
- * stale limit belongs to a crashed reaper and is cleared.
- *
- * Returns true when the main lock was removed (the caller retries at once).
- * Exported for the test that forces the interleaving.
- */
-export function reapStaleLock(lock: string, judged: string, self: string): boolean {
-  const reaper = `${lock}.reap`;
-  try {
-    writeFileSync(reaper, self, { flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    const held = readLock(reaper);
-    if (held && held.ageMs > LOCK_STALE_MS) rmSync(reaper, { force: true });
-    return false;
-  }
-  try {
-    const current = readLock(lock);
-    if (current === null) return true;
-    if (current.token !== judged || current.ageMs <= LOCK_STALE_MS) return false;
-    rmSync(lock, { force: true });
-    return true;
-  } finally {
-    rmSync(reaper, { force: true });
-  }
-}
-
-/**
- * Run a read-modify-write of `installed.json` holding a cross-process lock.
- * Two `harness add` runs at once would otherwise each write their own snapshot
- * and the second would drop the first one's record, leaving its hooks answered
- * as an unknown agent. The lock holds a token unique to its holder: release
- * removes only a lock that still holds that token, and a lock older than 30 s
- * (a crashed holder) is taken over through `reapStaleLock`.
- */
-export function withInstalledLock<T>(fn: () => T): T {
-  const lock = resolve(harnessesRoot(), "installed.lock");
-  mkdirSync(dirname(lock), { recursive: true });
-  const token = `${process.pid}-${randomBytes(8).toString("hex")}`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  const nap = new Int32Array(new SharedArrayBuffer(4));
-  for (;;) {
-    try {
-      writeFileSync(lock, token, { flag: "wx" });
-      break;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    }
-    const held = readLock(lock);
-    if (held === null) continue;
-    if (held.ageMs > LOCK_STALE_MS && reapStaleLock(lock, held.token, token)) continue;
-    if (Date.now() > deadline) throw new Error(`another failproofai is changing ${installedPath()}; try again`);
-    Atomics.wait(nap, 0, 0, 50);
-  }
-  try {
-    return fn();
-  } finally {
-    if (readLock(lock)?.token === token) rmSync(lock, { force: true });
-  }
-}
-
 /** Record (or replace) one harness. The adapter file must already be in place. */
 export function recordInstalledHarness(record: InstalledHarnessRecord): void {
-  withInstalledLock(() => {
-    const current = readInstalledHarnesses();
-    if (current.state === "unreadable") throw new Error(current.reason);
-    writeInstalled({ ...current.records, [record.id]: record });
-  });
+  const respondAs = (record.manifest as { respondAs?: unknown } | undefined)?.respondAs;
+  // The protocol first: a crash between the two leaves a protocol for a
+  // harness with no record yet, which nothing reads.
+  if (typeof respondAs === "string") writeAtomic(protocolPath(record.id), respondAs + "\n");
+  writeAtomic(recordPath(record.id), JSON.stringify(record, null, 2) + "\n");
 }
 
 /** Forget one harness. Returns the record it removed, or null. */
 export function forgetInstalledHarness(id: string): InstalledHarnessRecord | null {
-  return withInstalledLock(() => {
-    const current = readInstalledHarnesses();
-    if (current.state === "unreadable") throw new Error(current.reason);
-    const record = current.records[id];
-    if (!record) return null;
-    const rest = { ...current.records };
-    delete rest[id];
-    writeInstalled(rest);
-    return record;
-  });
+  const read = readHarnessRecord(id);
+  rmSync(recordPath(id), { force: true });
+  rmSync(protocolPath(id), { force: true });
+  return read.state === "ok" ? read.record : null;
 }
 
 export function sha256(bytes: Buffer | string): string {

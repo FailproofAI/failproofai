@@ -23,22 +23,17 @@ function createEnv(harness: Record<string, unknown> | null, enabled: string[]) {
   writeFileSync(resolve(cwd, ".failproofai", "policies-config.json"), JSON.stringify({ enabledPolicies: enabled }));
   installPolicyPackFixture(home, enabled);
   if (harness) {
-    const dir = resolve(home, ".failproofai", "harnesses");
+    const dir = resolve(home, ".failproofai", "harnesses", "records");
     mkdirSync(dir, { recursive: true });
     writeFileSync(
-      resolve(dir, "installed.json"),
+      resolve(dir, "adal.json"),
       JSON.stringify({
-        version: 1,
-        harnesses: {
-          adal: {
-            id: "adal",
-            version: "abc123def456",
-            source: "FailproofAI/harnesses",
-            manifest: harness,
-            installedAt: "2026-12-09T00:00:00.000Z",
-            hooks: [{ scope: "user" }],
-          },
-        },
+        id: "adal",
+        version: "abc123def456",
+        source: "FailproofAI/harnesses",
+        manifest: harness,
+        installedAt: "2026-12-09T00:00:00.000Z",
+        hooks: [{ scope: "user" }],
       }),
     );
   }

@@ -928,8 +928,8 @@ landing here.
   An optional `adapter.mjs` of pure functions (`normalize`, `encode`) covers the rest.
   Validation REFUSES; it never drops a mapping, because a dropped mapping is a
   policy that silently stops matching.
-- **Hook path** (`handler.ts`): a non-tier-1 `--cli` that `installed.json` records
-  is resolved (`runtime.ts`), normalized (`normalize.ts`, the same function the
+- **Hook path** (`handler.ts`): a non-tier-1 `--cli` with a record under
+  `~/.failproofai/harnesses/records/` is resolved (`runtime.ts`), normalized (`normalize.ts`, the same function the
   harnesses repo's conformance kit runs), and evaluated with `session.cli` =
   `respondAs`, so every verdict shape in `policy-evaluator.ts` is reused unchanged.
   Attribution (activity `integration`, telemetry `cli`, a pack's `clis` scoping)
@@ -945,10 +945,15 @@ landing here.
   that no record names still answers as claude with a warning, as before.
 - **Install / update** (`store.ts`, `install.ts`, `cli.ts`): fetched only from
   `FailproofAI/harnesses` releases (SHA-12 tags, `catalog.json`, `<id>.harness.json`,
-  `<id>.adapter.mjs`, `SHA256SUMS`), verified before anything is written; the
-  manifest is embedded in `~/.failproofai/harnesses/installed.json` and adapters are
-  content-addressed beside it. `failproofai update` refreshes installed packs
-  (`refreshHarnessPacks`). `failproofai config` never installs tier-2 hooks.
+  `<id>.adapter.mjs`, `SHA256SUMS`), verified before anything is written. One
+  record per harness (`records/<id>.json`, manifest embedded), its `respondAs` in
+  `protocols/<id>` so an unreadable record still denies in the right format, and
+  adapters content-addressed under `adapters/`. One file per harness is what makes
+  concurrent adds safe with no lock: every lock-recovery scheme tried had a
+  takeover race. The record is written BEFORE any hook and stays `pending` until
+  every site has taken the release; a site that failed to move leaves its old
+  location in `strays`. `update` (`refreshHarnessPacks`) retries anything pending,
+  stray, or with a missing adapter. `failproofai config` never installs tier-2 hooks.
 - **The daemon needs nothing**: it relays `cli` as a string, and its roster ignores
   ids it does not know.
 - Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),

@@ -227,7 +227,6 @@ describe("HOME_CLASSES", () => {
     // would delete a session. Classify the children.
     fpcliDir: "fpcliDir",
     packsInstalledFile: "packsDir",
-    harnessesInstalledFile: "harnessesDir",
     packArtifactsDir: "packsDir",
     otelAgentStateFile: "otelAgentStateDir",
   };

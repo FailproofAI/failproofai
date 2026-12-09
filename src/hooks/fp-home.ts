@@ -253,13 +253,10 @@ export const packArtifactsDir = (home?: string) => resolve(packsDir(home), "arti
 /**
  * Installed harness packs: support for agent CLIs failproofai does not ship
  * (tier 2), fetched from `FailproofAI/harnesses` by `harness add`.
- * `installed.json` records each harness and embeds its manifest; an adapter
- * module, when a harness ships one, sits content-addressed beside it.
+ * One record per harness under `records/`, embedding its manifest; an adapter
+ * module, when a harness ships one, sits content-addressed under `adapters/`.
  */
 export const harnessesDir = (home?: string) => resolve(failproofaiHome(home), "harnesses");
-
-/** Which harness packs are installed. Written last and atomically. */
-export const harnessesInstalledFile = (home?: string) => resolve(harnessesDir(home), "installed.json");
 
 // ── Collector ────────────────────────────────────────────────────────────────
 
@@ -722,7 +719,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // state.
   { path: packsDir, class: "refetchable" },
   // Installed harness packs, re-fetched by `harness add`. A reset that drops
-  // this record leaves the harness's own hook entries in place; those then
+  // these records leaves the harness's own hook entries in place; those then
   // answer in Claude's format with a warning, as any unknown `--cli` does,
   // until the harness is added again.
   { path: harnessesDir, class: "refetchable" },

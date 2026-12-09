@@ -91,8 +91,8 @@ type Stray = NonNullable<InstalledHarnessRecord["strays"]>[number];
 interface Reconciled {
   sites: HookSite[];
   errors: string[];
-  /** Undo every site this run MOVED (a changed path or layout, or a dropped scope). */
-  rollback?: () => Promise<Stray[]>;
+  /** Old locations of sites that failed to move: their hooks may still be there. */
+  strays: Stray[];
 }
 
 async function reconcileHookSites(
@@ -103,48 +103,25 @@ async function reconcileHookSites(
 ): Promise<Reconciled> {
   const kept: HookSite[] = [];
   const errors: string[] = [];
-  const moved: HookSite[] = [];
+  const strays: Stray[] = [];
   for (const site of sites) {
     const newPath = harnessSettingsPath(next, site.scope, site.cwd);
+    const oldPath = prior ? harnessSettingsPath(prior, site.scope, site.cwd) : null;
+    const moves = prior !== null && oldPath !== null && (oldPath !== newPath || prior.install.schema !== next.install.schema);
     try {
-      if (prior) {
-        const oldPath = harnessSettingsPath(prior, site.scope, site.cwd);
-        if (oldPath && (oldPath !== newPath || prior.install.schema !== next.install.schema)) {
-          moved.push(site);
-          uninstallHarnessHooks(prior, site.scope, site.cwd);
-        }
-      }
+      if (moves) uninstallHarnessHooks(prior!, site.scope, site.cwd);
       if (!newPath) continue;
       installHarnessHooks(next, site.scope, site.scope === "user" ? await binaryPath() : "", site.cwd);
       kept.push(site);
     } catch (err) {
-      kept.push(site);
-      errors.push(`${newPath ?? site.scope}: ${errText(err)}`);
+      // Kept, so the next update writes it again; and if it was moving, its
+      // old location is remembered, since the record now names the new one.
+      if (newPath) kept.push(site);
+      if (moves) strays.push({ path: oldPath!, schema: prior!.install.schema });
+      errors.push(`${newPath ?? oldPath ?? site.scope}: ${errText(err)}`);
     }
   }
-  // When the run fails and the prior record comes back, a moved site has to
-  // come back too: otherwise its hooks sit where the restored manifest does
-  // not look, and `remove` would forget the record and leave them behind.
-  const rollback = async (): Promise<Stray[]> => {
-    const strays: Stray[] = [];
-    if (!prior) return strays;
-    for (const site of moved) {
-      const newPath = harnessSettingsPath(next, site.scope, site.cwd);
-      try {
-        if (newPath) uninstallHarnessHooksAt(next, newPath, next.install.schema);
-      } catch {
-        if (newPath) strays.push({ path: newPath, schema: next.install.schema });
-      }
-      try {
-        installHarnessHooks(prior, site.scope, site.scope === "user" ? await binaryPath() : "", site.cwd);
-      } catch {
-        // The prior location stays as the failed move left it; the next
-        // update moves it again.
-      }
-    }
-    return strays;
-  };
-  return { sites: kept, errors, rollback };
+  return { sites: kept, errors, strays };
 }
 
 /** Take this harness's hooks out of every recorded stray file. Returns the ones that could not be cleaned. */
@@ -161,37 +138,45 @@ function cleanStrays(manifest: HarnessManifest, strays: Stray[] | undefined): St
 }
 
 /**
- * The record first, then the hooks. A hook that fires before its harness is
- * recorded is answered as an unknown agent (Claude's format, a warning, no
- * pack checks), so the record must already name the new manifest when the
- * first hook is written. When any site fails, the prior record is put back
- * (or a first install's record removed), so nothing is left marked current
- * that is not, and the next `update` retries every site.
+ * The record first, then the hooks, so a hook never fires for a harness or an
+ * event the record does not know (that call would be answered as an unknown
+ * agent, or as an unmapped event, and let through).
+ *
+ * The new record is written PENDING and stays pending until every site has
+ * taken the release. An update interrupted half way, or one where a site
+ * failed, therefore leaves a record that names every event any site may now
+ * fire (so those calls are checked, never unmapped) and that `update` treats
+ * as not current, retrying every site. The old location of a site that failed
+ * to move is recorded as a stray, so `remove` still finds its hooks. A first
+ * install that fails is forgotten again: it wrote no hook.
  */
 async function withRecordFirst(
   next: InstalledHarnessRecord,
   prior: InstalledHarnessRecord | undefined,
   work: () => Promise<Reconciled>,
 ): Promise<Reconciled> {
-  recordInstalledHarness(next);
+  recordInstalledHarness({ ...next, pending: true });
   let result: Reconciled;
   try {
     result = await work();
   } catch (err) {
-    result = { sites: next.hooks, errors: [errText(err)] };
+    result = { sites: next.hooks, errors: [errText(err)], strays: [] };
   }
+  const strays = [...(next.strays ?? []), ...result.strays];
   if (result.errors.length > 0) {
     try {
-      const strays = result.rollback ? await result.rollback() : [];
-      if (prior) recordInstalledHarness(strays.length > 0 ? { ...prior, strays: [...(prior.strays ?? []), ...strays] } : prior);
-      else forgetInstalledHarness(next.id);
+      if (!prior) forgetInstalledHarness(next.id);
+      else recordInstalledHarness({ ...next, hooks: result.sites, pending: true, ...(strays.length > 0 ? { strays } : {}) });
     } catch (err) {
-      result.errors.push(`could not restore the previous record: ${errText(err)}`);
+      result.errors.push(`could not record the partial update: ${errText(err)}`);
     }
     return result;
   }
-  // The sites actually kept (a scope the release dropped is gone).
-  if (JSON.stringify(result.sites) !== JSON.stringify(next.hooks)) recordInstalledHarness({ ...next, hooks: result.sites });
+  const done: InstalledHarnessRecord = { ...next, hooks: result.sites };
+  delete done.pending;
+  if (strays.length > 0) done.strays = strays;
+  else delete done.strays;
+  recordInstalledHarness(done);
   return result;
 }
 
@@ -244,7 +229,8 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
   const others = (prior?.hooks ?? []).filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd));
   // A new release replaces the one manifest every site shares, so every site
   // moves with it; on the same release only the new site is written.
-  const sites = prior && prior.version === release.tag ? [hookSite] : [...others, hookSite];
+  const sameRelease = Boolean(prior && prior.version === release.tag && !prior.pending);
+  const sites = sameRelease ? [hookSite] : [...others, hookSite];
   const binaryPath = () => (deps?.binaryPath ? Promise.resolve(deps.binaryPath()) : defaultBinaryPath());
 
   const next: InstalledHarnessRecord = {
@@ -256,12 +242,13 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
     ...(fetched.adapter ? { adapter: { digest: fetched.adapter.digest } } : {}),
     installedAt: new Date().toISOString(),
     hooks: [...others, hookSite],
+    ...(prior?.strays?.length ? { strays: prior.strays } : {}),
   };
   try {
     if (fetched.adapter) storeAdapter(fetched.adapter);
     const reconciled = await withRecordFirst(next, prior, async () => {
       const done = await reconcileHookSites(priorManifest(prior), manifest, sites, binaryPath);
-      return { ...done, sites: prior && prior.version === release.tag ? [...others, ...done.sites] : done.sites };
+      return { ...done, sites: sameRelease ? [...others, ...done.sites] : done.sites };
     });
     if (reconciled.errors.length > 0) {
       return { lines: [kit.fail(`Could not add ${id}: ${reconciled.errors.join("; ")}`)], exitCode: 1 };
@@ -287,6 +274,11 @@ export async function removeHarnessPack(args: string[]): Promise<HarnessPackResu
   const installed = readInstalledHarnesses();
   if (installed.state === "unreadable") return { lines: [kit.fail(installed.reason)], exitCode: 1 };
   const record = installed.records[id];
+  // A record that cannot be read cannot say where its hooks are; forgetting it
+  // would leave them answering as an unknown agent. `harness add` rewrites it.
+  if (!record && installed.state === "ok" && installed.errors[id]) {
+    return { lines: [kit.fail(`${installed.errors[id]}`, `failproofai harness add ${id}`)], exitCode: 1 };
+  }
   if (!record) return { lines: [kit.fail(`No harness named ${id} is installed.`)], exitCode: 1 };
   // Hooks out first: removing the record first would leave hooks answering as
   // an unknown agent in between.
@@ -317,7 +309,8 @@ export function harnessPackListLines(): string[] {
   const installed = readInstalledHarnesses();
   if (installed.state === "unreadable") return ["", kit.head("Harness packs"), kit.fail(installed.reason)];
   const records = Object.values(installed.records);
-  if (records.length === 0) return [];
+  const unreadable = installed.state === "ok" ? Object.entries(installed.errors) : [];
+  if (records.length === 0 && unreadable.length === 0) return [];
   return [
     "",
     kit.head("Harness packs", `${records.length} from ${SOURCE}`),
@@ -329,9 +322,11 @@ export function harnessPackListLines(): string[] {
         } catch (err) {
           status = `broken: ${errText(err)}`;
         }
+        if (status === "ok" && r.pending) status = "update incomplete; run failproofai update";
         return [r.id, `${r.manifest?.displayName ?? r.id} · ${r.manifest?.maintainer?.name ?? "?"} · ${r.version} · ${status}`];
       }),
     ),
+    ...kit.rows(unreadable.map(([id, reason]): [string, string] => [id, `broken: ${reason}`])),
   ];
 }
 
@@ -344,7 +339,8 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
   if (installed.state === "absent") return { lines: [], ok: true, changed: false };
   if (installed.state === "unreadable") return { lines: [`✕ Harness packs: ${installed.reason}`], ok: false, changed: false };
   const records = Object.values(installed.records);
-  if (records.length === 0) return { lines: [], ok: true, changed: false };
+  const unreadable = Object.entries(installed.errors);
+  if (records.length === 0 && unreadable.length === 0) return { lines: [], ok: true, changed: false };
 
   let release: HarnessRelease;
   try {
@@ -356,6 +352,11 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
   const rows: string[] = [];
   let ok = true;
   let changed = false;
+  // Its record cannot say where its hooks are, so update cannot move them.
+  for (const [id, reason] of unreadable) {
+    rows.push(`✕ ${id}  ${reason}; run failproofai harness add ${id}`);
+    ok = false;
+  }
   for (const record of records) {
     if (!release.catalog.some((e) => e.id === record.id)) {
       rows.push(`  ${record.id}  no longer in ${SOURCE}; kept at ${record.version}`);
@@ -365,7 +366,8 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
     // Current only when its manifest still reads and its adapter is still on
     // disk as recorded: the unavailable guard tells the user to run update, so
     // update must be able to repair a missing adapter on the same release.
-    const intact = prior !== null && (!record.adapter || adapterIntact(record.adapter.digest)) && !record.strays?.length;
+    const intact =
+      prior !== null && (!record.adapter || adapterIntact(record.adapter.digest)) && !record.strays?.length && !record.pending;
     if (record.version === release.tag && intact) continue;
     try {
       const fetched = await fetchHarnessPack(release, record.id);

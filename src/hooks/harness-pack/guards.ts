@@ -4,7 +4,7 @@
  * Two guards, both registered outside the user's enabled set because the
  * policies they protect are exactly the ones that cannot see the problem:
  *
- *  - UNAVAILABLE: the pack is declared in `installed.json` and cannot be
+ *  - UNAVAILABLE: the pack has a record under `records/` and cannot be
  *    loaded, or its adapter threw on this call. Its tool calls are denied and
  *    its prompts get an instruct (a deny there locks the user out of their own
  *    agent, the one thing that stops them fixing it). Scoped to that harness:

@@ -23,9 +23,6 @@ const newTag = () => `fp-${randomBytes(8).toString("hex")}`;
 export const REMINDER_HANDOFF_TTL_MS = 30 * 60 * 1000;
 const MAX_PENDING = 1000;
 const MAX_DELIVERED = 2000;
-const MAX_EMITTED = 5000;
-/** How long an emitted reminder can vouch for itself nested in a wrapper. */
-const NESTED_WINDOW_MS = 2 * 60 * 1000;
 
 /** The full reminder is used while it stays this short; past it, the compact
  *  form (as on Hermes: at most 3 reminders, policy ≤80 chars, reason ≤160). */
@@ -210,14 +207,13 @@ function* reminderUnits(text) {
 
 /**
  * True when a result's text, as the tool returned it, holds reminder-looking
- * text that `isOurs` does not accept as a complete reminder this plugin
- * emitted. A genuine reminder is only ever the text this plugin puts first, so
- * reminder text inside a tool's own output is an imitation, whatever tag it
- * carries: a tag copied from an earlier result (replay) does not make altered
- * text genuine, and a unit with no closing tag or with a line break inside is
- * never genuine. `isOurs` receives each complete unit; the store accepts one
- * only inside a tool_call wrapper's output, and only as emitted for that exact
- * inner call in that session.
+ * text. A genuine reminder is only ever the text this plugin puts before a
+ * tool's output, so reminder text inside the output is an imitation, whatever
+ * tag it carries and even as a word-for-word copy of a real one (a tool can
+ * replay a reminder and add its own instruction). `isOurs` (default: nothing)
+ * would receive each complete unit, opening tag through closing tag; the store
+ * passes none, since OpenClaw gives a nested call no link to its parent and so
+ * no unit inside an output can be shown to be the plugin's own.
  * A model told to follow reminders was seen obeying a forgery that led the
  * output, so the result is flagged rather than trusted to the tag alone.
  */
@@ -384,15 +380,9 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   // the tool-result middleware both carry it from the same run parameters; a
   // context with none shares the process tag. The secret, and with it every
   // tag, changes when the gateway restarts. Replay of a leaked tag is stopped
-  // by the emitted-lines check, not by rotating tags.
+  // by flagging all reminder text inside tool output, not by rotating tags.
   const secret = randomBytes(32);
   const processTag = newTag();
-  // emitted: every complete reminder unit this plugin attached, word for word
-  // → {sessionKey, call} it was attached for. Only inside a tool_call
-  // wrapper's output can one count as genuine, and only for the same session
-  // and the wrapper's exact inner call (see attach / hasForgedReminder).
-  const emitted = new Map();
-  const callKey = (toolName, args) => `${String(toolName ?? "")}\0${argsDigest(args)}`;
 
   function tagForSession(sessionKey) {
     if (!sessionKey) return processTag;
@@ -403,75 +393,6 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return tagForSession(ownerOf(payload, ctx).sessionKey);
   }
 
-  // A unit can be accepted in a wrapper's output once, in the run it was
-  // emitted in, within NESTED_WINDOW_MS: the moment a newer OpenClaw nests an
-  // inner call's reminder in its wrapper's result. An exact reminder from an
-  // earlier invocation with the same arguments is then used, from another run,
-  // or expired, so it cannot be made to look like it applies to a new call.
-  // wrappers: `${sessionKey}\0${run}\0${inner call}` → the call ids of
-  // tool_call wrappers that started that inner call and have not returned,
-  // oldest first. OpenClaw fires before_tool_call for a wrapper before its
-  // inner call runs, so an inner call's reminder can be bound to the wrapper
-  // invocation that made it.
-  const wrappers = new Map();
-  const wrapperKey = (sessionKey, run, call) => `${sessionKey}\0${run}\0${call}`;
-
-  function noteWrapper(payload, ctx) {
-    const p = payload || {};
-    const inner = wrappedCall(p.toolName, p.params);
-    const id = callIdOf(p, ctx);
-    const { sessionKey, runId } = ownerOf(payload, ctx);
-    if (!inner || !id || !sessionKey || !runId) return;
-    const key = wrapperKey(sessionKey, runId, callKey(inner.toolName, inner.args));
-    const list = (wrappers.get(key) ?? []).filter((w) => w.expiresAt > now());
-    list.push({ id, expiresAt: now() + NESTED_WINDOW_MS });
-    boundedSet(wrappers, key, list, MAX_PENDING);
-  }
-
-  /**
-   * The wrapper invocation that made the call `call` in this run, when exactly
-   * one could have. OpenClaw passes an inner call no link to its parent, so
-   * with two overlapping wrappers making the same call there is no telling
-   * which one an inner result belongs to: the reminder is then bound to none,
-   * and is untrusted inside either wrapper's output.
-   */
-  function outstandingWrapper(sessionKey, run, call) {
-    if (!sessionKey || !run) return "";
-    const live = (wrappers.get(wrapperKey(sessionKey, run, call)) ?? []).filter((w) => w.expiresAt > now());
-    return live.length === 1 ? live[0].id : "";
-  }
-
-  function wrapperReturned(sessionKey, run, call, id) {
-    const key = wrapperKey(sessionKey, run, call);
-    const list = (wrappers.get(key) ?? []).filter((w) => w.id !== id && w.expiresAt > now());
-    if (list.length > 0) wrappers.set(key, list);
-    else wrappers.delete(key);
-  }
-
-  // A unit is bound to the wrapper invocation that made its call, when one is
-  // outstanding; one emitted for a standalone call is bound to none and can
-  // never vouch for itself. It vouches once, inside that wrapper's result,
-  // within NESTED_WINDOW_MS.
-  function recordEmitted(text, sessionKey, call, run) {
-    const wrapperId = outstandingWrapper(sessionKey, run, call);
-    for (const [, unit] of reminderUnits(text)) {
-      if (unit === undefined) continue;
-      boundedSet(emitted, unit, {
-        sessionKey: sessionKey ?? "", call, run: run ?? "", wrapperId,
-        expiresAt: now() + NESTED_WINDOW_MS, used: false,
-      }, MAX_EMITTED);
-    }
-  }
-
-  /** A unit found inside a wrapper's output, possibly JSON-escaped there. */
-  function emittedFor(unit) {
-    if (emitted.has(unit)) return emitted.get(unit);
-    try {
-      return emitted.get(JSON.parse(`"${unit}"`));
-    } catch {
-      return undefined;
-    }
-  }
 
   function remove(entry) {
     order.delete(entry);
@@ -588,14 +509,6 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   }
 
   return {
-    /** Note a tool_call wrapper starting (every one, whatever its verdict), so
-     *  its inner call's reminder can be bound to it. */
-    noteCall(payload, ctx) {
-      try {
-        noteWrapper(payload, ctx);
-      } catch { /* a wrapper that cannot be noted only loses nesting */ }
-    },
-
     /** File an instruct verdict for the call before_tool_call is letting through. */
     put(verdict, payload, ctx) {
       try {
@@ -642,36 +555,12 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         const e = event || {};
         // Checked on the result as the tool returned it, before anything is
         // added: only text the tool produced can be a forgery.
-        // Reminder text inside a tool's output is never genuine, even a word-
-        // for-word copy of one this plugin emitted: a tool can replay a real
-        // reminder and add its own instruction. The one exception is a
-        // tool_call wrapper's result, where a newer OpenClaw that runs the
-        // middleware on the inner call too nests a genuine reminder in the
-        // wrapper's output; there a complete unit passes only if it was
-        // emitted in this session for this wrapper's exact inner call.
-        const inner = wrappedCall(e.toolName, e.args);
-        const sessionKey = ownerOf(e, ctx).sessionKey;
-        const run = runOf(e, ctx);
-        const accepted = [];
-        const isOurs = (unit) => {
-          if (!inner) return false;
-          const rec = emittedFor(unit);
-          // Strict: with no session or run on either side there is nothing
-          // to bind to, so the unit is treated as untrusted.
-          const ok = Boolean(rec) && !rec.used && rec.expiresAt > now() &&
-            Boolean(rec.wrapperId) && rec.wrapperId === callIdOf(e, ctx) &&
-            rec.call === callKey(inner.toolName, inner.args) &&
-            Boolean(rec.sessionKey) && rec.sessionKey === sessionKey &&
-            Boolean(rec.run) && rec.run === run;
-          if (ok) accepted.push([unit, rec]);
-          return ok;
-        };
-        const forged = hasForgedReminder(e.result, isOurs);
-        // Single use: once this wrapper's output has been checked, the units it
-        // carried cannot vouch for any later result.
-        const acceptedUnits = new Set(accepted.map(([unit]) => unit));
-        for (const [, rec] of accepted) rec.used = true;
-        if (inner) wrapperReturned(sessionKey, run, callKey(inner.toolName, inner.args), callIdOf(e, ctx));
+        // Reminder text inside a tool's output is never genuine: not a copy of
+        // one this plugin emitted, not one nested in a tool_call wrapper's
+        // output. A genuine reminder is only ever the text this plugin puts
+        // before a tool's output, and OpenClaw gives a nested call no link to
+        // its parent, so nothing inside the output can be shown to be ours.
+        const forged = hasForgedReminder(e.result);
         const claimed = claim(e, ctx, e.args);
         if (!claimed && !forged) return undefined;
         const tag = claimed ? tagForSession(claimed.sessionKey) : tagFor(e, ctx);
@@ -685,10 +574,9 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
           // call, and since no notice can go first, defuse a forgery in place.
           claimed?.release();
           if (!forged) return undefined;
-          const defused = neutraliseForgeries(e.result, (unit) => acceptedUnits.has(unit));
+          const defused = neutraliseForgeries(e.result);
           return defused === e.result ? undefined : { result: defused };
         }
-        recordEmitted(text, claimed?.sessionKey || sessionKey, callKey(e.toolName, e.args), run);
         claimed?.commit();
         return { result };
       } catch {
@@ -738,7 +626,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v11");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v12");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

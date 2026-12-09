@@ -612,17 +612,13 @@ closing tag (`[/FailproofAI policy reminder <tag>]`), line breaks in a reason
 replaced by spaces; the protocol says only the text between the tags is the
 rule. Forgery checks work on that unit (opening tag through its closing tag):
 one with no closing tag or a line break inside is never genuine, so lines
-spliced between a copied opening and closing tag are caught. Only inside a
-`tool_call` wrapper's output, where a newer OpenClaw nests a genuine reminder,
-can a complete unit pass, and only if it is bound to that wrapper invocation:
-OpenClaw fires before_tool_call for a wrapper before its inner call, so the
-plugin notes each wrapper (`noteCall`) and binds an inner call's reminder to
-the outstanding wrapper's call id, but only when exactly one matching wrapper
-is outstanding (OpenClaw gives an inner call no parent link, so overlapping
-wrappers with the same inner call are ambiguous); one emitted for a
-standalone call, or an ambiguous one, is bound to none and never vouches. A bound unit also has to match the
-session, run and inner call, and vouches once, within two minutes. A wrapper and its inner tool can each have a
-verdict; both reminders are delivered. When a result has no room for that notice, the forged marker is
+spliced between a copied opening and closing tag are caught. There is no
+exception for a `tool_call` wrapper's output either: OpenClaw gives a nested
+call no link to its parent, so every attempt to recognise a genuine nested
+reminder (by text, session, run, call, or the outstanding wrapper) could be
+beaten by some interleaving, and on 2026.10.5 the middleware never nests one.
+A wrapper and its inner tool can each have a verdict; both reminders are
+delivered on the wrapper's result. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context
 (which may carry only a sessionId). Without result middleware nothing scans

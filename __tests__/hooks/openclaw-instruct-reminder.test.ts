@@ -144,6 +144,26 @@ describe("OpenClaw instruct reminder store", () => {
       expect(store.pendingSize).toBe(0);
     });
 
+    it("never leaves out the wrapper's own inner reminder when a standalone call with the same arguments overlaps", () => {
+      // The standalone call and the wrapper's inner call have the same command
+      // but different pending reminders. Which entry is the wrapper's cannot be
+      // told, so the wrapper shows both, and the standalone keeps its own.
+      const store = createReminderStore();
+      const standalone = { ...instruct, reason: "STANDALONE_RULE", policyName: "s", policyNames: ["s"] };
+      const innerRule = { ...instruct, reason: "INNER_RULE", policyName: "i", policyNames: ["i"] };
+      store.put(standalone, { ...call, toolCallId: "standalone-call" }, ctx);
+      store.put(innerRule, { ...call, toolCallId: "inner-call" }, ctx);
+
+      const wrapperOut = store.attach(wrapped(), middlewareCtx) as { result: typeof result };
+      expect(wrapperOut.result.content[0].text).toContain("INNER_RULE");
+      expect(wrapperOut.result.content[0].text).toContain("STANDALONE_RULE");
+
+      const standaloneOut = store.attach(middlewareEvent({ toolCallId: "standalone-call" }), middlewareCtx) as
+        { result: typeof result };
+      expect(standaloneOut.result.content[0].text).toContain("STANDALONE_RULE");
+      expect(standaloneOut.result.content[0].text).not.toContain("INNER_RULE");
+    });
+
     it("consumes an id-less inner entry, which no other result could claim by id", () => {
       const store = createReminderStore();
       store.put(instruct, { toolName: "exec", params: { command: "git commit --amend" } }, ctx);

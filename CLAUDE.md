@@ -622,7 +622,14 @@ delivered on the wrapper's result. Because the inner match is by tool name and
 arguments only, an id-bearing entry it finds may belong to an unrelated
 standalone call still to return, so the wrapper takes a copy (once per entry,
 not counted as delivered) and leaves the entry for its own result; only an
-id-less entry is consumed. When a result has no room for that notice, the forged marker is
+id-less entry is consumed. It copies EVERY matching entry, so its own inner
+reminder is never the one left out. Accepted trade-off (deliberate, discussed
+on #1151): with a concurrent standalone call running the identical command in
+the same session and run, the wrapper's result can also show that call's
+reminder. The alternative, delivering nothing on wrapped calls until a parent
+link can be proven, would drop every reminder on `tool_call`-wrapped calls,
+which models use routinely. Revisit if OpenClaw starts passing the parent
+call id to an inner call. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context
 (which may carry only a sessionId). Without result middleware nothing scans

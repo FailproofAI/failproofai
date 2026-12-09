@@ -420,13 +420,10 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return (byId.get(callId) ?? []).find((entry) => sameOwner(entry.owner, owner));
   }
 
-  /** A wrapper's inner-call candidate: the oldest same-owner entry under this
-   *  digest that no wrapper has copied yet. */
+  /** A wrapper's inner-call candidates: every same-owner entry under this
+   *  digest that no wrapper has copied yet, oldest first. */
   function findCopyable(digestKey, owner) {
-    for (const entry of queues.get(digestKey) ?? []) {
-      if (!entry.copied && sameOwner(entry.owner, owner)) return entry;
-    }
-    return undefined;
+    return (queues.get(digestKey) ?? []).filter((entry) => !entry.copied && sameOwner(entry.owner, owner));
   }
 
   function find(callId, digestKey, owner) {
@@ -489,12 +486,18 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     // its own result, the copy is not counted as delivered (so it never
     // suppresses that result's reminder), and each entry is copied once. Only
     // an id-less entry, which no other result could claim by id, is consumed.
+    // Every matching entry is copied, not just one: which of them is the
+    // wrapper's own inner call cannot be known, so showing them all is the
+    // only way the wrapper's own reminder is never the one left out. They are
+    // all reminders for this identical command, in this session and run.
     const inner = wrappedCall(e.toolName, args);
-    const nested = inner ? findCopyable(digestKeyOf(scope, inner.toolName, inner.args), owner) : undefined;
-    if (nested && !nested.callId) remove(nested);
-    const entry = own ?? nested;
-    const filed = [...(own?.reminders ?? []), ...(nested?.reminders ?? [])];
-    const copied = new Set(nested?.callId ? nested.reminders.map(reminderKey) : []);
+    const nested = inner ? findCopyable(digestKeyOf(scope, inner.toolName, inner.args), owner) : [];
+    for (const n of nested) if (!n.callId) remove(n);
+    const entry = own ?? nested[0];
+    const filed = [...(own?.reminders ?? []), ...nested.flatMap((n) => n.reminders)];
+    const copied = new Set(nested.filter((n) => n.callId).flatMap((n) => n.reminders.map(reminderKey)));
+    // A reminder the wrapper's own entry also carries is the wrapper's, not a copy.
+    for (const r of own?.reminders ?? []) copied.delete(reminderKey(r));
     // A blocked call delivers nothing: its own reminder claimed a call that
     // did not run, and the run's carry waits for one that does.
     if (unexecuted(e.result)) return undefined;
@@ -512,7 +515,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     });
     if (fresh.length === 0) return undefined;
     const commit = () => {
-      if (nested?.callId) nested.copied = true;
+      for (const n of nested) if (n.callId) n.copied = true;
       if (!scoped) return;
       for (const r of fresh) {
         if (copied.has(reminderKey(r))) continue;
@@ -648,7 +651,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v13");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v14");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

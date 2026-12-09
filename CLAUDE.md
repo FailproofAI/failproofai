@@ -948,12 +948,17 @@ landing here.
   `<id>.adapter.mjs`, `SHA256SUMS`), verified before anything is written. One
   record per harness (`records/<id>.json`, manifest embedded), its `respondAs` in
   `protocols/<id>` so an unreadable record still denies in the right format, and
-  adapters content-addressed under `adapters/`. One file per harness is what makes
-  concurrent adds safe with no lock: every lock-recovery scheme tried had a
-  takeover race. The record is written BEFORE any hook and stays `pending` until
-  every site has taken the release; a site that failed to move leaves its old
-  location in `strays`. `update` (`refreshHarnessPacks`) retries anything pending,
-  stray, or with a missing adapter. `failproofai config` never installs tier-2 hooks.
+  adapters content-addressed under `adapters/`. Different harnesses share no file.
+  add/update/remove of ONE harness hold `withHarnessLock`: Lamport's bakery over
+  per-process ticket files (`locks/<id>/`), because every single-lock-file
+  scheme tried (stale takeover, a reap lock) had a takeover race; a ticket is
+  only ever deleted when its process is dead. The record is written BEFORE any
+  hook and stays `pending`, keeping the manifests it replaces in `previous`,
+  until every site has taken the release: the hook path maps an event the new
+  release dropped through `previous`, and update/remove look for hooks at their
+  locations. An old location that could not be cleaned goes in `strays`.
+  `update` (`refreshHarnessPacks`) retries anything pending, stray, or with a
+  missing adapter. `failproofai config` never installs tier-2 hooks.
 - **The daemon needs nothing**: it relays `cli` as a string, and its roster ignores
   ids it does not know.
 - Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),

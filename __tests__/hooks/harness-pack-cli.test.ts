@@ -7,7 +7,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -340,6 +340,19 @@ describe("the installed record", () => {
     }
   });
 
+  it("treats a project hook location that is not absolute as unreadable, so remove keeps it", async () => {
+    mkdirSync(join(dir(), "records"), { recursive: true });
+    for (const cwd of ["", "relative/dir"]) {
+      writeFileSync(
+        join(dir(), "records", "adal.json"),
+        JSON.stringify({ id: "adal", version: "v", source: "s", manifest: ADAL, installedAt: "t", hooks: [{ scope: "project", cwd }] }),
+      );
+      expect(readInstalledHarnesses().state === "ok" && readInstalledHarnesses().errors.adal).toMatch(/no absolute directory/);
+      expect((await removeHarnessPack(["adal"])).exitCode).toBe(1);
+      expect(existsSync(join(dir(), "records", "adal.json"))).toBe(true);
+    }
+  });
+
   it("treats a record with no hook locations as unreadable, so remove keeps it", async () => {
     mkdirSync(join(dir(), "records"), { recursive: true });
     const { hooks: _hooks, ...noHooks } = { id: "adal", version: "v", source: "s", manifest: ADAL, installedAt: "t", hooks: [] };
@@ -586,7 +599,8 @@ describe("refresh on update", () => {
     const older = { ...record.manifest, events: { ...record.manifest.events, BeforeTool: "PreToolUse" as const } };
     recordInstalledHarness({ ...record, pending: true, previous: [older], strays: [{ path: stray, schema: "claude-nested" }] });
     const res = await refreshHarnessPacks(deps);
-    expect(res.ok).toBe(true);
+    expect(res.ok).toBe(false);
+    expect(text(res.lines)).toMatch(/update incomplete: could not clean .*broken\.json/);
     const after = readInstalledHarnesses().records.adal!;
     expect(after.pending).toBe(true);
     expect(after.previous).toHaveLength(1);
@@ -610,6 +624,16 @@ describe("refresh on update", () => {
     await held;
     await refreshing;
     expect(readInstalledHarnesses().records.adal?.version).toBe("bbbbbbbbbbbb");
+  });
+
+  it("keeps the hooks when a release moves them to another name for the same file", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    symlinkSync(settingsFile(), join(home, ".adal", "alias.json"));
+    const aliased = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/alias.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: aliased }]);
+    expect((await refreshHarnessPacks(deps)).ok).toBe(true);
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--hook PreToolUse --cli adal");
   });
 
   it("cleans hooks left in a recorded stray file on remove", async () => {

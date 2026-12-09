@@ -8,6 +8,7 @@
  * carries it, so two packs sharing a file (or a pack pointed at a tier-1 CLI's
  * own settings) would strip each other's hooks.
  */
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { readJsonFile } from "../integrations";
@@ -200,7 +201,10 @@ export function moveHarnessHooks(
 ): void {
   const from = harnessSettingsPath(prior, scope, cwd);
   const to = harnessSettingsPath(next, scope, cwd);
-  if (from && to && from === to) {
+  // The same FILE, not just the same string: two paths may name one file
+  // through a symlink, and cleaning "the other one" would take the new
+  // hooks out of it again.
+  if (from && to && sameFile(from, to)) {
     const settings = readJsonFile(to);
     removeHarnessHooks(prior, settings);
     writeHarnessHooks(next, settings, scope, binaryPath);
@@ -214,6 +218,18 @@ export function moveHarnessHooks(
   } catch (err) {
     throw new HarnessStrayError(from, prior.install.schema, err);
   }
+}
+
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return resolve(p);
+    }
+  };
+  return real(a) === real(b);
 }
 
 /** Remove from one scope's file. Returns how many entries were removed (0 when the file is absent). */

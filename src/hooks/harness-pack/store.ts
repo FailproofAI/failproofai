@@ -29,7 +29,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { harnessesDir } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
 import { HARNESS_SOURCE, harnessIdProblem, parseHarnessManifest, type HarnessManifest } from "./manifest";
@@ -149,7 +149,11 @@ function recordShapeProblem(r: Record<string, unknown>): string | null {
   for (const site of r.hooks as unknown[]) {
     const s = site as { scope?: unknown; cwd?: unknown } | null;
     if (!s || typeof s !== "object" || (s.scope !== "user" && s.scope !== "project")) return "has a hook location of no known scope";
-    if (s.scope === "project" && typeof s.cwd !== "string") return "has a project hook location with no directory";
+    // Absolute only: a relative or empty one would resolve against wherever
+    // `remove` happens to run, and miss the hooks it was installed with.
+    if (s.scope === "project" && (typeof s.cwd !== "string" || !isAbsolute(s.cwd))) {
+      return "has a project hook location with no absolute directory";
+    }
   }
   if (r.strays !== undefined) {
     if (!Array.isArray(r.strays)) return "has an unreadable list of stray hook files";

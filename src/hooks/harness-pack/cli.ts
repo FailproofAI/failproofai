@@ -495,6 +495,12 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         if (reconciled.errors.length > 0) {
           return { text: `✕ ${id}  could not update: ${reconciled.errors.join("; ")}`, failed: true };
         }
+        // Every site moved, but an old hook file still holds hooks it could
+        // not take out: the record stays pending, and so does this update.
+        const left = readHarnessRecord(id);
+        if (left.state === "ok" && left.record.strays?.length) {
+          return { text: `✕ ${id}  update incomplete: could not clean ${left.record.strays.map((s) => s.path).join(", ")}`, failed: true };
+        }
         return {
           text: record.version === release.tag ? `  ${id}  repaired at ${release.tag}` : `  ${id}  updated ${record.version} → ${release.tag}`,
           failed: false,

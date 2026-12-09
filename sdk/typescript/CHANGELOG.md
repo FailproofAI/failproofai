@@ -4,9 +4,10 @@ The TypeScript telemetry SDK. Released independently of the `failproofai` npm
 package, of its Python sibling `failproofai-sdk`, and of `fp-cloud-cli`, so the
 versions here line up with none of them.
 
-Headings are `## <version> — <YYYY-MM-DD>`, and the section matching the version
-in `src/version.ts` becomes that release's GitHub Release body. A release whose
-section is missing or empty is refused before anything is built.
+Headings are `## <version> — <YYYY-MM-DD>`. Each stable release's section is written
+from its GitHub Release notes (a draft release saved with the tag
+`ts-sdk-v<version>` before publishing), by a pull request the release workflow
+opens afterwards. Pull requests do not add entries here.
 
 ## 0.0.1-beta.4 — 2026-12-02
 

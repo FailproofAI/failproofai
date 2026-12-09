@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Write a release's notes into its package's CHANGELOG, as that version's section.
+
+    changelog-from-release.py <changelog> <version> <notes-file> [<date>]
+
+Each publish workflow's `changelog` job calls this (through
+`.github/workflows/changelog-pr.yml`) after a STABLE release has published, with
+the notes from its GitHub Release. The release notes are the source; the changelog
+is where they are kept in the repository. Pull requests do not edit changelogs.
+
+What it does to the file:
+
+- `## <version> — <date>` with the notes under it. An existing section for that
+  version is REPLACED, heading included, so a re-run with the same notes is a
+  no-op and a re-run with edited notes rewrites only that section.
+- A version with no section yet gets one above the newest existing section, below
+  the file's preamble.
+- Headings in the notes move down until the highest is `###` (`#` -> `###` and
+  `##` -> `####`; notes already written with `### Fixes` stay as they are), so
+  nothing in them reads as a `## <version>` heading to the scripts that parse
+  these files (`scripts/release-announcement.mjs`). Fenced code is left alone.
+- The one-line "`<pkg> <version>` is on PyPI/npm: <url>" header the package
+  workflows put on top of a GitHub Release, and the `---` under it, are dropped:
+  they describe the release page, not the changes.
+
+The version is matched up to the next space, so `1.0.21` never matches
+`1.0.21-beta.0` and `0.0.1b1` never matches `0.0.1b10`.
+
+Stdlib only: it runs in a job that holds a token that can push a branch, and that
+job installs nothing.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from datetime import datetime, timezone
+
+# The header the package workflows write above the notes on the release page.
+_RELEASE_HEADER = re.compile(r"\A\s*`[^`\n]+` is on (?:PyPI|npm): \S+[ \t]*\n(?:[ \t]*\n)*(?:---[ \t]*(?:\n|\Z))?")
+_HEADING = re.compile(r"^(#{1,6})(?=\s|$)")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_ANY_SECTION = re.compile(r"^##[ \t]", re.MULTILINE)
+
+
+class ChangelogError(Exception):
+    """A message a maintainer can act on, printed without a traceback."""
+
+
+def clean_notes(raw: str) -> str:
+    """The notes as they go into the changelog: no release-page header, headings demoted."""
+    lines = _RELEASE_HEADER.sub("", raw.replace("\r\n", "\n"), count=1).split("\n")
+
+    # Which lines are prose, as opposed to fenced code.
+    prose: list[bool] = []
+    fence: str | None = None
+    for line in lines:
+        opener = _FENCE.match(line)
+        if opener and (fence is None or opener.group(1) == fence):
+            fence = opener.group(1) if fence is None else None
+            prose.append(False)
+        else:
+            prose.append(fence is None)
+
+    # ponytail: a `## ` line inside fenced code is kept as is, and line-based readers of
+    # the changelog still take it for a section boundary; indent it if that ever bites.
+    levels = [len(m.group(1)) for line, ok in zip(lines, prose) if ok and (m := _HEADING.match(line))]
+    shift = max(0, 3 - min(levels)) if levels else 0
+    if shift:
+        lines = [
+            _HEADING.sub(lambda m: "#" * min(6, len(m.group(1)) + shift), line, count=1) if ok else line
+            for line, ok in zip(lines, prose)
+        ]
+
+    notes = "\n".join(lines).strip()
+    if not notes:
+        raise ChangelogError("the release notes are empty; nothing to write")
+    return notes
+
+
+def write_section(text: str, version: str, notes: str, date: str) -> str:
+    """`text` with `version`'s section set to `notes`."""
+    block = f"## {version} — {date}\n\n{notes}\n"
+    heading = re.compile(rf"^##[ \t]+{re.escape(version)}(?=[ \t]|$).*$", re.MULTILINE)
+    found = heading.search(text)
+    if found:
+        after = _ANY_SECTION.search(text, found.end())
+        end = after.start() if after else len(text)
+        rest = text[end:]
+        return text[: found.start()] + block + ("\n" + rest if rest else "")
+
+    # Above the newest section, never at the end: the file is newest-first, and its
+    # preamble sits above the first heading.
+    first = _ANY_SECTION.search(text)
+    if first:
+        return text[: first.start()] + block + "\n" + text[first.start() :]
+    return text.rstrip("\n") + "\n\n" + block
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 4:
+        print(__doc__ or "", file=sys.stderr)
+        return 2
+    path, version, notes_path = argv[1], argv[2], argv[3]
+    date = argv[4] if len(argv) >= 5 else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise ChangelogError(f"'{date}' is not a YYYY-MM-DD date")
+    if not version or re.search(r"\s", version):
+        raise ChangelogError(f"'{version}' is not a version")
+
+    try:
+        with open(notes_path, encoding="utf-8") as handle:
+            notes = clean_notes(handle.read())
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as exc:
+        raise ChangelogError(str(exc)) from exc
+
+    updated = write_section(text, version, notes, date)
+    if updated == text:
+        print(f"{path} already carries these notes for {version}.")
+        return 0
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(updated)
+    print(f"wrote '## {version} — {date}' in {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv))
+    except ChangelogError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(1) from None

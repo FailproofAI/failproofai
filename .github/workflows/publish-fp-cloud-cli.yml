@@ -63,13 +63,20 @@ name: Publish fp-cloud-cli to PyPI
 #     stable  X.Y.Z    ->  X.Y.(Z+1)b0
 #
 # The `preflight` job resolves it, refuses a version PyPI has already taken, and
-# computes what `main` moves to; the `bump` job proposes that after a successful
-# upload — the version line AND a stub CHANGELOG section for it, in one commit,
-# because a version with no section is a release `preflight` refuses. Cutting a
-# release is therefore: edit ONE line only when you want to LEAVE the current beta
-# line (a stable cut, or a minor/major bump), then dispatch. A plain beta needs no
-# edit at all once the previous release's bump pull request has merged, which left
-# main on the next one with a section open to write entries into as they merge.
+# computes what `main` moves to; the `bump` job proposes that version line after a
+# successful upload. Cutting a release is therefore: edit ONE line only when you
+# want to LEAVE the current beta line (a stable cut, or a minor/major bump), then
+# dispatch. A plain beta needs no edit at all once the previous release's bump pull
+# request has merged.
+#
+# RELEASE NOTES are written on the GitHub Releases page, not in the changelog. For a
+# STABLE release, save a DRAFT release with the tag this run will cut (the package
+# name, `-v`, the version) and the notes in it, then dispatch: the `notes` job
+# refuses a stable release without one, before anything is built, and `release`
+# publishes that draft as the release. A beta needs no draft, and uses one if it is
+# there. After a stable release the `changelog` job opens a pull request that writes
+# the notes into the package's CHANGELOG.md (changelog-pr.yml). Pull requests do not
+# edit it.
 #
 # The bump reaches `main` through review. `main` is protected by the org ruleset,
 # which nothing in CI can get past, so `bump` pushes its commit to a
@@ -184,32 +191,6 @@ jobs:
                  exit 1 ;;
           esac
 
-      # Checked HERE for the same reason the PyPI check is: this is the one point
-      # in the pipeline where failing is free. Afterwards it is not fixable —
-      # PyPI never releases a version for reuse, so "publish it again, with notes
-      # this time" is not an available remedy, and the tag would stand against a
-      # version permanently on the index with an empty release body.
-      #
-      # The notes travel as an ARTIFACT rather than a job output. The `release`
-      # job then needs no checkout and runs no repository code, which is the same
-      # split that keeps `publish` from running any — and job outputs mangle
-      # multi-line markdown besides.
-      - name: Extract this version's release notes
-        env:
-          VERSION: ${{ steps.resolve.outputs.version }}
-        run: |
-          python3 scripts/changelog-section.py fp-cloud-cli/CHANGELOG.md "$VERSION" > release-notes.md
-          printf '%s\n' "----- release notes -----"
-          cat release-notes.md
-
-      - name: Hand the notes to the release job
-        uses: actions/upload-artifact@v7
-        with:
-          name: fp-cloud-cli-release-notes
-          path: release-notes.md
-          if-no-files-found: error
-          retention-days: 1
-
       # An `rc`, a `.post` or a `.dev` publishes fine but has no successor this
       # scheme can compute, so `bump` is skipped and main keeps the version it has.
       # Said out loud, because a silently skipped bump reads exactly like a
@@ -232,6 +213,55 @@ jobs:
             printf '%s\n' "::warning::'${VERSION}' is outside the beta/stable scheme — main's version will be left untouched. Set the next one by hand."
           fi
 
+  # The release notes, from the DRAFT release saved on the Releases page with this
+  # run's tag. Required for a stable release and refused HERE, before anything is
+  # built: PyPI never releases a version for reuse, so "publish it again, with notes
+  # this time" is not a remedy. A beta needs none, and uses a draft if there is one.
+  #
+  # Its own job because only a token that can write sees draft releases, and
+  # `preflight` holds no identity. This one runs no repository code (no checkout):
+  # it calls `gh`, and hands the notes to `release` as an artifact, since job
+  # outputs mangle multi-line markdown.
+  notes:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Read the draft release's notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          printf '\n' > release-notes.md
+          if found=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
+            if [ "$found" != "true" ]; then
+              printf '%s\n' "::error::A published release already uses the tag $TAG. Only a draft can carry the notes for a release this run has not cut yet."
+              exit 1
+            fi
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.md
+          elif [[ "$found" != *"not found"* ]]; then
+            printf '%s\n' "::error::Could not read the release for $TAG: $found"
+            exit 1
+          fi
+          if [ "$PRERELEASE" != "true" ] && [ -z "$(tr -d '[:space:]' < release-notes.md)" ]; then
+            printf '%s\n' "::error::A stable release needs release notes. On the Releases page, draft a new release with the tag $TAG, write the notes, click 'Save draft', then run this workflow again."
+            exit 1
+          fi
+          printf '%s\n' "----- release notes -----"
+          cat release-notes.md
+
+      - name: Hand the notes to the release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: fp-cloud-cli-release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 1
+
   # EVERYTHING that runs third-party code lives here, and this job has NO
   # publishing identity: no `environment:`, no `id-token: write`.
   #
@@ -244,7 +274,7 @@ jobs:
   # Holding the identity here made all of it publish-capable.
   build:
     runs-on: ubuntu-latest
-    needs: preflight
+    needs: [preflight, notes]
     defaults:
       run:
         working-directory: fp-cloud-cli
@@ -446,8 +476,8 @@ jobs:
   # Its own job rather than a step on `publish`, so the two credentials never
   # coexist: `publish` holds the OIDC identity, this one holds a token that can push
   # a branch, and nothing needs both. It runs no repository code beyond
-  # `scripts/python-version.py`, `scripts/changelog-open.py` and
-  # `scripts/push-version-bump.sh`, and installs nothing.
+  # `scripts/python-version.py` and `scripts/push-version-bump.sh`, and installs
+  # nothing.
   #
   # A skipped `publish` (dry run) skips this too — GitHub skips a job whose `needs`
   # were skipped — and the `if` restates it so the intent survives someone changing
@@ -491,35 +521,23 @@ jobs:
 
           python3 scripts/python-version.py write fp-cloud-cli/fp_cli/_version.py "$NEXT_VERSION"
 
-          # The stub section is opened in the SAME commit, never left for a human.
-          # A version with no section is the state `changelog-section.py` refuses at
-          # release time and `__tests__/ci/python-version-pipeline.test.ts` asserts
-          # against. When bump commits went straight to main with a skip-ci marker,
-          # main went red not there but on the next unrelated PR to run CI. That
-          # happened at the first publish and again at the second; a rule whose
-          # commit is written by a workflow cannot be a rule a maintainer remembers. Idempotent, so a
-          # re-run against a main that already carries the section is a no-op
-          # rather than a second heading (which would silently release only the
-          # first one's body).
-          python3 scripts/changelog-open.py fp-cloud-cli/CHANGELOG.md "$NEXT_VERSION" "$PUBLISHED"
-
-          # Nothing else moves with them. `pyproject.toml` declares `dynamic =
+          # Nothing else moves with it. `pyproject.toml` declares `dynamic =
           # ["version"]`, so `uv.lock` records this project as
           # `source = { editable = "." }` with NO `version =` line, and
           # `uv sync --locked` keeps working across a bump. Giving the package a
           # static version would silently make that false and turn every
           # post-release CI run red.
-          if git diff --quiet -- fp-cloud-cli/fp_cli/_version.py fp-cloud-cli/CHANGELOG.md; then
+          if git diff --quiet -- fp-cloud-cli/fp_cli/_version.py; then
             printf '%s\n' "::notice::main already carries ${NEXT_VERSION} — nothing to push."
             exit 0
           fi
 
-          git add fp-cloud-cli/fp_cli/_version.py fp-cloud-cli/CHANGELOG.md
+          git add fp-cloud-cli/fp_cli/_version.py
           git commit -m "chore(fp-cloud-cli): open ${NEXT_VERSION} after publishing ${PUBLISHED}"
 
           bash scripts/push-version-bump.sh "version-bump/fp-cloud-cli-${NEXT_VERSION}" \
             "chore(fp-cloud-cli): open ${NEXT_VERSION} after publishing ${PUBLISHED}" \
-            "Opens ${NEXT_VERSION} on main after publishing ${PUBLISHED}: the version in fp-cloud-cli/fp_cli/_version.py and a stub section in fp-cloud-cli/CHANGELOG.md."
+            "Opens ${NEXT_VERSION} on main after publishing ${PUBLISHED}: the version in fp-cloud-cli/fp_cli/_version.py."
 
   # Where a fp-cloud-cli release is announced and where its notes live. Separate from
   # `bump` because that one is skipped for a version outside the beta/stable
@@ -550,7 +568,7 @@ jobs:
     permissions:
       # For the tag and the release. NOT `id-token: write` — this job must never
       # be able to publish to PyPI, and it runs no repository code either: it
-      # downloads the notes preflight already validated and calls `gh`.
+      # downloads the notes the `notes` job read and calls `gh`.
       contents: write
     steps:
       - uses: actions/download-artifact@v8
@@ -570,13 +588,35 @@ jobs:
           # built into the wheel it accompanies.
           FLAGS=(--target "$GITHUB_SHA" --title "fp-cloud-cli ${VERSION}" --repo "$GITHUB_REPOSITORY")
           FLAGS+=(--latest=false)
-          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); else FLAGS+=(--prerelease=false); fi
 
           {
-            printf '`fp-cloud-cli %s` is on PyPI: https://pypi.org/project/fp-cloud-cli/%s/\n\n' "${VERSION}" "${VERSION}"
-            printf -- '---\n\n'
-            cat release-notes.md
+            printf '`fp-cloud-cli %s` is on PyPI: https://pypi.org/project/fp-cloud-cli/%s/\n' "${VERSION}" "${VERSION}"
+            if [ -n "$(tr -d '[:space:]' < release-notes.md)" ]; then
+              printf -- '\n---\n\n'
+              cat release-notes.md
+            fi
           } > body.md
 
-          gh release create "$TAG" "${FLAGS[@]}" --notes-file body.md
+          # The draft saved with the notes becomes the release. A beta without one
+          # gets a release created here.
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
+            gh release edit "$TAG" --draft=false "${FLAGS[@]}" --notes-file body.md
+          else
+            gh release create "$TAG" "${FLAGS[@]}" --notes-file body.md
+          fi
           printf '%s\n' "::notice::Released ${TAG} (prerelease=${PRERELEASE}, latest=false)."
+
+  # After a stable release: a pull request that writes its notes into
+  # fp-cloud-cli/CHANGELOG.md (changelog-pr.yml). Betas and dry runs get none.
+  changelog:
+    needs: [preflight, release]
+    if: ${{ !inputs.dry_run && needs.preflight.outputs.is_prerelease == 'false' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/changelog-pr.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      version: ${{ needs.preflight.outputs.version }}
+      changelog: fp-cloud-cli/CHANGELOG.md

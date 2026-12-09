@@ -34,20 +34,6 @@ function run(...args: string[]): string {
   });
 }
 
-/**
- * `release.mjs`'s own rule for "this section says nothing", restated so the
- * test can exercise it directly: blank lines, `###` subheadings and the
- * `- _Nothing yet._` placeholder do not count as release notes.
- */
-function substantive(body: string): string[] {
-  return body
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "")
-    .filter((line) => !line.startsWith("#"))
-    .filter((line) => !/^[-*]\s*_?\s*nothing\s+yet\.?\s*_?$/i.test(line));
-}
-
 function workflow(path: string): Record<string, any> {
   return parse(readFileSync(path, "utf8")) as Record<string, any>;
 }
@@ -91,37 +77,6 @@ describe("the version scheme", () => {
     const distTag = /^dist_tag=(.+)$/m.exec(output)?.[1];
     expect(distTag).toBe(isPrerelease === "true" ? "beta" : "latest");
   });
-
-  it("refuses a release whose CHANGELOG section is missing or unwritten", () => {
-    // A published version nobody can read the changes for is a version that may
-    // as well not have shipped. Both refusals are checked against FIXTURE
-    // versions, not against whatever the live CHANGELOG happens to hold today.
-    //
-    // It used to assert that the CURRENT version's section was longer than 50
-    // characters, and that made main red for days: the bump job opens a section
-    // with `- _Nothing yet._` in it the moment a release publishes, which is the
-    // correct state to sit in between a release and the next entry — and the
-    // assertion reported it as a failure on every unrelated push until somebody
-    // wrote prose. The guarantee worth keeping is that `release.mjs` REFUSES to
-    // build a release body out of that stub, which is now what is tested.
-    expect(() => run("changelog", "9.9.9")).toThrow();
-
-    // 0.0.1-beta.0 shipped, so its section has real notes and always will.
-    const shipped = run("changelog", "0.0.1-beta.0");
-    expect(shipped.length).toBeGreaterThan(50);
-    expect(shipped).toMatch(/### /);
-  });
-
-  it("refuses a section carrying only headings and the placeholder", () => {
-    // The stub `changelog-open` writes. `release.mjs` reads a section's
-    // SUBSTANTIVE lines — not its length — so a heading plus "Nothing yet" is
-    // refused however long the words are, and a one-line real entry passes
-    // however short.
-    const stub = ["### Fixes", "", "- _Nothing yet._"].join("\n");
-    expect(substantive(stub)).toHaveLength(0);
-    expect(substantive(["### Fixes", "", "- Fixed a thing. (#1)"].join("\n"))).toHaveLength(1);
-    expect(substantive(["- _nothing yet_", "- _Nothing Yet._", "* _Nothing yet._"].join("\n"))).toHaveLength(0);
-  });
 });
 
 describe("the publish pipeline", () => {
@@ -134,7 +89,7 @@ describe("the publish pipeline", () => {
     // npm never releases a version for reuse, so discovering a burned one after
     // a full build costs the whole run and fixes nothing.
     expect(jobs.preflight.needs).toBeUndefined();
-    expect(jobs.build.needs).toBe("preflight");
+    expect(jobs.build.needs).toEqual(["preflight", "notes"]);
   });
 
   it("gives the preflight job no identity at all", () => {
@@ -190,14 +145,35 @@ describe("the publish pipeline", () => {
     expect(script).toContain("node_modules/@failproofai/sdk/node_modules");
   });
 
-  it("proposes the next version AND its CHANGELOG section in one commit, for review", () => {
-    // A version with no section is what `preflight` refuses at release time.
-    // The commit lands through a pull request: nothing in CI can push to main.
+  it("proposes the next version, and only the version, for review", () => {
+    // The changelog comes from the release notes (the `changelog` job), never
+    // from the bump. The commit lands through a pull request: nothing in CI can
+    // push to main.
     const script = JSON.stringify(jobs.bump.steps);
     expect(script).toContain("release.mjs write");
-    expect(script).toContain("CHANGELOG.md");
+    expect(script).not.toContain("CHANGELOG.md");
     expect(script).toContain("scripts/push-version-bump.sh \\\"version-bump/sdk-typescript-$NEXT\\\"");
     expect(script).not.toContain("push origin main");
+  });
+
+  it("reads a stable release's notes from its draft before anything is built", () => {
+    // Only a token that can write sees draft releases, and the job holding it
+    // runs no repository code.
+    expect(jobs.notes.needs).toBe("preflight");
+    expect(jobs.notes.permissions).toEqual({ contents: "write" });
+    const uses = (jobs.notes.steps as Array<Record<string, any>>).map((step) => String(step.uses ?? "")).filter(Boolean);
+    expect(uses).toEqual(["actions/upload-artifact@v7"]);
+    const run = (jobs.notes.steps as Array<Record<string, any>>).map((step) => String(step.run ?? "")).join("\n");
+    // A stable release with no notes stops here; a beta goes on without any.
+    expect(run).toContain('[ "$PRERELEASE" != "true" ]');
+    // preflight no longer reads a changelog.
+    expect(JSON.stringify(jobs.preflight.steps)).not.toMatch(/changelog/i);
+    // The saved draft becomes the release; a beta without one gets one created.
+    const release = (jobs.publish.steps as Array<Record<string, any>>).find((step) =>
+      /Create the GitHub Release/i.test(String(step.name ?? "")),
+    );
+    expect(String(release!.run)).toContain('gh release edit "$TAG" --draft=false');
+    expect(String(release!.run)).toContain('gh release create "$TAG"');
   });
 
   it("does not publish, release, verify or bump on a dry run", () => {

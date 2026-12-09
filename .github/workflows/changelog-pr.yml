@@ -1,0 +1,80 @@
+name: Changelog from release notes
+
+# The last job of every publish workflow (publish.yml, publish-failproofai-ts-sdk.yml,
+# publish-failproofai-sdk.yml and publish-fp-cloud-cli.yml) calls this after a STABLE
+# release has published. It reads that release's notes from GitHub, writes them into
+# the package's changelog as the version's section (scripts/changelog-from-release.py),
+# and opens a pull request to main with that one change (scripts/push-version-bump.sh).
+#
+# The GitHub Release is where the notes are written; the changelog is where they are
+# kept. Pull requests do not edit changelogs: every one of them adding a line to the
+# top of the same file is what made them conflict with each other.
+#
+# A pull request of its own, apart from the version bump, so the notes are reviewed
+# and merged on their own and the version lines stay the bump's alone. Betas, dry
+# runs and failed publishes never reach this: the callers' `if:` and `needs:` stop
+# them.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release's tag, e.g. v1.0.21 or fp-cloud-cli-v0.0.5
+        type: string
+        required: true
+      version:
+        description: The version the changelog section is headed with
+        type: string
+        required: true
+      changelog:
+        description: The changelog to write, from the repository root
+        type: string
+        required: true
+
+jobs:
+  pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To push the changelog BRANCH. The ruleset on `main` rejects this token, so a
+      # branch is the most it can reach there.
+      contents: write
+      # To open its pull request. GitHub also requires the repository setting "Allow
+      # GitHub Actions to create and approve pull requests"; without it, the script
+      # prints a link instead.
+      pull-requests: write
+    steps:
+      # main's current tip, not the release's commit: the pull request goes to main.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Write the release notes into the changelog and open the pull request
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          CHANGELOG: ${{ inputs.changelog }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Into a file, never onto a command line: the notes are markdown typed
+          # into a web form.
+          GH_TOKEN="$GITHUB_TOKEN" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          python3 scripts/changelog-from-release.py "$CHANGELOG" "$VERSION" "$RUNNER_TEMP/release-notes.md"
+
+          if git diff --quiet -- "$CHANGELOG"; then
+            echo "::notice::$CHANGELOG already carries the notes for $TAG."
+            exit 0
+          fi
+
+          git add "$CHANGELOG"
+          git commit -m "docs(changelog): $TAG release notes"
+
+          bash scripts/push-version-bump.sh "version-bump/changelog-$TAG" \
+            "docs(changelog): $TAG release notes" \
+            "Writes the GitHub Release notes of $TAG into $CHANGELOG as its $VERSION section. Opened by the release workflow after $TAG published."

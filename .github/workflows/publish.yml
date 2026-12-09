@@ -982,6 +982,26 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: echo "::notice::$PLATFORM installs from the registry and carries a matching daemon."
 
+  # The notes this stable release was published with, written into CHANGELOG.md
+  # through a pull request (changelog-pr.yml). Only for a release published from
+  # the Releases page: a dispatch has no notes of its own, just "Automated build".
+  # Nothing depends on it, and a failure here leaves the release as it is.
+  changelog:
+    name: changelog (pull request)
+    needs: [preflight, publish]
+    if: >-
+      github.event_name == 'release' &&
+      needs.preflight.outputs.dry_run != 'true' &&
+      needs.preflight.outputs.is_prerelease == 'false'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/changelog-pr.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      version: ${{ needs.preflight.outputs.publish_version }}
+      changelog: CHANGELOG.md
+
   # Tells people the release exists, in the one place they are: the #releases
   # channel in Discord, pinging the "Notify: Releases" role.
   #

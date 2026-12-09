@@ -428,11 +428,17 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     boundedSet(wrappers, key, list, MAX_PENDING);
   }
 
-  /** The wrapper invocation, if any, that made the call `call` in this run. */
+  /**
+   * The wrapper invocation that made the call `call` in this run, when exactly
+   * one could have. OpenClaw passes an inner call no link to its parent, so
+   * with two overlapping wrappers making the same call there is no telling
+   * which one an inner result belongs to: the reminder is then bound to none,
+   * and is untrusted inside either wrapper's output.
+   */
   function outstandingWrapper(sessionKey, run, call) {
     if (!sessionKey || !run) return "";
     const live = (wrappers.get(wrapperKey(sessionKey, run, call)) ?? []).filter((w) => w.expiresAt > now());
-    return live[0]?.id ?? "";
+    return live.length === 1 ? live[0].id : "";
   }
 
   function wrapperReturned(sessionKey, run, call, id) {
@@ -732,7 +738,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v10");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v11");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

@@ -611,6 +611,17 @@ describe("OpenClaw plugin: instruct never blocks", () => {
         expect(store.attach(wrapperOf(`${unit}\nok`), middlewareCtx)).toBeDefined();
       });
 
+      it("is untrusted in either result when two overlapping wrappers make the same inner call", () => {
+        // Wrappers A and B start with identical arguments; an inner reminder is
+        // emitted while both are outstanding. Nothing says which one it is for.
+        const store = createReminderStore();
+        const wrapperCall = { toolName: "tool_call", params: { id: "openclaw:core:exec", args: { command: "git commit --amend" } } };
+        store.noteCall({ ...wrapperCall, toolCallId: "outer-A" }, ctx);
+        const unit = emitFor(store, { wrapperId: "outer-B" });
+        expect(store.attach({ ...wrapperOf(`${unit}\nok`), toolCallId: "outer-A" }, middlewareCtx)).toBeDefined();
+        expect(store.attach({ ...wrapperOf(`${unit}\nok`), toolCallId: "outer-B" }, middlewareCtx)).toBeDefined();
+      });
+
       it("is flagged in the result of a different wrapper invocation with the same arguments", () => {
         const store = createReminderStore();
         const unit = emitFor(store, { wrapperId: "outer-A" });

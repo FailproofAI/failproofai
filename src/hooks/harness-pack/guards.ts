@@ -18,7 +18,7 @@
 import { registerPolicy } from "../policy-registry";
 import type { PolicyResult } from "../policy-types";
 import { HOOK_EVENT_TYPES, type HookEventType } from "../types";
-import type { HarnessAdapter } from "./manifest";
+import type { HarnessAdapter, HarnessManifest } from "./manifest";
 import { PATH_TOOLS } from "./normalize";
 import type { ResolvedHarness } from "./runtime";
 import { hookLogWarn } from "../hook-logger";
@@ -46,10 +46,19 @@ export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string
     ? undefined
     : harness.kind === "broken"
       ? harness.releases?.[release]?.events
-      : harness.previous.find((p) => p.version === release)?.manifest.events;
-  const maps = harness.kind === "ok"
-    ? [hinted, harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
-    : [hinted, harness.events];
+      : release === harness.record.version
+        ? harness.manifest.events
+        : (harness.previous.find((p) => p.version === release)?.manifest.events ??
+          (harness.record.releaseHistory?.[release]?.events as HarnessManifest["events"] | undefined));
+  // A hook naming a release nothing remembers is NOT classified by the
+  // current release: it may call a tool event what the current one calls a
+  // prompt. Its native name decides if canonical, else it is a tool call.
+  const unknownRelease = Boolean(release) && !hinted;
+  const maps = unknownRelease
+    ? []
+    : harness.kind === "ok"
+      ? [hinted, harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
+      : [hinted, harness.events];
   for (const events of maps) {
     if (events && Object.prototype.hasOwnProperty.call(events, nativeEvent)) return events[nativeEvent];
   }

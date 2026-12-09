@@ -111,7 +111,7 @@ import { isHealthProbe } from "./health-probe";
 import { readRuntimeAgentIdentity, runtimeAgentSettingsPath } from "./agent-roster";
 import type { AgentIdentity } from "./agent-targets";
 import type { HarnessId } from "./types";
-import { isTier1Id, type HarnessAdapter } from "./harness-pack/manifest";
+import { RESPOND_AS_IDS, isTier1Id, type HarnessAdapter } from "./harness-pack/manifest";
 import { callLacksPath, normalizeHarnessCall } from "./harness-pack/normalize";
 import { resolveHarness, type ResolvedHarness } from "./harness-pack/runtime";
 import {
@@ -978,17 +978,19 @@ export async function evaluateHookEvent(
         if (harnessRelease && harnessRelease !== harness.record.version && !named) {
           // A hook naming a release this machine no longer has: never read
           // with a manifest that did not write it. Denied until the agent is
-          // restarted and loads its current hooks.
+          // restarted and loads its current hooks, in THAT release's protocol
+          // when the history still remembers it.
+          const remembered = harness.record.releaseHistory?.[harnessRelease]?.respondAs;
+          if (remembered && (RESPOND_AS_IDS as readonly string[]).includes(remembered)) cli = remembered as IntegrationType;
           throw new Error(`the hook names release ${harnessRelease}, which is no longer installed; restart the agent to load its current hooks`);
         }
         let call;
         if (named) {
-          if (named.adapterProblem) {
-            cli = named.manifest.respondAs;
-            throw new Error(named.adapterProblem);
-          }
-          call = normalizeHarnessCall(named.manifest, named.adapter, eventType, parsed);
+          // The protocol first: an adapter that cannot load, or throws while
+          // normalizing, is denied in the protocol of the release it belongs to.
           cli = named.manifest.respondAs;
+          if (named.adapterProblem) throw new Error(named.adapterProblem);
+          call = normalizeHarnessCall(named.manifest, named.adapter, eventType, parsed);
           encodeAdapter = named.adapter;
         } else {
           call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
@@ -1014,6 +1016,10 @@ export async function evaluateHookEvent(
             if (mapsIt) cli = older.manifest.respondAs;
             throw new Error(older.adapterProblem);
           }
+          // Set before normalizing, for the same reason as above; put back if
+          // this release does not end up deciding the call.
+          const before = cli;
+          if (mapsIt) cli = older.manifest.respondAs;
           const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
           if (viaOlder.event !== null && (call.event === null || viaOlder.payload.tool_name !== currentTool)) {
             call = viaOlder;
@@ -1021,6 +1027,7 @@ export async function evaluateHookEvent(
             encodeAdapter = older.adapter;
             break;
           }
+          cli = before;
         }
         parsed = call.payload;
         harnessEvent = call.event;

@@ -451,6 +451,36 @@ describe("a harness pack on the hook path", () => {
     expect(out.evaluation?.reason).toMatch(/no longer installed/);
   });
 
+  it("denies in the named older release's protocol when its adapter throws while normalizing", async () => {
+    const digest = writeAdapter("export default { normalize() { throw new Error('older boom'); } };\n");
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [digest], previousVersions: ["0ld0ld0ld0ld"] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { command: "ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("denies an expired release's tool call in ITS protocol, classified by the remembered events", async () => {
+    // The current release calls BeforeTool a prompt; the expired one called it a tool event, as goose.
+    const current = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "UserPromptSubmit" } };
+    install({
+      adal: record(current, {
+        releaseHistory: { "0ld0ld0ld0ld": { respondAs: "goose", events: { BeforeTool: "PreToolUse" } } },
+      }),
+    });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("never classifies a release nothing remembers by the current release's prompt map", async () => {
+    const current = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "UserPromptSubmit" } };
+    install({ adal: record(current) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "90ne90ne90ne" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.stdout).not.toContain("additionalContext");
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

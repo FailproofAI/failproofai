@@ -184,6 +184,9 @@ export function registerFailproofaiHooks(api, {
     "before_tool_call",
     async (payload, ctx) => {
       const p = payload || {};
+      // A tool_call wrapper starts before its inner call: note it, whatever
+      // its verdict, so the inner call's reminder can be bound to it.
+      reminders.noteCall(payload, ctx);
       const result = await ask("before_tool_call", {
         ...baseMeta(payload, ctx, api.config, workspace),
         tool_name: p.toolName,

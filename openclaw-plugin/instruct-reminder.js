@@ -408,11 +408,51 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   // inner call's reminder in its wrapper's result. An exact reminder from an
   // earlier invocation with the same arguments is then used, from another run,
   // or expired, so it cannot be made to look like it applies to a new call.
+  // wrappers: `${sessionKey}\0${run}\0${inner call}` → the call ids of
+  // tool_call wrappers that started that inner call and have not returned,
+  // oldest first. OpenClaw fires before_tool_call for a wrapper before its
+  // inner call runs, so an inner call's reminder can be bound to the wrapper
+  // invocation that made it.
+  const wrappers = new Map();
+  const wrapperKey = (sessionKey, run, call) => `${sessionKey}\0${run}\0${call}`;
+
+  function noteWrapper(payload, ctx) {
+    const p = payload || {};
+    const inner = wrappedCall(p.toolName, p.params);
+    const id = callIdOf(p, ctx);
+    const { sessionKey, runId } = ownerOf(payload, ctx);
+    if (!inner || !id || !sessionKey || !runId) return;
+    const key = wrapperKey(sessionKey, runId, callKey(inner.toolName, inner.args));
+    const list = (wrappers.get(key) ?? []).filter((w) => w.expiresAt > now());
+    list.push({ id, expiresAt: now() + NESTED_WINDOW_MS });
+    boundedSet(wrappers, key, list, MAX_PENDING);
+  }
+
+  /** The wrapper invocation, if any, that made the call `call` in this run. */
+  function outstandingWrapper(sessionKey, run, call) {
+    if (!sessionKey || !run) return "";
+    const live = (wrappers.get(wrapperKey(sessionKey, run, call)) ?? []).filter((w) => w.expiresAt > now());
+    return live[0]?.id ?? "";
+  }
+
+  function wrapperReturned(sessionKey, run, call, id) {
+    const key = wrapperKey(sessionKey, run, call);
+    const list = (wrappers.get(key) ?? []).filter((w) => w.id !== id && w.expiresAt > now());
+    if (list.length > 0) wrappers.set(key, list);
+    else wrappers.delete(key);
+  }
+
+  // A unit is bound to the wrapper invocation that made its call, when one is
+  // outstanding; one emitted for a standalone call is bound to none and can
+  // never vouch for itself. It vouches once, inside that wrapper's result,
+  // within NESTED_WINDOW_MS.
   function recordEmitted(text, sessionKey, call, run) {
+    const wrapperId = outstandingWrapper(sessionKey, run, call);
     for (const [, unit] of reminderUnits(text)) {
       if (unit === undefined) continue;
       boundedSet(emitted, unit, {
-        sessionKey: sessionKey ?? "", call, run: run ?? "", expiresAt: now() + NESTED_WINDOW_MS, used: false,
+        sessionKey: sessionKey ?? "", call, run: run ?? "", wrapperId,
+        expiresAt: now() + NESTED_WINDOW_MS, used: false,
       }, MAX_EMITTED);
     }
   }
@@ -542,6 +582,14 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   }
 
   return {
+    /** Note a tool_call wrapper starting (every one, whatever its verdict), so
+     *  its inner call's reminder can be bound to it. */
+    noteCall(payload, ctx) {
+      try {
+        noteWrapper(payload, ctx);
+      } catch { /* a wrapper that cannot be noted only loses nesting */ }
+    },
+
     /** File an instruct verdict for the call before_tool_call is letting through. */
     put(verdict, payload, ctx) {
       try {
@@ -605,6 +653,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
           // Strict: with no session or run on either side there is nothing
           // to bind to, so the unit is treated as untrusted.
           const ok = Boolean(rec) && !rec.used && rec.expiresAt > now() &&
+            Boolean(rec.wrapperId) && rec.wrapperId === callIdOf(e, ctx) &&
             rec.call === callKey(inner.toolName, inner.args) &&
             Boolean(rec.sessionKey) && rec.sessionKey === sessionKey &&
             Boolean(rec.run) && rec.run === run;
@@ -616,6 +665,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         // carried cannot vouch for any later result.
         const acceptedUnits = new Set(accepted.map(([unit]) => unit));
         for (const [, rec] of accepted) rec.used = true;
+        if (inner) wrapperReturned(sessionKey, run, callKey(inner.toolName, inner.args), callIdOf(e, ctx));
         const claimed = claim(e, ctx, e.args);
         if (!claimed && !forged) return undefined;
         const tag = claimed ? tagForSession(claimed.sessionKey) : tagFor(e, ctx);
@@ -682,7 +732,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v9");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v10");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

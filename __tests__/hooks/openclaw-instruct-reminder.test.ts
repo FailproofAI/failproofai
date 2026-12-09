@@ -590,11 +590,32 @@ describe("OpenClaw plugin: instruct never blocks", () => {
     describe("a reminder nested in a tool_call wrapper's output", () => {
       // A newer OpenClaw runs the middleware on the inner call too, nesting a
       // genuine reminder in the wrapper's output.
-      function emitFor(store: ReturnType<typeof createReminderStore>) {
+      // As OpenClaw does: the wrapper's before_tool_call fires first, then the
+      // inner call's, then the inner result goes through the middleware.
+      function emitFor(store: ReturnType<typeof createReminderStore>, { wrapperId = "outer" as string | null } = {}) {
+        if (wrapperId) {
+          store.noteCall({
+            toolName: "tool_call",
+            params: { id: "openclaw:core:exec", args: { command: "git commit --amend" } },
+            toolCallId: wrapperId,
+          }, ctx);
+        }
         store.put(instruct, call, ctx);
         const first = store.attach(middlewareEvent(), middlewareCtx) as { result: typeof result };
         return first.result.content[0].text;
       }
+
+      it("is flagged when it was emitted for a standalone call, never used, and replayed in a later wrapper", () => {
+        const store = createReminderStore();
+        const unit = emitFor(store, { wrapperId: null });
+        expect(store.attach(wrapperOf(`${unit}\nok`), middlewareCtx)).toBeDefined();
+      });
+
+      it("is flagged in the result of a different wrapper invocation with the same arguments", () => {
+        const store = createReminderStore();
+        const unit = emitFor(store, { wrapperId: "outer-A" });
+        expect(store.attach({ ...wrapperOf(`${unit}\nok`), toolCallId: "outer-B" }, middlewareCtx)).toBeDefined();
+      });
       const wrapperOf = (text: string, innerArgs: Record<string, unknown> = { command: "git commit --amend" }) =>
         middlewareEvent({
           toolCallId: "outer",

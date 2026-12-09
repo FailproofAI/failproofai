@@ -26,8 +26,8 @@
  * `harness` command and `failproofai update`. The hook path reads
  * `installed.json` and the adapter file, nothing else.
  */
-import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { harnessesDir, harnessesInstalledFile } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
@@ -169,39 +169,88 @@ function writeInstalled(records: Record<string, InstalledHarnessRecord>): void {
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 10_000;
 
+/** What a lock file holds, read from one open file so its age and its token are the same lock's. */
+function readLock(lock: string): { token: string; ageMs: number } | null {
+  let fd: number;
+  try {
+    fd = openSync(lock, "r");
+  } catch {
+    return null;
+  }
+  try {
+    return { token: readFileSync(fd, "utf8"), ageMs: Date.now() - fstatSync(fd).mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Take a stale lock away, but only the one that was judged stale.
+ *
+ * Deleting it by name is a race: several processes can judge it stale, and a
+ * late one deletes the FRESH lock an earlier one has just created. So takeover
+ * goes through a second, exclusive lock (`<lock>.reap`): only its holder may
+ * remove the main lock, and only after re-reading it under the reap lock and
+ * finding the same token, still stale. A process that judged the old lock
+ * stale and arrives after someone else took over finds a fresh token and
+ * leaves it alone. The reap lock is held for microseconds; one older than the
+ * stale limit belongs to a crashed reaper and is cleared.
+ *
+ * Returns true when the main lock was removed (the caller retries at once).
+ * Exported for the test that forces the interleaving.
+ */
+export function reapStaleLock(lock: string, judged: string, self: string): boolean {
+  const reaper = `${lock}.reap`;
+  try {
+    writeFileSync(reaper, self, { flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    const held = readLock(reaper);
+    if (held && held.ageMs > LOCK_STALE_MS) rmSync(reaper, { force: true });
+    return false;
+  }
+  try {
+    const current = readLock(lock);
+    if (current === null) return true;
+    if (current.token !== judged || current.ageMs <= LOCK_STALE_MS) return false;
+    rmSync(lock, { force: true });
+    return true;
+  } finally {
+    rmSync(reaper, { force: true });
+  }
+}
+
 /**
  * Run a read-modify-write of `installed.json` holding a cross-process lock.
  * Two `harness add` runs at once would otherwise each write their own snapshot
  * and the second would drop the first one's record, leaving its hooks answered
- * as an unknown agent. A lock older than 30 s is a crashed holder and is taken.
+ * as an unknown agent. The lock holds a token unique to its holder: release
+ * removes only a lock that still holds that token, and a lock older than 30 s
+ * (a crashed holder) is taken over through `reapStaleLock`.
  */
 export function withInstalledLock<T>(fn: () => T): T {
   const lock = resolve(harnessesRoot(), "installed.lock");
   mkdirSync(dirname(lock), { recursive: true });
+  const token = `${process.pid}-${randomBytes(8).toString("hex")}`;
   const deadline = Date.now() + LOCK_WAIT_MS;
   const nap = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
     try {
-      closeSync(openSync(lock, "wx"));
+      writeFileSync(lock, token, { flag: "wx" });
       break;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
-          rmSync(lock, { force: true });
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() > deadline) throw new Error(`another failproofai is changing ${installedPath()}; try again`);
-      Atomics.wait(nap, 0, 0, 50);
     }
+    const held = readLock(lock);
+    if (held === null) continue;
+    if (held.ageMs > LOCK_STALE_MS && reapStaleLock(lock, held.token, token)) continue;
+    if (Date.now() > deadline) throw new Error(`another failproofai is changing ${installedPath()}; try again`);
+    Atomics.wait(nap, 0, 0, 50);
   }
   try {
     return fn();
   } finally {
-    rmSync(lock, { force: true });
+    if (readLock(lock)?.token === token) rmSync(lock, { force: true });
   }
 }
 

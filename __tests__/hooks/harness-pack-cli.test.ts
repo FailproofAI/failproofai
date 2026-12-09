@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,7 +20,7 @@ process.env.FAILPROOFAI_HOME = join(scratch, "fp");
 process.env.FAILPROOFAI_HARNESS_DIR = join(scratch, "harnesses");
 
 import { addHarnessPack, harnessPackListLines, refreshHarnessPacks, removeHarnessPack } from "../../src/hooks/harness-pack/cli";
-import { isHarnessPackCli, readInstalledHarnesses, recordInstalledHarness, withInstalledLock } from "../../src/hooks/harness-pack/store";
+import { isHarnessPackCli, readInstalledHarnesses, reapStaleLock, recordInstalledHarness, withInstalledLock } from "../../src/hooks/harness-pack/store";
 
 const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8")) as Record<string, unknown>;
 const BIN = "/opt/bin/failproofai";
@@ -156,6 +157,30 @@ describe("harness add", () => {
     expect(text(res.lines)).toMatch(/marked unmaintained/);
   });
 
+  it("records the harness before writing its first hook, so a hook firing meanwhile is answered as the pack", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    let recognisedWhileWriting: boolean | null = null;
+    const res = await addHarnessPack(["adal"], {
+      ...deps,
+      binaryPath: () => {
+        // Called while the hooks are being written.
+        recognisedWhileWriting = isHarnessPackCli("adal");
+        return BIN;
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    expect(recognisedWhileWriting).toBe(true);
+  });
+
+  it("writes no hooks when the record cannot be written", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    mkdirSync(process.env.FAILPROOFAI_HARNESS_DIR!, { recursive: true });
+    writeFileSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "installed.json"), "{ broken");
+    const res = await addHarnessPack(["adal"], deps);
+    expect(res.exitCode).toBe(1);
+    expect(existsSync(settingsFile())).toBe(false);
+  });
+
   it("moves every recorded site when an add brings a new release", async () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
     await addHarnessPack(["adal"], deps);
@@ -215,6 +240,52 @@ describe("the installed record", () => {
     expect(Object.keys(readInstalledHarnesses().records).sort()).toEqual(["adal", "other"]);
     expect(JSON.parse(readFileSync(join(dir(), "protocols.json"), "utf8"))).toEqual({ adal: "claude", other: "claude" });
   });
+
+  it("never removes a live lock that replaced the stale one it judged (the forced interleaving)", () => {
+    mkdirSync(dir(), { recursive: true });
+    const lock = join(dir(), "installed.lock");
+    // B judged the lock holding token "dead" stale; before B acted, A reaped it
+    // and took the lock with its own token.
+    writeFileSync(lock, "A-live");
+    expect(reapStaleLock(lock, "dead", "B")).toBe(false);
+    expect(readFileSync(lock, "utf8")).toBe("A-live");
+    // Nor does a reaper act while another reaper holds the reap lock.
+    writeFileSync(`${lock}.reap`, "C");
+    writeFileSync(lock, "dead");
+    const stale = new Date(Date.now() - 60_000);
+    utimesSync(lock, stale, stale);
+    expect(reapStaleLock(lock, "dead", "B")).toBe(false);
+    expect(readFileSync(lock, "utf8")).toBe("dead");
+    rmSync(`${lock}.reap`);
+    // The judged lock itself, still stale, is reaped.
+    writeFileSync(lock, "dead");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    expect(reapStaleLock(lock, "dead", "B")).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("keeps every record when many processes add at once over a stale lock", () => {
+    mkdirSync(dir(), { recursive: true });
+    const lock = join(dir(), "installed.lock");
+    writeFileSync(lock, "crashed-holder");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    const store = resolve(__dirname, "../../src/hooks/harness-pack/store.ts");
+    const ids = Array.from({ length: 8 }, (_, i) => `racer-${i}`);
+    const children = ids.map((id) =>
+      spawn("bun", ["-e", `
+        const { recordInstalledHarness } = await import(${JSON.stringify(store)});
+        const manifest = ${JSON.stringify(ADAL)};
+        recordInstalledHarness({ id: ${JSON.stringify(id)}, version: "v", source: "s", manifest: { ...manifest, id: ${JSON.stringify(id)} }, installedAt: "t", hooks: [] });
+      `], { env: { ...process.env }, stdio: "ignore" }),
+    );
+    return Promise.all(children.map((c) => new Promise<number>((r) => c.on("exit", (code) => r(code ?? 1))))).then((codes) => {
+      expect(codes.every((c) => c === 0)).toBe(true);
+      expect(Object.keys(readInstalledHarnesses().records).sort()).toEqual([...ids].sort());
+      expect(existsSync(lock)).toBe(false);
+    });
+  }, 30_000);
 
   it("takes over a lock a crashed process left behind", () => {
     mkdirSync(dir(), { recursive: true });

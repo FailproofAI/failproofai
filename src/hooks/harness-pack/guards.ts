@@ -40,9 +40,15 @@ export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string
   // prompt only an older release names is still a prompt.
   // A broken one carries the event maps that survived: its manifests', or,
   // when the record itself is unreadable, the sidecar's.
-  const hinted = harness.kind === "broken" && release ? harness.releases?.[release]?.events : undefined;
+  // A hook naming a release is classified by THAT release's map first: its
+  // adapter failing must not turn its tool call into the current release's prompt.
+  const hinted = !release
+    ? undefined
+    : harness.kind === "broken"
+      ? harness.releases?.[release]?.events
+      : harness.previous.find((p) => p.version === release)?.manifest.events;
   const maps = harness.kind === "ok"
-    ? [harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
+    ? [hinted, harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
     : [hinted, harness.events];
   for (const events of maps) {
     if (events && Object.prototype.hasOwnProperty.call(events, nativeEvent)) return events[nativeEvent];

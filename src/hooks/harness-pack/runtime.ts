@@ -122,7 +122,9 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err), ...sidecarMaps(id) };
   }
   const previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string; version?: string }> = [];
-  if (record.pending) {
+  // Always, not only while pending: a hook naming a release an update has
+  // since replaced (an agent still running from before it) is read with it.
+  {
     const raws = record.previous ?? [];
     for (let i = raws.length - 1; i >= 0; i--) {
       let older: HarnessManifest;

@@ -427,6 +427,30 @@ describe("a harness pack on the hook path", () => {
     expect(seen[0]).toMatchObject({ toolName: "peek" });
   });
 
+  it("classifies a named release's event with ITS map when its adapter cannot load", async () => {
+    // The older release: BeforeTool is a tool call, answered as goose. The
+    // current one maps BeforeTool to a prompt.
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    const current = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "UserPromptSubmit" } };
+    install({ adal: record(current, { pending: true, previous: [older], previousAdapters: ["0".repeat(64)], previousVersions: ["0ld0ld0ld0ld"] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { command: "ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("reads a hook naming a release the update completed past, while that release is kept", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" }, toolInputs: { Bash: { cmd: "command" } } };
+    install({ adal: record(ADAL, { previous: [older], previousAdapters: [null], previousVersions: ["0ld0ld0ld0ld"] }) });
+    await evaluateHookEvent("BeforeTool", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(seen[0]).toMatchObject({ toolName: "Bash", toolInput: { command: "sudo ls" } });
+  });
+
+  it("denies a hook naming a release this machine no longer has, instead of reading it as the current one", async () => {
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "90ne90ne90ne" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.evaluation?.reason).toMatch(/no longer installed/);
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

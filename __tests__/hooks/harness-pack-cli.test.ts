@@ -452,6 +452,34 @@ describe("recovering an unreadable record", () => {
   });
 });
 
+describe("releases kept after an update", () => {
+  it("keeps the replaced release (and only a few) once the update completes", async () => {
+    for (const tag of ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"]) {
+      publish(tag, [{ manifest: { ...ADAL, displayName: `AdaL ${tag}` } }]);
+      if (tag === "aaaaaaaaaaaa") await addHarnessPack(["adal"], deps);
+      else expect((await refreshHarnessPacks(deps)).ok).toBe(true);
+    }
+    const record = readInstalledHarnesses().records.adal!;
+    expect(record.pending).toBeUndefined();
+    expect(record.previousVersions).toEqual(["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"]);
+  });
+
+  it("cleans a re-add's old locations from the sidecar when the recorded manifest no longer parses", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const recordFile = join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json");
+    const broken = JSON.parse(readFileSync(recordFile, "utf8"));
+    broken.manifest.apiVersion = 99;
+    writeFileSync(recordFile, JSON.stringify(broken));
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    for (const f of [settingsFile(), join(home, ".adal", "hooks.json")]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
+  });
+});
+
 describe("policy packs scoped to a harness", () => {
   it("accepts an installed harness id in --cli, and still refuses an unknown one", async () => {
     const { parseCliList } = await import("../../src/hooks/pack-cli");
@@ -625,7 +653,8 @@ describe("refresh on update", () => {
     expect(readFileSync(join(home, ".adal", "hooks.json"), "utf8")).toContain("--cli adal");
     const after = readInstalledHarnesses().records.adal!;
     expect(after.pending).toBeUndefined();
-    expect(after.previous).toBeUndefined();
+    // Kept for hooks of agents still running from before the update.
+    expect(after.previous).toHaveLength(1);
   });
 
   it("removes hooks from the old location of an interrupted path move", async () => {

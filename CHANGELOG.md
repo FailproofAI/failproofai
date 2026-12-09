@@ -8,6 +8,7 @@
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
 - `failproofai --hook --cli` matches an agent id regardless of case, so `--cli Cursor` answers in Cursor's format instead of Claude Code's, which Cursor ignored; an unrecognised id now prints a warning on stderr and still answers as Claude Code, as before, so no existing hook starts blocking (#1104)
 - The daemon accepts a client request of at most 8 MiB, down from 16 MiB, which halves what 64 large requests can hold (about 1 GB before); every client already caps the payload it sends at 1 MiB, so no real request is refused. It also no longer allocates a frame's whole declared length before the body arrives (#1119)
+- A `policyParams` entry in policies-config.json that is not an object (`"block-sudo": "yes"`, a number, `true`) no longer denies every call that policy matches as fail-closed; it counts as not set, so the next key the lookup reads, else the policy's defaults, applies, in the evaluator and the dashboard alike (#1154)
 
 ### Dependencies
 

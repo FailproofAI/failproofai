@@ -61,7 +61,10 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
   const bytes = readFileSync(path);
   const actual = sha256(bytes);
   if (actual !== digest) throw new Error(`adapter for ${id} changed on disk (expected ${digest}, found ${actual})`);
-  const mod = (await import(`${pathToFileURL(path).href}?sha256=${digest}`)) as { default?: unknown };
+  // A file path known only at runtime: the dashboard's bundler must leave it
+  // alone, the same marking custom-hooks-loader.ts uses for policy files.
+  const url = `${pathToFileURL(path).href}?sha256=${digest}`;
+  const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as { default?: unknown };
   const adapter = mod.default;
   if (!adapter || typeof adapter !== "object") throw new Error(`adapter for ${id} has no default export`);
   const a = adapter as Record<string, unknown>;

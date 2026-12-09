@@ -126,7 +126,7 @@ describe("harness add", () => {
     expect(installed.records.adal?.version).toBe("aaaaaaaaaaaa");
     expect(installed.records.adal?.hooks).toEqual([{ scope: "user" }]);
     const settings = JSON.parse(readFileSync(settingsFile(), "utf8"));
-    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(`"${BIN}" --hook PreToolUse --cli adal`);
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(`"${BIN}" --hook PreToolUse --cli adal --release aaaaaaaaaaaa`);
   });
 
   it("installs project scope through npx, into the project", async () => {
@@ -134,7 +134,7 @@ describe("harness add", () => {
     const res = await addHarnessPack(["adal", "--scope", "project"], deps);
     expect(res.exitCode).toBe(0);
     const settings = JSON.parse(readFileSync(join(scratch, "proj", ".adal", "settings.json"), "utf8"));
-    expect(settings.hooks.Stop[0].hooks[0].command).toBe("npx -y failproofai --hook Stop --cli adal");
+    expect(settings.hooks.Stop[0].hooks[0].command).toBe("npx -y failproofai --hook Stop --cli adal --release aaaaaaaaaaaa");
     expect(readInstalledHarnesses().records.adal?.hooks).toEqual([{ scope: "project", cwd: join(scratch, "proj") }]);
   });
 
@@ -334,8 +334,8 @@ describe("the installed record", () => {
     expect(await Promise.all(children.map(exited))).toEqual([0, 0, 0, 0]);
     const pre = JSON.parse(readFileSync(settingsFile(), "utf8")).hooks.PreToolUse as Array<{ hooks: Array<{ command: string }> }>;
     const commands = pre.flatMap((g) => g.hooks.map((h) => h.command));
-    expect(commands.filter((c) => c.endsWith("--cli adal"))).toHaveLength(1);
-    expect(commands.filter((c) => c.endsWith("--cli other"))).toHaveLength(1);
+    expect(commands.filter((c) => / --cli adal( --release \S+)?$/.test(c))).toHaveLength(1);
+    expect(commands.filter((c) => / --cli other( --release \S+)?$/.test(c))).toHaveLength(1);
   }, 60_000);
 
   it.skipIf(process.getuid?.() === 0)("refuses the lock when the ticket directory cannot be listed", async () => {

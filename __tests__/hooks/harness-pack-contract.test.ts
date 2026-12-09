@@ -287,6 +287,17 @@ describe("harness hook writers", () => {
     expect(list[0].command).toContain("--cli adal");
   });
 
+  it("tags each hook with its release, and still owns one written without a tag", () => {
+    const settings: Record<string, unknown> = {
+      hooks: { Stop: [{ hooks: [{ type: "command", command: `"${BIN}" --hook Stop --cli adal` }] }] },
+    };
+    writeHarnessHooks(m, settings, "user", BIN, "abc123def456");
+    const stop = (settings.hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>).Stop;
+    expect(stop).toHaveLength(1);
+    expect(stop[0].hooks[0].command).toBe(`"${BIN}" --hook Stop --cli adal --release abc123def456`);
+    expect(removeHarnessHooks(m, settings)).toBe(Object.keys(m.events).length);
+  });
+
   it("never takes another hook that merely prints our invocation", () => {
     const settings: Record<string, unknown> = {
       hooks: { PreToolUse: [{ hooks: [{ type: "command", command: 'echo "failproofai --hook PreToolUse --cli adal"' }] }] },

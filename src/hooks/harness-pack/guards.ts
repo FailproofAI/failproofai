@@ -33,16 +33,17 @@ const CANONICAL = new Set<string>(HOOK_EVENT_TYPES);
  * map when the record still has one, the raw name when it is already canonical,
  * else a tool call — so the deny has a shape rather than nothing being checked.
  */
-export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string): HookEventType {
+export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string, release?: string): HookEventType {
   // A pack whose adapter failed still has a validated event map: a prompt it
   // maps stays a prompt, so it is instructed rather than denied.
   // While an update is pending, the releases it replaces map events too: a
   // prompt only an older release names is still a prompt.
   // A broken one carries the event maps that survived: its manifests', or,
   // when the record itself is unreadable, the sidecar's.
+  const hinted = harness.kind === "broken" && release ? harness.releases?.[release]?.events : undefined;
   const maps = harness.kind === "ok"
     ? [harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
-    : [harness.events];
+    : [hinted, harness.events];
   for (const events of maps) {
     if (events && Object.prototype.hasOwnProperty.call(events, nativeEvent)) return events[nativeEvent];
   }

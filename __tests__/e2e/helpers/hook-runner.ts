@@ -44,6 +44,8 @@ export function runHook(
     homeDir?: string;
     cwd?: string;
     agentScope?: "user" | "project" | "local";
+    /** Extra arguments after the standard ones (a harness hook's `--release <tag>`). */
+    extraArgs?: string[];
     /** A tier-1 CLI, or the id of a harness pack the fixture HOME has installed. */
     cli?: "claude" | "codex" | "copilot" | "cursor" | "opencode" | "pi" | "hermes" | "openclaw" | "factory" | "devin" | "antigravity" | "goose" | (string & {});
   },
@@ -64,6 +66,7 @@ export function runHook(
   const args = [binaryPath, "--hook", event];
   if (opts?.cli) args.push("--cli", opts.cli);
   if (opts?.agentScope) args.push("--agent-scope", opts.agentScope);
+  if (opts?.extraArgs) args.push(...opts.extraArgs);
   const result = spawnSync("bun", args, {
     input: JSON.stringify(payload),
     env,

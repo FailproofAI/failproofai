@@ -975,6 +975,13 @@ landing here.
   `parseLogContent`. `ProjectCli` and the audit's `cli` fields are `HarnessId`.
   The harnesses repo's kit imports only `transcript-read.ts`, so keep that module
   free of anything beyond `manifest.ts` and `normalize.ts`.
+- **Release identity**: every installed hook command ends `--release <tag>`. The CLI
+  passes it as `harnessRelease` (one-shot) or in the payload key
+  `__failproofai_harness_release` (daemon path; the handler strips it), and the
+  handler reads that hook with exactly that release's manifest, adapter and
+  protocol, kept in a pending record's `previous`/`previousAdapters`/`previousVersions`
+  and in the sidecar's `releases`. Inferring from older releases is only the fallback
+  for a hook with no tag.
 - Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),
   `FAILPROOFAI_PACK_BASE_URL` (the release host, shared with policy packs).
 

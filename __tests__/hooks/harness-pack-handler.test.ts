@@ -379,6 +379,54 @@ describe("a harness pack on the hook path", () => {
     }
   });
 
+  it("reads a hook with exactly the release it names: that release's input keys (F1)", async () => {
+    // Both releases call the tool `bash` → Bash; only the older maps `cmd` → `command`.
+    const older = { ...ADAL, toolInputs: { Bash: { cmd: "command" } } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [null], previousVersions: ["0ld0ld0ld0ld"] }) });
+    await evaluateHookEvent("PreToolUse", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(seen[0]).toMatchObject({ toolName: "Bash", toolInput: { command: "sudo ls" } });
+    seen.length = 0;
+    // The same release carried in the payload, as the daemon path carries it.
+    await evaluateHookEvent("PreToolUse", "adal", JSON.stringify({
+      session_id: "s1", tool_name: "bash", tool_input: { cmd: "sudo ls" }, __failproofai_harness_release: "0ld0ld0ld0ld",
+    }));
+    expect(seen[0]).toMatchObject({ toolInput: { command: "sudo ls" } });
+    expect(JSON.stringify(seen[0])).not.toContain("__failproofai_harness_release");
+  });
+
+  it("answers a named older release in its protocol, even when its adapter cannot load (F2)", async () => {
+    const older = { ...ADAL, respondAs: "goose" };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: ["0".repeat(64)], previousVersions: ["0ld0ld0ld0ld"] }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("answers in the named release's protocol when the current adapter is broken (F2)", async () => {
+    const older = { ...ADAL, respondAs: "goose" };
+    install({ adal: record(ADAL, { adapter: { digest: "0".repeat(64) }, pending: true, previous: [older], previousAdapters: [null], previousVersions: ["0ld0ld0ld0ld"] }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("answers an unreadable record in the named release's protocol, from the sidecar", async () => {
+    mkdirSync(join(harnessDir, "protocols"), { recursive: true });
+    writeFileSync(join(harnessDir, "protocols", "adal"), JSON.stringify({
+      respondAs: "claude",
+      releases: { "0ld0ld0ld0ld": { respondAs: "goose", events: { PreToolUse: "PreToolUse" } } },
+    }));
+    writeFileSync(recordFile("adal"), "{ not json");
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("reads a hook naming the CURRENT release with the current release only", async () => {
+    const older = { ...ADAL, tools: { ...(ADAL.tools as object), peek: "Read" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [null], previousVersions: ["0ld0ld0ld0ld"] }) });
+    await evaluateHookEvent("PreToolUse", "adal", call("peek", { file_path: "/p/a" }), { harnessRelease: "abc123def456" });
+    expect(seen[0]).toMatchObject({ toolName: "peek" });
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

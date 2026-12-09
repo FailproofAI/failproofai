@@ -81,6 +81,8 @@ export interface InstalledHarnessRecord {
   previous?: HarnessManifest[];
   /** The adapter digest of each `previous` manifest, in the same order (null: it had none). */
   previousAdapters?: Array<string | null>;
+  /** The release tag of each `previous` manifest, in the same order. */
+  previousVersions?: string[];
 }
 
 export function harnessesRoot(): string {
@@ -180,6 +182,8 @@ export interface HarnessSidecar {
   hooks?: Array<{ scope: HarnessScope; cwd?: string }>;
   /** Every settings file those sites resolve to, under each recorded release, with its layout. */
   files?: Array<{ path: string; schema: string }>;
+  /** Each recorded release's protocol and event map, by release tag (a hook's `--release`). */
+  releases?: Record<string, { respondAs: string; events: Record<string, string> }>;
 }
 
 /** A site's settings file under one manifest, resolved as `install.ts` resolves it. */
@@ -232,7 +236,16 @@ function sidecarFor(record: InstalledHarnessRecord): HarnessSidecar | null {
     }
   }
   for (const s of record.strays ?? []) if (!files.some((x) => x.path === s.path && x.schema === s.schema)) files.push(s);
-  return { respondAs: current.respondAs, events, hooks: record.hooks ?? [], files };
+  const releases: Record<string, { respondAs: string; events: Record<string, string> }> = {};
+  const tagged: Array<[string | undefined, { respondAs?: unknown; events?: unknown }]> = [
+    ...(record.previous ?? []).map((m, i): [string | undefined, { respondAs?: unknown; events?: unknown }] => [record.previousVersions?.[i], m as { respondAs?: unknown; events?: unknown }]),
+    [record.version, current],
+  ];
+  for (const [version, m] of tagged) {
+    if (!version || typeof m?.respondAs !== "string" || !m.events || typeof m.events !== "object") continue;
+    releases[version] = { respondAs: m.respondAs, events: m.events as Record<string, string> };
+  }
+  return { respondAs: current.respondAs, events, hooks: record.hooks ?? [], files, releases };
 }
 
 /**

@@ -20,7 +20,7 @@ process.env.FAILPROOFAI_HOME = join(scratch, "fp");
 process.env.FAILPROOFAI_HARNESS_DIR = join(scratch, "harnesses");
 
 import { addHarnessPack, harnessPackListLines, refreshHarnessPacks, removeHarnessPack } from "../../src/hooks/harness-pack/cli";
-import { isHarnessPackCli, readInstalledHarnesses, recordInstalledHarness } from "../../src/hooks/harness-pack/store";
+import { isHarnessPackCli, readInstalledHarnesses, recordInstalledHarness, withHarnessLock } from "../../src/hooks/harness-pack/store";
 
 const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8")) as Record<string, unknown>;
 const BIN = "/opt/bin/failproofai";
@@ -266,6 +266,58 @@ describe("the installed record", () => {
     });
   }, 30_000);
 
+  it("keeps every hook site when the same harness is added at several scopes at once", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    const cli = resolve(__dirname, "../../src/hooks/harness-pack/cli.ts");
+    const sites = [
+      { scope: "user", cwd: join(scratch, "proj") },
+      { scope: "project", cwd: join(scratch, "proj-a") },
+      { scope: "project", cwd: join(scratch, "proj-b") },
+      { scope: "project", cwd: join(scratch, "proj-c") },
+    ];
+    for (const site of sites) mkdirSync(site.cwd, { recursive: true });
+    const children = sites.map((site) =>
+      spawn("bun", ["-e", `
+        const { addHarnessPack } = await import(${JSON.stringify(cli)});
+        const res = await addHarnessPack(["adal", "--scope", ${JSON.stringify(site.scope)}], {
+          binaryPath: () => ${JSON.stringify(BIN)},
+          cwd: () => ${JSON.stringify(site.cwd)},
+        });
+        process.exit(res.exitCode);
+      `], { env: { ...process.env }, stdio: "ignore" }),
+    );
+    const codes = await Promise.all(children.map((c) => new Promise<number>((r) => c.on("exit", (code) => r(code ?? 1)))));
+    expect(codes).toEqual([0, 0, 0, 0]);
+    const hooks = readInstalledHarnesses().records.adal!.hooks;
+    expect(hooks).toHaveLength(4);
+    expect(hooks.filter((h) => h.scope === "project").map((h) => h.cwd).sort()).toEqual(
+      [join(scratch, "proj-a"), join(scratch, "proj-b"), join(scratch, "proj-c")],
+    );
+  }, 60_000);
+
+  it("never lets two holders of one harness's lock overlap", async () => {
+    let inside = 0;
+    let overlapped = false;
+    const hold = () =>
+      withHarnessLock("adal", async () => {
+        inside++;
+        if (inside > 1) overlapped = true;
+        await new Promise((r) => setTimeout(r, 15));
+        inside--;
+      });
+    await Promise.all([hold(), hold(), hold(), hold()]);
+    expect(overlapped).toBe(false);
+  });
+
+  it("clears a ticket whose process is gone, and only that one", async () => {
+    const locks = join(dir(), "locks", "adal");
+    mkdirSync(locks, { recursive: true });
+    // A dead process that crashed while still choosing would otherwise block forever.
+    writeFileSync(join(locks, "999999-dead.ticket"), JSON.stringify({ pid: 999999, at: Date.now(), choosing: true, number: 0 }));
+    expect(await withHarnessLock("adal", async () => 42)).toBe(42);
+    expect(existsSync(join(locks, "999999-dead.ticket"))).toBe(false);
+  });
+
   it("refuses to remove a harness whose record cannot be read, naming the repair", async () => {
     mkdirSync(join(dir(), "records"), { recursive: true });
     writeFileSync(join(dir(), "records", "adal.json"), "{ broken");
@@ -412,8 +464,40 @@ describe("refresh on update", () => {
     writeFileSync(join(home, ".adal", "hooks.json"), "{ not json");
     const res = await refreshHarnessPacks(deps);
     expect(res.ok).toBe(false);
-    expect(readInstalledHarnesses().records.adal?.strays).toEqual([{ path: settingsFile(), schema: "claude-nested" }]);
+    // Pending, and still knowing the release it replaces, so its location is not lost.
+    const record = readInstalledHarnesses().records.adal!;
+    expect(record.pending).toBe(true);
+    expect(record.previous?.[0]?.install.scopes.user).toBe("~/.adal/settings.json");
     writeFileSync(join(home, ".adal", "hooks.json"), "{}");
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+  });
+
+  it("finishes a path move that was interrupted before it touched the old file", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    // What a process killed right after writing the pending record leaves:
+    // the record names the new path, the hooks are still at the old one.
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({ ...record, version: "bbbbbbbbbbbb", manifest: moved as never, pending: true, previous: [record.manifest] });
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
+    const res = await refreshHarnessPacks(deps);
+    expect(res.ok).toBe(true);
+    expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+    expect(readFileSync(join(home, ".adal", "hooks.json"), "utf8")).toContain("--cli adal");
+    const after = readInstalledHarnesses().records.adal!;
+    expect(after.pending).toBeUndefined();
+    expect(after.previous).toBeUndefined();
+  });
+
+  it("removes hooks from the old location of an interrupted path move", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({ ...record, version: "bbbbbbbbbbbb", manifest: moved as never, pending: true, previous: [record.manifest] });
     expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
     expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
   });

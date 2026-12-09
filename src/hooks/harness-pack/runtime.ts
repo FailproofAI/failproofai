@@ -12,7 +12,15 @@ import { RESPOND_AS_IDS, parseHarnessManifest, type HarnessAdapter, type Harness
 import { adapterPath, readHarnessProtocol, readHarnessRecord, sha256, type InstalledHarnessRecord } from "./store";
 
 export type ResolvedHarness =
-  | { kind: "ok"; id: string; record: InstalledHarnessRecord; manifest: HarnessManifest; adapter: HarnessAdapter | null }
+  | {
+      kind: "ok";
+      id: string;
+      record: InstalledHarnessRecord;
+      manifest: HarnessManifest;
+      adapter: HarnessAdapter | null;
+      /** While an update is pending: the manifests it replaces, newest first (readable ones only). */
+      previous: HarnessManifest[];
+    }
   | {
       kind: "broken";
       id: string;
@@ -81,10 +89,20 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
   } catch (err) {
     return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err) };
   }
-  if (!record.adapter) return { kind: "ok", id, record, manifest, adapter: null };
+  const previous: HarnessManifest[] = [];
+  if (record.pending) {
+    for (const raw of [...(record.previous ?? [])].reverse()) {
+      try {
+        previous.push(parseHarnessManifest(raw));
+      } catch {
+        // An unreadable earlier manifest maps nothing.
+      }
+    }
+  }
+  if (!record.adapter) return { kind: "ok", id, record, manifest, adapter: null, previous };
   try {
     const adapter = await loadAdapter(id, record.adapter.digest);
-    return { kind: "ok", id, record, manifest, adapter };
+    return { kind: "ok", id, record, manifest, adapter, previous };
   } catch (err) {
     return {
       kind: "broken",

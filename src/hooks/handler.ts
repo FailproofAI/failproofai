@@ -938,7 +938,18 @@ export async function evaluateHookEvent(
     let harnessEvent: HookEventType | null = null;
     if (harness?.kind === "ok") {
       try {
-        const call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
+        let call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
+        // While an update is pending, a site it has not reached still fires
+        // the events of the release it replaces. One the new release dropped
+        // is mapped through the older manifest, so it is checked, not let
+        // through as unmapped. (Without the adapter: it belongs to the new one.)
+        for (const older of call.event === null ? harness.previous : []) {
+          const viaOlder = normalizeHarnessCall(older, null, eventType, parsed);
+          if (viaOlder.event !== null) {
+            call = viaOlder;
+            break;
+          }
+        }
         parsed = call.payload;
         harnessEvent = call.event;
       } catch (err) {

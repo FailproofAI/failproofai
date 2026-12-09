@@ -261,6 +261,22 @@ describe("a harness pack on the hook path", () => {
     expect(parse(out.stdout)).toMatchObject({ decision: "block" });
   });
 
+  it("checks an event the new release dropped while its update is pending", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(seen[0]).toMatchObject({ toolName: "Read" });
+  });
+
+  it("does not map through an older manifest once the update has finished", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { previous: [older] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(out).toMatchObject({ exitCode: 0, stdout: "" });
+    expect(seen).toHaveLength(0);
+  });
+
   it("leaves tier-1 CLIs exactly as they were", async () => {
     rmSync(harnessDir, { recursive: true, force: true });
     const out = await evaluateHookEvent("PreToolUse", "claude", call("Read", { file_path: "/p/.env" }));

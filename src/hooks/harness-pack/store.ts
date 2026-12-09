@@ -70,6 +70,14 @@ export interface InstalledHarnessRecord {
    * update. `update` treats a pending record as not current and retries.
    */
   pending?: boolean;
+  /**
+   * While pending: the manifests of the releases this one replaces, oldest
+   * first. A site the update has not reached yet still has their hooks, so the
+   * hook path maps an event the new release dropped through them (checked,
+   * never an unmapped allow), and `update` and `remove` look for hooks at their
+   * locations. Cleared once every site has taken the release.
+   */
+  previous?: HarnessManifest[];
 }
 
 export function harnessesRoot(): string {
@@ -198,6 +206,93 @@ function writeAtomic(target: string, bytes: Buffer | string): void {
   } catch (err) {
     rmSync(temp, { force: true });
     throw err;
+  }
+}
+
+const LOCK_WAIT_MS = 30_000;
+/** No holder keeps a ticket this long; one older belongs to a process that is gone. */
+const TICKET_STALE_MS = 120_000;
+
+interface Ticket {
+  name: string;
+  pid: number;
+  at: number;
+  choosing: boolean;
+  number: number;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: alive, owned by someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Every other live ticket. A dead process's ticket is deleted: its name is unique to it, so nobody else's ticket can be hit. */
+function liveTickets(dir: string, mine: string): Ticket[] {
+  const out: Ticket[] = [];
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    if (name === mine || !name.endsWith(".ticket")) continue;
+    let t: Ticket;
+    try {
+      t = { name, ...(JSON.parse(readFileSync(resolve(dir, name), "utf8")) as Omit<Ticket, "name">) };
+    } catch {
+      continue; // gone between the listing and the read
+    }
+    if (!pidAlive(t.pid) || Date.now() - t.at > TICKET_STALE_MS) {
+      rmSync(resolve(dir, name), { force: true });
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Run `fn` holding this harness's lock, so `add`, `update` and `remove` of one
+ * harness never interleave (two adds at different scopes would otherwise each
+ * write the hook-site list they read, and one site would be dropped).
+ *
+ * Lamport's bakery, over files. Each process writes only its OWN ticket, under
+ * a name unique to it, atomically: it takes a number one above every number it
+ * sees, then waits until no other ticket is still choosing or holds a smaller
+ * (number, name). Nothing ever deletes another process's ticket except one
+ * whose process is dead, so there is no "stale lock taken over twice" race of
+ * the kind a single shared lock file has. Different harnesses never wait on
+ * each other.
+ */
+export async function withHarnessLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const dir = resolve(harnessesRoot(), "locks", id);
+  mkdirSync(dir, { recursive: true });
+  const mine = `${process.pid}-${randomBytes(6).toString("hex")}.ticket`;
+  const path = resolve(dir, mine);
+  const write = (choosing: boolean, number: number) =>
+    writeAtomic(path, JSON.stringify({ pid: process.pid, at: Date.now(), choosing, number }));
+  try {
+    write(true, 0);
+    const number = 1 + Math.max(0, ...liveTickets(dir, mine).map((t) => t.number || 0));
+    write(false, number);
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      const ahead = liveTickets(dir, mine).some(
+        (t) => t.choosing || (t.number > 0 && (t.number < number || (t.number === number && t.name < mine))),
+      );
+      if (!ahead) break;
+      if (Date.now() > deadline) throw new Error(`another failproofai is changing harness ${id}; try again`);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return await fn();
+  } finally {
+    rmSync(path, { force: true });
   }
 }
 

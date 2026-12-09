@@ -289,6 +289,14 @@ describe("a harness pack on the hook path", () => {
     expect(out.evaluation?.policyName).toContain(HARNESS_UNAVAILABLE_GUARD_NAME);
   });
 
+  it("instructs, not denies, a prompt only the older release maps when its adapter cannot load", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforePrompt: "UserPromptSubmit" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: ["0".repeat(64)] }) });
+    const out = await evaluateHookEvent("BeforePrompt", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
+    expect(out.evaluation?.decision).toBe("instruct");
+    expect(out.evaluation?.policyName).toContain(HARNESS_UNAVAILABLE_GUARD_NAME);
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

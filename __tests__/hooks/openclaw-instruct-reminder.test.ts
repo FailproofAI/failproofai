@@ -634,6 +634,29 @@ describe("OpenClaw plugin: instruct never blocks", () => {
         expect(out.result.content[0].text).toContain("formatted as a FailproofAI reminder");
       });
 
+      it("vouches for one wrapper result only: a repeated call with the same arguments is flagged", () => {
+        const store = createReminderStore();
+        const unit = emitFor(store);
+        expect(store.attach(wrapperOf(`${unit}\nok`), middlewareCtx)).toBeUndefined();
+        // Same session, run, tool and arguments, a later invocation replaying it.
+        const again = store.attach({ ...wrapperOf(`${unit}\nok`), toolCallId: "outer-2" }, middlewareCtx);
+        expect(again).toBeDefined();
+      });
+
+      it("is flagged in another run of the same session", () => {
+        const store = createReminderStore();
+        const unit = emitFor(store);
+        expect(store.attach(wrapperOf(`${unit}\nok`), { ...middlewareCtx, runId: "run-later" })).toBeDefined();
+      });
+
+      it("is flagged once the nesting window has passed", () => {
+        let now = 0;
+        const store = createReminderStore({ now: () => now });
+        const unit = emitFor(store);
+        now = 2 * 60 * 1000 + 1;
+        expect(store.attach(wrapperOf(`${unit}\nok`), middlewareCtx)).toBeDefined();
+      });
+
       it("is flagged without a closing tag", () => {
         const store = createReminderStore();
         const unit = emitFor(store);

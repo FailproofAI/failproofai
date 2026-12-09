@@ -24,6 +24,8 @@ export const REMINDER_HANDOFF_TTL_MS = 30 * 60 * 1000;
 const MAX_PENDING = 1000;
 const MAX_DELIVERED = 2000;
 const MAX_EMITTED = 5000;
+/** How long an emitted reminder can vouch for itself nested in a wrapper. */
+const NESTED_WINDOW_MS = 2 * 60 * 1000;
 
 /** The full reminder is used while it stays this short; past it, the compact
  *  form (as on Hermes: at most 3 reminders, policy ≤80 chars, reason ≤160). */
@@ -401,9 +403,17 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return tagForSession(ownerOf(payload, ctx).sessionKey);
   }
 
-  function recordEmitted(text, sessionKey, call) {
+  // A unit can be accepted in a wrapper's output once, in the run it was
+  // emitted in, within NESTED_WINDOW_MS: the moment a newer OpenClaw nests an
+  // inner call's reminder in its wrapper's result. An exact reminder from an
+  // earlier invocation with the same arguments is then used, from another run,
+  // or expired, so it cannot be made to look like it applies to a new call.
+  function recordEmitted(text, sessionKey, call, run) {
     for (const [, unit] of reminderUnits(text)) {
-      if (unit !== undefined) boundedSet(emitted, unit, { sessionKey: sessionKey ?? "", call }, MAX_EMITTED);
+      if (unit === undefined) continue;
+      boundedSet(emitted, unit, {
+        sessionKey: sessionKey ?? "", call, run: run ?? "", expiresAt: now() + NESTED_WINDOW_MS, used: false,
+      }, MAX_EMITTED);
     }
   }
 
@@ -587,14 +597,25 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         // emitted in this session for this wrapper's exact inner call.
         const inner = wrappedCall(e.toolName, e.args);
         const sessionKey = ownerOf(e, ctx).sessionKey;
+        const run = runOf(e, ctx);
+        const accepted = [];
         const isOurs = (unit) => {
           if (!inner) return false;
           const rec = emittedFor(unit);
-          // Strict: with no session on either side there is nothing to bind to.
-          return Boolean(rec) && rec.call === callKey(inner.toolName, inner.args) &&
-            Boolean(rec.sessionKey) && rec.sessionKey === sessionKey;
+          // Strict: with no session or run on either side there is nothing
+          // to bind to, so the unit is treated as untrusted.
+          const ok = Boolean(rec) && !rec.used && rec.expiresAt > now() &&
+            rec.call === callKey(inner.toolName, inner.args) &&
+            Boolean(rec.sessionKey) && rec.sessionKey === sessionKey &&
+            Boolean(rec.run) && rec.run === run;
+          if (ok) accepted.push([unit, rec]);
+          return ok;
         };
         const forged = hasForgedReminder(e.result, isOurs);
+        // Single use: once this wrapper's output has been checked, the units it
+        // carried cannot vouch for any later result.
+        const acceptedUnits = new Set(accepted.map(([unit]) => unit));
+        for (const [, rec] of accepted) rec.used = true;
         const claimed = claim(e, ctx, e.args);
         if (!claimed && !forged) return undefined;
         const tag = claimed ? tagForSession(claimed.sessionKey) : tagFor(e, ctx);
@@ -608,10 +629,10 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
           // call, and since no notice can go first, defuse a forgery in place.
           claimed?.release();
           if (!forged) return undefined;
-          const defused = neutraliseForgeries(e.result, isOurs);
+          const defused = neutraliseForgeries(e.result, (unit) => acceptedUnits.has(unit));
           return defused === e.result ? undefined : { result: defused };
         }
-        recordEmitted(text, claimed?.sessionKey || sessionKey, callKey(e.toolName, e.args));
+        recordEmitted(text, claimed?.sessionKey || sessionKey, callKey(e.toolName, e.args), run);
         claimed?.commit();
         return { result };
       } catch {
@@ -661,7 +682,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v8");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v9");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

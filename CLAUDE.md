@@ -614,8 +614,10 @@ rule. Forgery checks work on that unit (opening tag through its closing tag):
 one with no closing tag or a line break inside is never genuine, so lines
 spliced between a copied opening and closing tag are caught. Only inside a
 `tool_call` wrapper's output, where a newer OpenClaw nests a genuine reminder,
-can a complete unit pass, and only if it was emitted in the same session for
-that wrapper's exact inner call. A wrapper and its inner tool can each have a
+can a complete unit pass, and only if it was emitted in the same session and
+run for that wrapper's exact inner call, within two minutes, and only once:
+an exact reminder from an earlier invocation with the same arguments is then
+used, from another run, or expired. A wrapper and its inner tool can each have a
 verdict; both reminders are delivered. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context

@@ -18,8 +18,12 @@ export type ResolvedHarness =
       record: InstalledHarnessRecord;
       manifest: HarnessManifest;
       adapter: HarnessAdapter | null;
-      /** While an update is pending: the manifests it replaces, newest first (readable ones only). */
-      previous: HarnessManifest[];
+      /**
+       * While an update is pending: the releases it replaces, newest first,
+       * each with its adapter. `adapterProblem` is set when that release had
+       * an adapter that cannot be loaded: a call mapped through it is denied.
+       */
+      previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string }>;
     }
   | {
       kind: "broken";
@@ -89,13 +93,25 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
   } catch (err) {
     return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err) };
   }
-  const previous: HarnessManifest[] = [];
+  const previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string }> = [];
   if (record.pending) {
-    for (const raw of [...(record.previous ?? [])].reverse()) {
+    const raws = record.previous ?? [];
+    for (let i = raws.length - 1; i >= 0; i--) {
+      let older: HarnessManifest;
       try {
-        previous.push(parseHarnessManifest(raw));
+        older = parseHarnessManifest(raws[i]);
       } catch {
-        // An unreadable earlier manifest maps nothing.
+        continue; // An unreadable earlier manifest maps nothing.
+      }
+      const digest = record.previousAdapters?.[i] ?? null;
+      if (!digest) {
+        previous.push({ manifest: older, adapter: null });
+        continue;
+      }
+      try {
+        previous.push({ manifest: older, adapter: await loadAdapter(id, digest) });
+      } catch (err) {
+        previous.push({ manifest: older, adapter: null, adapterProblem: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load` });
       }
     }
   }

@@ -309,6 +309,24 @@ describe("the installed record", () => {
     expect(overlapped).toBe(false);
   });
 
+  it("never takes a live holder's ticket, however old it is", async () => {
+    const locks = join(dir(), "locks", "adal");
+    mkdirSync(locks, { recursive: true });
+    // This test's own pid is alive; the ticket says it has held the lock for an hour.
+    const held = join(locks, `${process.pid}-paused.ticket`);
+    writeFileSync(held, JSON.stringify({ pid: process.pid, at: Date.now() - 3_600_000, choosing: false, number: 1 }));
+    process.env.FAILPROOFAI_HARNESS_LOCK_WAIT_MS = "300";
+    try {
+      let entered = false;
+      await expect(withHarnessLock("adal", async () => { entered = true; })).rejects.toThrow(/try again/);
+      expect(entered).toBe(false);
+      expect(existsSync(held)).toBe(true);
+    } finally {
+      delete process.env.FAILPROOFAI_HARNESS_LOCK_WAIT_MS;
+      rmSync(held, { force: true });
+    }
+  });
+
   it("clears a ticket whose process is gone, and only that one", async () => {
     const locks = join(dir(), "locks", "adal");
     mkdirSync(locks, { recursive: true });

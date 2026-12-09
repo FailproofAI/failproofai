@@ -86,23 +86,31 @@ function priorManifest(record: InstalledHarnessRecord | undefined): HarnessManif
  * releases a pending update replaces, then its own. Unreadable ones are
  * skipped, duplicates dropped.
  */
-function recordManifests(record: InstalledHarnessRecord | undefined): HarnessManifest[] {
+function recordReleases(record: InstalledHarnessRecord | undefined): Array<{ manifest: HarnessManifest; adapter: string | null }> {
   if (!record) return [];
-  const out: HarnessManifest[] = [];
+  const out: Array<{ manifest: HarnessManifest; adapter: string | null }> = [];
   const seen = new Set<string>();
-  for (const raw of [...(record.previous ?? []), record.manifest]) {
+  const raws: Array<{ raw: unknown; adapter: string | null }> = [
+    ...(record.previous ?? []).map((raw, i) => ({ raw, adapter: record.previousAdapters?.[i] ?? null })),
+    { raw: record.manifest, adapter: record.adapter?.digest ?? null },
+  ];
+  for (const { raw, adapter } of raws) {
     try {
-      const m = parseHarnessManifest(raw);
-      const key = JSON.stringify(m);
+      const manifest = parseHarnessManifest(raw);
+      const key = JSON.stringify([manifest, adapter]);
       if (!seen.has(key)) {
         seen.add(key);
-        out.push(m);
+        out.push({ manifest, adapter });
       }
     } catch {
       // A manifest this build cannot read has no locations to offer.
     }
   }
   return out;
+}
+
+function recordManifests(record: InstalledHarnessRecord | undefined): HarnessManifest[] {
+  return recordReleases(record).map((r) => r.manifest);
 }
 
 type Stray = NonNullable<InstalledHarnessRecord["strays"]>[number];
@@ -184,10 +192,20 @@ async function withRecordFirst(
   prior: InstalledHarnessRecord | undefined,
   work: (priors: HarnessManifest[]) => Promise<Reconciled>,
 ): Promise<Reconciled> {
-  const nextKey = JSON.stringify(next.manifest);
-  const previous = recordManifests(prior).filter((m) => JSON.stringify(m) !== nextKey);
-  const pending: InstalledHarnessRecord = { ...next, pending: true, ...(previous.length > 0 ? { previous } : {}) };
-  if (previous.length === 0) delete pending.previous;
+  const nextKey = JSON.stringify([parseHarnessManifest(next.manifest), next.adapter?.digest ?? null]);
+  const replaced = recordReleases(prior).filter((r) => JSON.stringify([r.manifest, r.adapter]) !== nextKey);
+  const previous = replaced.map((r) => r.manifest);
+  // Each with its adapter: the hook path maps a dropped event through the
+  // older release, and that release may need its adapter to name the tool.
+  const pending: InstalledHarnessRecord = {
+    ...next,
+    pending: true,
+    ...(previous.length > 0 ? { previous, previousAdapters: replaced.map((r) => r.adapter) } : {}),
+  };
+  if (previous.length === 0) {
+    delete pending.previous;
+    delete pending.previousAdapters;
+  }
   recordInstalledHarness(pending);
   let result: Reconciled;
   try {
@@ -208,6 +226,7 @@ async function withRecordFirst(
   const done: InstalledHarnessRecord = { ...next, hooks: result.sites };
   delete done.pending;
   delete done.previous;
+  delete done.previousAdapters;
   if (strays.length > 0) done.strays = strays;
   else delete done.strays;
   recordInstalledHarness(done);
@@ -428,6 +447,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         };
         delete next.pending;
         delete next.previous;
+        delete next.previousAdapters;
         if (fetched.adapter) next.adapter = { digest: fetched.adapter.digest };
         else delete next.adapter;
         // Hooks a failed earlier update could not take back: cleaned first,

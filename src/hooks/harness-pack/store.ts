@@ -78,6 +78,8 @@ export interface InstalledHarnessRecord {
    * locations. Cleared once every site has taken the release.
    */
   previous?: HarnessManifest[];
+  /** The adapter digest of each `previous` manifest, in the same order (null: it had none). */
+  previousAdapters?: Array<string | null>;
 }
 
 export function harnessesRoot(): string {
@@ -209,9 +211,11 @@ function writeAtomic(target: string, bytes: Buffer | string): void {
   }
 }
 
-const LOCK_WAIT_MS = 30_000;
-/** No holder keeps a ticket this long; one older belongs to a process that is gone. */
-const TICKET_STALE_MS = 120_000;
+/** How long to wait for another process changing the same harness. FAILPROOFAI_HARNESS_LOCK_WAIT_MS is for tests. */
+function lockWaitMs(): number {
+  const v = Number(process.env.FAILPROOFAI_HARNESS_LOCK_WAIT_MS);
+  return Number.isFinite(v) && v > 0 ? v : 30_000;
+}
 
 interface Ticket {
   name: string;
@@ -231,7 +235,14 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-/** Every other live ticket. A dead process's ticket is deleted: its name is unique to it, so nobody else's ticket can be hit. */
+/**
+ * Every other live ticket. A dead process's ticket is deleted: its name is
+ * unique to it, so nobody else's ticket can be hit. Age alone never deletes
+ * one: a holder paused for minutes (a suspended laptop, a stopped process) is
+ * still the holder, and taking its ticket would let two processes write. A
+ * reused pid can therefore keep a dead ticket alive; the cost of that is a
+ * timeout with "try again", never two writers.
+ */
 function liveTickets(dir: string, mine: string): Ticket[] {
   const out: Ticket[] = [];
   let names: string[] = [];
@@ -248,7 +259,7 @@ function liveTickets(dir: string, mine: string): Ticket[] {
     } catch {
       continue; // gone between the listing and the read
     }
-    if (!pidAlive(t.pid) || Date.now() - t.at > TICKET_STALE_MS) {
+    if (!Number.isInteger(t.pid) || t.pid <= 0 || !pidAlive(t.pid)) {
       rmSync(resolve(dir, name), { force: true });
       continue;
     }
@@ -281,7 +292,7 @@ export async function withHarnessLock<T>(id: string, fn: () => Promise<T>): Prom
     write(true, 0);
     const number = 1 + Math.max(0, ...liveTickets(dir, mine).map((t) => t.number || 0));
     write(false, number);
-    const deadline = Date.now() + LOCK_WAIT_MS;
+    const deadline = Date.now() + lockWaitMs();
     for (;;) {
       const ahead = liveTickets(dir, mine).some(
         (t) => t.choosing || (t.number > 0 && (t.number < number || (t.number === number && t.name < mine))),

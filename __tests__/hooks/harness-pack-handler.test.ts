@@ -269,6 +269,26 @@ describe("a harness pack on the hook path", () => {
     expect(seen[0]).toMatchObject({ toolName: "Read" });
   });
 
+  it("maps a dropped event through the older release's own adapter", async () => {
+    // The older release named its tool `peek` only in its adapter.
+    const digest = writeAdapter(
+      "export default { normalize(call) { return call.payload.tool_name === 'peek' ? { ...call, payload: { ...call.payload, tool_name: 'Read' } } : call; } };\n",
+    );
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [digest] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("peek", { file_path: "/p/.env" }));
+    expect(seen[0]).toMatchObject({ toolName: "Read" });
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("denies a dropped event whose older release's adapter cannot load", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: ["0".repeat(64)] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("peek", { file_path: "/p/a.txt" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.evaluation?.policyName).toContain(HARNESS_UNAVAILABLE_GUARD_NAME);
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

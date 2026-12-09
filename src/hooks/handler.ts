@@ -941,10 +941,15 @@ export async function evaluateHookEvent(
         let call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
         // While an update is pending, a site it has not reached still fires
         // the events of the release it replaces. One the new release dropped
-        // is mapped through the older manifest, so it is checked, not let
-        // through as unmapped. (Without the adapter: it belongs to the new one.)
+        // is mapped through that older release, with its own adapter, so it
+        // is checked rather than let through as unmapped. When that adapter
+        // cannot load, the call is denied: mapped without it, a tool name
+        // only the adapter knows would match no policy.
         for (const older of call.event === null ? harness.previous : []) {
-          const viaOlder = normalizeHarnessCall(older, null, eventType, parsed);
+          const mapsIt = Object.prototype.hasOwnProperty.call(older.manifest.events, eventType);
+          if (!mapsIt && !older.adapter) continue;
+          if (older.adapterProblem) throw new Error(older.adapterProblem);
+          const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
           if (viaOlder.event !== null) {
             call = viaOlder;
             break;

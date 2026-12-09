@@ -8,7 +8,7 @@
 import { optsFor, screenKit } from "../tui";
 import { isAbsolute } from "node:path";
 import { INSTALL_SCHEMAS, isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
-import { HarnessStrayError, harnessSettingsPath, installHarnessHooks, moveHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
+import { HarnessStrayError, harnessSettingsPath, sameFile, installHarnessHooks, moveHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
 import {
   adapterIntact,
   readHarnessRecord,
@@ -187,6 +187,16 @@ async function reconcileHookSites(
     });
   }
   return { sites: kept, errors, strays };
+}
+
+/**
+ * Recovered files the new release no longer writes. Compared by FILE, not by
+ * path string: an old path that names the same file as a new one (a symlink)
+ * holds the hooks just written, and cleaning it would take them out again.
+ */
+function staleFiles(files: Stray[], sites: HookSite[], manifest: HarnessManifest): Stray[] {
+  const live = sites.map((s) => harnessSettingsPath(manifest, s.scope, s.cwd)).filter((p): p is string => p !== null);
+  return files.filter((f) => !(f.schema === manifest.install.schema && live.some((p) => sameFile(p, f.path))));
 }
 
 /** Releases kept after an update completes, for hooks of agents still running from before it. */
@@ -384,8 +394,7 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
       if (recovered) {
         // Files the recovered sites no longer resolve to under this release
         // may still hold hooks: recorded as strays, cleaned now or by update.
-        const live = new Set(next.hooks.map((s) => harnessSettingsPath(manifest, s.scope, s.cwd)));
-        const stale = recovered.files.filter((f) => !(live.has(f.path) && f.schema === manifest.install.schema));
+        const stale = staleFiles(recovered.files, next.hooks, manifest);
         if (stale.length > 0) next.strays = stale;
       }
       if (fetched.adapter) storeAdapter(fetched.adapter);
@@ -574,8 +583,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         const reconciled = await withRecordFirst(next, record, async (priors) => {
           const done = await reconcileHookSites(priors, fetched.manifest, record.hooks ?? [], binaryPath, release.tag);
           if (recoveredFiles.length > 0 && done.errors.length === 0) {
-            const live = new Set((record.hooks ?? []).map((s) => harnessSettingsPath(fetched.manifest, s.scope, s.cwd)));
-            const stale = recoveredFiles.filter((f) => !(live.has(f.path) && f.schema === fetched.manifest.install.schema));
+            const stale = staleFiles(recoveredFiles, record.hooks ?? [], fetched.manifest);
             const left = await cleanStrays(fetched.manifest, stale);
             if (left.length > 0) next.strays = [...(next.strays ?? []), ...left];
           }

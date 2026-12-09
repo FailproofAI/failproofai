@@ -439,6 +439,17 @@ describe("recovering an unreadable record", () => {
     for (const f of [settingsFile(), projectFile]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
   });
 
+  it("keeps the new hooks when a recovered old path is a symlink to the new file", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    symlinkSync(settingsFile(), join(home, ".adal", "hooks.json"));
+    writeFileSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json"), "{ corrupted");
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    expect(readFileSync(join(home, ".adal", "hooks.json"), "utf8")).toContain("--cli adal");
+  });
+
   it("cleans the old file of a recovered site whose path the new release moved", async () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
     await addHarnessPack(["adal"], deps);

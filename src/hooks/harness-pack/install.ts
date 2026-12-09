@@ -244,7 +244,8 @@ export function moveHarnessHooks(
   }
 }
 
-function sameFile(a: string, b: string): boolean {
+/** Whether two paths name one file (through a symlink, say). */
+export function sameFile(a: string, b: string): boolean {
   if (a === b) return true;
   const real = (p: string) => {
     try {

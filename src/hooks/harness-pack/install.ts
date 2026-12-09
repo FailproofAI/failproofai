@@ -176,8 +176,17 @@ export function installHarnessHooks(manifest: HarnessManifest, scope: HarnessSco
 export function uninstallHarnessHooks(manifest: HarnessManifest, scope: HarnessScope, cwd?: string): number {
   const path = harnessSettingsPath(manifest, scope, cwd);
   if (!path) return 0;
+  return uninstallHarnessHooksAt(manifest, path, manifest.install.schema);
+}
+
+/**
+ * Remove from a file named directly, read in the given layout. For hooks a
+ * release wrote somewhere its manifest no longer names (a record's `strays`).
+ */
+export function uninstallHarnessHooksAt(manifest: HarnessManifest, path: string, schema: HarnessManifest["install"]["schema"]): number {
+  const layout = { ...manifest, install: { ...manifest.install, schema } };
   const settings = readJsonFile(path);
-  const removed = removeHarnessHooks(manifest, settings);
+  const removed = removeHarnessHooks(layout, settings);
   if (removed > 0) writeConfigFileAtomic(path, JSON.stringify(settings, null, 2) + "\n");
   return removed;
 }

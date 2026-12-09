@@ -57,6 +57,12 @@ export interface InstalledHarnessRecord {
   installedAt: string;
   /** Where hooks were written, so `remove` and `update` can find them again. */
   hooks: Array<{ scope: HarnessScope; cwd?: string }>;
+  /**
+   * Files holding hooks this harness wrote that its recorded manifest no
+   * longer names: a site moved by a release whose update then failed and could
+   * not be rolled back. `remove` and the next `update` clean them.
+   */
+  strays?: Array<{ path: string; schema: HarnessManifest["install"]["schema"] }>;
 }
 
 interface InstalledFile {

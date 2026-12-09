@@ -375,6 +375,48 @@ describe("refresh on update", () => {
     expect(JSON.parse(readFileSync(join(home, ".adal", "hooks.json"), "utf8"))).toEqual({});
   });
 
+  it("rolls a moved site back when another site fails, so remove still finds every hook", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    await addHarnessPack(["adal", "--scope", "project"], deps);
+    // The new release moves the user file and maps one more event.
+    const next = {
+      ...ADAL,
+      events: { ...(ADAL.events as object), SessionStart: "SessionStart" },
+      install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json", project: "{cwd}/.adal/settings.json" } },
+    };
+    publish("bbbbbbbbbbbb", [{ manifest: next }]);
+    // The project file refuses the new event, so the update fails partway.
+    const projectFile = join(scratch, "proj", ".adal", "settings.json");
+    const project = JSON.parse(readFileSync(projectFile, "utf8"));
+    project.hooks.SessionStart = { not: "a list" };
+    writeFileSync(projectFile, JSON.stringify(project));
+    const res = await refreshHarnessPacks(deps);
+    expect(res.ok).toBe(false);
+    expect(readInstalledHarnesses().records.adal?.version).toBe("aaaaaaaaaaaa");
+    // The moved user site is back where the restored record looks.
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8")).hooks.PreToolUse).toBeDefined();
+    expect(JSON.stringify(JSON.parse(readFileSync(join(home, ".adal", "hooks.json"), "utf8")))).not.toContain("--cli adal");
+    // And remove leaves no hook of ours anywhere.
+    delete project.hooks.SessionStart;
+    writeFileSync(projectFile, JSON.stringify(project));
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    for (const f of [settingsFile(), join(home, ".adal", "hooks.json"), projectFile]) {
+      expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
+    }
+  });
+
+  it("cleans hooks left in a recorded stray file on remove", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const stray = join(home, ".adal", "old-hooks.json");
+    writeFileSync(stray, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: `"${BIN}" --hook Stop --cli adal` }] }] } }));
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({ ...record, strays: [{ path: stray, schema: "claude-nested" }] });
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(stray, "utf8"))).toEqual({});
+  });
+
   it("drops a scope the new release removed, taking its hooks out", async () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
     await addHarnessPack(["adal", "--scope", "project"], deps);

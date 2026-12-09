@@ -7,7 +7,7 @@
  */
 import { optsFor, screenKit } from "../tui";
 import { isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
-import { harnessSettingsPath, installHarnessHooks, uninstallHarnessHooks } from "./install";
+import { harnessSettingsPath, installHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
 import {
   adapterIntact,
   fetchHarnessPack,
@@ -86,20 +86,31 @@ function priorManifest(record: InstalledHarnessRecord | undefined): HarnessManif
  * the returned sites, so `remove` can still find every hook later. Writing is
  * idempotent: a run that failed partway is simply run again.
  */
+type Stray = NonNullable<InstalledHarnessRecord["strays"]>[number];
+
+interface Reconciled {
+  sites: HookSite[];
+  errors: string[];
+  /** Undo every site this run MOVED (a changed path or layout, or a dropped scope). */
+  rollback?: () => Promise<Stray[]>;
+}
+
 async function reconcileHookSites(
   prior: HarnessManifest | null,
   next: HarnessManifest,
   sites: HookSite[],
   binaryPath: () => Promise<string>,
-): Promise<{ sites: HookSite[]; errors: string[] }> {
+): Promise<Reconciled> {
   const kept: HookSite[] = [];
   const errors: string[] = [];
+  const moved: HookSite[] = [];
   for (const site of sites) {
     const newPath = harnessSettingsPath(next, site.scope, site.cwd);
     try {
       if (prior) {
         const oldPath = harnessSettingsPath(prior, site.scope, site.cwd);
         if (oldPath && (oldPath !== newPath || prior.install.schema !== next.install.schema)) {
+          moved.push(site);
           uninstallHarnessHooks(prior, site.scope, site.cwd);
         }
       }
@@ -111,7 +122,42 @@ async function reconcileHookSites(
       errors.push(`${newPath ?? site.scope}: ${errText(err)}`);
     }
   }
-  return { sites: kept, errors };
+  // When the run fails and the prior record comes back, a moved site has to
+  // come back too: otherwise its hooks sit where the restored manifest does
+  // not look, and `remove` would forget the record and leave them behind.
+  const rollback = async (): Promise<Stray[]> => {
+    const strays: Stray[] = [];
+    if (!prior) return strays;
+    for (const site of moved) {
+      const newPath = harnessSettingsPath(next, site.scope, site.cwd);
+      try {
+        if (newPath) uninstallHarnessHooksAt(next, newPath, next.install.schema);
+      } catch {
+        if (newPath) strays.push({ path: newPath, schema: next.install.schema });
+      }
+      try {
+        installHarnessHooks(prior, site.scope, site.scope === "user" ? await binaryPath() : "", site.cwd);
+      } catch {
+        // The prior location stays as the failed move left it; the next
+        // update moves it again.
+      }
+    }
+    return strays;
+  };
+  return { sites: kept, errors, rollback };
+}
+
+/** Take this harness's hooks out of every recorded stray file. Returns the ones that could not be cleaned. */
+function cleanStrays(manifest: HarnessManifest, strays: Stray[] | undefined): Stray[] {
+  const left: Stray[] = [];
+  for (const stray of strays ?? []) {
+    try {
+      uninstallHarnessHooksAt(manifest, stray.path, stray.schema);
+    } catch {
+      left.push(stray);
+    }
+  }
+  return left;
 }
 
 /**
@@ -125,10 +171,10 @@ async function reconcileHookSites(
 async function withRecordFirst(
   next: InstalledHarnessRecord,
   prior: InstalledHarnessRecord | undefined,
-  work: () => Promise<{ sites: HookSite[]; errors: string[] }>,
-): Promise<{ sites: HookSite[]; errors: string[] }> {
+  work: () => Promise<Reconciled>,
+): Promise<Reconciled> {
   recordInstalledHarness(next);
-  let result: { sites: HookSite[]; errors: string[] };
+  let result: Reconciled;
   try {
     result = await work();
   } catch (err) {
@@ -136,7 +182,8 @@ async function withRecordFirst(
   }
   if (result.errors.length > 0) {
     try {
-      if (prior) recordInstalledHarness(prior);
+      const strays = result.rollback ? await result.rollback() : [];
+      if (prior) recordInstalledHarness(strays.length > 0 ? { ...prior, strays: [...(prior.strays ?? []), ...strays] } : prior);
       else forgetInstalledHarness(next.id);
     } catch (err) {
       result.errors.push(`could not restore the previous record: ${errText(err)}`);
@@ -253,6 +300,7 @@ export async function removeHarnessPack(args: string[]): Promise<HarnessPackResu
         problems.push(`${harnessSettingsPath(manifest, site.scope, site.cwd) ?? site.scope}: ${errText(err)}`);
       }
     }
+    for (const stray of cleanStrays(manifest, record.strays)) problems.push(`${stray.path}: could not be cleaned`);
   } catch (err) {
     problems.push(errText(err));
   }
@@ -317,7 +365,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
     // Current only when its manifest still reads and its adapter is still on
     // disk as recorded: the unavailable guard tells the user to run update, so
     // update must be able to repair a missing adapter on the same release.
-    const intact = prior !== null && (!record.adapter || adapterIntact(record.adapter.digest));
+    const intact = prior !== null && (!record.adapter || adapterIntact(record.adapter.digest)) && !record.strays?.length;
     if (record.version === release.tag && intact) continue;
     try {
       const fetched = await fetchHarnessPack(release, record.id);
@@ -332,6 +380,11 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
       };
       if (fetched.adapter) next.adapter = { digest: fetched.adapter.digest };
       else delete next.adapter;
+      // Hooks a failed earlier update could not take back: cleaned first, and
+      // any still uncleanable stay recorded.
+      const strays = prior ? cleanStrays(prior, record.strays) : record.strays ?? [];
+      if (strays.length > 0) next.strays = strays;
+      else delete next.strays;
       const reconciled = await withRecordFirst(next, record, () =>
         reconcileHookSites(prior, fetched.manifest, record.hooks ?? [], binaryPath),
       );

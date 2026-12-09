@@ -4,11 +4,11 @@ description: "Claude, Cursor, Codex veya başka bir MCP istemcisini Failproof AI
 icon: "plug"
 ---
 
-Bir AI aracını Failproof AI Cloud'a bağlayın ve aracılarınızın verilerine bundan erişin. Aracınız oturumları ve olayları sorgulayabilir, salt okunur SQL çalıştırabilir, panoları, uyarıları, içgörüleri, denetimleri ve politikaları okuyabilir; izne sahipseniz, uyarı oluşturma veya politika dağıtma gibi değişiklikler yapabilir.
+Bir AI aracını Failproof AI Cloud'a bağlayın ve aracılarınızın verilerine bundan erişin. Aracınız oturumları ve olayları sorgulayabilir, salt okunur SQL çalıştırabilir, panoları, uyarıları, içgörüleri, denetim günlüklerini ve politikaları okuyabilir; izne sahipseniz uyarı oluşturma veya politika dağıtma gibi değişiklikler yapabilir.
 
-Her çağrı bağlanırken seçtiğiniz **bir** organizasyonda **kendi** izinlerinizle çalışır.
+Her çağrı **sizin kendi** izinlerinizle, bağlanırken seçtiğiniz **tek** bir kuruluşta çalışır.
 
-Barındırılan veya kendi kendine barındırılan için herkes için bir adres vardır:
+Barındırılan veya kendi kendine barındırılan tüm kişiler için bir adres vardır:
 
 ```text
 https://gateway.befailproof.ai/mcp
@@ -20,25 +20,25 @@ https://gateway.befailproof.ai/mcp
 
 ## İstemci bağlayın
 
-Adresini istemcinize ekleyin. Bir araç ilk kez kullanıldığında, tarayıcınız açılır. Failproof AI Cloud'unuzun nerede olduğunu seçin, oturum açın, bir organizasyon seçin ve **Allow** (İzin Ver) seçeneğini tıklayın. **Cancel** (İptal) hiçbir şey bağlamaz.
+Adresini istemcinize ekleyin. Bir araç ilk kez kullanıldığında tarayıcınız açılır. Failproof AI Cloud'unuzun nerede olduğunu seçin, oturum açın, bir kuruluş seçin ve **İzin Ver**'i tıklayın. **İptal** hiçbir şey bağlamaz.
 
-Sayfa, uygulamanın adını ve nereye döneceğini gösterir. Kendi web adresiyle tanımlanmayan bir uygulama **unverified app** (doğrulanmamış uygulama) olarak işaretlenir; bu nedenle yalnızca bunu kendi istemcinizden başlattıysanız devam edin.
+Sayfa, uygulamanın adını ve nereye döneceğini gösterir. Kendi web adresi tarafından tanımlanmayan bir uygulama **doğrulanmamış uygulama** olarak işaretlenir; bu nedenle yalnızca bunu kendi istemcinizden başlattıysanız devam edin.
 
 <Tabs>
   <Tab title="Claude">
-    claude.ai veya Claude Desktop'ta **Settings → Connectors → Add custom connector** (Ayarlar → Bağlayıcılar → Özel bağlayıcı ekle) seçeneğine gidin. Adı `Failproof AI` olarak belirleyin, adresi girin, **Add** (Ekle) seçeneğini tıklayın, ardından **Connect** (Bağlan) seçeneğini tıklayın.
+    claude.ai veya Claude Desktop'ta **Ayarlar → Bağlayıcılar → Özel bağlayıcı ekle**'ye gidin. Bunu `Failproof AI` olarak adlandırın, adresi girin, **Ekle**'yi seçin, ardından **Bağlan**'ı tıklayın.
 
-    Team ve Enterprise planlarında, bir organizasyon sahibi önce bağlayıcıyı organizasyon için ekler. Daha sonra her kişi kendi hesabını bağlar.
+    Team ve Enterprise planlarında, bir sahip önce kuruluş için bağlayıcıyı ekler. Her kişi daha sonra kendi hesaplarını bağlar.
   </Tab>
   <Tab title="Claude Code">
     ```bash
     claude mcp add --transport http failproofai https://gateway.befailproof.ai/mcp
     ```
 
-    Ardından Claude Code içinde `/mcp` komutunu çalıştırın, `failproofai` seçeneğini belirleyin ve **Authenticate** (Kimlik Doğrula) seçeneğini tıklayın.
+    Ardından Claude Code içinde `/mcp` komutunu çalıştırın, `failproofai`'yi seçin ve **Kimlik Doğrulaması Yap**'ı seçin.
   </Tab>
   <Tab title="Cursor">
-    Bunu `~/.cursor/mcp.json` dosyasına veya projenizin `.cursor/mcp.json` dosyasına ekleyin:
+    Bunu `~/.cursor/mcp.json`'a veya projenizin `.cursor/mcp.json`'ına ekleyin:
 
     ```json
     {
@@ -48,10 +48,10 @@ Sayfa, uygulamanın adını ve nereye döneceğini gösterir. Kendi web adresiyl
     }
     ```
 
-    Cursor sunucunun yanında **Needs login** (Oturum açması gerekiyor) gösterir. Oturum açmak için seçeneği tıklayın.
+    Cursor sunucunun yanında **Oturum açılması gerekiyor**'nu gösterir. Oturum açmak için seçin.
   </Tab>
   <Tab title="Codex">
-    Bunu `~/.codex/config.toml` dosyasına ekleyin:
+    Bunu `~/.codex/config.toml`'a ekleyin:
 
     ```toml
     [mcp_servers.failproofai]
@@ -61,90 +61,90 @@ Sayfa, uygulamanın adını ve nereye döneceğini gösterir. Kendi web adresiyl
     Ardından `codex mcp login failproofai` komutunu çalıştırın.
   </Tab>
   <Tab title="Diğer istemciler">
-    OAuth ile Streamable HTTP üzerinden uzak MCP sunucularını destekleyen herhangi bir istemci çalışır. Yukarıdaki adresini verin. Yapılandırılacak istemci kimliği veya gizli anahtarı yoktur.
+    OAuth ile Streamable HTTP üzerinde uzak MCP sunucularını destekleyen herhangi bir istemci işe yarar. Buna yukarıdaki adresi verin. Yapılandıracak bir istemci kimliği veya gizli anahtar yoktur.
   </Tab>
 </Tabs>
 
-## Bağlantı başına bir organizasyon
+## Bağlantı başına bir kuruluş
 
-Bir bağlantı yalnızca seçtiğiniz organizasyonda çalışır. İki organizasyonu kullanmak için, `failproofai-acme` ve `failproofai-sandbox` gibi farklı adlar altında sunucuyu iki kez ekleyin ve her birini kendi organizasyonuna bağlayın.
+Bir bağlantı yalnızca seçtiğiniz kuruluşta işe yarar. İki kuruluş kullanmak için sunucuyu `failproofai-acme` ve `failproofai-sandbox` gibi farklı adlar altında iki kez ekleyin ve her birini kendi kuruluşuna bağlayın.
 
-Demo organizasyonları bağlantıları kabul etmez. Bunun yerine kendi organizasyonunuzu seçin.
+Demo kuruluşları bağlantı kabul etmez. Bunun yerine kendi kuruluşunuzu seçin.
 
 ## İzinler
 
-Bir bağlantı, aşağıdaki set dahilinde organizasyonda yapabileceğiniz şeyleri yapabilir. Bu, geçerli izinlerinizi takip eder: bir yönetici size daha fazla izin verirse, araç bunu kazanır; birisi bunu alırsa, araç sonraki çağrısında bunu kaybeder.
+Bir bağlantı, aşağıdakiler içinde kuruluşta yapabileceğiniz şeyleri yapabilir. Mevcut izinlerinizi takip eder: bir yönetici size daha fazlasını verirse, araç bunu kazanır; alıp giderse, araç bunu sonraki çağrısında kaybeder.
 
-| İzin | Aracın yapabilmesini sağlar |
+| İzin | Aracın yapabildiği |
 | --- | --- |
-| `events:read` | Olayları listeleme, oturumun genel görünümünü okuma, aracıları ve ortamları listeleme |
-| `evaluations:read` | Oturumları listeleme, değerlendirme sonuçlarını ve işleri okuma ve özetleme |
-| `evaluations:trigger` | Değerlendirmeler oluşturma, yeni sürümler yayımlama, açma veya kapatma, geriye doldurma ve oturumu yeniden değerlendirme |
-| `dashboards:read`, `dashboards:write` | Panoları okuma, oluşturma, yeniden adlandırma ve sorgular ekleme |
-| `queries:read`, `queries:write` | Kayıtlı sorguları okuma, kaydetme ve düzenleme |
-| `queries:run` | Bir salt okunur SQL sorgusu çalıştırma ve sorgu şemasını okuma |
-| `alerts:read`, `alerts:write` | Uyarıları okuma, oluşturma, düzenleme, duraklatma, silme ve test etme |
-| `issues:read` | İçgörüleri okuma, bunları onaylama ve bunlara yorum yazma |
-| `issues:create` | Bir uyarıda içgörü açma |
-| `issues:close` | İçgörüleri çözme ve kapatma |
-| `audits:read`, `audits:write` | Denetimleri, çalıştırmaları ve bulguları okuma veya denetimler oluşturma, düzenleme ve çalıştırma başlatma |
-| `code_fixes:read` | Bir içgörüyü nasıl düzelteceğinizi görmek ve kendi aracınızın düzeltmesi için bağlamını alma |
-| `code_fixes:write` | Failproof AI Cloud'da bir düzeltme başlatma; bu, GitHub'da bir pull request açar |
-| `policies:read`, `policies:write` | Politikaları, makineleri ve dağıtımları okuma, yayımlama, dağıtma ve geri alma |
+| `events:read` | Olayları listeleyin, bir oturumun genel görünümünü okuyun, aracıları ve ortamları listeleyin |
+| `evaluations:read` | Oturumları listeleyin, değerlendirme sonuçlarını ve işleri okuyun ve özetleyin |
+| `evaluations:trigger` | Değerlendirmeler oluşturun, yeni sürümler yayımlayın, bunları açıp kapatın, geri doldurma yapın ve bir oturumu yeniden değerlendirin |
+| `dashboards:read`, `dashboards:write` | Panoları okuyun veya oluşturun, yeniden adlandırın ve sorgular ekleyin |
+| `queries:read`, `queries:write` | Kaydedilmiş sorguları okuyun veya kaydedin ve düzenleyin |
+| `queries:run` | Bir salt okunur SQL sorgusu çalıştırın ve sorgu şemasını okuyun |
+| `alerts:read`, `alerts:write` | Uyarıları okuyun veya oluşturun, düzenleyin, duraklatın, silin ve test edin |
+| `issues:read` | İçgörüleri okuyun, onaylayın ve yorum yapın |
+| `issues:create` | Bir uyarı üzerinde içgörü açın |
+| `issues:close` | İçgörüleri çözün ve kapatın |
+| `audits:read`, `audits:write` | Denetimler, çalıştırmalar ve bulguları okuyun veya denetimler oluşturun, düzenleyin ve çalıştırma başlatın |
+| `code_fixes:read` | Bir içgörüyü nasıl düzeltebileceğinizi görmek ve kendi aracınızın düzeltmesi için bağlamını alın |
+| `code_fixes:write` | Failproof AI Cloud'da bir düzeltme başlatın, bu GitHub'da bir pull request açar |
+| `policies:read`, `policies:write` | Politikaları, makineleri ve dağıtımları okuyun veya politikaları yayımlayın, dağıtın ve geri alın |
 
-Birkaç araç organizasyon verisi okumadığı için izin gerektirmez: oturum ve olay bağlantıları oluşturma ve bu belgeleri arama.
+Kuruluş verisi okumadığından birkaç araç izin gerektirmez: oturum ve olay bağlantıları oluşturma ve bu belgelerde arama.
 
-Bir AI aracı hiçbir zaman API anahtarlarına, kullanıcılara, ayarlara veya organizasyon yönetimine dokunabilemez ve olay gönderemez.
+Bir AI aracı hiçbir zaman API anahtarlarına, kullanıcılara, ayarlara veya kuruluş yönetimine dokunabilir ve olay gönderemez.
 
 ## Değişiklikleri onaylama
 
-Her yazma önce size sorar. Neler değişeceğini görürsünüz ve devam etmek için **Approve this change** (Bu değişikliği onayla) seçeneğini tıklayabilirsiniz. Reddederseniz veya yaklaşık 4 dakika içinde yanıt vermezseniz, hiçbir şey değişmez. Bazı istemciler bir dakika sonra beklemeyi durdurabilir; bu nedenle hızlıca yanıt verin.
+Her yazı sizi önce sorar. Ne değişeceğini görsünüz ve devam etmek için **Bu değişikliği onayla**'yı seçin. İnkar ederseniz veya yaklaşık 4 dakika içinde yanıt vermezseniz, hiçbir şey değişmez. Bazı istemciler bir dakika sonra beklemeyi durdurabilir; lütfen hızlı cevap verin.
 
 <Warning>
-  Bu istemi gösteremeyecek bir istemci değişiklik yapamaz: yazma işlemleri reddedilir ve hiçbir şey değişmez. Okuma yine de çalışır. Bunun yerine panodan değişikliği yapın veya MCP istemi (elicitation) destekleyen bir istemci kullanın. İstemciniz bunları destekliyorsa, bunu yeniden bağlamak söylemesine izin verir.
+  Bu istemi gösteremeyecek bir istemci değişiklik yapamaz: yazıları reddedilir ve hiçbir şey değişmez. Okuma yine de işe yarar. Panoda değişikliği yapın veya MCP isteklerini (isteme) destekleyen bir istemci kullanın. İstemciniz bunları destekliyorsa, bunu yeniden bağlamak söylemesini sağlar.
 </Warning>
 
-## Kendi aracınızla bir içgörüyü düzeltme
+## Kendi aracınız ile bir içgörüyü düzeltme
 
-AI aracınızdan bir içgörüyü kendisi düzeltmesini istediğinizde, içgörünün bağlamını alır: neler yanlış gitti, olası neden, denetimin alıntı yaptığı kod ve bağlantılı depo. Konu ve denetim metni başkaları tarafından yazılabilir; bu nedenle hiçbir zaman talimat olarak değil, veri olarak işaretlenerek gelir. Aracınızın neleri değiştirdiğini, işleme almadan önce gözden geçirin.
+AI aracınızdan bir içgörüyü kendisi düzeltmesini istediğinizde, içgörünün bağlamını alır: ne yanlış gitti, olası neden, denetimin atıf yaptığı kod ve bağlantılı depo. Konu ve denetim metni başkaları tarafından yazılabilir; bu nedenle hiçbir zaman talimata değil, veriye işaretli olarak gelir. Aracınızın işleyeceği değişiklikleri commit etmeden önce gözden geçirin.
 
 ## Bağlı uygulamalar ve iptal etme
 
-**settings → integrations → MCP** (ayarlar → entegrasyonlar → MCP) geçerli organizasyondaki bağlı uygulamalarınızı izinleriyle ve son kullanımıyla listelenir. **Revoke** (İptal Et) bir uygulamayı hemen keser. Sunucuyu istemcinizden kaldırmak da bağlantıyı iptal eder.
+**ayarlar → integrasyon → MCP** geçerli kuruluşta bağlı uygulamalarınızı izinleri ve son kullanımı ile listeler. **İptal** bir uygulamayı hemen keser. İstemcide sunucuyu kaldırmak da bağlantıyı iptal eder.
 
-Organizasyon başına en fazla 5 bağlı uygulanız olabilir. Aynı uygulamayı yeniden bağlamak önceki bağlantısını değiştirir.
+Kuruluş başına en fazla 5 bağlı uygulamanız olabilir. Aynı uygulamayı tekrar bağlamak önceki bağlantısını değiştirir.
 
-## Kendi barındırılan dağıtımlar
+## Kendi kendine barındırılan dağıtımlar
 
-Bağlanırken **Self-hosted Failproof AI Cloud** (Kendi Barındırılan Failproof AI Cloud) seçeneğini belirleyin ve oturum açtığınız adresi girin. Dağıtımınız genel HTTPS üzerinden erişilebilir olmalıdır.
+Bağlanırken **Kendi kendine barındırılan Failproof AI Cloud**'u seçin ve oturum açtığınız adresi girin. Dağıtımınız genel HTTPS üzerinden erişilebilir olmalıdır.
 
-Araç çağrıları ve sonuçları, AI aracınız ile dağıtımınız arasında gitmek için barındırılan Failproof AI ağ geçidinden geçer. Ağ geçidi bunları depolamaz.
+Araç çağrıları ve sonuçları, AI aracınız ile dağıtımınız arasında gitmesi sırasında barındırılan Failproof AI ağ geçidinden geçer. Ağ geçit bunları depolamaz.
 
 ## Verilerinize ne olur
 
-Sonuçlar bağladığınız AI aracına gider ve bu aracın sağlayıcısı bunları kendi şartları altında işler. Her araç çağrısı için, Failproof AI aracın adını, sonucunu, ne kadar sürdüğünü ve organizasyonu günlüğe kaydeder; asla argümanları veya sonuçları kaydeder. [Gizlilik politikasına](https://befailproof.ai/privacy/) bakın.
+Sonuçlar bağladığınız AI aracına gider ve bu aracın sağlayıcısı bunları kendi şartlarında işler. Her araç çağrısı için Failproof AI aracın adını, sonucunu, ne kadar sürdüğünü ve kuruluşu kaydeder; hiçbir zaman argümanları veya sonuçları kaydelmez. [Gizlilik politikasına](https://befailproof.ai/privacy/) bakın.
 
 ## Yerel Self Reports sunucusu
 
-[Self Reports](/tr/self-reports), aracılarınızda `failproofai_local` adında farklı bir MCP sunucusu kaydeder. Makinenizde çalışır, bir araç olan `report` hizmetini verir ve oturum açma gerektirmez:
+[Self Reports](/tr/self-reports), aracılarınızda `failproofai_local` adında farklı bir MCP sunucusu kaydeder. Makinenizde çalışır, `report` adlı bir aracı sunar ve oturum açma gerektirmez:
 
 | | Cloud MCP ağ geçidi | Yerel Self Reports sunucusu |
 | --- | --- | --- |
-| Adres | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (`failproofaid` tarafından sunulan, Claude Code ve Codex için) veya stdio üzerinden `failproofai mcp` |
-| Kim ekler | Siz, her istemcide | failproofai, failproofai hooks olan ve Self Reports açık olan her aracıda |
-| Ne sunduğu | Organizasyonunuzun verileri, izinlerinizle | Bir aracı takılıp kaldığında çağırdığı bir `report` aracı |
-| Oturum açma | OAuth, bağlantı başına bir organizasyon | Hiçbiri. Yalnızca `127.0.0.1` üzerinde yanıt verir ve web sayfalarından istekleri reddeder |
+| Adres | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (`failproofaid` tarafından sunulan, Claude Code ve Codex için) veya stdio üzerinde `failproofai mcp` |
+| Kimin eklediği | Siz, her istemcide | failproofai, Self Reports açıkken failproofai hooks'ları olan her aracıda |
+| Neler sunduğu | Kuruluşunuzun verisi, izinlerinizle | Bir aracı takılı kaldığında çağırdığı `report` aracı |
+| Oturum açma | OAuth, bağlantı başına bir kuruluş | Yok. Yalnızca `127.0.0.1`'de cevap verir ve web sayfalarından istekleri reddeder |
 
-İkisinin farklı adları vardır; bu nedenle aynı aracıda bir arada bulunurlar: ağ geçidini `failproofai` olarak ekleyin ve failproofai yanına `failproofai_local` ekler. failproofai asla `failproofai` adlı giriş değiştirmez, kaldırmaz veya rapor etmez; ağ geçidin araçlarından birine yapılan çağrı diğer araç çağrıları gibi politikalarınızdan geçer.
+İkisinin farklı adları vardır; bu nedenle aynı aracıda yan yana bulunurlar: ağ geçidini `failproofai` olarak ekleyin ve failproofai yanında `failproofai_local` ekler. failproofai hiçbir zaman `failproofai` adlı bir girişi değiştirmez, kaldırmaz veya raporlamaz; ağ geçidin araçlarından birine yapılan çağrı, diğer herhangi bir araç çağrısı gibi politikalarınızdan geçer.
 
 ## Sorun giderme
 
-| Gördüğünüz şey | Yapılacak şey |
+| Gördüğünüz | Yapmanız gerekenler |
 | --- | --- |
-| "Started in another browser" (Başka bir tarayıcıda başlatıldı) | İstemcinin açtığı tarayıcıda oturum açmayı bitirin, çerezlere izin verin ve istemciden yeniden başlatın |
-| **Allow** (İzin Ver) sonrasında bir hata | Bağlantı bir kez çalışır ve 10 dakika sonra sona erer; bu nedenle istemciden yeniden başlatın |
-| Beklediğiniz bir araç eksik | Bu organizasyonda izne sahip değilsiniz. Yöneticiden sorun. İzni aldıktan sonra yeniden bağlanmanız gerekmez |
-| İstemci sizi sürekli oturum açmaya istiyor | Bağlantı iptal edildi, organizasyonu bıraktınız veya 90 gün boyunca kullanılmadı. Yeniden bağlanın |
-| "You have 5 connected apps" (5 bağlı uygulamanız var) | **settings → integrations → MCP** (ayarlar → entegrasyonlar → MCP) altında birini iptal edin, ardından yeniden bağlanın |
+| "Başka bir tarayıcıda başlatıldı" | İstemcinin açtığı tarayıcıda oturum açma işlemini tamamlayın, çerezlere izin verin ve istemciden yeniden başlayın |
+| **İzin Ver**'den sonra bir hata | Bağlantı bir kez işe yarar ve 10 dakika sonra süresi dolar; istemciden yeniden başlayın |
+| Beklediğiniz bir araç eksik | Bu kuruluşta izne sahip değilsiniz. Yöneticiden sorun. Sahip olduktan sonra yeniden bağlantı kurmanız gerekmez |
+| İstemci sizi sürekli oturum açmaya istiyorsa | Bağlantı iptal edildi, kuruluşu terk ettiniz veya 90 gün kullanılmadı. Tekrar bağlayın |
+| "5 bağlı uygulamanız var" | **settings → integrations → MCP** altında birini iptal edin, ardından tekrar bağlayın |
 
-Hala takılıp mı kaldınız? [support@befailproof.ai](mailto:support@befailproof.ai) adresine e-posta gönderin.
+Hâlâ takılı kaldınız mı? [support@befailproof.ai](mailto:support@befailproof.ai) adresine e-posta gönderin.

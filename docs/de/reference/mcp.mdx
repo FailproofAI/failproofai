@@ -1,34 +1,34 @@
 ---
 title: "MCP-Server"
-description: "Verbinde Claude, Cursor, Codex oder einen anderen MCP-Client mit Failproof AI Cloud und nutze dabei deine eigenen Berechtigungen."
+description: "Verbinde Claude, Cursor, Codex oder einen anderen MCP-Client mit Failproof AI Cloud und nutze deine eigenen Berechtigungen."
 icon: "plug"
 ---
 
-Verbinde ein KI-Tool mit Failproof AI Cloud und arbeite damit mit den Daten deiner Agents. Dein Tool kann Sessions und Events abfragen, schreibgeschütztes SQL ausführen, Dashboards, Alerts, Insights, Audits und Richtlinien lesen und – sofern du die entsprechende Berechtigung besitzt – Änderungen vornehmen, z. B. einen Alert erstellen oder eine Richtlinie deployen.
+Verbinde ein KI-Tool mit Failproof AI Cloud und arbeite damit mit den Daten deiner Agenten. Dein Tool kann Sitzungen und Ereignisse abfragen, schreibgeschütztes SQL ausführen, Dashboards, Alerts, Insights, Audits und Policies lesen und – sofern du die entsprechende Berechtigung besitzt – Änderungen vornehmen, z. B. einen Alert erstellen oder eine Policy deployen.
 
 Jeder Aufruf läuft mit **deinen eigenen** Berechtigungen, in **einer** Organisation, die du beim Verbinden auswählst.
 
-Es gibt eine Adresse für alle – egal ob gehostet oder selbst gehostet:
+Es gibt eine einzige Adresse für alle – gehostet oder selbst gehostet:
 
 ```text
 https://gateway.befailproof.ai/mcp
 ```
 
 <Note>
-  Diese Seite beschreibt das **Cloud-MCP-Gateway**, mit dem du Failproof AI Cloud von einem KI-Tool aus abfragen kannst. Es handelt sich nicht um den lokalen `failproofai_local`-MCP-Server, den [Self Reports](#the-local-self-reports-server) deinen Agents hinzufügt.
+  Diese Seite beschreibt das **Cloud-MCP-Gateway**, mit dem du Failproof AI Cloud von einem KI-Tool aus abfragen kannst. Es handelt sich nicht um den lokalen `failproofai_local`-MCP-Server, den [Self Reports](#the-local-self-reports-server) deinen Agenten hinzufügt.
 </Note>
 
 ## Einen Client verbinden
 
-Füge die Adresse in deinen Client ein. Beim ersten Aufruf eines Tools öffnet sich dein Browser. Wähle aus, wo sich deine Failproof AI Cloud befindet, melde dich an, wähle eine Organisation aus und klicke auf **Allow**. Mit **Cancel** wird keine Verbindung hergestellt.
+Füge die Adresse in deinen Client ein. Beim ersten Einsatz eines Tools öffnet sich dein Browser. Wähle aus, wo deine Failproof AI Cloud liegt, melde dich an, wähle eine Organisation und klicke auf **Allow**. Mit **Cancel** wird keine Verbindung hergestellt.
 
-Die Seite zeigt den Namen der App und die Rücksprungadresse. Eine App, die nicht über ihre eigene Webadresse identifiziert wird, ist als **unverified app** markiert – fahre nur fort, wenn du die Verbindung gerade selbst aus deinem Client heraus gestartet hast.
+Die Seite zeigt den Namen der App und wohin sie zurückleitet. Eine App, die nicht durch eine eigene Webadresse identifiziert wird, ist als **unverified app** markiert – fahre nur fort, wenn du die Verbindung gerade selbst aus deinem Client heraus gestartet hast.
 
 <Tabs>
   <Tab title="Claude">
     Gehe in claude.ai oder Claude Desktop zu **Settings → Connectors → Add custom connector**. Benenne den Connector `Failproof AI`, gib die Adresse ein, wähle **Add** und dann **Connect**.
 
-    Bei Team- und Enterprise-Plänen fügt ein Owner den Connector zuerst für die Organisation hinzu. Danach verbindet jede Person ihr eigenes Konto.
+    Bei Team- und Enterprise-Plänen fügt zunächst ein Eigentümer den Connector für die Organisation hinzu. Danach verbindet jede Person ihr eigenes Konto.
   </Tab>
   <Tab title="Claude Code">
     ```bash
@@ -38,7 +38,7 @@ Die Seite zeigt den Namen der App und die Rücksprungadresse. Eine App, die nich
     Führe anschließend `/mcp` innerhalb von Claude Code aus, wähle `failproofai` und klicke auf **Authenticate**.
   </Tab>
   <Tab title="Cursor">
-    Füge Folgendes in `~/.cursor/mcp.json` oder in die `.cursor/mcp.json` deines Projekts ein:
+    Füge Folgendes zu `~/.cursor/mcp.json` oder zur `.cursor/mcp.json` deines Projekts hinzu:
 
     ```json
     {
@@ -51,100 +51,100 @@ Die Seite zeigt den Namen der App und die Rücksprungadresse. Eine App, die nich
     Cursor zeigt neben dem Server **Needs login** an. Klicke darauf, um dich anzumelden.
   </Tab>
   <Tab title="Codex">
-    Füge Folgendes in `~/.codex/config.toml` ein:
+    Füge Folgendes zu `~/.codex/config.toml` hinzu:
 
     ```toml
     [mcp_servers.failproofai]
     url = "https://gateway.befailproof.ai/mcp"
     ```
 
-    Führe anschließend `codex mcp login failproofai` aus.
+    Führe dann `codex mcp login failproofai` aus.
   </Tab>
   <Tab title="Andere Clients">
-    Jeder Client, der Remote-MCP-Server über Streamable HTTP mit OAuth unterstützt, funktioniert. Gib ihm die obige Adresse. Es gibt keine Client-ID oder kein Secret, das konfiguriert werden muss.
+    Jeder Client, der Remote-MCP-Server über Streamable HTTP mit OAuth unterstützt, funktioniert. Gib ihm die obige Adresse. Es gibt keine Client-ID oder kein Secret, das konfiguriert werden müsste.
   </Tab>
 </Tabs>
 
 ## Eine Organisation pro Verbindung
 
-Eine Verbindung wirkt ausschließlich in der Organisation, die du ausgewählt hast. Um zwei Organisationen zu nutzen, füge den Server zweimal unter verschiedenen Namen hinzu – z. B. `failproofai-acme` und `failproofai-sandbox` – und verbinde jeweils eine mit ihrer eigenen Organisation.
+Eine Verbindung wirkt ausschließlich in der Organisation, die du ausgewählt hast. Um zwei Organisationen zu nutzen, füge den Server zweimal unter verschiedenen Namen hinzu – z. B. `failproofai-acme` und `failproofai-sandbox` – und verbinde jeden mit seiner eigenen Organisation.
 
 Demo-Organisationen akzeptieren keine Verbindungen. Wähle stattdessen deine eigene Organisation.
 
 ## Berechtigungen
 
-Eine Verbindung kann das tun, was du in der Organisation tun kannst – innerhalb der unten aufgeführten Möglichkeiten. Sie folgt deinen aktuellen Berechtigungen: Wenn ein Admin dir mehr Rechte erteilt, erhält das Tool sie ebenfalls, und wenn etwas entzogen wird, verliert das Tool es beim nächsten Aufruf.
+Eine Verbindung kann das tun, was du in der Organisation tun kannst – innerhalb der unten aufgeführten Menge. Sie folgt deinen aktuellen Berechtigungen: Wenn ein Admin dir mehr gibt, erhält das Tool sie ebenfalls, und wenn etwas entzogen wird, verliert das Tool es beim nächsten Aufruf.
 
 | Berechtigung | Erlaubt dem Tool |
 | --- | --- |
-| `events:read` | Events auflisten, die Übersicht einer Session lesen, Agents und Umgebungen auflisten |
-| `evaluations:read` | Sessions auflisten sowie Evaluierungsergebnisse und -Jobs lesen und zusammenfassen |
-| `evaluations:trigger` | Evaluierungen erstellen, neue Versionen veröffentlichen, sie aktivieren oder deaktivieren, Backfills durchführen und eine Session neu evaluieren |
+| `events:read` | Ereignisse auflisten, die Übersicht einer Sitzung lesen, Agenten und Umgebungen auflisten |
+| `evaluations:read` | Sitzungen auflisten sowie Auswertungsergebnisse und -jobs lesen und zusammenfassen |
+| `evaluations:trigger` | Auswertungen erstellen, neue Versionen veröffentlichen, sie aktivieren oder deaktivieren, Backfill durchführen und eine Sitzung neu auswerten |
 | `dashboards:read`, `dashboards:write` | Dashboards lesen oder erstellen, umbenennen und Abfragen hinzufügen |
 | `queries:read`, `queries:write` | Gespeicherte Abfragen lesen oder speichern und bearbeiten |
 | `queries:run` | Eine schreibgeschützte SQL-Abfrage ausführen und das Abfrageschema lesen |
 | `alerts:read`, `alerts:write` | Alerts lesen oder erstellen, bearbeiten, pausieren, löschen und testen |
 | `issues:read` | Insights lesen, bestätigen und kommentieren |
 | `issues:create` | Einen Insight zu einem Alert öffnen |
-| `issues:close` | Insights auflösen und schließen |
-| `audits:read`, `audits:write` | Audits, Durchläufe und Befunde lesen oder Audits erstellen, bearbeiten und einen Durchlauf starten |
-| `code_fixes:read` | Sehen, wie ein Insight behoben wird, und dessen Kontext für den eigenen Agent abrufen |
-| `code_fixes:write` | Eine Behebung in Failproof AI Cloud starten, wodurch ein Pull Request auf deinem GitHub geöffnet wird |
-| `policies:read`, `policies:write` | Richtlinien, Maschinen und Deployments lesen oder Richtlinien veröffentlichen, deployen und zurückrollen |
+| `issues:close` | Insights lösen und schließen |
+| `audits:read`, `audits:write` | Audits, Läufe und Befunde lesen oder Audits erstellen und bearbeiten sowie einen Lauf starten |
+| `code_fixes:read` | Sehen, wie ein Insight behoben wird, und dessen Kontext für den eigenen Agenten abrufen |
+| `code_fixes:write` | Eine Behebung in Failproof AI Cloud starten, die einen Pull Request auf deinem GitHub öffnet |
+| `policies:read`, `policies:write` | Policies, Maschinen und Deployments lesen oder Policies veröffentlichen, deployen und zurückrollen |
 
-Einige Tools benötigen keine Berechtigung, da sie keine Organisationsdaten lesen: das Erstellen von Session- und Event-Links sowie das Durchsuchen dieser Dokumentation.
+Einige Tools benötigen keine Berechtigung, da sie keine Organisationsdaten lesen: das Erstellen von Sitzungs- und Ereignislinks sowie die Suche in dieser Dokumentation.
 
-Ein KI-Tool kann niemals API-Keys, Benutzer, Einstellungen oder die Organisationsverwaltung berühren, und es kann keine Events senden.
+Ein KI-Tool kann niemals API-Keys, Benutzer, Einstellungen oder die Organisationsverwaltung berühren und keine Ereignisse senden.
 
 ## Änderungen genehmigen
 
-Jede Schreiboperation fragt dich zuerst. Du siehst, was sich ändern wird, und wählst **Approve this change**, um fortzufahren. Wenn du ablehnst oder innerhalb von etwa 4 Minuten nicht antwortest, ändert sich nichts. Manche Clients hören nach einer Minute auf zu warten, also antworte zeitnah.
+Jeder Schreibvorgang fragt dich zunächst. Du siehst, was sich ändern wird, und wählst **Approve this change**, um fortzufahren. Wenn du ablehnst oder innerhalb von etwa 4 Minuten nicht antwortest, ändert sich nichts. Manche Clients hören nach einer Minute auf zu warten – antworte daher zügig.
 
 <Warning>
-  Ein Client, der diese Abfrage nicht anzeigen kann, kann keine Änderungen vornehmen: Seine Schreibvorgänge werden abgelehnt und nichts ändert sich. Lesen funktioniert weiterhin. Nimm die Änderung stattdessen im Dashboard vor oder verwende einen Client, der MCP-Prompts (Elicitation) unterstützt. Wenn dein Client dies unterstützt, ermöglicht ein erneutes Verbinden, dass er dies mitteilen kann.
+  Ein Client, der diese Abfrage nicht anzeigen kann, kann keine Änderungen vornehmen: Seine Schreibvorgänge werden abgelehnt und nichts ändert sich. Lesen funktioniert weiterhin. Nimm die Änderung stattdessen im Dashboard vor oder verwende einen Client, der MCP-Prompts (Elicitation) unterstützt. Wenn dein Client diese unterstützt, ermöglicht ein erneutes Verbinden, dass er dies bekannt geben kann.
 </Warning>
 
-## Einen Insight mit dem eigenen Agent beheben
+## Einen Insight mit deinem eigenen Agenten beheben
 
-Wenn du dein KI-Tool bittest, einen Insight selbst zu beheben, erhält es den Kontext des Insights: was schiefgelaufen ist, die wahrscheinliche Ursache, den vom Audit zitierten Code und das verknüpfte Repository. Insight- und Audit-Text kann von anderen verfasst worden sein und kommt daher als Daten markiert an, niemals als Anweisungen. Überprüfe, was dein Agent ändert, bevor er committet.
+Wenn du dein KI-Tool bittest, einen Insight selbst zu beheben, erhält es den Kontext des Insights: was schiefgelaufen ist, die wahrscheinliche Ursache, den vom Audit zitierten Code und das verknüpfte Repository. Insight- und Audit-Texte können von anderen verfasst sein – sie werden daher als Daten markiert übergeben, nie als Anweisungen. Überprüfe, was dein Agent ändert, bevor er committet.
 
-## Verbundene Apps und Zugriff widerrufen
+## Verbundene Apps und Widerrufen
 
-**settings → integrations → MCP** listet deine verbundenen Apps in der aktuellen Organisation auf, zusammen mit ihren Berechtigungen und der letzten Nutzung. **Revoke** trennt eine App sofort. Wenn du den Server in deinem Client entfernst, wird die Verbindung ebenfalls widerrufen.
+**settings → integrations → MCP** listet deine verbundenen Apps in der aktuellen Organisation mit ihren Berechtigungen und der letzten Nutzung auf. **Revoke** trennt eine App sofort. Das Entfernen des Servers in deinem Client widerruft die Verbindung ebenfalls.
 
-Du kannst bis zu 5 verbundene Apps pro Organisation haben. Wenn du dieselbe App erneut verbindest, ersetzt sie die frühere Verbindung.
+Du kannst bis zu 5 verbundene Apps pro Organisation haben. Eine erneute Verbindung derselben App ersetzt die frühere Verbindung.
 
 ## Selbst gehostete Deployments
 
 Wähle beim Verbinden **Self-hosted Failproof AI Cloud** und gib die Adresse ein, unter der du dich anmeldest. Dein Deployment muss über öffentliches HTTPS erreichbar sein.
 
-Tool-Aufrufe und ihre Ergebnisse werden über das gehostete Failproof AI-Gateway weitergeleitet, während sie zwischen deinem KI-Tool und deinem Deployment übertragen werden. Das Gateway speichert sie nicht.
+Tool-Aufrufe und ihre Ergebnisse werden über das gehostete Failproof-AI-Gateway zwischen deinem KI-Tool und deinem Deployment weitergeleitet. Das Gateway speichert sie nicht.
 
 ## Was mit deinen Daten passiert
 
-Ergebnisse gehen an das KI-Tool, das du verbunden hast, und der Anbieter dieses Tools verarbeitet sie gemäß seinen eigenen Bedingungen. Für jeden Tool-Aufruf protokolliert Failproof AI den Namen des Tools, sein Ergebnis, die Dauer und die Organisation – niemals die Argumente oder Ergebnisse. Weitere Informationen findest du in der [Datenschutzrichtlinie](https://befailproof.ai/privacy/).
+Die Ergebnisse gehen an das KI-Tool, das du verbunden hast, und dessen Anbieter verarbeitet sie gemäß seinen eigenen Bedingungen. Bei jedem Tool-Aufruf protokolliert Failproof AI den Namen des Tools, sein Ergebnis, die Dauer und die Organisation – niemals die Argumente oder Ergebnisse. Weitere Informationen findest du in der [Datenschutzrichtlinie](https://befailproof.ai/privacy/).
 
 ## Der lokale Self-Reports-Server
 
-[Self Reports](/de/self-reports) registriert einen anderen MCP-Server in deinen Agents namens `failproofai_local`. Er läuft auf deiner Maschine, stellt ein einziges Tool bereit – `report` – und benötigt keine Anmeldung:
+[Self Reports](/de/self-reports) registriert einen anderen MCP-Server in deinen Agenten namens `failproofai_local`. Er läuft auf deiner Maschine, bietet ein einziges Tool – `report` – und benötigt keine Anmeldung:
 
 | | Cloud-MCP-Gateway | Lokaler Self-Reports-Server |
 | --- | --- | --- |
 | Adresse | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (bereitgestellt von `failproofaid`, für Claude Code und Codex) oder `failproofai mcp` über stdio |
-| Wer ihn hinzufügt | Du, in jedem Client | failproofai, in jedem Agent mit failproofai-Hooks, solange Self Reports aktiv ist |
-| Was er bietet | Die Daten deiner Organisation mit deinen Berechtigungen | Ein `report`-Tool, das ein Agent aufruft, wenn er nicht weiterkommt |
-| Anmeldung | OAuth, eine Organisation pro Verbindung | Keine. Es antwortet nur auf `127.0.0.1` und lehnt Anfragen von Webseiten ab |
+| Wer fügt ihn hinzu | Du, in jedem Client | failproofai, in jedem Agenten mit failproofai-Hooks, solange Self Reports aktiv ist |
+| Was er bietet | Die Daten deiner Organisation mit deinen Berechtigungen | Ein `report`-Tool, das ein Agent aufruft, wenn er feststeckt |
+| Anmeldung | OAuth, eine Organisation pro Verbindung | Keine. Er antwortet nur auf `127.0.0.1` und lehnt Anfragen von Webseiten ab |
 
-Die beiden haben unterschiedliche Namen und können daher im selben Agent nebeneinander existieren: Füge das Gateway als `failproofai` hinzu, und failproofai fügt `failproofai_local` daneben hinzu. failproofai ändert, entfernt oder meldet niemals einen Eintrag mit dem Namen `failproofai`, und ein Aufruf eines der Gateway-Tools durchläuft deine Richtlinien wie jeder andere Tool-Aufruf.
+Die beiden haben unterschiedliche Namen und können daher im selben Agenten koexistieren: Füge das Gateway als `failproofai` hinzu, und failproofai fügt daneben `failproofai_local` ein. failproofai ändert, entfernt oder meldet niemals einen Eintrag namens `failproofai`, und ein Aufruf eines der Gateway-Tools durchläuft deine Policies wie jeder andere Tool-Aufruf.
 
 ## Fehlerbehebung
 
 | Was du siehst | Was zu tun ist |
 | --- | --- |
-| „Started in another browser" | Schließe die Anmeldung in dem Browser ab, den der Client geöffnet hat (mit aktivierten Cookies), und starte erneut vom Client aus |
+| „Started in another browser" | Schließe die Anmeldung im Browser ab, den der Client geöffnet hat (Cookies müssen erlaubt sein), und starte erneut vom Client aus |
 | Ein Fehler nach **Allow** | Der Link funktioniert nur einmal und läuft nach 10 Minuten ab – starte erneut vom Client aus |
-| Ein erwartetes Tool fehlt | Du besitzt die zugehörige Berechtigung in dieser Organisation nicht. Frage einen Admin. Du musst dich nach Erhalt der Berechtigung nicht erneut verbinden |
-| Der Client fordert dich wiederholt zur Anmeldung auf | Die Verbindung wurde widerrufen, du hast die Organisation verlassen oder sie wurde 90 Tage lang nicht genutzt. Verbinde dich erneut |
-| „You have 5 connected apps" | Widerrufe eine App unter **settings → integrations → MCP** und verbinde dich dann erneut |
+| Ein erwartetes Tool fehlt | Du besitzt seine Berechtigung in dieser Organisation nicht. Wende dich an einen Admin. Du musst dich nach Erhalt der Berechtigung nicht erneut verbinden |
+| Der Client fragt dich wiederholt nach der Anmeldung | Die Verbindung wurde widerrufen, du hast die Organisation verlassen oder sie war 90 Tage lang ungenutzt. Verbinde dich erneut |
+| „You have 5 connected apps" | Widerrufe eine unter **settings → integrations → MCP** und verbinde dich dann erneut |
 
 Immer noch nicht weiter? Schreibe eine E-Mail an [support@befailproof.ai](mailto:support@befailproof.ai).

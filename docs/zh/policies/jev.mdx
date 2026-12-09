@@ -1,16 +1,16 @@
 ---
 title: "Jev policies"
-description: "为受限工具调用添加 Jev 的实时审查，并在执行其决策前进行检查。"
+description: "为受限工具调用添加 Jev 的实时审查，并在执行决策前进行检查。"
 icon: "shield-check"
 ---
 
-Jev 会根据用户要求代理执行的操作来审查工具调用。当字符串匹配策略阻止了合法工作，或遗漏了需要上下文才能判断的高风险操作时，可以使用 Jev。它会在 `PreToolUse` 或 `PermissionRequest` 门控处与你的策略一同响应。如需在会话结束**之后**进行评分，请使用 [Jev evaluations](/zh/evaluations/jev)。
+Jev 会根据用户向 Agent 下达的指令来审查工具调用。当字符串匹配策略误拦了合法操作，或遗漏了需要上下文才能判断的高风险操作时，可使用 Jev。它会在 `PreToolUse` 或 `PermissionRequest` 门控环节与您的策略一同给出答复。若需要在会话结束**后**进行评分，请使用 [Jev evaluations](/zh/evaluations/jev)。
 
 ## 以观察模式启动
 
-安装 Failproof AI 并将 hooks 挂载到[受支持的 harness](/zh/reference/harnesses)。请使用 failproofai 1.0.8-beta.0 或更高版本。
+安装 Failproof AI 并将 hooks 附加到[受支持的 harness](/zh/reference/harnesses)。请使用 failproofai 1.0.8-beta.0 或更高版本。
 
-Failproof AI 默认不包含任何 Jev 检查项。请以 pack 形式安装，否则 Jev 没有任何内容可查询，也不会被调用：
+Failproof AI 默认不包含任何 Jev 检查项。请以 pack 的形式安装，否则 Jev 没有任何内容可查询，也不会被调用：
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
@@ -20,21 +20,21 @@ failproofai policies add FailproofAI/jev-policies
 
 | 路由 | 第一步 |
 | --- | --- |
-| FailproofAI Cloud | 使用携带 `jev:evaluate` 权限的 **machine** 密钥进行连接。在未配置 Jev 的机器上，`failproofai config` 会以观察模式开启 Jev。 |
-| 自定义 provider | 在本地控制面板中，打开 **Settings → Jev**，选择 provider，粘贴其 token，并选择 **observe**。或运行 `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`。 |
+| FailproofAI Cloud | 使用携带 `jev:evaluate` 权限的 **machine** 密钥进行连接。在未配置 Jev 的机器上，运行 `failproofai config` 可将 Jev 以观察模式开启。 |
+| 自定义 provider | 在本地仪表板中，打开 **Settings → Jev**，选择 provider，粘贴其 token，然后选择 **observe**。或运行 `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key`。 |
 
-![本地控制面板的 Jev 设置：provider、endpoint、token 以及开启 Jev 前的观察模式。](/images/dashboard/jev-settings.png)
+![本地仪表板的 Jev 设置：provider、endpoint、token 以及开启 Jev 前的观察模式。](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` 用于检查 endpoint 是否可达。如需检查 hook 路径，可让已挂载 hook 的代理使用其文件读取工具读取 `README.md`。确认该工具调用出现在会话中，然后在[本地控制面板](/zh/reference/local-dashboard#review-policy-activity)的 **Policies → Activity** 中查看。`status` 中的 Jev 计数应有所增加。观察模式会记录 Jev 本应做出的决策，同时仍以现有策略结果为准。
+`test` 用于检查 endpoint 是否正常。如需检查 hook 路径，可让已附加 hook 的 Agent 对 `README.md` 使用其文件读取工具。确认该工具调用出现在会话中，然后在[本地仪表板](/zh/reference/local-dashboard#review-policy-activity)中查看 **Policies → Activity**。`status` 中的 Jev 计数应有所增加。观察模式会记录 Jev 本应做出的决策，而实际生效的仍为您现有策略的结果。
 
 ## 决定何时执行
 
-**hard** 策略始终具有最终决定权。Jev 只能撤销明确标记为 **reviewable** 的策略中的 deny，且仅限于其已检查该策略所关注问题的情况。在依赖 Jev 的放行结果之前，请参阅[策略权限](/zh/policies/authority)。Jev 也可以自行发出警告或拒绝。如果 Jev 无法给出答案，则由策略结果决定该次调用。
+**硬性**策略始终拥有最终决定权。Jev 只能清除明确标记为**可审查**的策略所产生的 deny，且仅限于该策略明确指定的关注点已被检查的情况下。在依赖清除结果之前，请参阅[策略权限](/zh/policies/authority)。Jev 也可以自主发出警告或拒绝。如果 Jev 无法给出答复，则由策略结果决定该次调用。
 
 观察结果符合预期后，可在 **Settings → Jev** 中切换至执行模式，或运行：
 

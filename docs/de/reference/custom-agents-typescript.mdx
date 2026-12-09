@@ -1,24 +1,24 @@
 ---
-title: "Eigene Agenten (TypeScript)"
+title: "Benutzerdefinierte Agents (TypeScript)"
 description: "Konfiguration, der Event-Katalog, die Scopes und die Framework-Adapter für @failproofai/sdk."
 icon: "square-js"
 ---
 
-Beschreibung jeder Einstellung, Methode und jedes Felds im TypeScript SDK. Wer zum ersten Mal instrumentiert, beginnt mit der Anleitung — diese Seite dient als Nachschlagewerk.
+Was jede Einstellung, Methode und jedes Feld im TypeScript SDK bewirkt. Wenn Sie zum ersten Mal instrumentieren, beginnen Sie mit dem Leitfaden — diese Seite dient als Nachschlagewerk.
 
 <Columns cols={2}>
-  <Card title="Anleitung für eigene Agenten" icon="code" href="/de/start/integrations/custom-agents">
+  <Card title="Leitfaden für benutzerdefinierte Agents" icon="code" href="/de/start/integrations/custom-agents">
     Installation, Instrumentierung, die Event-Methoden, ein ausgearbeitetes Beispiel und häufige Probleme.
   </Card>
   <Card title="Python verwenden?" icon="python" href="/de/reference/custom-agents">
-    Die gleichen Events, das gleiche Wire-Format, derselbe Spool — aus Python.
+    Dieselben Events, dasselbe Wire-Format, derselbe Spool — aus Python.
   </Card>
 </Columns>
 
-Node 20.9 oder neuer. ESM und CommonJS. Keine Runtime-Abhängigkeiten.
+Node 20.9 oder neuer. ESM und CommonJS. Keine Laufzeitabhängigkeiten.
 
 <Note>
-  Dieses SDK und das Python-SDK schreiben **dieselben Events in denselben Spool**. Eine Flotte mit Node-Agenten und Python-Agenten erzeugt einen einzigen Satz von Sessions, nicht zwei — und nichts im Dashboard unterscheidet sie. Wähle pro Service, nicht pro Unternehmen.
+  Dieses SDK und das Python-SDK schreiben **dieselben Events in denselben Spool**. Eine Flotte mit Node-Agents und Python-Agents erzeugt einen einzigen Satz von Sessions, nicht zwei, und im Dashboard wird kein Unterschied zwischen ihnen gemacht. Entscheiden Sie sich pro Service, nicht pro Unternehmen.
 </Note>
 
 ## Installation
@@ -35,18 +35,18 @@ await failproofai.agent("planner", { goal: question }, async () => {
 });
 ```
 
-Die Framework-Adapter sind im Paket selbst enthalten. Die Frameworks sind **optionale Peer-Abhängigkeiten** — deklariert, damit die unterstützten Versionen sichtbar sind, werden aber nie automatisch installiert und nur importiert, wenn `instrument()` aufgerufen wird.
+Die Framework-Adapter sind im Paket selbst enthalten. Die Frameworks sind **optionale Peer-Abhängigkeiten** — so deklariert, dass die unterstützten Versionsbereiche sichtbar sind, niemals in Ihrem Namen installiert und nur beim Aufruf von `instrument()` importiert werden.
 
-## Failproof-Daemon verbinden
+## Den Failproof-Daemon verbinden
 
-Identisch zum Python SDK: Erstelle einen `events:add`-Schlüssel unter **settings → api keys**, dann [verbinde den Daemon](/de/start/setup#connect-a-machine-to-cloud) auf der Agenten-Maschine. Das SDK schreibt auf Disk; der Daemon liefert die Daten aus.
+Identisch mit dem Python SDK: Erstellen Sie unter **Einstellungen → API-Keys** einen `events:add`-Schlüssel und [verbinden Sie dann den Daemon](/de/start/setup#connect-a-machine-to-cloud) auf dem Agent-Rechner. Das SDK schreibt auf die Festplatte; der Daemon versendet die Daten.
 
 ## Konfiguration
 
-### OpenTelemetry-Spans (opt in)
+### OpenTelemetry-Spans (optional aktivieren)
 
-Installiere OpenTelemetry separat mit `npm install @opentelemetry/api @opentelemetry/sdk-trace-base`.
-Füge dann FailproofAI zu den Prozessoren deines Providers hinzu:
+Installieren Sie OpenTelemetry separat mit `npm install @opentelemetry/api @opentelemetry/sdk-trace-base`.
+Fügen Sie dann FailproofAI zu den Prozessoren Ihres Providers hinzu:
 
 ```ts
 import * as failproofai from "@failproofai/sdk";
@@ -63,17 +63,17 @@ span.end();
 await provider.forceFlush();
 ```
 
-Für einen bestehenden Provider behalte die anderen Prozessoren in derselben Liste. Provider,
+Behalten Sie bei einem vorhandenen Provider seine anderen Prozessoren in derselben Liste. Provider,
 die `addSpanProcessor` anbieten, können stattdessen als `{ provider }` übergeben werden. Ohne
-Optionen registriert das Setup einen neuen Provider, sofern noch keiner registriert ist.
-`OtelSpanExporter` kann auch direkt mit einem eigenen Prozessor verwendet werden.
+Optionen registriert das Setup einen neuen Provider nur, wenn noch keiner registriert ist.
+`OtelSpanExporter` kann auch direkt mit Ihrem eigenen Prozessor verwendet werden.
 
 Exporte laufen über den verbundenen FailproofAI-Daemon; das SDK sendet keine Netzwerkanfragen
-und benötigt weder Schlüssel noch einen lokalen Listener. [OpenTelemetry-Ingest](/de/agenteye/opentelemetry)
-ist in der Cloud immer aktiviert. Ein einfaches `instrument()` aktiviert diesen Exporter nicht.
-`uninstrument("otel")` deaktiviert nur den eigenen Prozessor. Span-Attribute steuern die
-Inhaltserfassung; Provider vor dem Beenden flushen. OpenTelemetry bleibt eine optionale
-Anwendungsabhängigkeit, keine feste SDK-Abhängigkeit.
+und benötigt weder einen Key noch einen lokalen Listener. Der [OpenTelemetry-Ingest](/de/agenteye/opentelemetry)
+ist in Cloud immer aktiviert. Ein einfaches `instrument()` aktiviert diesen Exporter nicht.
+`uninstrument("otel")` deaktiviert nur seinen eigenen Prozessor. Ihre Span-Attribute steuern
+die Inhaltserfassung; leeren Sie Ihren Provider vor dem Beenden.
+OpenTelemetry bleibt eine optionale Anwendungsabhängigkeit, keine feste SDK-Abhängigkeit.
 
 ```ts
 failproofai.configure({
@@ -85,38 +85,38 @@ failproofai.configure({
 
 | Option | Funktion |
 | --- | --- |
-| `environment` | Das Label für jeden Event — `production`, `staging`, `prod-eu`. Standard: `dev`. |
-| `flushInterval` | Wie oft der Timer auf Disk schreibt, in Sekunden. Standard: `0.5`. |
-| `baseDir` | Schreibziel. Standardmäßig der Spool des Daemons — das Richtige, außer du weißt es besser. |
+| `environment` | Das Label für jeden Event — `production`, `staging`, `prod-eu`. Standard ist `dev`. |
+| `flushInterval` | Wie oft der Timer auf die Festplatte schreibt, in Sekunden. Standard ist `0.5`. |
+| `baseDir` | Wohin geschrieben wird. Standard ist der Spool des Daemons, was in der Regel das Richtige ist. |
 
-Nichts wird angewendet, solange nicht alles validiert ist. Ein abgelehnter Aufruf lässt das SDK genau so, wie es war, anstatt ein neues `baseDir` mit dem alten Intervall zu kombinieren.
+Nichts wird angewendet, solange nicht alles validiert ist — ein abgelehnter Aufruf lässt das SDK genau so, wie es war, anstatt mit einem neuen `baseDir` und dem alten Intervall.
 
-Alternativ per Umgebungsvariable konfigurieren:
+Stattdessen per Umgebungsvariable setzen:
 
 | Variable | Funktion |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | Setzt `environment` ohne Code-Änderung. Eine `configure()`-Option hat Vorrang. |
+| `AGENTEYE_ENVIRONMENT` | Setzt `environment` ohne Codeänderung. Eine `configure()`-Option hat Vorrang. |
 | `FAILPROOFAI_HOME` | Verschiebt das Failproof AI-Stammverzeichnis, das den Spool enthält. |
 | `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (Standard), `error`, `silent`. |
-| `FAILPROOFAI_SDK_STRICT` | `1` lässt Instrumentierungsfehler werfen, statt sie zu loggen. |
+| `FAILPROOFAI_SDK_STRICT` | `1` lässt Instrumentierungsfehler werfen, statt sie zu protokollieren. |
 | `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` lässt ein Framework-Kompatibilitätsproblem werfen, statt zu warnen und fortzufahren. |
 
 <Warning>
-  **Kein Komma in `environment`.** Ingest teilt dieses Feld an Kommas, um Filter zu erstellen, und überspringt jeden Event, dessen Label eines enthält — so verschwindet ein ganzer Lauf stillschweigend. Schreibe `prod-eu`, nicht `prod,eu`.
+  **Kein Komma in `environment`.** Der Ingest teilt dieses Feld an Kommas auf, um seine Filter zu erstellen, und überspringt jeden Event, dessen Label eines enthält — so verschwindet ein ganzer Lauf stillschweigend. Schreiben Sie `prod-eu`, nicht `prod,eu`.
 
-  `configure({ environment: "prod,eu" })` wirft einen Fehler, damit du es sofort bemerkst. `AGENTEYE_ENVIRONMENT` kann nicht werfen — nichts ruft dich zurück — daher wird einmalig gewarnt und auf `dev` zurückgefallen.
+  `configure({ environment: "prod,eu" })` wirft einen Fehler, damit Sie es sofort bemerken. `AGENTEYE_ENVIRONMENT` kann nicht werfen — nichts ruft Sie auf — daher wird einmal gewarnt und auf `dev` zurückgefallen.
 </Warning>
 
-Die eigenen Log-Zeilen des SDK mit `failproofai.setLogger({ debug, info, warn, error })` in deinen Logger umleiten.
+Leiten Sie die eigenen Log-Zeilen des SDK mit `failproofai.setLogger({ debug, info, warn, error })` in Ihren Logger um.
 
 ## Herunterfahren
 
-Gepufferte Events werden bei `process.on("exit")` geflusht.
+Gepufferte Events werden bei `process.on("exit")` geleert.
 
-Ein durch ein Signal beendeter Prozess erreicht das nie, und Nodes Standardverhalten für `SIGTERM` ist, ohne Ausführung von Exit-Handlern zu beenden — so verliert ein containerisierter Agent alles, was das letzte Intervall noch nicht geschrieben hatte.
+Ein durch ein Signal beendeter Prozess erreicht das niemals, und Nodes Standard für `SIGTERM` ist, ohne Ausführen der Exit-Handler zu beenden — so verliert ein containerisierter Agent, was das letzte Intervall noch nicht geschrieben hatte.
 
 <Warning>
-  **Dieses SDK installiert keinen Signal-Handler für dich.** Die Registrierung eines solchen ändert das Verhalten deines Prozesses: Ein Listener unterdrückt Nodes Standard-Terminierung — eine Bibliothek, die einen hinzufügte, würde stillschweigend dafür sorgen, dass Ctrl-C nicht mehr funktioniert. Füge deinen eigenen hinzu:
+  **Dieses SDK installiert keinen Signal-Handler für Sie.** Das Registrieren eines Handlers ändert das Verhalten Ihres Prozesses: Ein Listener unterdrückt Nodes Standard-Terminierung, sodass eine Bibliothek, die einen hinzufügte, Ctrl-C stillschweigend außer Kraft setzen würde. Fügen Sie Ihren eigenen hinzu:
 
   ```ts
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -128,11 +128,11 @@ Ein durch ein Signal beendeter Prozess erreicht das nie, und Nodes Standardverha
   ```
 </Warning>
 
-Ein kurzlebiges Skript oder ein Serverless-Handler sollte `await failproofai.flush()` vor der Rückkehr aufrufen — das Intervall allein garantiert keine Zustellung.
+Ein kurzlebiges Skript oder ein serverloser Handler sollte `await failproofai.flush()` vor der Rückgabe aufrufen — das Intervall allein garantiert keine Zustellung.
 
 ## Identität
 
-Jeder Event gehört zu einer Session und einem Agenten. **Die Scopes füllen beides aus**, daher werden sie selten explizit übergeben:
+Jeder Event gehört zu einer Session und einem Agent. **Die Scopes befüllen beides**, sodass Sie sie selten übergeben müssen:
 
 ```ts
 await failproofai.session(async () => {
@@ -142,41 +142,41 @@ await failproofai.session(async () => {
 });
 ```
 
-Die explizite Übergabe von `sessionId` oder `agentId` funktioniert weiterhin und hat Vorrang. Ist weder gebunden noch übergeben, wirft der Aufruf einen Fehler, anstatt einen Event zu emittieren, den Cloud stillschweigend verwerfen würde.
+Das explizite Übergeben von `sessionId` oder `agentId` funktioniert weiterhin und hat Vorrang. Ist weder gebunden noch übergeben, wirft der Aufruf einen Fehler, anstatt einen Event auszugeben, den Cloud stillschweigend verwerfen würde.
 
 <Note>
-  Identität wird über `AsyncLocalStorage` übertragen. Sie folgt `await`, `.then()`, Timern und jedem Callback, der innerhalb des Scopes erstellt wurde. Sie folgt **nicht** einem Callback, der während eines Laufs gespeichert und während eines anderen aufgerufen wird, oder Arbeit, die über eine `worker_threads`-Grenze übergeben wird — solche in `failproofai.propagate()` einwickeln, sonst landen ihre Events unzugeordnet.
+  Identität wird über `AsyncLocalStorage` übertragen. Sie folgt `await`, `.then()`, Timern und jedem Callback, der innerhalb des Scopes erstellt wurde. Sie folgt **nicht** einem Callback, der während eines Laufs gespeichert und während eines anderen aufgerufen wird, oder Arbeit, die über eine `worker_threads`-Grenze übergeben wird — umschließen Sie diese mit `failproofai.propagate()`, oder die Events landen ohne Zuordnung.
 </Note>
 
 ### Scopes
 
-| Scope | Emittiert | Gibt zurück |
+| Scope | Sendet aus | Gibt zurück |
 | --- | --- | --- |
-| `session(body)` | nichts — nur Identität | was auch immer `body` zurückgibt |
-| `agent(id, options?, body)` | `agent_start`, dann `agent_end` | was auch immer `body` zurückgibt |
-| `toolCall(name, options?, body)` | `tool_use`, dann `tool_result` | was auch immer `body` zurückgibt |
+| `session(body)` | nichts — nur Identität | was `body` zurückgibt |
+| `agent(id, options?, body)` | `agent_start`, dann `agent_end` | was `body` zurückgibt |
+| `toolCall(name, options?, body)` | `tool_use`, dann `tool_result` | was `body` zurückgibt |
 
 Ein synchroner Body bleibt synchron: `agent("x", () => 1)` gibt `1` zurück, kein Promise.
 
-`toolCall` zeichnet den aufgelösten Rückgabewert des Body als `output` des Tools auf, sofern `call.output` nicht selbst zugewiesen wurde.
+`toolCall` zeichnet den aufgelösten Wert des Bodys als `output` des Tools auf, sofern Sie `call.output` nicht selbst zuweisen.
 
 <Accordion title="Exit-Semantik" icon="arrow-right-from-bracket">
 
 | Was passiert ist | Events | `outcome` |
 | --- | --- | --- |
-| Der Block hat zurückgegeben | `agent_end` | `"success"` oder das eigene `outcome` |
+| Der Block hat zurückgegeben | `agent_end` | `"success"`, oder Ihr `outcome` |
 | Der Block hat geworfen | `error`, dann `agent_end` | `"failed"` |
 | Ein `AbortError` | nur `agent_end` | `"cancelled"` |
 
 Der Fehler wird immer erneut geworfen.
 
-Ein Tool-Fehler wird auf dem Blatt aufgezeichnet — `tool_result` mit einem `error`-String — und emittiert **keinen** `error`-Event auf Run-Ebene. Einer, den die Agentenschleife abfängt, ist kein Run-Fehler; einer, der sich fortpflanzt, wird genau einmal gemeldet, vom umschließenden `agent()`.
+Ein Tool-Fehler wird auf dem Blatt aufgezeichnet — `tool_result` mit einem `error`-String — und sendet **keinen** `error`-Event auf Lauf-Ebene aus. Einer, den die Agent-Schleife abfängt, ist kein Laufzeitfehler, und einer, der weiterläuft, wird genau einmal gemeldet, vom umschließenden `agent()`.
 
 </Accordion>
 
-<Accordion title="Die using-Form" icon="brackets-curly">
+<Accordion title="Die `using`-Form" icon="brackets-curly">
 
-Wenn die Arbeit keine einzelne Funktion ist — ein Scope, der in einem Konstruktor geöffnet und in einem Teardown geschlossen wird, oder einer, der bestehenden Kontrollfluss überspannt:
+Wenn die Arbeit keine einzelne Funktion ist — ein Scope, der in einem Konstruktor geöffnet und in einem Teardown geschlossen wird, oder einer, der vorhandenen Kontrollfluss überspannt:
 
 ```ts
 {
@@ -186,7 +186,7 @@ Wenn die Arbeit keine einzelne Funktion ist — ein Scope, der in einem Konstruk
 }  // tool_result, then agent_end
 ```
 
-Beide Formen emittieren byte-identische Events. Die Callback-Form ist vorzuziehen: Sie läuft innerhalb von `AsyncLocalStorage.run()`, es gibt nichts abzuwickeln, und die gesamte Klasse von „hier geöffnet, dort geschlossen"-Fehlern ist unerreichbar.
+Beide Formen senden byteidentische Events. Bevorzugen Sie die Callback-Form: Sie läuft innerhalb von `AsyncLocalStorage.run()`, sodass nichts abgewickelt werden muss und die gesamte Klasse der „hier geöffnet, dort geschlossen"-Bugs unerreichbar ist.
 
 Ein `using`-Block, der seinen eigenen Fehler abfängt, meldet ihn mit `span.fail(error)` — der Disposer hat keinen eigenen Exception-Kanal.
 
@@ -194,11 +194,11 @@ Ein `using`-Block, der seinen eigenen Fehler abfängt, meldet ihn mit `span.fail
 
 ## Event-Katalog
 
-Dieselben sechzehn Methoden wie das Python SDK, in camelCase. Die meisten kommen in **Paaren** — du rufst den Öffner auf, dann den Schließer, und das SDK misst die Zeit dazwischen.
+Dieselben sechzehn Methoden wie das Python SDK, in camelCase. Die meisten kommen in **Paaren** — Sie rufen den Öffner, dann den Schließer auf, und das SDK misst den Zeitunterschied.
 
 | | Öffnet | Schließt |
 | --- | --- | --- |
-| **Agenten** | `agentStart` | `agentEnd` |
+| **Agents** | `agentStart` | `agentEnd` |
 | | `agentPause` | `agentResume` |
 | **Modelle** | `modelRequest` | `modelResponse` |
 | **Tools** | `toolUse` | `toolResult` |
@@ -209,7 +209,7 @@ Vier stehen für sich allein: `error`, `humanPause`, `humanInterrupt` und `selfR
 
 <Accordion title="Jedes Feld, pro Methode" icon="table">
 
-Jede Methode akzeptiert auch `sessionId` und `agentId`, die die Scopes automatisch befüllen. Ausgelassene Felder werden verworfen, anstatt als JSON `null` gesendet zu werden.
+Jede Methode akzeptiert auch `sessionId` und `agentId`, die die Scopes für Sie befüllen. Alles Weggelassene wird verworfen, anstatt als JSON `null` gesendet zu werden.
 
 | Methode | Erforderlich | Optional |
 | --- | --- | --- |
@@ -230,14 +230,14 @@ Jede Methode akzeptiert auch `sessionId` und `agentId`, die die Scopes automatis
 | `humanInterrupt` | — | `reason`, `userId`, `atStep` |
 | `selfReport` | `category` | `detail`, `toolCallId` |
 
-Jeder weitere Schlüssel wird zu einem benutzerdefinierten Payload-Feld. Framework-spezifische Felder mit `fw_*` präfixen; ein Name, der mit einem deklarierten Feld kollidiert, wird abgelehnt, anstatt eine beförderte Spalte stillschweigend zu überschreiben.
+Jeder weitere Schlüssel, den Sie hinzufügen, wird zu einem benutzerdefinierten Payload-Feld. Vergeben Sie für framework-spezifische Felder den Namespace `fw_*`; ein Name, der mit einem deklarierten Feld kollidiert, wird abgelehnt, anstatt stillschweigend eine hochgestufte Spalte zu überschreiben.
 
 </Accordion>
 
 <Warning>
-  **`duration_ms` wird berechnet, nicht akzeptiert.** Die vier schließenden Methoden messen die Zeit seit ihrem Öffner und lehnen ein vom Aufrufer übergebenes `duration_ms` ab — eine gemeldete Dauer wäre unüberprüfbar.
+  **`duration_ms` wird berechnet, nicht akzeptiert.** Die vier schließenden Methoden messen den Zeitunterschied zu ihrem Öffner und lehnen ein vom Aufrufer angegebenes `duration_ms` ab — eine gemeldete Dauer wäre nicht fälschungssicher.
 
-  Paare werden anhand der **Session** und der ID abgeglichen, nie anhand des Agenten. Ein Tool, das unter `planner` geöffnet und unter `worker` geschlossen wird, wird trotzdem gepaart — das ist es, was verschachtelte Multi-Agent-Runs tatsächlich tun.
+  Paare werden anhand der **Session** und der ID abgeglichen, niemals anhand des Agents. Ein Tool, das unter `planner` geöffnet und unter `worker` geschlossen wird, bildet trotzdem ein Paar — genau das, was verschachtelte Multi-Agent-Läufe tatsächlich tun.
 </Warning>
 
 ## Framework-Adapter
@@ -250,23 +250,23 @@ failproofai.uninstrument();                  // put everything back
 
 | Framework | Unterstützt | Wie es sich einhängt |
 | --- | --- | --- |
-| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, sodass jedes `invoke`/`stream`/`batch` erfasst wird, ohne `callbacks:` irgendwo übergeben zu müssen — oder `langchainHandler()` selbst übergeben und nichts patchen. |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, sodass jedes `invoke`/`stream`/`batch` abgedeckt ist, ohne `callbacks:` irgendwo übergeben zu müssen — oder übergeben Sie `langchainHandler()` selbst und patchen Sie nichts. |
 | **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` an der Aufrufstelle, oder `instrument("ai")` für den gesamten Prozess auf `ai` 7 (auf 4–6 ist das opt-in — siehe unten). |
-| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, die Modell- und Tool-Auflösung des Agenten sowie die Workflow-Run/Step-Engine. |
-| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (abonniert) plus `AgentWorkflow.runStream`, für Workflow-Runs und ihre Steps. |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, die Modell- und Tool-Auflösung des Agents sowie die Workflow-Ausführungs-/Schritt-Engine. |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (abonniert) plus `AgentWorkflow.runStream`, für Workflow-Läufe und deren Schritte. |
 
-Jeder Versionsbereich wird gegen echte Framework-Releases an beiden Enden, als ES-Modul und als CommonJS, bei jedem CI-Lauf getestet.
+Jeder Versionsbereich wird gegen echte Framework-Releases getestet — an beiden Enden, als ES-Modul und als CommonJS, bei jedem CI-Lauf.
 
-Das Mapping entspricht dem Python SDK, sodass dasselbe Programm in beiden Sprachen denselben Baum erzeugt. Ein Konstrukt ist nur dann ein **Agent**, wenn es eine eigene LLM-Entscheidungsschleife besitzt — ein Graph- oder Chain-Run, ein AI SDK `generateText`/`streamText`-Aufruf, ein Mastra-Agent, ein LlamaIndex-Agent-Run. Ein LangGraph-Node oder ein Workflow-Step ist ein **Hook** (`hook_triggered`/`hook_completed`), niemals ein verschachtelter Agent. Modellaufrufe sind `model_request`/`model_response`-Paare mit Token-Zählungen; Tool-Aufrufe tragen die eigene Tool-Call-ID des Modells. Ein Fehler wird einmal aufgezeichnet, bei dem Event, in dem er aufgetreten ist.
+Das Mapping entspricht dem des Python SDK, sodass dasselbe Programm in beiden Sprachen denselben Baum zeichnet. Ein Konstrukt ist nur dann ein **Agent**, wenn es eine eigene LLM-Entscheidungsschleife besitzt — ein Graph- oder Chain-Lauf, ein AI SDK `generateText`/`streamText`-Aufruf, ein Mastra-Agent, ein LlamaIndex-Agent-Lauf. Ein LangGraph-Knoten oder ein Workflow-Schritt ist ein **Hook** (`hook_triggered`/`hook_completed`), niemals ein verschachtelter Agent. Modellaufrufe sind `model_request`/`model_response`-Paare mit Token-Zählungen; Tool-Aufrufe tragen die eigene Tool-Call-ID des Modells. Ein Fehler wird einmal aufgezeichnet, bei dem Event, bei dem er aufgetreten ist.
 
-Ein Adapter, der sich nicht installieren lässt, wird geloggt und übersprungen; die anderen werden trotzdem installiert, denn ein defektes LlamaIndex soll nicht LangGraph kosten.
+Ein Adapter, dessen Installation fehlschlägt, wird protokolliert und übersprungen; die anderen werden trotzdem installiert, da ein defektes LlamaIndex Ihnen nicht LangGraph kosten sollte.
 
 <Note>
-  `instrument()` ohne Argument erkennt ein Framework daran, ob es sich **auflösen** lässt, nicht daran, ob es bereits importiert ist — Node bietet kein Äquivalent zu Pythons `sys.modules` für ES-Module. Ein installiertes, aber nicht verwendetes Framework wird importiert und gepatcht. Nenne das gewünschte Framework explizit, wenn das relevant ist.
+  `instrument()` ohne Argument erkennt ein Framework daran, ob es sich **auflösen lässt**, nicht daran, ob es bereits importiert ist — Node bietet kein Äquivalent zu Pythons `sys.modules` für ES-Module. Ein Framework, das Sie installiert, aber nicht verwenden, wird importiert und gepatcht. Benennen Sie das gewünschte Framework explizit, wenn das relevant ist.
 </Note>
 
 <Note>
-  Die meisten dieser Frameworks liefern sowohl einen ES-Modul-Build als auch einen CommonJS-Build, die Node als zwei unabhängige Kopien lädt. Die Adapter patchen die Kopie, die deine Anwendung lädt (sowie die CommonJS-Kopie, falls etwas sie bereits via `require` geladen hat), damit beide Modulsysteme funktionieren. Ein Framework, das von esbuild oder webpack **in deinen eigenen Output gebündelt** wurde, ist unerreichbar — verwende dort die aufrufstellenseitigen Helfer: `langchainHandler()`, `telemetry()`, `wrapTool()`.
+  Die meisten dieser Frameworks liefern sowohl einen ES-Modul-Build als auch einen CommonJS-Build, die Node als zwei unabhängige Kopien lädt. Die Adapter patchen die Kopie, die Ihre Anwendung lädt (und auch die CommonJS-Kopie, wenn etwas sie bereits per `require` geladen hat), sodass beide Modulsysteme funktionieren. Ein Framework, das von esbuild oder webpack **in Ihre eigene Ausgabe gebündelt** wird, ist nicht erreichbar — verwenden Sie dort die Aufrufstellen-Helfer: `langchainHandler()`, `telemetry()`, `wrapTool()`.
 </Note>
 
 ### LangChain ohne Patching
@@ -276,11 +276,11 @@ import { langchainHandler } from "@failproofai/sdk/langchain";
 await graph.invoke(input, { callbacks: [langchainHandler()] });
 ```
 
-Der Handler funktioniert mit oder ohne `instrument()` und zeichnet nie doppelt auf. `instrument("langchain")` akzeptiert `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` und `captureLimit`, wie der Python-Adapter; `metadata: { failproofai_sdk_session_id }` bei einem Aufruf wählt die Session für diese Invocation.
+Der Handler funktioniert mit oder ohne `instrument()` und zeichnet nie doppelt auf. `instrument("langchain")` akzeptiert `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` und `captureLimit`, wie es der Python-Adapter tut; `metadata: { failproofai_sdk_session_id }` bei einem Aufruf wählt die Session für diese Ausführung aus.
 
 ### Vercel AI SDK
 
-Das AI SDK exportiert einfache Funktionen aus einem ES-Modul, und ein ES-Modul-Namensraum ist spezifikationsbedingt unveränderlich — es gibt keinen Ort zum Patchen. Es werden die Erweiterungspunkte genutzt, die das SDK selbst dokumentiert:
+Das AI SDK exportiert einfache Funktionen aus einem ES-Modul, und ein ES-Modul-Namespace ist laut Spezifikation unveränderlich — es gibt keine Stelle zum Patchen. Es verwendet die Erweiterungspunkte, die das SDK selbst dokumentiert:
 
 ```ts
 import { telemetry } from "@failproofai/sdk/ai";
@@ -293,26 +293,26 @@ const { text } = await generateText({
 });
 ```
 
-Das ist die vollständige Integration: ein Agent-Span, ein Modell-Request/Response-Paar pro Step mit Token-Zählungen, und jeder Tool-Aufruf. Eine Aufrufstelle funktioniert auf jeder Major-Version — `ai` 4–6 lesen den enthaltenen Tracer, `ai` 7 die Telemetrie-Integration.
+Das ist die vollständige Integration: ein Agent-Span, ein Modell-Request/Response-Paar pro Schritt mit Token-Zählungen und jeder Tool-Aufruf. Eine Aufrufstelle funktioniert auf jeder Major-Version — `ai` 4–6 liest den mitgeführten Tracer, `ai` 7 die Telemetrie-Integration.
 
 `instrument("ai")` tut dasselbe prozessweit **auf `ai` 7**: jeden Aufruf, über die globale Telemetrie-Integrationsliste des AI SDK, die additiv ist und niemandem anderen etwas wegnimmt.
 
-**Auf `ai` 4–6 zeichnet `instrument("ai")` allein nichts auf und gibt einmalig eine Warnung aus.** Der einzige prozessweite Hook dieser Major-Versionen ist der globale OpenTelemetry-Tracer-Provider — ein einzelner Slot, den OpenTelemetry nach einmaliger Belegung nicht mehr freigibt. Unseren zu registrieren würde später beim Start ein eigenes `NodeSDK.start()` stillschweigend ablehnen und deine HTTP/Datenbank-Spans an einen Tracer senden, der nichts exportiert. Verwende `telemetry()` an der Aufrufstelle oder `wrapModel` dort. Falls der Prozess kein eigenes OpenTelemetry betreibt, opt-in mit `instrument("ai", { registerGlobalTracer: true })`: es zeichnet dann jeden Aufruf auf, der `experimental_telemetry: { isEnabled: true }` übergibt, und belegt den Slot nur, wenn er noch leer ist. `registerGlobalTracer: false` behält das Standardverhalten bei und unterdrückt die Warnung.
+**Auf `ai` 4–6 zeichnet `instrument("ai")` allein nichts auf und gibt eine Warnung aus.** Der einzige prozessweite Hook dieser Major-Versionen ist der globale OpenTelemetry-Tracer-Provider — ein einziger Slot, den OpenTelemetry nicht mehr freigibt, sobald er belegt ist. Den unseren zu registrieren würde später beim Start Ihr `NodeSDK.start()` stillschweigend ablehnen und Ihre HTTP/Datenbank-Spans an einen Tracer senden, der nichts exportiert. Verwenden Sie `telemetry()` an der Aufrufstelle oder `wrapModel` dort. Wenn der Prozess kein eigenes OpenTelemetry betreibt, aktivieren Sie es mit `instrument("ai", { registerGlobalTracer: true })`: Es zeichnet dann jeden Aufruf auf, der `experimental_telemetry: { isEnabled: true }` übergibt, und belegt den Slot nur, wenn er noch frei ist. `registerGlobalTracer: false` behält den Standard bei und unterdrückt die Warnung.
 
-Wer das Modell lieber einmalig einwickeln möchte: `wrapModel` sieht nur Modellaufrufe, da Tool-Aufrufe eine Ebene über der Modellschicht stattfinden. Ein eingewickeltes Modell, das ohne äußeren Kontext aufgerufen wird, wird als eigener Run aufgezeichnet. Ein gestreamter Aufruf schließt, wie der Stream endet — `stop_reason: "cancelled"` wenn der Konsument abbricht, `"error"` mit dem Fehler bei einem Teilfehler:
+Wenn Sie das Modell lieber einmal umhüllen möchten, sieht `wrapModel` nur Modellaufrufe, da Tool-Aufrufe oberhalb der Modellschicht stattfinden. Ein umhülltes Modell, das ohne etwas drum herum aufgerufen wird, wird als eigener Lauf aufgezeichnet. Ein gestreamter Aufruf schließt, wie auch immer der Stream endet — `stop_reason: "cancelled"` wenn der Konsument abbricht, `"error"` mit dem Fehler, wenn er auf halbem Weg scheitert:
 
 ```ts
 import { wrapModel } from "@failproofai/sdk/ai";
 const model = await wrapModel(openai("gpt-4o"));
 ```
 
-Beides gleichzeitig zu verwenden ist in Ordnung: die Middleware erkennt, dass der Aufruf bereits aufgezeichnet wird, und tritt zurück — jeder Aufruf wird genau einmal aufgezeichnet.
+Beides zusammen zu verwenden ist in Ordnung: Die Middleware erkennt, dass der Aufruf bereits aufgezeichnet wird, und verzichtet, sodass jeder Aufruf genau einmal aufgezeichnet wird.
 
-`functionId` benennt den Agent-Span. Halte ihn niedrig-kardinal — er landet in `agent_id`, der primären Dashboard-Facette.
+`functionId` benennt den Agent-Span. Halten Sie die Kardinalität niedrig — er landet in `agent_id`, der primären Dashboard-Facette.
 
 ### Next.js
 
-`next build` bündelt standardmäßig die Abhängigkeiten deines Servers, und ein in den Build gebündeltes Framework ist eine Kopie, die `instrument()` nicht erreichen kann. Wickle die Konfiguration einmalig ein und rufe `instrument()` aus Nexts Startup-Hook auf:
+`next build` bündelt standardmäßig die Abhängigkeiten Ihres Servers, und ein in den Build gebündeltes Framework ist eine Kopie, die `instrument()` nicht erreichen kann. Umhüllen Sie die Konfiguration einmal und rufen Sie `instrument()` über Nexts Startup-Hook auf:
 
 ```ts
 // next.config.ts
@@ -329,26 +329,26 @@ export async function register() {
 }
 ```
 
-`withFailproofai` fügt LangChain, Mastra, LlamaIndex und das SDK selbst zu `serverExternalPackages` hinzu und behält dabei deine eigene Liste. Ohne es warnt `instrument()` einmalig pro unerreichbarem Framework, anstatt still zu versagen; wer die Pakete selbst auflistet, setzt `FAILPROOFAI_NEXT_EXTERNALS=1`. Das Vercel AI SDK und die aufrufstellenseitigen Helfer funktionieren in jedem Fall. Eine Edge-Route erhält einen No-Op-Build: Das Importieren des SDK ist sicher und zeichnet nichts auf.
+`withFailproofai` fügt LangChain, Mastra, LlamaIndex und das SDK selbst zu `serverExternalPackages` hinzu und behält Ihre eigene Liste. Ohne es warnt `instrument()` einmal pro Framework, das es nicht erreichen kann, anstatt still zu versagen; wenn Sie die Pakete selbst auflisten, setzen Sie `FAILPROOFAI_NEXT_EXTERNALS=1`. Das Vercel AI SDK und die Aufrufstellen-Helfer funktionieren in jedem Fall. Eine Edge-Route erhält einen No-op-Build: Das SDK zu importieren ist sicher und zeichnet nichts auf.
 
 ### Token-Zählungen bei gestreamten Aufrufen
 
-OpenAI-kompatible APIs melden die Nutzung bei einem Stream nur, wenn der Client danach fragt. LangChain und das Vercel AI SDK fragen; für LlamaIndex `additionalChatOptions: { stream_options: { include_usage: true } }` an sein `OpenAI`-LLM übergeben, und für Mastra das Modell mit aktivierter Nutzungserfassung erstellen (zum Beispiel `createOpenAICompatible({ includeUsage: true })`). Andernfalls enthalten gestreamte Modellaufrufe keine Token-Zählungen.
+OpenAI-kompatible APIs melden die Nutzung bei einem Stream nur, wenn der Client es anfordert. LangChain und das Vercel AI SDK fordern es an; für LlamaIndex übergeben Sie `additionalChatOptions: { stream_options: { include_usage: true } }` an sein `OpenAI`-LLM, und für Mastra erstellen Sie das Modell mit aktivierter Nutzungserfassung (zum Beispiel `createOpenAICompatible({ includeUsage: true })`). Andernfalls enthalten gestreamte Modellaufrufe keine Token-Zählungen.
 
 ### Laufzeitumgebungen
 
-Node ≥ 20.9, Bun und Deno — jedes Framework, als ES-Modul und als CommonJS, wird auf jedem gegen Nodes Trace getestet. Das SDK läuft neben dem `failproofaid`-Daemon, der das Geschriebene ausliefert.
+Node ≥ 20.9, Bun und Deno — jedes Framework, als ES-Modul und als CommonJS, wird auf jedem gegen Nodes Trace getestet. Das SDK läuft neben dem `failproofaid`-Daemon, der versendet, was es schreibt.
 
 ## Eigener Agent — kein Framework
 
-Für eine selbst geschriebene Agentenschleife oder ein Framework ohne Adapter. Die Events werden mit derselben API emittiert, die die Adapter intern verwenden — der Trace hat so dieselbe Form und Qualität.
+Für eine selbst geschriebene Agent-Schleife oder ein Framework ohne Adapter. Sie senden die Events mit derselben API, die die Adapter darunter verwenden, sodass der Trace dieselbe Form und Qualität hat.
 
-Du musst die Organisation des Agenten nicht kennen. Jeder handgebaut Agenten hat bereits drei Stellen, unabhängig davon, wie seine Funktionen heißen, und diese drei Stellen sind die gesamte Integration:
+Sie müssen nicht wissen, wie der Agent organisiert ist. Jeder handgeschriebene Agent hat bereits drei Stellen, wie auch immer seine Funktionen heißen, und diese drei bilden die gesamte Integration:
 
-| Wo | Was hinzufügen | Emittiert |
+| Wo | Was hinzufügen | Sendet aus |
 | --- | --- | --- |
 | Wo **ein Lauf** beginnt und endet | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
-| Die **eine Funktion, die das Modell aufruft** | `event.modelRequest` davor, `event.modelResponse` danach — beide Hälften, auch bei Fehler | ein Paar pro Modell-Turn |
+| Die **eine Funktion, die das Modell aufruft** | `event.modelRequest` davor, `event.modelResponse` danach — beide Hälften, auch bei Fehler | ein Paar pro Modellturn |
 | Die **eine Funktion, die Tools ausführt** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
 
 ```ts
@@ -386,19 +386,19 @@ await failproofai.agent("inventory", { goal: question }, async () => {
 });
 ```
 
-Identität ist ambient: Alles innerhalb von `agent()` landet in der Session dieses Laufs, ohne eine ID entgegenzunehmen — und nichts anderes im Programm ändert sich, einschließlich dessen, was der Agent bereits in seine eigene Datenbank schreibt.
+Identität ist implizit: Alles innerhalb von `agent()` landet auf der Session dieses Laufs, ohne eine ID entgegenzunehmen, und nichts anderes im Programm ändert sich — einschließlich dessen, was der Agent bereits in seine eigene Datenbank schreibt.
 
-- **Ein Service oder ein Worker:** Übergebe die eigene Request- oder Job-ID als `sessionId`, damit eine Session im Dashboard und der Datensatz in deinen eigenen Logs oder deiner Datenbank denselben String haben.
-- **Sub-Agenten:** `agent()`-Aufrufe verschachteln. Der innere tritt der Session mit dem äußeren als `parent_id` bei.
-- **Paare emittieren.** Ein `modelRequest` ohne `modelResponse` ist ein Span, den das Dashboard als ewig laufend anzeigt — daher der `catch`.
+- **Ein Service oder ein Worker:** Übergeben Sie Ihre eigene Request- oder Job-ID als `sessionId`, damit eine Session im Dashboard und der Datensatz in Ihren eigenen Logs oder Ihrer Datenbank denselben String haben.
+- **Sub-Agents:** Verschachteln Sie `agent()`-Aufrufe. Der innere tritt der Session mit dem äußeren als `parent_id` bei.
+- **Paare senden.** Ein `modelRequest` ohne `modelResponse` ist ein Span, den das Dashboard als ewig laufend anzeigt — daher der `catch`.
 
 [`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) im Repository ist die vollständige, lauffähige Version: eine echte OpenAI-Tool-Schleife, genau so instrumentiert, bei jedem Commit als ES-Modul und als CommonJS in CI ausgeführt.
 
 ## Self Reports
 
-Biete deinem Agenten ein weiteres Tool an, `failproofai_report`, damit das Modell melden kann, dass es nicht weiterkommt. Der Aufruf zeichnet einen `self_report`-Event in der aktuellen Session und dem aktuellen Agenten auf, mit `source: "sdk"`, und antwortet mit `Recorded.`. Siehe [Self Reports](/de/self-reports) für die Kategorien.
+Bieten Sie Ihrem Agent ein weiteres Tool an, `failproofai_report`, damit das Modell melden kann, dass es feststeckt. Der Aufruf zeichnet einen `self_report`-Event in der aktuellen Session und dem aktuellen Agent auf, mit `source: "sdk"`, und antwortet mit `Recorded.`. Die Kategorien finden Sie unter [Self Reports](/de/self-reports).
 
-Mit einem Framework das fertige Tool aus dem entsprechenden Subpath hinzufügen:
+Mit einem Framework fügen Sie das fertige Tool aus seinem Unterpfad hinzu:
 
 ```ts
 import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
@@ -416,7 +416,7 @@ const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallI
 if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
 ```
 
-`handleToolCall` gibt `null` für jedes andere Tool zurück und wirft nie. `failproofai.selfReport(category, detail)` zeichnet einen Report aus eigenem Code auf, `failproofai.selfReportSpec()` gibt `{ name, description, inputSchema }` für jedes andere Tool-Format zurück, und `failproofai.isSelfReportTool(name)` ermöglicht es, den Aufruf in der eigenen UI auszublenden. Die Kategorien stammen aus `~/.failproofai/self-report.json`, sonst aus den sechs Standardkategorien. Edge-Builds bieten dieselben Tools, die mit `Recorded.` antworten und nichts aufzeichnen.
+`handleToolCall` gibt `null` für jedes andere Tool zurück und wirft nie. `failproofai.selfReport(category, detail)` zeichnet einen Bericht aus Ihrem eigenen Code auf, `failproofai.selfReportSpec()` gibt `{ name, description, inputSchema }` für jedes andere Tool-Format zurück, und `failproofai.isSelfReportTool(name)` ermöglicht es Ihnen, den Aufruf in Ihrer Benutzeroberfläche auszublenden. Die Kategorien stammen aus `~/.failproofai/self-report.json`, andernfalls aus den sechs Standardwerten. Edge-Builds bieten dieselben Tools, die mit `Recorded.` antworten und nichts aufzeichnen.
 
 ## Evaluierungen
 
@@ -440,19 +440,19 @@ FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
   npx failproofai-evaluator ./my-evals.js
 ```
 
-Siehe die [Evaluator SDK-Referenz](/de/reference/evaluator-sdk) für das Protokoll, die Worker-Einstellungen und die Ergebnistypen.
+Die Protokolldetails, Worker-Einstellungen und Ergebnistypen finden Sie in der [Evaluator SDK-Referenz](/de/reference/evaluator-sdk).
 
 <Warning>
-  **Eine Evaluierung muss yielden.** Eine synchrone Funktion, die nie zurückkehrt, blockiert Nodes einzigen Thread, und kein Timeout kann feuern, solange das der Fall ist. Evaluierungen als `async` schreiben.
+  **Eine Evaluierung muss zurückgeben.** Eine synchrone Funktion, die nie zurückkehrt, blockiert den einzigen Thread, den Node hat, und kein Timeout kann feuern, solange das der Fall ist. Schreiben Sie `async`-Evaluierungen.
 </Warning>
 
-## Was es mit deinem Prozess nicht tut
+## Was es mit Ihrem Prozess nicht tun wird
 
 | | |
 | --- | --- |
-| **Deine Agentenschleife blockieren** | Events landen in einer In-Memory-Queue; ein Timer schreibt sie. Der Timer ist `unref`'d, sodass das Importieren dieses Pakets ein Skript nie am Beenden hindert. |
+| **Ihre Agent-Schleife blockieren** | Events gehen in eine In-Memory-Queue; ein Timer schreibt sie. Der Timer ist `unref`'d, sodass das Importieren dieses Pakets nie verhindert, dass ein Skript beendet wird. |
 | **Unbegrenzt wachsen** | Die Queue ist sowohl nach Anzahl *als auch* nach gemessenen Bytes begrenzt. Wird einer der Grenzwerte überschritten, werden die ältesten Events verworfen und eine Warnung ausgegeben — ein Telemetrie-Ausfall darf kein OOM-Kill werden. |
-| **Den Prozess beenden** | Ein nicht kodierbares Event wird einzeln verworfen, nicht der umliegende Batch. Ein werfender Getter, eine zirkuläre Referenz, ein `BigInt`, ein einzelnes Surrogate: Jedes wird behandelt, statt propagiert. |
-| **Einen halb geschriebenen Batch hinterlassen** | Inhalte werden vor einem atomaren Umbenennen `fsync`'t, das Verzeichnis danach, und ein fehlgeschlagener Schreibvorgang bereinigt seine temporäre Datei. |
-| **Transkripte lesbar lassen** | Batches sind `0600` innerhalb eines `0700`-Verzeichnisses. Sie enthalten Ziele, Prompts, Tool-Argumente und Tool-Output. |
-| **Zugangsdaten versenden** | API-Keys, Tokens, JWTs, Bearer-Header und secret-förmige Zuweisungen werden vor dem Schreiben auf Disk redigiert. Der Daemon redigiert erneut vor dem Upload. |
+| **Den Prozess beenden** | Ein nicht kodierbares Event wird allein verworfen, nicht das umgebende Batch. Ein werfender Getter, eine zirkuläre Referenz, ein `BigInt`, ein einzelnes Surrogate: Jedes wird behandelt, anstatt weitergegeben zu werden. |
+| **Ein halb geschriebenes Batch hinterlassen** | Inhalte werden vor einer atomaren Umbenennung per `fsync` gesichert, das Verzeichnis danach, und ein fehlgeschriebener Schreibvorgang bereinigt seine temporäre Datei. |
+| **Transkripte lesbar lassen** | Batches haben `0600`-Rechte in einem `0700`-Verzeichnis. Sie enthalten Ziele, Prompts, Tool-Argumente und Tool-Ausgaben. |
+| **Zugangsdaten versenden** | API-Keys, Tokens, JWTs, Bearer-Header und secret-förmige Zuweisungen werden geschwärzt, bevor die Bytes die Festplatte erreichen. Der Daemon schwärzt erneut vor dem Upload. |

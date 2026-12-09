@@ -4,17 +4,17 @@ description: "Sende Coding-Agent- und Anwendungstelemetrie mit OTLP an Failproof
 icon: "radio"
 ---
 
-OpenTelemetry ermöglicht es dir, Agent-Traces, Logs und Metriken über das standardmäßige OTLP/HTTP-Protokoll an Failproof AI Cloud zu senden. Die Nutzung ist optional. Bestehende Failproof AI-Integrationen funktionieren weiterhin, ohne dass OpenTelemetry aktiviert werden muss.
+OpenTelemetry ermöglicht es dir, Agent-Traces, Logs und Metriken über das standardisierte OTLP/HTTP-Protokoll an Failproof AI Cloud zu senden. Die Nutzung ist optional. Bestehende Failproof AI-Integrationen funktionieren weiterhin ohne Aktivierung.
 
 ## Schlüssel erstellen
 
-OTLP-Ingest ist für jede Organisation standardmäßig aktiv – es muss nichts aktiviert werden. Verwende einen Cloud-API-Schlüssel mit der Berechtigung `events:add`, dieselbe Berechtigung, die auch für das Agent-Reporting verwendet wird.
+Die OTLP-Aufnahme ist für jede Organisation standardmäßig aktiv – es gibt nichts zu aktivieren. Verwende einen Cloud-API-Schlüssel mit der Berechtigung `events:add`, dieselbe Berechtigung wie für das Agent-Reporting.
 
-Im Dashboard enthält **Home → Ersteinrichtung** eine Karte **Mit OpenTelemetry verbinden**: Über **Collector-Schlüssel erstellen** wird ein `events:add`-Schlüssel angelegt, einmalig zusammen mit den Exporter-Variablen angezeigt und der Verbindungsstatus eingeblendet. Alternativ kannst du unter **Einstellungen → API-Schlüssel** einen neuen Schlüssel erstellen und dabei **Nur Logs senden** auswählen.
+Im Dashboard bietet **Home → Ersteinrichtung** eine Karte **Mit OpenTelemetry verbinden**: Über **Collector-Schlüssel erstellen** wird ein `events:add`-Schlüssel angelegt, einmalig zusammen mit den Exporter-Variablen angezeigt und der Verbindungsstatus eingeblendet. Alternativ kannst du unter **Einstellungen → API-Schlüssel** einen neuen Schlüssel erstellen und dabei **Nur Logs senden** auswählen.
 
 ## Coding-Agent verbinden
 
-Verbinde deinen Rechner mit `failproofai config` und wähle anschließend einen Agent:
+Verbinde deinen Rechner mit `failproofai config` und wähle dann einen Agent:
 
 ```bash
 failproofai otel enable claude
@@ -22,13 +22,13 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-Der Setup-Befehl unterstützt Claude Code, Codex und Copilot und wählt je nach Situation Cloud oder ein lokales authentifiziertes Relay. Copilot verwendet automatisch das lokale Relay. Starte den konfigurierten FailproofAI-Daemon, bevor du das Relay verwendest.
+Der Einrichtungsbefehl unterstützt Claude Code, Codex und Copilot und wählt je nach Situation Cloud oder ein lokales authentifiziertes Relay. Copilot verwendet automatisch das lokale Relay. Starte den konfigurierten FailproofAI-Daemon, bevor du das Relay nutzt.
 
-Falls FailproofAI bereits Sitzungstranskripte eines Agents sendet, fragt das Setup, ob dieser Agent auf OTEL umgestellt werden soll. Die Standardantwort ist „Nein". Bei Zustimmung werden Transkript-Uploads für diesen Agent gestoppt; Policy-Durchsetzung und Reporting anderer Agents bleiben davon unberührt.
+Falls FailproofAI bereits Sitzungstranskripte eines Agents sendet, fragt die Einrichtung, ob dieser Agent auf OTEL umgestellt werden soll. Standard ist Nein. Eine Bestätigung beendet den Transkript-Upload für diesen Agent; Richtliniendurchsetzung und Reporting anderer Agents bleiben davon unberührt.
 
 ## Anwendung verbinden
 
-Verwende die OpenTelemetry-Instrumentierung deiner Anwendung mit diesen Umgebungsvariablen:
+Nutze die OpenTelemetry-Instrumentierung deiner Anwendung mit diesen Umgebungsvariablen:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-Der Endpunkt ist die OTLP-Basis von Cloud, `https://app.befailproof.ai/otel`; dein Exporter hängt `/v1/traces`, `/v1/logs` oder `/v1/metrics` selbst an. Signalspezifische Variablen wie `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` werden unverändert verwendet und benötigen daher den vollständigen Pfad, z. B. `https://app.befailproof.ai/otel/v1/logs`.
+Der Endpunkt ist die OTLP-Basis von Cloud, `https://app.befailproof.ai/otel`; dein Exporter hängt `/v1/traces`, `/v1/logs` bzw. `/v1/metrics` selbst an. Signalspezifische Variablen wie `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` werden unverändert verwendet und benötigen daher den vollständigen Pfad, z. B. `https://app.befailproof.ai/otel/v1/logs`.
 
-Ersetze `<key>` durch deinen API-Schlüssel. Halte das Secret aus der Shell-History, Bildschirmaufzeichnungen und eingecheckter Konfiguration heraus. Auf einem konfigurierten Rechner gibt `failproofai otel env --service my-agent` den Block mit dem vorhandenen Schlüssel aus. Die Ausgabe enthält ein Credential.
+Ersetze `<key>` durch deinen API-Schlüssel. Halte das Secret aus der Shell-History, Bildschirmaufzeichnungen und eingecheckte Konfigurationen heraus. Auf einem konfigurierten Rechner gibt `failproofai otel env --service my-agent` den Block mit dem vorhandenen Schlüssel aus. Die Ausgabe enthält eine Zugangsberechtigung.
 
-Cloud akzeptiert OTLP/HTTP-Exports für Traces, Logs und Metriken – als Protobuf oder JSON, einschließlich gzip-komprimierter Anfragen. OTLP/gRPC wird nicht unterstützt.
+Cloud akzeptiert OTLP/HTTP-Exporte für Traces, Logs und Metriken als Protobuf oder JSON, einschließlich gzip-komprimierter Anfragen. OTLP/gRPC wird nicht unterstützt.
 
 Metriken werden zur Exporter-Kompatibilität bestätigt, aber weder gespeichert noch angezeigt. Unterstützte Agent-Traces und Coding-Agent-Logs werden zu Sitzungen; Felder, die der Agent nicht exportiert, bleiben leer.
 
 ## Prompt-Text erfassen
 
 <Warning>
-Die Texterfassung kann Prompts, Tool-Argumente und andere sensible Inhalte umfassen. `failproofai otel enable` aktiviert sie. Füge `--no-content` hinzu, um die Erfassung von Prompts und Tool-Details zu deaktivieren.
+Die Texterfassung kann Prompts, Tool-Argumente und andere vertrauliche Inhalte umfassen. `failproofai otel enable` aktiviert sie. Füge `--no-content` hinzu, um die Erfassung von Prompts und Tool-Details zu deaktivieren.
 </Warning>
 
 ```bash
@@ -60,7 +60,7 @@ Für einen manuell konfigurierten Agent verwende dessen eigene Einstellungen zur
 
 <Tabs>
   <Tab title="Claude Code">
-    Füge diese Variablen zur Umgebung deines Agents hinzu, zusammen mit dem Anwendungsblock oben:
+    Füge diese Variablen zur Umgebung deines Agents hinzu, zusammen mit dem oben beschriebenen Anwendungsblock:
 
     ```bash
     export CLAUDE_CODE_ENABLE_TELEMETRY=1
@@ -70,7 +70,7 @@ Für einen manuell konfigurierten Agent verwende dessen eigene Einstellungen zur
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    Setze beide Inhaltsvariablen auf `0`, um die Erfassung von Prompts und Tool-Details zu vermeiden.
+    Setze beide Inhaltsvariablen auf `0`, um die Erfassung von Prompts und Tool-Details zu deaktivieren.
   </Tab>
   <Tab title="Codex">
     Verwende in der Benutzerkonfiguration von Codex dessen OTEL-Einstellungen:
@@ -81,7 +81,7 @@ Für einen manuell konfigurierten Agent verwende dessen eigene Einstellungen zur
     exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
     ```
 
-    Codex-Gesprächsinhalte befinden sich in den Logs; interne Runtime-Traces und Metriken sollten deaktiviert bleiben. Codex verwendet den vollständigen von dir angegebenen Endpunkt. Setze `log_user_prompt` auf `false`, um Prompts auszuschließen; der Setup-Befehl behält ein explizites `false` bei.
+    Codex-Gesprächsinhalte befinden sich in Logs; interne Laufzeit-Traces und Metriken sollten deaktiviert bleiben. Codex verwendet den vollständigen Endpunkt, den du angibst. Setze `log_user_prompt` auf `false`, um Prompts auszuschließen; der Einrichtungsbefehl behält ein explizites `false` bei.
   </Tab>
   <Tab title="Gemini CLI">
     Verwende die Telemetrieeinstellungen von Gemini mit dem lokalen Relay:
@@ -113,30 +113,22 @@ Für einen manuell konfigurierten Agent verwende dessen eigene Einstellungen zur
     }
     ```
 
-    Führe `failproofai otel enable copilot` aus, um das authentifizierte Relay zu aktivieren. Setze `captureContent` auf `false`, um Inhalte auszulassen.
+    Führe `failproofai otel enable copilot` aus, um das authentifizierte Relay zu aktivieren. Setze `captureContent` auf `false`, um Inhalte auszuschließen.
   </Tab>
 </Tabs>
 
-## Setup prüfen oder rückgängig machen
+## Einrichtung prüfen oder rückgängig machen
 
-Das Relay behält Telemetrie bei vorübergehenden Netzwerk- und Serverausfällen und
-wiederholt die Übertragung nach der Wiederherstellung. Eine dauerhafte `400`-Ablehnung,
-einschließlich eines Events, das zu groß zum Speichern ist, erfordert eine Korrektur
-des Payloads. Das Relay behält den abgelehnten Batch zur Prüfung, anstatt ihn
-wiederholt zu senden.
+Das Relay behält Telemetriedaten bei vorübergehenden Netzwerk- oder Serverausfällen und versucht nach der Wiederherstellung erneut, sie zu senden. Eine dauerhafte `400`-Ablehnung – einschließlich eines Ereignisses, das zu groß zum Speichern ist – erfordert eine Korrektur der Nutzlast. Das Relay behält den abgelehnten Batch zur Prüfung, anstatt ihn wiederholt zu senden.
 
-Nach einem `401` oder `403` ersetzt du das Credential durch einen Schlüssel, der
-`events:add` für dieselbe Organisation gewährt. Eine erneute Verbindung sendet
-zurückgehaltene OTLP-Exports, die aufgrund von Credentials abgewiesen wurden,
-nicht automatisch erneut; bitte deinen Operator, diese Batches wiederherzustellen.
-Halte sie in ihrer ursprünglichen Organisation.
+Nach einem `401` oder `403` ersetze die Zugangsberechtigung durch einen Schlüssel, der `events:add` für dieselbe Organisation gewährt. Eine erneute Verbindung sendet wegen fehlerhafter Zugangsdaten abgelehnte OTLP-Exporte nicht automatisch erneut; bitte deinen Betreiber, diese Batches wiederherzustellen. Halte sie in ihrer ursprünglichen Organisation.
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-Status unterscheidet von FailproofAI verwaltete Einstellungen von selbst konfigurierter Telemetrie. Disable stellt die vorherigen verwalteten Einstellungen und die frühere Transkript-Upload-Einstellung des Agents wieder her.
+Der Status unterscheidet zwischen von FailproofAI verwalteten Einstellungen und anderweitig konfigurierter Telemetrie. Deaktivieren stellt die vorherigen verwalteten Einstellungen und die frühere Transkript-Upload-Einstellung des Agents wieder her.
 
 <Card title="OpenTelemetry CLI" href="/de/reference/otel" icon="terminal">
   Befehlsoptionen, lokale Relay-Einrichtung und Fehlerbehebung.

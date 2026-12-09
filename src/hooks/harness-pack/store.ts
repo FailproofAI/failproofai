@@ -28,9 +28,9 @@
  * record, its protocol file and its adapter, nothing else.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, realpathSync, lstatSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, resolve, join, basename } from "node:path";
 import { harnessesDir } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
 import { HARNESS_SOURCE, harnessIdProblem, parseHarnessManifest, type HarnessManifest } from "./manifest";
@@ -421,7 +421,35 @@ export async function withHarnessLock<T>(id: string, fn: () => Promise<T>): Prom
  * pack's hooks. Always taken INSIDE a harness lock, never the other way round.
  */
 export function withSettingsFileLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  return withHarnessLock(`file-${sha256(resolve(path)).slice(0, 32)}`, fn);
+  return withHarnessLock(`file-${sha256(settingsLockTarget(path)).slice(0, 32)}`, fn);
+}
+
+/**
+ * The file a write to `path` actually lands in: symlinks followed (also a
+ * dangling one, and through a parent directory that is a link), so two names
+ * for one file share one lock.
+ */
+export function settingsLockTarget(path: string): string {
+  let p = resolve(path);
+  for (let hops = 0; hops < 40; hops++) {
+    try {
+      return realpathSync(p);
+    } catch {
+      // Missing: a dangling link is followed by hand; otherwise resolve the parent.
+    }
+    let link: string | null = null;
+    try {
+      if (lstatSync(p).isSymbolicLink()) link = readlinkSync(p);
+    } catch {
+      // Not there at all.
+    }
+    if (link === null) {
+      const parent = dirname(p);
+      return parent === p ? p : join(settingsLockTarget(parent), basename(p));
+    }
+    p = resolve(dirname(p), link);
+  }
+  return p;
 }
 
 /** Record (or replace) one harness. The adapter file must already be in place. */

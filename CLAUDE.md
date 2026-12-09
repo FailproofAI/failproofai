@@ -618,7 +618,11 @@ call no link to its parent, so every attempt to recognise a genuine nested
 reminder (by text, session, run, call, or the outstanding wrapper) could be
 beaten by some interleaving, and on 2026.10.5 the middleware never nests one.
 A wrapper and its inner tool can each have a verdict; both reminders are
-delivered on the wrapper's result. When a result has no room for that notice, the forged marker is
+delivered on the wrapper's result. Because the inner match is by tool name and
+arguments only, an id-bearing entry it finds may belong to an unrelated
+standalone call still to return, so the wrapper takes a copy (once per entry,
+not counted as delivered) and leaves the entry for its own result; only an
+id-less entry is consumed. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context
 (which may carry only a sessionId). Without result middleware nothing scans

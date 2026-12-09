@@ -420,6 +420,15 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return (byId.get(callId) ?? []).find((entry) => sameOwner(entry.owner, owner));
   }
 
+  /** A wrapper's inner-call candidate: the oldest same-owner entry under this
+   *  digest that no wrapper has copied yet. */
+  function findCopyable(digestKey, owner) {
+    for (const entry of queues.get(digestKey) ?? []) {
+      if (!entry.copied && sameOwner(entry.owner, owner)) return entry;
+    }
+    return undefined;
+  }
+
   function find(callId, digestKey, owner) {
     if (callId) {
       const own = findById(callId, owner);
@@ -472,11 +481,20 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     // the result the model reads is the wrapper's. Match the inner call by its
     // name and arguments; the wrapper's own call id names a different call. A
     // wrapper and its inner tool can each have a verdict: both are delivered.
+    //
+    // OpenClaw gives the inner call no link to its wrapper, so an entry found
+    // this way may instead belong to an unrelated standalone call with the
+    // same arguments whose result is still to come. The wrapper therefore
+    // takes a COPY of an entry that has its own call id: the entry stays for
+    // its own result, the copy is not counted as delivered (so it never
+    // suppresses that result's reminder), and each entry is copied once. Only
+    // an id-less entry, which no other result could claim by id, is consumed.
     const inner = wrappedCall(e.toolName, args);
-    const nested = inner ? find("", digestKeyOf(scope, inner.toolName, inner.args), owner) : undefined;
-    if (nested) remove(nested);
+    const nested = inner ? findCopyable(digestKeyOf(scope, inner.toolName, inner.args), owner) : undefined;
+    if (nested && !nested.callId) remove(nested);
     const entry = own ?? nested;
     const filed = [...(own?.reminders ?? []), ...(nested?.reminders ?? [])];
+    const copied = new Set(nested?.callId ? nested.reminders.map(reminderKey) : []);
     // A blocked call delivers nothing: its own reminder claimed a call that
     // did not run, and the run's carry waits for one that does.
     if (unexecuted(e.result)) return undefined;
@@ -494,8 +512,12 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     });
     if (fresh.length === 0) return undefined;
     const commit = () => {
+      if (nested?.callId) nested.copied = true;
       if (!scoped) return;
-      for (const r of fresh) boundedSet(delivered, deliveryKey(runScope, run, r), true, MAX_DELIVERED);
+      for (const r of fresh) {
+        if (copied.has(reminderKey(r))) continue;
+        boundedSet(delivered, deliveryKey(runScope, run, r), true, MAX_DELIVERED);
+      }
       carry.delete(key);
     };
     const release = () => {
@@ -626,7 +648,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v12");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v13");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

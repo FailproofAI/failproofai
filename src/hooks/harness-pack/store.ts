@@ -83,6 +83,13 @@ export interface InstalledHarnessRecord {
   previousAdapters?: Array<string | null>;
   /** The release tag of each `previous` manifest, in the same order. */
   previousVersions?: string[];
+  /**
+   * Every release this record has had, by tag: its protocol and event map
+   * only (small, kept far longer than `previous`). A hook naming a release
+   * that is no longer kept whole is still classified by ITS events and
+   * denied in ITS protocol, never read as the current release.
+   */
+  releaseHistory?: Record<string, { respondAs: string; events: Record<string, string> }>;
 }
 
 export function harnessesRoot(): string {
@@ -186,8 +193,8 @@ export interface HarnessSidecar {
   releases?: Record<string, { respondAs: string; events: Record<string, string> }>;
 }
 
-/** A site's settings file under one manifest, resolved as `install.ts` resolves it. */
-function siteFile(manifest: unknown, site: { scope: HarnessScope; cwd?: string }): { path: string; schema: string } | null {
+/** A site's settings file under one manifest, resolved as `install.ts` resolves it. Reads the raw manifest: works where it does not validate. */
+export function siteFile(manifest: unknown, site: { scope: HarnessScope; cwd?: string }): { path: string; schema: string } | null {
   const m = manifest as { install?: { scopes?: Record<string, unknown>; schema?: unknown } } | undefined;
   const declared = m?.install?.scopes?.[site.scope];
   const schema = m?.install?.schema;
@@ -241,6 +248,9 @@ function sidecarFor(record: InstalledHarnessRecord): HarnessSidecar | null {
     ...(record.previous ?? []).map((m, i): [string | undefined, { respondAs?: unknown; events?: unknown }] => [record.previousVersions?.[i], m as { respondAs?: unknown; events?: unknown }]),
     [record.version, current],
   ];
+  for (const [version, r] of Object.entries(record.releaseHistory ?? {})) {
+    if (typeof r?.respondAs === "string" && r.events && typeof r.events === "object") releases[version] = r;
+  }
   for (const [version, m] of tagged) {
     if (!version || typeof m?.respondAs !== "string" || !m.events || typeof m.events !== "object") continue;
     releases[version] = { respondAs: m.respondAs, events: m.events as Record<string, string> };

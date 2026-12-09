@@ -13,6 +13,7 @@ import {
   adapterIntact,
   readHarnessRecord,
   readHarnessSidecar,
+  siteFile,
   withHarnessLock,
   withSettingsFileLock,
   fetchHarnessPack,
@@ -199,6 +200,50 @@ function staleFiles(files: Stray[], sites: HookSite[], manifest: HarnessManifest
   return files.filter((f) => !(f.schema === manifest.install.schema && live.some((p) => sameFile(p, f.path))));
 }
 
+/** How many releases' protocol and event maps a record remembers. */
+const RELEASE_HISTORY_MAX = 50;
+
+function mergeReleaseHistory(
+  prior: InstalledHarnessRecord | undefined,
+  next: InstalledHarnessRecord,
+): NonNullable<InstalledHarnessRecord["releaseHistory"]> {
+  const history: NonNullable<InstalledHarnessRecord["releaseHistory"]> = { ...(prior?.releaseHistory ?? {}) };
+  const add = (version: string | undefined, raw: unknown) => {
+    const m = raw as { respondAs?: unknown; events?: unknown } | undefined;
+    if (!version || typeof m?.respondAs !== "string" || !m.events || typeof m.events !== "object") return;
+    delete history[version]; // re-inserted last: the newest end of the history
+    history[version] = { respondAs: m.respondAs, events: m.events as Record<string, string> };
+  };
+  if (prior) {
+    (prior.previous ?? []).forEach((raw, i) => add(prior.previousVersions?.[i], raw));
+    add(prior.version, prior.manifest);
+  }
+  add(next.version, next.manifest);
+  const versions = Object.keys(history);
+  for (const v of versions.slice(0, Math.max(0, versions.length - RELEASE_HISTORY_MAX))) delete history[v];
+  return history;
+}
+
+/** The settings files of a record's releases whose manifests no longer validate, read off the raw manifests. */
+function unparseableReleaseFiles(record: InstalledHarnessRecord): Stray[] {
+  const out: Stray[] = [];
+  for (const raw of [...(record.previous ?? []), record.manifest]) {
+    try {
+      parseHarnessManifest(raw);
+      continue;
+    } catch {
+      // Its locations would be lost with it.
+    }
+    for (const site of record.hooks ?? []) {
+      const f = siteFile(raw, site);
+      if (f && (INSTALL_SCHEMAS as readonly string[]).includes(f.schema) && !out.some((x) => x.path === f.path && x.schema === f.schema)) {
+        out.push(f as Stray);
+      }
+    }
+  }
+  return out;
+}
+
 /** Releases kept after an update completes, for hooks of agents still running from before it. */
 const KEPT_RELEASES = 3;
 
@@ -258,8 +303,17 @@ async function withRecordFirst(
   const previous = replaced.map((r) => r.manifest);
   // Each with its adapter: the hook path maps a dropped event through the
   // older release, and that release may need its adapter to name the tool.
+  // Every release's protocol and events, kept long after its manifest is gone.
+  const releaseHistory = mergeReleaseHistory(prior, next);
+  // A prior release whose manifest no longer validates has no locations in
+  // `recordReleases`; read them off the raw manifest so they are cleaned.
+  const lost = prior ? unparseableReleaseFiles(prior) : [];
+  if (lost.length > 0) {
+    next.strays = [...(next.strays ?? []), ...lost.filter((l) => !(next.strays ?? []).some((s) => s.path === l.path && s.schema === l.schema))];
+  }
   const pending: InstalledHarnessRecord = {
     ...next,
+    releaseHistory,
     pending: true,
     ...(previous.length > 0
       ? { previous, previousAdapters: replaced.map((r) => r.adapter), previousVersions: replaced.map((r) => r.version) }
@@ -287,14 +341,15 @@ async function withRecordFirst(
     }
     return result;
   }
-  // A stray old hook may still fire an event only the replaced releases map:
-  // until it is gone, the record stays pending with that history, so those
-  // calls are still mapped and `update` keeps trying to clean it.
-  if (strays.length > 0) {
-    recordInstalledHarness({ ...pending, hooks: result.sites, strays });
-    return result;
+  // Every site has the new hooks: old files can be cleaned now. A stray that
+  // cannot be may still fire an event only the replaced releases map, so the
+  // record stays pending with that history and `update` keeps trying.
+  const left = strays.length > 0 ? await cleanStrays(parseHarnessManifest(next.manifest), strays) : [];
+  if (left.length > 0) {
+    recordInstalledHarness({ ...pending, hooks: result.sites, strays: left });
+    return { ...result, strays: left };
   }
-  const done: InstalledHarnessRecord = { ...next, hooks: result.sites };
+  const done: InstalledHarnessRecord = { ...next, hooks: result.sites, releaseHistory };
   delete done.pending;
   delete done.strays;
   // The last few releases are KEPT, not cleared: an agent loads its hooks
@@ -320,7 +375,8 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
   const kit = kitFor();
   const parsed = parseScope(args);
   if (parsed.error) return { lines: [kit.fail(parsed.error)], exitCode: 1 };
-  const id = parsed.rest[0]?.toLowerCase();
+  const replace = parsed.rest.includes("--replace");
+  const id = parsed.rest.filter((a) => a !== "--replace")[0]?.toLowerCase();
 
   if (!id) {
     let release: HarnessRelease;
@@ -374,6 +430,12 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
       // file locations are otherwise lost with it.
       const recovered =
         read.state === "unreadable" || (prior !== undefined && priorManifest(prior) === null) ? recoverFromSidecar(id) : null;
+      // Unreadable, and nothing else says where its hooks are: a re-add would
+      // forget them and a later remove would leave them behind. Only an
+      // explicit --replace starts over.
+      if (read.state === "unreadable" && !Array.isArray(readHarnessSidecar(id).hooks) && !replace) {
+        return `its record cannot be read and nothing else records where its hooks are; to start over and lose track of them, run failproofai harness add ${id} --replace`;
+      }
       const priorSites = prior?.hooks ?? recovered?.hooks ?? [];
       const others = priorSites.filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd));
       // A new release replaces the one manifest every site shares, so every

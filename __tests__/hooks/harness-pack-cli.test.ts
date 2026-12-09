@@ -439,6 +439,35 @@ describe("recovering an unreadable record", () => {
     for (const f of [settingsFile(), projectFile]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
   });
 
+  it("refuses to re-add over an unreadable record with no sidecar, unless --replace", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    await addHarnessPack(["adal", "--scope", "project"], deps);
+    writeFileSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json"), "{ corrupted");
+    rmSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "protocols", "adal"), { force: true });
+    const refused = await addHarnessPack(["adal"], deps);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.lines.join("\n")).toMatch(/--replace/);
+    expect((await addHarnessPack(["adal", "--replace"], deps)).exitCode).toBe(0);
+  });
+
+  it("cleans the locations of a previous release whose manifest no longer parses", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    const record = readInstalledHarnesses().records.adal!;
+    // A pending move whose previous manifest is damaged (apiVersion 99).
+    recordInstalledHarness({
+      ...record, version: "bbbbbbbbbbbb", manifest: moved as never, pending: true,
+      previous: [{ ...(record.manifest as object), apiVersion: 99 }] as never, previousVersions: ["aaaaaaaaaaaa"],
+    });
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    expect((await refreshHarnessPacks(deps)).ok).toBe(true);
+    expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    for (const f of [settingsFile(), join(home, ".adal", "hooks.json")]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
+  });
+
   it("keeps the new hooks when a recovered old path is a symlink to the new file", async () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
     await addHarnessPack(["adal"], deps);

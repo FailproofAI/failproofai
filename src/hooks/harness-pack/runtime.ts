@@ -160,6 +160,13 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     const events: HarnessManifest["events"] = {};
     const protocols: Record<string, RespondAs> = {};
     const releases: Record<string, { respondAs: RespondAs; events: HarnessManifest["events"] }> = {};
+    // Releases only the history remembers (expired from `previous`) first;
+    // fuller entries below overwrite them.
+    for (const [version, r] of Object.entries(record.releaseHistory ?? {})) {
+      if ((RESPOND_AS_IDS as readonly string[]).includes(r?.respondAs) && r.events && typeof r.events === "object") {
+        releases[version] = { respondAs: r.respondAs as RespondAs, events: r.events as HarnessManifest["events"] };
+      }
+    }
     for (const p of [...previous].reverse()) if (p.version) releases[p.version] = { respondAs: p.manifest.respondAs, events: p.manifest.events };
     releases[record.version] = { respondAs: manifest.respondAs, events: manifest.events };
     for (const m of [...[...previous].reverse().map((p) => p.manifest), manifest]) {

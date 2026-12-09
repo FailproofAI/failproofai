@@ -473,6 +473,19 @@ describe("a harness pack on the hook path", () => {
     expect(parse(out.stdout)).toMatchObject({ decision: "block" });
   });
 
+  it("answers an expired release in its own protocol when the CURRENT adapter is missing", async () => {
+    install({
+      adal: record(ADAL, {
+        adapter: { digest: "f".repeat(64) },
+        releaseHistory: { "0ld0ld0ld0ld": { respondAs: "goose", events: { BeforeTool: "PreToolUse" } } },
+      }),
+    });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { cmd: "sudo ls" }), { harnessRelease: "0ld0ld0ld0ld" });
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+    expect(out.stdout).not.toContain("hookSpecificOutput");
+  });
+
   it("never classifies a release nothing remembers by the current release's prompt map", async () => {
     const current = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "UserPromptSubmit" } };
     install({ adal: record(current) });

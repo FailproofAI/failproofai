@@ -20,7 +20,7 @@ process.env.FAILPROOFAI_HOME = join(scratch, "fp");
 process.env.FAILPROOFAI_HARNESS_DIR = join(scratch, "harnesses");
 
 import { addHarnessPack, harnessPackListLines, refreshHarnessPacks, removeHarnessPack } from "../../src/hooks/harness-pack/cli";
-import { isHarnessPackCli, readInstalledHarnesses, recordInstalledHarness, withHarnessLock } from "../../src/hooks/harness-pack/store";
+import { settingsLockTarget, isHarnessPackCli, readInstalledHarnesses, recordInstalledHarness, withHarnessLock } from "../../src/hooks/harness-pack/store";
 
 const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8")) as Record<string, unknown>;
 const BIN = "/opt/bin/failproofai";
@@ -466,6 +466,55 @@ describe("recovering an unreadable record", () => {
     expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
     expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
     for (const f of [settingsFile(), join(home, ".adal", "hooks.json")]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
+  });
+
+  it("keeps the hooks when an invalid previous manifest names the live settings file", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({
+      ...record, version: "bbbbbbbbbbbb", pending: true,
+      previous: [{ ...(record.manifest as object), apiVersion: 99 }] as never, previousVersions: ["aaaaaaaaaaaa"],
+    });
+    publish("bbbbbbbbbbbb", [{ manifest: ADAL }]);
+    expect((await refreshHarnessPacks(deps)).ok).toBe(true);
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
+  });
+
+  it("keeps the hooks when an invalid current manifest is re-added at the same path", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const recordFile = join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json");
+    const broken = JSON.parse(readFileSync(recordFile, "utf8"));
+    broken.manifest.apiVersion = 99;
+    writeFileSync(recordFile, JSON.stringify(broken));
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
+  });
+
+  it("keeps the new hooks when an invalid manifest's old path is a symlink to the new file", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    symlinkSync(settingsFile(), join(home, ".adal", "hooks.json"));
+    const recordFile = join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json");
+    const broken = JSON.parse(readFileSync(recordFile, "utf8"));
+    broken.manifest.apiVersion = 99;
+    writeFileSync(recordFile, JSON.stringify(broken));
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    expect(readFileSync(join(home, ".adal", "hooks.json"), "utf8")).toContain("--cli adal");
+  });
+
+  it("locks one settings file once, whatever name (symlink, dangling link, linked parent) reaches it", () => {
+    const real = join(scratch, "real.json");
+    writeFileSync(real, "{}");
+    symlinkSync(real, join(scratch, "alias.json"));
+    symlinkSync(join(scratch, "later.json"), join(scratch, "dangling.json"));
+    symlinkSync(scratch, join(home, "linkdir"));
+    expect(settingsLockTarget(join(scratch, "alias.json"))).toBe(settingsLockTarget(real));
+    expect(settingsLockTarget(join(home, "linkdir", "real.json"))).toBe(settingsLockTarget(real));
+    expect(settingsLockTarget(join(scratch, "dangling.json"))).toBe(settingsLockTarget(join(scratch, "later.json")));
   });
 
   it("keeps the new hooks when a recovered old path is a symlink to the new file", async () => {

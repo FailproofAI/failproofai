@@ -16,6 +16,7 @@ import {
   siteFile,
   withHarnessLock,
   withSettingsFileLock,
+  settingsLockTarget,
   fetchHarnessPack,
   fetchHarnessRelease,
   forgetInstalledHarness,
@@ -141,7 +142,8 @@ interface Reconciled {
  */
 /** Hold the settings-file lock of every path, in one order, so two writers never deadlock. */
 async function withFiles<T>(paths: Array<string | null>, fn: () => Promise<T>): Promise<T> {
-  const sorted = [...new Set(paths.filter((p): p is string => Boolean(p)))].sort();
+  // Deduplicated and ordered by the file each path writes, not the name.
+  const sorted = [...new Set(paths.filter((p): p is string => Boolean(p)).map(settingsLockTarget))].sort();
   const run = (i: number): Promise<T> => (i === sorted.length ? fn() : withSettingsFileLock(sorted[i], () => run(i + 1)));
   return run(0);
 }
@@ -344,7 +346,11 @@ async function withRecordFirst(
   // Every site has the new hooks: old files can be cleaned now. A stray that
   // cannot be may still fire an event only the replaced releases map, so the
   // record stays pending with that history and `update` keeps trying.
-  const left = strays.length > 0 ? await cleanStrays(parseHarnessManifest(next.manifest), strays) : [];
+  // A recovered location that is the very file (and layout) just written holds
+  // the new hooks: never cleaned.
+  const nextManifest = parseHarnessManifest(next.manifest);
+  const stale = staleFiles(strays, result.sites, nextManifest);
+  const left = stale.length > 0 ? await cleanStrays(nextManifest, stale) : [];
   if (left.length > 0) {
     recordInstalledHarness({ ...pending, hooks: result.sites, strays: left });
     return { ...result, strays: left };
@@ -468,7 +474,9 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
           // Old files from a recovered record, cleaned only now that every
           // site's new hooks are written; any left stay recorded as strays.
           if (recovered && next.strays?.length && done.errors.length === 0) {
-            const left = await cleanStrays(manifest, next.strays);
+            // Never the very file just written (by any name): it holds the new hooks.
+            const written = sameRelease ? [...others, ...done.sites] : done.sites;
+            const left = await cleanStrays(manifest, staleFiles(next.strays, written, manifest));
             if (left.length > 0) next.strays = left;
             else delete next.strays;
           }

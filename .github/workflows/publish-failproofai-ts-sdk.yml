@@ -30,8 +30,10 @@ name: Publish @failproofai/sdk to npm
 # can delete them on a branch and click Run:
 #
 #   1. Repo -> Settings -> Environments -> `npm-failproofai-ts-sdk`:
-#        Deployment branches: `main` only (add required reviewers if you want a
-#        second pair of eyes on every release).
+#        Deployment branches and tags: `main`, and tags matching `ts-sdk-v*` (a
+#        release runs on its tag). Anyone with write access can create a tag on any
+#        commit, so also add required reviewers (the npm CLI's environment has them)
+#        or a tag ruleset limiting who may create `ts-sdk-v*` tags.
 #      A job referencing this environment from any other ref is refused before
 #      it starts. NOTE: GitHub creates a missing environment implicitly, WITHOUT
 #      protection rules — so this is not self-configuring; set it up by hand.
@@ -56,18 +58,20 @@ name: Publish @failproofai/sdk to npm
 # `preflight` resolves it, refuses one npm has already taken, and computes what
 # `main` moves to; `bump` proposes that version line after a successful upload.
 # Cutting a release is therefore: edit ONE line only when you want to LEAVE the
-# current beta line (a stable cut, or a minor/major bump), then dispatch. A plain
+# current beta line (a stable cut, or a minor/major bump), then release (below). A plain
 # beta needs no edit at all, once the previous release's bump pull request has
 # merged.
 #
-# RELEASE NOTES are written on the GitHub Releases page, not in the changelog. For
-# a STABLE release, save a DRAFT release with the tag this run will cut
-# (`ts-sdk-v<version>`) and the notes in it, then dispatch: the `notes` job refuses
-# a stable release without one, before anything is built, and `publish` publishes
-# that draft as the release. A beta needs no draft, and uses one if it is there.
-# After a stable release the `changelog` job opens a pull request that writes the
-# notes into sdk/typescript/CHANGELOG.md (changelog-pr.yml). Pull requests do not
-# edit it.
+# HOW A RELEASE STARTS. A STABLE release is published on the Releases page: draft a
+# new release from main, tag it `ts-sdk-v<version>` (the version on main), write its
+# notes, and click Publish. That starts this workflow, and `preflight` refuses a tag
+# that does not name that version, a tag whose commit is not on main, and a stable
+# release with no notes, before anything is built. The GitHub Release already exists
+# by then, so fix what the error names (edit the notes, or delete the release and its
+# tag) and re-run. A BETA is cut with Run workflow and needs no notes; Run workflow
+# refuses a stable version except as a dry run. After a stable release the
+# `changelog` job opens a pull request that writes its notes into
+# sdk/typescript/CHANGELOG.md (changelog-pr.yml). Pull requests do not edit it.
 #
 # The bump reaches `main` through review. `main` is protected by the org ruleset,
 # which nothing in CI can get past, so `bump` pushes its commit to a
@@ -81,6 +85,10 @@ on:
         description: Build and verify, but do not upload to npm
         type: boolean
         default: false
+  # A stable release: published on the Releases page. Every release starts every
+  # workflow listening here; `preflight` goes on only for `ts-sdk-v*` tags.
+  release:
+    types: [published]
 
 concurrency:
   group: publish-failproofai-ts-sdk
@@ -90,16 +98,17 @@ env:
   RELEASE_ACTORS: NiveditJain
 
 jobs:
-  # Cheap, fail-fast, and holding NO identity of any kind: it resolves the
-  # version, refuses one npm has already taken, and computes what `main` moves
-  # to afterwards. Everything here is
-  # stdlib Node, `git` and one `curl` — no dependency is installed, so there is
+  # Cheap, fail-fast, and holding no publishing identity: it resolves the
+  # version, checks the release that started it, refuses one npm has already
+  # taken, and computes what `main` moves to afterwards. Everything here is
+  # stdlib Node, `git`, `gh` and one `curl` — no dependency is installed, so there is
   # no third-party code in the job that decides whether a release may proceed.
   #
   # Separate from `build` because failing here is nearly free, and because npm —
   # like PyPI — never releases a version for reuse, so discovering a burned one
   # after a full build costs the whole run and fixes nothing.
   preflight:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'ts-sdk-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -119,9 +128,17 @@ jobs:
           # by whoever pushed it, and pasted into the script it ran as shell
           # (a branch named `x";exit${IFS}0;test${IFS}"` passed this check).
           REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "$REF" != "refs/heads/main" ]; then
+          # A release runs on its tag; the release check below makes sure the tag
+          # names this version and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              refs/tags/ts-sdk-v*) ;;
+              *) echo "::error::releases are cut from main or a ts-sdk-v* tag (got $REF)"; exit 1 ;;
+            esac
+          elif [ "$REF" != "refs/heads/main" ]; then
             echo "::error::releases are cut from main only (got $REF)"
             exit 1
           fi
@@ -149,6 +166,40 @@ jobs:
         working-directory: sdk/typescript
         run: node scripts/release.mjs resolve
 
+      # Stable releases come from the Releases page with their notes; betas from Run
+      # workflow, notes optional. A release's tag must name the version its commit
+      # carries, and that commit must be on main: a tag can point at any commit.
+      - name: Check the release this run publishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          PRERELEASE: ${{ steps.resolve.outputs.is_prerelease }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "release" ]; then
+            if [ "$REF" != "$TAG" ]; then
+              echo "::error::This release is tagged $REF, but sdk/typescript/src/version.ts at its commit says $VERSION. Delete the release and its tag, then publish one tagged $TAG (or change the version first, in a pull request)."
+              exit 1
+            fi
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+            if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+              echo "::error::$REF points at a commit that is not on main (compare: $STATUS). Delete the release and its tag, then publish it again from main."
+              exit 1
+            fi
+            NOTES=$(gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ "$PRERELEASE" != "true" ] && [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+              echo "::error::A stable release needs release notes. Edit the release on the Releases page, write them, then re-run this workflow."
+              exit 1
+            fi
+          elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "::error::$VERSION is a stable version. Stable releases are published from the Releases page with their notes: publish a release tagged $TAG from main. Run workflow is for betas and dry runs."
+            exit 1
+          fi
+
       # Refused here, before anything is built. npm returns the version's
       # metadata for a version that exists and a 404 for one that does not, so
       # this is one request and no ambiguity.
@@ -171,62 +222,12 @@ jobs:
               ;;
           esac
 
-  # The release notes, from the DRAFT release saved on the Releases page with this
-  # run's tag. Required for a stable release and refused HERE, before anything is
-  # built: a version whose changes nobody can read may as well not have shipped,
-  # and npm never releases a version for reuse. A beta needs none, and uses a draft
-  # if there is one.
-  #
-  # Its own job because only a token that can write sees draft releases, and
-  # `preflight` holds no identity. This one runs no repository code (no checkout):
-  # it calls `gh`, and hands the notes to `publish` as an artifact, since job
-  # outputs mangle multi-line markdown.
-  notes:
-    needs: preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Read the draft release's notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
-        run: |
-          set -euo pipefail
-          printf '\n' > release-notes.md
-          if found=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
-            if [ "$found" != "true" ]; then
-              echo "::error::A published release already uses the tag $TAG. Only a draft can carry the notes for a release this run has not cut yet."
-              exit 1
-            fi
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.md
-          elif [[ "$found" != *"not found"* ]]; then
-            echo "::error::Could not read the release for $TAG: $found"
-            exit 1
-          fi
-          if [ "$PRERELEASE" != "true" ] && [ -z "$(tr -d '[:space:]' < release-notes.md)" ]; then
-            echo "::error::A stable release needs release notes. On the Releases page, draft a new release with the tag $TAG, write the notes, click 'Save draft', then run this workflow again."
-            exit 1
-          fi
-          echo "----- release notes -----"
-          cat release-notes.md
-
-      - name: Hand the notes to the publish job
-        uses: actions/upload-artifact@v7
-        with:
-          name: sdk-typescript-release-notes
-          path: release-notes.md
-          if-no-files-found: error
-          retention-days: 1
-
   # Everything the CI job does, plus the checks that only make sense against a
   # release artifact. Holds no identity either: it uploads the tarball for the
   # publish job rather than publishing it, so the job that CAN publish does no
   # building and runs no third-party build script.
   build:
-    needs: [preflight, notes]
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -373,38 +374,35 @@ jobs:
             npm publish "$tarball" --provenance --ignore-scripts --tag "$DIST_TAG" --access public
           fi
 
-      - name: Fetch the release notes
-        if: inputs.dry_run != true
-        uses: actions/download-artifact@v8
-        with:
-          name: sdk-typescript-release-notes
-          path: ${{ runner.temp }}/notes
-
       - name: Create the GitHub Release
         if: inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ needs.preflight.outputs.tag }}
           VERSION: ${{ needs.preflight.outputs.version }}
           PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
         run: |
           set -euo pipefail
-          notes="$RUNNER_TEMP/notes/release-notes.md"
-          {
-            printf '`@failproofai/sdk %s` is on npm: https://www.npmjs.com/package/@failproofai/sdk/v/%s\n' "$VERSION" "$VERSION"
-            if [ -n "$(tr -d '[:space:]' < "$notes")" ]; then
-              printf -- '\n---\n\n'
-              cat "$notes"
-            fi
-          } > "$RUNNER_TEMP/body.md"
-          flags=(--title "@failproofai/sdk $VERSION" --notes-file "$RUNNER_TEMP/body.md" --target "$GITHUB_SHA")
+          flags=(--title "@failproofai/sdk $VERSION")
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--prerelease=false); fi
-          # The draft saved with the notes becomes the release. A beta without one
-          # gets a release created here.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
-            gh release edit "$TAG" --draft=false "${flags[@]}"
+          header=$(printf '`@failproofai/sdk %s` is on npm: https://www.npmjs.com/package/@failproofai/sdk/v/%s' "$VERSION" "$VERSION")
+          if [ "$EVENT" = "release" ]; then
+            # Published on the Releases page with its notes: the npm link goes above
+            # them, once (a re-run finds it already there).
+            gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+            if [ "$(head -n 1 "$RUNNER_TEMP/notes.md")" = "$header" ]; then
+              cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/body.md"
+            elif [ -z "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.md")" ]; then
+              printf '%s\n' "$header" > "$RUNNER_TEMP/body.md"
+            else
+              { printf '%s\n\n---\n\n' "$header"; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
+            fi
+            gh release edit "$TAG" "${flags[@]}" --notes-file "$RUNNER_TEMP/body.md"
           else
-            gh release create "$TAG" "${flags[@]}"
+            # Run workflow (a beta): no release yet.
+            printf '%s\n' "$header" > "$RUNNER_TEMP/body.md"
+            gh release create "$TAG" --target "$GITHUB_SHA" "${flags[@]}" --notes-file "$RUNNER_TEMP/body.md"
           fi
 
   # The registry is eventually consistent, so this runs after the publish rather

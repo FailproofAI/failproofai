@@ -214,8 +214,8 @@ describe.each(PACKAGES)("$workflow — version management", ({ dist, workflow, v
     expect(preflight).toMatch(/404\)/);
     expect(preflight).toMatch(/200\)[\s\S]*?exit 1/);
     expect(preflight).toMatch(/\*\)[\s\S]*?exit 1/);
-    // And it gates the expensive job, together with the release notes.
-    expect(wf.jobs.build.needs).toEqual(["preflight", "notes"]);
+    // And it gates the expensive job.
+    expect(wf.jobs.build.needs).toBe("preflight");
   });
 
   it("never pipes the resolver into $GITHUB_OUTPUT", () => {
@@ -398,11 +398,12 @@ except m.VersionError:
     expect(job.permissions).toEqual({ contents: "write" });
     expect(job.permissions?.["id-token"]).toBeUndefined();
     const uses = (job.steps ?? []).map((s: Record<string, any>) => String(s.uses ?? "")).filter(Boolean);
-    expect(uses).toEqual(["actions/download-artifact@v8"]);
+    // No action at all, checkout included: it calls `gh`, and nothing else.
+    expect(uses).toEqual([]);
   });
 });
 
-describe("release notes come from a draft release, not the changelog", () => {
+describe("release notes come from the published release, not the changelog", () => {
   it.each(PACKAGES)("$dist's changelog uses dated version headings, not Unreleased", ({ changelog }) => {
     const text = readFileSync(resolve(ROOT, changelog), "utf8");
     expect(text).not.toMatch(/^## Unreleased/m);
@@ -419,30 +420,31 @@ describe("release notes come from a draft release, not the changelog", () => {
     expect(text).toMatch(/^Changelog = "https:\/\/github\.com\/FailproofAI\/failproofai\/blob\/main\/.*CHANGELOG\.md"$/m);
   });
 
-  it.each(PACKAGES)("$dist reads the notes before anything is built, in a job that runs no repo code", ({ workflow }) => {
+  it.each(PACKAGES)("$dist checks the release in preflight, before anything is built", ({ workflow }) => {
     const wf = parse(readFileSync(resolve(ROOT, ".github/workflows", workflow), "utf8")) as Record<string, any>;
-    const notes = wf.jobs.notes;
-    expect(notes.needs).toBe("preflight");
-    // Only a token that can write sees draft releases; nothing else.
-    expect(notes.permissions).toEqual({ contents: "write" });
-    const uses = (notes.steps ?? []).map((s: Record<string, any>) => String(s.uses ?? "")).filter(Boolean);
-    expect(uses).toEqual(["actions/upload-artifact@v7"]);
-    const run = (notes.steps ?? []).map((s: Record<string, any>) => s.run ?? "").join("\n");
-    // A stable release with no notes stops here; a beta goes on without any.
-    expect(run).toContain('[ "$PRERELEASE" != "true" ]');
-    expect(run).toContain("exit 1");
-    // The notes travel as an artifact, so `release` needs no checkout.
-    const upload = (notes.steps ?? []).find((s: Record<string, any>) => String(s.uses ?? "").startsWith("actions/upload-artifact"));
-    expect(upload?.with?.["if-no-files-found"]).toBe("error");
-    // preflight keeps no identity and no longer reads a changelog.
+    const steps = wf.jobs.preflight.steps as Record<string, any>[];
+    const names = steps.map((s) => s.name);
+    const check = steps.find((s) => s.name === "Check the release this run publishes");
+    // Right after the version is known, before the registry is even asked.
+    expect(names.indexOf("Check the release this run publishes")).toBe(names.indexOf("Resolve the version and what follows it") + 1);
+    const run = String(check?.run);
+    // A release's tag names the version, and its commit is on main.
+    expect(run).toContain('[ "$REF" != "$TAG" ]');
+    expect(run).toContain('[ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]');
+    // A stable release needs notes; Run workflow is for betas and dry runs.
+    expect(run).toContain('[ "$PRERELEASE" != "true" ] && [ -z');
+    expect(run).toContain('elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]');
+    // preflight holds no publishing identity and no longer reads a changelog.
     expect(wf.jobs.preflight.permissions).toEqual({ contents: "read" });
-    expect(JSON.stringify(wf.jobs.preflight.steps)).not.toMatch(/changelog/i);
+    expect(JSON.stringify(steps)).not.toMatch(/changelog/i);
   });
 
-  it.each(PACKAGES)("$dist publishes the saved draft as the release, or creates one for a beta", ({ workflow }) => {
+  it.each(PACKAGES)("$dist puts the PyPI link on the release that started it, or creates one for a beta", ({ workflow }) => {
     const wf = parse(readFileSync(resolve(ROOT, ".github/workflows", workflow), "utf8")) as Record<string, any>;
     const text = (wf.jobs.release.steps ?? []).map((s: Record<string, any>) => s.run ?? "").join("\n");
-    expect(text).toContain('gh release edit "$TAG" --draft=false');
-    expect(text).toContain('gh release create "$TAG"');
+    expect(text).toContain('gh release edit "$TAG" "${FLAGS[@]}"');
+    expect(text).toContain('gh release create "$TAG" --target "$GITHUB_SHA"');
+    // Once: a re-run finds the link already there.
+    expect(text).toContain('[ "$(head -n 1 notes.md)" = "$HEADER" ]');
   });
 });

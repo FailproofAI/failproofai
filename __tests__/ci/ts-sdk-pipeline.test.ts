@@ -89,7 +89,7 @@ describe("the publish pipeline", () => {
     // npm never releases a version for reuse, so discovering a burned one after
     // a full build costs the whole run and fixes nothing.
     expect(jobs.preflight.needs).toBeUndefined();
-    expect(jobs.build.needs).toEqual(["preflight", "notes"]);
+    expect(jobs.build.needs).toBe("preflight");
   });
 
   it("gives the preflight job no identity at all", () => {
@@ -156,24 +156,27 @@ describe("the publish pipeline", () => {
     expect(script).not.toContain("push origin main");
   });
 
-  it("reads a stable release's notes from its draft before anything is built", () => {
-    // Only a token that can write sees draft releases, and the job holding it
-    // runs no repository code.
-    expect(jobs.notes.needs).toBe("preflight");
-    expect(jobs.notes.permissions).toEqual({ contents: "write" });
-    const uses = (jobs.notes.steps as Array<Record<string, any>>).map((step) => String(step.uses ?? "")).filter(Boolean);
-    expect(uses).toEqual(["actions/upload-artifact@v7"]);
-    const run = (jobs.notes.steps as Array<Record<string, any>>).map((step) => String(step.run ?? "")).join("\n");
-    // A stable release with no notes stops here; a beta goes on without any.
-    expect(run).toContain('[ "$PRERELEASE" != "true" ]');
+  it("checks the release in preflight, before anything is built", () => {
+    // Stable: published on the Releases page, with notes, from a tag that names
+    // this version on a commit that is on main. Beta: Run workflow.
+    expect(jobs.preflight.if).toBe(
+      "github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'ts-sdk-v')",
+    );
+    const check = (jobs.preflight.steps as Array<Record<string, any>>).find(
+      (step) => step.name === "Check the release this run publishes",
+    );
+    const run = String(check?.run);
+    expect(run).toContain('[ "$REF" != "$TAG" ]');
+    expect(run).toContain("compare/main...$GITHUB_SHA");
+    expect(run).toContain('elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]');
     // preflight no longer reads a changelog.
     expect(JSON.stringify(jobs.preflight.steps)).not.toMatch(/changelog/i);
-    // The saved draft becomes the release; a beta without one gets one created.
+    // The release that started the run gets the npm link; a beta gets one created.
     const release = (jobs.publish.steps as Array<Record<string, any>>).find((step) =>
       /Create the GitHub Release/i.test(String(step.name ?? "")),
     );
-    expect(String(release!.run)).toContain('gh release edit "$TAG" --draft=false');
-    expect(String(release!.run)).toContain('gh release create "$TAG"');
+    expect(String(release!.run)).toContain('gh release edit "$TAG" "${flags[@]}"');
+    expect(String(release!.run)).toContain('gh release create "$TAG" --target "$GITHUB_SHA"');
   });
 
   it("does not publish, release, verify or bump on a dry run", () => {

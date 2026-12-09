@@ -31,8 +31,10 @@ name: Publish failproofai-sdk to PyPI
 # are what a branch edit cannot reach:
 #
 #   1. Repo -> Settings -> Environments -> `pypi-failproofai-sdk`:
-#        Deployment branches: `main` only (and add required reviewers if you want a
-#        second pair of eyes on every release).
+#        Deployment branches and tags: `main`, and tags matching `failproofai-sdk-v*` (a
+#        release runs on its tag). Anyone with write access can create a tag on any
+#        commit, so also add required reviewers (the npm CLI's environment has them)
+#        or a tag ruleset limiting who may create `failproofai-sdk-v*` tags.
 #      A job referencing this environment from any other ref is refused before it starts.
 #      NOTE: GitHub creates a missing environment implicitly, WITHOUT protection rules —
 #      so this is not self-configuring; set it up by hand.
@@ -66,17 +68,20 @@ name: Publish failproofai-sdk to PyPI
 # computes what `main` moves to; the `bump` job proposes that version line after a
 # successful upload. Cutting a release is therefore: edit ONE line only when you
 # want to LEAVE the current beta line (a stable cut, or a minor/major bump), then
-# dispatch. A plain beta needs no edit at all once the previous release's bump pull
+# release (below). A plain beta needs no edit at all once the previous release's bump pull
 # request has merged.
 #
-# RELEASE NOTES are written on the GitHub Releases page, not in the changelog. For a
-# STABLE release, save a DRAFT release with the tag this run will cut (the package
-# name, `-v`, the version) and the notes in it, then dispatch: the `notes` job
-# refuses a stable release without one, before anything is built, and `release`
-# publishes that draft as the release. A beta needs no draft, and uses one if it is
-# there. After a stable release the `changelog` job opens a pull request that writes
-# the notes into the package's CHANGELOG.md (changelog-pr.yml). Pull requests do not
-# edit it.
+# HOW A RELEASE STARTS. A STABLE release is published on the Releases page: draft a
+# new release from main, tag it with the package name, `-v` and the version on main,
+# write its notes, untick "Set as the latest release" (that badge is the npm CLI's),
+# and click Publish. That starts this workflow, and `preflight` refuses a tag that
+# does not name that version, a tag whose commit is not on main, and a stable release
+# with no notes, before anything is built. The GitHub Release already exists by then,
+# so fix what the error names (edit the notes, or delete the release and its tag) and
+# re-run. A BETA is cut with Run workflow and needs no notes; Run workflow refuses a
+# stable version except as a dry run. After a stable release the `changelog` job
+# opens a pull request that writes its notes into the package's CHANGELOG.md
+# (changelog-pr.yml). Pull requests do not edit it.
 #
 # The bump reaches `main` through review. `main` is protected by the org ruleset,
 # which nothing in CI can get past, so `bump` pushes its commit to a
@@ -90,15 +95,20 @@ on:
         description: Build and verify, but do not upload to PyPI
         type: boolean
         default: false
+  # A stable release: published on the Releases page. Every release starts every
+  # workflow listening here; `preflight` goes on only for `failproofai-sdk-v*` tags.
+  release:
+    types: [published]
 
 concurrency:
   group: publish-failproofai-sdk
   cancel-in-progress: false
 
 jobs:
-  # Cheap and fail-fast, and holding NO identity of any kind: it resolves the
-  # version, refuses one PyPI has already taken, and computes what `main` moves to
-  # afterwards. Everything here is stdlib Python, `git` and one `curl` — no
+  # Cheap and fail-fast, and holding no publishing identity: it resolves the
+  # version, checks the release that started it, refuses one PyPI has already taken,
+  # and computes what `main` moves to afterwards. Everything here is stdlib Python,
+  # `git`, `gh` and one `curl` — no
   # dependency is installed, so there is no third-party code in the job that
   # decides whether a release may proceed.
   #
@@ -107,6 +117,7 @@ jobs:
   # rejects a burned version, and PyPI — like npm — never releases a version for
   # reuse, so discovering it late costs the whole run and fixes nothing.
   preflight:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'failproofai-sdk-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -127,6 +138,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -145,7 +157,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              failproofai-sdk-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. failproofai-sdk publishes from its own failproofai-sdk-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. failproofai-sdk publishes from main only."
             exit 1
           fi
@@ -165,6 +185,40 @@ jobs:
           RESOLVED=$(python3 scripts/python-version.py resolve sdk/python/failproofai_sdk/_version.py failproofai-sdk)
           printf '%s\n' "$RESOLVED"
           printf '%s\n' "$RESOLVED" >> "$GITHUB_OUTPUT"
+
+      # Stable releases come from the Releases page with their notes; betas from Run
+      # workflow, notes optional. A release's tag must name the version its commit
+      # carries, and that commit must be on main: a tag can point at any commit.
+      - name: Check the release this run publishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          PRERELEASE: ${{ steps.resolve.outputs.is_prerelease }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "release" ]; then
+            if [ "$REF" != "$TAG" ]; then
+              printf '%s\n' "::error::This release is tagged $REF, but sdk/python/failproofai_sdk/_version.py at its commit says $VERSION. Delete the release and its tag, then publish one tagged $TAG (or change the version first, in a pull request)."
+              exit 1
+            fi
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+            if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+              printf '%s\n' "::error::$REF points at a commit that is not on main (compare: $STATUS). Delete the release and its tag, then publish it again from main."
+              exit 1
+            fi
+            NOTES=$(gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ "$PRERELEASE" != "true" ] && [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+              printf '%s\n' "::error::A stable release needs release notes. Edit the release on the Releases page, write them, then re-run this workflow."
+              exit 1
+            fi
+          elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+            printf '%s\n' "::error::$VERSION is a stable version. Stable releases are published from the Releases page with their notes: publish a release tagged $TAG from main. Run workflow is for betas and dry runs."
+            exit 1
+          fi
 
       # PyPI refuses to overwrite a published version and never releases one for
       # reuse, so without this the run installs everything, tests, builds, verifies,
@@ -213,55 +267,6 @@ jobs:
             printf '%s\n' "::warning::'${VERSION}' is outside the beta/stable scheme — main's version will be left untouched. Set the next one by hand."
           fi
 
-  # The release notes, from the DRAFT release saved on the Releases page with this
-  # run's tag. Required for a stable release and refused HERE, before anything is
-  # built: PyPI never releases a version for reuse, so "publish it again, with notes
-  # this time" is not a remedy. A beta needs none, and uses a draft if there is one.
-  #
-  # Its own job because only a token that can write sees draft releases, and
-  # `preflight` holds no identity. This one runs no repository code (no checkout):
-  # it calls `gh`, and hands the notes to `release` as an artifact, since job
-  # outputs mangle multi-line markdown.
-  notes:
-    needs: preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Read the draft release's notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
-        run: |
-          set -euo pipefail
-          printf '\n' > release-notes.md
-          if found=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
-            if [ "$found" != "true" ]; then
-              printf '%s\n' "::error::A published release already uses the tag $TAG. Only a draft can carry the notes for a release this run has not cut yet."
-              exit 1
-            fi
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.md
-          elif [[ "$found" != *"not found"* ]]; then
-            printf '%s\n' "::error::Could not read the release for $TAG: $found"
-            exit 1
-          fi
-          if [ "$PRERELEASE" != "true" ] && [ -z "$(tr -d '[:space:]' < release-notes.md)" ]; then
-            printf '%s\n' "::error::A stable release needs release notes. On the Releases page, draft a new release with the tag $TAG, write the notes, click 'Save draft', then run this workflow again."
-            exit 1
-          fi
-          printf '%s\n' "----- release notes -----"
-          cat release-notes.md
-
-      - name: Hand the notes to the release job
-        uses: actions/upload-artifact@v7
-        with:
-          name: failproofai-sdk-release-notes
-          path: release-notes.md
-          if-no-files-found: error
-          retention-days: 1
-
   # EVERYTHING that runs third-party code lives here, and this job has NO
   # publishing identity: no `environment:`, no `id-token: write`.
   #
@@ -276,7 +281,7 @@ jobs:
   # alongside all of that made every one of those packages publish-capable.
   build:
     runs-on: ubuntu-latest
-    needs: [preflight, notes]
+    needs: preflight
     defaults:
       run:
         working-directory: sdk/python
@@ -309,6 +314,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -327,7 +333,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              failproofai-sdk-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. failproofai-sdk publishes from its own failproofai-sdk-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. failproofai-sdk publishes from main only."
             exit 1
           fi
@@ -483,6 +497,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -501,7 +516,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              failproofai-sdk-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. failproofai-sdk publishes from its own failproofai-sdk-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. failproofai-sdk publishes from main only."
             exit 1
           fi
@@ -617,42 +640,41 @@ jobs:
     permissions:
       # For the tag and the release. NOT `id-token: write` — this job must never
       # be able to publish to PyPI, and it runs no repository code either: it
-      # downloads the notes the `notes` job read and calls `gh`.
+      # calls `gh`, and nothing else.
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: failproofai-sdk-release-notes
-
       - name: Cut the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ needs.preflight.outputs.tag }}
           VERSION: ${{ needs.preflight.outputs.version }}
           PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
         run: |
-          # Pinned to the commit that was actually published, NOT to main's tip:
-          # `bump` may already have moved main on to the next development version,
-          # and a tag pointing at that commit would name source that was never
-          # built into the wheel it accompanies.
-          FLAGS=(--target "$GITHUB_SHA" --title "failproofai-sdk ${VERSION}" --repo "$GITHUB_REPOSITORY")
-          FLAGS+=(--latest=false)
+          set -euo pipefail
+          FLAGS=(--title "failproofai-sdk ${VERSION}" --repo "$GITHUB_REPOSITORY" --latest=false)
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); else FLAGS+=(--prerelease=false); fi
+          HEADER=$(printf '`failproofai-sdk %s` is on PyPI: https://pypi.org/project/failproofai-sdk/%s/' "${VERSION}" "${VERSION}")
 
-          {
-            printf '`failproofai-sdk %s` is on PyPI: https://pypi.org/project/failproofai-sdk/%s/\n' "${VERSION}" "${VERSION}"
-            if [ -n "$(tr -d '[:space:]' < release-notes.md)" ]; then
-              printf -- '\n---\n\n'
-              cat release-notes.md
+          if [ "$EVENT" = "release" ]; then
+            # Published on the Releases page with its notes: the PyPI link goes above
+            # them, once (a re-run finds it already there).
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+            if [ "$(head -n 1 notes.md)" = "$HEADER" ]; then
+              cp notes.md body.md
+            elif [ -z "$(tr -d '[:space:]' < notes.md)" ]; then
+              printf '%s\n' "$HEADER" > body.md
+            else
+              { printf '%s\n\n---\n\n' "$HEADER"; cat notes.md; } > body.md
             fi
-          } > body.md
-
-          # The draft saved with the notes becomes the release. A beta without one
-          # gets a release created here.
-          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
-            gh release edit "$TAG" --draft=false "${FLAGS[@]}" --notes-file body.md
+            gh release edit "$TAG" "${FLAGS[@]}" --notes-file body.md
           else
-            gh release create "$TAG" "${FLAGS[@]}" --notes-file body.md
+            # Run workflow (a beta). Pinned to the commit that was actually published,
+            # NOT to main's tip: `bump` may already have moved main on to the next
+            # development version, and a tag pointing at that commit would name
+            # source that was never built into the wheel it accompanies.
+            printf '%s\n' "$HEADER" > body.md
+            gh release create "$TAG" --target "$GITHUB_SHA" "${FLAGS[@]}" --notes-file body.md
           fi
           printf '%s\n' "::notice::Released ${TAG} (prerelease=${PRERELEASE}, latest=false)."
 

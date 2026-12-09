@@ -1,9 +1,9 @@
 # Changelog — `fp` CLI
 
 Headings are `## <version> — <YYYY-MM-DD>`. Each stable release's section is written
-from its GitHub Release notes (a draft release saved with the tag
-`fp-cloud-cli-v<version>` before publishing), by a pull request the release workflow
-opens afterwards. Pull requests do not add entries here.
+from its GitHub Release notes (the release published on the Releases page with the
+tag `fp-cloud-cli-v<version>`), by a pull request the release workflow opens afterwards.
+Pull requests do not add entries here.
 
 ## 0.0.4 — 2026-12-02
 

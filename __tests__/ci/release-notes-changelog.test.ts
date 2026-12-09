@@ -204,6 +204,19 @@ describe("the shared changelog job", () => {
     expect(String(workflow("publish.yml").jobs.changelog.if)).toContain("github.event_name == 'release'");
   });
 
+  it("lets a published release start only its own package's publish", () => {
+    // Every published release starts every workflow listening for releases.
+    const npm = String(workflow("publish.yml").jobs.preflight.if);
+    expect(npm).toContain("github.event_name != 'release'");
+    for (const { file } of PUBLISHERS.slice(1)) {
+      const gate = String(workflow(file).jobs.preflight.if);
+      const prefix = /startsWith\(github\.event\.release\.tag_name, '([a-z-]+-v)'\)/.exec(gate)?.[1];
+      expect(prefix, file).toBeDefined();
+      // publish.yml skips exactly the tags a package workflow takes.
+      expect(npm).toContain(`startsWith(github.event.release.tag_name, '${prefix}')`);
+    }
+  });
+
   it("left nothing behind that reads a changelog to build release notes", () => {
     for (const file of readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f))) {
       const text = readFileSync(resolve(WORKFLOWS, file), "utf8");

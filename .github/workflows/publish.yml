@@ -100,6 +100,14 @@ jobs:
   # front: trusted publishing has none to expire, and the OIDC exchange only
   # happens inside each `npm publish` in the `publish` job.
   preflight:
+    # The three other packages publish their own releases (fp-cloud-cli-v*,
+    # failproofai-sdk-v*, ts-sdk-v*), and every published release starts this
+    # workflow too. Those runs stop here; every other job waits on this one.
+    if: >-
+      github.event_name != 'release' ||
+      !(startsWith(github.event.release.tag_name, 'fp-cloud-cli-v') ||
+        startsWith(github.event.release.tag_name, 'failproofai-sdk-v') ||
+        startsWith(github.event.release.tag_name, 'ts-sdk-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

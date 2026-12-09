@@ -5,9 +5,9 @@ The telemetry SDK, imported as `failproofai_sdk`. Released independently of the
 up with neither.
 
 Headings are `## <version> — <YYYY-MM-DD>`. Each stable release's section is written
-from its GitHub Release notes (a draft release saved with the tag
-`failproofai-sdk-v<version>` before publishing), by a pull request the release
-workflow opens afterwards. Pull requests do not add entries here.
+from its GitHub Release notes (the release published on the Releases page with the
+tag `failproofai-sdk-v<version>`), by a pull request the release workflow opens afterwards.
+Pull requests do not add entries here.
 
 ## 0.0.1b8 — 2026-12-02
 

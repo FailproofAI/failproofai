@@ -72,6 +72,8 @@ import { evaluateHookEvent } from "../../src/hooks/handler";
 import { persistHookActivity } from "../../src/hooks/hook-activity-store";
 import { HARNESS_PATH_GUARD_NAME, HARNESS_UNAVAILABLE_GUARD_NAME } from "../../src/hooks/harness-pack/guards";
 import { resetHarnessAdapterCacheForTest } from "../../src/hooks/harness-pack/runtime";
+import { readActivePause } from "../../src/hooks/session-pause";
+import { readCloudJevMode } from "../../src/hooks/cloud-managed-policies";
 
 const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8")) as Record<string, unknown>;
 const harnessDir = process.env.FAILPROOFAI_HARNESS_DIR!;
@@ -295,6 +297,47 @@ describe("a harness pack on the hook path", () => {
     const out = await evaluateHookEvent("BeforePrompt", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
     expect(out.evaluation?.decision).toBe("instruct");
     expect(out.evaluation?.policyName).toContain(HARNESS_UNAVAILABLE_GUARD_NAME);
+  });
+
+  it("answers an older release's event in that release's protocol", async () => {
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [null] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("keeps an older release's prompt mapping when the CURRENT adapter cannot load", async () => {
+    const older = { ...ADAL, events: { ...(ADAL.events as object), BeforePrompt: "UserPromptSubmit" } };
+    install({ adal: record(ADAL, { adapter: { digest: "0".repeat(64) }, pending: true, previous: [older], previousAdapters: [null] }) });
+    const out = await evaluateHookEvent("BeforePrompt", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
+    expect(out.evaluation?.decision).toBe("instruct");
+  });
+
+  it("keeps the path guard under a pause while Cloud Jev enforces, and lifts it otherwise", async () => {
+    vi.mocked(readActivePause).mockReturnValue({ sessionId: "s1" } as never);
+    try {
+      vi.mocked(readCloudJevMode).mockReturnValue("enforce");
+      const enforced = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { path: "/p/a" }));
+      expect(enforced.evaluation?.policyName).toContain(HARNESS_PATH_GUARD_NAME);
+      vi.mocked(readCloudJevMode).mockReturnValue(null);
+      const paused = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { path: "/p/a" }));
+      expect(paused.evaluation?.decision).toBe("allow");
+    } finally {
+      vi.mocked(readActivePause).mockReturnValue(null);
+      vi.mocked(readCloudJevMode).mockReturnValue(null);
+    }
+  });
+
+  it("lets a pause lift the encode-failure deny too", async () => {
+    const digest = writeAdapter("export default { encode() { throw new Error('bad encode'); } };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    vi.mocked(readActivePause).mockReturnValue({ sessionId: "s1" } as never);
+    try {
+      const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+      expect(out.evaluation?.decision).toBe("allow");
+    } finally {
+      vi.mocked(readActivePause).mockReturnValue(null);
+    }
   });
 
   it("does not map through an older manifest once the update has finished", async () => {

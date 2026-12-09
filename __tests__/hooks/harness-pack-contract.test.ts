@@ -287,6 +287,15 @@ describe("harness hook writers", () => {
     expect(list[0].command).toContain("--cli adal");
   });
 
+  it("never takes another hook that merely prints our invocation", () => {
+    const settings: Record<string, unknown> = {
+      hooks: { PreToolUse: [{ hooks: [{ type: "command", command: 'echo "failproofai --hook PreToolUse --cli adal"' }] }] },
+    };
+    writeHarnessHooks(m, settings, "user", BIN);
+    removeHarnessHooks(m, settings);
+    expect(JSON.stringify(settings)).toContain("echo");
+  });
+
   it("finds its own hooks whatever the installed binary is called", () => {
     const settings: Record<string, unknown> = {};
     writeHarnessHooks(m, settings, "user", "/opt/tools/fp-renamed");

@@ -120,12 +120,17 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     const adapter = await loadAdapter(id, record.adapter.digest);
     return { kind: "ok", id, record, manifest, adapter, previous };
   } catch (err) {
+    // The event maps of the releases a pending update replaces come too: a
+    // prompt only an older release names is still a prompt, instructed, not denied.
+    const events: HarnessManifest["events"] = {};
+    for (const older of [...previous].reverse()) Object.assign(events, older.manifest.events);
+    Object.assign(events, manifest.events);
     return {
       kind: "broken",
       id,
       respondAs: manifest.respondAs,
       reason: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load`,
-      events: manifest.events,
+      events,
     };
   }
 }

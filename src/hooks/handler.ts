@@ -111,7 +111,7 @@ import { isHealthProbe } from "./health-probe";
 import { readRuntimeAgentIdentity, runtimeAgentSettingsPath } from "./agent-roster";
 import type { AgentIdentity } from "./agent-targets";
 import type { HarnessId } from "./types";
-import { isTier1Id } from "./harness-pack/manifest";
+import { isTier1Id, type HarnessAdapter } from "./harness-pack/manifest";
 import { callLacksPath, normalizeHarnessCall } from "./harness-pack/normalize";
 import { resolveHarness, type ResolvedHarness } from "./harness-pack/runtime";
 import {
@@ -879,7 +879,9 @@ export async function evaluateHookEvent(
   // formats a verdict keeps working on a known protocol; `agentId` is who the
   // call is attributed to.
   const harness: ResolvedHarness | null = isTier1Id(cliArg) ? null : await resolveHarness(cliArg);
-  const cli: IntegrationType = harness === null
+  // `let`: a call a pending update maps through an older release is answered
+  // in THAT release's protocol, which may differ (see below).
+  let cli: IntegrationType = harness === null
     ? (cliArg as IntegrationType)
     : harness.kind === "ok" ? harness.manifest.respondAs : harness.respondAs;
   const agentId: HarnessId = cliArg;
@@ -936,6 +938,11 @@ export async function evaluateHookEvent(
     // further down (`registerHarnessUnavailableGuard`), never let through.
     let harnessProblem: string | null = harness?.kind === "broken" ? harness.reason : null;
     let harnessEvent: HookEventType | null = null;
+    // The adapter whose `encode` answers this call: the release that mapped it.
+    let encodeAdapter: HarnessAdapter | null = harness?.kind === "ok" ? harness.adapter : null;
+    // Whether the harness guards apply (see where it is set). True unless a
+    // pause lifts them; read before policies load for the encode fallback too.
+    let harnessGuardsOn = true;
     if (harness?.kind === "ok") {
       try {
         let call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
@@ -952,6 +959,10 @@ export async function evaluateHookEvent(
           const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
           if (viaOlder.event !== null) {
             call = viaOlder;
+            // Answered as that release answers: the site that fired it still
+            // reads that release's protocol and its adapter's encoding.
+            cli = older.manifest.respondAs;
+            encodeAdapter = older.adapter;
             break;
           }
         }
@@ -1219,7 +1230,12 @@ export async function evaluateHookEvent(
       // A harness pack's two guards, on the same terms as Antigravity's path
       // guard below: outside the enabled set, and lifted by a pause only while
       // no enforcing Cloud policy is deployed.
-      if (harness !== null && antigravityPathGuardActive(Boolean(activePause), cloudManagedPolicies)) {
+      // A pause lifts them only while nothing from Cloud enforces: no
+      // enforcing JS policy, and no enforcing Cloud Jev mode either (a
+      // deployment can carry the mode with no JS artifact at all).
+      harnessGuardsOn =
+        antigravityPathGuardActive(Boolean(activePause), cloudManagedPolicies) || readCloudJevMode() === "enforce";
+      if (harness !== null && harnessGuardsOn) {
         if (harnessProblem !== null) {
           registerHarnessUnavailableGuard(agentId, harnessProblem, canonicalEventType);
           hookLogWarn(`harness ${agentId} could not be loaded: ${harnessProblem}`);
@@ -1566,8 +1582,8 @@ export async function evaluateHookEvent(
     // already produced in its `respondAs` protocol. Done here, before the
     // activity row, so the row records what the harness was actually told.
     // Not under a forced decision: that deny is failproofai's, not the policies'.
-    if (harness?.kind === "ok" && harness.adapter?.encode && harnessProblem === null && !opts?.forceDecision) {
-      const encoded = encodeWithAdapter(harness.adapter, { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, {
+    if (harness?.kind === "ok" && encodeAdapter?.encode && harnessProblem === null && !opts?.forceDecision) {
+      const encoded = encodeWithAdapter(encodeAdapter, { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, {
         event: canonicalEventType,
         nativeEvent: eventType,
         decision: result.decision,
@@ -1578,7 +1594,9 @@ export async function evaluateHookEvent(
       // A deny already says no in the protocol's own words. Anything else from
       // an adapter that could not answer becomes the unavailable guard's
       // verdict, so a broken encode never lets a call through.
-      const fallback = encoded.failed !== null && result.decision !== "deny" ? unavailableDecision(canonicalEventType) : null;
+      // Lifted by a pause on the same terms as the guards themselves.
+      const fallback =
+        encoded.failed !== null && result.decision !== "deny" && harnessGuardsOn ? unavailableDecision(canonicalEventType) : null;
       if (fallback) {
         const reason = harnessUnavailableReason(agentId, encoded.failed!);
         result = {

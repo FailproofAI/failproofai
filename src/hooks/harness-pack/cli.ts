@@ -7,11 +7,12 @@
  */
 import { optsFor, screenKit } from "../tui";
 import { isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
-import { harnessSettingsPath, installHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
+import { HarnessStrayError, harnessSettingsPath, installHarnessHooks, moveHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
 import {
   adapterIntact,
   readHarnessRecord,
   withHarnessLock,
+  withSettingsFileLock,
   fetchHarnessPack,
   fetchHarnessRelease,
   forgetInstalledHarness,
@@ -129,6 +130,13 @@ interface Reconciled {
  * left out of the returned sites. Writing is idempotent: a run that failed or
  * was interrupted is simply run again, with the same priors.
  */
+/** Hold the settings-file lock of every path, in one order, so two writers never deadlock. */
+async function withFiles<T>(paths: Array<string | null>, fn: () => Promise<T>): Promise<T> {
+  const sorted = [...new Set(paths.filter((p): p is string => Boolean(p)))].sort();
+  const run = (i: number): Promise<T> => (i === sorted.length ? fn() : withSettingsFileLock(sorted[i], () => run(i + 1)));
+  return run(0);
+}
+
 async function reconcileHookSites(
   priors: HarnessManifest[],
   next: HarnessManifest,
@@ -140,33 +148,45 @@ async function reconcileHookSites(
   const strays: Stray[] = [];
   for (const site of sites) {
     const newPath = harnessSettingsPath(next, site.scope, site.cwd);
-    for (const prior of priors) {
+    const moving = priors.filter((prior) => {
       const oldPath = harnessSettingsPath(prior, site.scope, site.cwd);
-      if (!oldPath || (oldPath === newPath && prior.install.schema === next.install.schema)) continue;
-      try {
-        uninstallHarnessHooks(prior, site.scope, site.cwd);
-      } catch (err) {
-        strays.push({ path: oldPath, schema: prior.install.schema });
-        errors.push(`${oldPath}: ${errText(err)}`);
+      return oldPath !== null && (oldPath !== newPath || prior.install.schema !== next.install.schema);
+    });
+    if (newPath) kept.push(site);
+    const bin = site.scope === "user" && newPath ? await binaryPath() : "";
+    await withFiles([newPath, ...moving.map((prior) => harnessSettingsPath(prior, site.scope, site.cwd))], async () => {
+      if (moving.length === 0) {
+        if (!newPath) return;
+        try {
+          installHarnessHooks(next, site.scope, bin, site.cwd);
+        } catch (err) {
+          errors.push(`${newPath}: ${errText(err)}`);
+        }
+        return;
       }
-    }
-    if (!newPath) continue;
-    kept.push(site);
-    try {
-      installHarnessHooks(next, site.scope, site.scope === "user" ? await binaryPath() : "", site.cwd);
-    } catch (err) {
-      errors.push(`${newPath}: ${errText(err)}`);
-    }
+      // Each move writes the new location before taking the old one away
+      // (or rewrites one file once), so a site never ends up with no hooks.
+      for (const prior of moving) {
+        try {
+          moveHarnessHooks(prior, next, site.scope, bin, site.cwd);
+        } catch (err) {
+          if (err instanceof HarnessStrayError) strays.push({ path: err.path, schema: err.schema });
+          errors.push(err instanceof HarnessStrayError ? err.message : `${newPath ?? site.scope}: ${errText(err)}`);
+        }
+      }
+    });
   }
   return { sites: kept, errors, strays };
 }
 
 /** Take this harness's hooks out of every recorded stray file. Returns the ones that could not be cleaned. */
-function cleanStrays(manifest: HarnessManifest, strays: Stray[] | undefined): Stray[] {
+async function cleanStrays(manifest: HarnessManifest, strays: Stray[] | undefined): Promise<Stray[]> {
   const left: Stray[] = [];
   for (const stray of strays ?? []) {
     try {
-      uninstallHarnessHooksAt(manifest, stray.path, stray.schema);
+      await withFiles([stray.path], async () => {
+        uninstallHarnessHooksAt(manifest, stray.path, stray.schema);
+      });
     } catch {
       left.push(stray);
     }
@@ -223,12 +243,18 @@ async function withRecordFirst(
     }
     return result;
   }
+  // A stray old hook may still fire an event only the replaced releases map:
+  // until it is gone, the record stays pending with that history, so those
+  // calls are still mapped and `update` keeps trying to clean it.
+  if (strays.length > 0) {
+    recordInstalledHarness({ ...pending, hooks: result.sites, strays });
+    return result;
+  }
   const done: InstalledHarnessRecord = { ...next, hooks: result.sites };
   delete done.pending;
   delete done.previous;
   delete done.previousAdapters;
-  if (strays.length > 0) done.strays = strays;
-  else delete done.strays;
+  delete done.strays;
   recordInstalledHarness(done);
   return result;
 }
@@ -343,15 +369,18 @@ export async function removeHarnessPack(args: string[]): Promise<HarnessPackResu
       if (manifests.length === 0) problems.push(`the record of ${id} holds no manifest this failproofai can read`);
       for (const manifest of manifests) {
         for (const site of record.hooks ?? []) {
+          const path = harnessSettingsPath(manifest, site.scope, site.cwd);
           try {
-            uninstallHarnessHooks(manifest, site.scope, site.cwd);
+            await withFiles([path], async () => {
+              uninstallHarnessHooks(manifest, site.scope, site.cwd);
+            });
           } catch (err) {
-            problems.push(`${harnessSettingsPath(manifest, site.scope, site.cwd) ?? site.scope}: ${errText(err)}`);
+            problems.push(`${path ?? site.scope}: ${errText(err)}`);
           }
         }
       }
       if (manifests.length > 0) {
-        for (const stray of cleanStrays(manifests[manifests.length - 1], record.strays)) problems.push(`${stray.path}: could not be cleaned`);
+        for (const stray of await cleanStrays(manifests[manifests.length - 1], record.strays)) problems.push(`${stray.path}: could not be cleaned`);
       }
       if (problems.length > 0) {
         return { lines: [kit.fail(`Could not remove ${id}'s hooks: ${[...new Set(problems)].join("; ")}`)], exitCode: 1 };
@@ -400,6 +429,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
   if (installed.state === "absent") return { lines: [], ok: true, changed: false };
   if (installed.state === "unreadable") return { lines: [`✕ Harness packs: ${installed.reason}`], ok: false, changed: false };
   const ids = Object.keys(installed.records);
+  const listedVersions: Record<string, string> = Object.fromEntries(ids.map((id) => [id, installed.records[id].version]));
   const unreadable = Object.entries(installed.errors);
   if (ids.length === 0 && unreadable.length === 0) return { lines: [], ok: true, changed: false };
 
@@ -426,6 +456,10 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         const read = readHarnessRecord(id);
         if (read.state !== "ok") return null;
         const record = read.record;
+        // Changed since the listing (an add in between): the release looked up
+        // above may be OLDER than what that add installed, and tags are commits,
+        // which do not sort. Leave it; the next update looks again.
+        if (record.version !== listedVersions[id]) return null;
         if (!release.catalog.some((e) => e.id === id)) {
           return { text: `  ${id}  no longer in ${SOURCE}; kept at ${record.version}`, failed: false };
         }
@@ -452,7 +486,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         else delete next.adapter;
         // Hooks a failed earlier update could not take back: cleaned first,
         // and any still uncleanable stay recorded.
-        const strays = current ? cleanStrays(current, record.strays) : record.strays ?? [];
+        const strays = current ? await cleanStrays(current, record.strays) : record.strays ?? [];
         if (strays.length > 0) next.strays = strays;
         else delete next.strays;
         const reconciled = await withRecordFirst(next, record, (priors) =>

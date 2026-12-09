@@ -718,11 +718,11 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // `user-typed` and survives a reset that is supposed to clear re-fetchable
   // state.
   { path: packsDir, class: "refetchable" },
-  // Installed harness packs, re-fetched by `harness add`. A reset that drops
-  // these records leaves the harness's own hook entries in place; those then
-  // answer in Claude's format with a warning, as any unknown `--cli` does,
-  // until the harness is added again.
-  { path: harnessesDir, class: "refetchable" },
+  // Installed harness packs. NOT refetchable as a whole: the release assets
+  // are, but each record holds where its hooks were written (project
+  // directories included), which nothing can re-derive. A reset that dropped
+  // it would leave those hooks behind, and `remove` would no longer find them.
+  { path: harnessesDir, class: "user-typed" },
 
   // ── Never touched ──
   // A downloaded daemon binary is large, version-pinned and re-verified on use,

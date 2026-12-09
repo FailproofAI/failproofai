@@ -46,11 +46,12 @@ function isOurs(entry: unknown, id: string): boolean {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   const e = entry as Record<string, unknown>;
   const command = typeof e.command === "string" ? e.command : "";
-  // The shape alone, not the binary's name: a user-scope hook runs the
-  // installed binary by its full path, which need not contain "failproofai"
-  // (an override, a renamed or relocated install), and requiring it left
-  // such hooks behind on `remove` and duplicated them on a re-add.
-  return new RegExp(`(^|\\s)--hook \\S+ --cli ${id}(\\s|$)`).test(command);
+  // The WHOLE command must be one this module writes (`harnessHookCommand`):
+  // a quoted binary path, or the project-scope npx form, then exactly
+  // `--hook <event> --cli <id>`. Not the binary's name (a user-scope hook runs
+  // the installed binary by its full path, which need not say "failproofai"),
+  // and not a substring (another hook may merely print our invocation).
+  return new RegExp(`^(?:"[^"]+"|npx -y failproofai) --hook [A-Za-z][A-Za-z0-9_.:-]* --cli ${id}$`).test(command.trim());
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -174,6 +175,45 @@ export function installHarnessHooks(manifest: HarnessManifest, scope: HarnessSco
   writeHarnessHooks(manifest, settings, scope, binaryPath);
   writeConfigFileAtomic(path, JSON.stringify(settings, null, 2) + "\n");
   return path;
+}
+
+/**
+ * Move one site from `prior`'s location and layout to `next`'s, never leaving
+ * it with no working hooks. Same file (only the layout changed): both edits in
+ * one read and one write, so a file that cannot be read keeps its old hooks.
+ * Different files: the new one is written FIRST and the old one cleaned
+ * after; a failure cleaning the old one is thrown as `HarnessStrayError` so
+ * the caller can record the old file for a later retry.
+ */
+export class HarnessStrayError extends Error {
+  constructor(readonly path: string, readonly schema: HarnessManifest["install"]["schema"], cause: unknown) {
+    super(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+}
+
+export function moveHarnessHooks(
+  prior: HarnessManifest,
+  next: HarnessManifest,
+  scope: HarnessScope,
+  binaryPath: string,
+  cwd?: string,
+): void {
+  const from = harnessSettingsPath(prior, scope, cwd);
+  const to = harnessSettingsPath(next, scope, cwd);
+  if (from && to && from === to) {
+    const settings = readJsonFile(to);
+    removeHarnessHooks(prior, settings);
+    writeHarnessHooks(next, settings, scope, binaryPath);
+    writeConfigFileAtomic(to, JSON.stringify(settings, null, 2) + "\n");
+    return;
+  }
+  if (to) installHarnessHooks(next, scope, binaryPath, cwd);
+  if (!from) return;
+  try {
+    uninstallHarnessHooksAt(prior, from, prior.install.schema);
+  } catch (err) {
+    throw new HarnessStrayError(from, prior.install.schema, err);
+  }
 }
 
 /** Remove from one scope's file. Returns how many entries were removed (0 when the file is absent). */

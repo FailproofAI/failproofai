@@ -134,10 +134,31 @@ export function readHarnessRecord(id: string): HarnessRecordRead {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || (parsed as { id?: unknown }).id !== id) {
       return { state: "unreadable", reason: `${path} is not a record of harness ${id}` };
     }
+    // Where the hooks are is what `remove` needs; a record without a readable
+    // list of them cannot be removed safely, so it is unreadable, not empty.
+    const problem = recordShapeProblem(parsed as Record<string, unknown>);
+    if (problem) return { state: "unreadable", reason: `${path}: ${problem}` };
     return { state: "ok", record: parsed as InstalledHarnessRecord };
   } catch (err) {
     return { state: "unreadable", reason: `${path}: ${err instanceof Error ? err.message : String(err)}` };
   }
+}
+
+function recordShapeProblem(r: Record<string, unknown>): string | null {
+  if (!Array.isArray(r.hooks)) return "has no list of hook locations";
+  for (const site of r.hooks as unknown[]) {
+    const s = site as { scope?: unknown; cwd?: unknown } | null;
+    if (!s || typeof s !== "object" || (s.scope !== "user" && s.scope !== "project")) return "has a hook location of no known scope";
+    if (s.scope === "project" && typeof s.cwd !== "string") return "has a project hook location with no directory";
+  }
+  if (r.strays !== undefined) {
+    if (!Array.isArray(r.strays)) return "has an unreadable list of stray hook files";
+    for (const stray of r.strays as unknown[]) {
+      const st = stray as { path?: unknown; schema?: unknown } | null;
+      if (!st || typeof st.path !== "string" || typeof st.schema !== "string") return "has an unreadable stray hook file";
+    }
+  }
+  return null;
 }
 
 /** The respondAs remembered for a harness, or null. */
@@ -245,12 +266,10 @@ function pidAlive(pid: number): boolean {
  */
 function liveTickets(dir: string, mine: string): Ticket[] {
   const out: Ticket[] = [];
-  let names: string[] = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return out;
-  }
+  // A failed listing is not "nobody else is here": a directory can allow
+  // creating a ticket but not listing them, and two processes would each see
+  // an empty room. The error goes up, and the caller's `finally` removes its ticket.
+  const names = readdirSync(dir);
   for (const name of names) {
     if (name === mine || !name.endsWith(".ticket")) continue;
     let t: Ticket;
@@ -305,6 +324,16 @@ export async function withHarnessLock<T>(id: string, fn: () => Promise<T>): Prom
   } finally {
     rmSync(path, { force: true });
   }
+}
+
+/**
+ * Serialize changes to one agent settings file. Two packs may name the same
+ * file, and they hold different harness locks; without this, both could read
+ * the file before either wrote it, and the second write would drop the first
+ * pack's hooks. Always taken INSIDE a harness lock, never the other way round.
+ */
+export function withSettingsFileLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  return withHarnessLock(`file-${sha256(resolve(path)).slice(0, 32)}`, fn);
 }
 
 /** Record (or replace) one harness. The adapter file must already be in place. */

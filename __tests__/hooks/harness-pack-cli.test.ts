@@ -87,6 +87,13 @@ beforeEach(() => {
 });
 
 const settingsFile = () => join(home, ".adal", "settings.json");
+
+/** A child's exit code; rejects when it could not even be started. */
+const exited = (c: ReturnType<typeof spawn>) =>
+  new Promise<number>((resolveExit, reject) => {
+    c.once("error", reject);
+    c.once("exit", (code) => resolveExit(code ?? 1));
+  });
 const text = (lines: string[]) => lines.join("\n");
 
 describe("harness add", () => {
@@ -260,7 +267,7 @@ describe("the installed record", () => {
         recordInstalledHarness({ id: ${JSON.stringify(id)}, version: "v", source: "s", manifest: { ...manifest, id: ${JSON.stringify(id)} }, installedAt: "t", hooks: [] });
       `], { env: { ...process.env }, stdio: "ignore" }),
     );
-    return Promise.all(children.map((c) => new Promise<number>((r) => c.on("exit", (code) => r(code ?? 1))))).then((codes) => {
+    return Promise.all(children.map(exited)).then((codes) => {
       expect(codes.every((c) => c === 0)).toBe(true);
       expect(Object.keys(readInstalledHarnesses().records).sort()).toEqual([...ids].sort());
     });
@@ -286,7 +293,7 @@ describe("the installed record", () => {
         process.exit(res.exitCode);
       `], { env: { ...process.env }, stdio: "ignore" }),
     );
-    const codes = await Promise.all(children.map((c) => new Promise<number>((r) => c.on("exit", (code) => r(code ?? 1)))));
+    const codes = await Promise.all(children.map(exited));
     expect(codes).toEqual([0, 0, 0, 0]);
     const hooks = readInstalledHarnesses().records.adal!.hooks;
     expect(hooks).toHaveLength(4);
@@ -294,6 +301,45 @@ describe("the installed record", () => {
       [join(scratch, "proj-a"), join(scratch, "proj-b"), join(scratch, "proj-c")],
     );
   }, 60_000);
+
+  it("keeps both packs' hooks when two packs sharing a settings file are added at once", async () => {
+    const other = { ...ADAL, id: "other", displayName: "Other" };
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }, { manifest: other }]);
+    const cli = resolve(__dirname, "../../src/hooks/harness-pack/cli.ts");
+    const children = ["adal", "other", "adal", "other"].map((id) =>
+      spawn("bun", ["-e", `
+        const { addHarnessPack } = await import(${JSON.stringify(cli)});
+        const res = await addHarnessPack([${JSON.stringify(id)}], { binaryPath: () => ${JSON.stringify(BIN)}, cwd: () => ${JSON.stringify(scratch)} });
+        process.exit(res.exitCode);
+      `], { env: { ...process.env }, stdio: "ignore" }),
+    );
+    expect(await Promise.all(children.map(exited))).toEqual([0, 0, 0, 0]);
+    const pre = JSON.parse(readFileSync(settingsFile(), "utf8")).hooks.PreToolUse as Array<{ hooks: Array<{ command: string }> }>;
+    const commands = pre.flatMap((g) => g.hooks.map((h) => h.command));
+    expect(commands.filter((c) => c.endsWith("--cli adal"))).toHaveLength(1);
+    expect(commands.filter((c) => c.endsWith("--cli other"))).toHaveLength(1);
+  }, 60_000);
+
+  it.skipIf(process.getuid?.() === 0)("refuses the lock when the ticket directory cannot be listed", async () => {
+    const locks = join(dir(), "locks", "adal");
+    mkdirSync(locks, { recursive: true });
+    chmodSync(locks, 0o300); // may create entries, may not list them
+    try {
+      await expect(withHarnessLock("adal", async () => 1)).rejects.toThrow();
+    } finally {
+      chmodSync(locks, 0o700);
+    }
+  });
+
+  it("treats a record with no hook locations as unreadable, so remove keeps it", async () => {
+    mkdirSync(join(dir(), "records"), { recursive: true });
+    const { hooks: _hooks, ...noHooks } = { id: "adal", version: "v", source: "s", manifest: ADAL, installedAt: "t", hooks: [] };
+    void _hooks;
+    writeFileSync(join(dir(), "records", "adal.json"), JSON.stringify(noHooks));
+    expect(readInstalledHarnesses().state === "ok" && readInstalledHarnesses().errors.adal).toMatch(/no list of hook locations/);
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(1);
+    expect(existsSync(join(dir(), "records", "adal.json"))).toBe(true);
+  });
 
   it("never lets two holders of one harness's lock overlap", async () => {
     let inside = 0;
@@ -482,7 +528,9 @@ describe("refresh on update", () => {
     writeFileSync(join(home, ".adal", "hooks.json"), "{ not json");
     const res = await refreshHarnessPacks(deps);
     expect(res.ok).toBe(false);
-    // Pending, and still knowing the release it replaces, so its location is not lost.
+    // The new file was written first and failed, so the old hooks are still
+    // working; and the record is pending, still knowing the release it replaces.
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
     const record = readInstalledHarnesses().records.adal!;
     expect(record.pending).toBe(true);
     expect(record.previous?.[0]?.install.scopes.user).toBe("~/.adal/settings.json");
@@ -518,6 +566,41 @@ describe("refresh on update", () => {
     recordInstalledHarness({ ...record, version: "bbbbbbbbbbbb", manifest: moved as never, pending: true, previous: [record.manifest] });
     expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
     expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+  });
+
+  it("stays pending, keeping the old releases, while a stray cannot be cleaned", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const stray = join(home, ".adal", "broken.json");
+    writeFileSync(stray, "{ not json");
+    const record = readInstalledHarnesses().records.adal!;
+    const older = { ...record.manifest, events: { ...record.manifest.events, BeforeTool: "PreToolUse" as const } };
+    recordInstalledHarness({ ...record, pending: true, previous: [older], strays: [{ path: stray, schema: "claude-nested" }] });
+    const res = await refreshHarnessPacks(deps);
+    expect(res.ok).toBe(true);
+    const after = readInstalledHarnesses().records.adal!;
+    expect(after.pending).toBe(true);
+    expect(after.previous).toHaveLength(1);
+    expect(after.strays).toEqual([{ path: stray, schema: "claude-nested" }]);
+  });
+
+  it("does not roll a record back to a release it looked up before an add moved it on", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    // Make the record not current, so refresh would act on it.
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({ ...record, version: "0000000000aa" });
+    let release!: () => void;
+    const held = withHarnessLock("adal", () => new Promise<void>((r) => { release = r; }));
+    await new Promise((r) => setTimeout(r, 50));
+    const refreshing = refreshHarnessPacks(deps);
+    await new Promise((r) => setTimeout(r, 300));
+    // An add installs a newer release while refresh waits for the lock.
+    recordInstalledHarness({ ...record, version: "bbbbbbbbbbbb" });
+    release();
+    await held;
+    await refreshing;
+    expect(readInstalledHarnesses().records.adal?.version).toBe("bbbbbbbbbbbb");
   });
 
   it("cleans hooks left in a recorded stray file on remove", async () => {

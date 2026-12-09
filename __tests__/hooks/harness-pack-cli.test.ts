@@ -88,6 +88,25 @@ beforeEach(() => {
 
 const settingsFile = () => join(home, ".adal", "settings.json");
 
+/**
+ * Child scripts are FIXED text; every value they need arrives in the
+ * environment (FP_T_*), so nothing is ever spliced into code a child runs.
+ */
+const RECORD_SCRIPT = `
+  const { recordInstalledHarness } = await import(process.env.FP_T_MODULE);
+  const manifest = JSON.parse(process.env.FP_T_MANIFEST);
+  const id = process.env.FP_T_ID;
+  recordInstalledHarness({ id, version: "v", source: "s", manifest: { ...manifest, id }, installedAt: "t", hooks: [] });
+`;
+const ADD_SCRIPT = `
+  const { addHarnessPack } = await import(process.env.FP_T_MODULE);
+  const args = JSON.parse(process.env.FP_T_ARGS);
+  const res = await addHarnessPack(args, { binaryPath: () => process.env.FP_T_BIN, cwd: () => process.env.FP_T_CWD });
+  process.exit(res.exitCode);
+`;
+const runChild = (script: string, vars: Record<string, string>) =>
+  spawn("bun", ["-e", script], { env: { ...process.env, ...vars }, stdio: "ignore" });
+
 /** A child's exit code; rejects when it could not even be started. */
 const exited = (c: ReturnType<typeof spawn>) =>
   new Promise<number>((resolveExit, reject) => {
@@ -261,11 +280,7 @@ describe("the installed record", () => {
     const store = resolve(__dirname, "../../src/hooks/harness-pack/store.ts");
     const ids = Array.from({ length: 8 }, (_, i) => `racer-${i}`);
     const children = ids.map((id) =>
-      spawn("bun", ["-e", `
-        const { recordInstalledHarness } = await import(${JSON.stringify(store)});
-        const manifest = ${JSON.stringify(ADAL)};
-        recordInstalledHarness({ id: ${JSON.stringify(id)}, version: "v", source: "s", manifest: { ...manifest, id: ${JSON.stringify(id)} }, installedAt: "t", hooks: [] });
-      `], { env: { ...process.env }, stdio: "ignore" }),
+      runChild(RECORD_SCRIPT, { FP_T_MODULE: store, FP_T_MANIFEST: JSON.stringify(ADAL), FP_T_ID: id }),
     );
     return Promise.all(children.map(exited)).then((codes) => {
       expect(codes.every((c) => c === 0)).toBe(true);
@@ -284,14 +299,12 @@ describe("the installed record", () => {
     ];
     for (const site of sites) mkdirSync(site.cwd, { recursive: true });
     const children = sites.map((site) =>
-      spawn("bun", ["-e", `
-        const { addHarnessPack } = await import(${JSON.stringify(cli)});
-        const res = await addHarnessPack(["adal", "--scope", ${JSON.stringify(site.scope)}], {
-          binaryPath: () => ${JSON.stringify(BIN)},
-          cwd: () => ${JSON.stringify(site.cwd)},
-        });
-        process.exit(res.exitCode);
-      `], { env: { ...process.env }, stdio: "ignore" }),
+      runChild(ADD_SCRIPT, {
+        FP_T_MODULE: cli,
+        FP_T_ARGS: JSON.stringify(["adal", "--scope", site.scope]),
+        FP_T_BIN: BIN,
+        FP_T_CWD: site.cwd,
+      }),
     );
     const codes = await Promise.all(children.map(exited));
     expect(codes).toEqual([0, 0, 0, 0]);
@@ -307,11 +320,7 @@ describe("the installed record", () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }, { manifest: other }]);
     const cli = resolve(__dirname, "../../src/hooks/harness-pack/cli.ts");
     const children = ["adal", "other", "adal", "other"].map((id) =>
-      spawn("bun", ["-e", `
-        const { addHarnessPack } = await import(${JSON.stringify(cli)});
-        const res = await addHarnessPack([${JSON.stringify(id)}], { binaryPath: () => ${JSON.stringify(BIN)}, cwd: () => ${JSON.stringify(scratch)} });
-        process.exit(res.exitCode);
-      `], { env: { ...process.env }, stdio: "ignore" }),
+      runChild(ADD_SCRIPT, { FP_T_MODULE: cli, FP_T_ARGS: JSON.stringify([id]), FP_T_BIN: BIN, FP_T_CWD: scratch }),
     );
     expect(await Promise.all(children.map(exited))).toEqual([0, 0, 0, 0]);
     const pre = JSON.parse(readFileSync(settingsFile(), "utf8")).hooks.PreToolUse as Array<{ hooks: Array<{ command: string }> }>;

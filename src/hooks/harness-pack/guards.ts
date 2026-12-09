@@ -38,6 +38,8 @@ export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string
   // maps stays a prompt, so it is instructed rather than denied.
   // While an update is pending, the releases it replaces map events too: a
   // prompt only an older release names is still a prompt.
+  // A broken one carries the event maps that survived: its manifests', or,
+  // when the record itself is unreadable, the sidecar's.
   const maps = harness.kind === "ok"
     ? [harness.manifest.events, ...harness.previous.map((p) => p.manifest.events)]
     : [harness.events];

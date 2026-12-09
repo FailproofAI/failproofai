@@ -165,13 +165,50 @@ function recordShapeProblem(r: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * What a harness's sidecar remembers, kept beside its record so it survives
+ * the record (or its manifest) becoming unreadable: the protocol it answers
+ * in, and each native event's canonical event and protocol, across the
+ * releases a pending update still has hooks for. A broken pack then still
+ * instructs on its prompts, in a format its harness reads.
+ */
+export interface HarnessSidecar {
+  respondAs?: string;
+  events?: Record<string, { event: string; respondAs: string }>;
+}
+
+export function readHarnessSidecar(id: string): HarnessSidecar {
+  let raw: string;
+  try {
+    raw = readFileSync(protocolPath(id), "utf8").trim();
+  } catch {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as HarnessSidecar;
+  } catch {
+    // A sidecar from before it carried events: the protocol alone, as text.
+  }
+  return raw ? { respondAs: raw } : {};
+}
+
 /** The respondAs remembered for a harness, or null. */
 export function readHarnessProtocol(id: string): string | null {
-  try {
-    return readFileSync(protocolPath(id), "utf8").trim() || null;
-  } catch {
-    return null;
+  return readHarnessSidecar(id).respondAs ?? null;
+}
+
+function sidecarFor(record: InstalledHarnessRecord): HarnessSidecar | null {
+  const current = record.manifest as { respondAs?: unknown; events?: unknown } | undefined;
+  if (!current || typeof current.respondAs !== "string") return null;
+  const events: Record<string, { event: string; respondAs: string }> = {};
+  for (const m of [...(record.previous ?? []), current] as Array<{ respondAs?: unknown; events?: unknown }>) {
+    if (!m || typeof m.respondAs !== "string" || !m.events || typeof m.events !== "object") continue;
+    for (const [native, event] of Object.entries(m.events as Record<string, unknown>)) {
+      if (typeof event === "string") events[native] = { event, respondAs: m.respondAs };
+    }
   }
+  return { respondAs: current.respondAs, events };
 }
 
 /**
@@ -342,10 +379,10 @@ export function withSettingsFileLock<T>(path: string, fn: () => Promise<T>): Pro
 
 /** Record (or replace) one harness. The adapter file must already be in place. */
 export function recordInstalledHarness(record: InstalledHarnessRecord): void {
-  const respondAs = (record.manifest as { respondAs?: unknown } | undefined)?.respondAs;
-  // The protocol first: a crash between the two leaves a protocol for a
-  // harness with no record yet, which nothing reads.
-  if (typeof respondAs === "string") writeAtomic(protocolPath(record.id), respondAs + "\n");
+  // The sidecar first: a crash between the two leaves one for a harness with
+  // no record yet, which nothing reads.
+  const sidecar = sidecarFor(record);
+  if (sidecar) writeAtomic(protocolPath(record.id), JSON.stringify(sidecar) + "\n");
   writeAtomic(recordPath(record.id), JSON.stringify(record, null, 2) + "\n");
 }
 

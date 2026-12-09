@@ -340,6 +340,45 @@ describe("a harness pack on the hook path", () => {
     }
   });
 
+  it("checks a call still in the older tool vocabulary while pending, when the current release maps its event", async () => {
+    // Current maps PreToolUse but no longer knows `peek`; the older release
+    // named Read `peek` and its path `path`.
+    const older = { ...ADAL, tools: { ...(ADAL.tools as object), peek: "Read" }, toolInputs: { Read: { path: "file_path" } } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: [null] }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("peek", { path: "/p/.env" }));
+    expect(seen[0]).toMatchObject({ toolName: "Read", toolInput: { file_path: "/p/.env" } });
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("denies in the older release's protocol when that release's adapter cannot load", async () => {
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { pending: true, previous: [older], previousAdapters: ["0".repeat(64)] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("denies in the older release's protocol when the CURRENT adapter is the one that cannot load", async () => {
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { adapter: { digest: "0".repeat(64) }, pending: true, previous: [older], previousAdapters: [null] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", call("bash", { command: "ls" }));
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("instructs on a prompt when the record or its manifest cannot be read, from the sidecar's event map", async () => {
+    const withPrompt = { ...ADAL, events: { ...(ADAL.events as object), BeforePrompt: "UserPromptSubmit" } };
+    mkdirSync(join(harnessDir, "protocols"), { recursive: true });
+    writeFileSync(
+      join(harnessDir, "protocols", "adal"),
+      JSON.stringify({ respondAs: "claude", events: { BeforePrompt: { event: "UserPromptSubmit", respondAs: "claude" } } }),
+    );
+    for (const broken of ["{ not json", JSON.stringify(record({ ...withPrompt, apiVersion: 99 }))]) {
+      writeFileSync(recordFile("adal"), broken);
+      const out = await evaluateHookEvent("BeforePrompt", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
+      expect(out.evaluation?.decision).toBe("instruct");
+    }
+  });
+
   it("does not map through an older manifest once the update has finished", async () => {
     const older = { ...ADAL, events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
     install({ adal: record(ADAL, { previous: [older] }) });

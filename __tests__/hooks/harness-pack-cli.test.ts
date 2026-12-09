@@ -268,12 +268,21 @@ describe("the installed record", () => {
     expect(isHarnessPackCli("nope")).toBe(false);
   });
 
+  it("remembers each native event's canonical event and protocol in the sidecar", () => {
+    const older = { ...ADAL, respondAs: "goose", events: { BeforeTool: "PreToolUse" } };
+    recordInstalledHarness({ id: "adal", version: "v", source: "s", manifest: ADAL as never, installedAt: "t", hooks: [], pending: true, previous: [older as never] });
+    const sidecar = JSON.parse(readFileSync(join(dir(), "protocols", "adal"), "utf8"));
+    expect(sidecar.respondAs).toBe("claude");
+    expect(sidecar.events.BeforeTool).toEqual({ event: "PreToolUse", respondAs: "goose" });
+    expect(sidecar.events.UserPromptSubmit).toEqual({ event: "UserPromptSubmit", respondAs: "claude" });
+  });
+
   it("keeps one file per harness, with its protocol beside it", () => {
     const rec = (id: string) => ({ id, version: "v", source: "s", manifest: { ...ADAL, id, respondAs: "goose" }, installedAt: "t", hooks: [] });
     recordInstalledHarness(rec("adal") as never);
     recordInstalledHarness(rec("other") as never);
     expect(Object.keys(readInstalledHarnesses().records).sort()).toEqual(["adal", "other"]);
-    expect(readFileSync(join(dir(), "protocols", "adal"), "utf8").trim()).toBe("goose");
+    expect(JSON.parse(readFileSync(join(dir(), "protocols", "adal"), "utf8")).respondAs).toBe("goose");
   });
 
   it("keeps every record when many processes record different harnesses at once", () => {
@@ -411,6 +420,16 @@ describe("the installed record", () => {
     expect(res.exitCode).toBe(1);
     expect(text(res.lines)).toMatch(/harness add adal/);
     expect(existsSync(join(dir(), "records", "adal.json"))).toBe(true);
+  });
+});
+
+describe("policy packs scoped to a harness", () => {
+  it("accepts an installed harness id in --cli, and still refuses an unknown one", async () => {
+    const { parseCliList } = await import("../../src/hooks/pack-cli");
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    expect(parseCliList(["--cli", "claude,adal"])).toEqual({ clis: ["claude", "adal"] });
+    expect(parseCliList(["--cli", "nope"])).toHaveProperty("error");
   });
 });
 

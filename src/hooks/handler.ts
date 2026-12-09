@@ -883,7 +883,10 @@ export async function evaluateHookEvent(
   // in THAT release's protocol, which may differ (see below).
   let cli: IntegrationType = harness === null
     ? (cliArg as IntegrationType)
-    : harness.kind === "ok" ? harness.manifest.respondAs : harness.respondAs;
+    : harness.kind === "ok"
+      ? harness.manifest.respondAs
+      // A broken pack answers each event in the protocol of the release that maps it.
+      : (harness.protocols?.[eventType] ?? harness.respondAs);
   const agentId: HarnessId = cliArg;
   const startTime = performance.now();
   // Wall clock at arrival, for the activity row's `startedAt`. Taken here, not
@@ -952,12 +955,27 @@ export async function evaluateHookEvent(
         // is checked rather than let through as unmapped. When that adapter
         // cannot load, the call is denied: mapped without it, a tool name
         // only the adapter knows would match no policy.
-        for (const older of call.event === null ? harness.previous : []) {
+        // While pending, an older release also decides a call the CURRENT
+        // release maps the event of but not the tool of: a site the update
+        // has not reached still names its tools the old way, and left raw the
+        // tool would match no policy.
+        const currentTools = new Set(Object.values(harness.manifest.tools));
+        const currentTool = call.payload.tool_name;
+        const leftRaw = (older: (typeof harness.previous)[number]) =>
+          typeof currentTool === "string" &&
+          !currentTools.has(currentTool) &&
+          (Object.prototype.hasOwnProperty.call(older.manifest.tools, currentTool) || Boolean(older.adapter || older.adapterProblem));
+        for (const older of harness.previous) {
           const mapsIt = Object.prototype.hasOwnProperty.call(older.manifest.events, eventType);
-          if (!mapsIt && !older.adapter) continue;
-          if (older.adapterProblem) throw new Error(older.adapterProblem);
+          if (call.event !== null && !(mapsIt && leftRaw(older))) continue;
+          if (call.event === null && !mapsIt && !older.adapter) continue;
+          if (older.adapterProblem) {
+            // Denied, and in that release's protocol: the site reads that one.
+            if (mapsIt) cli = older.manifest.respondAs;
+            throw new Error(older.adapterProblem);
+          }
           const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
-          if (viaOlder.event !== null) {
+          if (viaOlder.event !== null && (call.event === null || viaOlder.payload.tool_name !== currentTool)) {
             call = viaOlder;
             // Answered as that release answers: the site that fired it still
             // reads that release's protocol and its adapter's encoding.

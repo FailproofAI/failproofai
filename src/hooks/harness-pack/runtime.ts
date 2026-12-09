@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { RESPOND_AS_IDS, parseHarnessManifest, type HarnessAdapter, type HarnessManifest, type RespondAs } from "./manifest";
-import { adapterPath, readHarnessProtocol, readHarnessRecord, sha256, type InstalledHarnessRecord } from "./store";
+import { adapterPath, readHarnessProtocol, readHarnessRecord, readHarnessSidecar, sha256, type InstalledHarnessRecord } from "./store";
 
 export type ResolvedHarness =
   | {
@@ -30,8 +30,10 @@ export type ResolvedHarness =
       id: string;
       respondAs: RespondAs;
       reason: string;
-      /** The manifest's event map, when the manifest itself still validated. */
+      /** Native event → canonical event, from what survived (manifests or the sidecar). */
       events?: HarnessManifest["events"];
+      /** Native event → the protocol the release that maps it answers in. */
+      protocols?: Record<string, RespondAs>;
     };
 
 const adapterCache = new Map<string, HarnessAdapter>();
@@ -79,10 +81,24 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
  * Resolve `--cli <id>` for a harness pack. Never throws: anything that cannot
  * be loaded comes back `broken`, with the protocol to deny in.
  */
+/** What the sidecar remembers of each native event, for a record that cannot be read. */
+function sidecarMaps(id: string): { events?: HarnessManifest["events"]; protocols?: Record<string, RespondAs> } {
+  const remembered = readHarnessSidecar(id).events;
+  if (!remembered) return {};
+  const events: HarnessManifest["events"] = {};
+  const protocols: Record<string, RespondAs> = {};
+  for (const [native, { event, respondAs }] of Object.entries(remembered)) {
+    events[native] = event as HarnessManifest["events"][string];
+    const r = asRespondAs(respondAs);
+    if (r) protocols[native] = r;
+  }
+  return { events, protocols };
+}
+
 export async function resolveHarness(id: string): Promise<ResolvedHarness> {
   const read = readHarnessRecord(id);
   if (read.state === "unreadable") {
-    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: read.reason };
+    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: read.reason, ...sidecarMaps(id) };
   }
   if (read.state === "absent") {
     return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: `harness ${id} is not installed` };
@@ -94,7 +110,7 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     manifest = parseHarnessManifest(record.manifest);
     if (manifest.id !== id) throw new Error(`record for ${id} holds the manifest of ${manifest.id}`);
   } catch (err) {
-    return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err) };
+    return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err), ...sidecarMaps(id) };
   }
   const previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string }> = [];
   if (record.pending) {
@@ -126,14 +142,20 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     // The event maps of the releases a pending update replaces come too: a
     // prompt only an older release names is still a prompt, instructed, not denied.
     const events: HarnessManifest["events"] = {};
-    for (const older of [...previous].reverse()) Object.assign(events, older.manifest.events);
-    Object.assign(events, manifest.events);
+    const protocols: Record<string, RespondAs> = {};
+    for (const m of [...[...previous].reverse().map((p) => p.manifest), manifest]) {
+      for (const [native, event] of Object.entries(m.events)) {
+        events[native] = event;
+        protocols[native] = m.respondAs;
+      }
+    }
     return {
       kind: "broken",
       id,
       respondAs: manifest.respondAs,
       reason: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load`,
       events,
+      protocols,
     };
   }
 }

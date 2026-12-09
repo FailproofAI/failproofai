@@ -44,7 +44,8 @@ export function runHook(
     homeDir?: string;
     cwd?: string;
     agentScope?: "user" | "project" | "local";
-    cli?: "claude" | "codex" | "copilot" | "cursor" | "opencode" | "pi" | "hermes" | "openclaw" | "factory" | "devin" | "antigravity" | "goose";
+    /** A tier-1 CLI, or the id of a harness pack the fixture HOME has installed. */
+    cli?: "claude" | "codex" | "copilot" | "cursor" | "opencode" | "pi" | "hermes" | "openclaw" | "factory" | "devin" | "antigravity" | "goose" | (string & {});
   },
 ): HookRunResult {
   const binaryPath = getBinaryPath();

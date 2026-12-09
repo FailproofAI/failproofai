@@ -909,6 +909,51 @@ The recommended Goose install is:
 failproofai policies --install --cli goose --scope project
 ```
 
+### Harness packs (tier 2): the Harness API (`src/hooks/harness-pack/`)
+
+The twelve CLIs above are **tier 1**: built in, maintained here. Every other agent
+CLI is a **harness pack** in the `FailproofAI/harnesses` repository, maintained by
+that CLI's own community (its `.github/CODEOWNERS`), reviewed and merged by us, and
+installed with `failproofai harness add <id>`. Do not add a thirteenth tier-1
+integration for a CLI a pack can describe: that is the work this exists to stop
+landing here.
+
+- **Contract** (`manifest.ts`, `parseHarnessManifest`): mostly data. Install paths
+  (`~/…` and `{cwd}/…` only, `.json`, no `..`), a layout (`claude-nested`,
+  `top-level-events`, `flat-array`), native event → canonical event, tool names,
+  argument keys keyed by the CANONICAL tool, `payloadFields` renames, capability
+  claims with evidence, and `respondAs`: the tier-1 CLI whose wire format the
+  harness reads (claude, codex, copilot, cursor, factory, devin, antigravity,
+  goose; not pi/opencode/hermes/openclaw, whose formats only our own shims parse).
+  An optional `adapter.mjs` of pure functions (`normalize`, `encode`) covers the rest.
+  Validation REFUSES; it never drops a mapping, because a dropped mapping is a
+  policy that silently stops matching.
+- **Hook path** (`handler.ts`): a non-tier-1 `--cli` that `installed.json` records
+  is resolved (`runtime.ts`), normalized (`normalize.ts`, the same function the
+  harnesses repo's conformance kit runs), and evaluated with `session.cli` =
+  `respondAs`, so every verdict shape in `policy-evaluator.ts` is reused unchanged.
+  Attribution (activity `integration`, telemetry `cli`, a pack's `clis` scoping)
+  uses the harness's own id. Tier-1 canonicalization, Self Reports, agent profiles
+  and untraced notes are skipped for packs. An unmapped native event is an empty
+  allow. The adapter runs in-process in the warm worker (decision D3), digest
+  re-checked before its first import.
+- **Fail closed, scoped** (`guards.ts`): a recorded pack that will not load
+  (unreadable record, bad manifest, adapter digest mismatch, adapter throws) denies
+  that harness's tool calls and instructs on its prompts; a `Read`/`Write`/`Edit`
+  with no `file_path` is denied for every pack. Both lift under a pause only while
+  no enforcing Cloud policy is deployed, as Antigravity's path guard does. A `--cli`
+  that no record names still answers as claude with a warning, as before.
+- **Install / update** (`store.ts`, `install.ts`, `cli.ts`): fetched only from
+  `FailproofAI/harnesses` releases (SHA-12 tags, `catalog.json`, `<id>.harness.json`,
+  `<id>.adapter.mjs`, `SHA256SUMS`), verified before anything is written; the
+  manifest is embedded in `~/.failproofai/harnesses/installed.json` and adapters are
+  content-addressed beside it. `failproofai update` refreshes installed packs
+  (`refreshHarnessPacks`). `failproofai config` never installs tier-2 hooks.
+- **The daemon needs nothing**: it relays `cli` as a string, and its roster ignores
+  ids it does not know.
+- Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),
+  `FAILPROOFAI_PACK_BASE_URL` (the release host, shared with policy packs).
+
 ## Workflow rules
 
 ### One PR per branch

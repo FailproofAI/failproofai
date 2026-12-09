@@ -2,6 +2,10 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Features
+
+- Harness packs: support for agent CLIs failproofai does not ship itself. `failproofai harness add <harness>` installs one from the `FailproofAI/harnesses` repository, where each harness's own community maintains it, and writes its hooks; `harness remove` takes them out, `harness list` shows them, and `failproofai update` moves them to the newest release. A pack maps the CLI's events, tool names and argument keys onto the ones policies are written against and answers in a built-in CLI's format. One that cannot load, or a file call with no path to check, is denied for that harness only. AdaL is the first pack (#614)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

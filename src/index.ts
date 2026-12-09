@@ -23,3 +23,17 @@ export type {
   SemanticProbeDeclaration,
   SemanticToolClass,
 } from "./hooks/policy-types";
+/**
+ * The Harness API (v1): the contract a harness pack in the harnesses repo is
+ * written against. Types only; failproofai loads packs itself.
+ */
+export type {
+  HarnessManifest,
+  HarnessAdapter,
+  HarnessCall,
+  HarnessCapability,
+  HarnessInstall,
+  HarnessMaintainer,
+  RespondAs,
+  InstallSchema,
+} from "./hooks/harness-pack/manifest";

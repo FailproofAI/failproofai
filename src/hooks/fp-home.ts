@@ -250,6 +250,17 @@ export const packsInstalledFile = (home?: string) => resolve(packsDir(home), "in
 /** Content-addressed pack artifacts, shared across packs and versions. */
 export const packArtifactsDir = (home?: string) => resolve(packsDir(home), "artifacts");
 
+/**
+ * Installed harness packs: support for agent CLIs failproofai does not ship
+ * (tier 2), fetched from `FailproofAI/harnesses` by `harness add`.
+ * `installed.json` records each harness and embeds its manifest; an adapter
+ * module, when a harness ships one, sits content-addressed beside it.
+ */
+export const harnessesDir = (home?: string) => resolve(failproofaiHome(home), "harnesses");
+
+/** Which harness packs are installed. Written last and atomically. */
+export const harnessesInstalledFile = (home?: string) => resolve(harnessesDir(home), "installed.json");
+
 // ── Collector ────────────────────────────────────────────────────────────────
 
 /** Per-source watermarks. One directory per source — never shared: the cursor
@@ -710,6 +721,11 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   // `user-typed` and survives a reset that is supposed to clear re-fetchable
   // state.
   { path: packsDir, class: "refetchable" },
+  // Installed harness packs, re-fetched by `harness add`. A reset that drops
+  // this record leaves the harness's own hook entries in place; those then
+  // answer in Claude's format with a warning, as any unknown `--cli` does,
+  // until the harness is added again.
+  { path: harnessesDir, class: "refetchable" },
 
   // ── Never touched ──
   // A downloaded daemon binary is large, version-pinned and re-verified on use,

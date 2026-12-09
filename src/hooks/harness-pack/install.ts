@@ -1,0 +1,180 @@
+/**
+ * Writing a harness pack's hooks into the harness's own config file.
+ *
+ * The pack names WHERE (`install.scopes`) and the LAYOUT (`install.schema`);
+ * failproofai does every read and write, atomically, and only ever touches
+ * entries it owns. An entry is ours when it carries the marker or its command
+ * is a failproofai hook for this harness id — the second so a harness that
+ * strips unknown keys on save still has its entries found and removed.
+ */
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { readJsonFile } from "../integrations";
+import { writeConfigFileAtomic } from "../safe-config-write";
+import { FAILPROOFAI_HOOK_MARKER, type HookEventType } from "../types";
+import type { HarnessManifest } from "./manifest";
+import type { HarnessScope } from "./store";
+
+/** Canonical events that carry a tool name, and so take the pack's tool matcher. */
+const TOOL_EVENTS = new Set<HookEventType>(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"]);
+
+/** The config file a scope resolves to. Null when the pack has no such scope. */
+export function harnessSettingsPath(manifest: HarnessManifest, scope: HarnessScope, cwd?: string): string | null {
+  const declared = manifest.install.scopes[scope];
+  if (!declared) return null;
+  if (scope === "user") return resolve(homedir(), declared.slice("~/".length));
+  return resolve(cwd ? resolve(cwd) : process.cwd(), declared.slice("{cwd}/".length));
+}
+
+export function harnessHookCommand(manifest: HarnessManifest, nativeEvent: string, scope: HarnessScope, binaryPath: string): string {
+  return scope === "project"
+    ? `npx -y failproofai --hook ${nativeEvent} --cli ${manifest.id}`
+    : `"${binaryPath}" --hook ${nativeEvent} --cli ${manifest.id}`;
+}
+
+function entryFor(manifest: HarnessManifest, nativeEvent: string, scope: HarnessScope, binaryPath: string): Record<string, unknown> {
+  return {
+    type: "command",
+    command: harnessHookCommand(manifest, nativeEvent, scope, binaryPath),
+    timeout: manifest.install.timeout,
+    [FAILPROOFAI_HOOK_MARKER]: true,
+  };
+}
+
+function isOurs(entry: unknown, id: string): boolean {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const e = entry as Record<string, unknown>;
+  if (e[FAILPROOFAI_HOOK_MARKER] === true) return true;
+  const command = typeof e.command === "string" ? e.command : "";
+  return command.includes("failproofai") && new RegExp(`--hook \\S+ --cli ${id}(\\s|$)`).test(command);
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Where the event lists live in this layout: the file itself, or its `hooks` key. */
+function eventTable(manifest: HarnessManifest, settings: Record<string, unknown>, create: boolean): Record<string, unknown> | null {
+  if (manifest.install.schema === "top-level-events") return settings;
+  if (!isObject(settings.hooks)) {
+    if (!create) return null;
+    settings.hooks = {};
+  }
+  return settings.hooks as Record<string, unknown>;
+}
+
+/** Remove every entry of ours from one event's list, in place. Returns how many. */
+function stripOurs(manifest: HarnessManifest, list: unknown[]): { kept: unknown[]; removed: number } {
+  let removed = 0;
+  const kept: unknown[] = [];
+  for (const item of list) {
+    if (manifest.install.schema === "flat-array") {
+      if (isOurs(item, manifest.id)) removed++;
+      else kept.push(item);
+      continue;
+    }
+    // A matcher group: `{ matcher?, hooks: [...] }`. A group we never touched
+    // is somebody else's and goes back exactly as found.
+    if (!isObject(item) || !Array.isArray(item.hooks)) {
+      kept.push(item);
+      continue;
+    }
+    const before = item.hooks.length;
+    const hooks = item.hooks.filter((h) => !isOurs(h, manifest.id));
+    removed += before - hooks.length;
+    if (hooks.length === 0 && before > 0) continue;
+    kept.push({ ...item, hooks });
+  }
+  return { kept, removed };
+}
+
+/** Add (or replace) our entry for every event the pack maps. Idempotent. */
+export function writeHarnessHooks(
+  manifest: HarnessManifest,
+  settings: Record<string, unknown>,
+  scope: HarnessScope,
+  binaryPath: string,
+): Record<string, unknown> {
+  const table = eventTable(manifest, settings, true)!;
+  if (manifest.install.schema === "flat-array" && manifest.install.fileVersion !== undefined && settings.version === undefined) {
+    settings.version = manifest.install.fileVersion;
+  }
+  // Drop ours from events the pack no longer maps, so an event removed from a
+  // pack does not keep its hook forever.
+  for (const key of Object.keys(table)) {
+    if (Object.prototype.hasOwnProperty.call(manifest.events, key)) continue;
+    const list = table[key];
+    if (!Array.isArray(list)) continue;
+    const { kept, removed } = stripOurs(manifest, list);
+    if (removed === 0) continue;
+    if (kept.length === 0) delete table[key];
+    else table[key] = kept;
+  }
+  for (const [native, canonical] of Object.entries(manifest.events)) {
+    const existing = table[native];
+    // A value that is not a list is not ours to reshape; refuse rather than
+    // overwrite somebody's config.
+    if (existing !== undefined && !Array.isArray(existing)) {
+      throw new Error(`${native} in the harness config is not a list; failproofai will not rewrite it`);
+    }
+    const { kept } = stripOurs(manifest, existing ?? []);
+    const entry = entryFor(manifest, native, scope, binaryPath);
+    if (manifest.install.schema === "flat-array") {
+      table[native] = [...kept, entry];
+    } else {
+      const group: Record<string, unknown> = { hooks: [entry] };
+      if (manifest.install.toolMatcher !== undefined && TOOL_EVENTS.has(canonical)) group.matcher = manifest.install.toolMatcher;
+      table[native] = [...kept, group];
+    }
+  }
+  return settings;
+}
+
+/** Remove every entry of ours. Returns how many were removed. */
+export function removeHarnessHooks(manifest: HarnessManifest, settings: Record<string, unknown>): number {
+  const table = eventTable(manifest, settings, false);
+  if (!table) return 0;
+  let total = 0;
+  for (const key of Object.keys(table)) {
+    const list = table[key];
+    if (!Array.isArray(list)) continue;
+    const { kept, removed } = stripOurs(manifest, list);
+    total += removed;
+    if (removed === 0) continue;
+    if (kept.length === 0) delete table[key];
+    else table[key] = kept;
+  }
+  if (manifest.install.schema !== "top-level-events" && isObject(settings.hooks) && Object.keys(settings.hooks).length === 0) {
+    delete settings.hooks;
+  }
+  return total;
+}
+
+/** Whether any entry of ours is present. */
+export function harnessHooksPresent(manifest: HarnessManifest, settings: Record<string, unknown>): boolean {
+  const table = eventTable(manifest, settings, false);
+  if (!table) return false;
+  return Object.values(table).some(
+    (list) => Array.isArray(list) && stripOurs(manifest, list).removed > 0,
+  );
+}
+
+/** Install into one scope's file. Throws on an unreadable config rather than replacing it. */
+export function installHarnessHooks(manifest: HarnessManifest, scope: HarnessScope, binaryPath: string, cwd?: string): string {
+  const path = harnessSettingsPath(manifest, scope, cwd);
+  if (!path) throw new Error(`${manifest.displayName} has no ${scope} scope`);
+  const settings = readJsonFile(path);
+  writeHarnessHooks(manifest, settings, scope, binaryPath);
+  writeConfigFileAtomic(path, JSON.stringify(settings, null, 2) + "\n");
+  return path;
+}
+
+/** Remove from one scope's file. Returns how many entries were removed (0 when the file is absent). */
+export function uninstallHarnessHooks(manifest: HarnessManifest, scope: HarnessScope, cwd?: string): number {
+  const path = harnessSettingsPath(manifest, scope, cwd);
+  if (!path) return 0;
+  const settings = readJsonFile(path);
+  const removed = removeHarnessHooks(manifest, settings);
+  if (removed > 0) writeConfigFileAtomic(path, JSON.stringify(settings, null, 2) + "\n");
+  return removed;
+}

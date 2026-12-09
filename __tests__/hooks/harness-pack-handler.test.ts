@@ -1,0 +1,225 @@
+// @vitest-environment node
+//
+// A harness pack through the real hook path: the real registry and evaluator,
+// one stand-in policy, and an installed AdaL record on disk. What must hold:
+// the policy sees canonical names, the answer is in the `respondAs` protocol,
+// the activity row names the harness, and every way of the pack being broken
+// denies that harness's tool calls without touching anyone else's.
+import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const scratch = mkdtempSync(join(tmpdir(), "fp-harness-handler-"));
+process.env.FAILPROOFAI_HOME = join(scratch, "home");
+process.env.FAILPROOFAI_HARNESS_DIR = join(scratch, "harnesses");
+
+const seen: Array<{ toolName?: string; toolInput?: Record<string, unknown>; cli?: string; harness?: string }> = [];
+
+vi.mock("../../src/hooks/custom-hooks-loader", () => ({
+  loadAllCustomHooks: vi.fn(async () => ({
+    hooks: [
+      {
+        name: "no-env-reads",
+        match: { events: ["PreToolUse"] },
+        fn: async (ctx: {
+          toolName?: string;
+          toolInput?: Record<string, unknown>;
+          cli?: string;
+          session?: { harness?: string };
+        }) => {
+          seen.push({ toolName: ctx.toolName, toolInput: ctx.toolInput, cli: ctx.cli, harness: ctx.session?.harness });
+          return ctx.toolName === "Read" && String(ctx.toolInput?.file_path ?? "").endsWith(".env")
+            ? { decision: "deny", reason: "reading .env is not allowed" }
+            : { decision: "allow" };
+        },
+      },
+    ],
+    conventionSources: [],
+  })),
+}));
+vi.mock("../../src/hooks/cloud-managed-policies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/hooks/cloud-managed-policies")>()),
+  readActiveCloudManagedPolicies: vi.fn(() => []),
+  readCloudJevMode: vi.fn(() => null),
+  readCloudJevState: vi.fn(() => ({ jevMode: null, deployment: null, errors: [] })),
+  readCloudAuthorityInputs: vi.fn(() => []),
+}));
+vi.mock("../../src/hooks/session-pause", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/hooks/session-pause")>()),
+  readActivePause: vi.fn(() => null),
+}));
+vi.mock("../../src/hooks/hook-activity-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/hooks/hook-activity-store")>()),
+  persistHookActivity: vi.fn(),
+}));
+vi.mock("../../src/hooks/hook-telemetry", () => ({
+  trackHookEvent: vi.fn(() => Promise.resolve()),
+  flushHookTelemetry: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("../../lib/telemetry-id", () => ({ getInstanceId: vi.fn(() => "test-id") }));
+vi.mock("../../src/hooks/hook-logger", () => ({ hookLogInfo: vi.fn(), hookLogWarn: vi.fn(), hookLogError: vi.fn() }));
+vi.mock("../../src/hooks/untraced-note", () => ({ noteUntracedAgent: vi.fn(() => false) }));
+vi.mock("../../src/hooks/pack-manifest", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/hooks/pack-manifest")>()),
+  readInstalledPacks: vi.fn(() => ({ packs: [], errors: [] })),
+  hasInstalledPacks: vi.fn(() => false),
+  hasInstalledRegexPacks: vi.fn(() => false),
+}));
+
+import { evaluateHookEvent } from "../../src/hooks/handler";
+import { persistHookActivity } from "../../src/hooks/hook-activity-store";
+import { HARNESS_PATH_GUARD_NAME, HARNESS_UNAVAILABLE_GUARD_NAME } from "../../src/hooks/harness-pack/guards";
+import { resetHarnessAdapterCacheForTest } from "../../src/hooks/harness-pack/runtime";
+
+const ADAL = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8")) as Record<string, unknown>;
+const harnessDir = process.env.FAILPROOFAI_HARNESS_DIR!;
+
+function install(records: Record<string, unknown>): void {
+  mkdirSync(harnessDir, { recursive: true });
+  writeFileSync(join(harnessDir, "installed.json"), JSON.stringify({ version: 1, harnesses: records }));
+}
+
+function record(manifest: Record<string, unknown> = ADAL, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: manifest.id,
+    version: "abc123def456",
+    source: "FailproofAI/harnesses",
+    manifest,
+    installedAt: "2026-12-09T00:00:00.000Z",
+    hooks: [{ scope: "user" }],
+    ...extra,
+  };
+}
+
+function writeAdapter(source: string): string {
+  const digest = createHash("sha256").update(source).digest("hex");
+  mkdirSync(join(harnessDir, "adapters"), { recursive: true });
+  writeFileSync(join(harnessDir, "adapters", `${digest}.mjs`), source);
+  return digest;
+}
+
+const call = (tool: string, input: Record<string, unknown>) =>
+  JSON.stringify({ session_id: "s1", cwd: scratch, tool_name: tool, tool_input: input });
+
+const parse = (stdout: string) => JSON.parse(stdout) as Record<string, unknown>;
+
+beforeEach(() => {
+  seen.length = 0;
+  vi.mocked(persistHookActivity).mockClear();
+  resetHarnessAdapterCacheForTest();
+  rmSync(harnessDir, { recursive: true, force: true });
+  install({ adal: record() });
+});
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+describe("a harness pack on the hook path", () => {
+  it("canonicalizes the call, denies in Claude's protocol, and attributes the row to adal", async () => {
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(seen[0]).toMatchObject({ toolName: "Read", cli: "claude", harness: "adal" });
+    expect(out.exitCode).toBe(0);
+    const body = parse(out.stdout) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
+    expect(body.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(body.hookSpecificOutput.permissionDecisionReason).toContain("reading .env is not allowed");
+    const row = vi.mocked(persistHookActivity).mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>;
+    expect(row.integration).toBe("adal");
+    expect(row.toolName).toBe("Read");
+    expect(row.decision).toBe("deny");
+  });
+
+  it("maps argument keys before policies read them", async () => {
+    await evaluateHookEvent("PreToolUse", "adal", call("create_file", { file_path: "/p/a.txt", new_string: "x" }));
+    expect(seen[0].toolInput).toEqual({ file_path: "/p/a.txt", content: "x" });
+  });
+
+  it("allows an ordinary call", async () => {
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(out).toMatchObject({ exitCode: 0, stdout: "" });
+    expect(seen[0].toolName).toBe("Bash");
+  });
+
+  it("answers an unmapped event with an empty allow and evaluates nothing", async () => {
+    const out = await evaluateHookEvent("SomethingNew", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(out).toMatchObject({ exitCode: 0, stdout: "", stderr: "" });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("answers in the respondAs protocol it declares", async () => {
+    install({ adal: record({ ...ADAL, respondAs: "devin" }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { file_path: "/p/.env" }));
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
+  it("denies a file call it cannot find a path in", async () => {
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { path: "/p/.env" }));
+    expect(out.evaluation?.policyName).toContain(HARNESS_PATH_GUARD_NAME);
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("denies tool calls when its adapter is missing, and only instructs on prompts", async () => {
+    install({ adal: record(ADAL, { adapter: { digest: "0".repeat(64) } }) });
+    const tool = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(tool.evaluation?.decision).toBe("deny");
+    expect(tool.evaluation?.policyName).toContain(HARNESS_UNAVAILABLE_GUARD_NAME);
+    expect(tool.evaluation?.reason).toMatch(/failproofai update/);
+    const prompt = await evaluateHookEvent("UserPromptSubmit", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
+    expect(prompt.evaluation?.decision).toBe("instruct");
+  });
+
+  it("denies when the adapter on disk no longer matches its digest", async () => {
+    const digest = writeAdapter("export default {};\n");
+    writeFileSync(join(harnessDir, "adapters", `${digest}.mjs`), "export default { normalize: (c) => c };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.evaluation?.reason).toMatch(/changed on disk/);
+  });
+
+  it("denies when the record cannot be read at all", async () => {
+    writeFileSync(join(harnessDir, "installed.json"), "{ not json");
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("denies when the adapter throws", async () => {
+    const digest = writeAdapter("export default { normalize() { throw new Error('boom'); } };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.evaluation?.reason).toMatch(/boom/);
+  });
+
+  it("runs a working adapter's normalize and encode", async () => {
+    const digest = writeAdapter(
+      [
+        "export default {",
+        "  normalize(call) { return { ...call, payload: { ...call.payload, tool_input: { ...call.payload.tool_input, file_path: call.payload.tool_input.target } } }; },",
+        "  encode({ decision, answer }) { return decision === 'deny' ? { exitCode: 2, stdout: '', stderr: 'blocked by adapter' } : undefined; },",
+        "};",
+      ].join("\n"),
+    );
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("read_file", { target: "/p/.env" }));
+    expect(seen[0].toolInput?.file_path).toBe("/p/.env");
+    expect(out).toMatchObject({ exitCode: 2, stdout: "", stderr: "blocked by adapter" });
+  });
+
+  it("leaves tier-1 CLIs exactly as they were", async () => {
+    rmSync(harnessDir, { recursive: true, force: true });
+    const out = await evaluateHookEvent("PreToolUse", "claude", call("Read", { file_path: "/p/.env" }));
+    expect(seen[0]).toMatchObject({ toolName: "Read", cli: "claude", harness: undefined });
+    expect(parse(out.stdout)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    const row = vi.mocked(persistHookActivity).mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>;
+    expect(row.integration).toBe("claude");
+  });
+
+  it("a broken pack does not touch another harness's calls", async () => {
+    install({ adal: record(ADAL, { adapter: { digest: "0".repeat(64) } }) });
+    const out = await evaluateHookEvent("PreToolUse", "claude", call("Bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("allow");
+  });
+});

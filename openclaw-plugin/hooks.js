@@ -17,11 +17,13 @@
  * turn-end gate is the exception — a revise cannot bring the daemon back, so
  * forcing one would loop the turn instead of protecting anything.
  */
-import { createInstructRetryGate, mapBeforeToolVerdict } from "./instruct-retry-gate.js";
+import { createHash } from "node:crypto";
+import { boundedReminderText, protocolContext, sharedReminderStore } from "./instruct-reminder.js";
 import { createWorkspaceContext } from "./workspace-context.js";
 import { openclawAgentSettingsPath, requestHookVerdict } from "./daemon-client.js";
 
-const sharedRetryGate = createInstructRetryGate();
+// Process-wide, not per module copy: see sharedReminderStore().
+const sharedReminders = sharedReminderStore();
 /** Shared with the Self Reports tool, so its reports land in the workspace the hooks saw. */
 export const sharedWorkspace = createWorkspaceContext();
 
@@ -34,6 +36,7 @@ const OBSERVATION_EVENTS = [
 ];
 
 const HOOK_OPTIONS = { priority: 100, timeoutMs: 60_000 };
+
 
 /** OpenClaw's id for the tool call a hook is about (on the event and the tool
  *  context of before/after_tool_call), the id its transcript records the call
@@ -87,6 +90,62 @@ function logFailure(api, event, message) {
   process.stderr.write(`${line}\n`);
 }
 
+/** Register the middleware that puts an instruct reminder on its call's
+ *  result. False when this OpenClaw has no such seam. */
+function registerReminderMiddleware(api, reminders) {
+  if (typeof api?.registerAgentToolResultMiddleware !== "function") return false;
+  try {
+    api.registerAgentToolResultMiddleware(
+      (event, ctx) => reminders.attach(event, ctx),
+      { runtimes: ["openclaw"] },
+    );
+    return true;
+  } catch (err) {
+    logFailure(api, "tool result middleware", err?.message ?? String(err));
+    return false;
+  }
+}
+
+/**
+ * An OpenClaw without tool-result middleware: once after_tool_call has seen
+ * the call run (`claimed` comes from reminders.takeAfterRun, which returns
+ * nothing for a call another plugin blocked), queue its reminder for the next
+ * turn. The call itself is never blocked for it. A reminder the host does not
+ * take is logged, so it is never silently lost.
+ */
+function queueNextTurnReminder(api, claimed, payload, ctx, tag) {
+  const text = boundedReminderText(claimed.reminders, tag);
+  const owner = api?.session?.workflow ?? api;
+  const enqueue = api?.session?.workflow?.enqueueNextTurnInjection ?? api?.enqueueNextTurnInjection;
+  const sessionKey = (ctx || {}).sessionKey ?? (payload || {}).sessionKey;
+  const undelivered = (why) => logFailure(api, "after_tool_call", `${why}: ${text}`);
+  if (typeof enqueue !== "function" || !sessionKey) {
+    undelivered("could not deliver a policy reminder");
+    return;
+  }
+  Promise.resolve()
+    .then(() => enqueue.call(owner, {
+      sessionKey,
+      ...(ctx?.agentId ? { agentId: ctx.agentId } : {}),
+      text,
+      // A digest of the whole text: distinct reminders never share a key.
+      idempotencyKey: `failproofai:${createHash("sha256").update(text).digest("hex")}`,
+    }))
+    .then((res) => {
+      // The host can refuse without throwing (OpenClaw caps distinct pending
+      // injections per plugin and session).
+      // Handed back to the run either way, so a later call can try again.
+      if (res && res.enqueued === false) {
+        claimed.release();
+        undelivered("OpenClaw did not queue a policy reminder");
+      } else claimed.commit();
+    })
+    .catch((err) => {
+      claimed.release();
+      undelivered(`could not queue a policy reminder (${err?.message ?? String(err)})`);
+    });
+}
+
 const blockedReason = (message) => `FailproofAI could not check this call, so it was blocked: ${message}`;
 
 /**
@@ -95,9 +154,11 @@ const blockedReason = (message) => `FailproofAI could not check this call, so it
  */
 export function registerFailproofaiHooks(api, {
   evaluate = defaultEvaluate,
-  retryGate = sharedRetryGate,
+  reminders = sharedReminders,
   workspace = sharedWorkspace,
 } = {}) {
+  // instruct() rides on the call's own result (instruct-reminder.js).
+  const resultMiddleware = registerReminderMiddleware(api, reminders);
   const ask = async (event, payload) => {
     let result;
     try {
@@ -117,9 +178,8 @@ export function registerFailproofaiHooks(api, {
     return result ?? { ok: false, message: "no verdict" };
   };
 
-  // before_tool_call → PreToolUse. Deny always blocks. Instruct blocks the
-  // first matching attempt only, using blockReason to give the model the
-  // instruction, then permits retries from that session/policy for 5 minutes.
+  // before_tool_call → PreToolUse. Deny blocks. Instruct lets the call run and
+  // hands its reminder to the tool-result middleware.
   api.on(
     "before_tool_call",
     async (payload, ctx) => {
@@ -131,8 +191,30 @@ export function registerFailproofaiHooks(api, {
         hook_event_name: "before_tool_call",
       });
       if (!result.ok) return { block: true, blockReason: blockedReason(result.message) };
-      return mapBeforeToolVerdict(result.verdict, payload, ctx, retryGate);
+      const verdict = result.verdict;
+      if (verdict.permission === "deny") {
+        return { block: true, blockReason: verdict.reason || "Blocked by failproofai" };
+      }
+      if (verdict.permission === "instruct") {
+        // Delivered on the result by the middleware, or, without one, queued
+        // by after_tool_call once the call has actually run.
+        reminders.put(verdict, payload, ctx);
+      }
+      return undefined;
     },
+    HOOK_OPTIONS,
+  );
+
+  // before_prompt_build: the protocol (instruct-reminder.js protocolContext),
+  // as operator (system) context, naming this session's secret reminder tag,
+  // so reminders and blocks are read as rules and forged reminders in tool
+  // output are not. Models treat instructions inside tool output as
+  // untrusted: without this, a live test saw every reminder ignored. Needs the
+  // entry's hooks.allowConversationAccess, which the installer writes;
+  // allowPromptInjection defaults to allowed.
+  api.on(
+    "before_prompt_build",
+    (payload, ctx) => ({ appendSystemContext: protocolContext(reminders.tagFor(payload, ctx), { inToolResults: resultMiddleware }) }),
     HOOK_OPTIONS,
   );
 
@@ -191,8 +273,12 @@ export function registerFailproofaiHooks(api, {
           reason: p.reason,
           hook_event_name: event,
         });
+        if (event === "after_tool_call" && !resultMiddleware) {
+          const claimed = reminders.takeAfterRun(payload, ctx);
+          if (claimed) queueNextTurnReminder(api, claimed, payload, ctx, reminders.tagFor({ sessionKey: claimed.sessionKey }, {}));
+        }
         if (event === "session_end") {
-          retryGate.clear(payload, ctx);
+          reminders.clear(payload, ctx);
           workspace.clear(payload, ctx);
         }
         return undefined;

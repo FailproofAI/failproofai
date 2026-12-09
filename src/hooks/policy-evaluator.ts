@@ -994,12 +994,12 @@ function formatInstruct(
 
   // OpenClaw: Stop (before_agent_finalize) can force a revise, so we emit the
   // MANDATORY ACTION wording as a flat deny — the shim maps it to
-  // {action:"revise", reason}. PreToolUse has no non-blocking context channel,
-  // but a rejected tool's blockReason is model-visible. Preserve `instruct`
-  // in the wire verdict so the shim can interrupt the first matching attempt,
-  // deliver the instruction through blockReason, and allow a retry. Other
-  // events still degrade to allow + stderr because their return channels
-  // cannot carry an instruction to the model.
+  // {action:"revise", reason}. On PreToolUse, preserve `instruct` in the wire
+  // verdict: the plugin lets the call run and puts the instruction at the
+  // start of that call's result through OpenClaw's tool-result middleware
+  // (openclaw-plugin/instruct-reminder.js). Other events still degrade to
+  // allow + stderr because their return channels cannot carry an instruction
+  // to the model.
   if (session?.cli === "openclaw") {
     if (eventType === "Stop") {
       const policyAttribution = policyNames.length === 1

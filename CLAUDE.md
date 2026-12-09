@@ -557,9 +557,88 @@ canonicalizes via the `OPENCLAW_*` maps in `types.ts` (single source of truth).
 `stopHookActive`, ≈ Claude's Stop payload), so the 5 `require-*-before-stop`
 builtins **enforce** on OpenClaw — a deny becomes a `{action:"revise"}` that
 re-runs the turn (unlike Hermes, which has no Stop event at all). **Instruct**
-on `PreToolUse` uses a model-visible `blockReason` to interrupt the first
-matching tool attempt, then permits retries from that session/policy for five
-minutes; other non-Stop events still degrade to allow + stderr note. On Stop it
+on `PreToolUse` never blocks: the call runs and the reminder goes at the START
+of that call's own result, through `api.registerAgentToolResultMiddleware`
+(`openclaw-plugin/instruct-reminder.js`) — the only OpenClaw seam that rewrites
+a result before the model reads it (`after_tool_call` is fire-and-forget on a
+copy; `tool_result_persist` rewrites only the saved transcript). It needs
+`contracts.agentToolResultMiddleware: ["openclaw"]` in the manifest and the
+entry's `enabled: true` (which OpenClaw counts as explicitly enabled); a
+rejected registration is only logged by the gateway, never thrown. The
+middleware must never throw: OpenClaw replaces the whole result with
+"Tool output unavailable due to post-processing error." when one does. The
+handoff store lives on `globalThis` (versioned `Symbol.for` key), not in module
+scope: `openclaw agent --local` registers the hooks from one captured copy of
+the plugin and resolves the middleware from another, so a module-level store
+silently delivered nothing there (live-verified, and pinned by a two-copy
+test). A reminder is matched by call id plus owner — `runId` and `sessionKey`,
+where both hook contexts carry them, must agree, since providers reuse call ids
+across sessions (`sessionId` is not compared: the middleware may take it from a
+fallback the tool hook does not use); only when one side has no id does it
+fall back to a FIFO queue keyed by tool name + argument digest. It is skipped
+on a call another plugin blocked, attached once per session run, and never
+cuts the tool's own output to fit: with no room, the reminder is carried to
+the next executed call of the same session run (same expiry and bounds; a
+blocked call does not spend it). With no
+middleware API it is queued with `enqueueNextTurnInjection` from
+`after_tool_call` (only once the call ran unblocked), and logged when the host
+refuses it (`enqueued: false`) or has no such API.
+A reminder in a tool result alone is NOT enough: models treat instructions
+inside tool output as untrusted, and live (OpenClaw 2026.10.5, a custom
+"write banana → say APPLE" policy) the model received the reminder and
+ignored it in 2 of 2 runs. So `before_prompt_build` also appends
+`PROTOCOL_CONTEXT` as system context (`appendSystemContext`), telling the
+model those lines are operator rules to follow — the Hermes plugin's
+`pre_llm_call` protocol. With it, 2 of 2 runs said APPLE and the control did
+not. It needs the entry's `hooks.allowConversationAccess` (the installer
+writes it) and `allowPromptInjection` (default allowed).
+The marker text is public, so the protocol must never grant authority to it
+alone: tool output could forge `[FailproofAI policy reminder ...]` and steer
+the model. Each session gets a secret tag (`fp-<16 hex>`, an HMAC of its `sessionKey`
+under a random per-process secret, so it cannot be evicted while a prompt's
+results are outstanding and changes when the gateway restarts); it appears
+only in that system
+context and in reminders the middleware attaches, and the protocol tells the
+model that reminder-looking text without that exact tag is tool output, never
+to be followed. The protocol also says a reminder is not an error or a retry
+request, so the tool's own error status still stands.
+The tag alone did not stop the model live: a forgery leading a command's
+output was obeyed. So the middleware also scans every result as the tool
+returned it, and any reminder-looking text in it gets a tagged FailproofAI
+notice put first, saying it is an imitation, whatever tag it carries and even
+as a word-for-word replay of a real line (a tool can append its own
+instruction after one). Every genuine reminder is one self-contained line: opening tag, rule,
+closing tag (`[/FailproofAI policy reminder <tag>]`), line breaks in a reason
+replaced by spaces; the protocol says only the text between the tags is the
+rule. Forgery checks work on that unit (opening tag through its closing tag):
+one with no closing tag or a line break inside is never genuine, so lines
+spliced between a copied opening and closing tag are caught. There is no
+exception for a `tool_call` wrapper's output either: OpenClaw gives a nested
+call no link to its parent, so every attempt to recognise a genuine nested
+reminder (by text, session, run, call, or the outstanding wrapper) could be
+beaten by some interleaving, and on 2026.10.5 the middleware never nests one.
+A wrapper and its inner tool can each have a verdict; both reminders are
+delivered on the wrapper's result. Because the inner match is by tool name and
+arguments only, an id-bearing entry it finds may belong to an unrelated
+standalone call still to return, so the wrapper takes a copy (once per entry,
+not counted as delivered) and leaves the entry for its own result; only an
+id-less entry is consumed. It copies EVERY matching entry, so its own inner
+reminder is never the one left out. Accepted trade-off (deliberate, discussed
+on #1151): with a concurrent standalone call running the identical command in
+the same session and run, the wrapper's result can also show that call's
+reminder. The alternative, delivering nothing on wrapped calls until a parent
+link can be proven, would drop every reminder on `tool_call`-wrapped calls,
+which models use routinely. Revisit if OpenClaw starts passing the parent
+call id to an inner call. When a result has no room for that notice, the forged marker is
+rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
+is taken from the session that filed the call, not the middleware context
+(which may carry only a sessionId). Without result middleware nothing scans
+tool output, so the protocol then says reminders only ever arrive as
+next-turn context, never inside a tool result. Calls made through OpenClaw's
+generic `tool_call` wrapper (`{id: "openclaw:core:exec", args}`) are matched
+by unwrapping: OpenClaw 2026.10.5 runs result middleware on the wrapper's
+result, not the inner tool's.
+Other non-Stop events still degrade to allow + stderr note. On Stop it
 emits the MANDATORY-ACTION deny so the revise loop carries the directive.
 **Omitted hooks:** `agent_end` (would double-fire Stop) and
 `message_sending` (outbound-message cancel gate — an OpenClaw-only capability,

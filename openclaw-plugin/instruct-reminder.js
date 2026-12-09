@@ -136,16 +136,21 @@ export function reminderFromVerdict(verdict) {
  */
 export function reminderText(reminders, tag, compact = false) {
   const shown = compact ? reminders.slice(0, COMPACT_MAX_REMINDERS) : reminders;
-  const lines = shown.map((r) => {
-    const policies = compact ? clip(r.policies, COMPACT_POLICY_CHARS) : r.policies;
-    const reason = compact ? clip(r.reason, COMPACT_REASON_CHARS) : r.reason;
-    return `${reminderPrefix(tag)}(${policies})] ${reason}`;
+  const more = reminders.length - shown.length;
+  // Every reminder is one self-contained line: opening tag, rule, closing tag.
+  // A genuine reminder therefore never spans a line break, so text spliced in
+  // between a copied opening and closing tag cannot pass as one.
+  const lines = shown.map((r, i) => {
+    const policies = oneLine(compact ? clip(r.policies, COMPACT_POLICY_CHARS) : r.policies);
+    const reason = oneLine(compact ? clip(r.reason, COMPACT_REASON_CHARS) : r.reason);
+    const extra = i === shown.length - 1 && more > 0 ? ` (+${more} more FailproofAI policy reminders)` : "";
+    return `${reminderPrefix(tag)}(${policies})] ${reason}${extra} — the tool call ran; apply this when ` +
+      `you use its result. ${reminderClose(tag)}`;
   });
-  if (shown.length < reminders.length) {
-    lines.push(`(+${reminders.length - shown.length} more FailproofAI policy reminders)`);
-  }
-  return `${lines.join("\n")} — the tool call ran; apply this when you use its result. ${reminderClose(tag)}`;
+  return lines.join("\n");
 }
+
+const oneLine = (text) => String(text).replace(/\s*[\r\n]+\s*/g, " ");
 
 /**
  * How every genuine reminder block ends. The protocol says only the text
@@ -175,15 +180,42 @@ export function wrappedCall(toolName, args) {
   return { toolName: id.slice(id.lastIndexOf(":") + 1), args: inner };
 }
 
+const CLOSE_MARKER = "[/FailproofAI policy reminder";
+
 /**
- * True when a result's text, as the tool returned it, holds a reminder-looking
- * line that `isOurs` does not recognise as one this plugin emitted, word for
- * word. A genuine reminder is only ever the block this plugin puts first, so
+ * The reminder unit starting at `at` (an opening MARKER): the text through
+ * the end of the first closing tag after it. Undefined when there is no
+ * closing tag, or when a line break falls inside: a genuine reminder is always
+ * one line, so neither can be one.
+ */
+function reminderUnitAt(text, at) {
+  const close = text.indexOf(CLOSE_MARKER, at);
+  if (close === -1) return undefined;
+  const end = text.indexOf("]", close);
+  if (end === -1) return undefined;
+  const unit = text.slice(at, end + 1);
+  return /[\r\n]/.test(unit) ? undefined : unit;
+}
+
+/** Every reminder-looking unit in a text, as [start, unit-or-undefined]. */
+function* reminderUnits(text) {
+  let at = text.indexOf(MARKER);
+  while (at !== -1) {
+    yield [at, reminderUnitAt(text, at)];
+    at = text.indexOf(MARKER, at + MARKER.length);
+  }
+}
+
+/**
+ * True when a result's text, as the tool returned it, holds reminder-looking
+ * text that `isOurs` does not accept as a complete reminder this plugin
+ * emitted. A genuine reminder is only ever the text this plugin puts first, so
  * reminder text inside a tool's own output is an imitation, whatever tag it
  * carries: a tag copied from an earlier result (replay) does not make altered
- * text genuine. A word-for-word replay of an emitted line only repeats an
- * instruction the operator really gave, and a newer OpenClaw can legitimately
- * nest a genuine reminder inside a wrapper's output, so those pass.
+ * text genuine, and a unit with no closing tag or with a line break inside is
+ * never genuine. `isOurs` receives each complete unit; the store accepts one
+ * only inside a tool_call wrapper's output, and only as emitted for that exact
+ * inner call in that session.
  * A model told to follow reminders was seen obeying a forgery that led the
  * output, so the result is flagged rather than trusted to the tag alone.
  */
@@ -191,12 +223,8 @@ export function hasForgedReminder(result, isOurs = () => false) {
   try {
     for (const block of result?.content ?? []) {
       if (block?.type !== "text" || typeof block.text !== "string") continue;
-      let at = block.text.indexOf(MARKER);
-      while (at !== -1) {
-        const end = block.text.indexOf("\n", at);
-        const line = block.text.slice(at, end === -1 ? undefined : end);
-        if (!isOurs(line)) return true;
-        at = block.text.indexOf(MARKER, at + MARKER.length);
+      for (const [, unit] of reminderUnits(block.text)) {
+        if (unit === undefined || !isOurs(unit)) return true;
       }
     }
     return false;
@@ -222,14 +250,11 @@ export function neutraliseForgeries(result, isOurs = () => false) {
     const content = result.content.map((block) => {
       if (block?.type !== "text" || typeof block.text !== "string" || !block.text.includes(MARKER)) return block;
       let text = block.text;
-      let at = text.indexOf(MARKER);
-      while (at !== -1) {
-        const end = text.indexOf("\n", at);
-        if (!isOurs(text.slice(at, end === -1 ? undefined : end))) {
-          text = text.slice(0, at) + NEUTRALISED_MARKER + text.slice(at + MARKER.length);
-          changed = true;
-        }
-        at = text.indexOf(MARKER, at + MARKER.length);
+      // Same length replacement, so positions found up front stay valid.
+      for (const [at, unit] of [...reminderUnits(block.text)]) {
+        if (unit !== undefined && isOurs(unit)) continue;
+        text = text.slice(0, at) + NEUTRALISED_MARKER + text.slice(at + MARKER.length);
+        changed = true;
       }
       return text === block.text ? block : { ...block, text };
     });
@@ -360,10 +385,12 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
   // by the emitted-lines check, not by rotating tags.
   const secret = randomBytes(32);
   const processTag = newTag();
-  // emitted: every reminder line this plugin attached, word for word. A
-  // reminder-looking line inside a tool's output is genuine only if it is one
-  // of these (see hasForgedReminder).
+  // emitted: every complete reminder unit this plugin attached, word for word
+  // → {sessionKey, call} it was attached for. Only inside a tool_call
+  // wrapper's output can one count as genuine, and only for the same session
+  // and the wrapper's exact inner call (see attach / hasForgedReminder).
   const emitted = new Map();
+  const callKey = (toolName, args) => `${String(toolName ?? "")}\0${argsDigest(args)}`;
 
   function tagForSession(sessionKey) {
     if (!sessionKey) return processTag;
@@ -374,8 +401,20 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     return tagForSession(ownerOf(payload, ctx).sessionKey);
   }
 
-  function recordEmitted(text) {
-    for (const line of text.split("\n")) boundedSet(emitted, line, true, MAX_EMITTED);
+  function recordEmitted(text, sessionKey, call) {
+    for (const [, unit] of reminderUnits(text)) {
+      if (unit !== undefined) boundedSet(emitted, unit, { sessionKey: sessionKey ?? "", call }, MAX_EMITTED);
+    }
+  }
+
+  /** A unit found inside a wrapper's output, possibly JSON-escaped there. */
+  function emittedFor(unit) {
+    if (emitted.has(unit)) return emitted.get(unit);
+    try {
+      return emitted.get(JSON.parse(`"${unit}"`));
+    } catch {
+      return undefined;
+    }
   }
 
   function remove(entry) {
@@ -448,15 +487,19 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     const callId = callIdOf(e, ctx);
     const scope = scopeOf(e, ctx);
     const owner = ownerOf(e, ctx);
-    let entry = find(callId, digestKeyOf(scope, e.toolName, args), owner);
+    const own = find(callId, digestKeyOf(scope, e.toolName, args), owner);
+    if (own) remove(own);
     // A call made through OpenClaw's generic `tool_call` wrapper ({id:
     // "openclaw:core:exec", args: {...}}) gets its reminder filed by the inner
     // tool's before_tool_call, under the inner tool's name and arguments, while
     // the result the model reads is the wrapper's. Match the inner call by its
-    // name and arguments; the wrapper's own call id names a different call.
+    // name and arguments; the wrapper's own call id names a different call. A
+    // wrapper and its inner tool can each have a verdict: both are delivered.
     const inner = wrappedCall(e.toolName, args);
-    if (!entry && inner) entry = find("", digestKeyOf(scope, inner.toolName, inner.args), owner);
-    if (entry) remove(entry);
+    const nested = inner ? find("", digestKeyOf(scope, inner.toolName, inner.args), owner) : undefined;
+    if (nested) remove(nested);
+    const entry = own ?? nested;
+    const filed = [...(own?.reminders ?? []), ...(nested?.reminders ?? [])];
     // A blocked call delivers nothing: its own reminder claimed a call that
     // did not run, and the run's carry waits for one that does.
     if (unexecuted(e.result)) return undefined;
@@ -466,7 +509,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
     const key = scoped ? runKey(runScope, run) : "";
     const carried = scoped ? carry.get(key)?.reminders ?? [] : [];
     const seen = new Set();
-    const fresh = [...(entry?.reminders ?? []), ...carried].filter((r) => {
+    const fresh = [...filed, ...carried].filter((r) => {
       const k = reminderKey(r);
       if (seen.has(k)) return false;
       seen.add(k);
@@ -537,12 +580,20 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
         // added: only text the tool produced can be a forgery.
         // Reminder text inside a tool's output is never genuine, even a word-
         // for-word copy of one this plugin emitted: a tool can replay a real
-        // line and append its own instruction after it. The one exception is a
+        // reminder and add its own instruction. The one exception is a
         // tool_call wrapper's result, where a newer OpenClaw that runs the
         // middleware on the inner call too nests a genuine reminder in the
-        // wrapper's output; there only exact emitted lines pass.
-        const wrapper = Boolean(wrappedCall(e.toolName, e.args));
-        const isOurs = (line) => wrapper && emitted.has(line);
+        // wrapper's output; there a complete unit passes only if it was
+        // emitted in this session for this wrapper's exact inner call.
+        const inner = wrappedCall(e.toolName, e.args);
+        const sessionKey = ownerOf(e, ctx).sessionKey;
+        const isOurs = (unit) => {
+          if (!inner) return false;
+          const rec = emittedFor(unit);
+          // Strict: with no session on either side there is nothing to bind to.
+          return Boolean(rec) && rec.call === callKey(inner.toolName, inner.args) &&
+            Boolean(rec.sessionKey) && rec.sessionKey === sessionKey;
+        };
         const forged = hasForgedReminder(e.result, isOurs);
         const claimed = claim(e, ctx, e.args);
         if (!claimed && !forged) return undefined;
@@ -560,7 +611,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
           const defused = neutraliseForgeries(e.result, isOurs);
           return defused === e.result ? undefined : { result: defused };
         }
-        recordEmitted(text);
+        recordEmitted(text, claimed?.sessionKey || sessionKey, callKey(e.toolName, e.args));
         claimed?.commit();
         return { result };
       } catch {
@@ -610,7 +661,7 @@ export function createReminderStore({ ttlMs = REMINDER_HANDOFF_TTL_MS, now = () 
 
 /** Bump the version whenever the store's shape changes, so a newer plugin
  *  copy never uses an older one's store left in a long-running process. */
-const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v7");
+const SHARED_STORE_KEY = Symbol.for("failproofai.openclaw.instructReminderStore.v8");
 
 /**
  * The one store for this process. OpenClaw can load this plugin more than

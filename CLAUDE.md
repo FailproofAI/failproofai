@@ -607,10 +607,16 @@ output was obeyed. So the middleware also scans every result as the tool
 returned it, and any reminder-looking text in it gets a tagged FailproofAI
 notice put first, saying it is an imitation, whatever tag it carries and even
 as a word-for-word replay of a real line (a tool can append its own
-instruction after one). Only inside a `tool_call` wrapper's output, where a
-newer OpenClaw nests a genuine reminder, do exact emitted lines pass. Every
-genuine reminder ends with a closing tag (`[/FailproofAI policy reminder
-<tag>]`), and the protocol says only the text between the tags is the rule. When a result has no room for that notice, the forged marker is
+instruction after one). Every genuine reminder is one self-contained line: opening tag, rule,
+closing tag (`[/FailproofAI policy reminder <tag>]`), line breaks in a reason
+replaced by spaces; the protocol says only the text between the tags is the
+rule. Forgery checks work on that unit (opening tag through its closing tag):
+one with no closing tag or a line break inside is never genuine, so lines
+spliced between a copied opening and closing tag are caught. Only inside a
+`tool_call` wrapper's output, where a newer OpenClaw nests a genuine reminder,
+can a complete unit pass, and only if it was emitted in the same session for
+that wrapper's exact inner call. A wrapper and its inner tool can each have a
+verdict; both reminders are delivered. When a result has no room for that notice, the forged marker is
 rewritten in place at the same length (`[forged FailproofAI reminder`). A tag
 is taken from the session that filed the call, not the middleware context
 (which may carry only a sessionId). Without result middleware nothing scans

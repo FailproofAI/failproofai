@@ -89,21 +89,27 @@ function priorManifest(record: InstalledHarnessRecord | undefined): HarnessManif
  * releases a pending update replaces, then its own. Unreadable ones are
  * skipped, duplicates dropped.
  */
-function recordReleases(record: InstalledHarnessRecord | undefined): Array<{ manifest: HarnessManifest; adapter: string | null }> {
+function recordReleases(
+  record: InstalledHarnessRecord | undefined,
+): Array<{ manifest: HarnessManifest; adapter: string | null; version: string }> {
   if (!record) return [];
-  const out: Array<{ manifest: HarnessManifest; adapter: string | null }> = [];
+  const out: Array<{ manifest: HarnessManifest; adapter: string | null; version: string }> = [];
   const seen = new Set<string>();
-  const raws: Array<{ raw: unknown; adapter: string | null }> = [
-    ...(record.previous ?? []).map((raw, i) => ({ raw, adapter: record.previousAdapters?.[i] ?? null })),
-    { raw: record.manifest, adapter: record.adapter?.digest ?? null },
+  const raws: Array<{ raw: unknown; adapter: string | null; version: string }> = [
+    ...(record.previous ?? []).map((raw, i) => ({
+      raw,
+      adapter: record.previousAdapters?.[i] ?? null,
+      version: record.previousVersions?.[i] ?? "",
+    })),
+    { raw: record.manifest, adapter: record.adapter?.digest ?? null, version: record.version },
   ];
-  for (const { raw, adapter } of raws) {
+  for (const { raw, adapter, version } of raws) {
     try {
       const manifest = parseHarnessManifest(raw);
-      const key = JSON.stringify([manifest, adapter]);
+      const key = JSON.stringify([manifest, adapter, version]);
       if (!seen.has(key)) {
         seen.add(key);
-        out.push({ manifest, adapter });
+        out.push({ manifest, adapter, version });
       }
     } catch {
       // A manifest this build cannot read has no locations to offer.
@@ -144,6 +150,8 @@ async function reconcileHookSites(
   next: HarnessManifest,
   sites: HookSite[],
   binaryPath: () => Promise<string>,
+  /** The release being written, carried in every hook command (`--release`). */
+  release: string,
 ): Promise<Reconciled> {
   const kept: HookSite[] = [];
   const errors: string[] = [];
@@ -160,7 +168,7 @@ async function reconcileHookSites(
       if (moving.length === 0) {
         if (!newPath) return;
         try {
-          installHarnessHooks(next, site.scope, bin, site.cwd);
+          installHarnessHooks(next, site.scope, bin, site.cwd, release);
         } catch (err) {
           errors.push(`${newPath}: ${errText(err)}`);
         }
@@ -170,7 +178,7 @@ async function reconcileHookSites(
       // (or rewrites one file once), so a site never ends up with no hooks.
       for (const prior of moving) {
         try {
-          moveHarnessHooks(prior, next, site.scope, bin, site.cwd);
+          moveHarnessHooks(prior, next, site.scope, bin, site.cwd, release);
         } catch (err) {
           if (err instanceof HarnessStrayError) strays.push({ path: err.path, schema: err.schema });
           errors.push(err instanceof HarnessStrayError ? err.message : `${newPath ?? site.scope}: ${errText(err)}`);
@@ -231,18 +239,23 @@ async function withRecordFirst(
   recovering = false,
 ): Promise<Reconciled> {
   const nextKey = JSON.stringify([parseHarnessManifest(next.manifest), next.adapter?.digest ?? null]);
-  const replaced = recordReleases(prior).filter((r) => JSON.stringify([r.manifest, r.adapter]) !== nextKey);
+  // A release is replaced unless it IS the new one (same manifest and adapter);
+  // its version travels with it, since hooks name it in `--release`.
+  const replaced = recordReleases(prior).filter((r) => JSON.stringify([r.manifest, r.adapter]) !== nextKey || r.version !== next.version);
   const previous = replaced.map((r) => r.manifest);
   // Each with its adapter: the hook path maps a dropped event through the
   // older release, and that release may need its adapter to name the tool.
   const pending: InstalledHarnessRecord = {
     ...next,
     pending: true,
-    ...(previous.length > 0 ? { previous, previousAdapters: replaced.map((r) => r.adapter) } : {}),
+    ...(previous.length > 0
+      ? { previous, previousAdapters: replaced.map((r) => r.adapter), previousVersions: replaced.map((r) => r.version) }
+      : {}),
   };
   if (previous.length === 0) {
     delete pending.previous;
     delete pending.previousAdapters;
+    delete pending.previousVersions;
   }
   recordInstalledHarness(pending);
   let result: Reconciled;
@@ -272,6 +285,7 @@ async function withRecordFirst(
   delete done.pending;
   delete done.previous;
   delete done.previousAdapters;
+  delete done.previousVersions;
   delete done.strays;
   recordInstalledHarness(done);
   return result;
@@ -361,7 +375,7 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
         next,
         prior,
         async (priors) => {
-          const done = await reconcileHookSites(priors, manifest, sites, binaryPath);
+          const done = await reconcileHookSites(priors, manifest, sites, binaryPath, release.tag);
           // Old files from a recovered record, cleaned only now that every
           // site's new hooks are written; any left stay recorded as strays.
           if (recovered && next.strays?.length && done.errors.length === 0) {
@@ -524,6 +538,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         delete next.pending;
         delete next.previous;
         delete next.previousAdapters;
+        delete next.previousVersions;
         if (fetched.adapter) next.adapter = { digest: fetched.adapter.digest };
         else delete next.adapter;
         // Hooks a failed earlier update could not take back: cleaned first,
@@ -532,7 +547,7 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         if (strays.length > 0) next.strays = strays;
         else delete next.strays;
         const reconciled = await withRecordFirst(next, record, (priors) =>
-          reconcileHookSites(priors, fetched.manifest, record.hooks ?? [], binaryPath),
+          reconcileHookSites(priors, fetched.manifest, record.hooks ?? [], binaryPath, release.tag),
         );
         if (reconciled.errors.length > 0) {
           return { text: `✕ ${id}  could not update: ${reconciled.errors.join("; ")}`, failed: true };

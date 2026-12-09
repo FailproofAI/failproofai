@@ -961,6 +961,13 @@ landing here.
   missing adapter. `failproofai config` never installs tier-2 hooks.
 - **The daemon needs nothing**: it relays `cli` as a string, and its roster ignores
   ids it does not know.
+- **Release identity**: every installed hook command ends `--release <tag>`. The CLI
+  passes it as `harnessRelease` (one-shot) or in the payload key
+  `__failproofai_harness_release` (daemon path; the handler strips it), and the
+  handler reads that hook with exactly that release's manifest, adapter and
+  protocol, kept in a pending record's `previous`/`previousAdapters`/`previousVersions`
+  and in the sidecar's `releases`. Inferring from older releases is only the fallback
+  for a hook with no tag.
 - Test overrides: `FAILPROOFAI_HARNESS_DIR` (the harnesses directory),
   `FAILPROOFAI_PACK_BASE_URL` (the release host, shared with policy packs).
 

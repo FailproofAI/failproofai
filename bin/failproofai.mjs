@@ -125,6 +125,21 @@ async function exitAfterFlush(code) {
   process.exit(code);
 }
 
+/**
+ * Carry a harness hook's `--release` to the worker inside its payload: the
+ * daemon relays stdin as it is, and the handler takes the key off again.
+ */
+function withHarnessRelease(payload, release) {
+  if (!release) return payload;
+  try {
+    const parsed = JSON.parse(payload);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return payload;
+    return JSON.stringify({ ...parsed, __failproofai_harness_release: release });
+  } catch {
+    return payload;
+  }
+}
+
 // --hook <event> [--cli <name>] — called by an agent CLI hook; fast path, outside
 // runCli() because it has its own exit code contract with the calling agent.
 const hookIdx = args.indexOf("--hook");
@@ -178,6 +193,9 @@ if (hookIdx >= 0) {
         + `answering in Claude Code's format. Expected one of: ${[...KNOWN_HOOK_CLIS].join(", ")}\n`,
     );
   }
+  // A harness pack's hook names the release that wrote it (see harnessHookCommand).
+  const releaseIdx = args.indexOf("--release");
+  const harnessRelease = harnessPack && releaseIdx >= 0 ? args[releaseIdx + 1] : undefined;
   const scopeIdx = args.indexOf("--agent-scope");
   const scopeArg = scopeIdx >= 0 ? args[scopeIdx + 1] : undefined;
   const scopeHint = scopeIdx < 0
@@ -222,7 +240,7 @@ if (hookIdx >= 0) {
         cli,
         // The marks serve Self Reports and agent profiles, which are tier 1's.
         stdin: harnessPack
-          ? stdinRead.payload
+          ? withHarnessRelease(stdinRead.payload, harnessRelease)
           : markAgentEnv(
               selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
             ),
@@ -265,6 +283,7 @@ if (hookIdx >= 0) {
               "— check the daemon (see `failproofai config`) rather than retrying blindly.";
         result = await evaluateHookEvent(eventType, cli, stdinRead.payload, {
           forceDecision: { decision: "deny", reason },
+          ...(harnessRelease ? { harnessRelease } : {}),
         });
       }
 
@@ -274,7 +293,7 @@ if (hookIdx >= 0) {
     }
 
     const { handleHookEvent } = await import("../src/hooks/handler");
-    const exitCode = await handleHookEvent(eventType, cli, agentSettingsPath);
+    const exitCode = await handleHookEvent(eventType, cli, agentSettingsPath, harnessRelease);
     // handleHookEvent already flushes its own telemetry before returning; this
     // is the normal, reliable exit.
     await exitAfterFlush(exitCode);

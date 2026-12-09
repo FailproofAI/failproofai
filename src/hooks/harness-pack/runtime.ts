@@ -23,7 +23,7 @@ export type ResolvedHarness =
        * each with its adapter. `adapterProblem` is set when that release had
        * an adapter that cannot be loaded: a call mapped through it is denied.
        */
-      previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string }>;
+      previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string; version?: string }>;
     }
   | {
       kind: "broken";
@@ -34,6 +34,8 @@ export type ResolvedHarness =
       events?: HarnessManifest["events"];
       /** Native event → the protocol the release that maps it answers in. */
       protocols?: Record<string, RespondAs>;
+      /** By release tag (a hook's `--release`): that release's protocol and event map. */
+      releases?: Record<string, { respondAs: RespondAs; events: HarnessManifest["events"] }>;
     };
 
 const adapterCache = new Map<string, HarnessAdapter>();
@@ -79,9 +81,19 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
  * be loaded comes back `broken`, with the protocol to deny in.
  */
 /** What the sidecar remembers of each native event, for a record that cannot be read. */
-function sidecarMaps(id: string): { events?: HarnessManifest["events"]; protocols?: Record<string, RespondAs> } {
-  const remembered = readHarnessSidecar(id).events;
-  if (!remembered) return {};
+function sidecarMaps(id: string): {
+  events?: HarnessManifest["events"];
+  protocols?: Record<string, RespondAs>;
+  releases?: Record<string, { respondAs: RespondAs; events: HarnessManifest["events"] }>;
+} {
+  const sidecar = readHarnessSidecar(id);
+  const releases: Record<string, { respondAs: RespondAs; events: HarnessManifest["events"] }> = {};
+  for (const [version, r] of Object.entries(sidecar.releases ?? {})) {
+    const respondAs = asRespondAs(r?.respondAs);
+    if (respondAs && r.events && typeof r.events === "object") releases[version] = { respondAs, events: r.events as HarnessManifest["events"] };
+  }
+  const remembered = sidecar.events;
+  if (!remembered) return Object.keys(releases).length > 0 ? { releases } : {};
   const events: HarnessManifest["events"] = {};
   const protocols: Record<string, RespondAs> = {};
   for (const [native, { event, respondAs }] of Object.entries(remembered)) {
@@ -89,7 +101,7 @@ function sidecarMaps(id: string): { events?: HarnessManifest["events"]; protocol
     const r = asRespondAs(respondAs);
     if (r) protocols[native] = r;
   }
-  return { events, protocols };
+  return { events, protocols, ...(Object.keys(releases).length > 0 ? { releases } : {}) };
 }
 
 export async function resolveHarness(id: string): Promise<ResolvedHarness> {
@@ -109,7 +121,7 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
   } catch (err) {
     return { kind: "broken", id, respondAs, reason: err instanceof Error ? err.message : String(err), ...sidecarMaps(id) };
   }
-  const previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string }> = [];
+  const previous: Array<{ manifest: HarnessManifest; adapter: HarnessAdapter | null; adapterProblem?: string; version?: string }> = [];
   if (record.pending) {
     const raws = record.previous ?? [];
     for (let i = raws.length - 1; i >= 0; i--) {
@@ -120,14 +132,16 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
         continue; // An unreadable earlier manifest maps nothing.
       }
       const digest = record.previousAdapters?.[i] ?? null;
+      const version = record.previousVersions?.[i];
+      const tag = version ? { version } : {};
       if (!digest) {
-        previous.push({ manifest: older, adapter: null });
+        previous.push({ manifest: older, adapter: null, ...tag });
         continue;
       }
       try {
-        previous.push({ manifest: older, adapter: await loadAdapter(id, digest) });
+        previous.push({ manifest: older, adapter: await loadAdapter(id, digest), ...tag });
       } catch (err) {
-        previous.push({ manifest: older, adapter: null, adapterProblem: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load` });
+        previous.push({ manifest: older, adapter: null, adapterProblem: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load`, ...tag });
       }
     }
   }
@@ -140,6 +154,9 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     // prompt only an older release names is still a prompt, instructed, not denied.
     const events: HarnessManifest["events"] = {};
     const protocols: Record<string, RespondAs> = {};
+    const releases: Record<string, { respondAs: RespondAs; events: HarnessManifest["events"] }> = {};
+    for (const p of [...previous].reverse()) if (p.version) releases[p.version] = { respondAs: p.manifest.respondAs, events: p.manifest.events };
+    releases[record.version] = { respondAs: manifest.respondAs, events: manifest.events };
     for (const m of [...[...previous].reverse().map((p) => p.manifest), manifest]) {
       for (const [native, event] of Object.entries(m.events)) {
         events[native] = event;
@@ -153,6 +170,7 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
       reason: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load`,
       events,
       protocols,
+      releases,
     };
   }
 }

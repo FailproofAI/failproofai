@@ -129,6 +129,30 @@ describe("E2E: harness pack (AdaL)", () => {
     }
   });
 
+  it("reads a hook with the release it names, through the real binary", () => {
+    // Current release: `bash` with no input renames. The older one, still
+    // pending, names the command `cmd`.
+    const env = createEnv(ADAL, ["block-sudo"]);
+    try {
+      const recordPath = resolve(env.home, ".failproofai", "harnesses", "records", "adal.json");
+      const record = JSON.parse(readFileSync(recordPath, "utf8"));
+      record.pending = true;
+      record.previous = [{ ...ADAL, toolInputs: { Bash: { cmd: "command" } } }];
+      record.previousAdapters = [null];
+      record.previousVersions = ["0ld0ld0ld0ld"];
+      writeFileSync(recordPath, JSON.stringify(record));
+      const named = runHook("PreToolUse", adalCall("bash", { cmd: "sudo rm -rf /var" }, env.cwd), {
+        homeDir: env.home,
+        cwd: env.cwd,
+        cli: "adal",
+        extraArgs: ["--release", "0ld0ld0ld0ld"],
+      });
+      assertPreToolUseDeny(named);
+    } finally {
+      env.cleanup();
+    }
+  });
+
   it("an installed record that cannot be parsed denies AdaL's tool calls", () => {
     const env = createEnv({ ...ADAL, apiVersion: 99 }, ["block-sudo"]);
     try {

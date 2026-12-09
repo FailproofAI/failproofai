@@ -28,16 +28,32 @@ export function harnessSettingsPath(manifest: HarnessManifest, scope: HarnessSco
   return resolve(cwd ? resolve(cwd) : process.cwd(), declared.slice("{cwd}/".length));
 }
 
-export function harnessHookCommand(manifest: HarnessManifest, nativeEvent: string, scope: HarnessScope, binaryPath: string): string {
+/** A release tag as it may appear in a hook command: the 12-character commit, or any plain tag. */
+export const RELEASE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/**
+ * The hook command. `--release` names the release whose manifest wrote it,
+ * so while an update is pending the handler reads a site the update has not
+ * reached with THAT release's maps, adapter and protocol, rather than
+ * guessing which release a call came from.
+ */
+export function harnessHookCommand(
+  manifest: HarnessManifest,
+  nativeEvent: string,
+  scope: HarnessScope,
+  binaryPath: string,
+  release?: string,
+): string {
+  const tail = release && RELEASE_TAG_RE.test(release) ? ` --release ${release}` : "";
   return scope === "project"
-    ? `npx -y failproofai --hook ${nativeEvent} --cli ${manifest.id}`
-    : `"${binaryPath}" --hook ${nativeEvent} --cli ${manifest.id}`;
+    ? `npx -y failproofai --hook ${nativeEvent} --cli ${manifest.id}${tail}`
+    : `"${binaryPath}" --hook ${nativeEvent} --cli ${manifest.id}${tail}`;
 }
 
-function entryFor(manifest: HarnessManifest, nativeEvent: string, scope: HarnessScope, binaryPath: string): Record<string, unknown> {
+function entryFor(manifest: HarnessManifest, nativeEvent: string, scope: HarnessScope, binaryPath: string, release?: string): Record<string, unknown> {
   return {
     type: "command",
-    command: harnessHookCommand(manifest, nativeEvent, scope, binaryPath),
+    command: harnessHookCommand(manifest, nativeEvent, scope, binaryPath, release),
     timeout: manifest.install.timeout,
     [FAILPROOFAI_HOOK_MARKER]: true,
   };
@@ -52,7 +68,7 @@ function isOurs(entry: unknown, id: string): boolean {
   // `--hook <event> --cli <id>`. Not the binary's name (a user-scope hook runs
   // the installed binary by its full path, which need not say "failproofai"),
   // and not a substring (another hook may merely print our invocation).
-  return new RegExp(`^(?:"[^"]+"|npx -y failproofai) --hook [A-Za-z][A-Za-z0-9_.:-]* --cli ${id}$`).test(command.trim());
+  return new RegExp(`^(?:"[^"]+"|npx -y failproofai) --hook [A-Za-z][A-Za-z0-9_.:-]* --cli ${id}(?: --release [A-Za-z0-9][A-Za-z0-9._-]*)?$`).test(command.trim());
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -103,6 +119,7 @@ export function writeHarnessHooks(
   settings: Record<string, unknown>,
   scope: HarnessScope,
   binaryPath: string,
+  release?: string,
 ): Record<string, unknown> {
   const table = eventTable(manifest, settings, true)!;
   if (manifest.install.schema === "flat-array" && manifest.install.fileVersion !== undefined && settings.version === undefined) {
@@ -127,7 +144,7 @@ export function writeHarnessHooks(
       throw new Error(`${native} in the harness config is not a list; failproofai will not rewrite it`);
     }
     const { kept } = stripOurs(manifest, existing ?? []);
-    const entry = entryFor(manifest, native, scope, binaryPath);
+    const entry = entryFor(manifest, native, scope, binaryPath, release);
     if (manifest.install.schema === "flat-array") {
       table[native] = [...kept, entry];
     } else {
@@ -169,11 +186,17 @@ export function harnessHooksPresent(manifest: HarnessManifest, settings: Record<
 }
 
 /** Install into one scope's file. Throws on an unreadable config rather than replacing it. */
-export function installHarnessHooks(manifest: HarnessManifest, scope: HarnessScope, binaryPath: string, cwd?: string): string {
+export function installHarnessHooks(
+  manifest: HarnessManifest,
+  scope: HarnessScope,
+  binaryPath: string,
+  cwd?: string,
+  release?: string,
+): string {
   const path = harnessSettingsPath(manifest, scope, cwd);
   if (!path) throw new Error(`${manifest.displayName} has no ${scope} scope`);
   const settings = readJsonFile(path);
-  writeHarnessHooks(manifest, settings, scope, binaryPath);
+  writeHarnessHooks(manifest, settings, scope, binaryPath, release);
   writeConfigFileAtomic(path, JSON.stringify(settings, null, 2) + "\n");
   return path;
 }
@@ -198,6 +221,7 @@ export function moveHarnessHooks(
   scope: HarnessScope,
   binaryPath: string,
   cwd?: string,
+  release?: string,
 ): void {
   const from = harnessSettingsPath(prior, scope, cwd);
   const to = harnessSettingsPath(next, scope, cwd);
@@ -207,11 +231,11 @@ export function moveHarnessHooks(
   if (from && to && sameFile(from, to)) {
     const settings = readJsonFile(to);
     removeHarnessHooks(prior, settings);
-    writeHarnessHooks(next, settings, scope, binaryPath);
+    writeHarnessHooks(next, settings, scope, binaryPath, release);
     writeConfigFileAtomic(to, JSON.stringify(settings, null, 2) + "\n");
     return;
   }
-  if (to) installHarnessHooks(next, scope, binaryPath, cwd);
+  if (to) installHarnessHooks(next, scope, binaryPath, cwd, release);
   if (!from) return;
   try {
     uninstallHarnessHooksAt(prior, from, prior.install.schema);

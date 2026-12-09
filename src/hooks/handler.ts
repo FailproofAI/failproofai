@@ -124,6 +124,17 @@ import {
   registerHarnessUnavailableGuard,
 } from "./harness-pack/guards";
 
+/** The payload key the CLI carries a harness hook's `--release` in through the daemon. */
+export const HARNESS_RELEASE_KEY = "__failproofai_harness_release";
+
+/** The release a harness hook named, from the option or the payload key, which is removed. */
+function takeHarnessRelease(parsed: Record<string, unknown>, fromOpts: string | undefined): string | undefined {
+  const carried = parsed[HARNESS_RELEASE_KEY];
+  delete parsed[HARNESS_RELEASE_KEY];
+  const value = fromOpts ?? (typeof carried === "string" ? carried : undefined);
+  return value && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) ? value : undefined;
+}
+
 /** Set once the "enabled but not enforced" warning has been logged in this process. */
 let legacyUnenforcedWarned = false;
 
@@ -243,6 +254,8 @@ export interface EvaluateHookEventOptions {
    * like protection but is silently inert for at least one CLI.
    */
   forceDecision?: { decision: "deny"; reason: string };
+  /** For a harness pack: the `--release` its hook command named (the one-shot path; the daemon path carries it in the payload). */
+  harnessRelease?: string;
   /**
    * Used only when the stdin payload itself carries no `cwd` (and, for
    * Cursor, no `workspace_roots`) — see `resolveCwd`. Callers running
@@ -946,39 +959,58 @@ export async function evaluateHookEvent(
     // Whether the harness guards apply (see where it is set). True unless a
     // pause lifts them; read before policies load for the encode fallback too.
     let harnessGuardsOn = true;
+    // The release whose manifest wrote the hook that fired (`--release` on the
+    // hook command, carried here by the CLI). Taken off the payload so no
+    // policy sees it.
+    const harnessRelease = harness === null ? undefined : takeHarnessRelease(parsed, opts?.harnessRelease);
+    if (harness?.kind === "broken" && harnessRelease && harness.releases?.[harnessRelease]) {
+      // A broken pack answers in the protocol of the release that wrote the hook.
+      cli = harness.releases[harnessRelease].respondAs;
+    }
     if (harness?.kind === "ok") {
       try {
-        let call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
-        // While an update is pending, a site it has not reached still fires
-        // the events of the release it replaces. One the new release dropped
-        // is mapped through that older release, with its own adapter, so it
-        // is checked rather than let through as unmapped. When that adapter
-        // cannot load, the call is denied: mapped without it, a tool name
-        // only the adapter knows would match no policy.
-        // While pending, an older release also decides a call the CURRENT
-        // release maps the event of but not the tool of: a site the update
-        // has not reached still names its tools the old way, and left raw the
-        // tool would match no policy.
+        // A hook names its release: read it with exactly that release's maps,
+        // adapter and protocol. A site the update has not reached is then read
+        // the way it was written, never by guessing from the current release.
+        const named = harnessRelease && harnessRelease !== harness.record.version
+          ? harness.previous.find((p) => p.version === harnessRelease)
+          : undefined;
+        let call;
+        if (named) {
+          if (named.adapterProblem) {
+            cli = named.manifest.respondAs;
+            throw new Error(named.adapterProblem);
+          }
+          call = normalizeHarnessCall(named.manifest, named.adapter, eventType, parsed);
+          cli = named.manifest.respondAs;
+          encodeAdapter = named.adapter;
+        } else {
+          call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
+        }
+        // A hook with no release named (or one no longer recorded): while an
+        // update is pending, fall back to inferring from the older releases.
+        // A dropped event maps through the release that still maps it, and a
+        // call whose tool the current release leaves raw through one that
+        // names it. With an adapter that cannot load, it is denied in that
+        // release's protocol.
+        const inferring = !named && !(harnessRelease && harnessRelease === harness.record.version);
         const currentTools = new Set(Object.values(harness.manifest.tools));
         const currentTool = call.payload.tool_name;
         const leftRaw = (older: (typeof harness.previous)[number]) =>
           typeof currentTool === "string" &&
           !currentTools.has(currentTool) &&
           (Object.prototype.hasOwnProperty.call(older.manifest.tools, currentTool) || Boolean(older.adapter || older.adapterProblem));
-        for (const older of harness.previous) {
+        for (const older of inferring ? harness.previous : []) {
           const mapsIt = Object.prototype.hasOwnProperty.call(older.manifest.events, eventType);
           if (call.event !== null && !(mapsIt && leftRaw(older))) continue;
           if (call.event === null && !mapsIt && !older.adapter) continue;
           if (older.adapterProblem) {
-            // Denied, and in that release's protocol: the site reads that one.
             if (mapsIt) cli = older.manifest.respondAs;
             throw new Error(older.adapterProblem);
           }
           const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
           if (viaOlder.event !== null && (call.event === null || viaOlder.payload.tool_name !== currentTool)) {
             call = viaOlder;
-            // Answered as that release answers: the site that fired it still
-            // reads that release's protocol and its adapter's encoding.
             cli = older.manifest.respondAs;
             encodeAdapter = older.adapter;
             break;
@@ -1013,7 +1045,7 @@ export async function evaluateHookEvent(
     const canonicalEventType: HookEventType =
       harness === null
         ? canonicalizeEventType(eventType, cli)
-        : (harnessEvent ?? brokenHarnessEvent(harness, eventType));
+        : (harnessEvent ?? brokenHarnessEvent(harness, eventType, harnessRelease));
 
     // Canonicalize tool name in place so both the policy-registry tool-name
     // filter and policy bodies (`ctx.toolName === "Bash"`) see the canonical
@@ -1842,6 +1874,7 @@ export async function handleHookEvent(
   eventType: string,
   cliArg: HarnessId = "claude",
   agentSettingsPath?: string,
+  harnessRelease?: string,
 ): Promise<number> {
   // A harness pack is attributed by its own id; the tier-1-only steps below
   // (report-call marks, the SessionStart delivery notice) are for tier 1.
@@ -1884,7 +1917,9 @@ export async function handleHookEvent(
     eventType,
     cliArg,
     tier1 ? markAgentEnv(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)) : stdinRead.payload,
-    agentSettingsPath === undefined ? undefined : { agentSettingsPath },
+    agentSettingsPath === undefined && harnessRelease === undefined
+      ? undefined
+      : { ...(agentSettingsPath !== undefined ? { agentSettingsPath } : {}), ...(harnessRelease ? { harnessRelease } : {}) },
   );
 
   // Say it out loud, once a session, when the collector is holding batches the

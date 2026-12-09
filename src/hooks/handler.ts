@@ -975,6 +975,12 @@ export async function evaluateHookEvent(
         const named = harnessRelease && harnessRelease !== harness.record.version
           ? harness.previous.find((p) => p.version === harnessRelease)
           : undefined;
+        if (harnessRelease && harnessRelease !== harness.record.version && !named) {
+          // A hook naming a release this machine no longer has: never read
+          // with a manifest that did not write it. Denied until the agent is
+          // restarted and loads its current hooks.
+          throw new Error(`the hook names release ${harnessRelease}, which is no longer installed; restart the agent to load its current hooks`);
+        }
         let call;
         if (named) {
           if (named.adapterProblem) {
@@ -993,7 +999,7 @@ export async function evaluateHookEvent(
         // call whose tool the current release leaves raw through one that
         // names it. With an adapter that cannot load, it is denied in that
         // release's protocol.
-        const inferring = !named && !(harnessRelease && harnessRelease === harness.record.version);
+        const inferring = !named && !harnessRelease && harness.record.pending === true;
         const currentTools = new Set(Object.values(harness.manifest.tools));
         const currentTool = call.payload.tool_name;
         const leftRaw = (older: (typeof harness.previous)[number]) =>

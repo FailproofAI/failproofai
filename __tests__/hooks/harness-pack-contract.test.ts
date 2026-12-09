@@ -287,6 +287,31 @@ describe("harness hook writers", () => {
     expect(list[0].command).toContain("--cli adal");
   });
 
+  it("leaves another harness's (or a tier-1 CLI's) marked entries alone", () => {
+    const settings: Record<string, unknown> = {
+      hooks: {
+        PreToolUse: [
+          { hooks: [{ type: "command", command: `"${BIN}" --hook PreToolUse --cli other`, [FAILPROOFAI_HOOK_MARKER]: true }] },
+          { hooks: [{ type: "command", command: `"${BIN}" --hook PreToolUse --agent-scope user`, [FAILPROOFAI_HOOK_MARKER]: true }] },
+        ],
+      },
+    };
+    writeHarnessHooks(m, settings, "user", BIN);
+    removeHarnessHooks(m, settings);
+    const hooks = (settings.hooks as Record<string, unknown[]>).PreToolUse;
+    expect(hooks).toHaveLength(2);
+    expect(JSON.stringify(hooks)).toContain("--cli other");
+    expect(JSON.stringify(hooks)).toContain("--agent-scope user");
+  });
+
+  it("refuses a hooks value that is not an object instead of replacing it", () => {
+    for (const hooks of ["text", ["a"]]) {
+      const settings: Record<string, unknown> = { hooks };
+      expect(() => writeHarnessHooks(m, settings, "user", BIN)).toThrow(/not an object/);
+      expect(settings.hooks).toEqual(hooks);
+    }
+  });
+
   it("refuses to rewrite an event whose value is not a list", () => {
     const settings: Record<string, unknown> = { hooks: { PreToolUse: { not: "a list" } } };
     expect(() => writeHarnessHooks(m, settings, "user", BIN)).toThrow(/not a list/);

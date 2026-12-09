@@ -3,9 +3,10 @@
  *
  * The pack names WHERE (`install.scopes`) and the LAYOUT (`install.schema`);
  * failproofai does every read and write, atomically, and only ever touches
- * entries it owns. An entry is ours when it carries the marker or its command
- * is a failproofai hook for this harness id — the second so a harness that
- * strips unknown keys on save still has its entries found and removed.
+ * entries it owns. An entry is ours when its COMMAND is a failproofai hook for
+ * this harness id. The marker alone is not enough: every failproofai entry
+ * carries it, so two packs sharing a file (or a pack pointed at a tier-1 CLI's
+ * own settings) would strip each other's hooks.
  */
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -44,7 +45,6 @@ function entryFor(manifest: HarnessManifest, nativeEvent: string, scope: Harness
 function isOurs(entry: unknown, id: string): boolean {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   const e = entry as Record<string, unknown>;
-  if (e[FAILPROOFAI_HOOK_MARKER] === true) return true;
   const command = typeof e.command === "string" ? e.command : "";
   return command.includes("failproofai") && new RegExp(`--hook \\S+ --cli ${id}(\\s|$)`).test(command);
 }
@@ -56,9 +56,12 @@ function isObject(v: unknown): v is Record<string, unknown> {
 /** Where the event lists live in this layout: the file itself, or its `hooks` key. */
 function eventTable(manifest: HarnessManifest, settings: Record<string, unknown>, create: boolean): Record<string, unknown> | null {
   if (manifest.install.schema === "top-level-events") return settings;
-  if (!isObject(settings.hooks)) {
+  if (settings.hooks === undefined) {
     if (!create) return null;
     settings.hooks = {};
+  } else if (!isObject(settings.hooks)) {
+    // Somebody's value of another shape: refuse rather than replace it.
+    throw new Error("hooks in the harness config is not an object, so it was left as it is");
   }
   return settings.hooks as Record<string, unknown>;
 }

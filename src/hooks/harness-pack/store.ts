@@ -27,7 +27,7 @@
  * `installed.json` and the adapter file, nothing else.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { harnessesDir, harnessesInstalledFile } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
@@ -93,7 +93,13 @@ export function readInstalledHarnesses(): InstalledHarnesses {
   if (!existsSync(path)) return { state: "absent", records: {} };
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<InstalledFile>;
-    if (!parsed || typeof parsed !== "object" || parsed.version !== 1 || typeof parsed.harnesses !== "object" || !parsed.harnesses) {
+    // An array is an object too, and an empty one would read as "nothing
+    // installed": every recorded harness would then be answered as an unknown
+    // agent instead of as a broken one.
+    if (
+      !parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.version !== 1 ||
+      typeof parsed.harnesses !== "object" || !parsed.harnesses || Array.isArray(parsed.harnesses)
+    ) {
       return { state: "unreadable", records: {}, reason: `${path} is not a harness record this failproofai can read` };
     }
     return { state: "ok", records: parsed.harnesses as Record<string, InstalledHarnessRecord> };
@@ -128,28 +134,98 @@ function writeAtomic(target: string, bytes: Buffer | string): void {
   }
 }
 
+function protocolsPath(): string {
+  return resolve(harnessesRoot(), "protocols.json");
+}
+
+/**
+ * Each installed harness's `respondAs`, kept beside the record. When
+ * `installed.json` cannot be read, this is how a broken pack's deny is still
+ * written in a format its harness reads: a Claude-shaped deny is an ALLOW to a
+ * harness that answers as goose or factory.
+ */
+export function readHarnessProtocols(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(protocolsPath(), "utf8")) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function writeInstalled(records: Record<string, InstalledHarnessRecord>): void {
   const body: InstalledFile = { version: 1, harnesses: records };
+  const protocols: Record<string, string> = {};
+  for (const [id, r] of Object.entries(records)) {
+    const respondAs = (r.manifest as { respondAs?: unknown } | undefined)?.respondAs;
+    if (typeof respondAs === "string") protocols[id] = respondAs;
+  }
+  // The sidecar first: a crash between the two leaves an entry for a harness
+  // the record does not name yet, which nothing reads.
+  writeAtomic(protocolsPath(), JSON.stringify(protocols, null, 2) + "\n");
   writeAtomic(installedPath(), JSON.stringify(body, null, 2) + "\n");
+}
+
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 10_000;
+
+/**
+ * Run a read-modify-write of `installed.json` holding a cross-process lock.
+ * Two `harness add` runs at once would otherwise each write their own snapshot
+ * and the second would drop the first one's record, leaving its hooks answered
+ * as an unknown agent. A lock older than 30 s is a crashed holder and is taken.
+ */
+export function withInstalledLock<T>(fn: () => T): T {
+  const lock = resolve(harnessesRoot(), "installed.lock");
+  mkdirSync(dirname(lock), { recursive: true });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          rmSync(lock, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`another failproofai is changing ${installedPath()}; try again`);
+      Atomics.wait(nap, 0, 0, 50);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 /** Record (or replace) one harness. The adapter file must already be in place. */
 export function recordInstalledHarness(record: InstalledHarnessRecord): void {
-  const current = readInstalledHarnesses();
-  if (current.state === "unreadable") throw new Error(current.reason);
-  writeInstalled({ ...current.records, [record.id]: record });
+  withInstalledLock(() => {
+    const current = readInstalledHarnesses();
+    if (current.state === "unreadable") throw new Error(current.reason);
+    writeInstalled({ ...current.records, [record.id]: record });
+  });
 }
 
 /** Forget one harness. Returns the record it removed, or null. */
 export function forgetInstalledHarness(id: string): InstalledHarnessRecord | null {
-  const current = readInstalledHarnesses();
-  if (current.state === "unreadable") throw new Error(current.reason);
-  const record = current.records[id];
-  if (!record) return null;
-  const rest = { ...current.records };
-  delete rest[id];
-  writeInstalled(rest);
-  return record;
+  return withInstalledLock(() => {
+    const current = readInstalledHarnesses();
+    if (current.state === "unreadable") throw new Error(current.reason);
+    const record = current.records[id];
+    if (!record) return null;
+    const rest = { ...current.records };
+    delete rest[id];
+    writeInstalled(rest);
+    return record;
+  });
 }
 
 export function sha256(bytes: Buffer | string): string {
@@ -242,4 +318,13 @@ export function storeAdapter(adapter: { bytes: Buffer; digest: string }): void {
   const target = adapterPath(adapter.digest);
   if (existsSync(target) && sha256(readFileSync(target)) === adapter.digest) return;
   writeAtomic(target, adapter.bytes);
+}
+
+/** Whether an adapter is on disk and still matches the digest it was recorded with. */
+export function adapterIntact(digest: string): boolean {
+  try {
+    return sha256(readFileSync(adapterPath(digest))) === digest;
+  } catch {
+    return false;
+  }
 }

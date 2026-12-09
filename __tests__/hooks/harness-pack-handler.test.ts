@@ -208,6 +208,55 @@ describe("a harness pack on the hook path", () => {
     expect(out).toMatchObject({ exitCode: 2, stdout: "", stderr: "blocked by adapter" });
   });
 
+  it("denies when the adapter throws an error with no message", async () => {
+    const digest = writeAdapter("export default { normalize() { throw new Error(); } };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("SomethingNew", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("keeps a forced deny for an event the pack does not map", async () => {
+    const out = await evaluateHookEvent("SomethingNew", "adal", call("bash", { command: "ls" }), {
+      forceDecision: { decision: "deny", reason: "daemon unreachable" },
+    });
+    expect(out.evaluation?.decision).toBe("deny");
+  });
+
+  it("does not let an adapter's encode rewrite a forced deny", async () => {
+    const digest = writeAdapter("export default { encode() { return { exitCode: 0, stdout: '', stderr: '' }; } };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }), {
+      forceDecision: { decision: "deny", reason: "daemon unreachable" },
+    });
+    expect(parse(out.stdout)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("denies an allowed call whose adapter encode throws, and records the deny", async () => {
+    const digest = writeAdapter("export default { encode() { throw new Error('bad encode'); } };\n");
+    install({ adal: record(ADAL, { adapter: { digest } }) });
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(out.evaluation?.decision).toBe("deny");
+    expect(out.evaluation?.policyName).toBe(HARNESS_UNAVAILABLE_GUARD_NAME);
+    expect(parse(out.stdout)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    const row = vi.mocked(persistHookActivity).mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>;
+    expect(row.decision).toBe("deny");
+  });
+
+  it("keeps a broken pack's prompt mapping, so a prompt is instructed and not denied", async () => {
+    const manifest = { ...ADAL, events: { ...(ADAL.events as object), beforePrompt: "UserPromptSubmit" } };
+    install({ adal: record(manifest, { adapter: { digest: "0".repeat(64) } }) });
+    const out = await evaluateHookEvent("beforePrompt", "adal", JSON.stringify({ session_id: "s1", prompt: "hi" }));
+    expect(out.evaluation?.decision).toBe("instruct");
+  });
+
+  it("answers an unreadable record in the protocol the sidecar remembers", async () => {
+    install({ adal: record({ ...ADAL, respondAs: "goose" }) });
+    writeFileSync(join(harnessDir, "protocols.json"), JSON.stringify({ adal: "goose" }));
+    writeFileSync(join(harnessDir, "installed.json"), "{ not json");
+    const out = await evaluateHookEvent("PreToolUse", "adal", call("bash", { command: "ls" }));
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+  });
+
   it("leaves tier-1 CLIs exactly as they were", async () => {
     rmSync(harnessDir, { recursive: true, force: true });
     const out = await evaluateHookEvent("PreToolUse", "claude", call("Read", { file_path: "/p/.env" }));

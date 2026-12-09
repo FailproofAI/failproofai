@@ -34,10 +34,10 @@ const CANONICAL = new Set<string>(HOOK_EVENT_TYPES);
  * else a tool call — so the deny has a shape rather than nothing being checked.
  */
 export function brokenHarnessEvent(harness: ResolvedHarness, nativeEvent: string): HookEventType {
-  if (harness.kind === "ok") {
-    const mapped = harness.manifest.events[nativeEvent];
-    if (mapped) return mapped;
-  }
+  // A pack whose adapter failed still has a validated event map: a prompt it
+  // maps stays a prompt, so it is instructed rather than denied.
+  const events = harness.kind === "ok" ? harness.manifest.events : harness.events;
+  if (events && Object.prototype.hasOwnProperty.call(events, nativeEvent)) return events[nativeEvent];
   if (CANONICAL.has(nativeEvent)) return nativeEvent as HookEventType;
   return "PreToolUse";
 }
@@ -73,7 +73,12 @@ export function registerHarnessPathGuard(id: string): void {
   );
 }
 
-/** Let a pack's adapter reshape the answer. A throw or a malformed result keeps the original. */
+/**
+ * Let a pack's adapter reshape the answer. A throw or a malformed result keeps
+ * the original answer and reports why in `failed`: the caller turns a failed
+ * encode of anything but a deny into the unavailable guard's verdict, since an
+ * adapter that cannot answer must not let the call through.
+ */
 export function encodeWithAdapter(
   adapter: HarnessAdapter,
   answer: { exitCode: number; stdout: string; stderr: string },
@@ -85,21 +90,29 @@ export function encodeWithAdapter(
     policyNames: string[];
   },
   id: string,
-): { exitCode: number; stdout: string; stderr: string } {
+): { answer: { exitCode: number; stdout: string; stderr: string }; failed: string | null } {
   try {
     const out = adapter.encode?.({ ...call, answer: { ...answer } });
-    if (out === undefined) return answer;
+    if (out === undefined) return { answer, failed: null };
     if (
       !out || typeof out !== "object" ||
       typeof out.exitCode !== "number" || !Number.isInteger(out.exitCode) ||
       typeof out.stdout !== "string" || typeof out.stderr !== "string"
     ) {
-      hookLogWarn(`harness ${id}: adapter encode() returned no answer; kept the ${call.decision} as produced`);
-      return answer;
+      hookLogWarn(`harness ${id}: adapter encode() returned no answer`);
+      return { answer, failed: "adapter encode() returned no answer" };
     }
-    return { exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr };
+    return { answer: { exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr }, failed: null };
   } catch (err) {
-    hookLogWarn(`harness ${id}: adapter encode() threw (${err instanceof Error ? err.message : String(err)}); kept the ${call.decision} as produced`);
-    return answer;
+    const msg = (err instanceof Error ? err.message : String(err)) || "adapter encode() failed";
+    hookLogWarn(`harness ${id}: adapter encode() threw (${msg})`);
+    return { answer, failed: `adapter encode() threw: ${msg}` };
   }
+}
+
+/** What the unavailable guard decides for an event, or null when it lets the event through. */
+export function unavailableDecision(event: HookEventType): "deny" | "instruct" | null {
+  if (event === "UserPromptSubmit") return "instruct";
+  if (event === "PreToolUse" || event === "PermissionRequest") return "deny";
+  return null;
 }

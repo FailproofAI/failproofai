@@ -9,11 +9,18 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { RESPOND_AS_IDS, parseHarnessManifest, type HarnessAdapter, type HarnessManifest, type RespondAs } from "./manifest";
-import { adapterPath, readInstalledHarnesses, sha256, type InstalledHarnessRecord } from "./store";
+import { adapterPath, readHarnessProtocols, readInstalledHarnesses, sha256, type InstalledHarnessRecord } from "./store";
 
 export type ResolvedHarness =
   | { kind: "ok"; id: string; record: InstalledHarnessRecord; manifest: HarnessManifest; adapter: HarnessAdapter | null }
-  | { kind: "broken"; id: string; respondAs: RespondAs; reason: string };
+  | {
+      kind: "broken";
+      id: string;
+      respondAs: RespondAs;
+      reason: string;
+      /** The manifest's event map, when the manifest itself still validated. */
+      events?: HarnessManifest["events"];
+    };
 
 const adapterCache = new Map<string, HarnessAdapter>();
 
@@ -23,9 +30,16 @@ export function resetHarnessAdapterCacheForTest(): void {
 }
 
 /** The protocol a pack answers in, read defensively from a record that may not parse. */
-function declaredRespondAs(record: unknown): RespondAs {
-  const value = (record as { manifest?: { respondAs?: unknown } } | undefined)?.manifest?.respondAs;
-  return typeof value === "string" && (RESPOND_AS_IDS as readonly string[]).includes(value) ? (value as RespondAs) : "claude";
+function asRespondAs(value: unknown): RespondAs | null {
+  return typeof value === "string" && (RESPOND_AS_IDS as readonly string[]).includes(value) ? (value as RespondAs) : null;
+}
+
+function declaredRespondAs(id: string, record: unknown): RespondAs {
+  return (
+    asRespondAs((record as { manifest?: { respondAs?: unknown } } | undefined)?.manifest?.respondAs) ??
+    asRespondAs(readHarnessProtocols()[id]) ??
+    "claude"
+  );
 }
 
 async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> {
@@ -53,11 +67,11 @@ async function loadAdapter(id: string, digest: string): Promise<HarnessAdapter> 
 export async function resolveHarness(id: string): Promise<ResolvedHarness> {
   const installed = readInstalledHarnesses();
   if (installed.state === "unreadable") {
-    return { kind: "broken", id, respondAs: "claude", reason: installed.reason };
+    return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: installed.reason };
   }
   const record = installed.records[id];
-  if (!record) return { kind: "broken", id, respondAs: "claude", reason: `harness ${id} is not installed` };
-  const respondAs = declaredRespondAs(record);
+  if (!record) return { kind: "broken", id, respondAs: declaredRespondAs(id, undefined), reason: `harness ${id} is not installed` };
+  const respondAs = declaredRespondAs(id, record);
   let manifest: HarnessManifest;
   try {
     manifest = parseHarnessManifest(record.manifest);
@@ -70,6 +84,12 @@ export async function resolveHarness(id: string): Promise<ResolvedHarness> {
     const adapter = await loadAdapter(id, record.adapter.digest);
     return { kind: "ok", id, record, manifest, adapter };
   } catch (err) {
-    return { kind: "broken", id, respondAs: manifest.respondAs, reason: err instanceof Error ? err.message : String(err) };
+    return {
+      kind: "broken",
+      id,
+      respondAs: manifest.respondAs,
+      reason: (err instanceof Error ? err.message : String(err)) || `adapter for ${id} could not load`,
+      events: manifest.events,
+    };
   }
 }

@@ -39,7 +39,7 @@ import {
   antigravityPathGuard,
   antigravityPathGuardActive,
 } from "./antigravity-path-guard";
-import { evaluatePolicies } from "./policy-evaluator";
+import { evaluatePolicies, formatGuardVerdict } from "./policy-evaluator";
 // Types only: the semantic (Jev) modules are loaded with a dynamic import, and
 // only once a Jev config exists, so an unconfigured machine never loads them.
 import type { TwoTierReview } from "./semantic/combine";
@@ -115,8 +115,11 @@ import { isTier1Id } from "./harness-pack/manifest";
 import { callLacksPath, normalizeHarnessCall } from "./harness-pack/normalize";
 import { resolveHarness, type ResolvedHarness } from "./harness-pack/runtime";
 import {
+  HARNESS_UNAVAILABLE_GUARD_NAME,
   brokenHarnessEvent,
   encodeWithAdapter,
+  harnessUnavailableReason,
+  unavailableDecision,
   registerHarnessPathGuard,
   registerHarnessUnavailableGuard,
 } from "./harness-pack/guards";
@@ -939,9 +942,12 @@ export async function evaluateHookEvent(
         parsed = call.payload;
         harnessEvent = call.event;
       } catch (err) {
-        harnessProblem = err instanceof Error ? err.message : String(err);
+        // Never an empty string: `null` is what means "normalized fine".
+        harnessProblem = (err instanceof Error ? err.message : String(err)) || `harness ${agentId}: adapter normalize() failed`;
       }
-      if (!harnessProblem && harnessEvent === null) {
+      // Not under a forced decision: when the daemon could not be reached the
+      // call is denied whatever the pack maps.
+      if (harnessProblem === null && harnessEvent === null && !opts?.forceDecision) {
         // An event the pack does not map is one it never asked to have
         // checked. An empty answer is an allow in every protocol a pack can
         // answer in (formatVerdict's no-policy result).
@@ -1534,12 +1540,37 @@ export async function evaluateHookEvent(
       : null;
 
     // Evaluate policies (use canonical PascalCase event type)
-    const result = twoTier
+    let result = twoTier
       ? await evaluatePolicies(canonicalEventType, parsed, session, config, {
           ...twoTier,
           releaseRegistry: opts?.releaseRegistry,
         })
       : await evaluatePolicies(canonicalEventType, parsed, session, config);
+    // A pack's adapter may reshape the wire answer; it is handed the answer
+    // already produced in its `respondAs` protocol. Done here, before the
+    // activity row, so the row records what the harness was actually told.
+    // Not under a forced decision: that deny is failproofai's, not the policies'.
+    if (harness?.kind === "ok" && harness.adapter?.encode && harnessProblem === null && !opts?.forceDecision) {
+      const encoded = encodeWithAdapter(harness.adapter, { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, {
+        event: canonicalEventType,
+        nativeEvent: eventType,
+        decision: result.decision,
+        reason: result.reason,
+        policyNames: result.policyNames ?? (result.policyName ? [result.policyName] : []),
+      }, agentId);
+      result = { ...result, ...encoded.answer };
+      // A deny already says no in the protocol's own words. Anything else from
+      // an adapter that could not answer becomes the unavailable guard's
+      // verdict, so a broken encode never lets a call through.
+      const fallback = encoded.failed !== null && result.decision !== "deny" ? unavailableDecision(canonicalEventType) : null;
+      if (fallback) {
+        const reason = harnessUnavailableReason(agentId, encoded.failed!);
+        result = {
+          ...formatGuardVerdict(canonicalEventType, session, parsed.tool_name as string | undefined, fallback, HARNESS_UNAVAILABLE_GUARD_NAME, reason),
+          policyNames: [HARNESS_UNAVAILABLE_GUARD_NAME],
+        };
+      }
+    }
     // Jev's observe mode: what Jev WOULD have done, filed where observe-mode policies
     // file theirs, so the "would have" view counts it with no second channel.
     // `semantic/<check>` cannot be mistaken for a cloud policy — cloud ids
@@ -1716,23 +1747,11 @@ export async function evaluateHookEvent(
           selfReportSessionStartContext(cli, canonicalEventType))
         : null;
 
-    // A pack's adapter may reshape the wire answer; it is handed the answer
-    // already produced in its `respondAs` protocol. One that throws is not
-    // allowed to turn a deny into an allow: the protocol's own answer stands.
-    let answer = {
+    const answer = {
       exitCode: hint?.exitCode ?? result.exitCode,
       stdout: hint?.stdout ?? result.stdout,
       stderr: hint ? [result.stderr, hint.stderr].filter(Boolean).join("\n") : result.stderr,
     };
-    if (harness?.kind === "ok" && harness.adapter?.encode && harnessProblem === null) {
-      answer = encodeWithAdapter(harness.adapter, answer, {
-        event: canonicalEventType,
-        nativeEvent: eventType,
-        decision: result.decision,
-        reason: result.reason,
-        policyNames: result.policyNames ?? (result.policyName ? [result.policyName] : []),
-      }, agentId);
-    }
 
     return {
       ...answer,

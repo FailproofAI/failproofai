@@ -6,9 +6,10 @@
  * `~/Desktop/failproofai-harness-api-design.md` §11 for the strings.
  */
 import { optsFor, screenKit } from "../tui";
-import { isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE } from "./manifest";
+import { isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
 import { harnessSettingsPath, installHarnessHooks, uninstallHarnessHooks } from "./install";
 import {
+  adapterIntact,
   fetchHarnessPack,
   fetchHarnessRelease,
   forgetInstalledHarness,
@@ -67,6 +68,52 @@ function availableLines(release: HarnessRelease): string[] {
   );
 }
 
+type HookSite = InstalledHarnessRecord["hooks"][number];
+
+function priorManifest(record: InstalledHarnessRecord | undefined): HarnessManifest | null {
+  if (!record) return null;
+  try {
+    return parseHarnessManifest(record.manifest);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bring every hook site to `next`'s manifest. A site whose file or layout
+ * changed between versions has the old entries taken out of the OLD location
+ * first, and a scope the new version dropped is uninstalled and left out of
+ * the returned sites, so `remove` can still find every hook later. Writing is
+ * idempotent: a run that failed partway is simply run again.
+ */
+async function reconcileHookSites(
+  prior: HarnessManifest | null,
+  next: HarnessManifest,
+  sites: HookSite[],
+  binaryPath: () => Promise<string>,
+): Promise<{ sites: HookSite[]; errors: string[] }> {
+  const kept: HookSite[] = [];
+  const errors: string[] = [];
+  for (const site of sites) {
+    const newPath = harnessSettingsPath(next, site.scope, site.cwd);
+    try {
+      if (prior) {
+        const oldPath = harnessSettingsPath(prior, site.scope, site.cwd);
+        if (oldPath && (oldPath !== newPath || prior.install.schema !== next.install.schema)) {
+          uninstallHarnessHooks(prior, site.scope, site.cwd);
+        }
+      }
+      if (!newPath) continue;
+      installHarnessHooks(next, site.scope, site.scope === "user" ? await binaryPath() : "", site.cwd);
+      kept.push(site);
+    } catch (err) {
+      kept.push(site);
+      errors.push(`${newPath ?? site.scope}: ${errText(err)}`);
+    }
+  }
+  return { sites: kept, errors };
+}
+
 export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackDeps>): Promise<HarnessPackResult> {
   const kit = kitFor();
   const parsed = parseScope(args);
@@ -112,36 +159,38 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
   if (installed.state === "unreadable") return { lines: [kit.fail(installed.reason)], exitCode: 1 };
   const prior = installed.records[id];
   const cwd = (deps?.cwd ?? (() => process.cwd()))();
-  const hookSite = { scope, ...(scope === "project" ? { cwd } : {}) };
-  const hooks = [
-    ...(prior?.hooks ?? []).filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd)),
-    hookSite,
-  ];
-  const record: InstalledHarnessRecord = {
-    id,
-    version: release.tag,
-    ...(release.commit ? { commit: release.commit } : {}),
-    source: SOURCE,
-    manifest,
-    ...(fetched.adapter ? { adapter: { digest: fetched.adapter.digest } } : {}),
-    installedAt: new Date().toISOString(),
-    hooks,
-  };
+  const hookSite: HookSite = { scope, ...(scope === "project" ? { cwd } : {}) };
+  const others = (prior?.hooks ?? []).filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd));
+  // A new release replaces the one manifest every site shares, so every site
+  // moves with it; on the same release only the new site is written.
+  const sites = prior && prior.version === release.tag ? [hookSite] : [...others, hookSite];
+  const binaryPath = () => (deps?.binaryPath ? Promise.resolve(deps.binaryPath()) : defaultBinaryPath());
 
+  let reconciled: { sites: HookSite[]; errors: string[] };
   try {
     if (fetched.adapter) storeAdapter(fetched.adapter);
-    // The record first: a hook that fires before it exists would be answered
-    // as an unknown agent. Rolled back if the hooks cannot be written.
-    recordInstalledHarness(record);
-    const binaryPath = scope === "user" ? (deps?.binaryPath ? deps.binaryPath() : await defaultBinaryPath()) : "";
-    installHarnessHooks(manifest, scope, binaryPath, cwd);
+    reconciled = await reconcileHookSites(priorManifest(prior), manifest, sites, binaryPath);
   } catch (err) {
-    try {
-      if (prior) recordInstalledHarness(prior);
-      else forgetInstalledHarness(id);
-    } catch {
-      // The add already failed; the error below is the one to act on.
-    }
+    return { lines: [kit.fail(`Could not add ${id}: ${errText(err)}`)], exitCode: 1 };
+  }
+  // The record last, and only when every site took the new manifest: a prior
+  // record left in place means the next update retries what failed.
+  if (reconciled.errors.length > 0) {
+    return { lines: [kit.fail(`Could not add ${id}: ${reconciled.errors.join("; ")}`)], exitCode: 1 };
+  }
+  const keptSites = prior && prior.version === release.tag ? [...others, ...reconciled.sites] : reconciled.sites;
+  try {
+    recordInstalledHarness({
+      id,
+      version: release.tag,
+      ...(release.commit ? { commit: release.commit } : {}),
+      source: SOURCE,
+      manifest,
+      ...(fetched.adapter ? { adapter: { digest: fetched.adapter.digest } } : {}),
+      installedAt: new Date().toISOString(),
+      hooks: keptSites,
+    });
+  } catch (err) {
     return { lines: [kit.fail(`Could not add ${id}: ${errText(err)}`)], exitCode: 1 };
   }
 
@@ -235,25 +284,39 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
       rows.push(`  ${record.id}  no longer in ${SOURCE}; kept at ${record.version}`);
       continue;
     }
-    if (record.version === release.tag) continue;
+    const prior = priorManifest(record);
+    // Current only when its manifest still reads and its adapter is still on
+    // disk as recorded: the unavailable guard tells the user to run update, so
+    // update must be able to repair a missing adapter on the same release.
+    const intact = prior !== null && (!record.adapter || adapterIntact(record.adapter.digest));
+    if (record.version === release.tag && intact) continue;
     try {
       const fetched = await fetchHarnessPack(release, record.id);
       if (fetched.adapter) storeAdapter(fetched.adapter);
+      const binaryPath = () => (deps?.binaryPath ? Promise.resolve(deps.binaryPath()) : defaultBinaryPath());
+      const reconciled = await reconcileHookSites(prior, fetched.manifest, record.hooks ?? [], binaryPath);
+      if (reconciled.errors.length > 0) {
+        // The old record stays, so the next update retries every site.
+        rows.push(`✕ ${record.id}  could not update: ${reconciled.errors.join("; ")}`);
+        ok = false;
+        continue;
+      }
       const next: InstalledHarnessRecord = {
         ...record,
         version: release.tag,
         ...(release.commit ? { commit: release.commit } : {}),
         manifest: fetched.manifest,
         installedAt: new Date().toISOString(),
+        hooks: reconciled.sites,
       };
       if (fetched.adapter) next.adapter = { digest: fetched.adapter.digest };
       else delete next.adapter;
       recordInstalledHarness(next);
-      for (const site of record.hooks ?? []) {
-        const binaryPath = site.scope === "user" ? (deps?.binaryPath ? deps.binaryPath() : await defaultBinaryPath()) : "";
-        installHarnessHooks(fetched.manifest, site.scope, binaryPath, site.cwd);
-      }
-      rows.push(`  ${record.id}  updated ${record.version} → ${release.tag}`);
+      rows.push(
+        record.version === release.tag
+          ? `  ${record.id}  repaired at ${release.tag}`
+          : `  ${record.id}  updated ${record.version} → ${release.tag}`,
+      );
       changed = true;
     } catch (err) {
       rows.push(`✕ ${record.id}  could not update: ${errText(err)}`);

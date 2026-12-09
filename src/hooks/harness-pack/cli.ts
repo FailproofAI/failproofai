@@ -6,11 +6,13 @@
  * `~/Desktop/failproofai-harness-api-design.md` §11 for the strings.
  */
 import { optsFor, screenKit } from "../tui";
-import { isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
+import { isAbsolute } from "node:path";
+import { INSTALL_SCHEMAS, isTier1Id, harnessIdProblem, parseHarnessManifest, HARNESS_SOURCE, type HarnessManifest } from "./manifest";
 import { HarnessStrayError, harnessSettingsPath, installHarnessHooks, moveHarnessHooks, uninstallHarnessHooks, uninstallHarnessHooksAt } from "./install";
 import {
   adapterIntact,
   readHarnessRecord,
+  readHarnessSidecar,
   withHarnessLock,
   withSettingsFileLock,
   fetchHarnessPack,
@@ -179,6 +181,20 @@ async function reconcileHookSites(
   return { sites: kept, errors, strays };
 }
 
+/** What an unreadable record's sidecar still knows: its sites and the files they were written to. */
+function recoverFromSidecar(id: string): { hooks: HookSite[]; files: Stray[] } {
+  const sidecar = readHarnessSidecar(id);
+  const hooks = (sidecar.hooks ?? []).filter(
+    (s): s is HookSite =>
+      !!s && (s.scope === "user" || (s.scope === "project" && typeof s.cwd === "string" && isAbsolute(s.cwd))),
+  );
+  const files = (sidecar.files ?? []).filter(
+    (f): f is Stray =>
+      !!f && typeof f.path === "string" && isAbsolute(f.path) && (INSTALL_SCHEMAS as readonly string[]).includes(f.schema),
+  );
+  return { hooks, files };
+}
+
 /** Take this harness's hooks out of every recorded stray file. Returns the ones that could not be cleaned. */
 async function cleanStrays(manifest: HarnessManifest, strays: Stray[] | undefined): Promise<Stray[]> {
   const left: Stray[] = [];
@@ -211,6 +227,8 @@ async function withRecordFirst(
   next: InstalledHarnessRecord,
   prior: InstalledHarnessRecord | undefined,
   work: (priors: HarnessManifest[]) => Promise<Reconciled>,
+  /** A re-add recovering an unreadable record: never forgotten on failure, its sidecar is the only map of its hooks. */
+  recovering = false,
 ): Promise<Reconciled> {
   const nextKey = JSON.stringify([parseHarnessManifest(next.manifest), next.adapter?.digest ?? null]);
   const replaced = recordReleases(prior).filter((r) => JSON.stringify([r.manifest, r.adapter]) !== nextKey);
@@ -236,7 +254,7 @@ async function withRecordFirst(
   const strays = [...(next.strays ?? []), ...result.strays];
   if (result.errors.length > 0) {
     try {
-      if (!prior) forgetInstalledHarness(next.id);
+      if (!prior && !recovering) forgetInstalledHarness(next.id);
       else recordInstalledHarness({ ...pending, hooks: result.sites, ...(strays.length > 0 ? { strays } : {}) });
     } catch (err) {
       result.errors.push(`could not record the partial update: ${errText(err)}`);
@@ -310,7 +328,12 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
     failure = await withHarnessLock(id, async () => {
       const read = readHarnessRecord(id);
       const prior = read.state === "ok" ? read.record : undefined;
-      const others = (prior?.hooks ?? []).filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd));
+      // A record that exists but cannot be read is NOT a first install: its
+      // sidecar still knows every site and every file they were written to,
+      // so the re-add keeps them all, and old files no longer used are cleaned.
+      const recovered = read.state === "unreadable" ? recoverFromSidecar(id) : null;
+      const priorSites = prior?.hooks ?? recovered?.hooks ?? [];
+      const others = priorSites.filter((h) => !(h.scope === hookSite.scope && h.cwd === hookSite.cwd));
       // A new release replaces the one manifest every site shares, so every
       // site moves with it; on the same, settled release only the new one is written.
       const sameRelease = Boolean(prior && prior.version === release.tag && !prior.pending);
@@ -326,11 +349,30 @@ export async function addHarnessPack(args: string[], deps?: Partial<HarnessPackD
         hooks: [...others, hookSite],
         ...(prior?.strays?.length ? { strays: prior.strays } : {}),
       };
+      if (recovered) {
+        // Files the recovered sites no longer resolve to under this release
+        // may still hold hooks: recorded as strays, cleaned now or by update.
+        const live = new Set(next.hooks.map((s) => harnessSettingsPath(manifest, s.scope, s.cwd)));
+        const stale = recovered.files.filter((f) => !(live.has(f.path) && f.schema === manifest.install.schema));
+        if (stale.length > 0) next.strays = stale;
+      }
       if (fetched.adapter) storeAdapter(fetched.adapter);
-      const reconciled = await withRecordFirst(next, prior, async (priors) => {
-        const done = await reconcileHookSites(priors, manifest, sites, binaryPath);
-        return { ...done, sites: sameRelease ? [...others, ...done.sites] : done.sites };
-      });
+      const reconciled = await withRecordFirst(
+        next,
+        prior,
+        async (priors) => {
+          const done = await reconcileHookSites(priors, manifest, sites, binaryPath);
+          // Old files from a recovered record, cleaned only now that every
+          // site's new hooks are written; any left stay recorded as strays.
+          if (recovered && next.strays?.length && done.errors.length === 0) {
+            const left = await cleanStrays(manifest, next.strays);
+            if (left.length > 0) next.strays = left;
+            else delete next.strays;
+          }
+          return { ...done, sites: sameRelease ? [...others, ...done.sites] : done.sites };
+        },
+        recovered !== null,
+      );
       return reconciled.errors.length > 0 ? reconciled.errors.join("; ") : null;
     });
   } catch (err) {

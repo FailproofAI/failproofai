@@ -423,6 +423,35 @@ describe("the installed record", () => {
   });
 });
 
+describe("recovering an unreadable record", () => {
+  it("re-adds every earlier hook site from the sidecar, so remove still finds them all", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    await addHarnessPack(["adal", "--scope", "project"], deps);
+    const projectFile = join(scratch, "proj", ".adal", "settings.json");
+    writeFileSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json"), "{ corrupted");
+    // remove refuses and names the repair; the repair is a re-add at one scope.
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(1);
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    const hooks = readInstalledHarnesses().records.adal!.hooks;
+    expect(hooks).toEqual(expect.arrayContaining([{ scope: "user" }, { scope: "project", cwd: join(scratch, "proj") }]));
+    expect((await removeHarnessPack(["adal"])).exitCode).toBe(0);
+    for (const f of [settingsFile(), projectFile]) expect(readFileSync(f, "utf8")).not.toContain("--cli adal");
+  });
+
+  it("cleans the old file of a recovered site whose path the new release moved", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    writeFileSync(join(process.env.FAILPROOFAI_HARNESS_DIR!, "records", "adal.json"), "{ corrupted");
+    const moved = { ...ADAL, install: { ...(ADAL.install as object), scopes: { user: "~/.adal/hooks.json" } } };
+    publish("bbbbbbbbbbbb", [{ manifest: moved }]);
+    expect((await addHarnessPack(["adal"], deps)).exitCode).toBe(0);
+    expect(readFileSync(settingsFile(), "utf8")).not.toContain("--cli adal");
+    expect(readFileSync(join(home, ".adal", "hooks.json"), "utf8")).toContain("--cli adal");
+    expect(readInstalledHarnesses().records.adal?.pending).toBeUndefined();
+  });
+});
+
 describe("policy packs scoped to a harness", () => {
   it("accepts an installed harness id in --cli, and still refuses an unknown one", async () => {
     const { parseCliList } = await import("../../src/hooks/pack-cli");

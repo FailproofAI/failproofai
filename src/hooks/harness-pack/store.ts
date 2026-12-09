@@ -29,6 +29,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { harnessesDir } from "../fp-home";
 import { digestFor, packAssetUrl, resolveLatestTag } from "../pack-store";
@@ -175,6 +176,21 @@ function recordShapeProblem(r: Record<string, unknown>): string | null {
 export interface HarnessSidecar {
   respondAs?: string;
   events?: Record<string, { event: string; respondAs: string }>;
+  /** Where hooks were written, so a re-add after the record is lost keeps every site. */
+  hooks?: Array<{ scope: HarnessScope; cwd?: string }>;
+  /** Every settings file those sites resolve to, under each recorded release, with its layout. */
+  files?: Array<{ path: string; schema: string }>;
+}
+
+/** A site's settings file under one manifest, resolved as `install.ts` resolves it. */
+function siteFile(manifest: unknown, site: { scope: HarnessScope; cwd?: string }): { path: string; schema: string } | null {
+  const m = manifest as { install?: { scopes?: Record<string, unknown>; schema?: unknown } } | undefined;
+  const declared = m?.install?.scopes?.[site.scope];
+  const schema = m?.install?.schema;
+  if (typeof declared !== "string" || typeof schema !== "string") return null;
+  if (site.scope === "user" && declared.startsWith("~/")) return { path: resolve(homedir(), declared.slice(2)), schema };
+  if (site.scope === "project" && declared.startsWith("{cwd}/") && site.cwd) return { path: resolve(site.cwd, declared.slice(6)), schema };
+  return null;
 }
 
 export function readHarnessSidecar(id: string): HarnessSidecar {
@@ -208,7 +224,15 @@ function sidecarFor(record: InstalledHarnessRecord): HarnessSidecar | null {
       if (typeof event === "string") events[native] = { event, respondAs: m.respondAs };
     }
   }
-  return { respondAs: current.respondAs, events };
+  const files: Array<{ path: string; schema: string }> = [];
+  for (const m of [...(record.previous ?? []), current]) {
+    for (const site of record.hooks ?? []) {
+      const f = siteFile(m, site);
+      if (f && !files.some((x) => x.path === f.path && x.schema === f.schema)) files.push(f);
+    }
+  }
+  for (const s of record.strays ?? []) if (!files.some((x) => x.path === s.path && x.schema === s.schema)) files.push(s);
+  return { respondAs: current.respondAs, events, hooks: record.hooks ?? [], files };
 }
 
 /**

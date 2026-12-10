@@ -21,7 +21,10 @@
 # the release still succeeds.
 #
 # A pull request opened by GITHUB_TOKEN starts no workflow runs (GitHub drops
-# events that token causes), so the bump's checks run on `main` after it merges.
+# events that token causes). `main` requires the `CI gate` check, so such a pull
+# request waits until a person closes and reopens it, which starts its checks.
+# With the switch off, a person opens it from the printed link and its checks
+# run as usual.
 #
 # Usage: push-version-bump.sh <branch> <pr-title> [pr-body]
 #   <branch>  must be `version-bump/<something>`; anything else is refused.

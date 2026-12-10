@@ -34,7 +34,9 @@ function triggers(wf: Record<string, any>): Record<string, any> {
 function bash(script: string, env: Record<string, string>) {
   return spawnSync("bash", ["-c", script], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH ?? "", ...env },
+    // Next.js's types make NODE_ENV a required key of ProcessEnv, so a minimal
+    // env literal has to carry it.
+    env: { PATH: process.env.PATH ?? "", NODE_ENV: process.env.NODE_ENV, ...env },
   });
 }
 
@@ -110,6 +112,7 @@ describe("publish.yml: a stable dispatch needs its release", () => {
       encoding: "utf8",
       env: {
         PATH: `${bin}:${process.env.PATH ?? ""}`,
+        NODE_ENV: process.env.NODE_ENV,
         TAG: "v9.9.9",
         GITHUB_REPOSITORY: "FailproofAI/failproofai",
       },

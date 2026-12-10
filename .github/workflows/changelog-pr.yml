@@ -87,6 +87,9 @@ jobs:
           git add "$CHANGELOG"
           git commit -m "docs(changelog): $TAG release notes"
 
-          bash scripts/push-version-bump.sh "version-bump/changelog-$TAG" \
+          # Named after the notes too: a re-run with the same notes finds its branch and
+          # stops, while edited notes get a branch (and pull request) of their own.
+          NOTES_ID=$(git hash-object "$RUNNER_TEMP/release-notes.md" | cut -c1-8)
+          bash scripts/push-version-bump.sh "version-bump/changelog-$TAG-$NOTES_ID" \
             "docs(changelog): $TAG release notes" \
-            "Writes the GitHub Release notes of $TAG into $CHANGELOG as its $VERSION section. Opened by the release workflow after $TAG published."
+            "Writes the GitHub Release notes of $TAG into $CHANGELOG as its $VERSION section. Opened by the release workflow after $TAG published. If the notes were edited and the job re-run, a newer pull request carries them: close the older one."

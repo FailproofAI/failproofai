@@ -126,6 +126,24 @@ describe("scripts/changelog-from-release.py", () => {
     expect(write(text, "2.0.0", notes).text).toBe(text);
   });
 
+  it("closes a fence the notes leave open, so older sections survive a re-run", () => {
+    const older = "## 1.0.20 — 2026-12-03\n\n- older\n";
+    const notes = "- new\n\n```sh\nfp login\n";
+    const first = write(`${PREAMBLE}${older}`, "1.0.21", notes);
+    expect(first.text).toContain("```sh\nfp login\n```\n\n## 1.0.20");
+    const again = write(first.text, "1.0.21", notes);
+    expect(again.text).toBe(first.text);
+    expect(write(first.text, "1.0.21", "- other\n").text).toContain(older);
+  });
+
+  it("refuses a changelog with a fence that never closes, and leaves it as it was", () => {
+    const before = `${PREAMBLE}## 1.0.21 — 2026-12-04\n\n\`\`\`sh\nopen\n\n## 1.0.20 — 2026-12-03\n\n- older\n`;
+    const { ok, out, text } = write(before, "1.0.21", "- new\n");
+    expect(ok).toBe(false);
+    expect(out).toContain("never closed");
+    expect(text).toBe(before);
+  });
+
   it("drops the 'is on PyPI/npm' line the package workflows put on the release page", () => {
     for (const header of [
       "`fp-cloud-cli 0.0.5` is on PyPI: https://pypi.org/project/fp-cloud-cli/0.0.5/",
@@ -226,6 +244,9 @@ describe("the shared changelog job", () => {
     // A re-run on a later day must not change an unchanged section.
     expect(run).toContain("--json publishedAt --jq '.publishedAt[0:10]'");
     expect(run).toMatch(/changelog-from-release\.py "\$CHANGELOG" "\$VERSION" "\$RUNNER_TEMP\/release-notes\.md" "\$DATE"/);
+    // Edited notes get their own branch, so a re-run brings them to a pull request.
+    expect(run).toContain('git hash-object "$RUNNER_TEMP/release-notes.md"');
+    expect(run).toContain('"version-bump/changelog-$TAG-$NOTES_ID"');
     // publish.yml's preflight accepts an empty body when CHANGELOG.md has the notes.
     const skip = run.indexOf("grep -q '[^[:space:]]'");
     expect(skip).toBeGreaterThan(-1);

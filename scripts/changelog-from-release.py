@@ -49,8 +49,9 @@ class ChangelogError(Exception):
     """A message a maintainer can act on, printed without a traceback."""
 
 
-def _prose(lines: list[str]) -> list[bool]:
-    """For each line, whether it is prose rather than fenced code.
+def _prose(lines: list[str]) -> tuple[list[bool], str | None]:
+    """For each line, whether it is prose rather than fenced code; and the fence
+    still open after the last line, if any.
 
     A fence closes only on a bare run of its own character at least as long as the
     one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example.
@@ -71,13 +72,13 @@ def _prose(lines: list[str]) -> list[bool]:
             prose.append(False)
             continue
         prose.append(fence is None)
-    return prose
+    return prose, fence
 
 
 def clean_notes(raw: str) -> str:
     """The notes as they go into the changelog: no release-page header, headings demoted."""
     lines = _RELEASE_HEADER.sub("", raw.replace("\r\n", "\n"), count=1).split("\n")
-    prose = _prose(lines)
+    prose, unclosed = _prose(lines)
 
     # ponytail: a `## ` line inside fenced code is kept as is. This script skips it, but
     # line-based readers (release-announcement.mjs) still see a boundary; indent it if that bites.
@@ -92,7 +93,9 @@ def clean_notes(raw: str) -> str:
     notes = "\n".join(lines).strip()
     if not notes:
         raise ChangelogError("the release notes are empty; nothing to write")
-    return notes
+    # Closed where the notes end, as the release page renders it: left open, it
+    # would turn every older section below it into code.
+    return f"{notes}\n{unclosed}" if unclosed else notes
 
 
 def write_section(text: str, version: str, notes: str, date: str) -> str:
@@ -100,8 +103,12 @@ def write_section(text: str, version: str, notes: str, date: str) -> str:
     block = f"## {version} — {date}\n\n{notes}\n"
     lines = text.split("\n")
     offsets = list(accumulate((len(line) + 1 for line in lines), initial=0))
+    prose, unclosed = _prose(lines)
+    if unclosed:
+        # Every heading after it reads as code, so a replacement could drop them all.
+        raise ChangelogError(f"a code fence ({unclosed}) in the changelog is never closed; close it, then re-run")
     # Section headings, never a `## ` line inside a fenced example.
-    heads = [i for i, (line, ok) in enumerate(zip(lines, _prose(lines))) if ok and _ANY_SECTION.match(line)]
+    heads = [i for i, (line, ok) in enumerate(zip(lines, prose)) if ok and _ANY_SECTION.match(line)]
     mine = re.compile(rf"##[ \t]+{re.escape(version)}(?=[ \t]|$)")
     found = next((i for i in heads if mine.match(lines[i])), None)
     if found is not None:

@@ -212,7 +212,9 @@ describe.each(PACKAGES)("$workflow — version management", ({ dist, workflow, v
     const guard = bump.indexOf(`python3 scripts/python-version.py resolve ${versionFile}`);
     expect(guard).toBeGreaterThan(bump.indexOf("git checkout -B main origin/main"));
     expect(guard).toBeLessThan(bump.indexOf(`python3 scripts/python-version.py write ${versionFile}`));
-    expect(bump).toMatch(/if \[ "\$CURRENT" != "\$PUBLISHED" \]; then[\s\S]*?exit 0/);
+    // The exit is inside that branch, before its own `fi`.
+    const branch = bump.match(/if \[ "\$CURRENT" != "\$PUBLISHED" \]; then\n([\s\S]*?)\n\s*fi\n/);
+    expect(branch?.[1]).toMatch(/^\s*exit 0$/m);
   });
 
   it("refuses a version PyPI has already taken, before anything is built", () => {

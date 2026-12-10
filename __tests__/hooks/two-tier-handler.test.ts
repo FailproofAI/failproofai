@@ -25,9 +25,9 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { loadPolicyPackFixture } from "../helpers/policy-pack-fixture";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { IntegrationType } from "../../src/hooks/types";
 import type { JevRequest, JevResponse } from "../../src/hooks/semantic/types";
 import type { JevConfig } from "../../src/hooks/semantic/jev-config";
@@ -435,6 +435,20 @@ describe("opt-in", () => {
     await run("UserPromptSubmit", { prompt: "hello" });
     await run("SessionStart", {});
     expect(jevCalls).toHaveLength(0);
+  });
+
+  it("a harness pack's call selects semantic packs by its OWN id, not the protocol it answers in", async () => {
+    jevConfig = CFG;
+    const adal = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8"));
+    const records = join(home, ".failproofai", "harnesses", "records");
+    mkdirSync(records, { recursive: true });
+    writeFileSync(join(records, "adal.json"), JSON.stringify({
+      id: "adal", version: "abc123def456", source: "FailproofAI/harnesses", manifest: adal,
+      installedAt: "2026-12-09T00:00:00.000Z", hooks: [{ scope: "user" }],
+    }));
+    await run("PreToolUse", { tool_name: "bash", tool_input: { command: "rm -rf build" } }, "adal" as IntegrationType);
+    expect(startJevReview).toHaveBeenCalled();
+    expect(vi.mocked(startJevReview).mock.calls[0][1]).toMatchObject({ cli: "adal" });
   });
 
   it("PermissionRequest is a gate and is reviewed", async () => {

@@ -309,7 +309,9 @@ async function withRecordFirst(
   const releaseHistory = mergeReleaseHistory(prior, next);
   // A prior release whose manifest no longer validates has no locations in
   // `recordReleases`; read them off the raw manifest so they are cleaned.
-  const lost = prior ? unparseableReleaseFiles(prior) : [];
+  // Only files the new release does not write itself: a live file recorded as
+  // a stray would be cleaned by the next retry BEFORE its hooks are rewritten.
+  const lost = prior ? staleFiles(unparseableReleaseFiles(prior), next.hooks, parseHarnessManifest(next.manifest)) : [];
   if (lost.length > 0) {
     next.strays = [...(next.strays ?? []), ...lost.filter((l) => !(next.strays ?? []).some((s) => s.path === l.path && s.schema === l.schema))];
   }
@@ -644,7 +646,12 @@ export async function refreshHarnessPacks(deps?: Partial<HarnessPackDeps>): Prom
         else delete next.adapter;
         // Hooks a failed earlier update could not take back: cleaned first,
         // and any still uncleanable stay recorded.
-        const strays = current ? await cleanStrays(current, record.strays) : record.strays ?? [];
+        // Never a file this release still writes (a stray an older version
+        // recorded may name one): cleaned here, before the new hooks are
+        // written, it would leave the site with none if this update fails.
+        const strays = current
+          ? await cleanStrays(current, staleFiles(record.strays ?? [], record.hooks ?? [], current))
+          : record.strays ?? [];
         if (strays.length > 0) next.strays = strays;
         else delete next.strays;
         // A recorded manifest that no longer parses: its locations come from

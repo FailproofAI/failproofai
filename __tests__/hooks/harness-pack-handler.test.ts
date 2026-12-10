@@ -221,6 +221,17 @@ describe("a harness pack on the hook path", () => {
     expect(out.evaluation?.decision).toBe("deny");
   });
 
+  it("a forced deny with no payload (the outer exception path) keeps the named release's protocol", async () => {
+    const older = { ...ADAL, respondAs: "goose", events: { ...(ADAL.events as object), BeforeTool: "PreToolUse" } };
+    install({ adal: record(ADAL, { previous: [older], previousAdapters: [null], previousVersions: ["0ld0ld0ld0ld"] }) });
+    const out = await evaluateHookEvent("BeforeTool", "adal", "", {
+      forceDecision: { decision: "deny", reason: "could not evaluate" },
+      harnessRelease: "0ld0ld0ld0ld",
+    });
+    expect(parse(out.stdout)).toMatchObject({ decision: "block" });
+    expect(out.stdout).not.toContain("hookSpecificOutput");
+  });
+
   it("keeps a forced deny for an event the pack does not map", async () => {
     const out = await evaluateHookEvent("SomethingNew", "adal", call("bash", { command: "ls" }), {
       forceDecision: { decision: "deny", reason: "daemon unreachable" },

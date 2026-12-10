@@ -481,6 +481,25 @@ describe("recovering an unreadable record", () => {
     expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
   });
 
+  it("keeps the hooks through two failed updates over an invalid previous manifest", async () => {
+    publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
+    await addHarnessPack(["adal"], deps);
+    const next = { ...ADAL, events: { ...(ADAL.events as object), SessionStart: "SessionStart" } };
+    const record = readInstalledHarnesses().records.adal!;
+    recordInstalledHarness({
+      ...record, version: "bbbbbbbbbbbb", manifest: next as never, pending: true,
+      previous: [{ ...(record.manifest as object), apiVersion: 99 }] as never, previousVersions: ["aaaaaaaaaaaa"],
+    });
+    publish("bbbbbbbbbbbb", [{ manifest: next }]);
+    const settings = JSON.parse(readFileSync(settingsFile(), "utf8"));
+    settings.hooks.SessionStart = { not: "a list" };
+    writeFileSync(settingsFile(), JSON.stringify(settings));
+    expect((await refreshHarnessPacks(deps)).ok).toBe(false);
+    expect((await refreshHarnessPacks(deps)).ok).toBe(false);
+    expect(readFileSync(settingsFile(), "utf8")).toContain("--cli adal");
+    expect(readInstalledHarnesses().records.adal?.strays ?? []).toEqual([]);
+  });
+
   it("keeps the hooks when an invalid current manifest is re-added at the same path", async () => {
     publish("aaaaaaaaaaaa", [{ manifest: ADAL }]);
     await addHarnessPack(["adal"], deps);

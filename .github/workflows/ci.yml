@@ -993,3 +993,46 @@ jobs:
           max_attempts: 2
           timeout_minutes: 10
           command: bun run test:e2e
+
+  # THE required status check (FailproofAI/agenteye#1677). Register this name, and only
+  # this name, in the ruleset for `main`: a job or matrix leg can be renamed or added
+  # without touching the ruleset, and this still reports on every pull request.
+  #
+  # `if: always()` and nothing else. A required check that is skipped counts as
+  # passed, so a condition here would let a pull request merge with nothing tested.
+  # Every job above is listed in `needs`; __tests__/ci/ci-gate.test.ts fails when one
+  # is missing.
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - quality
+      - rust-quality
+      - fp-cloud-cli
+      - failproofai-sdk
+      - failproofai-sdk-integrations
+      - failproofai-ts-sdk
+      - failproofai-ts-sdk-integrations
+      - test
+      - build
+      - docs
+      - test-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job's result
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "Job results: ${RESULTS}"
+          # An allowlist, on purpose: a job that never ran (`cancelled`, or a result
+          # GitHub adds later) must not read as a pass. Nothing above is skipped
+          # today; `skipped` is allowed so a job given a condition later still works.
+          for r in ${RESULTS}; do
+            if [[ "${r}" != "success" && "${r}" != "skipped" ]]; then
+              echo "::error::CI did not pass: a job reported '${r}'. See the jobs above."
+              exit 1
+            fi
+          done
+          echo "Every job passed."

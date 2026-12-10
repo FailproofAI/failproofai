@@ -46,10 +46,26 @@ name: Publish to npm
 # dispatched ref's copy of this file, so every check in it can be deleted on a
 # branch, and npm matches only the workflow's FILENAME. The protection rules on
 # `npm-failproofai` (repo Settings -> Environments) are therefore the real gate
-# on who can publish: required reviewers, and/or deployment branches — which
-# must then admit the `v*` tags a release runs on, and any branch that should
-# still ship `next` builds. GitHub creates a missing environment implicitly,
-# WITHOUT protection rules, so set it up by hand.
+# on who can publish (FailproofAI/agenteye#1671):
+#
+#     Required reviewers:   the `engineers` team
+#     Prevent self-review:  on    <- whoever started the run cannot approve it
+#     Admin bypass:         off
+#     Deployment branches:  any   <- `next` builds ship from feature branches
+#
+# Every publish, `next` included, waits for a second person to approve the
+# `publish` job. Deployment branches stay open because a dist-tag is not part of
+# the trusted-publisher entry: a branch's copy of this file can ask for `latest`,
+# so the reviewer, not the ref, is what stands between a branch and `latest`.
+# Read the ref and the dist-tag in the run before approving. GitHub creates a
+# missing environment implicitly, WITHOUT protection rules, so set it up by hand.
+#
+# Stable tags (`v` and a version with no `-`) are protected by the tag ruleset
+# `failproofai-release-tags`: only a repository admin creates, moves or deletes
+# one, which is what cutting a release on the Releases page does. This
+# workflow's token cannot, so a dispatch never creates a stable release; it can
+# only re-run one that exists. Prerelease tags (`v1.2.3-beta.4`) stay open: a
+# branch build creates its own.
 on:
   release:
     types: [published]
@@ -196,6 +212,27 @@ jobs:
           echo "Release tag: v$PUBLISH_VERSION (prerelease: $IS_PRERELEASE)"
           echo "Next version: $NEXT_VERSION"
           echo "Dry run: $DRY_RUN"
+
+      # Stable tags are admin-only (the tag ruleset `failproofai-release-tags`,
+      # see the top of this file), and this workflow's token is not an admin.
+      # `release-assets` would otherwise build the whole matrix and only then
+      # fail to create the tag. A dispatch can re-run a stable release that
+      # exists; cutting one is a person's job on the Releases page, which runs
+      # this workflow by itself. A dry run attaches nothing, so it may go on.
+      - name: Require the stable release to exist
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          steps.version.outputs.is_prerelease == 'false' &&
+          !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            echo "::error::$TAG has no release. Stable tags are protected: an admin cuts the release on the Releases page, and that runs this workflow by itself. A dispatch can only re-run a stable release that exists."
+            exit 1
+          fi
+          echo "$TAG has a release; this dispatch re-runs it."
 
       # npm refuses to overwrite a published version, and the root package is
       # the LAST thing this pipeline publishes — so without this check a burned

@@ -2,6 +2,10 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Features
+
+- Add a machine-wide `daemon.on_unavailable` (`"deny"` | `"allow"`, default `"deny"`) operator setting in `~/.failproofai/config.json`, configurable via `failproofai config --on-unavailable [deny|allow]`, so operators can choose to fail open when `failproofaid` is unreachable, times out, or returns no usable verdict across the CLI hook path, the OpenClaw plugin, and the Hermes plugin (where per-profile `failure_mode` still overrides it); every fail-open allow logs at error level, records an `allow-unchecked` decision with `failureKind` in `hook-activity`, and is surfaced in `failproofai config --status`, while `protocol-mismatch` remains a hard deny (#1028)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

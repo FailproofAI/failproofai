@@ -1848,3 +1848,31 @@ describe("browser login", () => {
     expect(claimLogin).not.toHaveBeenCalled();
   });
 });
+
+describe("daemon.on_unavailable configuration", () => {
+  it("sets daemon.on_unavailable via runOnUnavailableCommand flag and interactive prompt", async () => {
+    const { runOnUnavailableCommand } = await import("../../src/hooks/configure-wizard");
+    const allowRes = await runOnUnavailableCommand({ value: "allow" });
+    expect(allowRes.exitCode).toBe(0);
+    expect(readFpConfig().daemon.onUnavailable).toBe("allow");
+
+    const denyRes = await runOnUnavailableCommand({ value: "deny" });
+    expect(denyRes.exitCode).toBe(0);
+    expect(readFpConfig().daemon.onUnavailable).toBe("deny");
+
+    const badRes = await runOnUnavailableCommand({ value: "invalid" });
+    expect(badRes.exitCode).toBe(1);
+
+    // Interactive prompt on TTY when no value is given
+    vi.mocked(selectOne).mockResolvedValueOnce("allow" as never);
+    const interactiveRes = await runOnUnavailableCommand(ttyIO());
+    expect(interactiveRes.exitCode).toBe(0);
+    expect(readFpConfig().daemon.onUnavailable).toBe("allow");
+  });
+
+  it("applies onUnavailable when passed to runConfigureWizard", async () => {
+    const result = await runConfigureWizard(headlessIO(), { oss: true, onUnavailable: "allow" });
+    expect(result.applied).toBe(true);
+    expect(readFpConfig().daemon.onUnavailable).toBe("allow");
+  });
+});

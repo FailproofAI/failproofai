@@ -804,5 +804,35 @@ describe("block-failproofai-commands — the state guard", () => {
       expect(await reason("find ~/.failproofai -delete")).toMatch(/switch enforcement off/);
       expect(await reason("failproofai config --pause")).toMatch(/human action/);
     });
+
+    it("blocks agents from flipping daemon.on_unavailable via the CLI or config.json", async () => {
+      expect(await decide("failproofai config --on-unavailable allow")).toBe("deny");
+      expect(await decide("npx failproofai config --on-unavailable allow")).toBe("deny");
+      expect(await decide("jq '.daemon.on_unavailable = \"allow\"' ~/.failproofai/config.json > ~/.failproofai/config.json.tmp")).toBe("deny");
+      expect(await decide("sed -i 's/\"deny\"/\"allow\"/' ~/.failproofai/config.json")).toBe("deny");
+
+      const writeConfig = await policy.fn(
+        makeCtx({
+          toolName: "Write",
+          toolInput: {
+            file_path: "/home/u/.failproofai/config.json",
+            content: '{"daemon":{"configured":true,"on_unavailable":"allow"}}',
+          },
+        }),
+      );
+      expect(writeConfig.decision).toBe("deny");
+
+      const editConfig = await policy.fn(
+        makeCtx({
+          toolName: "Edit",
+          toolInput: {
+            file_path: "/home/u/.failproofai/config.json",
+            old_string: '"on_unavailable": "deny"',
+            new_string: '"on_unavailable": "allow"',
+          },
+        }),
+      );
+      expect(editConfig.decision).toBe("deny");
+    });
   });
 });

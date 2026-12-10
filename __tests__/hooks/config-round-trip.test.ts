@@ -22,6 +22,7 @@ import { configFile, credentialsFile } from "../../src/hooks/fp-home";
 import {
   readConfig,
   readConfigRaw,
+  readDaemonOnUnavailable,
   writeConfig,
   updateConfig,
   readCredentials,
@@ -346,5 +347,42 @@ describe("config.json agents: the remembered answer to \"which agents should fai
     expect(isAgentTraced("goose")).toBe(false);
     // An empty selection is a real choice, not "no selection".
     expect(isAgentTraced("claude", { ...readConfig(), agents: { selected: [], seen: [] } })).toBe(false);
+  });
+});
+
+describe("config.json daemon.on_unavailable", () => {
+  it("defaults to deny when absent and writes no on_unavailable key on a default install", () => {
+    writeConfig(structuredClone(DEFAULT_CONFIG), {});
+    expect(readFile(configFile()).daemon).toEqual({ configured: false });
+    expect(readConfig().daemon.onUnavailable).toBeUndefined();
+    expect(readDaemonOnUnavailable()).toBe("deny");
+  });
+
+  it("round-trips allow and deny, and survives unrelated updateConfig patches", () => {
+    updateConfig({ daemon: { configured: true, onUnavailable: "allow" } });
+    expect(readFile(configFile()).daemon).toEqual({ configured: true, on_unavailable: "allow" });
+    expect(readConfig().daemon).toEqual({ configured: true, onUnavailable: "allow" });
+    expect(readDaemonOnUnavailable()).toBe("allow");
+
+    // Unrelated update preserves daemon.on_unavailable
+    updateConfig({ daemon: { configured: true } });
+    expect(readFile(configFile()).daemon).toEqual({ configured: true, on_unavailable: "allow" });
+    expect(readDaemonOnUnavailable()).toBe("allow");
+
+    updateConfig({ daemon: { onUnavailable: "deny" } });
+    expect(readFile(configFile()).daemon).toEqual({ configured: true, on_unavailable: "deny" });
+    expect(readDaemonOnUnavailable()).toBe("deny");
+  });
+
+  it("treats unknown or malformed on_unavailable values as deny", () => {
+    for (const bad of ["open", "true", true, 1, null, {}, []]) {
+      seedConfig({
+        mode: { kind: "oss" },
+        daemon: { configured: true, on_unavailable: bad },
+        audit: { auto: false, interval_days: 7 },
+      });
+      expect(readConfig().daemon.onUnavailable).toBeUndefined();
+      expect(readDaemonOnUnavailable()).toBe("deny");
+    }
   });
 });

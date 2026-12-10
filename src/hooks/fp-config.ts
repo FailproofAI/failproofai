@@ -268,6 +268,12 @@ export function writeVersionFile(
  */
 export type Mode = "oss" | "cloud";
 
+/**
+ * Operator setting for what happens when a hook gets no verdict from
+ * `failproofaid`: `"deny"` (default when absent) or `"allow"`.
+ */
+export type DaemonOnUnavailable = "deny" | "allow";
+
 export interface FpConfig {
   mode: Mode;
   daemon: {
@@ -279,6 +285,11 @@ export interface FpConfig {
      * and a stale one would misreport which daemon a machine is running.
      */
     configured: boolean;
+    /**
+     * What a hook does when `failproofaid` gives no usable verdict
+     * (`unreachable`, `timeout`, or `invalid`). Absent means `"deny"`.
+     */
+    onUnavailable?: DaemonOnUnavailable;
   };
   collector: {
     sessions: boolean;
@@ -584,7 +595,14 @@ export function projectConfig(parsed: Record<string, unknown>): FpConfig {
       // so the parse failed, the whole function fell to its defaults, and the
       // assertion passed without the branch ever running.
       mode: mode === "cloud" ? "cloud" : "oss",
-      daemon: { configured: daemon.configured === true },
+      daemon: {
+        configured: daemon.configured === true,
+        ...(daemon.on_unavailable === "allow"
+          ? { onUnavailable: "allow" as const }
+          : daemon.on_unavailable === "deny"
+            ? { onUnavailable: "deny" as const }
+            : {}),
+      },
       collector: {
         sessions: collector.sessions === true,
         hooks: collector.hooks !== false,
@@ -655,6 +673,7 @@ export function projectConfig(parsed: Record<string, unknown>): FpConfig {
 const OWNED_CONFIG_KEYS: readonly (readonly string[])[] = [
   ["mode", "kind"],
   ["daemon", "configured"],
+  ["daemon", "on_unavailable"],
   ["collector", "sessions"],
   ["collector", "hooks"],
   ["collector", "hooks_verbosity"],
@@ -732,7 +751,12 @@ export function writeConfig(config: FpConfig, raw?: Record<string, unknown>): vo
   const c = config.collector;
   const out: Record<string, unknown> = {
     mode: { kind: config.mode },
-    daemon: { configured: config.daemon.configured },
+    daemon: {
+      configured: config.daemon.configured,
+      ...(config.daemon.onUnavailable !== undefined
+        ? { on_unavailable: config.daemon.onUnavailable }
+        : {}),
+    },
     collector: {
       sessions: c.sessions,
       hooks: c.hooks,
@@ -829,6 +853,20 @@ export function updateConfig(patch: {
   };
   writeConfig(next, raw);
   return next;
+}
+
+/**
+ * Read the machine-wide `daemon.on_unavailable` setting (`"deny"` | `"allow"`).
+ *
+ * Absent, unrecognised, or unreadable config always means `"deny"`.
+ */
+export function readDaemonOnUnavailable(config?: FpConfig): DaemonOnUnavailable {
+  try {
+    const resolved = config ?? readConfig();
+    return resolved.daemon.onUnavailable === "allow" ? "allow" : "deny";
+  } catch {
+    return "deny";
+  }
 }
 
 /**

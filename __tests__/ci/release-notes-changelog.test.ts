@@ -136,6 +136,17 @@ describe("scripts/changelog-from-release.py", () => {
     expect(write(first.text, "1.0.21", "- other\n").text).toContain(older);
   });
 
+  it("closes an open fence at its own indentation, and takes ```x``` on one line for inline code", () => {
+    const older = "## 1.0.20 — 2026-12-03\n\n- older\n";
+    // In a list item, the closer stays inside the item.
+    const listed = write(`${PREAMBLE}${older}`, "1.0.21", "- Example\n\n  ```sh\n  fp login\n");
+    expect(listed.text).toContain("  ```sh\n  fp login\n  ```\n\n## 1.0.20");
+    // Inline code is not a fence: nothing is appended, and a re-run keeps older sections.
+    const inline = write(`${PREAMBLE}${older}`, "1.0.21", "```example``` is inline\n");
+    expect(inline.text).toBe(`${PREAMBLE}## 1.0.21 — 2026-12-09\n\n\`\`\`example\`\`\` is inline\n\n${older}`);
+    expect(write(inline.text, "1.0.21", "- other\n").ok).toBe(true);
+  });
+
   it("refuses a changelog with a fence that never closes, and leaves it as it was", () => {
     const before = `${PREAMBLE}## 1.0.21 — 2026-12-04\n\n\`\`\`sh\nopen\n\n## 1.0.20 — 2026-12-03\n\n- older\n`;
     const { ok, out, text } = write(before, "1.0.21", "- new\n");

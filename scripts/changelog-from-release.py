@@ -41,7 +41,7 @@ from itertools import accumulate
 # The header the package workflows write above the notes on the release page.
 _RELEASE_HEADER = re.compile(r"\A\s*`[^`\n]+` is on (?:PyPI|npm): \S+[ \t]*\n(?:[ \t]*\n)*(?:---[ \t]*(?:\n|\Z))?")
 _HEADING = re.compile(r"^(#{1,6})(?=\s|$)")
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})")
 _ANY_SECTION = re.compile(r"^##[ \t]")
 
 
@@ -51,21 +51,24 @@ class ChangelogError(Exception):
 
 def _prose(lines: list[str]) -> tuple[list[bool], str | None]:
     """For each line, whether it is prose rather than fenced code; and the fence
-    still open after the last line, if any.
+    still open after the last line (its indentation and marker), if any.
 
     A fence closes only on a bare run of its own character at least as long as the
-    one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example.
+    one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example. A backtick
+    run with another backtick after it on the line (```` ```x``` ````) is inline code.
     """
     prose: list[bool] = []
     fence: str | None = None
     for line in lines:
         marker = _FENCE.match(line)
+        run = marker.group(2) if marker else ""
         if fence is None:
-            fence = marker.group(1) if marker else None
+            if marker and not (run[0] == "`" and "`" in line[marker.end() :]):
+                fence = marker.group(0)
         elif (
             marker
-            and marker.group(1)[0] == fence[0]
-            and len(marker.group(1)) >= len(fence)
+            and run[0] == fence.lstrip()[0]
+            and len(run) >= len(fence.lstrip())
             and not line[marker.end() :].strip()
         ):
             fence = None

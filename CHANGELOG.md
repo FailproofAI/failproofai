@@ -4,7 +4,7 @@
 
 ### Docs
 
-- Clarify how `fp login` signs in, and update the security checklist (#1156)
+- Clarify how `fp login` signs in, and update the security checklist (#1158)
 
 ### Fixes
 

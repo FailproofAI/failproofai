@@ -145,6 +145,9 @@ describe("scripts/changelog-from-release.py", () => {
     const inline = write(`${PREAMBLE}${older}`, "1.0.21", "```example``` is inline\n");
     expect(inline.text).toBe(`${PREAMBLE}## 1.0.21 — 2026-12-09\n\n\`\`\`example\`\`\` is inline\n\n${older}`);
     expect(write(inline.text, "1.0.21", "- other\n").ok).toBe(true);
+    // An indented fence on the first line keeps its indentation, level with its closer.
+    const indented = write(`${PREAMBLE}${older}`, "1.0.21", "\n    ```sh\n    fp login\n");
+    expect(indented.text).toContain("## 1.0.21 — 2026-12-09\n\n    ```sh\n    fp login\n    ```\n\n## 1.0.20");
   });
 
   it("refuses a changelog with a fence that never closes, and leaves it as it was", () => {

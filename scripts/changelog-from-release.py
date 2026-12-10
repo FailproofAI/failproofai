@@ -93,7 +93,9 @@ def clean_notes(raw: str) -> str:
             for line, ok in zip(lines, prose)
         ]
 
-    notes = "\n".join(lines).strip()
+    # Blank lines go, not the first line's indentation: an indented fence keeps its
+    # opener level with the closer added below.
+    notes = re.sub(r"\A(?:[ \t]*\n)+", "", "\n".join(lines)).rstrip()
     if not notes:
         raise ChangelogError("the release notes are empty; nothing to write")
     # Closed where the notes end, as the release page renders it: left open, it

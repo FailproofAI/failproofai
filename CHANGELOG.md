@@ -4,7 +4,7 @@
 
 ### Docs
 
-- `fp login` no longer says it signs in with SSO (it signs in the way the dashboard does), and the security checklist asks you to review members, keys and permissions rather than audit changes (#PRNUM)
+- `fp login` no longer says it signs in with SSO (it signs in the way the dashboard does), and the security checklist asks you to review members, keys and permissions rather than audit changes (#1156)
 
 ### Fixes
 

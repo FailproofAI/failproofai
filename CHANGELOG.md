@@ -2,6 +2,10 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Docs
+
+- Clarify how `fp login` signs in, and update the security checklist (#1158)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

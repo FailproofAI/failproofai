@@ -53,6 +53,10 @@ describe("CI gate", () => {
     expect(gate.if).toBe("always()");
   });
 
+  it("holds a token with no permissions", () => {
+    expect(gate.permissions).toEqual({});
+  });
+
   it("waits for every other job in ci.yml", () => {
     const others = Object.keys(ci.jobs).filter((id) => id !== "ci-gate").sort();
     expect([...(gate.needs ?? [])].sort()).toEqual(others);

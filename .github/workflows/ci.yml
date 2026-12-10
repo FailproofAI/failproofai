@@ -1005,6 +1005,8 @@ jobs:
   ci-gate:
     name: CI gate
     if: always()
+    # It reads only `needs`, so its token gets no permission at all.
+    permissions: {}
     needs:
       - quality
       - rust-quality

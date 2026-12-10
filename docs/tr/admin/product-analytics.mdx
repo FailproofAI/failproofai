@@ -1,61 +1,61 @@
 ---
 title: "Ürün analitikleri"
-description: "Failproof AI Cloud'un kendisi hakkında gönderdiği kullanım telemetrisi, hiçbir zaman toplanmayan veriler ve bunu kapatma yöntemi."
+description: "Failproof AI Cloud'un kendisi hakkında gönderdiği kullanım telemetrisi, hiçbir zaman toplandığı şey ve bunu kapatma yönteminin açıklaması."
 icon: "chart-no-axes-column"
 ---
 
-Failproof AI Cloud, **yazılımın kendisi hakkında** kullanım telemetrisi verilerini bakımcılarına gönderir. Bu hiçbir zaman aracılarınızın verilerini içermez. Kendi barındırılan bir kurulumda varsayılan olarak açıktır ve bunu kapatabilirsiniz.
+Failproof AI Cloud, **yazılım hakkında** kullanım telemetrisi verilerini bakımcılarına gönderir. Hiçbir zaman aracılarınızın verisini içermez. Kendi barındırılan kurulumda varsayılan olarak açıktır ve bunu kapatabilirsiniz.
 
 ## Neler toplanır
 
-Her olay beş boyut taşır ve hiçbir kişiye ait bilgi içermez:
+Her olay beş boyut taşır ve hiçbir kişiye ait tanımlayıcı bilgi içermez:
 
 | Boyut | Örnek | Nedir |
 | --- | --- | --- |
-| `product` | `agenteye` | Hangi ürün tarafından gönderildi |
-| `component` | `dashboard`, `server`, `cli` | Ürünün hangi bölümü tarafından gönderildi |
-| `app_version` | `0.0.1-beta.81` | Çalıştırılan derleme |
-| `deployment_kind` | `self_hosted` | Bunun müşteri kurulumu, demo, QA veya geliştirici makinesi olup olmadığı |
-| `org_id` | bir UUID | Eylemin hangi organizasyonda gerçekleştiği, opak bir tanımlayıcı olarak |
+| `product` | `agenteye` | Hangi ürün gönderdi |
+| `component` | `dashboard`, `server`, `cli` | Ürünün hangi bölümü gönderdi |
+| `app_version` | `0.0.1-beta.81` | Çalıştığınız yapı |
+| `deployment_kind` | `self_hosted` | Bunun müşteri kurulumu, demo, QA veya geliştirme makinesi olup olmadığı |
+| `org_id` | bir UUID | İşlemin gerçekleştiği organizasyon, opak bir tanımlayıcı olarak |
 
-Bunlara ek olarak, olaylar **ne kullanıldığını kaydeder, hiçbir zaman içinde ne olduğunu değil**: hangi sayfa görüntülendi (`/:org/sessions/:id` gibi bir rota deseni olarak, gerçek URL değil), kaç tür filtre uygulandı, bir eylem başarılı oldu mu ve ne kadar sürdü.
+Bunlara ek olarak, olaylar **neyin kullanıldığını kaydeder, hiçbir zaman içinde neler olduğunu değil**: hangi sayfanın görüntülendiği (asıl URL değil, `/:org/sessions/:id` gibi bir rota deseni olarak), kaç ve hangi türde filtrenin uygulandığı, bir işlemin başarılı olup olmadığı ve ne kadar sürdüğü.
 
-Slack uygulaması, çalışma alanı bağlantıları ve bağlantı kesmeleri, hesap bağlantıları, sorulan sorular, paylaşılan grafikler, onay kararları ve sabit bir kategoriye göre başarısızlıkları kaydeder. Hiçbir zaman Slack çalışma alanı, kullanıcı veya kanal kimliklerini, e-postaları, soruları, yanıtları, SQL'i veya token'ları içermez.
+Slack uygulaması çalışma alanı bağlantıları ve bağlantı kesmeleri, hesap bağlantıları, sorulan sorular, paylaşılan grafikler, onay kararları ve sabit bir kategoriye göre gruplandırılmış başarısızlıkları kaydeder. Hiçbir zaman Slack çalışma alanı, kullanıcı veya kanal kimliklerini, e-posta, soruları, yanıtları, SQL'i veya token'ları içermez.
 
 ### Kuruluşunuzun adı
 
-Opak `org_id`'nin yanı sıra, kuruluşunuzun adını, URL slug'ını ve pano adresini bir kez kaydediyoruz; her olay yerine bir kuruluş kaydında. Bu, bir deseni benimseme konusunda baktığımızda veya bildirdiğiniz bir sorunu araştırırken hangi hesaba ait olduğunu söylemek için kullanılır. Bu, ürünün siz hakkında gönderdiği tek tanımlayıcı bilgidir.
+Opak `org_id` ile birlikte, kuruluşunuzun adını, URL slug'ını ve pano adresini bir kez, her olay yerine bir kuruluş kaydında kaydederiz. Bu, bir deseni hangi hesaba ait olduğunu belirlemek için benimseme veya rapor ettiğiniz bir sorunu araştırırken bize yardımcı olur. Bu, ürünün sizi hakkında gönderdiği tek tanımlayıcı bilgi parçasıdır.
 
 ### Kullanım toplamlarınız
 
-Sunucu, her kuruluşun ölçülen kullanım toplamlarını, Kullanım sayfasında gördüğünüz aynı numaraları raporlar. Bunlar yalnızca sayılardır: olaylar, oturumlar, aracılar, ortamlar, değerlendirme çalıştırmaları, puanlar, denetim çalıştırmaları, kaydedilen sorgular, panolar, uyarılar, sorunlar, API anahtarları ve üyeler, artı ölçüm penceresinin tarihleri. İçinde hiçbir tanımlayıcı, ad veya sorgu metni yoktur ve biri oturum açmış olsun veya olmasın gönderilir.
+Sunucu, her kuruluşun ölçülen kullanım toplamlarını, Kullanım sayfasında gördüğünüz aynı numaraları bildirir. Bunlar yalnızca sayılardır: olaylar, oturumlar, aracılar, ortamlar, değerlendirme çalıştırmaları, puanlar, denetim çalıştırmaları, kaydedilmiş sorgular, panolar, uyarılar, sorunlar, API anahtarları ve üyeler, artı ölçüm penceresinin tarihleri. Hiçbir tanımlayıcı, ad veya sorgu metni içermez ve birisinin oturum açmış olup olmadığına bakılmaksızın gelirler.
 
-## Hiçbir zaman toplanmayan veriler
+## Hiçbir zaman toplanmayan şeyler
 
-- **İstem, model yanıtları veya olay içeriği yok**, metin, önek veya hash olarak değil
-- **Oturum, aracı veya izleme tanımlayıcıları yok**
-- **Değerlendirici puan adları yok**
-- **Hata mesajları, istisna metni veya yanıt gövdeleri yok**, yalnızca bir durum kodu ve sabit listeden bir kategori
-- **Araç argümanları, SQL veya sorgu metni yok**
-- **Bağlı uygulama ayrıntıları yok.** MCP istemcisini bağlamak veya iptal etmek en fazla bir izin sayısı gönderir, asla uygulamanın adı veya herhangi bir token değil
-- **E-posta adresleri yok**
-- **Yönlendiren URL'ler veya sorgu dizeleri yok**
-- **Ekran kaydı, DOM yakalama veya tıklama ve imleç izleme yok**
+- **İstemler, model yanıtları veya olay içeriği**, metin, önek veya hash olarak değil
+- **Oturum, aracı veya iz tanımlayıcıları**
+- **Değerlendirici puan adları**
+- **Hata mesajları, istisna metni veya yanıt gövdeleri**, yalnızca bir durum kodu ve sabit bir listeden alınan kategori
+- **Araç argümanları, SQL veya sorgu metni**
+- **Bağlı uygulama ayrıntıları.** Bir MCP istemcisini bağlamak veya iptal etmek en fazla bir izin sayısı gönderir, asla uygulamanın adını veya herhangi bir token'ı içermez
+- **E-posta adresleri**
+- **Yönlendiren URL'leri veya sorgu dizeleri**
+- **Ekran kaydı, DOM yakalama veya tıklama ve imleç izleme**
 
-## Kendi barındırılan kurulumda kapatma
+## Kendi barındırılan kurulumda devre dışı bırakın
 
-Her iki gösterge paneli ve sunucuda da `DO_NOT_TRACK=1` ayarlayın. Ayrı ayrı karar verdikleri için, bunu yalnızca birinde ayarlamak diğerinin raporlamaya devam etmesine neden olur. Değişikliğin uygulanması için sunucuyu yeniden başlatın.
+`DO_NOT_TRACK=1` değerini hem pano hem de sunucu üzerinde ayarlayın. Ayrı ayrı karar verirler, bu nedenle bunu yalnızca birinde ayarlamak diğerini raporlamaya devam ettirir. Değişikliğin uygulanması için sunucuyu yeniden başlatın.
 
-Yayın README'niz, diğer devre dışı bırakma ayarlarını ve telemetrinin kapalı olduğunu nasıl doğrulayacağınızı açıklar.
+Yayın README'niz diğer çıkış seçeneklerini ve telemetrinin kapalı olduğunu nasıl doğrulayacağınızı açıklar.
 
-## Devre dışı bırakırken bir ping
+## Çıkış yaptığında bir ping
 
-`DO_NOT_TRACK` yerine bir ürün ayarıyla devre dışı bırakırsanız, pano **bir anonim ping** gönderebilir; bu, işlem başına 1000'de 1 olasılıkla bunu kaydeder. Bu bize kaç operatörün telemetriyi kapatacağını anlatır. İçinde hiçbir tanımlayıcı yoktur: kuruluş, kullanıcı, ana bilgisayar adı, URL veya IP yok, yalnızca ürün, bileşen, sürüm, dağıtım türü ve nedeni. Devre dışı bırakılmış bir sunucu hiçbir şey göndermez.
+Telemetriyi `DO_NOT_TRACK` yerine bir ürün ayarıyla devre dışı bırakırsanız, pano **bir anonim ping** gönderebilir ve bunu her işlem başlaması başına 1'e 1000 olasılıkla kaydeder. Bu bize telemetriyi kaç operatörün kapatıyor olduğunu söyler. Hiçbir tanımlayıcı içermez: kuruluş, kullanıcı, ana bilgisayar adı, URL veya IP yok, yalnızca ürün, bileşen, sürüm, dağıtım türü ve neden. Çıkış yapılmış bir sunucu hiçbir şey göndermez.
 
-`DO_NOT_TRACK` kullanıldığında hiçbir zaman gönderilmez, bu yüzden politikanız herhangi bir giden telemetriyi yasaklıyorsa kullanılacak ayar budur.
+`DO_NOT_TRACK` kullandığınızda hiçbir zaman gönderilmez, bu yüzden politikanız herhangi bir giden telemetriyi yasaklıyorsa bu kullanılması gereken ayardır.
 
 ## Nereye gidiyor
 
-PostHog'a (`us.i.posthog.com`) port 443 üzerinde TLS üzerinden. Tek bir ana bilgisayar adıdır, bu nedenle bunu tek bir çıkış kuralıyla da engelleyebilirsiniz.
+PostHog'a (`us.i.posthog.com`) TLS üzerinden 443 numaralı bağlantı noktasında. Bu bir ana bilgisayar adıdır, bu nedenle bunu tek bir çıkış kuralı ile de engelleyebilirsiniz.
 
-Kişisel bilgileri daha geniş kapsamda nasıl işlediğimiz hakkında, [gizlilik politikasına](https://befailproof.ai/privacy/) bakın.
+Kişisel bilgileri daha geniş çapta nasıl ele aldığımız hakkında [gizlilik politikasına](https://befailproof.ai/privacy/) bakın.

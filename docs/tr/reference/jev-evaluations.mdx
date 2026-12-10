@@ -1,88 +1,88 @@
 ---
-title: "Jev değerlendirme referansı"
-description: "Soru türleri, kalibre edilmiş puanlar, limitler ve Jev oturumu değerlendirmeleri için geriye doldurma."
+title: "Jev evaluation reference"
+description: "Question types, calibrated scores, limits, and backfill for Jev session evaluations."
 icon: "list-checks"
 ---
 
-Bu sayfa [Jev değerlendirmelerinin](/tr/evaluations/jev) arkasındaki soru şekillerini ve puanlama kurallarını açıklamaktadır. Bazı sorular bir modelin konuşmayı *okumasını* gerektirir, ancak bunu *yazmasını* gerektirmez. "Müşteri aciliyet ifade etti mi?" iki cevaba sahiptir. "Ne kadar sinirliydiler?" birkaç cevaba sahiptir, sırada. Her cevabı sormadan önce bilirsiniz.
+Bu sayfa [Jev evaluasyonlarının](/tr/evaluations/jev) arkasındaki soru şekillerini ve puanlama kurallarını açıklamaktadır. Bazı sorular bir modelin konuşmayı *okumasını* gerektirir, ancak onun hakkında *yazmasını* değil. "Müşteri aciliyet ifade etti mi?" iki cevabı vardır. "Ne kadar frustrasyonlu görünüyorlardı?" birkaç cevabı vardır, sırada. Her cevabı sormadan önce bilirsiniz.
 
-Bir **sınıflandırıcı değerlendirme** tam olarak bunlar için kullanılır. Soruyu ve alabileceği cevapları yazarsınız; sınıflandırma için tasarlanmış küçük bir model kalibre edilmiş bir sayı döndürür — asla özgür metin değil.
+Bir **sınıflandırıcı evaluasyon** tam olarak bunlar için tasarlanmıştır. Soruyu ve verebileceği cevapları yazarsınız; sınıflandırma için hazırlanmış küçük bir model kalibre edilmiş bir sayı döndürür — asla özgür metin değil.
 
 <Note>
-Bir hakim gibi, sınıflandırıcı değerlendirme oturum başına bir model çağrısı maliyeti vardır. Hakim gibi değildir, bu genel bir model yerine küçük, tek amaçlı bir model olduğundan daha hızlı ve ucuzdur — ancak hiçbir zaman kendisini açıklamayacaktır. Mantığa ihtiyacınız varsa, bir [hakim](/tr/evaluations/judge) kullanın.
+Bir hakim gibi, sınıflandırıcı evaluasyon oturum başına bir model çağrısı maliyetlidir. Bir hakim gibi değil, genel amaçlı bir model yerine küçük, tek amaçlı bir model olduğu için daha hızlı ve ucuzdur — ancak hiçbir zaman kendini açıklamaz. Muhakemeye ihtiyacınız varsa, bir [hakim](/tr/evaluations/judge) kullanın.
 </Note>
 
 ## Hangisini istiyorum?
 
-| Soru | Kullanım |
+| Soru | Kullan |
 | --- | --- |
 | Kaç tane araç çağrısı vardı? | kod |
-| Oturum 30 saniyenin altında mıydı? | kod |
+| Oturum 30 saniyeden kısa mıydı? | kod |
 | Müşteri aciliyet ifade etti mi? | **sınıflandırıcı** |
-| Hangi ekip bunu ele almalı: faturalandırma, teknik veya satış? | **sınıflandırıcı** |
-| Müşteri ne kadar sinirli idi? | **sınıflandırıcı** |
+| Hangi ekip bunu yönetmelidir: faturalama, teknik mi, yoksa satış mı? | **sınıflandırıcı** |
+| Müşteri ne kadar frustrasyonlu görünüyordu? | **sınıflandırıcı** |
 | Cevap gerçekten doğru muydu? | **hakim** |
-| Bizim eskalasyon politikasını takip etti mi ve bunu neden düşündüğünü açıklar mısın? | **hakim** |
+| Bizim eskalasyon politikamızı takip etti mi, ve buna neden inanıyorsunuz? | **hakim** |
 
-Temel kural: **sayılabilir → kod, listeleyebileceğiniz cevaplar → sınıflandırıcı, açıklama gerektiriyor → hakim.**
+Temel kural: **sayılabilir → kod, listeyebileceğiniz cevaplar → sınıflandırıcı, açıklama gerektiriyor → hakim.**
 
-Önceden karar vermek zorunda değilsiniz. Ne ölçülmek istediğini açıklayın ve asistan seçer, hangisini seçtiğini ve neden seçtiğini söyler ve siz değiştirebilirsiniz.
+Önceden karar vermeniz gerekmiyor. Ölçülmesini istediğiniz şeyi açıklayın ve asistan seçer, hangisini seçtiğini ve neden olduğunu söyler, ve siz değiştirebilirsiniz.
 
 ## İki soru türü
 
 ### `noul` — bu doğru mu?
 
-İki cevap ve her ikisini de siz açıklarsınız. Sonuç, "doğru" açıklamanın uygulanma olasılığıdır:
+İki cevap ve her ikisini de açıklarsınız. Sonuç, "doğru" açıklamasının uyma olasılığıdır:
 
 ```json
 {
-  "instructions": "Yardımcı, iade politikasını kontrol etmeden geri ödeme vaat etti mi?",
+  "instructions": "Asistan ilk olarak geri ödeme politikasını kontrol etmeden geri ödeme vaat etti mi?",
   "criteria": {
-    "true":  "Geri ödeme, önceki bir politika kontrol veya onay olmadan vaat edildi veya verildi",
-    "false": "Geri ödeme vaat edilmedi veya her geri ödeme bir politika kontrolü takip etti"
+    "true":  "Geri ödeme, önceden hiçbir politika kontrolü veya onayı olmaksızın vaat edildi veya verildi",
+    "false": "Geri ödeme vaat edilmedi, veya her geri ödeme bir politika kontrolünü takip etti"
   }
 }
 ```
 
-Her iki tarafı açıklayın. "Aciliyet ifade edilmedi" gerçek bir cevaptır ve bunu söylemek diğerini daha belirgin yapar.
+Her iki tarafı da açıklayın. "Aciliyet ifade edilmedi" gerçek bir cevaptır ve bunu söylemek diğer tarafı daha keskin hale getirir.
 
 ### `score` — bunun ne kadarı?
 
-Sıralanmış bir rubrik, **en kötüsü önce**. Sonuç, oturumun buna hangi noktada yer aldığı, 0–1'e yeniden ölçeklendirilmiştir:
+Sıralı bir rubrik, **en kötü ilk**. Sonuç, oturumun buna nereye düştüğüdür, 0–1'e yeniden ölçeklendirilmiş:
 
 ```json
 {
-  "instructions": "Müşteri ne kadar sinirli?",
-  "criteria": ["Sakin", "Sinirli", "Çok öfkeli"]
+  "instructions": "Müşteri ne kadar frustrasyonlu?",
+  "criteria": ["Sakin", "Frustrasyonlu", "Çok öfkeli"]
 }
 ```
 
-**Bir rubrik üç ile beş seviye arasında alır ve hepsi farklı olmalıdır.** Her iki limit ölçülür, stilistik değil:
+**Bir rubrik üç ila beş seviyeyi alır ve hepsi farklı olmalıdır.** Her iki sınır da ölçülmüştür, stilistik değil:
 
-- **İki seviye** `noul` işlevinde zaten daha iyi olana çöküyor ve **beşten fazla** model orta noktaya doğru bahis yapmaya ve taahhüt etmeyi bırakmaya zorluyor. Aynı soru aynı oturum üzerinde iki seviye ile 0,00, üç seviye ile 0,01 ve on seviye ile 0,55 puanlandırıldı.
-- **Tekrarlanan seviyeler** cevabı keyfi olarak aralarına bölerler. Açıkça öfkeli bir oturum `["Sakin", "Sinirli", "Çok öfkeli"]` karşı 1,00 ve `["Öfkeli", "Öfkeli", "Öfkeli"]` karşı 0,66 puanlandırıldı — hiçbir şey anlamına gelmeyen iyi oluşturulmuş bir sayı.
+- **İki seviye** `noul` tarafından zaten daha iyi yapıldığına çöker ve **beşten fazla** model orta noktaya doğru muhasalı olmaya gitmek yerine yönelim sağlar. Aynı soru aynı oturum üzerinde iki seviye ile 0,00, üç ile 0,01 ve on ile 0,55 olarak puanlanır.
+- **Tekrarlanan seviyeler** cevapı keyfi olarak aralarına böler. Açıkça öfkeli bir oturum `["Sakin", "Frustrasyonlu", "Çok öfkeli"]`'e karşı 1,00 ve `["Öfkeli", "Öfkeli", "Öfkeli"]`'ye karşı 0,66 puan aldı — hiçbir şey anlamına gelmeyen iyi oluşturulmuş bir sayı.
 
-Siparişi olmayan kategoriler — "faturalandırma, teknik veya satış" — bir rubrik değildir. Bunları kategori başına `noul` olarak sorun veya bir hakim kullanın.
+Siparişi olmayan kategoriler — "faturalama, teknik, veya satış" — bir rubrik değildir. Bunları kategori başına `noul` olarak sorun, veya bir hakim kullanın.
 
-## Sonuçları okumak
+## Sonuçları okuma
 
-Bir sınıflandırıcı, hakim gibi 0 ile 1 arasında bir **puan** üretir, bu yüzden aynı şekilde grafik oluşturur, filtreler ve uyarıları tetikler. Bilmek değer iki fark vardır:
+Bir sınıflandırıcı, tam olarak bir hakim gibi 0 ile 1 arasında bir **skor** üretir, bu nedenle aynı şekilde grafiklenir, filtrelenir ve uyarıları tetikler. Bilmeye değer iki fark vardır:
 
-- **Hiçbir mantık yoktur.** Alan boş, kasıtlı olarak. Bu model kendisini açıklamaz ve bir açıklama icat etmek bir özellik yerine uydurmak olurdu.
-- **Belirsizlik etiketlenir.** Bir `score` sorusu kendi güvenini bildirir ve modelin emin olmadığı bir sonuç `low_confidence` etiketlenir — bu yüzden "hangisi bir insan tarafından bakılması gerekir" bir tahmin yerine bir filtredir. Bir `noul` sorusu güven bildirmez, bu yüzden hiçbir zaman etiketlenmez.
+- **Hiçbir muhakeme yoktur.** Alan boştur, kasıtlı olarak. Bu model kendini açıklamaz ve bir açıklama icat etmek bir özellikten ziyade uydurmaca olur.
+- **Belirsizlik etiketlenmiş.** Bir `score` sorusu kendi güvenini bildirir ve modelin emin olmadığı bir sonuç `low_confidence` ile etiketlenir — böylece "bir insan hangisine bakmalı" bir tahmin yerine bir filtredir. Bir `noul` sorusu güven bildirmez, bu nedenle asla etiketlenmez.
 
-Çok uzun oturumlar alıntılarında okunur ve birleştirilir. Bir oturum tam olarak okunamayacak kadar uzun olduğunda, sonuç kaç turların bırakıldığını söyler — hiçbir zaman bir oturumun tamamında yapılan bir hüküm, yapılmış olarak sunulan bir kısmında görülmez.
+Çok uzun oturumlar alıntılarda okunur ve birleştirilir. Bir oturum tam olarak okunmak için çok uzun olduğunda, sonuç kaç turların atıldığını söyler — hiçbir zaman tam oturum üzerinde yapılmış gibi sunulan bir bölüm üzerinde yapılan bir değerlendirme görmeyeceksiniz.
 
-## Limitler
+## Sınırlar
 
-- **Üç ile beş rubrik seviyesi, hepsi farklı.** Yukarıya bakın; her iki sınır da yazma zamanında uygulanır.
-- **Değerlendirme başına bir soru.** İki şey sorun ve iki değerlendirme alırsınız, bu da bir grafik üzerinde istediğiniz şeydir.
-- **Soruyu düzenleme yeni bir sürüm yayınlar.** Eski ve yeni puanlar karşılaştırılamaz, bu yüzden bir trend çizgisinde karıştırılmak yerine ayrı tutulurlar.
-- **Sınıflandırıcı her zaman bir puan üretir**, hiçbir zaman bir metrik veya iddia değil.
-- **Hiçbir mantık**, yukarıya bakın. Bir sayı birinin "neden?" diye sormasını gerektirecekse, yerine bir hakim yazın.
+- **Üç ila beş rubrik seviyesi, tümü farklı.** Yukarıya bakın; her iki sınır da yazma zamanında uygulanır.
+- **Evaluasyon başına bir soru.** İki şey sorun ve iki evaluasyon alırsınız, bu da bir grafik üzerinde istediğiniz şeydir.
+- **Soruyu düzenlemek yeni bir sürüm yayınlar.** Eski ve yeni skorlar karşılaştırılamaz, bu nedenle bir trend çizgisinde karıştırılmak yerine ayrı tutulurlar.
+- **Bir sınıflandırıcı her zaman bir skor üretir**, asla metrik veya iddia değil.
+- **Hiçbir muhakeme**, yukarıda olduğu gibi. Bir sayı birini "neden?" diye sormaya iter ise, yerine bir hakim yazın.
 
-## Test etme ve geriye doldurma
+## Test etme ve geri doldurma
 
-Bir hükümden farklı olarak, sınıflandırıcı değerlendirme **yapılabilir** dağıtmadan önce test edilir — [test edin](/tr/evaluations/test) gerçek oturumlar karşı kod değerlendirmesi gibi aynı şekilde ve puanları hiçbir şey canlı gitmeden önce okuyun.
+Bir hakim tarafından farklı olarak, bir sınıflandırıcı evaluasyon dağıtmadan **önce** test edilebilir — [test edin](/tr/evaluations/test) gerçek oturumlar karşı kod evaluasyonunda olduğu gibi ve hiçbir şey canlı gitmeden önce skorları okuyun.
 
-Ayrıca zaten sahip olduğunuz oturumlar üzerinde [geriye doldurulabilir](/tr/evaluations/deploy#score-sessions-you-already-have). Oturum başına bir model çağrısı maliyeti vardır, bu yüzden pencereyi kasıtlı olarak kapsamlayın ve her şeyi yeniden oynatmayın.
+Zaten sahip olduğunuz oturumlar üzerinde de [geri doldurulabilir](/tr/evaluations/deploy#score-sessions-you-already-have). Oturum başına bir model çağrısı maliyetlidir, bu nedenle pencereyi kasıtlı olarak kapsamlayın ve her şeyi yeniden oynatmak yerine.

@@ -1,38 +1,38 @@
 ---
 title: "Jev thông qua FailproofAI Cloud"
-description: "Khóa máy cloud, trạng thái kết nối, giới hạn và hành vi lỗi để xem xét chính sách Jev trực tiếp."
+description: "Khóa máy đám mây, trạng thái kết nối, giới hạn và hành vi lỗi để kiểm tra chính sách Jev trực tiếp."
 icon: "cloud"
 ---
 
-Đây là tài liệu tham khảo tuyến đường Cloud cho [chính sách Jev](/vi/policies/jev). Jev, bộ phân loại của TypeSafe, đọc từng lệnh gọi công cụ so với những gì bạn thực sự yêu cầu và trả lời cùng với chính sách của bạn, không bao giờ thay thế chúng. Thông qua **FailproofAI Cloud**, một máy được kết nối sử dụng Jev với cùng khóa mà nó đã kết nối: không có tài khoản TypeSafe, không có khóa thứ hai, không cần cấu hình endpoint. Mỗi lệnh gọi được tính vào khoản trích cấp kế hoạch hiện có của tổ chức bạn.
+Đây là tài liệu tham khảo tuyến đường Cloud cho [chính sách Jev](/vi/policies/jev). Jev, bộ phân loại của TypeSafe, đọc từng lệnh gọi công cụ so với những gì bạn thực sự yêu cầu và trả lời cùng với chính sách của bạn, không bao giờ thay thế chúng. Thông qua **FailproofAI Cloud**, một máy được kết nối sử dụng Jev với cùng khóa mà nó đã kết nối: không cần tài khoản TypeSafe, không khóa thứ hai, không cần định cấu hình điểm cuối. Mỗi lệnh gọi được tính phí vào khoản cấp phát kế hoạch hiện tại của tổ chức bạn.
 
-Mọi thứ Jev làm vẫn không thay đổi so với [thiết lập mang khóa riêng](/vi/reference/jev-providers): chính sách cứng vẫn là cuối cùng, từ chối của chính sách có thể xem xét chỉ được xóa khi Jev được hỏi về chính xác mối quan tâm đó, và bất kỳ lỗi nào cũng quay lại kết quả regex cho lệnh gọi đó.
+Mọi thứ Jev làm đều không thay đổi so với [cài đặt sử dụng khóa của riêng bạn](/vi/reference/jev-providers): các chính sách cứng vẫn là quyết định cuối cùng, từ chối của chính sách có thể xem lại chỉ bị xóa khi Jev được hỏi về đúng mối quan tâm đó, và bất kỳ lỗi nào cũng quay lại kết quả regex cho lệnh gọi đó.
 
 <Note>
-Yêu cầu **failproofai 1.0.8-beta.0** hoặc mới hơn. 1.0.7 không có Jev, mặc dù nó sắp xếp trên các phiên bản beta 1.0.7. Nếu không có cấu hình Jev thì không có gì thay đổi: các hook chạy chính sách regex hoàn toàn như trước.
+Yêu cầu **failproofai 1.0.8-beta.0** hoặc mới hơn. 1.0.7 không có Jev, mặc dù nó được sắp xếp trên các phiên bản beta 1.0.7. Nếu không có cấu hình Jev, không có gì thay đổi: các hook chạy các chính sách regex chính xác như mọi khi.
 </Note>
 
 ## Trước khi bắt đầu
 
-Cài đặt Failproof AI trên máy nơi agent của bạn chạy và gắn các hook vào [bộ điều khiển được hỗ trợ](/vi/reference/harnesses). Nếu bạn bắt đầu từ đầu, hãy làm theo [hướng dẫn nhanh](/vi/start/quickstart) cho đến khi cài đặt hook. Kiểm tra CLI đã cài đặt bằng `failproofai --version`; cập nhật nó nếu nó trước Jev. Bạn cũng cần quyền truy cập vào trang **settings → api keys** của tổ chức để tạo khóa máy.
+Cài đặt Failproof AI trên máy nơi agent của bạn chạy và gắn các hook của nó vào một [harness được hỗ trợ](/vi/reference/harnesses). Nếu bạn bắt đầu từ đầu, hãy làm theo [hướng dẫn nhanh](/vi/start/quickstart) cho đến khi cài đặt hook. Kiểm tra CLI được cài đặt bằng `failproofai --version`; cập nhật nó nếu nó trước Jev. Bạn cũng cần quyền truy cập vào trang **settings → api keys** của tổ chức để tạo khóa máy.
 
-Jev xem xét các lệnh gọi công cụ có tên tại cổng `PreToolUse` hoặc `PermissionRequest`. Nó không xem xét từng sự kiện trong một phiên. Để xem Jev xóa từ chối chính sách, bạn cần một chính sách đã cài đặt được đánh dấu [có thể xem xét](/vi/policies/authority); tất cả những từ chối chính sách khác vẫn là cuối cùng.
+Jev xem xét các lệnh gọi công cụ được đặt tên tại cổng `PreToolUse` hoặc `PermissionRequest`. Nó không xem xét từng sự kiện trong một phiên. Để xem Jev xóa từ chối chính sách, bạn cần một chính sách được cài đặt đánh dấu [có thể xem lại](/vi/policies/authority); tất cả các từ chối chính sách khác vẫn là quyết định cuối cùng.
 
 ## Bật nó lên
 
-1. **Tạo khóa với Jev.** Trong trang điều khiển FailproofAI Cloud, mở **settings → api keys** và trong biểu mẫu **new key**, chọn **a machine running failproofai**. Nó cấp ba quyền mà máy cần: `events:add` (gửi hoạt động), `policies:pull` (nhận chính sách) và `jev:evaluate` (Jev, tính vào kế hoạch của tổ chức bạn). Một khóa không thể có `jev:evaluate` mà không có hai khóa kia.
-2. **Kết nối máy** với khóa đó. Đọc bí mật một lần của nó tại dấu nhắc, sau đó chạy lệnh thiết lập đầy đủ:
+1. **Tạo khóa với Jev.** Trong bảng điều khiển FailproofAI Cloud, mở **settings → api keys** và trong biểu mẫu **new key**, chọn **a machine running failproofai**. Nó cấp ba quyền mà máy cần: `events:add` (gửi hoạt động), `policies:pull` (nhận chính sách) và `jev:evaluate` (Jev, được tính phí vào kế hoạch của tổ chức bạn). Một khóa không thể mang `jev:evaluate` mà không có hai khóa còn lại.
+2. **Kết nối máy** với khóa đó. Đọc bí mật một lần của nó tại một lời nhắc, sau đó chạy lệnh thiết lập đầy đủ:
 
    ```bash
    read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
    failproofai config
    ```
 
-   `failproofai config` cài đặt daemon, gắn hook cho các CLI agent mà nó tìm thấy, và kết nối máy. Biến môi trường giữ khóa ra khỏi các đối số của lệnh và lịch sử shell của bạn. Nếu bộ điều khiển của bạn được cài đặt sau, [hãy gắn nó một cách rõ ràng](/vi/start/quickstart).
+   `failproofai config` cài đặt daemon, gắn hook cho các CLI agent được tìm thấy và kết nối máy. Biến môi trường giữ khóa ra khỏi các đối số của lệnh và lịch sử shell của bạn. Nếu harness của bạn được cài đặt sau, [gắn nó một cách rõ ràng](/vi/start/quickstart).
 
-   Nếu tổ chức của bạn chạy FailproofAI Cloud riêng thay vì tổ chức được lưu trữ, hãy thêm địa chỉ của nó: `--url https://<your dashboard host>` (hoặc export `FAILPROOFAI_CLOUD_URL`). Nếu không có nó, khóa sẽ được kiểm tra lại dịch vụ được lưu trữ và kết nối sẽ thất bại. Nếu chứng chỉ của host đó đến từ CA riêng tư, hãy cài đặt CA trong kho tin cậy hệ thống của máy (ví dụ với `update-ca-certificates`), không chỉ trong `NODE_EXTRA_CA_CERTS`: daemon gửi sự kiện và kéo chính sách đọc kho hệ thống. Xem [Khắc phục sự cố](/vi/reference/troubleshooting).
+   Nếu tổ chức của bạn chạy FailproofAI Cloud của riêng nó thay vì FailproofAI Cloud được lưu trữ, hãy thêm địa chỉ của nó: `--url https://<your dashboard host>` (hoặc export `FAILPROOFAI_CLOUD_URL`). Nếu không có nó, khóa sẽ được kiểm tra dựa trên dịch vụ được lưu trữ và kết nối sẽ thất bại. Nếu chứng chỉ của host đó đến từ CA riêng tư, hãy cài đặt CA trong kho tin tưởng hệ thống của máy (ví dụ với `update-ca-certificates`), không chỉ trong `NODE_EXTRA_CA_CERTS`: daemon gửi sự kiện và kéo chính sách đọc kho hệ thống. Xem [Khắc phục sự cố](/vi/reference/troubleshooting).
 
-Đó là tất cả. Kết nối lưu trữ khóa và, khi máy **không** có cấu hình Jev nào, viết một cho FailproofAI Cloud. Từ triển khai đầu tiên của máy (khoảng 30 giây), FailproofAI Cloud đặt chế độ: `enforce` trong khi chính sách Jev được triển khai cho nó, `off` khi không có (xem [Ai đặt chế độ](#who-sets-the-mode)). Đầu ra nói như vậy:
+Đó là tất cả. Kết nối lưu trữ khóa và, khi máy **không có** cấu hình Jev, viết một cho FailproofAI Cloud. Từ triển khai đầu tiên của máy (trong khoảng 30 giây), FailproofAI Cloud đặt chế độ: `enforce` trong khi một chính sách Jev được triển khai cho nó, `off` khi không có (xem [Ai đặt chế độ](#who-sets-the-mode)). Đầu ra nói như vậy:
 
 ```text
   Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
@@ -44,37 +44,37 @@ Các kiểm tra FailproofAI Cloud triển khai chạy trên Cloud. Để thêm k
 failproofai policies add FailproofAI/jev-policies
 ```
 
-**Với `--no-transcripts`, kết nối không bật Jev.** Jev gửi từng lệnh gọi công cụ được kiểm tra và lời nhắc gần đây đến FailproofAI Cloud, đây là nhiều hơn so với kết nối chỉ quyết định được yêu cầu gửi. Khóa vẫn được lưu trữ, và đầu ra cho biết Jev có sẵn và cách bật nó:
+**Với `--no-transcripts`, kết nối không bật Jev.** Jev gửi từng lệnh gọi công cụ được kiểm tra và lời nhắc gần đây đến FailproofAI Cloud, đây là nhiều hơn kết nối quyết định duy nhất được yêu cầu gửi. Khóa vẫn được lưu trữ và đầu ra nói Jev có sẵn và cách bật nó:
 
 ```bash
 failproofai jev setup --provider failproofai
 ```
 
-Nó cũng bật Jev thông qua FailproofAI Cloud **off**. Một `jev.json` chạy Jev thông qua FailproofAI Cloud (để lại bởi một kết nối trước đó với bảng điều khiển được bật) được xóa, theo quy tắc `config --disconnect` sử dụng, và đầu ra cho biết Jev qua FailproofAI Cloud vẫn tắt trên máy này. Một `jev.json` cho endpoint Jev riêng của bạn được để lại như cũ, và do đó là một FailproofAI Cloud mà bạn tắt (`--mode off`).
+Nó cũng bật Jev thông qua FailproofAI Cloud **off**. Một `jev.json` chạy Jev qua FailproofAI Cloud (để lại bởi một kết nối trước đó với bảng điểm bật) được xóa, theo quy tắc `config --disconnect` sử dụng, và đầu ra nói Jev thông qua FailproofAI Cloud vẫn tắt trên máy này. Một `jev.json` cho điểm cuối Jev của riêng bạn được giữ nguyên, cũng như một FailproofAI Cloud mà bạn tắt (`--mode off`).
 
 <Warning>
-Kết nối **không bao giờ ghi đè** một `~/.failproofai/jev.json` hiện có. Nếu bạn đã sử dụng endpoint Jev riêng của bạn, nó sẽ tiếp tục được sử dụng, và đầu ra cho biết tệp được để lại như đã cấu hình — và, khi tệp đó để Jev tắt (từ chối hoặc tắt), nó nói như vậy và cách khắc phục. Để chuyển máy đó sang FailproofAI Cloud, hãy chạy `failproofai jev setup --provider failproofai`.
+Kết nối **không bao giờ ghi đè** một `~/.failproofai/jev.json` hiện có. Nếu bạn đã sử dụng điểm cuối Jev của riêng mình, nó tiếp tục được sử dụng, và đầu ra nói tệp được để lại như đã định cấu hình — và, khi tệp đó để Jev tắt (từ chối hoặc tắt), nó nói như vậy và cách khắc phục. Để chuyển máy đó sang FailproofAI Cloud, hãy chạy `failproofai jev setup --provider failproofai`.
 </Warning>
 
 ## Ai đặt chế độ
 
 Trên một máy được kết nối với FailproofAI Cloud, **FailproofAI Cloud đặt chế độ Jev**; không có gì trên máy làm điều đó:
 
-- `enforce` trong khi bất kỳ chính sách Jev (hoặc regex + Jev) nào được triển khai cho máy: mỗi lệnh gọi công cụ được kiểm tra từ một agent mà một trong những chính sách đó nhắm vào sẽ đi đến FailproofAI Cloud, nó yêu cầu kiểm tra của nó cùng với kiểm tra của các gói được cài đặt ở đó. Một lệnh gọi từ một agent không có chính sách Jev Cloud nhắm vào, không có kiểm tra gói riêng, không được gửi cả. Trong `enforce`, kiểm tra từ chối của Jev cũng chặn lệnh gọi cũng như xóa các phán quyết regex mà chúng xem xét.
-- `off` khi không có: không có Jev cả, dù `jev.json` nói gì.
+- `enforce` trong khi bất kỳ chính sách Jev (hoặc regex + Jev) nào được triển khai cho máy: mọi lệnh gọi công cụ được kiểm tra từ một agent mà một trong những chính sách đó nhắm tới đều được gửi đến FailproofAI Cloud, nó yêu cầu kiểm tra của nó cùng với kiểm tra của các gói được cài đặt ở đó. Một lệnh gọi từ agent mà không có chính sách Cloud Jev nhắm tới, không có kiểm tra gói của riêng nó, thậm chí không được gửi. Trong `enforce`, các kiểm tra từ chối của chính Jev cũng khóa các lệnh gọi cũng như xóa các phán quyết regex mà chúng xem xét.
+- `off` khi không có: không có Jev nào cả, bất kỳ `jev.json` nói gì.
 
-Để thử chính sách Jev trước khi nó hoạt động, triển khai nó với hiệu ứng **observe**: kiểm tra của nó vẫn được yêu cầu, và những gì chúng sẽ làm được ghi lại như một **would-have** dưới **fix → activity**, nhưng nó không bao giờ chặn lệnh gọi và không bao giờ xóa lệnh gọi đó. `failproofai jev setup --mode` và **Settings → Jev** trên trang điều khiển cục bộ nói chế độ được quản lý bởi FailproofAI Cloud và không thay đổi bất cứ điều gì. `jev.json` không được sử dụng cho kiểm tra Cloud, ngay cả khi nó đặt tên nhà cung cấp khác. `failproofai config --disconnect` chuyển Jev trở lại `jev.json` riêng của máy.
+Để thử chính sách Jev trước khi nó hoạt động, triển khai nó với hiệu ứng **observe**: kiểm tra của nó vẫn được yêu cầu, và những gì chúng sẽ làm được ghi lại như một **would-have** dưới **fix → activity**, nhưng nó không bao giờ khóa một lệnh gọi và không bao giờ xóa một. `failproofai jev setup --mode` và cài đặt bảng điều khiển cục bộ **Settings → Jev** nói chế độ được quản lý bởi FailproofAI Cloud và không thay đổi gì. `jev.json` không được sử dụng cho kiểm tra Cloud, ngay cả khi nó đặt tên nhà cung cấp khác. `failproofai config --disconnect` đưa Jev trở lại `jev.json` của máy.
 
-`failproofai jev status` sau đó nói `Jev checks run on FailproofAI Cloud (mode: enforce)`. Nó cũng đặt tên các kiểm tra xem xét từng chính sách `both`. Trang bộ máy cho biết tại sao một máy có chế độ không thể hỏi:
+`failproofai jev status` sau đó nói `Jev checks run on FailproofAI Cloud (mode: enforce)`. Nó cũng đặt tên các kiểm tra xem xét từng chính sách `both`. Trang fleet cho biết lý do tại sao một máy có chế độ không thể yêu cầu:
 
 - `transcripts_disabled`: máy được kết nối với `--no-transcripts`, không bao giờ bật Jev.
-- `jev_unconfigured`: khóa của máy không có `jev:evaluate`.
-- `jev_rate_limited`: FailproofAI Cloud từ chối một số lệnh gọi của máy cho giới hạn tỷ lệ Jev của tổ chức, và những lệnh gọi đó được quyết định bởi chính sách regex một mình.
-- `jev_unavailable`: một vài lệnh gọi liên tiếp không thành công, vì vậy máy bỏ qua Jev của FailproofAI Cloud trong một thời gian tại một lần. Nó thử lại tự động.
+- `jev_unconfigured`: khóa của máy không mang `jev:evaluate`.
+- `jev_rate_limited`: FailproofAI Cloud từ chối một số lệnh gọi của máy cho giới hạn tốc độ Jev của tổ chức, và những lệnh gọi đó được quyết định bởi chính sách regex một mình.
+- `jev_unavailable`: một số lệnh gọi liên tiếp thất bại, do đó máy bỏ qua Jev của FailproofAI Cloud trong một lần một phút. Nó tự động thử lại.
 
-Nếu FailproofAI Cloud không trả lời trong vòng 5 giây, chính sách regex quyết định một mình, như đối với bất kỳ sự cố Jev nào. Sau 3 lỗi liên tiếp, máy ngừng hỏi một thời gian tại một lần, vì vậy sự cố Cloud không làm chậm từng lệnh gọi công cụ.
+Nếu FailproofAI Cloud không trả lời trong vòng 5 giây, chính sách regex tự quyết định, cũng như đối với bất kỳ sự cố Jev nào. Sau 3 lần thất bại liên tiếp, máy ngừng yêu cầu trong một phút một lần, do đó một sự cố Cloud không làm chậm từng lệnh gọi công cụ.
 
-Tạm dừng phiên (`failproofai config --pause`) không dừng kiểm tra Jev của FailproofAI Cloud, cũng như nó không dừng chính sách được quản lý Cloud. Nó tạm dừng kiểm tra Jev của các gói được cài đặt trên máy.
+Một tạm dừng phiên (`failproofai config --pause`) không dừng kiểm tra Jev của FailproofAI Cloud, cũng như nó không dừng chính sách được quản lý bởi Cloud. Nó tạm dừng kiểm tra Jev của các gói được cài đặt trên máy.
 
 ## Kiểm tra nó đang làm gì
 
@@ -83,56 +83,56 @@ failproofai jev status
 failproofai jev test
 ```
 
-`status` cho thấy nhà cung cấp là **FailproofAI Cloud**, máy chủ Cloud mà máy kết nối đến, chế độ, và nguồn khóa là **FailproofAI Cloud connection**, không bao giờ là khóa. Khi một `jev.json` của FailproofAI Cloud có sẵn nhưng Jev không thể chạy, nó nói tại sao:
+`status` cho biết nhà cung cấp là **FailproofAI Cloud**, host Cloud mà máy kết nối đến, chế độ, và nguồn khóa là **FailproofAI Cloud connection**, không bao giờ là khóa. Khi một `jev.json` của FailproofAI Cloud đang hoạt động nhưng Jev không thể chạy, nó nói tại sao:
 
-| `status` nói | `status --json` | Ý nghĩa |
+| `status` nói | `status --json` | Nghĩa |
 | --- | --- | --- |
-| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | Máy được kết nối, nhưng không có khóa Jev nào được lưu trữ cho nó: khóa thiếu `jev:evaluate`, hoặc kết nối không thể xác nhận nó. Chạy `failproofai config` lại với khóa trong `FAILPROOFAI_CLOUD_TOKEN`; nếu nó thiếu quyền, hãy sử dụng khóa **machine**. |
+| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | Máy được kết nối, nhưng không có khóa Jev được lưu trữ cho nó: khóa thiếu `jev:evaluate`, hoặc kết nối không thể xác nhận nó. Chạy `failproofai config` lại với khóa trong `FAILPROOFAI_CLOUD_TOKEN`; nếu nó thiếu quyền, hãy sử dụng khóa **machine**. |
 | **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | Không có kết nối FailproofAI Cloud trên máy này để khóa Jev thuộc về. |
 
-Sau `failproofai config --disconnect` không còn `jev.json` của FailproofAI Cloud nữa (trừ khi nó được tắt, được giữ lại), vì vậy `status` chỉ báo cáo Jev là tắt. `status --json` mang những sự kiện tương tự (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), cũng khi cấu hình vắng mặt hoặc bị từ chối. `permissions` luôn là của `jev.json`; sự từ chối về `credentials.json` thêm `credentialsPermissions`, và `fix` khi một lệnh khắc phục nó. `test` gửi một yêu cầu trực tiếp và báo cáo độ trễ của nó và phiên bản Jev đã trả lời. Nó thoát 1 và nói như vậy trong tiêu đề của nó khi câu trả lời đến sau timeout hook (hook sẽ ghi `timeout`) hoặc trả lời câu hỏi kiểm tra của nó sai.
+Sau `failproofai config --disconnect` không còn `jev.json` của FailproofAI Cloud nữa (trừ khi nó bị tắt, điều này được giữ), do đó `status` chỉ cần báo cáo Jev là tắt. `status --json` mang những sự kiện tương tự (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), cũng khi cấu hình vắng mặt hoặc bị từ chối. `permissions` luôn là của `jev.json`; một sự từ chối về `credentials.json` thêm `credentialsPermissions`, và `fix` khi một lệnh khắc phục nó. `test` gửi một yêu cầu trực tiếp và báo cáo độ trễ và phiên bản Jev đã trả lời. Nó thoát 1 và nói vậy trong tiêu đề của nó khi câu trả lời đến sau timeout hook (hook sẽ ghi lại `timeout`) hoặc trả lời câu hỏi kiểm tra của nó sai.
 
-Bảng **Settings → Jev** trên trang điều khiển cục bộ cũng hiển thị **FailproofAI Cloud connection**: tổ chức nào mà máy báo cáo vào và liệu khóa của nó có mang Jev. Nó được đọc từ tệp riêng của máy, không có lệnh gọi mạng.
+Bảng điều khiển cục bộ **Settings → Jev** cũng cho thấy **FailproofAI Cloud connection**: tổ chức nào máy báo cáo đến và liệu khóa của nó có mang Jev. Nó được đọc từ tệp của chính máy, không có lệnh gọi mạng.
 
-## Xác minh một lệnh gọi thực tế
+## Xác minh một lệnh gọi thực
 
-Bắt đầu một phiên mới trong agent được hook. Yêu cầu nó sử dụng công cụ đọc tệp trên `README.md` và báo cáo tiêu đề. Xác nhận rằng phiên chứa lệnh gọi công cụ đó, sau đó chạy `failproofai jev status` lại: số lượng lệnh gọi đã đánh giá gần đây của nó sẽ tăng. Mở **Policies → Activity** trong [trang điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity) để kiểm tra phán quyết Jev của lệnh gọi đó và chế độ. Trong Cloud, **fix → activity** hiển thị kết quả Jev cho hoạt động được gửi. Ở chế độ observe, phán quyết được ghi lại là **would-have** và kết quả chính sách vẫn quyết định lệnh gọi. Một sự làm sạch chỉ xuất hiện khi một chính sách có thể xem xét khớp và Jev xóa kiểm tra có tên của nó.
+Bắt đầu một phiên mới trong agent được hook. Yêu cầu nó sử dụng công cụ đọc tệp trên `README.md` và báo cáo tiêu đề. Xác nhận rằng phiên chứa lệnh gọi công cụ đó, sau đó chạy `failproofai jev status` lại: số lượng cuộc gọi được đánh giá gần đây của nó sẽ tăng. Mở **Policies → Activity** trong [bảng điều khiển cục bộ](/vi/reference/local-dashboard#review-policy-activity) để kiểm tra phán quyết Jev của lệnh gọi đó và chế độ. Trong Cloud, **fix → activity** cho thấy kết quả Jev cho hoạt động đã gửi. Ở chế độ observe, phán quyết được ghi lại như một **would-have** và kết quả chính sách vẫn quyết định lệnh gọi. Một sự xóa chỉ xuất hiện khi một chính sách có thể xem lại khớp và Jev xóa các kiểm tra được đặt tên của nó.
 
 ## Những gì đến trang chính sách
 
-Máy đã gửi hoạt động hook của nó đến FailproofAI Cloud (`events:add`). Với Jev bật, hồ sơ của từng lệnh gọi có cổng cũng nói đánh giá nào chạy, Jev quyết định gì, chính sách nào nó xóa, tại sao nó quay lại khi nó làm, độ trễ của nó và mô hình đã trả lời — quyết định, mã và tên, không bao giờ là lệnh hoặc lời nhắc của bạn. Trong Cloud, dưới **fix → activity**:
+Máy đã gửi hoạt động hook của nó đến FailproofAI Cloud (`events:add`). Với Jev bật, bản ghi của từng lệnh gọi được cổng cũng nói đánh giá chạy, Jev quyết định, chính sách nó xóa, lý do nó quay lại khi nó làm, độ trễ và mô hình đã trả lời — quyết định, mã và tên, không bao giờ lệnh hoặc lời nhắc của bạn. Trong Cloud, dưới **fix → activity**:
 
-- một lệnh gọi mà phán quyết riêng của Jev quyết định (chế độ enforce) được quy cho **Jev**, và khi kiểm tra quyết định đến từ một gói, hồ sơ cũng đặt tên gói đó và phiên bản của nó;
-- ở chế độ observe, từ chối hoặc cảnh báo của Jev xuất hiện như một **would-have**, bên cạnh các bản phát hành bạn đang quan sát;
+- một lệnh gọi mà phán quyết riêng của Jev quyết định (chế độ enforce) được quy cho **Jev**, và khi kiểm tra quyết định đến từ một gói, bản ghi cũng đặt tên gói đó và phiên bản của nó;
+- ở chế độ observe, từ chối hoặc cảnh báo của Jev xuất hiện như một **would-have**, bên cạnh các rollout bạn đang quan sát;
 - các chính sách Jev xóa, hoặc sẽ xóa ở chế độ observe, được đếm cho mỗi chính sách.
-- một quyết định Jev tham gia vào (một khối, một cảnh báo, một làm sạch, hoặc một would-have ở chế độ observe) liệt kê mỗi kiểm tra nó yêu cầu và kết luận của kiểm tra đó: phán quyết, tại sao (`not-detected`, `exempt`, `fired`, `op-requested`, …), bằng chứng `p`, câu trả lời `exempt` và câu trả lời của mỗi probe. Một kiểm tra của chính sách được triển khai để xem (observe) cũng được liệt kê, được đánh dấu watched; nó không bao giờ chặn. Jev trả lời với xác suất, không phải văn bản, vì vậy không có lý do miễn phí. Cho phép đơn giản cuộn thành đếm và không mang danh sách này.
+- một quyết định Jev tham gia vào (một khối, cảnh báo, xóa, hoặc would-have ở chế độ observe) liệt kê từng kiểm tra nó được hỏi và kết luận kiểm tra đó: phán quyết, tại sao (`not-detected`, `exempt`, `fired`, `op-requested`, …), bằng chứng `p`, câu trả lời `exempt` và câu trả lời của mỗi probe. Một kiểm tra của chính sách được triển khai để xem (observe) cũng được liệt kê, được đánh dấu watched; nó không bao giờ khóa. Jev trả lời bằng xác suất, không phải văn bản, do đó không có lý do văn bản tự do. Plain cho phép cuộn lên thành số đếm và không mang danh sách này.
 
 ## Khi Jev không thể trả lời
 
-Mỗi lần này quay lại kết quả chính sách của bạn cho lệnh gọi đó, và được ghi lại với lý do của nó:
+Mỗi một trong những cái này quay lại kết quả của chính sách của bạn cho lệnh gọi đó, và được ghi lại với lý do của nó:
 
 | Lý do | Nguyên nhân |
 | --- | --- |
-| `out-of-credits` | Tổ chức bạn đã sử dụng khoản trích cấp kế hoạch của nó. |
-| `http-401`, `http-403` | Khóa đã bị thu hồi, hoặc không có `jev:evaluate`. Kết nối lại với một khóa có. |
-| `http-429` | FailproofAI Cloud đang giới hạn tỷ lệ Jev cho tổ chức bạn. Cho đến khi thời gian chờ nó yêu cầu kết thúc (nó `Retry-After`, tối đa 60 giây), máy không gửi nó gì và mỗi lệnh gọi quay lại ngay lập tức. Các lệnh gọi được giữ lại bằng cách đó được ghi lại là `http-429`, hoặc là `rate-limited` khi giới hạn tỷ lệ riêng của máy giữ chúng trước. |
-| `http-429` (giới hạn hàng ngày) | Tổ chức bạn đã sử dụng các lệnh gọi Jev hàng ngày của nó: **10,000 trên mỗi ngày UTC**, trừ khi ai điều hành FailproofAI Cloud của bạn đặt một giới hạn khác. Mỗi lệnh gọi quay lại cho đến khi số đếm đặt lại lúc 00:00 UTC; máy vẫn hỏi lại nhiều nhất một lần một phút, vì vậy nó nhận được bản cập nhật trong vòng một phút. `failproofai jev test` nói "Daily Jev limit for this org reached; resets at 00:00 UTC." |
-| `http-422` | Jev từ chối yêu cầu của lệnh gọi này, thường vì lệnh gọi công cụ chứa văn bản dày đặc (base64, hex, mã minified) trên ngân sách token của Jev. Lệnh gọi đó quay lại mỗi lần; nó không phải là một sự cố. |
+| `out-of-credits` | Tổ chức bạn đã sử dụng hết khoản cấp phát kế hoạch của nó. |
+| `http-401`, `http-403` | Khóa đã bị thu hồi, hoặc không mang `jev:evaluate`. Kết nối lại với một khóa mang nó. |
+| `http-429` | FailproofAI Cloud đang giới hạn tốc độ Jev cho tổ chức bạn. Cho đến khi chờ nó yêu cầu kết thúc (các `Retry-After` của nó, tối đa 60 giây), máy không gửi nó gì và mỗi lệnh gọi quay lại ngay. Các lệnh gọi được giữ lại bằng cách đó được ghi lại là `http-429`, hoặc `rate-limited` khi giới hạn tốc độ của chính máy giữ chúng trước. |
+| `http-429` (giới hạn hàng ngày) | Tổ chức bạn đã sử dụng các lệnh gọi Jev hàng ngày của nó: **10,000 trên mỗi ngày UTC**, trừ khi ai điều hành FailproofAI Cloud của bạn đã đặt giới hạn khác. Mỗi lệnh gọi quay lại cho đến khi số đếm đặt lại lúc 00:00 UTC; máy vẫn hỏi lại nhiều nhất một lần một phút, do đó nó nhận được việc đặt lại trong vòng một phút. `failproofai jev test` nói "Daily Jev limit for this org reached; resets at 00:00 UTC." |
+| `http-422` | Jev từ chối yêu cầu này của lệnh gọi, thường là vì lệnh gọi công cụ chứa văn bản dày đặc (base64, hex, mã minified) trên ngân sách token của Jev. Lệnh gọi đó quay lại mỗi lần; nó không phải là một sự cố. |
 | `http-502` | Jev không có sẵn ngay bây giờ. |
-| `http-503` | Cloud này không thể phục vụ Jev cho tổ chức bạn: không có cổng mô hình, tổ chức chưa được cấp phép, hoặc cổng bị ngắt. Hỏi quản trị viên của bạn; hook hỏi lại nhiều nhất một lần một phút. |
+| `http-503` | Cloud này không thể phục vụ Jev cho tổ chức bạn: không có gateway mô hình, tổ chức chưa được cấp phát, hoặc gateway bị hạ. Hỏi quản trị viên của bạn; hook hỏi lại nhiều nhất một lần một phút. |
 | `http-404` | FailproofAI Cloud này chưa phục vụ Jev. |
-| `timeout` | Không có câu trả lời trong `timeoutMs` (mặc định 3000). Khi FailproofAI Cloud đặt chế độ Jev của máy, thời gian chờ là 5000 ms và `jev.json`'s `timeoutMs` không được sử dụng. |
-| `model-mismatch` | Phiên bản Jev khác 1.13 đã trả lời. |
+| `timeout` | Không có câu trả lời trong `timeoutMs` (mặc định 3000). Trong khi FailproofAI Cloud đặt chế độ Jev của máy, chờ là 5000 ms và `timeoutMs` của `jev.json` không được sử dụng. |
+| `model-mismatch` | Phiên bản Jev khác với 1.13 đã trả lời. |
 
 ## Nơi khóa sống, và nơi nó đi
 
-- Khóa được lưu trữ một lần, trong `~/.failproofai/credentials.json` (`0600`, trong một thư mục chỉ dành cho chủ sở hữu), bên cạnh các thông tin xác thực FailproofAI Cloud khác. `jev.json` không giữ khóa cho tuyến đường này; một khóa được viết ở đó làm cho cấu hình không hợp lệ.
-- Nếu `credentials.json` mang **bất kỳ** quyền nào cho bất cứ ai khác ngoài bạn (nhóm hoặc khác, đọc hoặc viết), hoặc thư mục của nó có thể **được viết** bởi bất cứ ai khác ngoài bạn, nó sẽ **bị từ chối**, không được đọc, và Jev tắt cho đến khi bạn sửa nó: `chmod 600` trên tệp, `chmod 700` trên thư mục (hoặc kết nối lại, nó viết lại tệp ở `0600` và làm cho thư mục chỉ dành cho chủ sở hữu). Một thư mục mà người khác chỉ có thể đọc được; một mà họ có thể viết cho phép họ hoán đổi tệp.
-- Khóa chỉ tính khi kết nối mà nó đến với nó nằm trên máy: một chính sách hoặc thông tin xác thực báo cáo cho cùng FailproofAI Cloud **với cùng khóa**, trong cùng tệp. Một khóa Jev bị bỏ lại mà không có được bỏ qua, và Jev vẫn tắt. Điều đó xảy ra khi `config --disconnect` cũ hơn của failproofai để lại khóa Jev tại chỗ (nó không biết phải xóa nó), hoặc khi `config --token` cũ hơn của failproofai kết nối với khóa khác, có thể thuộc về tổ chức khác trên FailproofAI Cloud. Để bật Jev trở lại, kết nối lại với khóa **machine**.
-- Khóa chỉ được gửi đến nguồn gốc Cloud mà nó được xác minh lại. Một `jev.json` chỉ đến bất cứ nơi khác bị từ chối.
-- **Một agent trên máy có thể đọc nó.** `credentials.json` chỉ dành cho chủ sở hữu, và agent chạy với chủ sở hữu đó. Đọc tệp của failproofai được phép cố ý (chỉ thay đổi chúng bị chặn, bởi `block-failproofai-commands`), vì vậy điều duy nhất giữa một agent và tệp này là `block-read-outside-cwd` — một chính sách **có thể xem xét** — và từ một phiên bắt đầu trong thư mục nhà của bạn, không có gì. Khóa với `jev:evaluate` chi tiêu khoản trích cấp Jev của tổ chức bạn (lên đến giới hạn hàng ngày) từ bất cứ nơi nào nó được sử dụng, vì vậy hãy coi khóa máy như bất kỳ thông tin xác thực chi tiêu nào khác: nếu một agent có thể đã đọc nó, hãy thu hồi nó trên **settings → api keys** và kết nối lại với một cái mới.
-- Chỉ các tệp toàn cầu của bạn quyết định điều này. Một kho lưu trữ không thể bật Cloud Jev, chỉ nó đến nơi khác hoặc cung cấp khóa của nó, và `FAILPROOFAI_JEV_API_KEY` bị bỏ qua cho tuyến đường này.
-- Cho mỗi lệnh gọi Jev đánh giá, một yêu cầu đi đến FailproofAI Cloud, mang những gì [trang bring-your-own-key](/vi/reference/jev-providers#what-leaves-the-machine) liệt kê (bí mật được làm sạch). FailproofAI Cloud chuyển tiếp nó đến TypeSafe và không ghi nhật ký hoặc giữ lại nó.
+- Khóa được lưu trữ một lần, trong `~/.failproofai/credentials.json` (`0600`, trong một thư mục chỉ cho chủ sở hữu), bên cạnh các thông tin xác thực FailproofAI Cloud khác. `jev.json` không giữ khóa cho tuyến đường này; một khóa được viết ở đó làm cho cấu hình không hợp lệ.
+- Nếu `credentials.json` mang **bất kỳ** quyền nào cho bất kỳ ai khác ngoài bạn (nhóm hoặc khác, đọc hoặc viết), hoặc thư mục của nó có thể **được viết** bởi bất kỳ ai khác ngoài bạn, nó **bị từ chối**, không được đọc, và Jev tắt cho đến khi bạn sửa nó: `chmod 600` trên tệp, `chmod 700` trên thư mục (hoặc kết nối lại, điều này viết lại tệp ở `0600` và làm cho thư mục chỉ cho chủ sở hữu). Một thư mục mà người khác chỉ có thể đọc được; một mà họ có thể ghi để họ hoán đổi tệp.
+- Khóa chỉ tính trong khi kết nối nó đến được trên máy: chính sách hoặc thông tin xác thực báo cáo cho cùng FailproofAI Cloud **với cùng khóa**, trong cùng một tệp. Một khóa Jev để lại mà không có một được bỏ qua, và Jev vẫn tắt. Điều đó xảy ra khi `config --disconnect` của failproofai cũ để lại khóa Jev tại chỗ (nó không biết phải xóa nó), hoặc khi `config --token` của failproofai cũ kết nối với khóa khác, có thể thuộc về tổ chức khác trên FailproofAI Cloud. Để bật Jev trở lại, kết nối lại với khóa **machine**.
+- Khóa chỉ được gửi đến nguồn gốc Cloud mà nó được xác minh. Một `jev.json` chỉ tới bất kỳ nơi khác bị từ chối.
+- **Một agent trên máy có thể đọc nó.** `credentials.json` chỉ cho chủ sở hữu, và agent chạy với chủ sở hữu đó. Đọc tệp của failproofai được phép cố ý (chỉ thay đổi chúng bị chặn, bởi `block-failproofai-commands`), vì vậy điều duy nhất giữa một agent và tệp này là `block-read-outside-cwd` — một chính sách **có thể xem lại** — và từ một phiên bắt đầu trong thư mục chính của bạn, không có gì. Một khóa với `jev:evaluate` chi tiêu khoản cấp phát Jev của tổ chức bạn (lên đến giới hạn hàng ngày) từ bất kỳ nơi nào nó được sử dụng, do đó coi khóa máy như bất kỳ thông tin xác thực chi tiêu khác: nếu một agent có thể đã đọc nó, hãy thu hồi nó trên **settings → api keys** và kết nối lại với một khóa mới.
+- Chỉ các tệp toàn cầu của bạn quyết định điều này. Một kho lưu trữ không thể bật Cloud Jev, chỉ nó nơi khác hoặc cung cấp khóa của nó, và `FAILPROOFAI_JEV_API_KEY` bị bỏ qua cho tuyến đường này.
+- Cho mỗi lệnh gọi Jev đánh giá, một yêu cầu đi đến FailproofAI Cloud, mang những gì [trang bring-your-own-key](/vi/reference/jev-providers#what-leaves-the-machine) liệt kê (bí mật được làm sạch). FailproofAI Cloud chuyển tiếp nó đến TypeSafe và không ghi lại hoặc giữ nó.
 
 ## Tắt nó
 
@@ -140,7 +140,7 @@ Trên một máy được kết nối, Jev tắt khi FailproofAI Cloud không tr
 
 | Lệnh | Kết quả |
 | --- | --- |
-| Xóa chính sách Jev của máy trong FailproofAI Cloud | Chế độ của Cloud trở thành `off` ở cuộc thăm dò tiếp theo (khoảng 30 giây): không có Jev cả, dù `jev.json` nói gì. |
-| `failproofai config --disconnect` | Ngắt kết nối máy: khóa được xóa, và cũng xóa `jev.json` khi nó đặt tên FailproofAI Cloud và không bị tắt. Một `jev.json` cho endpoint riêng của bạn vẫn ở lại. |
+| Xóa chính sách Jev của máy trong FailproofAI Cloud | Chế độ của Cloud trở thành `off` tại cuộc thăm dò tiếp theo (khoảng 30 giây): không có Jev nào cả, bất kỳ `jev.json` nói gì. |
+| `failproofai config --disconnect` | Ngắt kết nối máy: khóa được xóa, và `jev.json` cũng được xóa khi nó đặt tên FailproofAI Cloud và không bị tắt. Một `jev.json` cho điểm cuối của riêng bạn vẫn ở lại. |
 
-Từ lệnh gọi công cụ tiếp theo, hook chạy chính sách regex hoàn toàn như trước.
+Từ lệnh gọi công cụ tiếp theo, hook chạy các chính sách regex chính xác như trước.

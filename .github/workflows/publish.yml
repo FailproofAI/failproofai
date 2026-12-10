@@ -89,8 +89,11 @@ on:
 # could pass the preflight's "this version is unpublished" check and proceed.
 # Nothing about this pipeline is per-ref anyway: the version-bump push races on
 # `main` whatever ref produced it.
+# A package's release (the tags `preflight` skips) starts this workflow too. It gets a
+# group of its own: GitHub keeps ONE pending run per group and cancels it for a newer
+# one, so in `publish` it could replace a queued release of the CLI.
 concurrency:
-  group: publish
+  group: ${{ github.event_name == 'release' && (startsWith(github.event.release.tag_name, 'fp-cloud-cli-v') || startsWith(github.event.release.tag_name, 'failproofai-sdk-v') || startsWith(github.event.release.tag_name, 'ts-sdk-v')) && format('publish-skip-{0}', github.run_id) || 'publish' }}
   cancel-in-progress: false
 
 jobs:

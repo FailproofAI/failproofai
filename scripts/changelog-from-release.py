@@ -41,7 +41,8 @@ from itertools import accumulate
 # The header the package workflows write above the notes on the release page.
 _RELEASE_HEADER = re.compile(r"\A\s*`[^`\n]+` is on (?:PyPI|npm): \S+[ \t]*\n(?:[ \t]*\n)*(?:---[ \t]*(?:\n|\Z))?")
 _HEADING = re.compile(r"^(#{1,6})(?=\s|$)")
-_FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})")
+_RUN = re.compile(r"`{3,}|~{3,}")
+_ITEM = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?= |$)")
 _ANY_SECTION = re.compile(r"^##[ \t]")
 
 
@@ -50,32 +51,62 @@ class ChangelogError(Exception):
 
 
 def _prose(lines: list[str]) -> tuple[list[bool], str | None]:
-    """For each line, whether it is prose rather than fenced code; and the fence
-    still open after the last line (its indentation and marker), if any.
+    """For each line, whether it is prose rather than fenced code; and a closer for
+    the fence still open after the last line, if any.
 
-    A fence closes only on a bare run of its own character at least as long as the
-    one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example. A backtick
-    run with another backtick after it on the line (```` ```x``` ````) is inline code.
+    CommonMark's fence rules, with the one container that matters here, the list
+    item: a fence opens or closes only within 3 columns of its item's content (or
+    of the margin, outside lists), so a line indented 4 more is text or indented
+    code; a line indented less than an item's content ends the item, and any fence
+    in it. A fence closes on a bare run of its own character at least as long as
+    the one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example. A
+    backtick run with another backtick after it on the line (```` ```x``` ````) is
+    inline code. `fencedLines` in scripts/release-announcement.mjs is the same
+    function, so the announcement reads these files the way this script writes
+    them; __tests__/ci/release-notes-changelog.test.ts holds them to one table.
+
+    Block quotes need nothing: their lines start with `>`, which reads as neither.
+    ponytail: lazy continuation is not modelled, so an unindented line inside a list
+    item ends it here; a fence the item then leaves open reads as top-level.
     """
     prose: list[bool] = []
-    fence: str | None = None
+    items: list[int] = []  # content columns of the open list items, outermost first
+    fence: tuple[int, str, str] | None = None  # (its item's column, its run, its closer)
     for line in lines:
-        marker = _FENCE.match(line)
-        run = marker.group(2) if marker else ""
-        if fence is None:
-            if marker and not (run[0] == "`" and "`" in line[marker.end() :]):
-                fence = marker.group(0)
-        elif (
-            marker
-            and run[0] == fence.lstrip()[0]
-            and len(run) >= len(fence.lstrip())
-            and not line[marker.end() :].strip()
-        ):
-            fence = None
-            prose.append(False)
+        s = line.expandtabs(4)
+        n = len(s) - len(s.lstrip(" "))
+        if fence and s.strip():
+            col, run, _ = fence
+            if n >= col:
+                close = _RUN.match(s, n)
+                if (
+                    n - col <= 3
+                    and close
+                    and close.group()[0] == run[0]
+                    and len(close.group()) >= len(run)
+                    and not s[close.end() :].strip()
+                ):
+                    fence = None
+                prose.append(False)
+                continue
+            fence = None  # its list item ends here, and the fence with it
+        if fence or not s.strip():
+            prose.append(fence is None)
             continue
+        while items and n < items[-1]:
+            items.pop()
+        col = items[-1] if items else 0
+        while n - col <= 3 and (item := _ITEM.match(s, n)):
+            rest = s[item.end() :]
+            gap = len(rest) - len(rest.lstrip(" "))
+            col = item.end() + (gap if 1 <= gap <= 4 and rest.strip() else 1)
+            items.append(col)
+            n = item.end() + gap
+        run = _RUN.match(s, n)
+        if n - col <= 3 and run and not (run.group()[0] == "`" and "`" in s[run.end() :]):
+            fence = (col, run.group(), " " * n + run.group())
         prose.append(fence is None)
-    return prose, fence
+    return prose, fence[2] if fence else None
 
 
 def clean_notes(raw: str) -> str:
@@ -83,8 +114,8 @@ def clean_notes(raw: str) -> str:
     lines = _RELEASE_HEADER.sub("", raw.replace("\r\n", "\n"), count=1).split("\n")
     prose, unclosed = _prose(lines)
 
-    # ponytail: a `## ` line inside fenced code is kept as is. This script skips it, but
-    # line-based readers (release-announcement.mjs) still see a boundary; indent it if that bites.
+    # A `## ` line inside fenced code is kept as is: this script and
+    # release-announcement.mjs both skip fenced lines.
     levels = [len(m.group(1)) for line, ok in zip(lines, prose) if ok and (m := _HEADING.match(line))]
     shift = max(0, 3 - min(levels)) if levels else 0
     if shift:

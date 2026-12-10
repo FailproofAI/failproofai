@@ -17,6 +17,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
+import { collectRelease, fencedLines } from "../../scripts/release-announcement.mjs";
 
 const ROOT = process.cwd();
 const SCRIPT = resolve(ROOT, "scripts/changelog-from-release.py");
@@ -146,8 +147,82 @@ describe("scripts/changelog-from-release.py", () => {
     expect(inline.text).toBe(`${PREAMBLE}## 1.0.21 — 2026-12-09\n\n\`\`\`example\`\`\` is inline\n\n${older}`);
     expect(write(inline.text, "1.0.21", "- other\n").ok).toBe(true);
     // An indented fence on the first line keeps its indentation, level with its closer.
-    const indented = write(`${PREAMBLE}${older}`, "1.0.21", "\n    ```sh\n    fp login\n");
-    expect(indented.text).toContain("## 1.0.21 — 2026-12-09\n\n    ```sh\n    fp login\n    ```\n\n## 1.0.20");
+    const indented = write(`${PREAMBLE}${older}`, "1.0.21", "\n  ```sh\n  fp login\n");
+    expect(indented.text).toContain("## 1.0.21 — 2026-12-09\n\n  ```sh\n  fp login\n  ```\n\n## 1.0.20");
+  });
+
+  it("takes a run indented 4 or more past its container for code, not a fence", () => {
+    const older = "## 1.0.20 — 2026-12-03\n\n- older\n";
+    // Inside a fence, an indented run is a line of code: the fence is still open, so
+    // it is closed where the notes end and the older section stays a heading.
+    const notes = "```sh\nfp login\n    ```\n";
+    const first = write(`${PREAMBLE}${older}`, "1.0.21", notes);
+    expect(first.text).toContain("```sh\nfp login\n    ```\n```\n\n## 1.0.20");
+    const lines = first.text.split("\n");
+    expect(fencedLines(lines)[lines.indexOf("## 1.0.20 — 2026-12-03")]).toBe(false);
+    expect(write(first.text, "1.0.21", notes).text).toBe(first.text);
+    expect(write(first.text, "1.0.21", "- other\n").text).toContain(older);
+
+    // Outside one, it is indented code: nothing is closed in the notes, and a
+    // changelog that carries it is not refused.
+    const code = "Example:\n\n    ```\n    x\n";
+    const plain = write(`${PREAMBLE}${older}`, "1.0.21", code);
+    expect(plain.text).toContain("## 1.0.21 — 2026-12-09\n\nExample:\n\n    ```\n    x\n\n## 1.0.20");
+    const again = write(plain.text, "1.0.21", "- other\n");
+    expect(again.ok).toBe(true);
+    expect(again.text).toBe(`${PREAMBLE}## 1.0.21 — 2026-12-09\n\n- other\n\n${older}`);
+
+    // In a nested list item the content sits 4 columns in, so there it is a fence.
+    const nested = write(`${PREAMBLE}${older}`, "1.0.21", "- a\n  - b\n\n    ```sh\n    fp login\n");
+    expect(nested.text).toContain("    ```sh\n    fp login\n    ```\n\n## 1.0.20");
+  });
+
+  it("writes fenced `##` lines the announcement reads as code, not as a version", () => {
+    // release-announcement.mjs reads these sections back when a release has no body.
+    const notes = "### Setup\n\n```sh\n## Configure\nfp login\n```\n\n### Fixes\n\n- a real fix (#1)\n";
+    const { text } = write(`${PREAMBLE}## 1.0.20 — 2026-12-03\n\n- older\n`, "1.0.21", notes);
+    const release = collectRelease(text, "1.0.21")!;
+    expect(release.sections).toEqual(["1.0.21"]);
+    expect(release.groups.find((g: { name: string }) => g.name === "Fixes")?.entries).toHaveLength(1);
+    expect(release.total).toBe(1);
+  });
+
+  it("finds fenced code where the announcement does: one table, both implementations", () => {
+    const docs = [
+      "```sh\nfp login\n    ```\n## code",
+      "Text\n\n    ```\n    code\n## after",
+      "- Example\n\n  ```sh\n  ## x\n  ```\n## after",
+      "- a\n  - b\n\n    ```sh\n    ## x\n    ```\n## after",
+      "- a\n\n  ```sh\n  code\n## after\n  ```",
+      "- ```sh\n  ## x\n  ```\n## after",
+      "1. one\n\n   ```\n   ## x\n      ```\n## after",
+      "````md\n```\n## code\n```\n````\n## after",
+      "~~~\n```\n## code\n~~~\n## after",
+      "```x``` inline\n## after",
+      "```sh info\n## code\n``` trailing\n## code\n```",
+      "\t```sh\n## after",
+      "-\t```sh\n    ## x\n## after",
+      "> ```sh\n## after",
+    ];
+    const script = [
+      "import importlib.util, json, sys",
+      'spec = importlib.util.spec_from_file_location("c", sys.argv[1])',
+      "c = importlib.util.module_from_spec(spec)",
+      "spec.loader.exec_module(c)",
+      'print(json.dumps([c._prose(d.split("\\n"))[0] for d in json.load(sys.stdin)]))',
+    ].join("\n");
+    const python = JSON.parse(
+      execFileSync("python3", ["-c", script, SCRIPT], { input: JSON.stringify(docs), encoding: "utf8" }),
+    ) as boolean[][];
+    docs.forEach((doc, i) => {
+      const lines = doc.split("\n");
+      expect(fencedLines(lines).map((code: boolean) => !code), JSON.stringify(doc)).toEqual(python[i]);
+      // Every `## after` line is a heading in CommonMark; every `## x`/`## code` is code.
+      lines.forEach((line, j) => {
+        if (line === "## after") expect(python[i]![j], JSON.stringify(doc)).toBe(true);
+        if (/^ *## (x|code)$/.test(line)) expect(python[i]![j], JSON.stringify(doc)).toBe(false);
+      });
+    });
   });
 
   it("refuses a changelog with a fence that never closes, and leaves it as it was", () => {
@@ -282,6 +357,29 @@ describe("the shared changelog job", () => {
       expect(prefix, file).toBeDefined();
       // publish.yml skips exactly the tags a package workflow takes.
       expect(npm).toContain(`startsWith(github.event.release.tag_name, '${prefix}')`);
+    }
+  });
+
+  it("keeps another package's release out of the publish queue it would cancel", () => {
+    // GitHub keeps one pending run per concurrency group and cancels it for a newer
+    // one, and every published release starts all four workflows. Evaluated, not
+    // pattern-matched: `a && b && c || d` is GitHub's (and JavaScript's) ternary.
+    const group = (file: string, event: string, tag = "") => {
+      const expr = /^\$\{\{(.*)\}\}$/.exec(String(workflow(file).concurrency.group))?.[1] ?? `'${workflow(file).concurrency.group}'`;
+      const github = { event_name: event, event: { release: { tag_name: tag } }, run_id: "42" };
+      const startsWith = (a: string, b: string) => a.toLowerCase().startsWith(b.toLowerCase());
+      const format = (f: string, ...args: string[]) => f.replace(/\{(\d+)\}/g, (_, k) => args[Number(k)]!);
+      return new Function("github", "startsWith", "format", `return (${expr});`)(github, startsWith, format) as string;
+    };
+    const tags = { "publish.yml": "v1.0.21", "publish-fp-cloud-cli.yml": "fp-cloud-cli-v0.0.5", "publish-failproofai-sdk.yml": "failproofai-sdk-v0.0.2", "publish-failproofai-ts-sdk.yml": "ts-sdk-v0.0.3" } as Record<string, string>;
+    for (const { file } of PUBLISHERS) {
+      const own = group(file, "workflow_dispatch");
+      expect(own, file).toBe(file.replace(/\.yml$/, ""));
+      expect(group(file, "release", tags[file]), file).toBe(own);
+      for (const [other, tag] of Object.entries(tags).filter(([f]) => f !== file)) {
+        expect(group(file, "release", tag), `${file} on ${other}'s tag`).toBe(`${own}-skip-42`);
+      }
+      expect(workflow(file).concurrency["cancel-in-progress"], file).toBe(false);
     }
   });
 

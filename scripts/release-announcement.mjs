@@ -78,6 +78,85 @@ const LIMIT_EMBED_TOTAL = 6000;
 
 // ── Changelog parsing ───────────────────────────────────────────────────────
 
+const FENCE_RUN = /`{3,}|~{3,}/y;
+const LIST_ITEM = /(?:[-+*]|[0-9]{1,9}[.)])(?= |$)/y;
+
+/** `pattern` (sticky) matched at `at` in `s`, or null. */
+function matchAt(pattern, s, at) {
+  pattern.lastIndex = at;
+  return pattern.exec(s);
+}
+
+/** `line` with each tab moved to the next multiple of 4 columns, as Python's `expandtabs(4)`. */
+function expandTabs(line) {
+  let out = "";
+  let col = 0;
+  for (const ch of line) {
+    const width = ch === "\t" ? 4 - (col % 4) : 1;
+    out += ch === "\t" ? " ".repeat(width) : ch;
+    col += width;
+  }
+  return out;
+}
+
+/**
+ * For each line, whether it is inside fenced code (its fences included), so a
+ * `## ` line in a code example is never read as a section, a group or a bullet.
+ *
+ * The same function as `_prose` in scripts/changelog-from-release.py, which
+ * writes the changelog sections this file reads: CommonMark's fence rules with
+ * list items as containers. __tests__/ci/release-notes-changelog.test.ts runs
+ * both on one table.
+ */
+export function fencedLines(lines) {
+  const code = [];
+  const items = [];
+  let fence = null;
+  for (const line of lines) {
+    const s = expandTabs(line);
+    let n = /^ */.exec(s)[0].length;
+    const blank = s.trim() === "";
+    if (fence && !blank) {
+      if (n >= fence.col) {
+        const close = matchAt(FENCE_RUN, s, n);
+        if (
+          n - fence.col <= 3 &&
+          close &&
+          close[0][0] === fence.run[0] &&
+          close[0].length >= fence.run.length &&
+          s.slice(close.index + close[0].length).trim() === ""
+        ) {
+          fence = null;
+        }
+        code.push(true);
+        continue;
+      }
+      fence = null;
+    }
+    if (fence || blank) {
+      code.push(fence !== null);
+      continue;
+    }
+    while (items.length && n < items[items.length - 1]) items.pop();
+    let col = items.length ? items[items.length - 1] : 0;
+    let item;
+    while (n - col <= 3 && (item = matchAt(LIST_ITEM, s, n))) {
+      const end = item.index + item[0].length;
+      const rest = s.slice(end);
+      const gap = rest.length - rest.replace(/^ +/, "").length;
+      col = end + (gap >= 1 && gap <= 4 && rest.trim() !== "" ? gap : 1);
+      items.push(col);
+      n = end + gap;
+    }
+    const run = matchAt(FENCE_RUN, s, n);
+    if (n - col <= 3 && run && !(run[0][0] === "`" && s.slice(n + run[0].length).includes("`"))) {
+      fence = { col, run: run[0] };
+    }
+    code.push(fence !== null);
+  }
+  return code;
+}
+
 /**
  * Split `CHANGELOG.md` into `## <version> — <date>` sections.
  *
@@ -97,8 +176,10 @@ export function parseChangelog(text) {
   const sections = [];
   let current = null;
 
-  for (const line of lines) {
-    const heading = /^##\s+(\S+)\s*(?:[—–-]\s*(.*))?$/.exec(line);
+  const code = fencedLines(lines);
+
+  for (const [i, line] of lines.entries()) {
+    const heading = !code[i] && /^##\s+(\S+)\s*(?:[—–-]\s*(.*))?$/.exec(line);
     if (heading) {
       current = { version: heading[1], date: (heading[2] ?? "").trim(), body: [] };
       sections.push(current);
@@ -131,8 +212,10 @@ export function parseSectionBody(body) {
     entry = null;
   };
 
-  for (const line of lines) {
-    const heading = /^###\s+(.+?)\s*$/.exec(line);
+  const code = fencedLines(lines);
+
+  for (const [i, line] of lines.entries()) {
+    const heading = !code[i] && /^###\s+(.+?)\s*$/.exec(line);
     if (heading) {
       flush();
       group = { name: heading[1], entries: [] };
@@ -140,7 +223,7 @@ export function parseSectionBody(body) {
       continue;
     }
 
-    const bullet = /^[-*]\s+(.*)$/.exec(line);
+    const bullet = !code[i] && /^[-*]\s+(.*)$/.exec(line);
     if (bullet && group) {
       flush();
       entry = [bullet[1]];
@@ -255,8 +338,11 @@ export function parseReleaseBody(text) {
     entry = null;
   };
 
-  for (const line of body.split(/\r?\n/)) {
-    const heading = /^#{2,4}\s+(.+?)\s*$/.exec(line);
+  const lines = body.split(/\r?\n/);
+  const code = fencedLines(lines);
+
+  for (const [i, line] of lines.entries()) {
+    const heading = !code[i] && /^#{2,4}\s+(.+?)\s*$/.exec(line);
     if (heading) {
       flush();
       group = { name: heading[1].replace(/^what's changed$/i, "Changes"), entries: [] };
@@ -266,14 +352,14 @@ export function parseReleaseBody(text) {
 
     // GitHub appends this to every generated body. We render our own link, and
     // a compare URL is a better one than a blob URL when it is offered.
-    const full = /^\*{0,2}Full Changelog\*{0,2}:\s*(\S+)\s*$/i.exec(line.trim());
+    const full = !code[i] && /^\*{0,2}Full Changelog\*{0,2}:\s*(\S+)\s*$/i.exec(line.trim());
     if (full) {
       flush();
       compareUrl = full[1];
       continue;
     }
 
-    const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
+    const bullet = !code[i] && /^\s*[-*+]\s+(.*)$/.exec(line);
     if (bullet) {
       flush();
       entry = [bullet[1]];

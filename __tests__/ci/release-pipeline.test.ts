@@ -397,7 +397,9 @@ describe("publish.yml", () => {
     // placed the exact pair this exists to serialize into different groups and
     // queued neither. Nothing here is per-ref: the bump races on `main`
     // whichever ref produced the run.
-    expect(wf.concurrency?.group).toBe("publish");
+    // (Another package's release gets a group of its own; release-notes-changelog.test.ts
+    // evaluates the expression. The CLI's own runs all share `publish`.)
+    expect(wf.concurrency?.group).toMatch(/\|\| 'publish' \}\}$/);
     expect(wf.concurrency?.group).not.toContain("github.ref");
     expect(wf.concurrency?.["cancel-in-progress"]).toBe(false);
   });

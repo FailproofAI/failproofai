@@ -100,8 +100,11 @@ on:
   release:
     types: [published]
 
+# Another package's release starts this workflow too, and `preflight` skips it. It
+# gets a group of its own: GitHub keeps ONE pending run per group and cancels it
+# for a newer one, so in this group it could replace a queued publish of failproofai-sdk.
 concurrency:
-  group: publish-failproofai-sdk
+  group: ${{ github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'failproofai-sdk-v') && format('publish-failproofai-sdk-skip-{0}', github.run_id) || 'publish-failproofai-sdk' }}
   cancel-in-progress: false
 
 jobs:

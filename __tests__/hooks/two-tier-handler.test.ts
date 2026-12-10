@@ -446,9 +446,16 @@ describe("opt-in", () => {
       id: "adal", version: "abc123def456", source: "FailproofAI/harnesses", manifest: adal,
       installedAt: "2026-12-09T00:00:00.000Z", hooks: [{ scope: "user" }],
     }));
+    // The prompt first: captured under the protocol AdaL answers in, and read
+    // back under the same slot, while packs are selected by "adal".
+    await run("UserPromptSubmit", { prompt: "clean the build directory" }, "adal" as IntegrationType);
     await run("PreToolUse", { tool_name: "bash", tool_input: { command: "rm -rf build" } }, "adal" as IntegrationType);
     expect(startJevReview).toHaveBeenCalled();
-    expect(vi.mocked(startJevReview).mock.calls[0][1]).toMatchObject({ cli: "adal" });
+    const reviewed = vi.mocked(startJevReview).mock.calls[0][1];
+    expect(reviewed).toMatchObject({ cli: adal.respondAs ?? "claude", policyCli: "adal" });
+    const captured = vi.mocked(captureIntent).mock.calls.find((c) => (c[0] as { eventType?: string }).eventType === "UserPromptSubmit");
+    expect(captured).toBeDefined();
+    expect((captured![0] as { cli?: string }).cli).toBe(reviewed.cli);
   });
 
   it("PermissionRequest is a gate and is reviewed", async () => {

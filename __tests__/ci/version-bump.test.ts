@@ -232,6 +232,9 @@ const BUMPS = [
   { file: "publish-failproofai-ts-sdk.yml", job: "bump" },
   { file: "publish-failproofai-sdk.yml", job: "bump" },
   { file: "publish-fp-cloud-cli.yml", job: "bump" },
+  // Not a version bump, but the same route to main: a stable release's notes,
+  // written into its changelog, through a reviewed pull request.
+  { file: "changelog-pr.yml", job: "pr" },
 ];
 
 type Step = Record<string, any>;

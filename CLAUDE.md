@@ -1430,22 +1430,42 @@ examples/                    Sample custom policy files
 
 ## Changelog
 
-Every PR **must** include an update to `CHANGELOG.md`. Add your entry under the
-current `## <version> — <YYYY-MM-DD>` section at the top, where `<version>` matches
-`version` in `package.json` and `<YYYY-MM-DD>` is today's date. If that section
-does not exist yet, create it above the previous version's section. There is **no**
-`## Unreleased` section — entries always go under a dated, versioned heading, so
-each feature PR ships release-ready.
+**Pull requests do not edit changelogs.** Every PR adding its line to the top of the same
+file made any two open PRs conflict there. The four changelogs (`CHANGELOG.md`,
+`sdk/typescript/CHANGELOG.md`, `sdk/python/CHANGELOG.md`, `fp-cloud-cli/CHANGELOG.md`) are
+written from each **stable** release's GitHub Release notes, and every package releases the
+same way: **publish a release on the Releases page**, from `main`, with the notes in it.
 
-Use the appropriate subsection:
+| Package | Tag | Starts |
+|---------|-----|--------|
+| `failproofai` (npm) | `v<version>` | `publish.yml` |
+| `@failproofai/sdk` | `ts-sdk-v<version>` | `publish-failproofai-ts-sdk.yml` |
+| `failproofai-sdk` | `failproofai-sdk-v<version>` | `publish-failproofai-sdk.yml` |
+| `fp-cloud-cli` | `fp-cloud-cli-v<version>` | `publish-fp-cloud-cli.yml` |
 
-- **Features** for new functionality
-- **Fixes** for bug fixes
-- **Docs** for documentation-only changes
-- **Dependencies** for dependency bumps
+A published release starts every workflow that listens for releases, so each one's
+`preflight` goes on only for its own tag prefix (`publish.yml` skips the three package
+prefixes). The package workflows take their version from the version file, as before, and
+`preflight` refuses a tag that does not name it, a tag whose commit is not on `main`, and a
+stable release with no notes, before anything is built. Betas still go through **Run
+workflow** with no notes; Run workflow refuses a stable package version unless it is a dry
+run. For a package release, untick "Set as the latest release": that badge is the npm
+CLI's.
 
-Each entry should be a single line: a short description followed by the PR number
-(e.g. `- Add foo support (#123)`).
+Each publish workflow ends, after a stable release has published, with a `changelog` job
+that calls `.github/workflows/changelog-pr.yml`. That reads the release's notes, writes them
+as the `## <version> — <YYYY-MM-DD>` section with `scripts/changelog-from-release.py`
+(replacing a section already there, and moving the notes' headings down so the highest is
+`###`), and opens a pull request to `main` through `scripts/push-version-bump.sh`. Betas,
+dry runs and failed publishes get no changelog pull request.
+
+A release runs on its tag, not on `main`, so each package's environment must allow its tag
+pattern (Settings > Environments > deployment branches and tags). Anyone with write access
+can create a tag on any commit, so pair that with required reviewers or a tag ruleset: the
+in-file checks live in the tagged commit and are only the readable guard.
+
+Editing notes on GitHub after the release does not reach the changelog; fix it in a
+pull request.
 
 ## Version bumps
 
@@ -1518,15 +1538,11 @@ and it is permanent the moment it uploads.
 The same rule `publish.yml` applies to npm (`-beta.N`), spelled in PEP 440.
 
 **You normally edit nothing.** `preflight` resolves the version and refuses one PyPI has
-already taken; `bump` proposes the next one after a successful upload — the version line
-*and* a stub `## <version> — <date>` section opened by `scripts/changelog-open.py` in the
-same commit, on a `version-bump/` branch (see above) — so once that pull request merges,
-main sits on the next beta with a section to write entries into. Both halves land together
-on purpose: a version with no section is what `scripts/changelog-section.py` refuses at
-release time, and when bump commits went straight to main with a skip-ci marker, that state
-went red on the next unrelated PR rather than on itself. Hand-edit `<pkg>/_version.py` only
-to **leave** the current beta line — a stable cut (`0.0.1b4` → `0.0.1`), or a minor/major
-bump.
+already taken; `bump` proposes the next one after a successful upload, on a `version-bump/`
+branch (see above), so once that pull request merges main sits on the next beta.
+Hand-edit `<pkg>/_version.py` only to **leave** the current beta line — a stable cut
+(`0.0.1b4` → `0.0.1`), or a minor/major bump. A stable release is then published from the
+Releases page with its notes (see "Changelog").
 
 Two things that will bite:
 

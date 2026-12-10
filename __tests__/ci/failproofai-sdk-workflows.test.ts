@@ -143,18 +143,26 @@ describe("publish-failproofai-sdk.yml", () => {
     }
   });
 
-  // The entire security narrative in this workflow's header — "workflow_dispatch
-  // can target ANY ref", the actor check, the ref check — rests on
-  // workflow_dispatch being the ONLY entry point, and nothing asserted it.
-  // Adding `on: push: branches: [main]` turns every merge into a public PyPI
-  // release: the environment's main-only rule passes, REF is main, ACTOR is the
-  // merger, and on a non-dispatch event the `inputs` context is empty so
-  // `if: ${{ !inputs.dry_run }}` evaluates true and the upload runs.
-  it("can only be started by hand", () => {
+  // Started only by a person: Run workflow, or publishing a release on the
+  // Releases page. `on: push: branches: [main]` would turn every merge into a
+  // public PyPI release — on a non-dispatch event the `inputs` context is empty,
+  // so `if: ${{ !inputs.dry_run }}` evaluates true and the upload runs. A
+  // release goes on only for this package's own tags, and `preflight` checks
+  // that the tag names the version and sits on main.
+  it("is started by hand, or by publishing one of its own releases", () => {
     const wf = workflow("publish-failproofai-sdk.yml");
     // `on` parses as the YAML boolean `true` under some loaders; accept either key.
     const triggers = wf.on ?? wf[true as unknown as string];
-    expect(Object.keys(triggers)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(triggers).sort()).toEqual(["release", "workflow_dispatch"]);
+    expect(triggers.release).toEqual({ types: ["published"] });
+    expect(wf.jobs.preflight.if).toBe(
+      "github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'failproofai-sdk-v')",
+    );
+    const check = (wf.jobs.preflight.steps as Record<string, any>[]).find(
+      (s) => s.name === "Check the release this run publishes",
+    );
+    expect(check?.run).toContain('[ "$REF" != "$TAG" ]');
+    expect(check?.run).toContain("compare/main...$GITHUB_SHA");
   });
 
 // The whole point of the two-job split: the job that CAN publish must run no

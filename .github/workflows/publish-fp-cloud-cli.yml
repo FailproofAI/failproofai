@@ -31,8 +31,10 @@ name: Publish fp-cloud-cli to PyPI
 # are what a branch edit cannot reach:
 #
 #   1. Repo -> Settings -> Environments -> `pypi-fp-cloud-cli`:
-#        Deployment branches: `main` only (and add required reviewers if you want a
-#        second pair of eyes on every release).
+#        Deployment branches and tags: `main`, and tags matching `fp-cloud-cli-v*` (a
+#        release runs on its tag). Anyone with write access can create a tag on any
+#        commit, so also add required reviewers (the npm CLI's environment has them)
+#        or a tag ruleset limiting who may create `fp-cloud-cli-v*` tags.
 #      A job referencing this environment from any other ref is refused before it starts.
 #      NOTE: GitHub creates a missing environment implicitly, WITHOUT protection rules —
 #      so this is not self-configuring; set it up by hand.
@@ -63,13 +65,23 @@ name: Publish fp-cloud-cli to PyPI
 #     stable  X.Y.Z    ->  X.Y.(Z+1)b0
 #
 # The `preflight` job resolves it, refuses a version PyPI has already taken, and
-# computes what `main` moves to; the `bump` job proposes that after a successful
-# upload — the version line AND a stub CHANGELOG section for it, in one commit,
-# because a version with no section is a release `preflight` refuses. Cutting a
-# release is therefore: edit ONE line only when you want to LEAVE the current beta
-# line (a stable cut, or a minor/major bump), then dispatch. A plain beta needs no
-# edit at all once the previous release's bump pull request has merged, which left
-# main on the next one with a section open to write entries into as they merge.
+# computes what `main` moves to; the `bump` job proposes that version line after a
+# successful upload. Cutting a release is therefore: edit ONE line only when you
+# want to LEAVE the current beta line (a stable cut, or a minor/major bump), then
+# release (below). A plain beta needs no edit at all once the previous release's bump pull
+# request has merged.
+#
+# HOW A RELEASE STARTS. A STABLE release is published on the Releases page: draft a
+# new release from main, tag it with the package name, `-v` and the version on main,
+# write its notes, untick "Set as the latest release" (that badge is the npm CLI's),
+# and click Publish. That starts this workflow, and `preflight` refuses a tag that
+# does not name that version, a tag whose commit is not on main, and a stable release
+# with no notes, before anything is built. The GitHub Release already exists by then,
+# so fix what the error names (edit the notes, or delete the release and its tag) and
+# re-run. A BETA is cut with Run workflow and needs no notes; Run workflow refuses a
+# stable version except as a dry run. After a stable release the `changelog` job
+# opens a pull request that writes its notes into the package's CHANGELOG.md
+# (changelog-pr.yml). Pull requests do not edit it.
 #
 # The bump reaches `main` through review. `main` is protected by the org ruleset,
 # which nothing in CI can get past, so `bump` pushes its commit to a
@@ -83,15 +95,23 @@ on:
         description: Build and verify, but do not upload to PyPI
         type: boolean
         default: false
+  # A stable release: published on the Releases page. Every release starts every
+  # workflow listening here; `preflight` goes on only for `fp-cloud-cli-v*` tags.
+  release:
+    types: [published]
 
+# Another package's release starts this workflow too, and `preflight` skips it. It
+# gets a group of its own: GitHub keeps ONE pending run per group and cancels it
+# for a newer one, so in this group it could replace a queued publish of fp-cloud-cli.
 concurrency:
-  group: publish-fp-cloud-cli
+  group: ${{ github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'fp-cloud-cli-v') && format('publish-fp-cloud-cli-skip-{0}', github.run_id) || 'publish-fp-cloud-cli' }}
   cancel-in-progress: false
 
 jobs:
-  # Cheap and fail-fast, and holding NO identity of any kind: it resolves the
-  # version, refuses one PyPI has already taken, and computes what `main` moves to
-  # afterwards. Everything here is stdlib Python, `git` and one `curl` — no
+  # Cheap and fail-fast, and holding no publishing identity: it resolves the
+  # version, checks the release that started it, refuses one PyPI has already taken,
+  # and computes what `main` moves to afterwards. Everything here is stdlib Python,
+  # `git`, `gh` and one `curl` — no
   # dependency is installed, so there is no third-party code in the job that
   # decides whether a release may proceed.
   #
@@ -100,6 +120,7 @@ jobs:
   # rejects a burned version, and PyPI — like npm — never releases a version for
   # reuse, so discovering it late costs the whole run and fixes nothing.
   preflight:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'fp-cloud-cli-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,6 +141,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -138,7 +160,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              fp-cloud-cli-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. fp-cloud-cli publishes from its own fp-cloud-cli-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. fp-cloud-cli publishes from main only."
             exit 1
           fi
@@ -158,6 +188,40 @@ jobs:
           RESOLVED=$(python3 scripts/python-version.py resolve fp-cloud-cli/fp_cli/_version.py fp-cloud-cli)
           printf '%s\n' "$RESOLVED"
           printf '%s\n' "$RESOLVED" >> "$GITHUB_OUTPUT"
+
+      # Stable releases come from the Releases page with their notes; betas from Run
+      # workflow, notes optional. A release's tag must name the version its commit
+      # carries, and that commit must be on main: a tag can point at any commit.
+      - name: Check the release this run publishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          PRERELEASE: ${{ steps.resolve.outputs.is_prerelease }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "release" ]; then
+            if [ "$REF" != "$TAG" ]; then
+              printf '%s\n' "::error::This release is tagged $REF, but fp-cloud-cli/fp_cli/_version.py at its commit says $VERSION. Delete the release and its tag, then publish one tagged $TAG (or change the version first, in a pull request)."
+              exit 1
+            fi
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+            if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+              printf '%s\n' "::error::$REF points at a commit that is not on main (compare: $STATUS). Delete the release and its tag, then publish it again from main."
+              exit 1
+            fi
+            NOTES=$(gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ "$PRERELEASE" != "true" ] && [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+              printf '%s\n' "::error::A stable release needs release notes. Edit the release on the Releases page, write them, then re-run this workflow."
+              exit 1
+            fi
+          elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+            printf '%s\n' "::error::$VERSION is a stable version. Stable releases are published from the Releases page with their notes: publish a release tagged $TAG from main. Run workflow is for betas and dry runs."
+            exit 1
+          fi
 
       # PyPI refuses to overwrite a published version and never releases one for
       # reuse, so without this the run installs everything, tests, builds, verifies,
@@ -183,32 +247,6 @@ jobs:
             *)   printf '%s\n' "::error::PyPI answered HTTP ${CODE} for fp-cloud-cli ${VERSION}; refusing to guess whether it is published."
                  exit 1 ;;
           esac
-
-      # Checked HERE for the same reason the PyPI check is: this is the one point
-      # in the pipeline where failing is free. Afterwards it is not fixable —
-      # PyPI never releases a version for reuse, so "publish it again, with notes
-      # this time" is not an available remedy, and the tag would stand against a
-      # version permanently on the index with an empty release body.
-      #
-      # The notes travel as an ARTIFACT rather than a job output. The `release`
-      # job then needs no checkout and runs no repository code, which is the same
-      # split that keeps `publish` from running any — and job outputs mangle
-      # multi-line markdown besides.
-      - name: Extract this version's release notes
-        env:
-          VERSION: ${{ steps.resolve.outputs.version }}
-        run: |
-          python3 scripts/changelog-section.py fp-cloud-cli/CHANGELOG.md "$VERSION" > release-notes.md
-          printf '%s\n' "----- release notes -----"
-          cat release-notes.md
-
-      - name: Hand the notes to the release job
-        uses: actions/upload-artifact@v7
-        with:
-          name: fp-cloud-cli-release-notes
-          path: release-notes.md
-          if-no-files-found: error
-          retention-days: 1
 
       # An `rc`, a `.post` or a `.dev` publishes fine but has no successor this
       # scheme can compute, so `bump` is skipped and main keeps the version it has.
@@ -279,6 +317,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -297,7 +336,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              fp-cloud-cli-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. fp-cloud-cli publishes from its own fp-cloud-cli-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. fp-cloud-cli publishes from main only."
             exit 1
           fi
@@ -404,6 +451,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           ALLOWED_LC=$(printf '%s' "$RELEASE_ACTORS" | tr '[:upper:]' '[:lower:]')
 
@@ -422,7 +470,15 @@ jobs:
             fi
           done
 
-          if [ "$REF" != "main" ]; then
+          # A release runs on its tag; `preflight` checks the tag names this version
+          # and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              fp-cloud-cli-v*) ;;
+              *) printf '%s\n' "::error::Refusing to publish from the tag '$REF'. fp-cloud-cli publishes from its own fp-cloud-cli-v* tags."
+                 exit 1 ;;
+            esac
+          elif [ "$REF" != "main" ]; then
             printf '%s\n' "::error::Refusing to publish from '$REF'. fp-cloud-cli publishes from main only."
             exit 1
           fi
@@ -446,8 +502,8 @@ jobs:
   # Its own job rather than a step on `publish`, so the two credentials never
   # coexist: `publish` holds the OIDC identity, this one holds a token that can push
   # a branch, and nothing needs both. It runs no repository code beyond
-  # `scripts/python-version.py`, `scripts/changelog-open.py` and
-  # `scripts/push-version-bump.sh`, and installs nothing.
+  # `scripts/python-version.py` and `scripts/push-version-bump.sh`, and installs
+  # nothing.
   #
   # A skipped `publish` (dry run) skips this too — GitHub skips a job whose `needs`
   # were skipped — and the `if` restates it so the intent survives someone changing
@@ -489,37 +545,34 @@ jobs:
           git fetch origin main
           git checkout -B main origin/main
 
+          # A release published from an older commit must not move main backwards:
+          # bump only while main still carries the version just published, as the
+          # TypeScript SDK's bump does.
+          CURRENT=$(python3 scripts/python-version.py resolve fp-cloud-cli/fp_cli/_version.py | sed -n 's/^version=//p')
+          if [ "$CURRENT" != "$PUBLISHED" ]; then
+            printf '%s\n' "::notice::main has moved to ${CURRENT} since ${PUBLISHED} was published; leaving it alone."
+            exit 0
+          fi
+
           python3 scripts/python-version.py write fp-cloud-cli/fp_cli/_version.py "$NEXT_VERSION"
 
-          # The stub section is opened in the SAME commit, never left for a human.
-          # A version with no section is the state `changelog-section.py` refuses at
-          # release time and `__tests__/ci/python-version-pipeline.test.ts` asserts
-          # against. When bump commits went straight to main with a skip-ci marker,
-          # main went red not there but on the next unrelated PR to run CI. That
-          # happened at the first publish and again at the second; a rule whose
-          # commit is written by a workflow cannot be a rule a maintainer remembers. Idempotent, so a
-          # re-run against a main that already carries the section is a no-op
-          # rather than a second heading (which would silently release only the
-          # first one's body).
-          python3 scripts/changelog-open.py fp-cloud-cli/CHANGELOG.md "$NEXT_VERSION" "$PUBLISHED"
-
-          # Nothing else moves with them. `pyproject.toml` declares `dynamic =
+          # Nothing else moves with it. `pyproject.toml` declares `dynamic =
           # ["version"]`, so `uv.lock` records this project as
           # `source = { editable = "." }` with NO `version =` line, and
           # `uv sync --locked` keeps working across a bump. Giving the package a
           # static version would silently make that false and turn every
           # post-release CI run red.
-          if git diff --quiet -- fp-cloud-cli/fp_cli/_version.py fp-cloud-cli/CHANGELOG.md; then
+          if git diff --quiet -- fp-cloud-cli/fp_cli/_version.py; then
             printf '%s\n' "::notice::main already carries ${NEXT_VERSION} — nothing to push."
             exit 0
           fi
 
-          git add fp-cloud-cli/fp_cli/_version.py fp-cloud-cli/CHANGELOG.md
+          git add fp-cloud-cli/fp_cli/_version.py
           git commit -m "chore(fp-cloud-cli): open ${NEXT_VERSION} after publishing ${PUBLISHED}"
 
           bash scripts/push-version-bump.sh "version-bump/fp-cloud-cli-${NEXT_VERSION}" \
             "chore(fp-cloud-cli): open ${NEXT_VERSION} after publishing ${PUBLISHED}" \
-            "Opens ${NEXT_VERSION} on main after publishing ${PUBLISHED}: the version in fp-cloud-cli/fp_cli/_version.py and a stub section in fp-cloud-cli/CHANGELOG.md."
+            "Opens ${NEXT_VERSION} on main after publishing ${PUBLISHED}: the version in fp-cloud-cli/fp_cli/_version.py."
 
   # Where a fp-cloud-cli release is announced and where its notes live. Separate from
   # `bump` because that one is skipped for a version outside the beta/stable
@@ -550,33 +603,54 @@ jobs:
     permissions:
       # For the tag and the release. NOT `id-token: write` — this job must never
       # be able to publish to PyPI, and it runs no repository code either: it
-      # downloads the notes preflight already validated and calls `gh`.
+      # calls `gh`, and nothing else.
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: fp-cloud-cli-release-notes
-
       - name: Cut the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ needs.preflight.outputs.tag }}
           VERSION: ${{ needs.preflight.outputs.version }}
           PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
         run: |
-          # Pinned to the commit that was actually published, NOT to main's tip:
-          # `bump` may already have moved main on to the next development version,
-          # and a tag pointing at that commit would name source that was never
-          # built into the wheel it accompanies.
-          FLAGS=(--target "$GITHUB_SHA" --title "fp-cloud-cli ${VERSION}" --repo "$GITHUB_REPOSITORY")
-          FLAGS+=(--latest=false)
-          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          set -euo pipefail
+          FLAGS=(--title "fp-cloud-cli ${VERSION}" --repo "$GITHUB_REPOSITORY" --latest=false)
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); else FLAGS+=(--prerelease=false); fi
+          HEADER=$(printf '`fp-cloud-cli %s` is on PyPI: https://pypi.org/project/fp-cloud-cli/%s/' "${VERSION}" "${VERSION}")
 
-          {
-            printf '`fp-cloud-cli %s` is on PyPI: https://pypi.org/project/fp-cloud-cli/%s/\n\n' "${VERSION}" "${VERSION}"
-            printf -- '---\n\n'
-            cat release-notes.md
-          } > body.md
-
-          gh release create "$TAG" "${FLAGS[@]}" --notes-file body.md
+          if [ "$EVENT" = "release" ]; then
+            # Published on the Releases page with its notes: the PyPI link goes above
+            # them, once (a re-run finds it already there).
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+            if [ "$(head -n 1 notes.md)" = "$HEADER" ]; then
+              cp notes.md body.md
+            elif [ -z "$(tr -d '[:space:]' < notes.md)" ]; then
+              printf '%s\n' "$HEADER" > body.md
+            else
+              { printf '%s\n\n---\n\n' "$HEADER"; cat notes.md; } > body.md
+            fi
+            gh release edit "$TAG" "${FLAGS[@]}" --notes-file body.md
+          else
+            # Run workflow (a beta). Pinned to the commit that was actually published,
+            # NOT to main's tip: `bump` may already have moved main on to the next
+            # development version, and a tag pointing at that commit would name
+            # source that was never built into the wheel it accompanies.
+            printf '%s\n' "$HEADER" > body.md
+            gh release create "$TAG" --target "$GITHUB_SHA" "${FLAGS[@]}" --notes-file body.md
+          fi
           printf '%s\n' "::notice::Released ${TAG} (prerelease=${PRERELEASE}, latest=false)."
+
+  # After a stable release: a pull request that writes its notes into
+  # fp-cloud-cli/CHANGELOG.md (changelog-pr.yml). Betas and dry runs get none.
+  changelog:
+    needs: [preflight, release]
+    if: ${{ !inputs.dry_run && needs.preflight.outputs.is_prerelease == 'false' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/changelog-pr.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      version: ${{ needs.preflight.outputs.version }}
+      changelog: fp-cloud-cli/CHANGELOG.md

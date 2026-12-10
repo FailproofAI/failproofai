@@ -126,14 +126,26 @@ describe("publish-fp-cloud-cli.yml", () => {
     }
   });
 
-  // Same three holes as the SDK's publish guard had: nothing asserted the
-  // trigger set, and nothing asserted the upload was conditional at all.
-  // `on: push: branches: [main]` would turn every merge into a public PyPI
-  // release while these tests stayed green.
-  it("can only be started by hand", () => {
+  // Started only by a person: Run workflow, or publishing a release on the
+  // Releases page. `on: push: branches: [main]` would turn every merge into a
+  // public PyPI release — on a non-dispatch event the `inputs` context is empty,
+  // so `if: ${{ !inputs.dry_run }}` evaluates true and the upload runs. A
+  // release goes on only for this package's own tags, and `preflight` checks
+  // that the tag names the version and sits on main.
+  it("is started by hand, or by publishing one of its own releases", () => {
     const wf = workflow("publish-fp-cloud-cli.yml");
+    // `on` parses as the YAML boolean `true` under some loaders; accept either key.
     const triggers = wf.on ?? wf[true as unknown as string];
-    expect(Object.keys(triggers)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(triggers).sort()).toEqual(["release", "workflow_dispatch"]);
+    expect(triggers.release).toEqual({ types: ["published"] });
+    expect(wf.jobs.preflight.if).toBe(
+      "github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'fp-cloud-cli-v')",
+    );
+    const check = (wf.jobs.preflight.steps as Record<string, any>[]).find(
+      (s) => s.name === "Check the release this run publishes",
+    );
+    expect(check?.run).toContain('[ "$REF" != "$TAG" ]');
+    expect(check?.run).toContain("compare/main...$GITHUB_SHA");
   });
 
 // The whole point of the two-job split: the job that CAN publish must run no

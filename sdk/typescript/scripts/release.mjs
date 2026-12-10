@@ -24,7 +24,6 @@
  *
  *   resolve            print the version in src/version.ts, and what follows it
  *   write <version>    move src/version.ts and package.json to <version>
- *   changelog <version> print that version's CHANGELOG section
  *
  * Node's standard library only: this runs in the preflight job, which installs
  * nothing precisely so that no third-party code decides whether a release may
@@ -38,7 +37,6 @@ import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const VERSION_FILE = join(root, "src/version.ts");
 const MANIFEST_FILE = join(root, "package.json");
-const CHANGELOG_FILE = join(root, "CHANGELOG.md");
 
 /**
  * Only canonical spellings are accepted.
@@ -86,60 +84,6 @@ function next(version) {
   return beta === null
     ? `${major}.${minor}.${patch + 1}-beta.0`
     : `${major}.${minor}.${patch}-beta.${beta + 1}`;
-}
-
-/**
- * The lines of a section body that say something.
- *
- * Drops blank lines, `###` subheadings, and the `- _Nothing yet._` placeholder
- * `changelog-open` writes when it opens a section. What is left is what a
- * reader would call release notes.
- */
-function substantiveLines(body) {
-  return body
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "")
-    .filter((line) => !line.startsWith("#"))
-    .filter((line) => !/^[-*]\s*_?\s*nothing\s+yet\.?\s*_?$/i.test(line));
-}
-
-/**
- * The CHANGELOG section for `version`, which becomes the GitHub Release body.
- *
- * A release whose section is missing or empty is refused before anything is
- * built. A published version nobody can read the changes for is a version that
- * may as well not have shipped.
- */
-function changelogSection(version) {
-  const lines = readFileSync(CHANGELOG_FILE, "utf8").split("\n");
-  const heading = new RegExp(`^## ${version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
-  const start = lines.findIndex((line) => heading.test(line));
-  if (start === -1) {
-    fail(
-      `CHANGELOG.md has no "## ${version} — <date>" section. Add one before releasing; ` +
-        "it becomes the GitHub Release body.",
-    );
-  }
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => line.startsWith("## "));
-  const body = (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
-  if (body === "") fail(`CHANGELOG.md's "## ${version}" section is empty.`);
-  // A section carrying only its subheadings and the placeholder the bump job
-  // writes is empty in every sense that matters: it becomes the GitHub Release
-  // body, and "Nothing yet" is not release notes. Refused here, at release
-  // time, rather than by asserting that the live CHANGELOG is populated on
-  // every commit — a freshly opened stub is the correct state for main to sit
-  // in between a bump and the next entry, and a check that reddens main for it
-  // reports a problem nobody has.
-  if (substantiveLines(body).length === 0) {
-    fail(
-      `CHANGELOG.md's "## ${version}" section has no entries yet — only headings ` +
-        "and the placeholder the bump job writes. Add what changed; it becomes the " +
-        "GitHub Release body.",
-    );
-  }
-  return body;
 }
 
 function write(version) {
@@ -194,14 +138,10 @@ switch (command) {
     process.stdout.write(`release: moved to ${argument}\n`);
     break;
   }
-  case "changelog": {
-    emit("body", changelogSection(argument ?? readVersion()));
-    break;
-  }
   case "next": {
     process.stdout.write(`${next(argument ?? readVersion())}\n`);
     break;
   }
   default:
-    fail("usage: release.mjs resolve | write <version> | changelog [version] | next [version]");
+    fail("usage: release.mjs resolve | write <version> | next [version]");
 }

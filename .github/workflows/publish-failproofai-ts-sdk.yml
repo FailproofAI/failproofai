@@ -30,8 +30,10 @@ name: Publish @failproofai/sdk to npm
 # can delete them on a branch and click Run:
 #
 #   1. Repo -> Settings -> Environments -> `npm-failproofai-ts-sdk`:
-#        Deployment branches: `main` only (add required reviewers if you want a
-#        second pair of eyes on every release).
+#        Deployment branches and tags: `main`, and tags matching `ts-sdk-v*` (a
+#        release runs on its tag). Anyone with write access can create a tag on any
+#        commit, so also add required reviewers (the npm CLI's environment has them)
+#        or a tag ruleset limiting who may create `ts-sdk-v*` tags.
 #      A job referencing this environment from any other ref is refused before
 #      it starts. NOTE: GitHub creates a missing environment implicitly, WITHOUT
 #      protection rules — so this is not self-configuring; set it up by hand.
@@ -54,12 +56,22 @@ name: Publish @failproofai/sdk to npm
 #     stable  X.Y.Z         ->  X.Y.(Z+1)-beta.0
 #
 # `preflight` resolves it, refuses one npm has already taken, and computes what
-# `main` moves to; `bump` proposes that after a successful upload — the version
-# line AND a stub CHANGELOG section for it, in one commit, because a version with
-# no section is a release `preflight` refuses. Cutting a release is therefore:
-# edit ONE line only when you want to LEAVE the current beta line (a stable cut,
-# or a minor/major bump), then dispatch. A plain beta needs no edit at all, once
-# the previous release's bump pull request has merged.
+# `main` moves to; `bump` proposes that version line after a successful upload.
+# Cutting a release is therefore: edit ONE line only when you want to LEAVE the
+# current beta line (a stable cut, or a minor/major bump), then release (below). A plain
+# beta needs no edit at all, once the previous release's bump pull request has
+# merged.
+#
+# HOW A RELEASE STARTS. A STABLE release is published on the Releases page: draft a
+# new release from main, tag it `ts-sdk-v<version>` (the version on main), write its
+# notes, and click Publish. That starts this workflow, and `preflight` refuses a tag
+# that does not name that version, a tag whose commit is not on main, and a stable
+# release with no notes, before anything is built. The GitHub Release already exists
+# by then, so fix what the error names (edit the notes, or delete the release and its
+# tag) and re-run. A BETA is cut with Run workflow and needs no notes; Run workflow
+# refuses a stable version except as a dry run. After a stable release the
+# `changelog` job opens a pull request that writes its notes into
+# sdk/typescript/CHANGELOG.md (changelog-pr.yml). Pull requests do not edit it.
 #
 # The bump reaches `main` through review. `main` is protected by the org ruleset,
 # which nothing in CI can get past, so `bump` pushes its commit to a
@@ -73,25 +85,33 @@ on:
         description: Build and verify, but do not upload to npm
         type: boolean
         default: false
+  # A stable release: published on the Releases page. Every release starts every
+  # workflow listening here; `preflight` goes on only for `ts-sdk-v*` tags.
+  release:
+    types: [published]
 
+# Another package's release starts this workflow too, and `preflight` skips it. It
+# gets a group of its own: GitHub keeps ONE pending run per group and cancels it
+# for a newer one, so in this group it could replace a queued publish of @failproofai/sdk.
 concurrency:
-  group: publish-failproofai-ts-sdk
+  group: ${{ github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'ts-sdk-v') && format('publish-failproofai-ts-sdk-skip-{0}', github.run_id) || 'publish-failproofai-ts-sdk' }}
   cancel-in-progress: false
 
 env:
   RELEASE_ACTORS: NiveditJain
 
 jobs:
-  # Cheap, fail-fast, and holding NO identity of any kind: it resolves the
-  # version, refuses one npm has already taken, checks the CHANGELOG section
-  # exists, and computes what `main` moves to afterwards. Everything here is
-  # stdlib Node, `git` and one `curl` — no dependency is installed, so there is
+  # Cheap, fail-fast, and holding no publishing identity: it resolves the
+  # version, checks the release that started it, refuses one npm has already
+  # taken, and computes what `main` moves to afterwards. Everything here is
+  # stdlib Node, `git`, `gh` and one `curl` — no dependency is installed, so there is
   # no third-party code in the job that decides whether a release may proceed.
   #
   # Separate from `build` because failing here is nearly free, and because npm —
   # like PyPI — never releases a version for reuse, so discovering a burned one
   # after a full build costs the whole run and fixes nothing.
   preflight:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'ts-sdk-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -111,9 +131,17 @@ jobs:
           # by whoever pushed it, and pasted into the script it ran as shell
           # (a branch named `x";exit${IFS}0;test${IFS}"` passed this check).
           REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "$REF" != "refs/heads/main" ]; then
+          # A release runs on its tag; the release check below makes sure the tag
+          # names this version and that its commit is on main.
+          if [ "$EVENT" = "release" ]; then
+            case "$REF" in
+              refs/tags/ts-sdk-v*) ;;
+              *) echo "::error::releases are cut from main or a ts-sdk-v* tag (got $REF)"; exit 1 ;;
+            esac
+          elif [ "$REF" != "refs/heads/main" ]; then
             echo "::error::releases are cut from main only (got $REF)"
             exit 1
           fi
@@ -141,6 +169,40 @@ jobs:
         working-directory: sdk/typescript
         run: node scripts/release.mjs resolve
 
+      # Stable releases come from the Releases page with their notes; betas from Run
+      # workflow, notes optional. A release's tag must name the version its commit
+      # carries, and that commit must be on main: a tag can point at any commit.
+      - name: Check the release this run publishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          PRERELEASE: ${{ steps.resolve.outputs.is_prerelease }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "release" ]; then
+            if [ "$REF" != "$TAG" ]; then
+              echo "::error::This release is tagged $REF, but sdk/typescript/src/version.ts at its commit says $VERSION. Delete the release and its tag, then publish one tagged $TAG (or change the version first, in a pull request)."
+              exit 1
+            fi
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+            if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+              echo "::error::$REF points at a commit that is not on main (compare: $STATUS). Delete the release and its tag, then publish it again from main."
+              exit 1
+            fi
+            NOTES=$(gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ "$PRERELEASE" != "true" ] && [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+              echo "::error::A stable release needs release notes. Edit the release on the Releases page, write them, then re-run this workflow."
+              exit 1
+            fi
+          elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "::error::$VERSION is a stable version. Stable releases are published from the Releases page with their notes: publish a release tagged $TAG from main. Run workflow is for betas and dry runs."
+            exit 1
+          fi
+
       # Refused here, before anything is built. npm returns the version's
       # metadata for a version that exists and a 404 for one that does not, so
       # this is one request and no ambiguity.
@@ -162,13 +224,6 @@ jobs:
               exit 1
               ;;
           esac
-
-      # The GitHub Release body. A version whose changes nobody can read is a
-      # version that may as well not have shipped, so its absence stops the run
-      # here rather than producing a release with an empty description.
-      - name: Require a CHANGELOG section for this version
-        working-directory: sdk/typescript
-        run: node scripts/release.mjs changelog "${{ steps.resolve.outputs.version }}" > /dev/null
 
   # Everything the CI job does, plus the checks that only make sense against a
   # release artifact. Holds no identity either: it uploads the tarball for the
@@ -322,25 +377,36 @@ jobs:
             npm publish "$tarball" --provenance --ignore-scripts --tag "$DIST_TAG" --access public
           fi
 
-      - name: Extract the release notes
-        if: inputs.dry_run != true
-        id: notes
-        working-directory: sdk/typescript
-        run: node scripts/release.mjs changelog "${{ needs.preflight.outputs.version }}"
-
       - name: Create the GitHub Release
         if: inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ needs.preflight.outputs.tag }}
           VERSION: ${{ needs.preflight.outputs.version }}
           PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
-          NOTES: ${{ steps.notes.outputs.body }}
         run: |
           set -euo pipefail
-          flags=(--title "@failproofai/sdk $VERSION" --notes "$NOTES" --target "$GITHUB_SHA")
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}"
+          flags=(--title "@failproofai/sdk $VERSION")
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--prerelease=false); fi
+          header=$(printf '`@failproofai/sdk %s` is on npm: https://www.npmjs.com/package/@failproofai/sdk/v/%s' "$VERSION" "$VERSION")
+          if [ "$EVENT" = "release" ]; then
+            # Published on the Releases page with its notes: the npm link goes above
+            # them, once (a re-run finds it already there).
+            gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+            if [ "$(head -n 1 "$RUNNER_TEMP/notes.md")" = "$header" ]; then
+              cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/body.md"
+            elif [ -z "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.md")" ]; then
+              printf '%s\n' "$header" > "$RUNNER_TEMP/body.md"
+            else
+              { printf '%s\n\n---\n\n' "$header"; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
+            fi
+            gh release edit "$TAG" "${flags[@]}" --notes-file "$RUNNER_TEMP/body.md"
+          else
+            # Run workflow (a beta): no release yet.
+            printf '%s\n' "$header" > "$RUNNER_TEMP/body.md"
+            gh release create "$TAG" --target "$GITHUB_SHA" "${flags[@]}" --notes-file "$RUNNER_TEMP/body.md"
+          fi
 
   # The registry is eventually consistent, so this runs after the publish rather
   # than as part of it: a package that published and cannot be installed is the
@@ -396,10 +462,8 @@ jobs:
             || { echo "::error::the published package wrote no events"; exit 1; }
           echo "installed $VERSION and it works"
 
-  # Proposes the next line on main: the version AND a stub CHANGELOG section for
-  # it, in one commit. Both halves together on purpose — a version with no
-  # section is what `preflight` refuses at release time. The commit goes to a
-  # `version-bump/` branch for review; see the header.
+  # Proposes the next version on main. The commit goes to a `version-bump/`
+  # branch for review; see the header.
   bump:
     needs: [preflight, publish]
     if: inputs.dry_run != true
@@ -424,7 +488,7 @@ jobs:
         with:
           node-version: 22.x
 
-      - name: Move to the next version and open its CHANGELOG section
+      - name: Move to the next version
         env:
           NEXT: ${{ needs.preflight.outputs.next_version }}
           RELEASED: ${{ needs.preflight.outputs.version }}
@@ -437,18 +501,6 @@ jobs:
             exit 0
           fi
           node scripts/release.mjs write "$NEXT"
-          today=$(date -u +%Y-%m-%d)
-          node - "$NEXT" "$today" <<'EOF'
-          const { readFileSync, writeFileSync } = require("node:fs");
-          const [version, today] = process.argv.slice(2);
-          const path = "CHANGELOG.md";
-          const text = readFileSync(path, "utf8");
-          const marker = "\n## ";
-          const at = text.indexOf(marker);
-          if (at === -1) throw new Error("CHANGELOG.md has no version sections");
-          const stub = `\n## ${version} — ${today}\n\n### Fixes\n\n- _Nothing yet._\n`;
-          writeFileSync(path, text.slice(0, at) + stub + text.slice(at));
-          EOF
 
       - name: Commit and push the bump branch
         env:
@@ -463,8 +515,22 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add sdk/typescript/src/version.ts sdk/typescript/package.json sdk/typescript/CHANGELOG.md
+          git add sdk/typescript/src/version.ts sdk/typescript/package.json
           git commit -m "chore(@failproofai/sdk): open $NEXT after publishing $RELEASED"
           bash scripts/push-version-bump.sh "version-bump/sdk-typescript-$NEXT" \
             "chore(@failproofai/sdk): open $NEXT after publishing $RELEASED" \
-            "Opens $NEXT on main after publishing $RELEASED: the version in src/version.ts and package.json, and a stub CHANGELOG section."
+            "Opens $NEXT on main after publishing $RELEASED: the version in src/version.ts and package.json."
+
+  # After a stable release: a pull request that writes its notes into
+  # sdk/typescript/CHANGELOG.md (changelog-pr.yml). Betas and dry runs get none.
+  changelog:
+    needs: [preflight, publish]
+    if: inputs.dry_run != true && needs.preflight.outputs.is_prerelease == 'false'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/changelog-pr.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      version: ${{ needs.preflight.outputs.version }}
+      changelog: sdk/typescript/CHANGELOG.md

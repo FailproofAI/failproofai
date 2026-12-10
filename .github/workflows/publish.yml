@@ -89,8 +89,11 @@ on:
 # could pass the preflight's "this version is unpublished" check and proceed.
 # Nothing about this pipeline is per-ref anyway: the version-bump push races on
 # `main` whatever ref produced it.
+# A package's release (the tags `preflight` skips) starts this workflow too. It gets a
+# group of its own: GitHub keeps ONE pending run per group and cancels it for a newer
+# one, so in `publish` it could replace a queued release of the CLI.
 concurrency:
-  group: publish
+  group: ${{ github.event_name == 'release' && (startsWith(github.event.release.tag_name, 'fp-cloud-cli-v') || startsWith(github.event.release.tag_name, 'failproofai-sdk-v') || startsWith(github.event.release.tag_name, 'ts-sdk-v')) && format('publish-skip-{0}', github.run_id) || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -100,6 +103,14 @@ jobs:
   # front: trusted publishing has none to expire, and the OIDC exchange only
   # happens inside each `npm publish` in the `publish` job.
   preflight:
+    # The three other packages publish their own releases (fp-cloud-cli-v*,
+    # failproofai-sdk-v*, ts-sdk-v*), and every published release starts this
+    # workflow too. Those runs stop here; every other job waits on this one.
+    if: >-
+      github.event_name != 'release' ||
+      !(startsWith(github.event.release.tag_name, 'fp-cloud-cli-v') ||
+        startsWith(github.event.release.tag_name, 'failproofai-sdk-v') ||
+        startsWith(github.event.release.tag_name, 'ts-sdk-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -981,6 +992,26 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: echo "::notice::$PLATFORM installs from the registry and carries a matching daemon."
+
+  # The notes this stable release was published with, written into CHANGELOG.md
+  # through a pull request (changelog-pr.yml). Only for a release published from
+  # the Releases page: a dispatch has no notes of its own, just "Automated build".
+  # Nothing depends on it, and a failure here leaves the release as it is.
+  changelog:
+    name: changelog (pull request)
+    needs: [preflight, publish]
+    if: >-
+      github.event_name == 'release' &&
+      needs.preflight.outputs.dry_run != 'true' &&
+      needs.preflight.outputs.is_prerelease == 'false'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/changelog-pr.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}
+      version: ${{ needs.preflight.outputs.publish_version }}
+      changelog: CHANGELOG.md
 
   # Tells people the release exists, in the one place they are: the #releases
   # channel in Discord, pinging the "Notify: Releases" role.

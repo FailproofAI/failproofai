@@ -43,23 +43,6 @@ const PACKAGES = [
   },
 ] as const;
 
-const SECTION = resolve(ROOT, "scripts/changelog-section.py");
-const OPEN = resolve(ROOT, "scripts/changelog-open.py");
-
-function section(changelog: string, version: string): { ok: boolean; out: string } {
-  try {
-    return {
-      ok: true,
-      out: execFileSync("python3", [SECTION, resolve(ROOT, changelog), version], {
-        cwd: ROOT,
-        encoding: "utf8",
-      }),
-    };
-  } catch (error: any) {
-    return { ok: false, out: `${error.stdout ?? ""}${error.stderr ?? ""}` };
-  }
-}
-
 let dir: string;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "fp-version-"));
@@ -222,6 +205,18 @@ describe.each(PACKAGES)("$workflow — version management", ({ dist, workflow, v
     expect(scripts(wf.jobs.bump)).toContain(`python3 scripts/python-version.py write ${versionFile}`);
   });
 
+  it("moves main only while it still carries the version just published", () => {
+    // A release can come from an older commit on main; its bump must not pull a
+    // newer main back.
+    const bump = scripts(wf.jobs.bump);
+    const guard = bump.indexOf(`python3 scripts/python-version.py resolve ${versionFile}`);
+    expect(guard).toBeGreaterThan(bump.indexOf("git checkout -B main origin/main"));
+    expect(guard).toBeLessThan(bump.indexOf(`python3 scripts/python-version.py write ${versionFile}`));
+    // The exit is inside that branch, before its own `fi`.
+    const branch = bump.match(/if \[ "\$CURRENT" != "\$PUBLISHED" \]; then\n([\s\S]*?)\n\s*fi\n/);
+    expect(branch?.[1]).toMatch(/^\s*exit 0$/m);
+  });
+
   it("refuses a version PyPI has already taken, before anything is built", () => {
     const preflight = scripts(wf.jobs.preflight);
     expect(preflight).toContain(`https://pypi.org/pypi/${dist}/`);
@@ -315,17 +310,13 @@ describe.each(PACKAGES)("$workflow — version management", ({ dist, workflow, v
     expect(bump).not.toContain("[skip ci]");
   });
 
-  it("opens the changelog section in the same commit that moves the version", () => {
-    // The two halves must land together. When bump commits went straight to
-    // main with a skip-ci marker, a commit that moved the version alone went
-    // red not on itself but on the next unrelated PR to run CI — which is how
-    // this recurred at two consecutive publishes before the opener existed.
+  it("moves the version and nothing else: changelogs come from release notes", () => {
+    // Pull requests and bumps no longer touch the changelog; the `changelog` job
+    // writes a stable release's notes into it through its own pull request.
     const bump = scripts(wf.jobs.bump);
-    expect(bump).toContain(`python3 scripts/changelog-open.py ${changelog}`);
-    expect(bump).toContain(`git add ${versionFile} ${changelog}`);
-    // And the "nothing to push" shortcut must consider BOTH files, or a main
-    // whose version already moved but whose section is missing stays broken.
-    expect(bump).toContain(`git diff --quiet -- ${versionFile} ${changelog}`);
+    expect(bump).not.toContain(changelog);
+    expect(bump).toContain(`git add ${versionFile}\n`);
+    expect(bump).toContain(`git diff --quiet -- ${versionFile}; then`);
   });
 });
 
@@ -419,59 +410,18 @@ except m.VersionError:
     expect(job.permissions).toEqual({ contents: "write" });
     expect(job.permissions?.["id-token"]).toBeUndefined();
     const uses = (job.steps ?? []).map((s: Record<string, any>) => String(s.uses ?? "")).filter(Boolean);
-    expect(uses).toEqual(["actions/download-artifact@v8"]);
+    // No action at all, checkout included: it calls `gh`, and nothing else.
+    expect(uses).toEqual([]);
   });
 });
 
-describe("release notes have somewhere to come from", () => {
-  it.each(PACKAGES)("$dist has a changelog section for its committed version", ({ changelog, versionFile }) => {
-    const version = resolveFile(versionFile).version;
-    const got = section(changelog, version);
-    expect(got.ok, `no '## ${version}' section in ${changelog}`).toBe(true);
-    expect(got.out.trim().length).toBeGreaterThan(0);
-  });
-
+describe("release notes come from the published release, not the changelog", () => {
   it.each(PACKAGES)("$dist's changelog uses dated version headings, not Unreleased", ({ changelog }) => {
     const text = readFileSync(resolve(ROOT, changelog), "utf8");
     expect(text).not.toMatch(/^## Unreleased/m);
-    // At least one heading in the `## <version> — <date>` form the extractor and
-    // CLAUDE.md both assume.
+    // At least one heading in the `## <version> — <date>` form that
+    // scripts/changelog-from-release.py writes.
     expect(text).toMatch(/^## \d+\.\d+\.\S* — \d{4}-\d{2}-\d{2}/m);
-  });
-
-  it("refuses a missing section, an empty one, and a decimal-boundary near-miss", () => {
-    const text = [
-      "# Changelog",
-      "",
-      "## 0.0.1b10 — 2026-08-24",
-      "",
-      "- the tenth beta",
-      "",
-      "## 0.0.1b2 — 2026-08-20",
-      "",
-      "## 0.0.1b1 — 2026-08-19",
-      "",
-      "- the first",
-      "",
-    ].join("\n");
-    const file = join(dir, "CHANGELOG.md");
-    writeFileSync(file, text);
-    const run1 = (v: string) => {
-      try {
-        return { ok: true, out: execFileSync("python3", [SECTION, file, v], { encoding: "utf8" }) };
-      } catch (e: any) {
-        return { ok: false, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
-      }
-    };
-    // `0.0.1b1` must NOT be answered by `0.0.1b10`'s section — a real hazard once
-    // a beta counter passes nine, and one that puts the wrong release's notes on
-    // a tag with no error anywhere.
-    expect(run1("0.0.1b1").out).toContain("the first");
-    expect(run1("0.0.1b1").out).not.toContain("the tenth");
-    expect(run1("0.0.1b10").out).toContain("the tenth");
-    // A heading with nothing under it is the same failure as no heading.
-    expect(run1("0.0.1b2").ok).toBe(false);
-    expect(run1("9.9.9").ok).toBe(false);
   });
 
   it.each(PACKAGES)("$dist links its changelog from PyPI", ({ pyproject }) => {
@@ -482,82 +432,31 @@ describe("release notes have somewhere to come from", () => {
     expect(text).toMatch(/^Changelog = "https:\/\/github\.com\/FailproofAI\/failproofai\/blob\/main\/.*CHANGELOG\.md"$/m);
   });
 
-  // The other half of the same contract: `changelog-section.py` refuses a version
-  // with no section, and `changelog-open.py` is what stops one from ever existing.
-  describe("scripts/changelog-open.py — the section the bump commit opens", () => {
-    const open = (file: string, version: string, published: string, date?: string) => {
-      try {
-        return {
-          ok: true,
-          out: execFileSync("python3", [OPEN, file, version, published, ...(date ? [date] : [])], {
-            encoding: "utf8",
-          }),
-        };
-      } catch (e: any) {
-        return { ok: false, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
-      }
-    };
-    const fixture = (name: string, body: string) => {
-      const file = join(dir, name);
-      writeFileSync(file, body);
-      return file;
-    };
-    const PREAMBLE = ["# Changelog", "", "Headings are `## <version> — <YYYY-MM-DD>`.", ""].join("\n");
-
-    it("opens a section the extractor can then release", () => {
-      // The two scripts are one contract: whatever `open` writes, `section` must
-      // accept — a stub that could not release would only move the failure.
-      const file = fixture("open-then-extract.md", `${PREAMBLE}\n## 0.0.1b1 — 2026-08-19\n\n- the first\n`);
-      expect(open(file, "0.0.1b2", "0.0.1b1", "2026-08-24").ok).toBe(true);
-      const notes = execFileSync("python3", [SECTION, file, "0.0.1b2"], { encoding: "utf8" });
-      expect(notes.trim().length).toBeGreaterThan(0);
-      expect(notes).toContain("0.0.1b1");
-      const text = readFileSync(file, "utf8");
-      // Newest first, and the preamble stays above every heading — the extractor
-      // reads the file top-down and CLAUDE.md's grammar is stated up there.
-      expect(text.indexOf("# Changelog")).toBeLessThan(text.indexOf("## 0.0.1b2"));
-      expect(text.indexOf("## 0.0.1b2")).toBeLessThan(text.indexOf("## 0.0.1b1"));
-      expect(text).toMatch(/^## 0\.0\.1b2 — 2026-08-24$/m);
-      expect(text).toContain("- the first");
-    });
-
-    it("is a no-op the second time, not a second heading", () => {
-      // A re-run of `bump` against a main that already carries the section. Two
-      // headings for one version would put only the FIRST one's body on the
-      // release, silently.
-      const file = fixture("idempotent.md", `${PREAMBLE}\n## 0.0.1b1 — 2026-08-19\n\n- the first\n`);
-      expect(open(file, "0.0.1b2", "0.0.1b1", "2026-08-24").ok).toBe(true);
-      const once = readFileSync(file, "utf8");
-      expect(open(file, "0.0.1b2", "0.0.1b1", "2026-08-25").ok).toBe(true);
-      expect(readFileSync(file, "utf8")).toBe(once);
-      expect(once.match(/^## 0\.0\.1b2\b/gm)).toHaveLength(1);
-    });
-
-    it("does not mistake 0.0.1b10's section for 0.0.1b1's", () => {
-      // The same trailing word boundary the extractor uses. Without it the first
-      // release after a counter passes nine would silently open nothing.
-      const file = fixture("boundary.md", `${PREAMBLE}\n## 0.0.1b10 — 2026-08-24\n\n- the tenth\n`);
-      expect(open(file, "0.0.1b1", "0.0.1b0", "2026-08-25").ok).toBe(true);
-      expect(readFileSync(file, "utf8")).toMatch(/^## 0\.0\.1b1 — 2026-08-25$/m);
-    });
-
-    it("refuses a date it was handed in the wrong shape", () => {
-      const file = fixture("bad-date.md", `${PREAMBLE}\n## 0.0.1b1 — 2026-08-19\n\n- the first\n`);
-      const before = readFileSync(file, "utf8");
-      const got = open(file, "0.0.1b2", "0.0.1b1", "24-08-2026");
-      expect(got.ok).toBe(false);
-      expect(got.out).toContain("not a YYYY-MM-DD date");
-      expect(readFileSync(file, "utf8")).toBe(before);
-    });
+  it.each(PACKAGES)("$dist checks the release in preflight, before anything is built", ({ workflow }) => {
+    const wf = parse(readFileSync(resolve(ROOT, ".github/workflows", workflow), "utf8")) as Record<string, any>;
+    const steps = wf.jobs.preflight.steps as Record<string, any>[];
+    const names = steps.map((s) => s.name);
+    const check = steps.find((s) => s.name === "Check the release this run publishes");
+    // Right after the version is known, before the registry is even asked.
+    expect(names.indexOf("Check the release this run publishes")).toBe(names.indexOf("Resolve the version and what follows it") + 1);
+    const run = String(check?.run);
+    // A release's tag names the version, and its commit is on main.
+    expect(run).toContain('[ "$REF" != "$TAG" ]');
+    expect(run).toContain('[ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]');
+    // A stable release needs notes; Run workflow is for betas and dry runs.
+    expect(run).toContain('[ "$PRERELEASE" != "true" ] && [ -z');
+    expect(run).toContain('elif [ "$PRERELEASE" != "true" ] && [ "$DRY_RUN" != "true" ]');
+    // preflight holds no publishing identity and no longer reads a changelog.
+    expect(wf.jobs.preflight.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(steps)).not.toMatch(/changelog/i);
   });
 
-  it.each(PACKAGES)("$dist verifies its notes in preflight, before anything is built", ({ workflow }) => {
+  it.each(PACKAGES)("$dist puts the PyPI link on the release that started it, or creates one for a beta", ({ workflow }) => {
     const wf = parse(readFileSync(resolve(ROOT, ".github/workflows", workflow), "utf8")) as Record<string, any>;
-    const steps: Record<string, any>[] = wf.jobs.preflight.steps ?? [];
-    const names = steps.map((s) => s.name ?? "");
-    expect(names).toContain("Extract this version's release notes");
-    // The notes reach `release` as an artifact, so that job needs no checkout.
-    const upload = steps.find((s) => String(s.uses ?? "").startsWith("actions/upload-artifact"));
-    expect(upload?.with?.["if-no-files-found"]).toBe("error");
+    const text = (wf.jobs.release.steps ?? []).map((s: Record<string, any>) => s.run ?? "").join("\n");
+    expect(text).toContain('gh release edit "$TAG" "${FLAGS[@]}"');
+    expect(text).toContain('gh release create "$TAG" --target "$GITHUB_SHA"');
+    // Once: a re-run finds the link already there.
+    expect(text).toContain('[ "$(head -n 1 notes.md)" = "$HEADER" ]');
   });
 });

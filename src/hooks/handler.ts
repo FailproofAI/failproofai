@@ -590,7 +590,9 @@ async function startTwoTier(
       cwd: session.cwd,
       permissionMode: session.permissionMode,
       sessionId: session.sessionId,
-      cli,
+      // A harness pack's own id, not the protocol it answers in: a semantic
+      // pack scoped with --cli <harness> selects on it, as regex packs do.
+      cli: session.harness ?? cli,
       // The profile the intent store is read under: the one capture used.
       agent,
       ...(loaded.cloud ? { cloud: loaded.cloud } : {}),

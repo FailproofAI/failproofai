@@ -325,6 +325,8 @@ if (hookIdx >= 0) {
       const { evaluateHookEvent } = await import("../src/hooks/handler");
       const forced = await evaluateHookEvent(eventType, cli, "", {
         forceDecision: { decision: "deny", reason },
+        // The release the hook names decides the protocol of this deny too.
+        ...(harnessRelease ? { harnessRelease } : {}),
       });
       if (forced.stdout) process.stdout.write(forced.stdout);
       if (forced.stderr) process.stderr.write(forced.stderr);

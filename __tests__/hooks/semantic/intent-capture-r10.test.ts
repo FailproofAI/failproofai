@@ -81,6 +81,29 @@ function event(cli: IntegrationType, sessionId: string, prompt: string, transcri
   return { eventType, sessionId, transcriptPath, cli, payload: parsed };
 }
 
+describe("harness pack prompts (canonical, any respondAs)", () => {
+  // Every tier-1 protocol a pack can answer in, including Goose (text in
+  // `message`) and Antigravity (no prompt text at all) for tier-1 calls.
+  it.each(INTEGRATION_TYPES)("captures a %s-protocol pack's prompt and reads it back under the same slot", (cli) => {
+    const sessionId = `pack-${cli}`;
+    const profile = { cli, agent: null };
+    captureIntent(
+      { eventType: "UserPromptSubmit", sessionId, cli, payload: { session_id: sessionId, prompt: "clean the build directory" }, canonicalPrompt: true, profile },
+      T0,
+    );
+    expect(readIntent(sessionId, T0, profile).userSaid).toEqual(["clean the build directory"]);
+  });
+
+  it("never records a pack's sub-agent prompt", () => {
+    const profile = { cli: "goose" as IntegrationType, agent: null };
+    captureIntent(
+      { eventType: "UserPromptSubmit", sessionId: "pack-sub", cli: "goose", payload: { prompt: "x", agent_id: "a1" }, canonicalPrompt: true, profile },
+      T0,
+    );
+    expect(readIntent("pack-sub", T0, profile).userSaid).toEqual([]);
+  });
+});
+
 /** What `readIntent` gives for one prompt submitted on one harness. */
 function said(cli: IntegrationType, prompt: string, tag = "s"): string[] {
   const sessionId = `${cli}-${tag}`;

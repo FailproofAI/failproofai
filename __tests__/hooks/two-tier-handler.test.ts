@@ -458,6 +458,23 @@ describe("opt-in", () => {
     expect((captured![0] as { cli?: string }).cli).toBe(reviewed.cli);
   });
 
+  it.each(["goose", "antigravity"])("a %s-protocol harness pack captures its canonical prompt under the slot its review reads", async (respondAs) => {
+    jevConfig = CFG;
+    const adal = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/harness-pack/adal.harness.json"), "utf8"));
+    const records = join(home, ".failproofai", "harnesses", "records");
+    mkdirSync(records, { recursive: true });
+    writeFileSync(join(records, "adal.json"), JSON.stringify({
+      id: "adal", version: "abc123def456", source: "FailproofAI/harnesses", manifest: { ...adal, respondAs },
+      installedAt: "2026-12-09T00:00:00.000Z", hooks: [{ scope: "user" }],
+    }));
+    await run("UserPromptSubmit", { prompt: "clean the build directory" }, "adal" as IntegrationType);
+    await run("PreToolUse", { tool_name: "bash", tool_input: { command: "rm -rf build" } }, "adal" as IntegrationType);
+    const captured = vi.mocked(captureIntent).mock.calls.find((c) => (c[0] as { eventType?: string }).eventType === "UserPromptSubmit");
+    expect(captured?.[0]).toMatchObject({ cli: respondAs, canonicalPrompt: true, profile: { cli: respondAs } });
+    expect((captured![0] as { payload: Record<string, unknown> }).payload.prompt).toBe("clean the build directory");
+    expect(vi.mocked(startJevReview).mock.calls[0][1]).toMatchObject({ cli: respondAs, policyCli: "adal" });
+  });
+
   it("PermissionRequest is a gate and is reviewed", async () => {
     jevConfig = CFG;
     const { row } = await run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "rm -rf build" } }, "codex");

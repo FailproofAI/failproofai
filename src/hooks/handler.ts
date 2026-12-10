@@ -709,6 +709,8 @@ async function captureJevIntent(
       payload: parsed,
       prompt: parsed.prompt,
       profile: { cli, agent },
+      // A harness pack's prompt is canonical already, whatever its respondAs.
+      ...(session.harness ? { canonicalPrompt: true } : {}),
     };
     captureIntent(event);
   } catch (err) {

@@ -166,6 +166,8 @@ class Evaluation:
     duration_ms: Optional[int] = None
     completed_at: str = ""
     created_at: str = ""
+    # The customer account the evaluated session served: {id, name} or None.
+    account: Optional[Dict[str, Any]] = None
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Evaluation":
@@ -183,6 +185,7 @@ class Evaluation:
             duration_ms=d.get("duration_ms"),
             completed_at=str(d.get("completed_at", "")),
             created_at=str(d.get("created_at", "")),
+            account=d.get("account"),
         )
 
 
@@ -218,6 +221,9 @@ class Session:
     last_event_id: Optional[int] = None
     # The full terminal evaluation (or None if the session was never evaluated).
     latest_evaluation: Optional[Dict[str, Any]] = None
+    # The org's own customer the session served: {id, name}, or None when it
+    # named none (or the server predates customer accounts).
+    account: Optional[Dict[str, Any]] = None
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Session":
@@ -235,6 +241,7 @@ class Session:
             first_event_id=d.get("first_event_id"),
             last_event_id=d.get("last_event_id"),
             latest_evaluation=d.get("latest_evaluation"),
+            account=d.get("account"),
         )
 
 

@@ -44,6 +44,41 @@ def test_session_binds_agent_id_without_emitting(events):
     assert entry["agent_id"] == "worker"
 
 
+def test_session_account_id_rides_on_every_event_in_scope(events):
+    with failproofai_sdk.session("s-1", agent_id="worker", account_id="cust-42"):
+        _runtime.event.agent_start()
+        _runtime.event.error(error_type="Boom", message="x")
+        _runtime.event.agent_end(account_id="explicit")
+    _runtime.event.agent_start(session_id="s-2", agent_id="other")
+    entries = events.entries
+    assert [e.get("account_id") for e in entries] == ["cust-42", "cust-42", "explicit", None]
+
+
+def test_session_account_id_nests_and_unwinds(events):
+    with failproofai_sdk.session("s-1", account_id="outer"):
+        with failproofai_sdk.session(account_id="inner"):
+            _runtime.event.agent_start(agent_id="a")
+        _runtime.event.agent_start(agent_id="b")
+    assert [e["account_id"] for e in events.entries] == ["inner", "outer"]
+    assert _context.account_id() is None
+
+
+def test_session_account_id_follows_propagate_into_threads(events):
+    import threading
+
+    with failproofai_sdk.session("s-1", agent_id="w", account_id="cust-7"):
+        t = threading.Thread(target=failproofai_sdk.propagate(lambda: _runtime.event.agent_start()))
+        t.start()
+        t.join()
+    assert only(events.entries, "agent_start")["account_id"] == "cust-7"
+
+
+def test_session_account_id_must_be_a_non_empty_string():
+    for bad in ["", "  ", 42]:
+        with pytest.raises(ValueError):
+            failproofai_sdk.session("s-1", account_id=bad)
+
+
 # ---------------------------------------------------------------------------
 # agent() — happy path
 # ---------------------------------------------------------------------------

@@ -144,6 +144,14 @@ await failproofai.session(async () => {
 
 Passing `sessionId` or `agentId` explicitly still works and wins. With neither bound nor passed, the call throws rather than emitting an event Cloud would quietly discard.
 
+To say which of **your own customers** the run serves, pass `accountId` to the session: every event in it carries `account_id`, and Cloud shows and filters by it ([customer accounts](/sessions/customer-accounts)). A call that passes its own `account_id` keeps it.
+
+```ts
+await failproofai.session({ accountId: customer.id }, async () => {
+  // ...
+});
+```
+
 <Note>
   Identity rides on `AsyncLocalStorage`. It follows `await`, `.then()`, timers and any callback created inside the scope. It does **not** follow a callback stored during one run and invoked during another, or work handed across a `worker_threads` boundary — wrap those in `failproofai.propagate()` or their events land unattached.
 </Note>

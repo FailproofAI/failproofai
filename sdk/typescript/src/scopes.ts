@@ -192,6 +192,20 @@ function settleWith<T>(
 export interface SessionOptions {
   sessionId?: string;
   agentId?: string;
+  /**
+   * Which of YOUR customers the run serves. Every event in the scope carries it
+   * as `account_id` (unless the call names its own), and FailproofAI Cloud
+   * shows and filters sessions, evaluations, issues and audit findings by it.
+   */
+  accountId?: string;
+}
+
+function withAccountOption(store: Store, options: SessionOptions): Store {
+  if (options.accountId === undefined) return store;
+  if (typeof options.accountId !== "string" || options.accountId.trim() === "") {
+    throw new Error("accountId must be a non-empty string");
+  }
+  return context.withAccountBound(store, options.accountId);
 }
 
 /** The handle `session.open()` returns. Disposing it unwinds the binding. */
@@ -205,7 +219,7 @@ export class SessionScope {
   constructor(options: SessionOptions = {}) {
     const store = context.snapshot();
     this.id = options.sessionId ?? store.sessionId ?? randomUUID().replace(/-/g, "");
-    let next = context.withSessionBound(store, this.id);
+    let next = withAccountOption(context.withSessionBound(store, this.id), options);
     this.agentId = options.agentId;
     if (options.agentId !== undefined) next = context.withAgentPushed(next, options.agentId);
     this.entered = next;
@@ -228,7 +242,11 @@ export class SessionScope {
     context.noteCrossContextExit();
     let repaired = now;
     if (this.agentId !== undefined) repaired = context.withAgentDiscarded(repaired, this.agentId);
-    context.enterWith({ sessionId: this.previous.sessionId, agentStack: repaired.agentStack });
+    context.enterWith({
+      sessionId: this.previous.sessionId,
+      agentStack: repaired.agentStack,
+      accountId: this.previous.accountId,
+    });
   }
 
   [Symbol.dispose](): void {
@@ -266,7 +284,7 @@ const sessionImpl = (<T>(
   const body = typeof first === "function" ? first : second!;
   const store = context.snapshot();
   const id = options.sessionId ?? store.sessionId ?? randomUUID().replace(/-/g, "");
-  let next = context.withSessionBound(store, id);
+  let next = withAccountOption(context.withSessionBound(store, id), options);
   if (options.agentId !== undefined) next = context.withAgentPushed(next, options.agentId);
   return context.runWith(next, () => body(id));
 }) as SessionFn;
@@ -455,6 +473,7 @@ export class AgentScope {
     context.enterWith({
       sessionId: this.previous.sessionId,
       agentStack: context.withAgentDiscarded(now, this.agentId).agentStack,
+      accountId: this.previous.accountId,
     });
   }
 

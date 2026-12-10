@@ -1,0 +1,67 @@
+---
+title: "Customer accounts"
+description: "See which of your own customers each session served, and who had trouble."
+icon: "building"
+---
+
+Many teams run one fleet of agents for many customers of their own. When your events say which customer a run was for, Failproof AI maps every session to that **customer account** and carries it everywhere the session goes: the sessions list, evaluations, alerts, issues and audit findings. An audit then reads "5 customer accounts affected", not "12 sessions".
+
+## Send the customer with your events
+
+Put your own customer id on the events your agent sends: on every event, or at least on `agent_start`. Any string or number works; it is trimmed and kept to 128 characters.
+
+With the SDK, bind it once for the whole run and every event in it carries it:
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(account_id=customer.id):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ accountId: customer.id }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+An event can also carry it directly, as `account_id` at the top level of the event: `{"type": "agent_start", "account_id": "66843", ...}`. That is how a raw HTTP or OpenTelemetry integration sends it.
+
+## Point at a field you already send
+
+By default Failproof AI reads `account_id`, then `customer_id`. If your events already name the customer under another field, change the list in **settings › customer accounts**: the first field holding a value wins, and a dotted path reaches a nested field, such as `metadata.customer.id`. Up to eight fields.
+
+New events use the new fields at once. Sessions from the last 30 days are re-read in the background, newest first, and their old customer is replaced; the settings page shows the progress, and can re-read up to 90 days.
+
+## Name your customers
+
+Account ids are often numbers. In **settings › customer accounts**, paste `id,name` lines, straight from a spreadsheet, and every page shows "Acme Corp · 66843" instead. A line with only an id removes that name.
+
+## Where customers show up
+
+| Where | What you see |
+| --- | --- |
+| **Trace › customers** | Every customer in the window with its sessions, sessions with errors, open issues and when it was last seen, plus how many sessions named no customer. One page per customer, with the agents and environments that served it. |
+| **Sessions** | A customer column and a customer filter, including "no account". The session page shows the customer beside the environment. |
+| **Evaluations** | A customer filter, and a score chart split by customer for the busiest ones. |
+| **Alerts** | A per-event alert can watch one customer. Its notification says how many customer accounts it hit. |
+| **Issues** | The customers an issue's sessions served, as tags and as a filter. |
+| **Audits** | Each finding and each run report says how many customer accounts were affected, measured from the sessions behind it. |
+| **Assistant and CLI** | Ask "what happened for customer 66843"; or run `fp customers` and `fp sessions --account 66843`. |
+
+A session that names more than one customer counts as the first one it named, everywhere. A session counts in a time window when it was active in it, so a run that named its customer days ago and is still running is in today's numbers.
+
+## In the CLI
+
+```bash
+fp customers --sort sessions          # your busiest customers this month
+fp customers show 66843               # one customer and the agents that served it
+fp customers status                   # which fields are read, and coverage
+fp sessions --account 66843 --since 7d
+fp evals --account 66843 --aggregate
+```
+
+See the [Cloud CLI reference](/reference/cloud-cli) for every option.

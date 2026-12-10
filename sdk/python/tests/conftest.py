@@ -145,6 +145,9 @@ def _no_context_leak():
     """(4): an unbalanced scope fails the test that left it open."""
     yield
     session_id, stack = _context.snapshot()
+    if _context.account_id() is not None:
+        _context.restore_account(None)
+        pytest.fail("failproofai_sdk account_id leaked out of this test: a session(account_id=...) was not exited.")
     if session_id is not None or stack:
         # Repair before failing: without this every subsequent test in the run
         # also fails and the real culprit is impossible to spot.

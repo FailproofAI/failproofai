@@ -32,6 +32,7 @@ def evals(
     status: Optional[str] = typer.Option(None, "--status", help="Filter to one evaluation status: `done`, `error`, or `timeout`."),
     agent_id: Optional[str] = typer.Option(None, "--agent-id", help="Filter to one agent id (exact match)."),
     session_id: Optional[str] = typer.Option(None, "--session-id", help="Filter to one session id (exact match)."),
+    account: Optional[str] = typer.Option(None, "--account", help="Filter to the runs of sessions that served one customer account (your own customer id); `__none__` for sessions that named none."),
     score: Optional[List[str]] = typer.Option(None, "--score", help="Score range filter `KEY:MIN..MAX` (either bound optional). Repeatable; all must match. e.g. `helpfulness:0.5..0.8`."),
     fetch_all: bool = typer.Option(False, "--all", help="Auto-paginate through all pages, up to --limit (list mode)."),
     cursor: Optional[str] = typer.Option(None, "--cursor", help="Resume after this cursor (a prior next_cursor; opaque token; list mode)."),
@@ -85,6 +86,7 @@ def evals(
             ("--agent-id", agent_id),
             ("--session-id", session_id),
             ("--score", score),
+            ("--account", account),
             ("--since/--from/--to", since or ts_from or ts_to),
         ) if val
     ]
@@ -100,6 +102,7 @@ def evals(
             score_filters=score_filters,
             ts_from=frm,
             ts_to=to,
+            account_id=account,
         )
         if state.json:
             output.emit_json(data)
@@ -122,6 +125,7 @@ def evals(
             score_filters=score_filters,
             ts_from=frm,
             ts_to=to,
+            account_id=account,
             cursor=cursor,
             limit=limit,
         )

@@ -229,6 +229,7 @@ fp sessions [OPTIONS]
 | `--status <value>` | `done`, `error`, or `timeout`; repeat or comma-separate values. |
 | `--agent-id <value>` | Match sessions involving any selected agent. |
 | `--session-id <value>` | Session filter; repeat or comma-separate values. |
+| `--account <value>` | Sessions that served a [customer account](/sessions/customer-accounts); repeat or comma-separate values. `__none__` keeps sessions that named none. |
 | `--all` | Auto-paginate up to `--limit`. |
 | `--cursor <token>` | Resume from an opaque cursor. |
 | `--page-size <n>` | Rows per request with `--all`; maximum `200`. |
@@ -248,11 +249,32 @@ fp evals [OPTIONS]
 | `--limit`, `-n <n>` | Maximum list rows. Default: `50`. |
 | `--since`, `--from`, `--to` | Select the time range. |
 | `--env`, `--status`, `--agent-id`, `--session-id` | Narrow to one exact value per filter. |
+| `--account <value>` | Runs of sessions that served one customer account; `__none__` for none. |
 | `--score KEY:MIN..MAX` | Score range; repeatable and all ranges must match. |
 | `--all`, `--cursor`, `--page-size` | Control list pagination. |
 | `--fields <csv>` | Return only selected fields. |
 | `--full-ids` | Show complete session IDs. |
 | `--scores-full` | Show every score in terminal output. |
+
+### Customers
+
+```text
+fp customers [OPTIONS]
+fp customers show <account-id> [OPTIONS]
+fp customers status
+```
+
+Your own customers, as your sessions name them ([customer accounts](/sessions/customer-accounts)). Needs `events:read` or `evaluations:read`.
+
+| Option | Description |
+| --- | --- |
+| `--since`, `--from`, `--to` | Select the time range. Default: the last 30 days. |
+| `--search <text>` | Match a customer id or the name you gave it. |
+| `--sort <order>` | `recent` (last seen first, default) or `sessions` (busiest first). |
+| `--limit`, `-n <n>` | Maximum customers. Default: `100`. |
+| `--env`, `--agent-id` | Only sessions in these environments or of these agents. |
+
+`show` prints one customer's sessions, sessions with errors, open issues and the agents that served it. `status` prints which payload fields are read, the last seven days' coverage and the history re-read.
 
 ### Errors
 

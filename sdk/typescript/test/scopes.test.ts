@@ -39,6 +39,22 @@ describe("session", () => {
     await session({ sessionId: "s" }, () => undefined);
     expect(current().sessionId).toBeNull();
   });
+
+  it("stamps its accountId on every event in scope, nested scopes inheriting it", async () => {
+    await session({ sessionId: "s", accountId: "cust-42" }, async () => {
+      await agent("planner", () => undefined);
+      await session({ accountId: "inner" }, async () => {
+        await agent("helper", () => undefined);
+      });
+    });
+    await agent("after", { sessionId: "s2" }, () => undefined);
+    const events = await flushed(spool);
+    expect(events.map((e) => e.account_id)).toEqual(["cust-42", "cust-42", "inner", "inner", undefined, undefined]);
+  });
+
+  it("refuses an empty accountId", () => {
+    expect(() => session({ sessionId: "s", accountId: " " }, () => undefined)).toThrow("accountId");
+  });
 });
 
 describe("agent", () => {

@@ -2,6 +2,15 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Features
+
+- Customer accounts: `failproofai_sdk.session(account_id=...)` and `failproofai.session({ accountId })` stamp every event in the run with which of your own customers it served, following `propagate()` into threads and workers; a call's own `account_id` wins (#PR)
+- `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --account` and `fp evals --account` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#PR)
+
+### Docs
+
+- New page: Customer accounts (send the customer, choose the payload field, name accounts, where they show up); the Cloud CLI and SDK references gain `fp customers`, `--account` and the session `account_id` (#PR)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

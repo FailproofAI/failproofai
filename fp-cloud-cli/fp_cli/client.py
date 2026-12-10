@@ -22,6 +22,7 @@ import json as _json
 import re
 import uuid
 from dataclasses import dataclass
+from urllib.parse import quote
 from enum import Enum
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
@@ -132,6 +133,9 @@ _API_PREFIX = "/api/"
 _V1_MECHANICAL_FAMILIES = frozenset(
     {
         "access-granters",
+        # Customer accounts (the org's own customers each session served):
+        # /accounts/* is registered in `versioned_routes`, so it is on /v1.
+        "accounts",
         "alerts",
         "audits",
         "evaluations",
@@ -1027,6 +1031,7 @@ def list_evaluations(
     ts_to: Optional[str] = None,
     cursor: Optional[int] = None,
     limit: Optional[int] = None,
+    account_id: Optional[Union[str, Sequence[str]]] = None,
 ) -> Page[Evaluation]:
     data = _get_json(
         ctx,
@@ -1035,6 +1040,7 @@ def list_evaluations(
             "session_id": session_id,
             "agent_id": agent_id,
             "environment": _csv(environment),
+            "account_id": _csv(account_id),
             "status": status,
             "score_filters": score_filters,
             "latest_per_session": _bool(latest_per_session),
@@ -1060,6 +1066,7 @@ def list_sessions(
     ts_to: Optional[str] = None,
     cursor: Optional[str] = None,
     limit: Optional[int] = None,
+    account_id: Optional[Union[str, Sequence[str]]] = None,
 ) -> Page[Session]:
     """GET /api/sessions — one row per agent run (the endpoint the dashboard's sessions page
     uses). Every filter is CSV multi-value on the wire → server ``IN(...)`` (UNION within a
@@ -1073,6 +1080,7 @@ def list_sessions(
             "agent_id": _csv(agent_id),
             "environment": _csv(environment),
             "status": _csv(status),
+            "account_id": _csv(account_id),
             "score_filters": score_filters,
             "ts_from": ts_from,
             "ts_to": ts_to,
@@ -1096,6 +1104,7 @@ def evaluation_aggregate(
     featured_keys: Optional[Union[str, Sequence[str]]] = None,
     ts_from: Optional[str] = None,
     ts_to: Optional[str] = None,
+    account_id: Optional[Union[str, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """GET /api/evaluations/aggregate — rolled-up status/score stats + timeline."""
     data = _get_json(
@@ -1111,8 +1120,65 @@ def evaluation_aggregate(
             "featured_keys": _csv(featured_keys),
             "ts_from": ts_from,
             "ts_to": ts_to,
+            "account_id": _csv(account_id),
         },
     )
+    return data if isinstance(data, dict) else {}
+
+
+# --- Customer accounts ------------------------------------------------------
+# The org's OWN customers each session served (a payload field such as
+# `account_id`, chosen by the org's `customer_accounts.keys` setting).
+
+
+def list_customer_accounts(
+    ctx: ClientContext,
+    *,
+    ts_from: Optional[str] = None,
+    ts_to: Optional[str] = None,
+    q: Optional[str] = None,
+    sort: Optional[str] = None,
+    limit: Optional[int] = None,
+    environment: Optional[Union[str, Sequence[str]]] = None,
+    agent_id: Optional[Union[str, Sequence[str]]] = None,
+) -> Dict[str, Any]:
+    """GET /api/accounts — {accounts: [{id, name, sessions, errored_sessions,
+    open_issues, first_seen, last_seen}], totals, from, to}."""
+    data = _get_json(
+        ctx,
+        "/api/accounts",
+        {
+            "from": ts_from,
+            "to": ts_to,
+            "q": q,
+            "sort": sort,
+            "limit": limit,
+            "environment": _csv(environment),
+            "agent_id": _csv(agent_id),
+        },
+    )
+    return data if isinstance(data, dict) else {}
+
+
+def get_customer_account(
+    ctx: ClientContext,
+    account_id: str,
+    *,
+    ts_from: Optional[str] = None,
+    ts_to: Optional[str] = None,
+) -> Dict[str, Any]:
+    """GET /api/accounts/{id} — one account and the agents/environments that served it."""
+    data = _get_json(
+        ctx,
+        f"/api/accounts/{quote(account_id, safe='')}",
+        {"from": ts_from, "to": ts_to},
+    )
+    return data if isinstance(data, dict) else {}
+
+
+def customer_accounts_status(ctx: ClientContext) -> Dict[str, Any]:
+    """GET /api/accounts/status — keys in force, 7-day coverage, history re-read."""
+    data = _get_json(ctx, "/api/accounts/status")
     return data if isinstance(data, dict) else {}
 
 

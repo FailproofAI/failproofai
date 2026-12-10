@@ -534,6 +534,12 @@ export class EventNamespace {
         `Reserved field names cannot be used as custom fields: ${JSON.stringify(bad.sort())}`,
       );
     }
+    // The customer bound by `session({ accountId })` rides on every event in
+    // scope; a call that names its own `account_id` keeps it.
+    if (!("account_id" in fields)) {
+      const account = context.accountId();
+      if (account !== null) fields.account_id = account;
+    }
     // The schema merges extras verbatim, so a promoted key left nullish would
     // reach the wire as an explicit JSON null — accepted at 200 OK, stored as
     // NULL, invisible to every filter on that column. For a promoted column "no

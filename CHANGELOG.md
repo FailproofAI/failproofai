@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- CI: a `CI gate` job passes only when every CI job passed, so the `main` ruleset can require one check that survives job renames; a stable `publish.yml` dispatch fails in preflight unless its release already exists, since stable `v*` tags become admin-only; the publishing environments' notes say required reviewers are required (#PR)
+- CI: a `CI gate` job passes only when every CI job passed, so the `main` ruleset can require one check that survives job renames; a stable `publish.yml` dispatch fails in preflight unless its release already exists, since stable `v*` tags become admin-only; the publishing environments' notes say required reviewers are required (#1157)
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)

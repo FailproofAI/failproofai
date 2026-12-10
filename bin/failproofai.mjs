@@ -125,6 +125,21 @@ async function exitAfterFlush(code) {
   process.exit(code);
 }
 
+/**
+ * Carry a harness hook's `--release` to the worker inside its payload: the
+ * daemon relays stdin as it is, and the handler takes the key off again.
+ */
+function withHarnessRelease(payload, release) {
+  if (!release) return payload;
+  try {
+    const parsed = JSON.parse(payload);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return payload;
+    return JSON.stringify({ ...parsed, __failproofai_harness_release: release });
+  } catch {
+    return payload;
+  }
+}
+
 // --hook <event> [--cli <name>] — called by an agent CLI hook; fast path, outside
 // runCli() because it has its own exit code contract with the calling agent.
 const hookIdx = args.indexOf("--hook");
@@ -157,13 +172,30 @@ if (hookIdx >= 0) {
   // A given id is matched without regard to case (#1083). An unknown one still
   // answers as claude, as it always has, so no existing hook starts blocking,
   // but it is no longer silent.
-  const cli = KNOWN_HOOK_CLIS.has(cliName) ? cliName : "claude";
+  let cli = KNOWN_HOOK_CLIS.has(cliName) ? cliName : "claude";
+  // A harness pack (tier 2) answers under its own id once `harness add` has
+  // recorded it. One read of a small file, and only for an id that is not tier 1.
+  let harnessPack = false;
+  if (cliName && cli !== cliName && !RETIRED_HOOK_CLIS.has(cliName)) {
+    try {
+      const { isHarnessPackCli } = await import("../src/hooks/harness-pack/store");
+      if (isHarnessPackCli(cliName)) {
+        cli = cliName;
+        harnessPack = true;
+      }
+    } catch {
+      // Unknown, as before: answered as claude with the warning below.
+    }
+  }
   if (cliIdx >= 0 && cli !== cliName && !RETIRED_HOOK_CLIS.has(cliName)) {
     process.stderr.write(
       `[failproofai] Unrecognised --cli value ${cliArg === undefined ? "(missing)" : JSON.stringify(cliArg)}, `
         + `answering in Claude Code's format. Expected one of: ${[...KNOWN_HOOK_CLIS].join(", ")}\n`,
     );
   }
+  // A harness pack's hook names the release that wrote it (see harnessHookCommand).
+  const releaseIdx = args.indexOf("--release");
+  const harnessRelease = harnessPack && releaseIdx >= 0 ? args[releaseIdx + 1] : undefined;
   const scopeIdx = args.indexOf("--agent-scope");
   const scopeArg = scopeIdx >= 0 ? args[scopeIdx + 1] : undefined;
   const scopeHint = scopeIdx < 0
@@ -177,7 +209,7 @@ if (hookIdx >= 0) {
     // prove which installed scope fired. Forward it rather than omitting the
     // field and letting the warm worker infer a different profile from its own
     // environment.
-    const agentSettingsPath = (scopeHint === null
+    const agentSettingsPath = (scopeHint === null || harnessPack
       ? null
       : runtimeAgentSettingsPath(cli, process.cwd(), undefined, scopeHint)) ?? "";
     // Daemon-aware path — inert (and this whole block skipped) on every
@@ -206,9 +238,12 @@ if (hookIdx >= 0) {
       const attempt = await attemptDaemonHook({
         hookEvent: eventType,
         cli,
-        stdin: markAgentEnv(
-          selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
-        ),
+        // The marks serve Self Reports and agent profiles, which are tier 1's.
+        stdin: harnessPack
+          ? withHarnessRelease(stdinRead.payload, harnessRelease)
+          : markAgentEnv(
+              selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), selfReportMarkDevinOrigin(cli, stdinRead.payload)),
+            ),
         // The client's own cwd IS the originating CLI session's cwd — this
         // process is spawned fresh, at that location, by the calling agent
         // CLI's own hook mechanism. See daemon-client.ts / PROTOCOL.md.
@@ -248,6 +283,7 @@ if (hookIdx >= 0) {
               "— check the daemon (see `failproofai config`) rather than retrying blindly.";
         result = await evaluateHookEvent(eventType, cli, stdinRead.payload, {
           forceDecision: { decision: "deny", reason },
+          ...(harnessRelease ? { harnessRelease } : {}),
         });
       }
 
@@ -257,7 +293,7 @@ if (hookIdx >= 0) {
     }
 
     const { handleHookEvent } = await import("../src/hooks/handler");
-    const exitCode = await handleHookEvent(eventType, cli, agentSettingsPath);
+    const exitCode = await handleHookEvent(eventType, cli, agentSettingsPath, harnessRelease);
     // handleHookEvent already flushes its own telemetry before returning; this
     // is the normal, reliable exit.
     await exitAfterFlush(exitCode);
@@ -289,6 +325,8 @@ if (hookIdx >= 0) {
       const { evaluateHookEvent } = await import("../src/hooks/handler");
       const forced = await evaluateHookEvent(eventType, cli, "", {
         forceDecision: { decision: "deny", reason },
+        // The release the hook names decides the protocol of this deny too.
+        ...(harnessRelease ? { harnessRelease } : {}),
       });
       if (forced.stdout) process.stdout.write(forced.stdout);
       if (forced.stderr) process.stderr.write(forced.stderr);
@@ -1080,6 +1118,8 @@ async function runCli() {
           ["failproofai harness list [agent]", "Show extra capture paths"],
           ["failproofai harness add-path <agent> [label=]<path>", "Also capture from here"],
           ["failproofai harness remove-path <agent> <path | label>", "Stop capturing from here"],
+          ["failproofai harness add <harness> [--scope user|project]", "Add a harness from FailproofAI/harnesses"],
+          ["failproofai harness remove <harness>", "Remove an added harness"],
         ],
         // For hermes, goose, opencode and devin the extra path is a database file.
         examples: [
@@ -1092,15 +1132,24 @@ async function runCli() {
     }
 
     lastSubcommand = "harness";
-    const { runHarnessCommand } = await import("../src/hooks/harness-cli");
-    const result = runHarnessCommand(subArgs);
+    let result;
+    if (subArgs[0] === "add" || subArgs[0] === "remove") {
+      // Harness packs (tier 2): fetched from FailproofAI/harnesses, so async.
+      const packs = await import("../src/hooks/harness-pack/cli");
+      result = subArgs[0] === "add"
+        ? await packs.addHarnessPack(subArgs.slice(1))
+        : await packs.removeHarnessPack(subArgs.slice(1));
+    } else {
+      const { runHarnessCommand } = await import("../src/hooks/harness-cli");
+      result = runHarnessCommand(subArgs);
+    }
     await printLines(result.lines, result.exitCode === 0);
     await track("cli_harness", {
       ok: result.exitCode === 0,
       // The subcommand only — never the harness name, the label or the path.
       // A path is a value the user typed, and `enterprise-docs/product-analytics.md`
       // promises we send shape, never value.
-      sub: ["list", "add-path", "remove-path"].includes(subArgs[0]) ? subArgs[0] : "unknown",
+      sub: ["list", "add-path", "remove-path", "add", "remove"].includes(subArgs[0]) ? subArgs[0] : "unknown",
     });
     lastSubcommand = null;
     await exitAfterFlush(result.exitCode);

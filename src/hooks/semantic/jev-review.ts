@@ -178,6 +178,13 @@ export interface JevCallContext {
   sessionId?: string;
   cli: string;
   /**
+   * The agent id installed packs are scoped to, when it differs from `cli`:
+   * a harness pack answers in a tier-1 protocol (`cli`, which also names the
+   * intent store slot its prompts were captured under) but its packs are
+   * scoped with `--cli <harness id>`. Selection only; never the intent slot.
+   */
+  policyCli?: string;
+  /**
    * The runtime agent identity of the profile making the call (the handler's
    * `readRuntimeAgentIdentity`; null when it has none). With `cli`, it names
    * the intent store slot the human's prompts are read from, so they are the
@@ -520,7 +527,7 @@ export function startJevReview(cfg: JevConfig, call: JevCallContext): TwoTierRev
   let abandoned = false;
   const options = {
     transport,
-    cli: call.cli,
+    cli: call.policyCli ?? call.cli,
     via: route.via,
     model: route.model,
     timeoutMs,

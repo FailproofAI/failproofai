@@ -2,6 +2,10 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Docs
+
+- `fp login` no longer says it signs in with SSO (it signs in the way the dashboard does), and the security checklist asks you to review members, keys and permissions rather than audit changes (#PRNUM)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

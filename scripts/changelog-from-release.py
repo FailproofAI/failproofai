@@ -18,7 +18,8 @@ What it does to the file:
 - Headings in the notes move down until the highest is `###` (`#` -> `###` and
   `##` -> `####`; notes already written with `### Fixes` stay as they are), so
   nothing in them reads as a `## <version>` heading to the scripts that parse
-  these files (`scripts/release-announcement.mjs`). Fenced code is left alone.
+  these files (`scripts/release-announcement.mjs`). Fenced code is left alone, and
+  a `## ` line inside fenced code is never taken for a section boundary here.
 - The one-line "`<pkg> <version>` is on PyPI/npm: <url>" header the package
   workflows put on top of a GitHub Release, and the `---` under it, are dropped:
   they describe the release page, not the changes.
@@ -35,35 +36,51 @@ from __future__ import annotations
 import re
 import sys
 from datetime import datetime, timezone
+from itertools import accumulate
 
 # The header the package workflows write above the notes on the release page.
 _RELEASE_HEADER = re.compile(r"\A\s*`[^`\n]+` is on (?:PyPI|npm): \S+[ \t]*\n(?:[ \t]*\n)*(?:---[ \t]*(?:\n|\Z))?")
 _HEADING = re.compile(r"^(#{1,6})(?=\s|$)")
-_FENCE = re.compile(r"^\s*(```|~~~)")
-_ANY_SECTION = re.compile(r"^##[ \t]", re.MULTILINE)
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_ANY_SECTION = re.compile(r"^##[ \t]")
 
 
 class ChangelogError(Exception):
     """A message a maintainer can act on, printed without a traceback."""
 
 
-def clean_notes(raw: str) -> str:
-    """The notes as they go into the changelog: no release-page header, headings demoted."""
-    lines = _RELEASE_HEADER.sub("", raw.replace("\r\n", "\n"), count=1).split("\n")
+def _prose(lines: list[str]) -> list[bool]:
+    """For each line, whether it is prose rather than fenced code.
 
-    # Which lines are prose, as opposed to fenced code.
+    A fence closes only on a bare run of its own character at least as long as the
+    one that opened it, so ```` ```` ```` can hold a ``` ``` ``` example.
+    """
     prose: list[bool] = []
     fence: str | None = None
     for line in lines:
-        opener = _FENCE.match(line)
-        if opener and (fence is None or opener.group(1) == fence):
-            fence = opener.group(1) if fence is None else None
+        marker = _FENCE.match(line)
+        if fence is None:
+            fence = marker.group(1) if marker else None
+        elif (
+            marker
+            and marker.group(1)[0] == fence[0]
+            and len(marker.group(1)) >= len(fence)
+            and not line[marker.end() :].strip()
+        ):
+            fence = None
             prose.append(False)
-        else:
-            prose.append(fence is None)
+            continue
+        prose.append(fence is None)
+    return prose
 
-    # ponytail: a `## ` line inside fenced code is kept as is, and line-based readers of
-    # the changelog still take it for a section boundary; indent it if that ever bites.
+
+def clean_notes(raw: str) -> str:
+    """The notes as they go into the changelog: no release-page header, headings demoted."""
+    lines = _RELEASE_HEADER.sub("", raw.replace("\r\n", "\n"), count=1).split("\n")
+    prose = _prose(lines)
+
+    # ponytail: a `## ` line inside fenced code is kept as is. This script skips it, but
+    # line-based readers (release-announcement.mjs) still see a boundary; indent it if that bites.
     levels = [len(m.group(1)) for line, ok in zip(lines, prose) if ok and (m := _HEADING.match(line))]
     shift = max(0, 3 - min(levels)) if levels else 0
     if shift:
@@ -81,19 +98,22 @@ def clean_notes(raw: str) -> str:
 def write_section(text: str, version: str, notes: str, date: str) -> str:
     """`text` with `version`'s section set to `notes`."""
     block = f"## {version} — {date}\n\n{notes}\n"
-    heading = re.compile(rf"^##[ \t]+{re.escape(version)}(?=[ \t]|$).*$", re.MULTILINE)
-    found = heading.search(text)
-    if found:
-        after = _ANY_SECTION.search(text, found.end())
-        end = after.start() if after else len(text)
-        rest = text[end:]
-        return text[: found.start()] + block + ("\n" + rest if rest else "")
+    lines = text.split("\n")
+    offsets = list(accumulate((len(line) + 1 for line in lines), initial=0))
+    # Section headings, never a `## ` line inside a fenced example.
+    heads = [i for i, (line, ok) in enumerate(zip(lines, _prose(lines))) if ok and _ANY_SECTION.match(line)]
+    mine = re.compile(rf"##[ \t]+{re.escape(version)}(?=[ \t]|$)")
+    found = next((i for i in heads if mine.match(lines[i])), None)
+    if found is not None:
+        after = next((i for i in heads if i > found), None)
+        rest = text[offsets[after] :] if after is not None else ""
+        return text[: offsets[found]] + block + ("\n" + rest if rest else "")
 
     # Above the newest section, never at the end: the file is newest-first, and its
     # preamble sits above the first heading.
-    first = _ANY_SECTION.search(text)
-    if first:
-        return text[: first.start()] + block + "\n" + text[first.start() :]
+    if heads:
+        first = offsets[heads[0]]
+        return text[:first] + block + "\n" + text[first:]
     return text.rstrip("\n") + "\n\n" + block
 
 

@@ -205,6 +205,16 @@ describe.each(PACKAGES)("$workflow — version management", ({ dist, workflow, v
     expect(scripts(wf.jobs.bump)).toContain(`python3 scripts/python-version.py write ${versionFile}`);
   });
 
+  it("moves main only while it still carries the version just published", () => {
+    // A release can come from an older commit on main; its bump must not pull a
+    // newer main back.
+    const bump = scripts(wf.jobs.bump);
+    const guard = bump.indexOf(`python3 scripts/python-version.py resolve ${versionFile}`);
+    expect(guard).toBeGreaterThan(bump.indexOf("git checkout -B main origin/main"));
+    expect(guard).toBeLessThan(bump.indexOf(`python3 scripts/python-version.py write ${versionFile}`));
+    expect(bump).toMatch(/if \[ "\$CURRENT" != "\$PUBLISHED" \]; then[\s\S]*?exit 0/);
+  });
+
   it("refuses a version PyPI has already taken, before anything is built", () => {
     const preflight = scripts(wf.jobs.preflight);
     expect(preflight).toContain(`https://pypi.org/pypi/${dist}/`);

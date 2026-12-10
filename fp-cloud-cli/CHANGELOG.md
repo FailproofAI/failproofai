@@ -2,7 +2,8 @@
 
 Headings are `## <version> — <YYYY-MM-DD>`. Each stable release's section is written
 from its GitHub Release notes (the release published on the Releases page with the
-tag `fp-cloud-cli-v<version>`), by a pull request the release workflow opens afterwards.
+tag `fp-cloud-cli-v<version>`), by a pull request the release workflow opens (or links to,
+when Actions may not open pull requests) afterwards.
 Pull requests do not add entries here.
 
 ## 0.0.4 — 2026-12-02

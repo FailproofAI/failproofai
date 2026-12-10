@@ -591,6 +591,15 @@ jobs:
           git fetch origin main
           git checkout -B main origin/main
 
+          # A release published from an older commit must not move main backwards:
+          # bump only while main still carries the version just published, as the
+          # TypeScript SDK's bump does.
+          CURRENT=$(python3 scripts/python-version.py resolve sdk/python/failproofai_sdk/_version.py | sed -n 's/^version=//p')
+          if [ "$CURRENT" != "$PUBLISHED" ]; then
+            printf '%s\n' "::notice::main has moved to ${CURRENT} since ${PUBLISHED} was published; leaving it alone."
+            exit 0
+          fi
+
           python3 scripts/python-version.py write sdk/python/failproofai_sdk/_version.py "$NEXT_VERSION"
 
           # Nothing else moves with it. `pyproject.toml` declares `dynamic =

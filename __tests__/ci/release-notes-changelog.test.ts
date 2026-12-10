@@ -104,6 +104,28 @@ describe("scripts/changelog-from-release.py", () => {
     expect(same).toContain("## 0.0.5 — 2026-12-09\n\n### Fixes\n\n- a fix\n");
   });
 
+  it("never takes a `##` line inside fenced code for a section boundary", () => {
+    const notes = "### Setup\n\n```sh\n## Configure the SDK\nfp login\n```\n\n### Fixes\n\n- a fix\n";
+    const older = "## 1.0.20 — 2026-12-03\n\n- older\n";
+    const first = write(`${PREAMBLE}${older}`, "1.0.21", notes);
+    // Run again with the same notes: nothing changes, nothing is duplicated.
+    const again = write(first.text, "1.0.21", notes);
+    expect(again.text).toBe(first.text);
+    expect(again.out).toContain("already carries");
+    // Replaced with other notes: nothing of the fenced example is left behind.
+    const replaced = write(first.text, "1.0.21", "### Fixes\n\n- only this\n");
+    expect(replaced.text).toBe(`${PREAMBLE}## 1.0.21 — 2026-12-09\n\n### Fixes\n\n- only this\n\n${older}`);
+  });
+
+  it("closes a fence only on a run as long as the one that opened it", () => {
+    // A ```` fence holding a ``` example: the inner ``` does not end the code.
+    const notes = "## Notes\n\n````md\n```\n## code\n```\n````\n\n## Fixes\n\n- y\n";
+    const { text } = write(PREAMBLE, "2.0.0", notes);
+    expect(text).toContain("```\n## code\n```");
+    expect(text).toMatch(/^### Fixes$/m);
+    expect(write(text, "2.0.0", notes).text).toBe(text);
+  });
+
   it("drops the 'is on PyPI/npm' line the package workflows put on the release page", () => {
     for (const header of [
       "`fp-cloud-cli 0.0.5` is on PyPI: https://pypi.org/project/fp-cloud-cli/0.0.5/",
@@ -197,6 +219,17 @@ describe("the shared changelog job", () => {
     expect(run).not.toContain("${{");
     expect(run).toContain('> "$RUNNER_TEMP/release-notes.md"');
     expect(run).toContain("python3 scripts/changelog-from-release.py");
+  });
+
+  it("dates the section with the day the release was published, and skips an empty body", () => {
+    const run = (wf.jobs.pr.steps as Array<Record<string, any>>).map((s) => String(s.run ?? "")).join("\n");
+    // A re-run on a later day must not change an unchanged section.
+    expect(run).toContain("--json publishedAt --jq '.publishedAt[0:10]'");
+    expect(run).toMatch(/changelog-from-release\.py "\$CHANGELOG" "\$VERSION" "\$RUNNER_TEMP\/release-notes\.md" "\$DATE"/);
+    // publish.yml's preflight accepts an empty body when CHANGELOG.md has the notes.
+    const skip = run.indexOf("grep -q '[^[:space:]]'");
+    expect(skip).toBeGreaterThan(-1);
+    expect(skip).toBeLessThan(run.indexOf("changelog-from-release.py"));
   });
 
   it("is the main CLI's only for a release published from the Releases page", () => {

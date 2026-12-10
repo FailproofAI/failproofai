@@ -65,7 +65,19 @@ jobs:
           # into a web form.
           GH_TOKEN="$GITHUB_TOKEN" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
-          python3 scripts/changelog-from-release.py "$CHANGELOG" "$VERSION" "$RUNNER_TEMP/release-notes.md"
+
+          # An empty body is the CLI's supported fallback: publish.yml's preflight then
+          # took the notes from CHANGELOG.md itself, so there is nothing to write.
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::notice::$TAG has no release notes; $CHANGELOG keeps what it has."
+            exit 0
+          fi
+
+          # The day the release was published, not the day this job ran, so a
+          # re-run on a later day leaves an unchanged section unchanged.
+          DATE=$(GH_TOKEN="$GITHUB_TOKEN" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json publishedAt --jq '.publishedAt[0:10]')
+          python3 scripts/changelog-from-release.py "$CHANGELOG" "$VERSION" "$RUNNER_TEMP/release-notes.md" "$DATE"
 
           if git diff --quiet -- "$CHANGELOG"; then
             echo "::notice::$CHANGELOG already carries the notes for $TAG."

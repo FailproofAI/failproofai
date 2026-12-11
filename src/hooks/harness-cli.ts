@@ -377,10 +377,7 @@ export function listPaths(harness?: string): HarnessResult {
 /** Cloud cuts customer ids at this many characters (`customers::MAX_CHARS`). */
 const MAX_CUSTOMER_CHARS = 128;
 
-const CUSTOMER_TAKES_EFFECT = [
-  "  New events carry it as customer_id; an event that names its own customer keeps it.",
-  "  Events already sent keep what they had. To re-send history, run a backfill.",
-];
+const CUSTOMER_TAKES_EFFECT = ["  Applies to new events within a few seconds; `backfill` re-sends older ones."];
 
 /** `--agent <id>` out of `rest`, and what is left. */
 function agentFlag(rest: string[]): { agent: string | null; args: string[]; bad: boolean } {
@@ -408,9 +405,7 @@ export function setCustomer(harness: string, customer: string, agentId: string |
   );
   return ok([
     kit.ok(agentId === null ? `${harness}: events carry customer ${id}` : `${harness} agent ${agentId}: events carry customer ${id}`),
-    `  Written to ${configFile()}`,
     ...CUSTOMER_TAKES_EFFECT,
-    ...TAKES_EFFECT_HINT,
     ...untracedLine(harness),
   ]);
 }
@@ -435,8 +430,7 @@ export function clearCustomer(harness: string, agentId: string | null = null): H
   });
   return ok([
     kit.ok(agentId === null ? `${harness}: events no longer carry a customer` : `${harness} agent ${agentId}: events no longer carry a customer`),
-    "  Events already sent keep the customer they had.",
-    ...TAKES_EFFECT_HINT,
+    "  Applies to new events within a few seconds.",
   ]);
 }
 

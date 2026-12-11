@@ -147,7 +147,7 @@ def customers_status(ctx: typer.Context) -> None:
     output.print_table(
         ["field", "value"],
         [
-            ["payload keys", ", ".join(data.get("keys") or []) or "(none: not reading customers)"],
+            ["customer fields", ", ".join(data.get("keys") or []) or "(none: not reading customers)"],
             ["last 7 days", f"{last.get('sessions_with_account', 0)} of {last.get('sessions', 0)} sessions named one of {last.get('accounts', 0)} customers"],
             ["named customers", data.get("named_accounts", 0)],
             ["history re-read", backfill.get("state", "never") + (f" ({round(100 * float(backfill.get('progress') or 0))}%)" if backfill else "")],

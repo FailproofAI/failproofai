@@ -104,3 +104,13 @@ def test_customers_show_encodes_the_id_and_status_reads_coverage(logged_in, runn
     assert result.exit_code == 0, result.output
     assert "4 of 10 sessions" in result.output
     assert "running (50%)" in result.output
+
+
+def test_customers_show_refuses_an_id_the_server_routes_elsewhere(logged_in, runner):
+    # GET /api/accounts/status is the coverage report, not customer "status".
+    for reserved in ("status", "directory", "backfill"):
+        route = respx.get(f"{BASE}/api/accounts/{reserved}").mock(return_value=httpx.Response(200, json={}))
+        result = runner.invoke(app, ["customers", "show", reserved])
+        assert result.exit_code == 2, result.output
+        assert "is an API route, not a customer" in result.output
+        assert not route.called

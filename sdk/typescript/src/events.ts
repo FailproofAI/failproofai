@@ -432,7 +432,13 @@ interface OpenLeaf {
   name: string | undefined;
   /** When it opened: the exit path's ordering, and a model call's duration. */
   startedMicros: number;
+  /** The customer account its opening event carried: its closing event's too. */
+  account: string | null;
 }
+
+/** The `account_id` a validated event carries (explicit or bound), or null. */
+const accountOf = (fields: Record<string, unknown>): string | null =>
+  typeof fields.account_id === "string" ? fields.account_id : null;
 
 export class EventNamespace {
   private readonly writer: EventWriter;
@@ -479,7 +485,7 @@ export class EventNamespace {
     const items: OpenItem[] = [];
     for (const [key, leaf] of this.openLeaves) {
       if ((this.pausedSessions.get(leaf.sessionId) ?? 0) > 0) continue;
-      items.push({ opened: leaf.startedMicros, close: (exitCode) => this.closeLeaf(key, leaf, exitCode) });
+      items.push({ opened: leaf.startedMicros, account: leaf.account, close: (exitCode) => this.closeLeaf(key, leaf, exitCode) });
     }
     return items;
   }
@@ -589,7 +595,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof toolCallId === "string") {
-      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros() });
+      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     const ts = this.now();
     this.trackPending(toolKey(sid, toolCallId), ts);
@@ -634,7 +640,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof requestId === "string" && requestId !== "") {
-      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros() });
+      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     this.writer.submit(
       modelRequestEvent({
@@ -772,7 +778,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof hookId === "string") {
-      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros() });
+      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     const ts = this.now();
     this.trackPending(hookKey(sid, hookId), ts);

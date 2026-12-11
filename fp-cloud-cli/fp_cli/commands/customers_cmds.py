@@ -87,6 +87,11 @@ def customers(
         )
 
 
+#: Literal routes under /api/accounts/ that win over /api/accounts/{id} on the
+#: server: `show status` would print the coverage report as a customer.
+RESERVED_IDS = frozenset({"status", "directory", "backfill"})
+
+
 def customers_show(
     ctx: typer.Context,
     account_id: str = typer.Argument(..., help="The customer account id."),
@@ -95,6 +100,12 @@ def customers_show(
     ts_to: Optional[str] = typer.Option(None, "--to", help="Custom-range end, ISO-8601 UTC. Overrides --since."),
 ) -> None:
     """Show one customer: its sessions, errors, open issues, and the agents that served it."""
+    if account_id in RESERVED_IDS:
+        raise typer.BadParameter(
+            f"'{account_id}' is an API route, not a customer: it cannot be shown by id. "
+            f"Find it with `fp customers --search {account_id}`.",
+            param_hint="ACCOUNT_ID",
+        )
     state: AppState = ctx.obj
     cctx = require_auth(state)
     frm, to = resolve_dates(since, ts_from, ts_to)

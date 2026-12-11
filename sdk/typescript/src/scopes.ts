@@ -91,6 +91,8 @@ function errorName(error: unknown): string {
 interface OpenScope {
   closed: boolean;
   opened: number;
+  /** The customer account bound when it opened (`exit.ts`'s `OpenItem`). */
+  account: string | null;
   close(exitCode: number): void;
 }
 
@@ -102,7 +104,7 @@ const openScopes = new Set<OpenScope>();
  * never emitted twice.
  */
 function trackOpen(close: (exitCode: number) => void): { settle(): boolean } {
-  const entry: OpenScope = { closed: false, opened: nowMicros(), close };
+  const entry: OpenScope = { closed: false, opened: nowMicros(), account: context.accountId(), close };
   openScopes.add(entry);
   return {
     settle(): boolean {
@@ -117,6 +119,7 @@ function trackOpen(close: (exitCode: number) => void): { settle(): boolean } {
 onProcessExit(() =>
   [...openScopes].map((entry) => ({
     opened: entry.opened,
+    account: entry.account,
     close(exitCode: number): void {
       openScopes.delete(entry);
       if (entry.closed) return;

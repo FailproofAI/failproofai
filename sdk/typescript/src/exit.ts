@@ -18,10 +18,18 @@
  * nothing — the runs it would close are still running.
  */
 
+import * as context from "./context.js";
+
 /** Something still open when the process exits, and how to close it. */
 export interface OpenItem {
   /** When it opened, in the event clock's microseconds (`clock.ts`). */
   opened: number;
+  /**
+   * The customer account (`session({ accountId })`) it opened under, or null.
+   * Its closing events carry this one, not whatever happens to be bound where
+   * the process exits: that is another run's customer, or none.
+   */
+  account: string | null;
   close(exitCode: number): void;
 }
 
@@ -86,7 +94,7 @@ export function runExitClosers(exitCode: number): void {
   items.sort((a, b) => b.opened - a.opened);
   for (const item of items) {
     try {
-      item.close(exitCode);
+      context.runWith({ ...context.snapshot(), accountId: item.account }, () => item.close(exitCode));
     } catch {
       // Swallowed: an exception thrown inside `process.on("exit")` prints a
       // stack into the host's stderr and would skip the final flush.

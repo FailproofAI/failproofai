@@ -10,18 +10,18 @@ Many teams run one fleet of agents for many customers of their own. When your ev
 
 Put your own customer id on the events your agent sends: on every event, or at least on `agent_start`. Any string or number works; it is trimmed and kept to 128 characters.
 
-With the SDK, bind it once for the whole run and every event in it carries it:
+With the SDK, bind it once for the whole run and every event in it carries it. The SDK takes a non-empty string, so convert a numeric id:
 
 ```python
 import failproofai_sdk
 
-with failproofai_sdk.session(account_id=customer.id):
+with failproofai_sdk.session(account_id=str(customer.id)):
     with failproofai_sdk.agent("support-bot"):
         ...
 ```
 
 ```ts
-await failproofai.session({ accountId: customer.id }, async () => {
+await failproofai.session({ accountId: String(customer.id) }, async () => {
   await failproofai.agent("support-bot", async () => {
     // ...
   });

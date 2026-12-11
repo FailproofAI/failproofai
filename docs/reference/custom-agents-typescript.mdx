@@ -144,10 +144,10 @@ await failproofai.session(async () => {
 
 Passing `sessionId` or `agentId` explicitly still works and wins. With neither bound nor passed, the call throws rather than emitting an event Cloud would quietly discard.
 
-To say which of **your own customers** the run serves, pass `accountId` to the session: every event in it carries `account_id`, and Cloud shows and filters by it ([customer accounts](/sessions/customer-accounts)). A call that passes its own `account_id` keeps it.
+To say which of **your own customers** the run serves, pass `accountId` (a non-empty string) to the session: every event in it carries `account_id`, and Cloud shows and filters by it ([customer accounts](/sessions/customer-accounts)). A call that passes its own `account_id` keeps it.
 
 ```ts
-await failproofai.session({ accountId: customer.id }, async () => {
+await failproofai.session({ accountId: String(customer.id) }, async () => {
   // ...
 });
 ```

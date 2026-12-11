@@ -1,20 +1,20 @@
 ---
 title: "Sử dụng Jev"
-description: "Thiết lập các đánh giá Jev cho các phiên hoàn tất hoặc chính sách Jev để xem xét các lệnh gọi công cụ trực tiếp."
+description: "Thiết lập các đánh giá Jev cho các phiên đã hoàn tất hoặc các chính sách Jev để xem xét lệnh gọi công cụ trực tiếp."
 icon: "sparkles"
 ---
 
-Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một phiên hoàn tất dựa trên các câu trả lời đã biết, hoặc xem xét một lệnh gọi công cụ trong bối cảnh những gì bạn yêu cầu agent làm.
+Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một phiên đã hoàn tất so với các câu trả lời đã biết, hoặc xem xét một lệnh gọi công cụ trong bối cảnh những gì bạn yêu cầu agent thực hiện.
 
 <Tabs>
-  <Tab title="Đánh giá Jev">
-    Sử dụng đánh giá Jev khi một phiên hoàn tất có thể được đánh giá dựa trên một câu hỏi với một vài câu trả lời đã biết, chẳng hạn như "Khách hàng có yêu cầu hoàn tiền không? Trả lời có hoặc không." Nó giúp bạn tìm ra các mô hình trong các phiên.
+  <Tab title="Jev evals">
+    Sử dụng Jev eval khi một phiên đã hoàn tất có thể được đánh giá so với một câu hỏi có một vài câu trả lời đã biết, chẳng hạn như "Khách hàng có yêu cầu hoàn tiền không? Trả lời có hoặc không." Nó giúp bạn tìm ra các mô hình trong các phiên.
 
-    ## Tạo một đánh giá
+    ## Tạo một eval
 
-    Trong bảng điều khiển Cloud, mở **analyse → checks → new check** (hoặc **new evaluation**). Mô tả một câu hỏi có câu trả lời cố định, xem xét quy tắc mà nó soạn thảo, và kiểm tra xem **how it checks** có phải là **decision model** — đó là Jev. [Kiểm tra](/vi/evaluations/test) nó trên các phiên thực tế, sau đó bật nó.
+    Trong bảng điều khiển Cloud, mở **analyse → checks → new check** (hoặc **new evaluation**). Mô tả một câu hỏi với câu trả lời cố định, xem xét quy tắc nó dự thảo, và kiểm tra rằng **how it checks** là **decision model** — đó là Jev. [Kiểm tra](/vi/evaluations/test) nó trên các phiên thực tế, sau đó bật nó lên.
 
-    ![Biểu mẫu tạo đánh giá được chia sẻ nơi bạn mô tả một câu hỏi, xem xét bản nháp và triển khai nó. Ảnh chụp này hiển thị bản nháp mã; sử dụng một câu hỏi có câu trả lời cố định cho Jev.](/images/dashboard/eval-authoring-draft.png)
+    ![Biểu mẫu tạo eval được chia sẻ nơi bạn mô tả một câu hỏi, xem xét bản dự thảo, và triển khai nó. Ảnh chụp này hiển thị bản dự thảo mã; sử dụng một câu hỏi với câu trả lời cố định cho Jev.](/images/dashboard/eval-authoring-draft.png)
 
     ## Đọc các điểm số
 
@@ -25,12 +25,12 @@ Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một
     fp evals --aggregate --since 7d
     ```
 
-    CLI đọc các điểm số; tạo một đánh giá Jev hiện tại sử dụng bảng điều khiển. Xem [Jev evaluations](/vi/evaluations/jev) để biết các loại câu hỏi và ví dụ.
+    CLI đọc các điểm số; tạo một Jev eval hiện tại sử dụng bảng điều khiển. Xem [Jev evaluations](/vi/evaluations/jev) để xem các loại câu hỏi và ví dụ.
   </Tab>
-  <Tab title="Chính sách Jev">
-    Sử dụng xem xét chính sách Jev khi một chính sách khớp chuỗi cần bối cảnh của yêu cầu của bạn để quyết định xem một lệnh gọi công cụ có an toàn hay không. Bắt đầu ở chế độ **observe** để bạn có thể kiểm tra các câu trả lời của Jev trong khi các chính sách đã cài đặt của bạn vẫn quyết định từng lệnh gọi.
+  <Tab title="Jev policies">
+    Sử dụng xem xét chính sách Jev khi một chính sách so khớp chuỗi cần bối cảnh của yêu cầu của bạn để quyết định xem một lệnh gọi công cụ có an toàn không. Bắt đầu ở chế độ **observe** để bạn có thể kiểm tra các câu trả lời của Jev trong khi các chính sách được cài đặt của bạn vẫn quyết định từng lệnh gọi.
 
-    Các kiểm tra của Jev đến từ một gói; Failproof AI không gửi kèm theo. Cho đến khi bạn cài đặt chúng, Jev không hỏi gì cả, ngay cả khi nó được cấu hình:
+    Các kiểm tra của Jev đến từ một gói; Failproof AI không gửi kèm bất kỳ gói nào. Cho đến khi bạn cài đặt chúng, Jev không hỏi gì, ngay cả khi nó được cấu hình:
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
@@ -38,7 +38,7 @@ Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một
 
     ## Thiết lập Cloud Jev
 
-    Trong bảng điều khiển Cloud, mở **settings → api keys** và, dưới **new key**, chọn **a machine running failproofai**. Sử dụng nó với `failproofai config` như được hiển thị trong [quickstart](/vi/start/quickstart). Trên một máy không có cấu hình Jev hiện có, điều này kích hoạt Cloud Jev ở chế độ observe. Kiểm tra kết nối với:
+    Trong bảng điều khiển Cloud, mở **settings → api keys** và, dưới **new key**, chọn **a machine running failproofai**. Sử dụng nó với `failproofai config` như được hiển thị trong [quickstart](/vi/start/quickstart). Trên một máy không có cấu hình Jev hiện có, điều này cho phép Cloud Jev ở chế độ observe. Kiểm tra kết nối với:
 
     ```bash
     failproofai jev status
@@ -49,7 +49,7 @@ Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một
 
     Trong bảng điều khiển cục bộ, mở **Settings → Jev**. Chọn nhà cung cấp, dán token của nó, chọn **observe**, và bật Jev.
 
-    ![Bảng điều khiển cài đặt Jev cục bộ với một nhà cung cấp, trường token và chế độ observe được chọn.](/images/dashboard/jev-settings.png)
+    ![Bảng điều khiển cài đặt Jev cục bộ với nhà cung cấp, trường token, và chế độ observe được chọn.](/images/dashboard/jev-settings.png)
 
     Hoặc cấu hình và kiểm tra endpoint của bạn từ một terminal:
 
@@ -58,6 +58,6 @@ Jev hỗ trợ ở hai điểm trong quá trình chạy agent: đánh giá một
     failproofai jev test
     ```
 
-    Yêu cầu một agent được kết nối sử dụng công cụ đọc tệp của nó trên `README.md`. Xác nhận rằng lệnh gọi công cụ đó xuất hiện trong phiên, sau đó kiểm tra nó dưới **Policies → Activity** trong bảng điều khiển cục bộ. Khi kết quả observe trông ổn định, [Jev policies](/vi/policies/jev) giải thích khi nào cần thực thi. Để biết chi tiết nhà cung cấp và cấu hình, xem [integration reference](/vi/reference/jev).
+    Yêu cầu một agent được hook sử dụng công cụ đọc tệp của nó trên `README.md`. Xác nhận rằng lệnh gọi công cụ đó xuất hiện trong phiên, sau đó kiểm tra nó dưới **Policies → Activity** trong bảng điều khiển cục bộ. Sau khi kết quả quan sát trông ổn, [Jev policies](/vi/policies/jev) giải thích khi nào cần thực thi. Để biết chi tiết nhà cung cấp và cấu hình, xem [integration reference](/vi/reference/jev).
   </Tab>
 </Tabs>

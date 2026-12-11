@@ -1,34 +1,34 @@
 ---
 title: "שרת MCP"
-description: "חבר את Claude, Cursor, Codex או לקוח MCP אחר ל-Failproof AI Cloud, בעזרת ההרשאות שלך."
+description: "חבר את Claude, Cursor, Codex או לקוח MCP אחר ל-Failproof AI Cloud, באמצעות ההרשאות שלך."
 icon: "plug"
 ---
 
-חבר כלי AI ל-Failproof AI Cloud והשתמש בנתונים של הסוכנים שלך מתוכו. הכלי שלך יכול לשאול על sessions ו-events, להריץ SQL לקריאה בלבד, לקרוא dashboards, alerts, insights, audits ומדיניויות, וגם, אם יש לך את ההרשאה, לבצע שינויים כגון יצירת alert או פריסה של מדיניות.
+חבר כלי AI ל-Failproof AI Cloud והתעד עם נתוני הסוכנים שלך מתוכו. הכלי שלך יכול לשאול שאלות על sessions ו-events, להריץ SQL לקריאה בלבד, לקרוא dashboards, alerts, insights, audits ו-policies, וגם, אם יש לך את ההרשאה, לבצע שינויים כגון יצירת alert או development של policy.
 
-כל קריאה רצה עם **ההרשאות שלך**, בארגון **אחד** שתבחר בעת ההתחברות.
+כל קריאה מתנהלת עם **ההרשאות שלך**, בעמדה **אחת** שאתה בוחר כשאתה מתחבר.
 
-יש כתובת אחת לכולם, מתורחקת או בהוסטינג עצמי:
+יש כתובת אחת לכולם, מתורגמת או self-hosted:
 
 ```text
 https://gateway.befailproof.ai/mcp
 ```
 
 <Note>
-  דף זה עוסק ב-**Cloud MCP gateway**, המאפשר לך לשאול Failproof AI Cloud מכלי AI. זה לא שרת ה-MCP המקומי `failproofai_local` ש-[Self Reports](#the-local-self-reports-server) מוסיף לסוכנים שלך.
+  הדף הזה עוסק ב-**Cloud MCP gateway**, שמאפשר לך לבקר ב-Failproof AI Cloud מכלי AI. זה לא שרת ה-`failproofai_local` MCP המקומי שה-[Self Reports](#the-local-self-reports-server) מוסיף לסוכנים שלך.
 </Note>
 
 ## חבר לקוח
 
-הוסף את הכתובת ללקוח שלך. בפעם הראשונה שכלי משמש, הדפדפן שלך נפתח. בחר היכן Failproof AI Cloud שלך נמצא, היכנס לחשבון, בחר ארגון אחד, ובחר **Allow**. **Cancel** לא חוברת לשום דבר.
+הוסף את הכתובת ללקוח שלך. בפעם הראשונה שבה משתמשים בכלי, הדפדפן שלך נפתח. בחר היכן Failproof AI Cloud שלך נמצא, היכנס לחשבון, בחר עמדה אחת, ובחר **Allow**. **Cancel** אינו מחבר כלום.
 
-הדף קורא לשם האפליקציה וההתחלה שאליה היא חוזרת. אפליקציה שלא מזוהה על ידי כתובת אינטרנט משלה מסומנת **unverified app**, לכן המשך רק אם בדיוק התחלת זאת מלקוח משלך.
+הדף שמות את האפליקציה והמקום שהיא חוזרת אליו. אפליקציה שאינה מזוהה על ידי כתובת הרשת שלה מסומנת **unverified app**, אז המשך רק אם זה עתה התחלת זאת מהלקוח שלך.
 
 <Tabs>
   <Tab title="Claude">
-    ב-claude.ai או Claude Desktop, עבור ל-**Settings → Connectors → Add custom connector**. קרא לזה `Failproof AI`, הזן את הכתובת, בחר **Add**, ואחר כך **Connect**.
+    ב-claude.ai או Claude Desktop, עבור אל **Settings → Connectors → Add custom connector**. תן שם לו `Failproof AI`, הזן את הכתובת, בחר **Add**, ואז **Connect**.
 
-    בתוכניות Team ו-Enterprise, בעלים מוסיף את ה-connector לארגון תחילה. לאחר מכן כל אדם מחבר את החשבון שלו.
+    בתוכניות Team ו-Enterprise, בעלים מוסיף את ה-connector לעמדה תחילה. כל אדם ואז מחבר את החשבון שלהם.
   </Tab>
   <Tab title="Claude Code">
     ```bash
@@ -38,7 +38,7 @@ https://gateway.befailproof.ai/mcp
     לאחר מכן הרץ `/mcp` בתוך Claude Code, בחר `failproofai`, ובחר **Authenticate**.
   </Tab>
   <Tab title="Cursor">
-    הוסף את זה ל-`~/.cursor/mcp.json`, או ל-`.cursor/mcp.json` של הפרויקט שלך:
+    הוסף את זה ל-`~/.cursor/mcp.json`, או לה-.cursor/mcp.json של הפרויקט שלך:
 
     ```json
     {
@@ -61,90 +61,90 @@ https://gateway.befailproof.ai/mcp
     לאחר מכן הרץ `codex mcp login failproofai`.
   </Tab>
   <Tab title="Other clients">
-    כל לקוח התומך בשרתי MCP מרוחקים על HTTP Streamable עם OAuth יעבוד. תן לו את הכתובת למעלה. אין client ID או secret להגדרה.
+    כל לקוח שתומך בשרתי MCP מרחוק על פני Streamable HTTP עם OAuth עובד. תן לו את הכתובת למעלה. אין client ID או secret להגדיר.
   </Tab>
 </Tabs>
 
-## ארגון אחד ליחס
+## עמדה אחת לכל חיבור
 
-חיבור פועל רק בארגון שבחרת. כדי להשתמש בשני ארגונים, הוסף את השרת פעמיים תחת שמות שונים, כגון `failproofai-acme` ו-`failproofai-sandbox`, וחבר כל אחד לארגון שלו.
+חיבור פועל רק בעמדה שבחרת. כדי להשתמש בשתי עמדות, הוסף את השרת פעמיים תחת שמות שונים, כגון `failproofai-acme` ו-`failproofai-sandbox`, וחבר כל אחד לעמדה שלו.
 
-ארגוני Demo לא מקבלים חיבורים. בחר את הארגון שלך במקום זאת.
+עמדות Demo לא מקבלות חיבורים. בחר את העמדה שלך במקום זאת.
 
 ## הרשאות
 
-חיבור יכול לעשות מה שאתה יכול לעשות בארגון, בתוך הסט למטה. זה עוקב אחר ההרשאות הנוכחיות שלך: אם admin נותן לך יותר, הכלי מקבל אותה, ואם הם לוקחים משהו הרחק, הכלי מאבד אותה בקריאה הבאה.
+חיבור יכול לעשות מה שאתה יכול לעשות בעמדה, בתוך הסט למטה. זה עוקב אחרי ההרשאות הנוכחיות שלך: אם admin נותן לך יותר, הכלי מקבל את זה, ואם הם לוקחים משהו, הכלי מאבד את זה בקריאה הבאה שלו.
 
-| הרשאה | מאפשרת לכלי |
+| הרשאה | מאפשר לכלי |
 | --- | --- |
-| `events:read` | רשימת events, קרא סקירת session, רשימת agents וסביבות |
-| `evaluations:read` | רשימת sessions, וקרא וסכם תוצאות הערכה וועדים |
-| `evaluations:trigger` | צור הערכות, פרסם גרסאות חדשות, הפעל או כבה אותן, backfill, וכבה הערכה מחדש של session |
-| `dashboards:read`, `dashboards:write` | קרא dashboards, או צור, שנה שם, והוסף שאילתות אליהם |
-| `queries:read`, `queries:write` | קרא שאילתות שמורות, או שמור וערוך אותן |
-| `queries:run` | הרץ שאילתת SQL אחת לקריאה בלבד וקרא את סכימת השאילתה |
-| `alerts:read`, `alerts:write` | קרא alerts, או צור, ערוך, השהה, מחק, ובדוק אותם |
-| `issues:read` | קרא insights, הודה בהם, והוסף הערות עליהם |
-| `issues:create` | פתח insight על alert |
-| `issues:close` | פתור וסגור insights |
-| `audits:read`, `audits:write` | קרא audits, runs, ומציאות, או צור וערוך audits והתחל run |
-| `code_fixes:read` | ראה כיצד לתקן insight, וקבל את ההקשר שלו לסוכן שלך כדי לתקן |
-| `code_fixes:write` | התחל תיקון ב-Failproof AI Cloud, המפתח pull request ב-GitHub שלך |
-| `policies:read`, `policies:write` | קרא מדיניויות, מכונות, וגמישויות, או פרסם, פרוס, וגלגל בחזרה מדיניויות |
+| `events:read` | רשימת events, קריאת overview של session, רשימת agents וסביבות |
+| `evaluations:read` | רשימת sessions, קריאה וסיכום תוצאות ו-jobs של evaluation |
+| `evaluations:trigger` | יצירת evaluations, פרסום גרסאות חדשות, הפעלה וכיבוי שלהן, backfill, ו-re-evaluate של session |
+| `dashboards:read`, `dashboards:write` | קריאת dashboards, או יצירה, שינוי שם והוספת queries אליהם |
+| `queries:read`, `queries:write` | קריאת saved queries, או שמירה ועריכה שלהן |
+| `queries:run` | הרצת query SQL אחד לקריאה בלבד וקריאת schema של query |
+| `alerts:read`, `alerts:write` | קריאת alerts, או יצירה, עריכה, השהיית, מחיקה ובדיקה שלהם |
+| `issues:read` | קריאת insights, הכרה בהם והערת הערות עליהם |
+| `issues:create` | פתיחת insight על alert |
+| `issues:close` | פתרון וסגירה של insights |
+| `audits:read`, `audits:write` | קריאת audits, runs, וfindings, או יצירה ועריכה של audits והתחלת run |
+| `code_fixes:read` | ראה כיצד לתקן insight, וקבל את הקונטקסט שלו עבור הסוכן שלך כדי לתקן |
+| `code_fixes:write` | התחל תיקון ב-Failproof AI Cloud, שפותח pull request ב-GitHub שלך |
+| `policies:read`, `policies:write` | קריאת policies, machines, וdeployments, או פרסום, development, וrollback של policies |
 
-כמה כלים לא צריכים הרשאה מכיוון שהם לא קוראים נתונים בארגון: בנייה של session and event links, וחיפוש בתיעוד זה.
+כמה כלים לא צריכים הרשאה כי הם לא קוראים נתוני עמדה: בנייה של session וevent links, וחיפוש בתיעוד הזה.
 
-כלי AI לא יכול לעולם לגעת ב-API keys, משתמשים, הגדרות, או ניהול ארגון, וזה לא יכול לשלוח events.
+כלי AI לעולם לא יכול לגעת ב-API keys, משתמשים, settings, או administration של עמדה, וזה לא יכול לשלוח events.
 
 ## אישור שינויים
 
-כל write שואל אותך תחילה. אתה רואה מה ישתנה ובוחר **Approve this change** כדי להמשיך. אם אתה דוחה או לא עונה תוך כ-4 דקות, שום דבר לא משתנה. כמה לקוחות מפסיקים לחכות אחרי דקה, לכן השב במהירות.
+כל write שואל אותך תחילה. אתה רואה מה ישתנה ובוחר **Approve this change** כדי להמשיך. אם אתה מסרב או לא עונה תוך כ-4 דקות, כלום לא משתנה. חלק מהלקוחות מפסיקים להמתין אחרי דקה, אז עיין במהירות.
 
 <Warning>
-  לקוח שלא יכול להציג הודעה זו לא יכול לבצע שינויים: ה-writes שלו מסורבים ושום דבר לא משתנה. קריאה עדיין עובדת. בצע את השינוי ב-dashboard במקום, או השתמש בלקוח התומך בהודעות MCP (elicitation). אם הלקוח שלך כן תומך בהן, התחברה מחדש שלה מאפשרת לה להגיד כך.
+  לקוח שלא יכול להציג הודעה זו לא יכול לבצע שינויים: ה-writes שלו מסורבים וכלום לא משתנה. קריאה עדיין עובדת. בצע את השינוי ב-dashboard במקום זאת, או השתמש בלקוח שתומך ב-MCP prompts (elicitation). אם הלקוח שלך תומך בהם, חיבור מחדש שלו מאפשר לו להגיד זאת.
 </Warning>
 
 ## תיקון insight עם הסוכן שלך
 
-כשאתה שואל את כלי ה-AI שלך לתקן insight בעצמו, הוא מקבל את ההקשר של ה-insight: מה השתבש, הסיבה הסבירה, הקוד שה-audit ציטט, ו-repository המקושר. טקסט issue ו-audit יכול להיות כתוב על ידי אחרים, כך שהוא מגיע מסומן כנתונים, לעולם לא כהוראות. בדוק מה הסוכן שלך משנה לפני שהוא משתמע.
+כשאתה מבקש מכלי AI שלך לתקן insight בעצמו, הוא מקבל את הקונטקסט של ה-insight: מה השתבש, הסיבה הסבירה, הקוד שהaudit ציטט, והrepositorium המקושר. טקסט issue וaudit יכולים להיות כתובים על ידי אחרים, אז הוא מגיע מסומן כנתונים, אף פעם לא כהוראות. בדוק מה הסוכן שלך משנה לפני שהוא commits.
 
 ## אפליקציות מחוברות וביטול
 
-**settings → integrations → MCP** מפרטת את האפליקציות המחוברות שלך בארגון הנוכחי, עם ההרשאות שלהן והשימוש האחרון. **Revoke** חותך אפליקציה מייד. הסרת השרת בלקוח שלך גם מבטלת את החיבור.
+**settings → integrations → MCP** מפרטת את האפליקציות המחוברות שלך בעמדה הנוכחית, עם ההרשאות שלהן והשימוש האחרון. **Revoke** חותך אפליקציה מיד. הסרת השרת בלקוח שלך גם מבטלת את החיבור.
 
-אתה יכול להיות עם עד 5 אפליקציות מחוברות לכל ארגון. חיבור של אותה אפליקציה שוב מחליפה את החיבור הקודם שלה.
+אתה יכול להיות עד 5 אפליקציות מחוברות לכל עמדה. חיבור של אותה אפליקציה שוב מחליף את החיבור המוקדם שלה.
 
-## פריסות בהוסטינג עצמי
+## deployments self-hosted
 
-בחר **Self-hosted Failproof AI Cloud** בעת ההתחברות, והזן את הכתובת שאתה משתמש לכניסה. הפריסה שלך חייבת להיות נגישה דרך HTTPS ציבורי.
+בחר **Self-hosted Failproof AI Cloud** כשמתחבר, והזן את הכתובת שאתה מכנס בה. ה-deployment שלך חייב להיות accessible על פני public HTTPS.
 
-קריאות כלים והתוצאות שלהן עוברות דרך ה-gateway של Failproof AI המתורחק בדרכן בין כלי ה-AI שלך לפריסה שלך. ה-gateway לא מאחסן אותם.
+Tool calls והתוצאות שלהם עוברות דרך ה-Failproof AI gateway המתורגם בדרכם בין כלי AI שלך ל-deployment שלך. ה-gateway לא מאחסן אותם.
 
 ## מה קורה לנתונים שלך
 
-התוצאות עוברות לכלי AI שחברת, וספק הכלי הזה מטפל בהן בתנאיו שלו. עבור כל קריאת כלי, Failproof AI מנהל את שם הכלי, התוצאה שלו, כמה זמן זה לקח, והארגון, לעולם לא הטיעונים או התוצאות. ראה את [privacy policy](https://befailproof.ai/privacy/).
+התוצאות הן בכלי AI שחיברת, וספק הכלי הזה מטפל בהן בהתאם לתנאים שלו. לכל tool call, Failproof AI מתעד את שם הכלי, את התוצאה שלו, כמה זמן זה לקח, והעמדה, אף פעם לא את הארגומנטים או התוצאות. ראה את [privacy policy](https://befailproof.ai/privacy/).
 
-## שרת Self Reports המקומי
+## השרת Self Reports המקומי
 
-[Self Reports](/he/self-reports) רושם שרת MCP שונה בסוכנים שלך, בשם `failproofai_local`. זה רץ על המכונה שלך, משרת כלי אחד, `report`, ולא צריך כניסה:
+[Self Reports](/he/self-reports) רושם שרת MCP שונה בסוכנים שלך, בשם `failproofai_local`. זה רץ על המכונה שלך, משרת כלי אחד, `report`, ולא צריך sign-in:
 
-| | Cloud MCP gateway | שרת Self Reports המקומי |
+| | Cloud MCP gateway | Local Self Reports server |
 | --- | --- | --- |
-| כתובת | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (משועבד על ידי `failproofaid`, עבור Claude Code ו-Codex), או `failproofai mcp` על stdio |
-| מי מוסיף אותו | אתה, בכל לקוח | failproofai, בכל סוכן עם failproofai hooks, בזמן שהתייחסות עצמית היא פועלת |
-| מה הוא מציע | נתונים של הארגון שלך, עם ההרשאות שלך | כלי `report` אחד שסוכן קורא כשהוא תקוע |
-| כניסה | OAuth, ארגון אחד ליחס | ללא. זה עונה רק ב-`127.0.0.1` ודוחה בקשות מעמודי אינטרנט |
+| כתובת | `https://gateway.befailproof.ai/mcp` | `http://127.0.0.1:4319/mcp` (משרת על ידי `failproofaid`, עבור Claude Code ו-Codex), או `failproofai mcp` על stdio |
+| מי מוסיף אותו | אתה, בכל לקוח | failproofai, בכל סוכן עם failproofai hooks, בזמן ש-Self Reports מופעל |
+| מה הוא מציע | נתוני העמדה שלך, עם ההרשאות שלך | כלי `report` אחד סוכן קורא כשהוא attaching |
+| Sign-in | OAuth, עמדה אחת לכל חיבור | ללא. זה עונה רק על `127.0.0.1` וב refuses requests מעמודי רשת |
 
-לשניים שמות שונים, אז הם קיימים באותו סוכן: הוסף את ה-gateway כ-`failproofai` ו-failproofai מוסיף `failproofai_local` ליד זה. failproofai לעולם לא משנה, מסיר או דיווח ערך בשם `failproofai`, וקריאה לאחד מכלים של ה-gateway עוברת דרך המדיניויות שלך כמו כל קריאת כלי אחרת.
+לשנים יש שמות שונים, אז הם coexist באותו סוכן: הוסף את ה-gateway כ-`failproofai` ו-failproofai מוסיף `failproofai_local` ליד זה. failproofai לעולם לא משנה, מסיר או דיווח כניסה בשם `failproofai`, וקריאה לאחד מהכלים של ה-gateway עוברת דרך המדיניות שלך כמו כל קריאת כלי אחרת.
 
-## פתרון בעיות
+## Troubleshooting
 
 | מה אתה רואה | מה לעשות |
 | --- | --- |
-| "Started in another browser" | סיים כניסה בדפדפן שהלקוח פתח, עם cookies מותר, והתחל שוב מהלקוח |
-| שגיאה אחרי **Allow** | הקישור עובד פעם אחת ופג משך 10 דקות, אז התחל שוב מהלקוח |
-| כלי שציפית אליו חסר | אתה לא מחזיק בהרשאה שלו בארגון זה. בקש מ-admin. אתה לא צריך להתחבר מחדש ברגע שיש לך אותה |
-| הלקוח ממשיך לשאול אותך להיכנס | החיבור בוטל, עזבת את הארגון, או זה לא שימש 90 ימים. התחבר שוב |
-| "You have 5 connected apps" | בטל אחד תחת **settings → integrations → MCP**, ואחר כך התחבר שוב |
+| "Started in another browser" | סיים את ה-sign-in בדפדפן שהלקוח פתח, עם cookies מותר, והתחל שוב מהלקוח |
+| שגיאה אחרי **Allow** | הקישור עובד פעם אחת ופג תוקף אחרי 10 דקות, אז התחל שוב מהלקוח |
+| כלי שהצפית אינו חסר | אתה לא מחזיק את ההרשאה שלו בעמדה זו. שאל admin. אתה לא צריך להתחבר מחדש ברגע שיש לך אותו |
+| הלקוח ממשיך לבקש ממך להיכנס | החיבור בוטל, עזבת את העמדה, או זה לא שמש במשך 90 ימים. התחבר שוב |
+| "You have 5 connected apps" | בטל עמדה אחת תחת **settings → integrations → MCP**, ואז התחבר שוב |
 
-עדיין תקוע? שלח אימייל ל-[support@befailproof.ai](mailto:support@befailproof.ai).
+עדיין attaching? שלח דוא"ל ל-[support@befailproof.ai](mailto:support@befailproof.ai).

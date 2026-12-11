@@ -1,16 +1,16 @@
 ---
 title: "Jev policies"
-description: "Jev का लाइव रिव्यू गेटेड टूल कॉल्स में जोड़ें, फिर इसके निर्णयों को लागू करने से पहले उनका निरीक्षण करें।"
+description: "Jev के लाइव रिव्यू को गेटेड टूल कॉल्स में जोड़ें, फिर उसके फैसले को लागू करने से पहले उसका निरीक्षण करें।"
 icon: "shield-check"
 ---
 
-Jev एक टूल कॉल को उससे मिलाता है जो व्यक्ति ने एजेंट को करने के लिए कहा था। इसका उपयोग तब करें जब एक स्ट्रिंग-मैचिंग नीति वैध काम को ब्लॉक करती है या किसी जोखिम भरी कार्रवाई को मिस करती है जिसे संदर्भ की आवश्यकता है। यह `PreToolUse` या `PermissionRequest` गेट पर आपकी नीतियों के साथ-साथ उत्तर देता है। एक सेशन समाप्त होने के **बाद** स्कोर के लिए, [Jev evaluations](/hi/evaluations/jev) का उपयोग करें।
+Jev एक टूल कॉल को उस बात से तुलना करता है जो व्यक्ति ने एजेंट को करने के लिए कहा था। इसका उपयोग तब करें जब एक स्ट्रिंग-मैचिंग पॉलिसी वैध काम को ब्लॉक करती है या किसी जोखिम भरी कार्रवाई को मिस करती है जिसे संदर्भ की जरूरत है। यह `PreToolUse` या `PermissionRequest` गेट पर आपकी पॉलिसीज़ के साथ जवाब देता है। एक सेशन समाप्त होने के **बाद** स्कोर के लिए, [Jev evaluations](/hi/evaluations/jev) का उपयोग करें।
 
 ## observe मोड में शुरुआत करें
 
-Failproof AI को इंस्टॉल करें और hooks को एक [समर्थित harness](/hi/reference/harnesses) से जोड़ें। failproofai 1.0.8-beta.0 या बाद का संस्करण उपयोग करें।
+Failproof AI को इंस्टॉल करें और हुक्स को एक [समर्थित harness](/hi/reference/harnesses) से जोड़ें। failproofai 1.0.8-beta.0 या बाद का संस्करण उपयोग करें।
 
-Failproof AI कोई Jev चेक शिप नहीं करता। उन्हें एक पैक के रूप में इंस्टॉल करें, अन्यथा Jev के पास पूछने के लिए कुछ नहीं है और इसे कभी कॉल नहीं किया जाएगा:
+Failproof AI कोई Jev चेक के साथ नहीं आता। उन्हें एक पैक के रूप में इंस्टॉल करें, अन्यथा Jev के पास पूछने के लिए कुछ नहीं है और इसे कभी कॉल नहीं किया जाता:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
@@ -20,21 +20,21 @@ failproofai policies add FailproofAI/jev-policies
 
 | Route | पहला कदम |
 | --- | --- |
-| FailproofAI Cloud | एक **machine** की के साथ कनेक्ट करें जो `jev:evaluate` रखता है। Jev कॉन्फ़िग के बिना एक मशीन पर, `failproofai config` Jev को observe मोड में चालू करता है। |
-| आपका अपना provider | स्थानीय डैशबोर्ड में, **Settings → Jev** खोलें, provider चुनें, इसका token पेस्ट करें, और **observe** चुनें। या `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` चलाएं। |
+| FailproofAI Cloud | एक **machine** key के साथ कनेक्ट करें जिसमें `jev:evaluate` हो। ऐसी मशीन पर जहां कोई Jev कॉन्फ़िगरेशन नहीं है, `failproofai config` observe मोड में Jev को चालू करता है। |
+| आपका अपना प्रदाता | लोकल डैशबोर्ड में, **Settings → Jev** खोलें, प्रदाता चुनें, इसका टोकन पेस्ट करें, और **observe** चुनें। या `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` चलाएं। |
 
-![स्थानीय डैशबोर्ड की Jev सेटिंग्स: provider, endpoint, token, और Jev चालू करने से पहले observe मोड।](/images/dashboard/jev-settings.png)
+![लोकल डैशबोर्ड की Jev settings: प्रदाता, एंडपॉइंट, टोकन, और Jev को चालू करने से पहले observe मोड।](/images/dashboard/jev-settings.png)
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`test` endpoint की जांच करता है। hook path की जांच करने के लिए, एक hooked एजेंट से `README.md` पर अपने फ़ाइल-पढ़ने वाले टूल का उपयोग करने के लिए कहें। पुष्टि करें कि टूल कॉल सेशन में दिखाई देता है, फिर [स्थानीय डैशबोर्ड](/hi/reference/local-dashboard#review-policy-activity) में **Policies → Activity** का निरीक्षण करें। `status` में Jev count बढ़ना चाहिए। Observe मोड रिकॉर्ड करता है कि Jev ने क्या तय किया होता जबकि आपका मौजूदा नीति परिणाम अभी भी लागू होता है।
+`test` एंडपॉइंट को जांचता है। हुक पाथ को जांचने के लिए, एक hooked एजेंट से `README.md` पर अपने फाइल-रीडिंग टूल का उपयोग करने के लिए कहें। पुष्टि करें कि यह टूल कॉल सेशन में दिखाई देता है, फिर [लोकल डैशबोर्ड](/hi/reference/local-dashboard#review-policy-activity) में **Policies → Activity** का निरीक्षण करें। `status` में Jev काउंट बढ़ना चाहिए। Observe मोड रिकॉर्ड करता है कि Jev ने क्या फैसला किया होता जबकि आपका मौजूदा पॉलिसी परिणाम अभी भी लागू रहता है।
 
-## यह तय करें कि कब लागू करें
+## तय करें कि कब लागू करें
 
-एक **hard** नीति का हमेशा अंतिम कहना होता है। Jev केवल एक नीति से एक deny को स्पष्ट कर सकता है जो स्पष्ट रूप से **reviewable** के रूप में चिह्नित है और केवल तब जब इसने उस नीति की नामित चिंता की जांच की हो। एक clearance पर निर्भर करने से पहले [policy authority](/hi/policies/authority) देखें। Jev अपने आप पर भी चेतावनी दे सकता है या deny कर सकता है। यदि यह उत्तर नहीं दे सकता है, तो नीति परिणाम उस कॉल को तय करता है।
+एक **hard** पॉलिसी हमेशा अंतिम निर्णय लेती है। Jev केवल एक पॉलिसी से deny को साफ कर सकता है जो स्पष्ट रूप से **reviewable** चिह्नित हो और केवल तभी जब उसने उस पॉलिसी की नामित चिंता को जांचा हो। clearance पर भरोसा करने से पहले [policy authority](/hi/policies/authority) देखें। Jev अपने आप भी चेतावनी या deny दे सकता है। यदि यह जवाब नहीं दे सकता, तो पॉलिसी परिणाम उस कॉल का फैसला करता है।
 
 एक बार observe परिणाम सही दिखने लगें, **Settings → Jev** में enforce मोड पर स्विच करें या चलाएं:
 
@@ -42,4 +42,4 @@ failproofai jev test
 failproofai jev setup --mode enforce
 ```
 
-Provider URLs, Cloud keys, कॉन्फ़िगरेशन, fallbacks, और प्रत्येक अनुरोध के साथ भेजे गए डेटा के लिए, [Jev integration reference](/hi/reference/jev) देखें।
+प्रदाता URLs, Cloud keys, कॉन्फ़िगरेशन, fallbacks, और प्रत्येक अनुरोध के साथ भेजे गए डेटा के लिए, [Jev integration reference](/hi/reference/jev) देखें।

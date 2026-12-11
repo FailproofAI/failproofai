@@ -1,22 +1,22 @@
 ---
 title: "Jev integration reference"
-description: "Jev के लिए कॉन्फ़िगरेशन, प्रदाता, कुंजियाँ, अनुरोध डेटा और विफलता व्यवहार।"
+description: "Jev के लिए कॉन्फ़िगरेशन, प्रदाता, कुंजियाँ, अनुरोध डेटा, और विफलता व्यवहार।"
 icon: "braces"
 ---
 
-Failproof AI में Jev के दो उपयोग हैं:
+Jev का Failproof AI में दो उपयोग हैं:
 
-| उपयोग | कब चलता है | क्या लौटाता है | यहाँ शुरू करें |
+| उपयोग | कब चलता है | क्या रिटर्न करता है | यहाँ शुरू करें |
 | --- | --- | --- | --- |
-| Session evaluation | सत्र समाप्त होने के बाद | निश्चित-उत्तर प्रश्न के लिए एक स्कोर | [Jev evaluations](/hi/evaluations/jev) |
-| Tool-call policy review | गेटेड टूल कॉल चलने से पहले | स्थापित policies के साथ एक निर्णय | [Jev policies](/hi/policies/jev) |
+| Session evaluation | एक सत्र समाप्त होने के बाद | एक निश्चित-उत्तर प्रश्न के लिए एक स्कोर | [Jev evaluations](/hi/evaluations/jev) |
+| Tool-call policy review | एक गेटेड टूल कॉल चलने से पहले | स्थापित नीतियों के साथ एक निर्णय | [Jev policies](/hi/policies/jev) |
 
 ## संदर्भ पृष्ठ
 
 | विषय | विवरण |
 | --- | --- |
-| [Evaluation questions](/hi/reference/jev-evaluations) | बूलियन और ordered-score मानदंड, परिणाम, सीमाएँ, और बैकफिल। |
-| [Provider comparison और own-key setup](/hi/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare, और कस्टम एंडपॉइंट; URL inference, model IDs, `jev.json`, modes, और fallback codes। |
-| [FailproofAI Cloud route](/hi/reference/jev-cloud) | Machine-key permissions, automatic observe setup, usage limits, connection state, और data handling। |
+| [Evaluation questions](/hi/reference/jev-evaluations) | बूलियन और क्रमबद्ध-स्कोर मानदंड, परिणाम, सीमाएँ, और बैकफिल। |
+| [Provider comparison and own-key setup](/hi/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare, और कस्टम एंडपॉइंट; URL अनुमान, मॉडल ID, `jev.json`, मोड, और फॉलबैक कोड। |
+| [FailproofAI Cloud route](/hi/reference/jev-cloud) | मशीन-की अनुमतियाँ, स्वचालित observe सेटअप, उपयोग सीमाएँ, कनेक्शन स्थिति, और डेटा हैंडलिंग। |
 
-स्थानीय CLI कमांड [Failproof AI CLI reference](/hi/reference/failproof-cli) में सूचीबद्ध हैं। [local dashboard reference](/hi/reference/local-dashboard#set-up-jev) इसकी Jev settings और activity view का वर्णन करता है।
+स्थानीय CLI कमांड [Failproof AI CLI reference](/hi/reference/failproof-cli) में सूचीबद्ध हैं। [local dashboard reference](/hi/reference/local-dashboard#set-up-jev) इसकी Jev सेटिंग्स और गतिविधि दृश्य का वर्णन करता है।

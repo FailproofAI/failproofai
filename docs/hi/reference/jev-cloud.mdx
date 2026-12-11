@@ -4,143 +4,143 @@ description: "Cloud मशीन कुंजियाँ, कनेक्शन
 icon: "cloud"
 ---
 
-यह [Jev policies](/hi/policies/jev) के लिए Cloud route संदर्भ है। Jev, TypeSafe का वर्गीकरणकर्ता, प्रत्येक tool call को उसके विरुद्ध पढ़ता है जो आपने वास्तव में माँगा और आपकी नीतियों के साथ जवाब देता है, कभी उनके बजाय नहीं। **FailproofAI Cloud** के माध्यम से, एक जुड़ी हुई मशीन Jev का उपयोग उसी कुंजी के साथ करती है जिससे वह पहले से जुड़ी होती है: कोई TypeSafe खाता नहीं, कोई दूसरी कुंजी नहीं, कोई endpoint configure करने के लिए नहीं। प्रत्येक कॉल आपके संगठन की मौजूदा योजना भत्ते को चार्ज किया जाता है।
+यह [Jev नीतियों](/hi/policies/jev) के लिए Cloud मार्ग संदर्भ है। Jev, TypeSafe का वर्गीकरण, प्रत्येक टूल कॉल को उसके विरुद्ध पढ़ता है जो आपने वास्तव में माँगा था और आपकी नीतियों के साथ-साथ उत्तर देता है, उनके बजाय कभी नहीं। **FailproofAI Cloud** के माध्यम से, एक जुड़ी हुई मशीन Jev को उसी कुंजी के साथ उपयोग करती है जिससे वह पहले से जुड़ी होती है: कोई TypeSafe खाता नहीं, कोई दूसरी कुंजी नहीं, कोई एंडपॉइंट कॉन्फ़िगर नहीं। प्रत्येक कॉल आपके संगठन की मौजूदा योजना भत्ते को चार्ज किया जाता है।
 
-Jev जो कुछ भी करता है वह [bring-your-own-key setup](/hi/reference/jev-providers) से अपरिवर्तित है: कठोर नीतियाँ अंतिम रहती हैं, एक समीक्षाधीन नीति का deny केवल तब साफ़ होता है जब Jev को बिल्कुल उसी चिंता के बारे में पूछा गया हो, और कोई भी विफलता उस कॉल के लिए regex परिणाम पर वापस आती है।
+Jev जो कुछ भी करता है वह [अपनी-कुंजी-लाएँ सेटअप](/hi/reference/jev-providers) से अपरिवर्तित है: कठिन नीतियाँ अंतिम रहती हैं, समीक्षा योग्य नीति की अस्वीकृति केवल तभी साफ़ की जाती है जब Jev से उस सटीक चिंता के बारे में पूछा गया हो, और कोई भी विफलता उस कॉल के लिए रेजेक्स परिणाम में वापस गिरती है।
 
 <Note>
-**failproofai 1.0.8-beta.0** या उससे बाद के संस्करण की आवश्यकता है। 1.0.7 में कोई Jev नहीं है, भले ही यह 1.0.7 betas से ऊपर सॉर्ट करता हो। बिना Jev config के कुछ नहीं बदलता: hooks बिल्कुल वैसे ही regex नीतियाँ चलाते हैं जैसे हमेशा करते हैं।
+**failproofai 1.0.8-beta.0** या बाद में आवश्यक है। 1.0.7 में कोई Jev नहीं है, भले ही यह 1.0.7 बीटा के ऊपर सॉर्ट करता हो। बिना Jev कॉन्फ़िग के कुछ नहीं बदलता: हुक बिल्कुल उसी तरह रेजेक्स नीतियों को चलाते हैं जैसे हमेशा करते हैं।
 </Note>
 
-## शुरुआत से पहले
+## शुरू करने से पहले
 
-जिस मशीन पर आपका agent चलता है वहाँ Failproof AI इंस्टॉल करें और इसके hooks को एक [supported harness](/hi/reference/harnesses) से जोड़ें। यदि आप शुरुआत से शुरू कर रहे हैं, तो hook इंस्टॉलेशन के माध्यम से [quickstart](/hi/start/quickstart) का पालन करें। `failproofai --version` से इंस्टॉल किए गए CLI की जाँच करें; यदि यह Jev से पहले का है तो इसे अपडेट करें। आपको अपने संगठन के **settings → api keys** पेज तक पहुँच की भी आवश्यकता है एक मशीन कुंजी बनाने के लिए।
+अपनी एजेंट चलने वाली मशीन पर Failproof AI स्थापित करें और इसके हुक को एक [समर्थित हार्नेस](/hi/reference/harnesses) से संलग्न करें। यदि आप शुरुआत से शुरू कर रहे हैं, तो हुक इंस्टॉलेशन के माध्यम से [त्वरित शुरुआत](/hi/start/quickstart) का अनुसरण करें। स्थापित CLI को `failproofai --version` से जाँचें; यदि यह Jev से पहले का है तो इसे अपडेट करें। आपको अपने संगठन के **settings → api keys** पेज तक पहुँचने की भी आवश्यकता है एक मशीन कुंजी बनाने के लिए।
 
-Jev `PreToolUse` या `PermissionRequest` gate पर named tool calls की समीक्षा करता है। यह session में प्रत्येक event की समीक्षा नहीं करता। Jev को एक नीति deny को साफ़ करते देखने के लिए, आपको एक इंस्टॉल की गई नीति की आवश्यकता है जो [reviewable](/hi/policies/authority) के रूप में चिह्नित हो; सभी अन्य नीति denies अंतिम रहती हैं।
+Jev `PreToolUse` या `PermissionRequest` गेट पर नामित टूल कॉल की समीक्षा करता है। यह सत्र में प्रत्येक इवेंट की समीक्षा नहीं करता है। Jev को नीति की अस्वीकृति साफ़ करते देखने के लिए, आपको एक स्थापित नीति की आवश्यकता है जिसे [समीक्षा योग्य](/hi/policies/authority) के रूप में चिह्नित किया गया हो; सभी अन्य नीति की अस्वीकृति अंतिम रहती है।
 
 ## इसे चालू करें
 
-1. **Jev के साथ एक कुंजी बनाएँ।** FailproofAI Cloud dashboard में, **settings → api keys** खोलें और **new key** फॉर्म में, **a machine running failproofai** चुनें। यह तीन अनुमतियाँ देता है जिनकी एक मशीन को आवश्यकता है: `events:add` (गतिविधि भेजें), `policies:pull` (नीतियाँ प्राप्त करें) और `jev:evaluate` (Jev, आपके संगठन की योजना को चार्ज किया जाता है)। एक कुंजी `jev:evaluate` बिना अन्य दोनों के नहीं ले सकती।
-2. **मशीन को उस कुंजी से कनेक्ट करें।** एक prompt पर इसका एक बार का secret पढ़ें, फिर पूरा setup command चलाएँ:
+1. **Jev के साथ एक कुंजी बनाएँ।** FailproofAI Cloud डैशबोर्ड में, **settings → api keys** खोलें और **new key** फॉर्म में, **a machine running failproofai** चुनें। यह मशीन के लिए आवश्यक तीन अनुमतियाँ देता है: `events:add` (गतिविधि भेजें), `policies:pull` (नीतियाँ प्राप्त करें) और `jev:evaluate` (Jev, आपके संगठन की योजना के लिए चार्ज)। एक कुंजी अन्य दोनों के बिना `jev:evaluate` नहीं ले सकती।
+2. **मशीन को उस कुंजी से जोड़ें।** प्रॉम्प्ट पर इसका एक बार का रहस्य पढ़ें, फिर पूर्ण सेटअप कमांड चलाएँ:
 
    ```bash
    read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
    failproofai config
    ```
 
-   `failproofai config` daemon को इंस्टॉल करता है, agent CLIs के लिए hooks जोड़ता है जो वह ढूंढता है, और मशीन को कनेक्ट करता है। environment variable कुंजी को command के arguments से और आपके shell history से बाहर रखता है। यदि आपका harness बाद में इंस्टॉल किया गया था, तो [explicitly attach करें](/hi/start/quickstart)।
+   `failproofai config` डेमन को स्थापित करता है, इसे खोजने वाली एजेंट CLIs के लिए हुक संलग्न करता है, और मशीन को जोड़ता है। पर्यावरण चर कुंजी को कमांड के तर्कों और आपके शेल इतिहास से बाहर रखता है। यदि आपका हार्नेस बाद में स्थापित किया गया था, तो [इसे स्पष्ट रूप से संलग्न करें](/hi/start/quickstart)।
 
-   यदि आपका संगठन hosted एक के बजाय अपना खुद का FailproofAI Cloud चलाता है, तो इसका address जोड़ें: `--url https://<your dashboard host>` (या `FAILPROOFAI_CLOUD_URL` export करें)। बिना इसके कुंजी hosted service के विरुद्ध checked जाती है और कनेक्शन विफल हो जाता है। यदि उस host का certificate एक private CA से आता है, तो CA को मशीन के system trust store में इंस्टॉल करें (उदाहरण के लिए `update-ca-certificates` के साथ), केवल `NODE_EXTRA_CA_CERTS` में नहीं: daemon जो events भेजता है और नीतियाँ pull करता है वह system store को पढ़ता है। [Troubleshooting](/hi/reference/troubleshooting) देखें।
+   यदि आपका संगठन होस्ट किए गए के बजाय अपना स्वयं का FailproofAI Cloud चलाता है, तो इसका पता जोड़ें: `--url https://<your dashboard host>` (या `FAILPROOFAI_CLOUD_URL` निर्यात करें)। इसके बिना कुंजी को होस्ट की गई सेवा के विरुद्ध जाँचा जाता है और कनेक्शन विफल होता है। यदि उस होस्ट का प्रमाणपत्र निजी CA से आता है, तो CA को मशीन के सिस्टम ट्रस्ट स्टोर में स्थापित करें (उदाहरण के लिए `update-ca-certificates` के साथ), केवल `NODE_EXTRA_CA_CERTS` में नहीं: वह डेमन जो इवेंट भेजता है और नीतियों को खींचता है सिस्टम स्टोर पढ़ता है। [समस्या निवारण](/hi/reference/troubleshooting) देखें।
 
-यह सब कुछ है। कनेक्ट करना कुंजी को store करता है और, जब मशीन के पास **कोई** Jev config नहीं होता है, तो FailproofAI Cloud के लिए एक लिखता है। मशीन की पहली deployment से (लगभग 30 s में) FailproofAI Cloud mode सेट करता है: `enforce` जबकि एक Jev policy को इसमें deployed किया जाता है, `off` जब कोई नहीं होता है ([Who sets the mode](#who-sets-the-mode) देखें)। output ऐसा कहता है:
+यह सब है। कनेक्ट करना कुंजी को स्टोर करता है और, जब मशीन के पास **कोई** Jev कॉन्फ़िग नहीं हो, तो FailproofAI Cloud के लिए एक लिखता है। मशीन की पहली तैनाती से (लगभग 30 सेकंड के भीतर) FailproofAI Cloud मोड सेट करता है: `enforce` जबकि Jev नीति इसे तैनात की जाती है, `off` जब कोई नहीं हो (देखें [कौन मोड सेट करता है](#who-sets-the-mode))। आउटपुट ऐसा कहता है:
 
 ```text
   Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
 ```
 
-FailproofAI Cloud द्वारा चलाई जाने वाली checks Cloud पर चलती हैं। मशीन पर अपनी खुद की checks जोड़ने के लिए, एक pack इंस्टॉल करें:
+FailproofAI Cloud द्वारा चलाई जाने वाली जाँचें Cloud पर चलती हैं। मशीन पर अपनी जाँचें जोड़ने के लिए, एक पैक स्थापित करें:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-**`--no-transcripts` के साथ, कनेक्ट करना Jev को चालू नहीं करता।** Jev प्रत्येक checked tool call और हाल के prompt को FailproofAI Cloud को भेजता है, जो एक decisions-only connection जो भेजने के लिए कहा जाता है उससे अधिक है। कुंजी अभी भी stored है, और output कहता है Jev उपलब्ध है और इसे कैसे चालू करें:
+**`--no-transcripts` के साथ, कनेक्ट करना Jev को चालू नहीं करता।** Jev प्रत्येक जाँची गई टूल कॉल और हाल के प्रॉम्प्ट को FailproofAI Cloud को भेजता है, जो केवल निर्णय के कनेक्शन से अधिक है। कुंजी अभी भी संग्रहीत है, और आउटपुट कहता है कि Jev उपलब्ध है और इसे चालू कैसे करें:
 
 ```bash
 failproofai jev setup --provider failproofai
 ```
 
-यह Jev को FailproofAI Cloud के माध्यम से **off** भी करता है। एक `jev.json` जो FailproofAI Cloud के माध्यम से Jev चलाता है (transcripts पर के साथ एक पहले के connection द्वारा छोड़ा गया) हटा दिया जाता है, उसी नियम द्वारा जो `config --disconnect` उपयोग करता है, और output कहता है Jev FailproofAI Cloud के माध्यम से इस मशीन पर बंद रहता है। आपके अपने Jev endpoint के लिए एक `jev.json` जैसे छोड़ा जाता है, और एक FailproofAI Cloud एक जो आपने बंद किया (`--mode off`)।
+यह FailproofAI Cloud के माध्यम से Jev को भी **बंद** करता है। एक `jev.json` जो FailproofAI Cloud के माध्यम से Jev चलाता है (ट्रांसक्रिप्ट चालू करके एक पहले के कनेक्शन द्वारा छोड़ा गया) हटा दिया जाता है, उसी नियम द्वारा जो `config --disconnect` उपयोग करता है, और आउटपुट कहता है कि FailproofAI Cloud के माध्यम से Jev इस मशीन पर बंद रहता है। आपके स्वयं के Jev एंडपॉइंट के लिए एक `jev.json` जैसा है रहता है, और इसलिए एक FailproofAI Cloud एक है जिसे आपने बंद किया (`--mode off`)।
 
 <Warning>
-कनेक्ट करना कभी भी एक मौजूदा `~/.failproofai/jev.json` को **overwrite नहीं करता**। यदि आप पहले से अपने खुद के Jev endpoint का उपयोग करते हैं, तो यह इसका उपयोग करना जारी रखता है, और output कहता है कि file को configure के रूप में छोड़ा गया था — और, जब वह file Jev को off छोड़ता है (refused, या बंद किया गया), तो कहता है और इसे कैसे ठीक करें। उस मशीन को FailproofAI Cloud में स्विच करने के लिए, `failproofai jev setup --provider failproofai` चलाएँ।
+कनेक्ट करना **कभी भी** मौजूदा `~/.failproofai/jev.json` को अधिलेखित नहीं करता। यदि आप पहले से अपने स्वयं के Jev एंडपॉइंट का उपयोग करते हैं, तो यह उपयोग होता रहता है, और आउटपुट कहता है कि फ़ाइल को कॉन्फ़िगर के रूप में छोड़ा गया था — और, जब वह फ़ाइल Jev को बंद रखती है (अस्वीकार, या बंद), तो ऐसा कहता है और इसे कैसे ठीक करें। उस मशीन को FailproofAI Cloud में स्विच करने के लिए, `failproofai jev setup --provider failproofai` चलाएँ।
 </Warning>
 
-## Mode को कौन सेट करता है
+## कौन मोड सेट करता है
 
-एक मशीन पर जो FailproofAI Cloud से जुड़ी हुई है, **FailproofAI Cloud Jev mode सेट करता है**; मशीन पर कुछ नहीं करता:
+FailproofAI Cloud से जुड़ी एक मशीन पर, **FailproofAI Cloud Jev मोड सेट करता है**; मशीन पर कुछ नहीं:
 
-- `enforce` जबकि कोई Jev (या regex + Jev) policy मशीन को deployed होती है: उन policies में से किसी को target करने वाले agent से प्रत्येक checked tool call FailproofAI Cloud को जाती है, जो वहाँ installed packs के checks के साथ अपनी checks को पूछता है। एक Cloud Jev policy से कोई call जो call को target नहीं करता, अपनी खुद की pack check के साथ, बिल्कुल भेजी नहीं जाती। `enforce` में, Jev की अपनी deny checks calls को block करती हैं और साथ ही regex verdicts को साफ़ करती हैं जो वह समीक्षा करती हैं।
-- `off` जब कोई नहीं होता है: कोई Jev नहीं, `jev.json` जो कुछ कहे।
+- `enforce` जबकि कोई भी Jev (या रेजेक्स + Jev) नीति मशीन को तैनात की जाती है: उन नीतियों में से किसी को लक्षित करने वाली एजेंट की ओर से प्रत्येक जाँची गई टूल कॉल FailproofAI Cloud को जाती है, जो वहाँ स्थापित पैक की जाँचों के साथ अपनी जाँचें पूछता है। एक कॉल एक ऐसी एजेंट से आता है जिसे Cloud Jev नीति लक्षित नहीं करती, अपनी कोई पैक जाँच के बिना, बिल्कुल भी नहीं भेजी जाती है। `enforce` में, Jev की अपनी अस्वीकृति जाँचें कॉल को ब्लॉक करती हैं साथ ही रेजेक्स फैसलों को साफ़ करती हैं जिनकी वे समीक्षा करती हैं।
+- `off` जब कोई नहीं हो: कोई Jev नहीं, `jev.json` जो कुछ भी कहे।
 
-Jev policy को act करने से पहले try करने के लिए, इसे **observe** effect के साथ deploy करें: इसकी checks अभी भी asked जाती हैं, और वह क्या करती हैं यह **fix → activity** के तहत एक **would-have** के रूप में recorded होता है, लेकिन यह कभी call को block नहीं करता और कभी एक को साफ़ नहीं करता। `failproofai jev setup --mode` और local dashboard के **Settings → Jev** mode को FailproofAI Cloud द्वारा managed कहते हैं और कुछ भी नहीं बदलते। `jev.json` Cloud की checks के लिए उपयोग नहीं किया जाता है, भले ही यह दूसरे provider को name करे। `failproofai config --disconnect` Jev को मशीन के अपने `jev.json` को सौंपता है।
+Jev नीति को इसके कार्य करने से पहले आजमाने के लिए, इसे प्रभाव **observe** के साथ तैनात करें: इसकी जाँचें अभी भी पूछी जाती हैं, और वे क्या करती होतीं इसे **fix → activity** के तहत **would-have** के रूप में दर्ज किया जाता है, लेकिन यह कभी कॉल को ब्लॉक नहीं करता और कभी एक को साफ़ नहीं करता। `failproofai jev setup --mode` और स्थानीय डैशबोर्ड के **Settings → Jev** स्विच कहते हैं कि मोड FailproofAI Cloud द्वारा प्रबंधित है और कुछ नहीं बदलते। `jev.json` Cloud की जाँचों के लिए उपयोग नहीं किया जाता है, भले ही यह दूसरे प्रदाता का नाम रखे। `failproofai config --disconnect` Jev को मशीन के अपने `jev.json` को वापस देता है।
 
-`failproofai jev status` फिर कहता है `Jev checks run on FailproofAI Cloud (mode: enforce)`। यह भी प्रत्येक `both` policy की समीक्षा करने वाली checks को name करता है। fleet page दिखाता है कि mode वाली मशीन क्यों पूछ नहीं सकती:
+`failproofai jev status` तब कहता है `Jev checks run on FailproofAI Cloud (mode: enforce)`। यह प्रत्येक `both` नीति की समीक्षा करने वाली जाँचों का नाम भी देता है। फ्लीट पेज दिखाता है कि एक मोड वाली मशीन क्यों नहीं पूछ सकती:
 
-- `transcripts_disabled`: मशीन `--no-transcripts` के साथ connected थी, जो कभी Jev को चालू नहीं करता।
+- `transcripts_disabled`: मशीन को `--no-transcripts` के साथ जोड़ा गया था, जो कभी Jev को चालू नहीं करता।
 - `jev_unconfigured`: मशीन की कुंजी `jev:evaluate` नहीं ले जाती।
-- `jev_rate_limited`: FailproofAI Cloud ने मशीन के कुछ calls को संगठन की Jev rate limit के लिए refuse किया, और वह calls regex policies द्वारा अकेले decided किए गए।
-- `jev_unavailable`: एक पंक्ति में कई calls विफल हुए, तो मशीन एक समय में एक मिनट के लिए FailproofAI Cloud के Jev को skip करती है। यह अपने आप retry करता है।
+- `jev_rate_limited`: FailproofAI Cloud ने संगठन की Jev दर सीमा के लिए मशीन की कुछ कॉल को अस्वीकार कर दिया, और उन कॉल को केवल रेजेक्स नीतियों द्वारा तय किया गया।
+- `jev_unavailable`: एक पंक्ति में कई कॉल विफल हुई, इसलिए मशीन एक बार में एक मिनट के लिए FailproofAI Cloud के Jev को छोड़ देती है। यह अपने आप पुनः प्रयास करता है।
 
-यदि FailproofAI Cloud 5 seconds के भीतर जवाब नहीं देता है, तो regex policies अकेले decide करती हैं, जैसे किसी भी Jev outage के लिए। एक पंक्ति में 3 विफलताओं के बाद मशीन एक समय में एक मिनट के लिए पूछना बंद करती है, इसलिए Cloud outage प्रत्येक tool call को धीमा नहीं करता।
+यदि FailproofAI Cloud 5 सेकंड के भीतर उत्तर नहीं देता, तो रेजेक्स नीतियाँ अकेली फैसला लेती हैं, जैसे किसी भी Jev आउटेज के लिए। 3 पंक्ति में विफलता के बाद मशीन एक बार में एक मिनट के लिए पूछना बंद करती है, इसलिए Cloud आउटेज प्रत्येक टूल कॉल को धीमा नहीं करता है।
 
-एक session pause (`failproofai config --pause`) FailproofAI Cloud के Jev checks को नहीं रोकता है, जैसे यह Cloud-managed policies को नहीं रोकता है। यह मशीन पर installed packs की Jev checks को pause करता है।
+एक सत्र विराम (`failproofai config --pause`) FailproofAI Cloud के Jev जाँचों को नहीं रोकता, जैसे यह Cloud-प्रबंधित नीतियों को नहीं रोकता। यह मशीन पर स्थापित पैक की Jev जाँचों को रोकता है।
 
-## यह क्या कर रहा है देखें
+## यह क्या कर रहा है यह जाँचें
 
 ```bash
 failproofai jev status
 failproofai jev test
 ```
 
-`status` provider को **FailproofAI Cloud** के रूप में दिखाता है, जिस Cloud host से मशीन connected है, mode, और कुंजी source को **FailproofAI Cloud connection** के रूप में, कभी कुंजी नहीं। जब FailproofAI Cloud `jev.json` जगह पर है लेकिन Jev नहीं चल सकता, यह कहता है क्यों:
+`status` प्रदाता को **FailproofAI Cloud** के रूप में दिखाता है, Cloud होस्ट जिससे मशीन जुड़ी है, मोड, और कुंजी स्रोत को **FailproofAI Cloud connection** के रूप में, कभी कुंजी नहीं। जब FailproofAI Cloud `jev.json` सही जगह है लेकिन Jev नहीं चल सकता, तो यह बताता है क्यों:
 
 | `status` कहता है | `status --json` | अर्थ |
 | --- | --- | --- |
-| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | मशीन connected है, लेकिन कोई Jev कुंजी इसके लिए stored नहीं है: कुंजी `jev:evaluate` lacks करती है, या connect इसे confirm नहीं कर सका। `failproofai config` को फिर से चलाएँ `FAILPROOFAI_CLOUD_TOKEN` में कुंजी के साथ; यदि यह permission lacks करती है, तो एक **machine** कुंजी का उपयोग करें। |
-| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | इस मशीन पर कोई FailproofAI Cloud connection नहीं है जिससे Jev कुंजी संबंधित हो। |
+| **off — इस मशीन के FailproofAI Cloud कनेक्शन के लिए कोई Jev कुंजी संग्रहीत नहीं है** | `key-lacks-jev` | मशीन जुड़ी है, लेकिन इसके लिए कोई Jev कुंजी संग्रहीत नहीं है: कुंजी `jev:evaluate` नहीं ले जाती, या कनेक्ट इसकी पुष्टि नहीं कर सकता। `FAILPROOFAI_CLOUD_TOKEN` में कुंजी के साथ `failproofai config` फिर से चलाएँ; यदि इसमें अनुमति नहीं है, तो एक **machine** कुंजी का उपयोग करें। |
+| **off — यह मशीन FailproofAI Cloud से जुड़ी नहीं है** | `not-connected` | इस मशीन पर कोई FailproofAI Cloud कनेक्शन नहीं है जिससे Jev कुंजी संबंधित हो। |
 
-`failproofai config --disconnect` के बाद कोई FailproofAI Cloud `jev.json` और नहीं है (जब तक वह बंद नहीं किया गया, जो kept है), तो `status` बस Jev को off के रूप में report करता है। `status --json` same facts (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`) ले जाता है, साथ ही जब config अनुपस्थित या refused हो। `permissions` हमेशा `jev.json` का है; `credentials.json` के बारे में एक refusal `credentialsPermissions` को add करता है, और `fix` जब एक command इसे fix करता है। `test` एक live request भेजता है और इसकी latency और Jev version जो जवाब देता है report करता है। यह 1 को exit करता है, और अपने title में कहता है, जब answer hook timeout के बाद आता है (hooks `timeout` record करेंगे) या अपने check question को गलत तरीके से जवाब देता है।
+`failproofai config --disconnect` के बाद अब कोई FailproofAI Cloud `jev.json` नहीं है (जब तक इसे बंद नहीं किया गया, जिसे रखा जाता है), तो `status` बस Jev को बंद रूप में रिपोर्ट करता है। `status --json` एक ही तथ्य ले जाता है (`provider: "failproofai"`, `keySource: "cloud"`, `cloudConnected`, `keyCarriesJev`), साथ ही जब कॉन्फ़िग अनुपस्थित या अस्वीकृत हो। `permissions` हमेशा `jev.json` का है; `credentials.json` के बारे में एक अस्वीकृति `credentialsPermissions` जोड़ता है, और `fix` जब एक कमांड इसे ठीक करता है। `test` एक लाइव अनुरोध भेजता है और इसकी विलंबता और Jev संस्करण जो उत्तर दिया रिपोर्ट करता है। यह 1 से बाहर निकलता है, और इसके शीर्षक में ऐसा कहता है, जब उत्तर हुक टाइमआउट के बाद आता है (हुक `timeout` दर्ज करेंगे) या अपने चेक प्रश्न का गलत उत्तर देते हैं।
 
-local dashboard के **Settings → Jev** panel भी **FailproofAI Cloud connection** दिखाता है: किस संगठन को मशीन report करती है और क्या इसकी कुंजी Jev ले जाती है। यह मशीन की अपनी files से read किया जाता है, कोई network call के साथ नहीं।
+स्थानीय डैशबोर्ड के **Settings → Jev** पैनल में भी **FailproofAI Cloud connection** दिखता है: कौन सी मशीन रिपोर्ट करती है और क्या इसकी कुंजी Jev ले जाती है। यह मशीन की अपनी फ़ाइलों से पढ़ा जाता है, कोई नेटवर्क कॉल के बिना।
 
-## एक real call को verify करें
+## एक असली कॉल की पुष्टि करें
 
-hooked agent में एक नया session शुरू करें। इसे `README.md` पर अपने file-reading tool का उपयोग करने और title report करने के लिए कहें। confirm करें कि session उस tool call को contain करता है, फिर `failproofai jev status` को फिर से चलाएँ: इसकी हाल की evaluated-call count बढ़ जानी चाहिए। [local dashboard](/hi/reference/local-dashboard#review-policy-activity) में **Policies → Activity** खोलें उस call की Jev verdict और mode को inspect करने के लिए। Cloud में, **fix → activity** delivered activity के लिए Jev outcomes दिखाता है। observe mode में, verdict एक **would-have** के रूप से recorded होता है और policy result अभी भी call को decide करता है। एक clearance केवल तब appear होता है जब एक reviewable policy matched है और Jev ने इसकी named checks को साफ़ किया है।
+होकित एजेंट में एक नया सत्र शुरू करें। इसे `README.md` पर अपने फ़ाइल-पढ़ने वाले टूल का उपयोग करने और शीर्षक की रिपोर्ट करने के लिए कहें। पुष्टि करें कि सत्र में वह टूल कॉल है, फिर `failproofai jev status` फिर से चलाएँ: इसकी हाल ही में मूल्यांकन की गई-कॉल गिनती बढ़नी चाहिए। **Policies → Activity** को [स्थानीय डैशबोर्ड](/hi/reference/local-dashboard#review-policy-activity) में खोलें उस कॉल के Jev फैसले और मोड की जाँच करने के लिए। Cloud में, **fix → activity** Jev परिणाम दिए गए गतिविधि के लिए दिखाता है। observe मोड में, फैसले को **would-have** के रूप में दर्ज किया जाता है और नीति परिणाम अभी भी कॉल पर फैसला करता है। एक साफ़ी केवल तब दिखाई देती है जब एक समीक्षा योग्य नीति मेल खाती है और Jev अपनी नामित जाँचों को साफ़ करता है।
 
-## क्या policy page तक पहुँचता है
+## क्या नीति पृष्ठ तक पहुँचता है
 
-मशीन पहले से ही अपनी hook activity को FailproofAI Cloud को भेजती है (`events:add`)। Jev पर के साथ, प्रत्येक gated call का record भी कहता है कि कौन सा evaluator चलाया गया, Jev ने क्या decided, किस policies को क्लियर किया, वह कब वापस आया — decisions, codes और names, कभी command या आपका prompt नहीं। Cloud में, **fix → activity** के तहत:
+मशीन पहले से ही अपनी हुक गतिविधि FailproofAI Cloud को भेजती है (`events:add`)। Jev चालू के साथ, प्रत्येक गेटेड कॉल के रिकॉर्ड में यह भी कहा जाता है कि कौन से मूल्यांकनकर्ता ने चलाया, Jev ने क्या फैसला किया, कौन सी नीतियों को साफ़ किया, यह कब वापस गिरा, इसकी विलंबता और जवाब देने वाली मॉडल — फैसले, कोड और नाम, कभी कमांड या आपका प्रॉम्प्ट नहीं। Cloud में, **fix → activity** के तहत:
 
-- एक call जो Jev की अपनी verdict decide करता है (enforce mode) **Jev** को attributed है, और जब deciding check एक pack से आता है, तो record भी उस pack और इसके version को name करता है;
-- observe mode में, Jev का deny या warning एक **would-have** के रूप से appears, आप observe कर रहे rollouts के बगल में;
-- policies Jev cleared, या observe mode में would-have cleared, प्रति policy counted हैं।
-- एक decision Jev ने भाग लिया (एक block, एक warning, एक clear, या observe mode में एक would-have) प्रत्येक check को list करता है इसने asked और वह check क्या concluded: verdict, क्यों (`not-detected`, `exempt`, `fired`, `op-requested`, …), इसका evidence `p`, `exempt` answer और प्रत्येक probe का answer। एक policy की एक check जो देखने के लिए deployed है (observe) भी list किया जाता है, watched mark किया जाता है; यह कभी block नहीं करता। Jev probabilities के साथ answers करता है, prose के साथ नहीं, तो कोई free-text reason नहीं है। Plain allows counts में roll up और इस list को carry नहीं करते।
+- एक कॉल जिसका Jev का अपना फैसला तय करता है (enforce मोड) को **Jev** को आरोपित किया जाता है, और जब निर्णय लेने वाली जाँच एक पैक से आई, रिकॉर्ड में वह पैक और इसका संस्करण का नाम भी दिया जाता है;
+- observe मोड में, Jev की अस्वीकृति या चेतावनी **would-have** के रूप में दिखाई देती है, आपके द्वारा देखे जा रहे रोलआउट के बगल में;
+- नीतियाँ जिन्हें Jev साफ़ करता है, या observe मोड में साफ़ करता होता, प्रति नीति गिनी जाती हैं।
+- एक फैसला जिसमें Jev ने भाग लिया (एक ब्लॉक, एक चेतावनी, एक साफ़ी, या observe मोड में एक would-have) प्रत्येक जाँच की सूची जिसे उसने पूछा और वह जाँच क्या पहुँची: फैसले, क्यों (`not-detected`, `exempt`, `fired`, `op-requested`, …), इसका सबूत `p`, `exempt` उत्तर और प्रत्येक प्रोब का उत्तर। एक नीति की जाँच जिसे देखने के लिए तैनात किया गया (observe) सूचीबद्ध है, देखी हुई चिह्नित; यह कभी ब्लॉक नहीं करता। Jev गद्य के बजाय संभावनाओं के साथ उत्तर देता है, इसलिए कोई मुक्त-पाठ कारण नहीं है। सादी allow गणना में रोल अप करते हैं और इस सूची को ले जाते नहीं हैं।
 
-## जब Jev जवाब नहीं दे सकता
+## जब Jev उत्तर नहीं दे सकता
 
-इनमें से प्रत्येक आपकी नीतियों के result पर उस call के लिए वापस आता है, और इसके reason के साथ recorded होता है:
+इनमें से प्रत्येक उस कॉल के लिए आपकी नीतियों के परिणाम में वापस गिरता है, और इसके कारण के साथ दर्ज किया जाता है:
 
-| Reason | Cause |
+| कारण | कारण |
 | --- | --- |
-| `out-of-credits` | आपके संगठन ने अपना plan allowance उपयोग किया है। |
-| `http-401`, `http-403` | कुंजी revoke की गई थी, या `jev:evaluate` carry नहीं करता। एक key के साथ reconnect करें जो करता है। |
-| `http-429` | FailproofAI Cloud आपके संगठन के लिए Jev को rate-limiting कर रहा है। जब तक wait यह ask करता है (इसका `Retry-After`, अधिकतम 60 seconds), मशीन इसे कुछ नहीं भेजती और हर call तुरंत वापस आती है। इस तरह held back calls `http-429` के रूप से recorded होते हैं, या `rate-limited` जब मशीन की अपनी rate limit उन्हें पहले hold करता है। |
-| `http-429` (daily limit) | आपके संगठन ने अपनी daily Jev calls का उपयोग किया: **10,000 per UTC day**, जब तक जो कोई आपका FailproofAI Cloud operate करता है उसने दूसरी limit set नहीं की। हर call तक वापस आता है जब तक count 00:00 UTC पर reset न हो; मशीन अभी भी अधिकतम एक बार एक मिनट में पूछती है, तो यह एक मिनट के भीतर reset pick करता है। `failproofai jev test` कहता है "Daily Jev limit for this org reached; resets at 00:00 UTC." |
-| `http-422` | Jev ने इस call के request को refuse किया, आमतौर पर क्योंकि tool call held dense text (base64, hex, minified code) Jev के token budget पर। वह call हर बार वापस आता है; यह एक outage नहीं है। |
-| `http-502` | Jev अभी unavailable है। |
-| `http-503` | यह Cloud आपके org के लिए Jev serve नहीं कर सकता: कोई model gateway नहीं, एक org अभी provisioned नहीं, या gateway down है। अपने admin से पूछें; hooks अधिकतम एक बार एक मिनट में फिर से पूछते हैं। |
-| `http-404` | यह FailproofAI Cloud अभी Jev serve नहीं करता। |
-| `timeout` | `timeoutMs` (default 3000) के भीतर कोई answer नहीं। जबकि FailproofAI Cloud मशीन की Jev mode सेट करता है, wait 5000 ms है और `jev.json` का `timeoutMs` उपयोग नहीं किया जाता। |
-| `model-mismatch` | 1.13 के अलावा एक Jev version ने जवाब दिया। |
+| `out-of-credits` | आपके संगठन ने अपनी योजना भत्ता समाप्त कर दिया है। |
+| `http-401`, `http-403` | कुंजी को रद्द किया गया, या `jev:evaluate` नहीं ले जाती। एक कुंजी के साथ फिर से जोड़ें जो करती हो। |
+| `http-429` | FailproofAI Cloud आपके संगठन के लिए Jev दर सीमा कर रहा है। जब तक यह पूछता है (इसका `Retry-After`, अधिकतम 60 सेकंड) समाप्त नहीं हो, मशीन इसे कुछ नहीं भेजती और हर कॉल तुरंत वापस गिरता है। उस तरह रोकी गई कॉल `http-429` के रूप में दर्ज की जाती हैं, या `rate-limited` जब मशीन की अपनी दर सीमा उन्हें पहले रोकती है। |
+| `http-429` (दैनिक सीमा) | आपके संगठन ने अपनी दैनिक Jev कॉल समाप्त कर दी है: **प्रति UTC दिन 10,000**, जब तक जो कोई आपका FailproofAI Cloud संचालित करता है अन्य सीमा निर्धारित नहीं करता। हर कॉल 00:00 UTC पर गिनती रीसेट होने तक वापस गिरती है; मशीन अभी भी अधिकतम एक बार प्रति मिनट पूछती है, इसलिए यह रीसेट को एक मिनट के भीतर उठाती है। `failproofai jev test` कहता है "Daily Jev limit for this org reached; resets at 00:00 UTC." |
+| `http-422` | Jev ने इस कॉल के अनुरोध को अस्वीकार कर दिया, आमतौर पर क्योंकि टूल कॉल Jev के टोकन बजट पर सघन पाठ (base64, hex, minified कोड) रखता है। वह कॉल हर बार वापस गिरता है; यह कोई आउटेज नहीं है। |
+| `http-502` | Jev अभी अनुपलब्ध है। |
+| `http-503` | यह Cloud आपके org के लिए Jev सेवा नहीं कर सकता: कोई मॉडल गेटवे नहीं, एक org अभी प्रावधानित नहीं, या गेटवे बंद है। अपने admin से पूछें; हुक अधिकतम एक बार प्रति मिनट फिर से पूछते हैं। |
+| `http-404` | यह FailproofAI Cloud अभी तक Jev सेवा नहीं करता। |
+| `timeout` | `timeoutMs` (डिफ़ॉल्ट 3000) के भीतर कोई उत्तर नहीं। जबकि FailproofAI Cloud मशीन के Jev मोड को सेट करता है, प्रतीक्षा 5000 ms है और `jev.json` का `timeoutMs` उपयोग नहीं किया जाता है। |
+| `model-mismatch` | 1.13 के अलावा Jev संस्करण ने उत्तर दिया। |
 
-## कुंजी कहाँ रहती है, और कहाँ जाती है
+## कुंजी कहाँ रहती है, और यह कहाँ जाती है
 
-- कुंजी एक बार store की जाती है, `~/.failproofai/credentials.json` में (`0600`, एक owner-only directory में), दूसरे FailproofAI Cloud credentials के बगल में। `jev.json` इस route के लिए कोई कुंजी hold नहीं करता; एक जो वहाँ लिखा जाता है config को invalid बनाता है।
-- यदि `credentials.json` आपके अलावा किसी के लिए **कोई भी** permission carry करता है (group या other, read या write), या इसकी directory **किसी को लिखा** जा सकता है आपके अलावा, यह **refused** है, read नहीं किया जाता, और Jev off है जब तक आप इसे ठीक न करें: file पर `chmod 600`, directory पर `chmod 700` (या reconnect, जो file को `0600` पर rewrites और directory को owner-only बनाता है)। एक directory कि अन्य केवल read कर सकते हैं ठीक है; एक कि वे लिख सकते हैं उन्हें file swap करने देता है।
-- कुंजी केवल उस connection के दौरान count करती है यह मशीन से आती है: एक ही FailproofAI Cloud के लिए एक policy या reporting credential **same key के साथ**, same file में। एक Jev कुंजी left behind बिना एक के ignore की जाती है, और Jev off रहता है। यह होता है जब एक पुरानी failproofai की `config --disconnect` Jev कुंजी जगह पर छोड़ देती है (यह नहीं जानता इसे remove करें), या जब एक पुरानी failproofai की `config --token` दूसरी कुंजी से connects, जो FailproofAI Cloud पर दूसरे संगठन से संबंधित हो सकता है। Jev को वापस चालू करने के लिए, एक **machine** कुंजी के साथ फिर से connect करें।
-- कुंजी केवल Cloud origin को भेजी जाती है जिसके विरुद्ध यह verified था। एक `jev.json` कहीं और point करता है refused है।
-- **मशीन पर एक agent इसे read कर सकता है।** `credentials.json` owner-only है, और agent उस owner के रूप में चलता है। failproofai की अपनी files को read करना intentionally allowed है (केवल उन्हें change करना blocked है, `block-failproofai-commands` द्वारा), तो एक agent और इस file के बीच एकमात्र चीज़ `block-read-outside-cwd` है — एक *reviewable* policy — और एक session से शुरू होता है आपके home directory में, कुछ नहीं। एक कुंजी `jev:evaluate` के साथ जहाँ भी इसका उपयोग किया जाता है (daily cap तक) से आपके संगठन का Jev allowance spend करता है, तो एक machine कुंजी को किसी और spending credential की तरह treat करें: यदि एक agent ने इसे read किया हो सकता है, तो **settings → api keys** पर revoke करें और एक नई कुंजी के साथ reconnect करें।
-- केवल आपकी global files यह decide करती हैं। एक repository Cloud Jev को चालू नहीं कर सकता, इसे कहीं और point करें या अपनी कुंजी supply करें, और `FAILPROOFAI_JEV_API_KEY` इस route के लिए ignore किया जाता है।
-- प्रत्येक call के लिए Jev evaluates, एक request FailproofAI Cloud को जाती है, [bring-your-own-key page](/hi/reference/jev-providers#what-leaves-the-machine) जो list करता है (secrets redacted)। FailproofAI Cloud इसे TypeSafe को forward करता है और इसे log या keep नहीं करता।
+- कुंजी एक बार में संग्रहीत है, `~/.failproofai/credentials.json` (`0600`, एक मालिक-केवल निर्देशिका में), अन्य FailproofAI Cloud साख के बगल में। `jev.json` इस मार्ग के लिए कोई कुंजी नहीं रखता; वहाँ लिखी हुई एक कॉन्फ़िग को अमान्य बनाता है।
+- यदि `credentials.json` **किसी** अनुमति ले जाता है आपके अलावा किसी के लिए (समूह या अन्य, पढ़ें या लिखें), या इसकी निर्देशिका आपके अलावा किसी के द्वारा **लिखी** जा सकती है, तो यह **अस्वीकृत** है, पढ़ा नहीं, और Jev बंद है जब तक आप इसे ठीक नहीं करते: फ़ाइल पर `chmod 600`, निर्देशिका पर `chmod 700` (या पुनः जोड़ें, जो फ़ाइल को `0600` पर पुनः लिखता है और निर्देशिका को मालिक-केवल बनाता है)। एक निर्देशिका जिसे अन्य केवल पढ़ सकते हैं ठीक है; एक जिसे वे लिख सकते हैं फ़ाइल को स्वैप करने देता है।
+- कुंजी केवल तभी गणना करती है जब उससे आने वाला कनेक्शन मशीन पर हो: एक नीति या रिपोर्टिंग साख एक ही FailproofAI Cloud के लिए **एक ही कुंजी के साथ**, एक ही फ़ाइल में। एक Jev कुंजी बिना एक के पीछे छोड़ी गई अनदेखी है, और Jev बंद रहता है। यह तब होता है जब एक पुराना failproofai का `config --disconnect` Jev कुंजी को जगह में छोड़ देता है (यह इसे हटाना नहीं जानता), या जब एक पुराना failproofai का `config --token` एक अन्य कुंजी से जोड़ता है, जो FailproofAI Cloud पर एक अन्य संगठन से संबंधित हो सकता है। Jev को वापस चालू करने के लिए, एक **machine** कुंजी के साथ फिर से जोड़ें।
+- कुंजी केवल Cloud मूल को भेजी जाती है जिसे यह सत्यापित किया गया था। कहीं और इशारा करने वाला `jev.json` अस्वीकृत है।
+- **मशीन पर एक एजेंट इसे पढ़ सकता है।** `credentials.json` मालिक-केवल है, और एजेंट उस मालिक के रूप में चलता है। failproofai की अपनी फ़ाइलों को पढ़ना उद्देश्य से अनुमति है (केवल उन्हें बदलना `block-failproofai-commands` द्वारा ब्लॉक किया जाता है), तो इस फ़ाइल के बीच एक एजेंट की एकमात्र चीज `block-read-outside-cwd` है — एक *समीक्षा योग्य* नीति — और आपके होम निर्देशिका से शुरू किए गए एक सत्र से, कुछ नहीं। एक कुंजी `jev:evaluate` के साथ कहीं भी उपयोग किए जाने पर आपके संगठन के Jev भत्ते को खर्च करता है (दैनिक टोपी तक), तो एक मशीन कुंजी को किसी अन्य व्यय साख की तरह व्यवहार करें: यदि एक एजेंट इसे पढ़ सकता है, तो इसे **settings → api keys** पर रद्द करें और एक नए के साथ पुनः जोड़ें।
+- केवल आपकी वैश्विक फ़ाइलें यह तय करती हैं। एक रिपोजिटरी Cloud Jev को चालू नहीं कर सकता, इसे कहीं और इशारा करना या अपनी कुंजी प्रदान करना, और `FAILPROOFAI_JEV_API_KEY` इस मार्ग के लिए अनदेखी है।
+- प्रत्येक कॉल के लिए Jev का मूल्यांकन करता है, एक अनुरोध FailproofAI Cloud को जाता है, [bring-your-own-key पृष्ठ](/hi/reference/jev-providers#what-leaves-the-machine) को सूचीबद्ध करता है (रहस्य संपादित)। FailproofAI Cloud इसे TypeSafe को अग्रेषित करता है और इसे लॉग या रखता नहीं है।
 
 ## इसे बंद करें
 
-एक connected मशीन पर, Jev off है जब FailproofAI Cloud कोई Jev policy को इसमें deploy नहीं करता: वहाँ Jev policies को remove या archive करें।
+एक जुड़ी हुई मशीन पर, Jev बंद है जब FailproofAI Cloud इसे कोई Jev नीति तैनात नहीं करता: FailproofAI Cloud में Jev नीतियों को हटाएँ या संग्रह करें।
 
-| Command | Outcome |
+| कमांड | परिणाम |
 | --- | --- |
-| FailproofAI Cloud में मशीन की Jev policies को remove करें | Cloud का mode अगले poll पर `off` हो जाता है (लगभग 30 s): कोई Jev नहीं, `jev.json` जो कुछ कहे। |
-| `failproofai config --disconnect` | मशीन को disconnect करें: कुंजी remove की जाती है, और `jev.json` भी जब यह FailproofAI Cloud को name करता है और बंद नहीं किया गया। आपके अपने endpoint के लिए एक `jev.json` रहता है। |
+| FailproofAI Cloud में मशीन की Jev नीतियों को हटाएँ | Cloud का मोड अगले पोल पर `off` हो जाता है (लगभग 30 सेकंड): कोई Jev नहीं, `jev.json` जो कुछ भी कहे। |
+| `failproofai config --disconnect` | मशीन को डिस्कनेक्ट करें: कुंजी हटाई जाती है, और `jev.json` भी जब यह FailproofAI Cloud का नाम लेता है और बंद नहीं किया जाता। आपने अपने एंडपॉइंट के लिए `jev.json` रहता है। |
 
-अगली tool call से, hooks regex policies को बिल्कुल पहले की तरह चलाते हैं।
+अगली टूल कॉल से, हुक बिल्कुल पहले जैसे रेजेक्स नीतियों को चलाते हैं।

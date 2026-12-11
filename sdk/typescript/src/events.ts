@@ -20,7 +20,7 @@ import {
 } from "./schema.js";
 import type { EventWriter } from "./writer.js";
 import { formatMicros, nowMicros } from "./clock.js";
-import { fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
+import { accountOf as accountOfValue, fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
 import { SELF_REPORT_DETAIL_LIMIT, clipDetail, clipReportText, isSelfReportTool } from "./self-report-spec.js";
 
 /**
@@ -437,8 +437,7 @@ interface OpenLeaf {
 }
 
 /** The `account_id` a validated event carries (explicit or bound), or null. */
-const accountOf = (fields: Record<string, unknown>): string | null =>
-  typeof fields.account_id === "string" ? fields.account_id : null;
+const accountOf = (fields: Record<string, unknown>): string | null => accountOfValue(fields.account_id);
 
 export class EventNamespace {
   private readonly writer: EventWriter;

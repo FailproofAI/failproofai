@@ -110,6 +110,33 @@ describe("session", () => {
       await session({ accountId: "customer-C" }, () => runExitClosers(143));
       expect(await closing("ya")).toEqual([...expected("ya", "customer-A"), "ya-own tool_result own-Z"].sort());
     });
+
+    it("keeps a numeric account_id a raw call named", async () => {
+      // Ingest reads 66843 and "66843" as one customer; the closer must not
+      // drop the number, nor take the customer bound where the process exits.
+      await session({ sessionId: "na-scope", accountId: "customer-A" }, () => {
+        runtime.event.toolUse({ sessionId: "na-raw", agentId: "bot", toolName: "raw", toolCallId: "na-r", account_id: 66843 });
+      });
+      await session({ accountId: "customer-C" }, () => runExitClosers(143));
+      expect(await closing("na")).toEqual(["na-raw tool_result 66843"]);
+    });
+
+    it("keeps the account_id an adapter run was started with", async () => {
+      await session({ accountId: "customer-A" }, () => {
+        for (const [key, account] of [["own", "own-Z"], ["num", 66843]] as const) {
+          const tracker = new RunTracker("t");
+          trackers.push(tracker);
+          tracker.startAgent(`aa-${key}`, { agentId: "graph", sessionId: `aa-${key}`, account_id: account });
+        }
+      });
+      await session({ accountId: "customer-C" }, () => runExitClosers(143));
+      expect(await closing("aa")).toEqual([
+        "aa-num agent_end 66843",
+        "aa-num error 66843",
+        "aa-own agent_end own-Z",
+        "aa-own error own-Z",
+      ]);
+    });
   });
 });
 

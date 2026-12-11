@@ -33,6 +33,19 @@ export interface OpenItem {
   close(exitCode: number): void;
 }
 
+/**
+ * The customer an event's `account_id` names, as an exit item records it: a
+ * string as it is, a finite number as its decimal string (ingest reads
+ * `42` and `"42"` as the same customer), anything else (null included) as no
+ * customer. Null is still recorded, so the item closes with none rather than
+ * with whatever is bound where the process exits.
+ */
+export function accountOf(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
 /** Returns what its owner still has open. Called once, at exit. */
 export type ExitCollector = () => OpenItem[];
 

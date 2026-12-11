@@ -27,7 +27,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_AGENT_ID, accountId as currentAccount, current as currentIdentity } from "../context.js";
 import type { Identity } from "../context.js";
 import { nowMicros } from "../clock.js";
-import { fatalSuffix, onProcessExit, type OpenItem } from "../exit.js";
+import { accountOf, fatalSuffix, onProcessExit, type OpenItem } from "../exit.js";
 import { logException, logger } from "../logger.js";
 import { runtime } from "../runtime.js";
 import { DECLARED_FIELD_NAMES } from "../schema.js";
@@ -1113,7 +1113,11 @@ export class RunTracker {
     };
     this.runs.delete(key);
     this.evict(this.runs);
-    this.runs.set(key, { identity, parentKey, opened: nowMicros(), account: currentAccount() });
+    // The customer its agent_start carries: an `account_id` the adapter passed
+    // (emitNow drops a null one, so the bound account fills in), else the one
+    // bound here. Its exit closers then name the same customer.
+    const account = fields.account_id ?? null;
+    this.runs.set(key, { identity, parentKey, opened: nowMicros(), account: account === null ? currentAccount() : accountOf(account) });
     this.link(key, parentKey);
     this.emitWith("agentStart", identity, {
       goal: goal === undefined ? undefined : truncate(goal, this.fieldLimit),

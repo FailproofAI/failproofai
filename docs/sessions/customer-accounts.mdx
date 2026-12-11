@@ -52,7 +52,7 @@ Account ids are often numbers. In **settings › customer accounts**, paste `id,
 | **Audits** | Each finding and each run report says how many customer accounts were affected, measured from the sessions behind it. |
 | **Assistant and CLI** | Ask "what happened for customer 66843"; or run `fp customers` and `fp sessions --account 66843`. |
 
-A session that names more than one customer counts as the first one it named, everywhere. A session counts in a time window when it was active in it, so a run that named its customer days ago and is still running is in today's numbers.
+A session that names more than one customer counts as the first one it named, everywhere, even when a nested SDK session later binds another customer under the same session id. Give each customer its own session id if you need to filter them apart. A session counts in a time window when it was active in it, so a run that named its customer days ago and is still running is in today's numbers.
 
 ## In the CLI
 

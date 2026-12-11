@@ -1,4 +1,4 @@
-"""Customer accounts in the CLI: `fp customers`, and `--account` on sessions and evals.
+"""Customers in the CLI: `fp customers`, and `--customer` on sessions and evals.
 
 The server maps every session to the org's own customer (a payload field such as
 `account_id`). These pin what reaches the wire and what comes back: the filter is a
@@ -34,7 +34,7 @@ def test_sessions_account_filter_reaches_the_wire(logged_in, runner):
             {"session_id": "s1", "agent_id": "a", "environment": "prod", "account": {"id": "66843", "name": "Acme"}},
         ], "next_cursor": None})
     )
-    result = runner.invoke(app, ["--json", "sessions", "--account", "66843", "--account", "__none__"])
+    result = runner.invoke(app, ["--json", "sessions", "--customer", "66843", "--customer", "__none__"])
     assert result.exit_code == 0, result.output
     assert dict(route.calls.last.request.url.params)["account_id"] == "66843,__none__"
     assert json.loads(result.stdout)["sessions"][0]["account"] == {"id": "66843", "name": "Acme"}
@@ -52,9 +52,9 @@ def test_sessions_without_the_flag_send_no_account(logged_in, runner):
 def test_evals_account_filter_in_both_modes(logged_in, runner):
     listed = respx.get(f"{BASE}/api/evaluations").mock(return_value=httpx.Response(200, json={"evaluations": [], "next_cursor": None}))
     agg = respx.get(f"{BASE}/api/evaluations/aggregate").mock(return_value=httpx.Response(200, json={"total": 0}))
-    assert runner.invoke(app, ["--json", "evals", "--account", "66843"]).exit_code == 0
+    assert runner.invoke(app, ["--json", "evals", "--customer", "66843"]).exit_code == 0
     assert dict(listed.calls.last.request.url.params)["account_id"] == "66843"
-    assert runner.invoke(app, ["--json", "evals", "--aggregate", "--account", "66843"]).exit_code == 0
+    assert runner.invoke(app, ["--json", "evals", "--aggregate", "--customer", "66843"]).exit_code == 0
     assert dict(agg.calls.last.request.url.params)["account_id"] == "66843"
 
 

@@ -191,6 +191,19 @@ Without sudo, and on Windows, the hooks stay in `~/.codex/hooks.json`. `failproo
   </Tab>
 </Tabs>
 
+## Name the customer a harness works for
+
+If a harness on this machine works for one of your own customers, say so once and every event from it carries that customer as `customer_id`. Cloud then shows and filters its sessions by [customer](/sessions/customer-accounts):
+
+```bash
+failproofai harness set-customer claude acme
+failproofai harness set-customer codex globex --agent codex-billing-api
+failproofai harness list
+failproofai harness clear-customer claude
+```
+
+`--agent` takes the agent id Cloud shows, and beats the harness's customer. An event that already names a customer keeps it. The daemon picks up a change within a few seconds, without a restart; only new events carry it, so run a `backfill` to re-send history with it.
+
 <Tip>
   Run one new session after installation. Verify both the live event stream and an actual policy decision before expanding the rollout.
 </Tip>

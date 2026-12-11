@@ -1,5 +1,7 @@
 /**
- * `failproofai harness` — manage extra capture paths per harness.
+ * `failproofai harness` — manage extra capture paths per harness, and which of
+ * the operator's own customers a harness or one of its agents works for
+ * (`set-customer`, `clear-customer`; see `crates/fpai-collect/src/customers.rs`).
  *
  * Each supported agent CLI has one location its own installer put it in, and
  * the collector watches that. This command adds others: a second profile, a
@@ -37,7 +39,8 @@
 
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { isAgentTraced, readConfig, updateConfig } from "./fp-config";
+import { isAgentTraced, readConfig, sourceConfigured, updateConfig } from "./fp-config";
+import type { SourceConfig } from "./fp-config";
 import { configFile } from "./fp-home";
 import { getIntegration } from "./integrations";
 import { optsFor, screenKit } from "./tui";
@@ -121,9 +124,15 @@ function currentPaths(harness: string): string[] {
 }
 
 function writePaths(harness: string, paths: string[]): void {
+  writeSource(harness, (s) => ({ ...s, extraPaths: paths }));
+}
+
+/** Rewrite one harness's table, keeping its other keys; drops it when empty. */
+function writeSource(harness: string, change: (s: SourceConfig) => SourceConfig): void {
   const cfg = readConfig();
   const sources = { ...(cfg.collector.sources ?? {}) };
-  if (paths.length > 0) sources[harness] = { extraPaths: paths };
+  const next = change(sources[harness] ?? { extraPaths: [] });
+  if (sourceConfigured(next)) sources[harness] = next;
   else delete sources[harness];
   updateConfig({
     collector: {
@@ -305,7 +314,7 @@ export function listPaths(harness?: string): HarnessResult {
   const sources = readConfig().collector.sources ?? {};
   const names: string[] = harness
     ? [harness]
-    : HARNESS_KEYS.filter((k) => sources[k]?.extraPaths?.length);
+    : HARNESS_KEYS.filter((k) => sourceConfigured(sources[k]));
 
   // Computed BEFORE the empty-state return, not after. A config whose only
   // tables are typos has no known harness configured, so the early return fired
@@ -329,7 +338,10 @@ export function listPaths(harness?: string): HarnessResult {
         ]
       : [];
 
-  const configured = names.reduce((n, name) => n + (sources[name]?.extraPaths?.length ?? 0), 0);
+  const configured = names.reduce(
+    (n, name) => n + (sources[name]?.extraPaths?.length ?? 0) + customerRows(sources[name]).length,
+    0,
+  );
   if (configured === 0 && !harness) {
     return ok([
       ...header,
@@ -354,10 +366,86 @@ export function listPaths(harness?: string): HarnessResult {
         }),
       ),
     );
+    const customers = customerRows(sources[name]);
+    if (customers.length > 0) lines.push(...kit.rows(customers));
     lines.push(...untracedLine(name), "");
   }
   if (lines[lines.length - 1] === "") lines.pop();
   return ok([...lines, ...unknownLines]);
+}
+
+/** Cloud cuts customer ids at this many characters (`customers::MAX_CHARS`). */
+const MAX_CUSTOMER_CHARS = 128;
+
+const CUSTOMER_TAKES_EFFECT = [
+  "  New events carry it as customer_id; an event that names its own customer keeps it.",
+  "  Events already sent keep what they had. To re-send history, run a backfill.",
+];
+
+/** `--agent <id>` out of `rest`, and what is left. */
+function agentFlag(rest: string[]): { agent: string | null; args: string[]; bad: boolean } {
+  const i = rest.indexOf("--agent");
+  if (i < 0) return { agent: null, args: rest, bad: false };
+  const agent = rest[i + 1]?.trim() ?? "";
+  return { agent: agent || null, args: [...rest.slice(0, i), ...rest.slice(i + 2)], bad: agent === "" };
+}
+
+/**
+ * `harness set-customer <agent> <customer> [--agent <agent id>]`: every event
+ * from that harness (or that one agent id, as Cloud shows it) names this
+ * customer.
+ */
+export function setCustomer(harness: string, customer: string, agentId: string | null = null): HarnessResult {
+  if (!(HARNESS_KEYS as readonly string[]).includes(harness)) return unknownHarness(harness);
+  const kit = kitFor();
+  const id = customer.trim();
+  if (id === "") return fail([kit.fail("The customer id is empty.")]);
+  if ([...id].length > MAX_CUSTOMER_CHARS) {
+    return fail([kit.fail(`The customer id is longer than ${MAX_CUSTOMER_CHARS} characters.`)]);
+  }
+  writeSource(harness, (s) =>
+    agentId === null ? { ...s, customer: id } : { ...s, agentCustomers: { ...(s.agentCustomers ?? {}), [agentId]: id } },
+  );
+  return ok([
+    kit.ok(agentId === null ? `${harness}: events carry customer ${id}` : `${harness} agent ${agentId}: events carry customer ${id}`),
+    `  Written to ${configFile()}`,
+    ...CUSTOMER_TAKES_EFFECT,
+    ...TAKES_EFFECT_HINT,
+    ...untracedLine(harness),
+  ]);
+}
+
+/** `harness clear-customer <agent> [--agent <agent id>]`. */
+export function clearCustomer(harness: string, agentId: string | null = null): HarnessResult {
+  if (!(HARNESS_KEYS as readonly string[]).includes(harness)) return unknownHarness(harness);
+  const kit = kitFor();
+  const s = readConfig().collector.sources?.[harness];
+  const had = agentId === null ? s?.customer : s?.agentCustomers?.[agentId];
+  if (!had) {
+    return fail([kit.fail(agentId === null ? `${harness} has no customer set.` : `${harness} agent ${agentId} has no customer set.`)]);
+  }
+  writeSource(harness, (cur) => {
+    if (agentId === null) {
+      const { customer: _drop, ...rest } = cur;
+      return rest;
+    }
+    const agents = { ...(cur.agentCustomers ?? {}) };
+    delete agents[agentId];
+    return { ...cur, agentCustomers: Object.keys(agents).length ? agents : undefined };
+  });
+  return ok([
+    kit.ok(agentId === null ? `${harness}: events no longer carry a customer` : `${harness} agent ${agentId}: events no longer carry a customer`),
+    "  Events already sent keep the customer they had.",
+    ...TAKES_EFFECT_HINT,
+  ]);
+}
+
+/** The customer lines `list` shows for one harness. */
+function customerRows(s: SourceConfig | undefined): [string, string][] {
+  const rows: [string, string][] = [];
+  if (s?.customer) rows.push(["every event", `customer ${s.customer}`]);
+  for (const [agent, c] of Object.entries(s?.agentCustomers ?? {})) rows.push([`agent ${agent}`, `customer ${c}`]);
+  return rows;
 }
 
 /** Dispatch for `failproofai harness <sub> ...`. */
@@ -376,6 +464,20 @@ export function runHarnessCommand(argv: string[]): HarnessResult {
       return removePath(rest[0], rest.slice(1).join(" "));
     case "list":
       return listPaths(rest[0]);
+    case "set-customer": {
+      const { agent, args, bad } = agentFlag(rest);
+      if (bad || args.length < 2) {
+        return fail([kitFor().fail("set-customer needs an agent and a customer id."), `  Usage:  ${kitFor().cmd("failproofai harness set-customer <agent> <customer> [--agent <agent id>]")}`]);
+      }
+      return setCustomer(args[0], args.slice(1).join(" "), agent);
+    }
+    case "clear-customer": {
+      const { agent, args, bad } = agentFlag(rest);
+      if (bad || args.length < 1) {
+        return fail([kitFor().fail("clear-customer needs an agent."), `  Usage:  ${kitFor().cmd("failproofai harness clear-customer <agent> [--agent <agent id>]")}`]);
+      }
+      return clearCustomer(args[0], agent);
+    }
     default: {
       const kit = kitFor();
       return fail([
@@ -383,6 +485,8 @@ export function runHarnessCommand(argv: string[]): HarnessResult {
         `  ${kit.cmd("failproofai harness list [agent]")}`,
         `  ${kit.cmd("failproofai harness add-path <agent> [label=]<path>")}`,
         `  ${kit.cmd("failproofai harness remove-path <agent> <path | label>")}`,
+        `  ${kit.cmd("failproofai harness set-customer <agent> <customer> [--agent <agent id>]")}`,
+        `  ${kit.cmd("failproofai harness clear-customer <agent> [--agent <agent id>]")}`,
       ]);
     }
   }

@@ -2,9 +2,9 @@
 
 Many teams run one fleet of agents for many customers of their own and put the
 customer in each event (`account_id`, `customer_id`, or a field the org picks in
-settings > customer accounts). FailproofAI Cloud maps every session to that
+settings > customers). FailproofAI Cloud maps every session to that
 customer; these commands read the map. Filter sessions and evaluations by one
-with `fp sessions --account <id>` and `fp evals --account <id>`.
+with `fp sessions --customer <id>` and `fp evals --customer <id>`.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def customers(
 ) -> None:
     """List your **customers**: who your agents served, and who had trouble.
 
-    One row per customer account active in the window: its sessions, the sessions that
+    One row per customer active in the window: its sessions, the sessions that
     ended with an error, its open issues, and when it was last seen. The footer says how
     many sessions named no customer at all.
 
@@ -48,7 +48,7 @@ def customers(
 
     * `fp customers --sort sessions` — your busiest customers this month
     * `fp customers --search acme` — find a customer by name or id
-    * `fp sessions --account 66843` — that customer's sessions
+    * `fp sessions --customer 66843` — that customer's sessions
     """
     if ctx.invoked_subcommand:
         return
@@ -83,7 +83,7 @@ def customers(
     if t:
         typer.echo(
             f"{t.get('sessions_with_account', 0)} of {t.get('sessions', 0)} sessions named a customer; "
-            f"{t.get('sessions_without_account', 0)} named none (`fp sessions --account __none__`)."
+            f"{t.get('sessions_without_account', 0)} named none (`fp sessions --customer __none__`)."
         )
 
 
@@ -94,7 +94,7 @@ RESERVED_IDS = frozenset({"status", "directory", "backfill"})
 
 def customers_show(
     ctx: typer.Context,
-    account_id: str = typer.Argument(..., help="The customer account id."),
+    account_id: str = typer.Argument(..., help="The customer id."),
     since: Optional[str] = typer.Option(None, "--since", help=f"Relative window from now: {', '.join(dates.SINCE_CHOICES)}. Omitted: the last 30 days."),
     ts_from: Optional[str] = typer.Option(None, "--from", help="Custom-range start, ISO-8601 UTC. Overrides --since."),
     ts_to: Optional[str] = typer.Option(None, "--to", help="Custom-range end, ISO-8601 UTC. Overrides --since."),
@@ -104,7 +104,7 @@ def customers_show(
         raise typer.BadParameter(
             f"'{account_id}' is an API route, not a customer: it cannot be shown by id. "
             f"Find it with `fp customers --search {account_id}`.",
-            param_hint="ACCOUNT_ID",
+            param_hint="CUSTOMER_ID",
         )
     state: AppState = ctx.obj
     cctx = require_auth(state)
@@ -152,7 +152,7 @@ def customers_status(ctx: typer.Context) -> None:
             ["named customers", data.get("named_accounts", 0)],
             ["history re-read", backfill.get("state", "never") + (f" ({round(100 * float(backfill.get('progress') or 0))}%)" if backfill else "")],
         ],
-        title="Customer accounts",
+        title="Customers",
     )
 
 

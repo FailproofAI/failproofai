@@ -40,8 +40,8 @@ _AGENT_STACK: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "failproofai_sdk_agent_stack", default=()
 )
 # Which of the caller's OWN customers the run serves (FailproofAI Cloud reads it
-# as the session's customer account). Bound by `session(account_id=...)`; every
-# event emitted in scope carries it as `account_id` unless the call names one.
+# as the session's customer account). Bound by `session(customer_id=...)`; every
+# event emitted in scope carries it as `customer_id` unless the call names one.
 _ACCOUNT_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "failproofai_sdk_account_id", default=None
 )
@@ -95,7 +95,7 @@ def bind_session(sid: str) -> contextvars.Token:
 
 
 def account_id() -> str | None:
-    """The customer account bound by `session(account_id=...)`, or None."""
+    """The customer bound by `session(customer_id=...)`, or None."""
     return _ACCOUNT_ID.get()
 
 
@@ -225,7 +225,7 @@ def propagate(fn: Callable[..., Any]) -> Callable[..., Any]:
     stack into the next.
     """
     snap = snapshot()
-    # The customer bound by `session(account_id=...)` travels with the identity.
+    # The customer bound by `session(customer_id=...)` travels with the identity.
     account = _ACCOUNT_ID.get()
 
     @functools.wraps(fn)

@@ -152,7 +152,7 @@ def _no_context_leak():
     _context.restore((None, ()))
     if account is not None:
         pytest.fail(
-            f"failproofai_sdk account_id={account!r} leaked out of this test: a session(account_id=...) was not exited "
+            f"failproofai_sdk customer_id={account!r} leaked out of this test: a session(customer_id=...) was not exited "
             f"(session_id={session_id!r}, agent_stack={stack!r})."
         )
     if session_id is not None or stack:

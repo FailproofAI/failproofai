@@ -25,7 +25,7 @@ export interface OpenItem {
   /** When it opened, in the event clock's microseconds (`clock.ts`). */
   opened: number;
   /**
-   * The customer account (`session({ accountId })`) it opened under, or null.
+   * The customer (`session({ customerId })`) it opened under, or null.
    * Its closing events carry this one, not whatever happens to be bound where
    * the process exits: that is another run's customer, or none.
    */

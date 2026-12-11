@@ -1113,10 +1113,10 @@ export class RunTracker {
     };
     this.runs.delete(key);
     this.evict(this.runs);
-    // The customer its agent_start carries: an `account_id` the adapter passed
+    // The customer its agent_start carries: an `account_id` or `customer_id` the adapter passed
     // (emitNow drops a null one, so the bound account fills in), else the one
     // bound here. Its exit closers then name the same customer.
-    const account = fields.account_id ?? null;
+    const account = fields.account_id ?? fields.customer_id ?? null;
     this.runs.set(key, { identity, parentKey, opened: nowMicros(), account: account === null ? currentAccount() : accountOf(account) });
     this.link(key, parentKey);
     this.emitWith("agentStart", identity, {

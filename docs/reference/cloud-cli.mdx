@@ -229,7 +229,7 @@ fp sessions [OPTIONS]
 | `--status <value>` | `done`, `error`, or `timeout`; repeat or comma-separate values. |
 | `--agent-id <value>` | Match sessions involving any selected agent. |
 | `--session-id <value>` | Session filter; repeat or comma-separate values. |
-| `--account <value>` | Sessions that served a [customer account](/sessions/customer-accounts); repeat or comma-separate values. `__none__` keeps sessions that named none. |
+| `--customer <value>` | Sessions that served a [customer](/sessions/customer-accounts); repeat or comma-separate values. `__none__` keeps sessions that named none. |
 | `--all` | Auto-paginate up to `--limit`. |
 | `--cursor <token>` | Resume from an opaque cursor. |
 | `--page-size <n>` | Rows per request with `--all`; maximum `200`. |
@@ -249,7 +249,7 @@ fp evals [OPTIONS]
 | `--limit`, `-n <n>` | Maximum list rows. Default: `50`. |
 | `--since`, `--from`, `--to` | Select the time range. |
 | `--env`, `--status`, `--agent-id`, `--session-id` | Narrow to one exact value per filter. |
-| `--account <value>` | Runs of sessions that served one customer account; `__none__` for none. |
+| `--customer <value>` | Runs of sessions that served one customer; `__none__` for none. |
 | `--score KEY:MIN..MAX` | Score range; repeatable and all ranges must match. |
 | `--all`, `--cursor`, `--page-size` | Control list pagination. |
 | `--fields <csv>` | Return only selected fields. |
@@ -264,7 +264,7 @@ fp customers show <account-id> [OPTIONS]
 fp customers status
 ```
 
-Your own customers, as your sessions name them ([customer accounts](/sessions/customer-accounts)). Needs `events:read` or `evaluations:read`.
+Your own customers, as your sessions name them ([customers](/sessions/customer-accounts)). Needs `events:read` or `evaluations:read`.
 
 | Option | Description |
 | --- | --- |

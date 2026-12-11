@@ -33,7 +33,7 @@ def sessions(
     status: Optional[List[str]] = typer.Option(None, "--status", help="Filter by run status (`done`/`error`/`timeout`), matched against each session's latest evaluation. Accepts multiple — repeat the flag or comma-separate: `--status error,timeout` (matches any)."),
     agent_id: Optional[List[str]] = typer.Option(None, "--agent-id", help="Filter by agent id. Accepts multiple — repeat the flag or comma-separate: `--agent-id a,b` (matches any)."),
     session_id: Optional[List[str]] = typer.Option(None, "--session-id", help="Filter by session id. Accepts multiple — repeat the flag or comma-separate: `--session-id a,b` (matches any)."),
-    account: Optional[List[str]] = typer.Option(None, "--account", help="Filter by the customer account a session served (your own customer id, e.g. `66843`). Accepts multiple; `__none__` keeps the sessions that named no customer."),
+    account: Optional[List[str]] = typer.Option(None, "--customer", help="Filter by the customer a session served (your own customer id, e.g. `66843`). Accepts multiple; `__none__` keeps the sessions that named no customer."),
     fetch_all: bool = typer.Option(False, "--all", help="Auto-paginate through all pages, up to --limit."),
     cursor: Optional[str] = typer.Option(None, "--cursor", help="Resume after this cursor (a prior next_cursor; opaque token)."),
     page_size: Optional[int] = typer.Option(None, "--page-size", help="Rows per request when --all (max 200)."),
@@ -71,7 +71,7 @@ def sessions(
     * `fp sessions --env prod,staging --status error,timeout` — recent prod/staging runs that errored or timed out
     * `fp sessions --agent-id agent-orderbot --since 24h` — every session agent-orderbot took part in over the last 24h
     * `fp sessions --agents` — expand each multi-agent session to its full agent roster
-    * `fp sessions --account 66843 --since 7d` — every run for one of your customers this week
+    * `fp sessions --customer 66843 --since 7d` — every run for one of your customers this week
     * `fp --json sessions --all --fields session_id,agents | jq '.sessions'` — every session's full agent roster as JSON
     """
     if ctx.invoked_subcommand:
@@ -136,7 +136,7 @@ def sessions(
             ("--status", status),
             ("--agent-id", agent_id),
             ("--session-id", session_id),
-            ("--account", account),
+            ("--customer", account),
             ("--since/--from/--to", since or ts_from or ts_to),
         ) if val
     ]

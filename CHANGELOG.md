@@ -4,12 +4,13 @@
 
 ### Features
 
-- Customer accounts: `failproofai_sdk.session(account_id=...)` and `failproofai.session({ accountId })` stamp every event in the run with which of your own customers it served, following `propagate()` into threads and workers; a call's own `account_id` wins (#1159)
-- `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --account` and `fp evals --account` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#1159)
+- Customers: `failproofai_sdk.session(customer_id=...)` and `failproofai.session({ customerId })` stamp `customer_id` on every event in the run, following `propagate()` into threads and workers; a call that names its own customer (`customer_id` or `account_id`) keeps it (#1159)
+- `failproofai harness set-customer <agent> <customer> [--agent <agent id>]` (and `clear-customer`) names the customer a harness, or one of its agents, works for; the daemon stamps `customer_id` on its events unless an event names its own. `FAILPROOFAI_<HARNESS>_CUSTOMER` does the same per harness (#1159)
+- `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --customer` and `fp evals --customer` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#1159)
 
 ### Docs
 
-- New page: Customer accounts (send the customer, choose the payload field, name accounts, where they show up); the Cloud CLI and SDK references gain `fp customers`, `--account` and the session `account_id` (#1159)
+- New page: Customers (send the customer, from a harness, choose the payload field, name customers, where they show up); the harness, Cloud CLI and SDK references gain `harness set-customer`, `fp customers`, `--customer` and the session `customer_id` (#1159)
 
 ### Fixes
 

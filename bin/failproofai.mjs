@@ -641,7 +641,7 @@ async function runCli() {
           ["self-report", "Let agents report to you when they are stuck (on by default)"],
         ]),
         ...section("Less often", [
-          ["harness", "Collect sessions from extra locations per agent"],
+          ["harness", "Extra capture locations and customers per agent"],
           ["flush", "Send queued events to cloud now"],
           ["backfill", "Re-send history the collector already read"],
           ["migrate", "Bring ~/.failproofai up to this version's layout"],
@@ -1080,12 +1080,16 @@ async function runCli() {
           ["failproofai harness list [agent]", "Show extra capture paths"],
           ["failproofai harness add-path <agent> [label=]<path>", "Also capture from here"],
           ["failproofai harness remove-path <agent> <path | label>", "Stop capturing from here"],
+          ["failproofai harness set-customer <agent> <customer> [--agent <agent id>]", "Name the customer its events serve"],
+          ["failproofai harness clear-customer <agent> [--agent <agent id>]", "Stop naming one"],
         ],
         // For hermes, goose, opencode and devin the extra path is a database file.
         examples: [
           "failproofai harness add-path claude work=/srv/team/.claude/projects",
           "failproofai harness add-path hermes prod=/srv/hermes-prod/state.db",
           "failproofai harness remove-path claude work",
+          "failproofai harness set-customer claude acme",
+          "failproofai harness set-customer codex globex --agent codex-billing-api",
         ],
       });
       process.exit(0);
@@ -1100,7 +1104,7 @@ async function runCli() {
       // The subcommand only — never the harness name, the label or the path.
       // A path is a value the user typed, and `enterprise-docs/product-analytics.md`
       // promises we send shape, never value.
-      sub: ["list", "add-path", "remove-path"].includes(subArgs[0]) ? subArgs[0] : "unknown",
+      sub: ["list", "add-path", "remove-path", "set-customer", "clear-customer"].includes(subArgs[0]) ? subArgs[0] : "unknown",
     });
     lastSubcommand = null;
     await exitAfterFlush(result.exitCode);

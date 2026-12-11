@@ -436,8 +436,9 @@ interface OpenLeaf {
   account: string | null;
 }
 
-/** The `account_id` a validated event carries (explicit or bound), or null. */
-const accountOf = (fields: Record<string, unknown>): string | null => accountOfValue(fields.account_id);
+/** The customer a validated event names (`account_id` first, as Cloud reads it, then `customer_id`), or null. */
+const accountOf = (fields: Record<string, unknown>): string | null =>
+  accountOfValue(fields.account_id) ?? accountOfValue(fields.customer_id);
 
 export class EventNamespace {
   private readonly writer: EventWriter;
@@ -539,11 +540,12 @@ export class EventNamespace {
         `Reserved field names cannot be used as custom fields: ${JSON.stringify(bad.sort())}`,
       );
     }
-    // The customer bound by `session({ accountId })` rides on every event in
-    // scope; a call that names its own `account_id` keeps it.
-    if (!("account_id" in fields)) {
+    // The customer bound by `session({ customerId })` rides on every event in
+    // scope as `customer_id`; a call that names its own customer (`customer_id`
+    // or `account_id`, both read by Cloud) keeps it.
+    if (!("customer_id" in fields) && !("account_id" in fields)) {
       const account = context.accountId();
-      if (account !== null) fields.account_id = account;
+      if (account !== null) fields.customer_id = account;
     }
     // The schema merges extras verbatim, so a promoted key left nullish would
     // reach the wire as an explicit JSON null — accepted at 200 OK, stored as

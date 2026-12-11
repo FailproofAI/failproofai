@@ -83,12 +83,13 @@ class session:
     otherwise generates `uuid4().hex`. That inheritance is what lets a nested
     scope stay inside one run instead of splitting it into two sessions.
 
-    `account_id=` names which of YOUR customers the run serves. Every event in
-    the scope carries it as `account_id` (unless the call passes its own), and
+    `customer_id=` names which of YOUR customers the run serves. Every event in
+    the scope carries it as `customer_id` (unless the call names a customer
+    itself, as `customer_id` or `account_id`), and
     FailproofAI Cloud shows and filters sessions, evaluations, issues and audit
     findings by it:
 
-        with failproofai_sdk.session(account_id=customer.id):
+        with failproofai_sdk.session(customer_id=str(customer.id)):
             ...
     """
 
@@ -109,13 +110,13 @@ class session:
         session_id: str | None = None,
         *,
         agent_id: str | None = None,
-        account_id: str | None = None,
+        customer_id: str | None = None,
     ) -> None:
-        if account_id is not None and not (isinstance(account_id, str) and account_id.strip()):
-            raise ValueError("account_id must be a non-empty string")
+        if customer_id is not None and not (isinstance(customer_id, str) and customer_id.strip()):
+            raise ValueError("customer_id must be a non-empty string")
         self._requested = session_id
         self._agent_id = agent_id
-        self._account_id = account_id
+        self._account_id = customer_id
         self.id: str | None = None
         self._sid_token: "contextvars.Token | None" = None
         self._agent_token: "contextvars.Token | None" = None

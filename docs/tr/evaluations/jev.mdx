@@ -1,0 +1,28 @@
+---
+title: "Jev evaluations"
+description: "Bitmiş bir oturumu bilinen yanıtlara karşı puanlandırmak için Jev kullanın."
+icon: "list-checks"
+---
+
+Bir Jev değerlendirmesi **bitmiş bir oturumu** okur ve 0 ile 1 arasında bir puan verir. Yanıt önceden bilindiğinde kullanın; örneğin "Müşteri aciliyet belirtti mi?" veya "Müşteri ne kadar hayal kırıklığına uğradı?". Çalışmalar arasında desenleri bulmanıza yardımcı olur; bir araç çağrısını durdurmaz. Bir araç çalışmadan **önce** verilen kararlar için [Jev policies](/tr/policies/jev) kullanın.
+
+## Panoda bir tane oluşturun
+
+1. **analyse → checks → new evaluation** açın ve **how should it score?** altında **decision model** seçin.
+2. Bir soruyu ve olası yanıtlarını açıklayın. Örneğin: "Ajan, iade politikasını kontrol etmeden geri ödeme vaat etti mi? Evet veya hayır cevap verin." **review** sayfasında, **question** ve **yes means** ve **no means** değerlerini kontrol edin; bir karar modeli her zaman bir puan verir.
+3. Son oturumlar üzerinde [deneyin](/tr/evaluations/test), sonra [dağıtın](/tr/evaluations/deploy). Yeni tamamlanan oturumlar puanlandırılır; geçmişe de ihtiyacınız varsa [geri doldur](/tr/evaluations/deploy#score-sessions-you-already-have).
+
+![Paylaşılan eval yazma formu, sabit yanıtlı bir soruyu açıkladığınız, taslağı gözden geçirdiğiniz ve test ettikten sonra dağıttığınız yerdir. Gösterilen örnek bir kod değerlendirmesidir; bir Jev sorusu aynı yazma akışını kullanır.](/images/dashboard/eval-authoring-draft.png)
+
+Taslak oluştururken, failproof **code**, bir **decision model** (Jev) veya [**llm as judge**](/tr/evaluations/judge) arasında seçim yapabilir. Dağıtmadan önce seçimini kontrol edin. Jev bir puanı prose akıl yürütme olmadan verir; açıklamaya ihtiyacınız olduğunda bir hakim seçin. Soru türleri ve puan sınırları için [Jev evaluation reference](/tr/reference/jev-evaluations) bölümünü görün.
+
+## Puanları okuyun
+
+**analyse → checks → evals** açın ve sonucu ajan ve zamana göre grafikle çizmek için değerlendirmeyi seçin. Terminalden, Cloud CLI aynı sonuçları okuyabilir:
+
+```bash
+fp evals --since 7d
+fp evals --aggregate --since 7d
+```
+
+Terminalden, `fp evaluators` Jev değerlendirmelerini yazar ve dağıtır, `fp evals` ise bunların sonuçlarını okur. Her ikisi için [Cloud CLI reference](/tr/reference/cloud-cli#evaluations) bölümünü görün.

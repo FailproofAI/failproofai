@@ -1,0 +1,61 @@
+---
+title: "Ürün analitikleri"
+description: "Failproof AI Cloud'un kendisi hakkında gönderdiği kullanım telemetrisi, hiçbir zaman toplanmayan veriler ve bunu kapatma yöntemi."
+icon: "chart-no-axes-column"
+---
+
+Failproof AI Cloud, **yazılımın kendisi hakkında** kullanım telemetrisi verilerini bakımcılarına gönderir. Bu veriler hiçbir zaman aracılarınızın verilerini içermez. Kendi kendine barındırılan bir kurulumda varsayılan olarak açık durumdadır ve bunu kapatabilirsiniz.
+
+## Neler toplanır
+
+Her olay beş boyuttan oluşur ve kişiyi tanımlayan hiçbir şey içermez:
+
+| Boyut | Örnek | Tanımı |
+| --- | --- | --- |
+| `product` | `agenteye` | Hangi ürünün gönderdiği |
+| `component` | `dashboard`, `server`, `cli` | Ürünün hangi bölümünün gönderdiği |
+| `app_version` | `0.0.1-beta.81` | Çalıştırdığınız yapı sürümü |
+| `deployment_kind` | `self_hosted` | Bunun müşteri kurulumu, demo, QA veya geliştirici makinesi olup olmadığı |
+| `org_id` | bir UUID | İşlemin gerçekleştiği organizasyon, opak bir tanımlayıcı olarak |
+
+Bunlara ek olarak, olaylar **neyin kullanıldığını kaydeder, hiçbir zaman içinde olanları değil**: hangi sayfanın görüntülendiği (gerçek URL değil, `/:org/sessions/:id` gibi bir rota deseni olarak), kaç adet hangi türde filtrenin uygulandığı, bir işlemin başarılı olup olmadığı ve ne kadar sürdüğü.
+
+Slack uygulaması çalışma alanı bağlantıları ve bağlantıları kesilmeleri, hesap bağlantıları, sorulan sorular, paylaşılan grafikler, onay kararları ve sabit bir kategoriye göre başarısızlıkları kaydeder. Hiçbir zaman Slack çalışma alanı, kullanıcı veya kanal ID'lerini, e-postayı, soruları, cevapları, SQL'i veya token'ları içermez.
+
+### Kuruluşunuzun adı
+
+Opak `org_id` ile birlikte, kuruluşunuzun adı, URL slug'ı ve pano adresi bir kez, her olay yerine bir organizasyon kaydında kaydedilir. Bu, adoption'ı incelediğimizde veya sizin bildirdiğiniz bir problemi araştırdığımızda hangi hesaba bir modelin ait olduğunu söylemesine olanak tanır. Bu, ürünün sizin hakkınızda gönderdiği tek tanımlayıcı bilgidir.
+
+### Kullanım toplamlarınız
+
+Sunucu, her kuruluşun ölçülen kullanım toplamlarını, Kullanım sayfasında gördüğünüz aynı sayıları bildirir. Bunlar sadece sayılardır: olaylar, oturumlar, aracılar, ortamlar, değerlendirme çalışmaları, puanlar, denetim çalışmaları, kaydedilen sorgular, panolar, uyarılar, sorunlar, API anahtarları ve üyeler, artı ölçüm penceresinin tarihleri. Hiçbir tanımlayıcı, ad veya sorgu metni içermezler ve birinin oturum açmış olup olmadığına bakılmaksızın gelirler.
+
+## Hiçbir zaman toplanmayan veriler
+
+- **İstem, model yanıtları veya olay içeriği yok**, metin, önek veya hash olarak değil
+- **Oturum, aracı veya iz tanımlayıcıları yok**
+- **Değerlendirici puan adları yok**
+- **Hata mesajları, istisna metni veya yanıt gövdeleri yok**, sadece bir durum kodu ve sabit bir listeden bir kategori
+- **Araç argümanları, SQL veya sorgu metni yok**
+- **Bağlı uygulama ayrıntıları yok.** MCP istemcisini bağlamak veya iptal etmek en fazla bir izin sayısı gönderir, asla uygulamanın adı veya herhangi bir token değil
+- **E-posta adresleri yok**
+- **Referrer URL'leri veya sorgu dizeleri yok**
+- **Ekran kaydı, DOM yakalama veya tıklama ve imleç izlemesi yok**
+
+## Kendi kendine barındırılan bir kurulumda devre dışı bırakın
+
+Hem pano hem de sunucu üzerinde `DO_NOT_TRACK=1` ayarlayın. Bunlar ayrı ayrı karar verirler, bu nedenle bunu sadece birinde ayarlamak diğerinin raporlama yapmasını bırakır. Değişikliğin uygulanması için sunucuyu yeniden başlatın.
+
+Yayın README'niz diğer çıkma seçeneklerini ve telemetrinin kapalı olduğunu nasıl doğrulayacağınızı açıklar.
+
+## Çıktığınızda bir ping
+
+Ürün ayarı ile `DO_NOT_TRACK` yerine çıkarsanız, pano **bir anonim ping** gönderebbilir; bu, işlem başına 1000'de 1 olasılığında kaydedilir. Bu, kaç operatörün telemetriyi kapatacağını bize söyler. Hiçbir tanımlayıcı içermez: organizasyon, kullanıcı, ana bilgisayar adı, URL veya IP yok, sadece ürün, bileşen, sürüm, dağıtım türü ve neden. Çıkmış bir sunucu hiçbir şey göndermez.
+
+`DO_NOT_TRACK` kullanırken hiçbir zaman gönderilmez, bu nedenle politikanız herhangi bir giden telemetriyi yasaklarsa kullanılması gereken ayar budur.
+
+## Nereye gidiyor
+
+PostHog'a (`us.i.posthog.com`) TLS üzerinden port 443'te. Bu bir ana bilgisayar adıdır, bu nedenle bunu tek bir çıkış kuralı ile de engelleyebilirsiniz.
+
+Kişisel bilgileri daha geniş şekilde nasıl işlediğimiz hakkında [gizlilik politikası](https://befailproof.ai/privacy/) bölümüne bakın.

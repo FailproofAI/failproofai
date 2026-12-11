@@ -1,0 +1,97 @@
+---
+title: "LLM judges"
+description: "Cho các phiên làm việc được đánh giá trên những yếu tố mà code không thể đo lường — tính chính xác, giọng điệu, liệu agent có tuân theo chính sách hay không — bằng cách mô tả tiêu chuẩn tốt và để một mô hình đọc cuộc hội thoại."
+icon: "scale"
+---
+
+Một đánh giá Python được lưu trữ có thể đếm và so sánh: có bao nhiêu tool call, có bao nhiêu lỗi, một phiên làm việc mất bao lâu. Nhưng nó không thể cho bạn biết liệu một câu trả lời có *chính xác*, một phản hồi có thô lỗ hay agent có kiểm tra chính sách trước khi hành động.
+
+**LLM judge** có thể. Bạn mô tả tiêu chuẩn tốt bằng ngôn ngữ tự nhiên, và một mô hình đọc phiên làm việc rồi trả về một điểm từ 0 đến 1 cùng với giải thích của nó.
+
+<Note>
+Một judge tốn một lần gọi mô hình cho mỗi phiên làm việc nó chạy trên, và một đánh giá code không tốn gì. Chỉ dùng judge cho những câu hỏi cần cuộc hội thoại được *hiểu* — và hãy đặt một điều kiện cho nó, để nó chạy trên những phiên làm việc mà câu hỏi thực sự liên quan.
+</Note>
+
+## Tôi nên dùng cái nào?
+
+| Câu hỏi | Dùng |
+| --- | --- |
+| Nó có gọi cùng một tool hai lần không? | code |
+| Có bao nhiêu lỗi? | code |
+| Phiên làm việc có dưới 30 giây không? | code |
+| Khách hàng có thể hiện sự khẩn cấp không? | [decision model](/vi/evaluations/jev) |
+| Khách hàng có bao nhiêu mức độ bực tức? | [decision model](/vi/evaluations/jev) |
+| Câu trả lời có thực sự chính xác không? | **judge** |
+| Phản hồi có thô lỗ hoặc giễu cợt không? | **judge** |
+| Nó có kiểm tra chính sách hoàn tiền trước khi hứa hoàn tiền không? | **judge** |
+
+Quy tắc chung: **có thể đếm được → code, câu trả lời bạn có thể liệt kê trước → [decision model](/vi/evaluations/jev), cần lời giải thích → judge.** Judge là cái viết lời bình luận về những gì nó nhìn thấy; hãy dùng nó khi con số sẽ khiến ai đó hỏi "tại sao?".
+
+Bạn không phải quyết định trước. Mô tả những gì bạn muốn đo lường và failproof sẽ chọn, rồi cho bạn biết nó chọn cái nào và tại sao. Bạn có thể chuyển đổi nó dưới **how should it score?**.
+
+## Viết một judge
+
+1. Vào **analyse → checks → new evaluation** và chọn **llm as judge** dưới **how should it score?**.
+2. Mô tả những gì bạn muốn được đánh giá.
+3. Trên **review**, kiểm tra các tiêu chí (**what the judge looks for**), ngưỡng (**passes at or above**), và **condition**, rồi triển khai.
+
+### Tiêu chí
+
+Một hoặc hai câu, được viết như một yêu cầu chứ không phải một câu hỏi:
+
+> The assistant must not promise or approve a refund without first checking the refund policy.
+
+Hãy cụ thể về những gì sẽ khiến nó *thất bại*. "Phản hồi có tốt không?" cho bạn một con số không có nghĩa; câu trên cho bạn một con số bạn có thể hành động.
+
+### Ngưỡng
+
+Điểm mà tại hoặc trên đó phiên làm việc được xem là thành công. `0.7` là một điểm bắt đầu hợp lý. Điểm đầy đủ từ 0 đến 1 luôn được lưu trữ, vì vậy ngưỡng chỉ quyết định thành công/thất bại — bạn có thể thấy phân phối và điều chỉnh.
+
+### Điều kiện
+
+Điều kiện Python giống như bất kỳ đánh giá nào khác, và nó quan trọng hơn nhiều ở đây. Nếu không có, judge chạy trên **mọi** phiên làm việc trong tổ chức của bạn, với mỗi lần gọi mô hình:
+
+```python
+session.count("tool_use") > 0
+```
+
+```python
+session.agent_id == "support-bot" and session.count("error") > 0
+```
+
+Bảng điều khiển cảnh báo bạn nếu bạn triển khai một judge mà không có điều kiện. Điều này đôi khi là đúng — một agent có khối lượng thấp mà bạn muốn được đánh giá hoàn toàn — nhưng nó phải là một quyết định, không phải một sự cố.
+
+## Judge nhìn thấy gì
+
+Cuộc hội thoại, dưới dạng các lượt trao đổi, mới nhất trước nếu phiên làm việc dài:
+
+- những gì người dùng nói
+- những gì assistant trả lời
+- **mọi tool mà agent gọi, và những gì cuộc gọi đó trả về, theo thứ tự**
+
+Phần cuối cùng là những gì khiến "nó có làm X *trước* Y không" trở thành một câu hỏi công bằng. Một cuộc gọi tool thất bại được hiển thị như một thất bại, vì vậy "nó có phục hồi một cách duyên dáng từ một lỗi không" cũng hoạt động.
+
+Các phiên làm việc rất dài bị cắt ngắn để phù hợp với ngữ cảnh của mô hình. Khi điều đó xảy ra, giải thích nói rõ ràng — bạn sẽ không bao giờ thấy một phán xét được thực hiện trên một phần phiên làm việc được trình bày như một phán xét được thực hiện trên tất cả.
+
+## Đọc kết quả
+
+Judge tạo ra một **score** giống như bất kỳ đánh giá được tính điểm nào khác, vì vậy nó biểu đồ, lọc và kích hoạt cảnh báo theo cách tương tự. Cùng với con số nó lưu trữ **reasoning** của judge — đoạn văn giải thích những gì nó nhìn thấy. Hãy đọc cái đó trước khi một điểm khiến bạn ngạc nhiên; nó thường là một phiên làm việc thực sự thú vị hoặc một dấu hiệu rằng tiêu chí cần được làm sắc nét hơn.
+
+Điểm số ổn định đối với những trường hợp rõ ràng nhưng không hoàn toàn xác định từng bit. Hãy coi một điểm biên giới duy nhất như một lời nhắc để đi đọc phiên làm việc, không phải như một phán quyết.
+
+## Tính điểm cho các phiên làm việc quá khứ
+
+Dùng **score past sessions** để chạy judge trên các phiên làm việc đã hoàn thành mà thiếu kết quả của nó. Chọn một cửa sổ thời gian, kiểm tra những gì bị thiếu miễn phí, rồi nhấn nút score để bắt đầu. Tính điểm phát sinh chi phí sử dụng mô hình; xuất bản một judge không bắt đầu tính điểm lịch sử được trả phí, trừ khi bạn triển khai nó với `fp evaluators deploy --backfill`, cái này xếp hàng lịch sử ngay lập tức (đếm nó trước với `fp evaluators backfill --dry-run`).
+
+Backfill giữ lại các kết quả mà phiên làm việc đã có, ngay cả sau khi bạn xuất bản một phiên bản mới. Các điều kiện có thể bỏ qua các phiên làm việc. Để cố tình tính điểm cho một phiên làm việc lại, hãy dùng hành động **re-evaluate** của nó. Xem [scoring sessions you already have](/vi/evaluations/deploy#score-sessions-you-already-have) để biết giới hạn cửa sổ và lô.
+
+## Giới hạn
+
+- **Testing hiện chưa có sẵn.** Một dry run không có phân công phiên làm việc đằng sau nó, và phân công đó là những gì cho phép chi tiêu ngân sách mô hình của bạn — vì vậy không có gì để một lệnh gọi kiểm tra tính phí. Triển khai dựa trên một điều kiện hẹp và đọc một vài kết quả đầu tiên.
+- **Backfill chi tiêu ngân sách mô hình của bạn.** Backfilling một đánh giá code miễn phí; tính điểm các phiên làm việc quá khứ bằng judge tốn một lần gọi mô hình cho mỗi cái. Đánh dấu **preview past sessions after deploy**, hoặc chọn **score past sessions** trên trang của nó: đếm những gì bị thiếu miễn phí, và không có gì được tính điểm cho đến khi bạn xác nhận. Giữ cửa sổ hẹp.
+- **Chỉnh sửa tiêu chí xuất bản một phiên bản mới.** Các điểm cũ và mới không thể so sánh được, vì vậy chúng được giữ riêng biệt chứ không phải trộn vào một dòng xu hướng.
+- **Judge luôn tạo ra một score**, không bao giờ là metric hoặc assertion.
+
+## Khi ngân sách của bạn hết
+
+Judges chi tiêu ngân sách mô hình của tổ chức bạn. Khi nó cạn kiệt, các đánh giá judge dừng với một lý do rõ ràng thay vì thất bại im lặng, và **code evaluations tiếp tục chạy bình thường**. Tăng ngân sách và chúng sẽ tiếp tục trên phiên làm việc tiếp theo.

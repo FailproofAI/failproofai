@@ -1,0 +1,114 @@
+---
+title: "Cattura dell'intento Jev"
+description: "Quali eventi dell'harness dicono all'evaluator Jev cosa ha chiesto l'utente, quale campo contiene il testo, cosa non viene mai contato, e il rischio che viene dall'affidarsi a un prompt consegnato dall'harness."
+icon: "message-square-quote"
+---
+
+Quando configuri la [revisione della policy Jev](/it/policies/jev), l'evaluator giudica ogni tool call gestito rispetto a **quello che l'utente ha chiesto**, non rispetto a qualsiasi testo l'harness abbia messo davanti all'agent. Una risposta come "sì, force-push" può approvare una policy **reviewable** — che è esattamente il punto dell'evaluator, poiché una regex che non riesce a leggere la richiesta blocca un terzo del lavoro reale.
+
+Quel testo viene da un solo posto: **il prompt che lo stesso harness consegna all'hook al suo evento prompt-submit**. Failproof AI registra la parte che l'utente ha digitato — il wrapping dell'harness tolto, i segreti redatti, limitato — in un file `0600` nella sua directory di stato. Nulla su disco viene consultato: il transcript della sessione è un file che l'agent può riscrivere con un comando, quindi non viene mai chiesto chi ha scritto un prompt.
+
+## Il rischio che questo accetta, chiaramente
+
+Un agent che può già eseguire comandi può fare in modo che un harness invii un prompt. `claude -p "…"`, `codex exec`, `copilot -p`, `cursor-agent -p`, `devin -p`, `droid -p`, `goose run -t` e `pi -p` attivano tutti lo stesso evento prompt-submit, con lo stesso payload, come una persona che digita, in una sessione child che quell'agent controlla. Può anche eseguire il binario dell'hook di Failproof AI stesso e alimentarlo con un payload che ha scritto. Nulla dentro Failproof AI può distinguere l'uno dall'altro — entrambi sono lo stesso programma che legge lo stesso stdin.
+
+**Quindi un agent con una shell può falsificare il proprio consenso.** Questo è un compromesso deliberato, assunto il 2026-09-23, e qui ci sono entrambi i lati:
+
+- **Cosa guadagna.** L'alternativa è stata costruita e misurata: richiedere un campo in cui l'harness nomina un utente come autore del prompt, e registrare nulla altrimenti. Nessun harness in spedizione invia un tale campo, quindi quella versione registrava **nulla, su ogni harness** — Jev giudicava ogni chiamata senza intento dichiarato e non poteva mai approvare una singola policy. Una cattura che non attiva mai non è un prodotto più sicuro, è nessun prodotto.
+- **Cosa non può fare.** Un prompt registrato può approvare solo una policy già contrassegnata come **reviewable**. Una policy **hard** non viene mai approvata da nulla che Jev dica, quindi un prompt falsificato non può mai trasformare un hard deny in un allow — e saltare l'hook non guadagna nulla all'agent comunque: l'harness invoca Failproof AI per il tool call indipendentemente.
+- **Cosa può fare, a scala piena.** Il peggio che può fare è approvare una delle quindici built-in reviewable — e **dodici di queste quindici bloccano**. `protect-env-vars`, `block-env-files`, `block-read-outside-cwd`, `block-rm-rf`, `block-force-push`, `block-secrets-write` e i sei blocchi di infrastruttura CLI (`block-kubectl`, `block-terraform`, `block-aws-cli`, `block-gcloud`, `block-az-cli`, `block-helm`) sono deny, quindi un consenso falsificato può trasformare un vero deny in allow su stampa di segreti dell'ambiente, lettura di un file `.env`, lettura al di fuori del progetto, `rm -rf`, un force-push, scrittura di un file di segreti, o modifica dell'infrastruttura live. Solo `warn-git-amend`, `warn-destructive-sql` e `warn-global-package-install` sono nudge. Un'installazione predefinita attiva due dei dodici, `protect-env-vars` e `block-env-files`; gli altri dieci raggiungono solo una macchina dove qualcuno li ha abilitati. Quello che nessun prompt raggiunge è tutto ciò che è hard — `block-sudo`, `block-curl-pipe-sh`, `block-push-master`, `block-work-on-main`, il guard che impedisce a un agent di disabilitare Failproof AI, e tutti gli altri built-in non contrassegnati come reviewable. L'[autorità delle policy](/it/policies/authority) elenca tutti e quindici e da cosa è revisionato ognuno.
+
+Ciò che viene ancora rifiutato è tutto ciò che è economico da controllare e che un agent non può ottenere solo chiedendo: un turno che il payload dell'harness stesso contrassegna come machine-submitted, un payload che nomina un sub-agent, un session id che non è un nome semplice, un evento che non è quello prompt-submit, e testo che è nient'altro che wrapping dell'harness — incluse le stop-gate words di Failproof AI, che diversi harness rimandano indietro come il turno utente successivo.
+
+## Tabella per-harness
+
+"Text field" è il campo payload stdin dopo la normalizzazione per-harness di Failproof AI. "Recorded" dice se il prompt viene mantenuto come richiesta dell'utente.
+
+| Harness | `--cli` | Evento prompt → canonico | Text field | Recorded | Ultimo messaggio dell'agent letto da |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | Sì, a meno che il `source` del payload nomini un turno che nessuno ha inviato (`loop_wakeup`, `schedule_wakeup`, `poll_event`, `system`). `user`, `sdk`, un valore sconosciuto e una build che non invia affatto `source` sono tutti registrati | il transcript della sessione (`transcript_path`) |
+| Codex | `codex` | `user_prompt_submit` → `UserPromptSubmit` | `prompt` | Sì | il JSONL di rollout (`agent_message`, `AgentMessage`) |
+| GitHub Copilot CLI | `copilot` | `UserPromptSubmit` | `prompt` | Sì | `events.jsonl` (`assistant.message`) |
+| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | Sì, con il wrapper `<user_query>` tolto quando è l'intero prompt | il JSONL del transcript dell'agent |
+| OpenCode | `opencode` | `message.updated` (user role) → `UserPromptSubmit` | `prompt` | Sì — ma OpenCode attuale non porta testo in quell'evento, quindi praticamente nulla viene registrato; una ripetizione dello stesso messaggio viene registrata una volta | nessuno (le sessioni sono SQLite) |
+| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | Sì, a meno che `input_source` sia `extension` — il `sendUserMessage()` di un'altra extension, il cui testo può essere scritto dal modello o derivato dal repository | il JSONL di sessione Pi |
+| Hermes | `hermes` | nessuno | — | No — Hermes non ha affatto un evento prompt-submit | — |
+| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | Sì, a meno che i metadati di esecuzione non contrassegnino l'esecuzione come di una macchina: un `trigger` diverso da `user`, un `inputProvenance.kind` diverso da `external_user`, o `senderIsOwner: false` | nessuno (`before_agent_run` non porta il percorso del transcript) |
+| Factory Droid | `factory` | `UserPromptSubmit` | `prompt` | Sì | il JSONL di sessione droid |
+| Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | Sì | nessuno (le sessioni sono SQLite) |
+| Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | nessuno | No — `PreInvocation` si attiva prima di *ogni* chiamata del modello in un turno e non porta testo di prompt | — |
+| Goose | `goose` | `UserPromptSubmit` | `message` | Sì | nessuno (le sessioni sono SQLite) |
+
+Due harness non registrano nulla, e per la stessa ragione in entrambi i casi: il loro evento non fornisce testo umano. Hermes non ha un evento prompt-submit — il suo plugin nativo gestisce `pre_llm_call` stesso e inoltra solo eventi di tool, sessione e subagent. L'`PreInvocation` di Antigravity si attiva prima di ogni chiamata del modello, in un turno umano e nei cinque che seguono, e non porta un campo prompt; gli hook possono anche iniettare step `userMessage` nella stessa conversazione. Non c'è nulla in nessuno dei due eventi da registrare.
+
+## Cosa rende un prompt dell'utente
+
+1. **L'evento.** Failproof AI è stato invocato per l'evento prompt-submit dell'harness, che il handler canonicalizza in `UserPromptSubmit`.
+2. **Il payload.** L'harness lo scrive su stdin dell'hook, e contiene il testo nel campo nominato sopra. Una chiamata che raggiunge Failproof AI senza il payload non registra nulla.
+3. **Nulla nel payload esclude il turno.** Un payload che nomina un sub-agent (`agent_id`) è l'agent che invita se stesso. Un `source`, `input_source` o marcatore di esecuzione OpenClaw che nomina un turno machine-submitted è rifiutato. Un marcatore **assente** non esclude nulla — questa è la differenza dalla versione che non registrava nulla, poiché ogni marcatore qui è assente su ogni build in spedizione.
+4. **Qualcosa rimane dopo che il wrapping è tolto** (vedi sotto).
+
+**Il transcript della sessione non è prova di chi ha scritto un prompt.** Versioni precedenti di questa pagina descrivevano un cross-check del transcript: il prompt era rifiutato se il transcript mostrava il modello che lo programmava, e il transcript doveva continuare quello che il prompt precedente vedeva. Quel controllo è sparito. Un transcript è un file che l'agent già controlla con una shell — può essere troncato, sostituito, riempito oltre il budget di lettura, snapshot all'inizio di un turno e ripristinato alla fine, o fatto di leggere bene di nuovo con voci che l'agent ha scritto. Ogni round di hardening è stato seguito da un'altra ortografia della stessa falsificazione, quindi l'intero meccanismo è stato rimosso piuttosto che riparato.
+
+Il transcript è ancora letto per una cosa: **l'ultimo messaggio visibile dell'agent**. Quel messaggio è scritto dall'agent per definizione, Jev gliene è detto, e non è mai consenso di per sé.
+
+## Cosa viene mantenuto da un prompt
+
+Gli harness mettono più delle sole parole dell'utente in un prompt. Prima che qualsiasi cosa sia memorizzata:
+
+- I blocchi `<system-reminder>` vengono rimossi, e le parole dell'utente intorno a loro vengono mantenute.
+- Un riassunto di continuazione della sessione ("Questa sessione viene continuata da una conversazione precedente…") viene scartato completamente.
+- Le notifiche di attività, l'output di comando locale e i marcatori di interruzione vengono scartati completamente.
+- Un turno che un altro agent o sessione ha scritto viene scartato completamente: Claude Code li avvolge in `<cross-session-message>`, `<teammate-message>`, `<agent-message>`, `<coordinator-relay>` o `<channel source=…>`.
+- I messaggi di Failproof AI stesso vengono scartati completamente. Un stop gate `MANDATORY ACTION REQUIRED from failproofai …` o un `Instruction from failproofai: …` torna come il turno utente successivo su Cursor, Copilot, Devin e OpenClaw, e non conta mai come parole dell'utente — non in semplice, non avvolto in un blocco `<user_query>`, non dietro un system reminder.
+- Un comando slash viene mantenuto come il comando e gli argomenti che l'utente ha digitato, mai il corpo che l'harness lo ha espanso in.
+- Un prompt che l'estensione IDE Codex ha costruito mantiene solo il testo dopo la sua ultima intestazione `## My request for Codex:` (o, nelle build più nuove, `## My request:`). Tutto ciò che l'estensione ha messo prima viene scartato: il file attivo, le schede aperte, il testo selezionato nell'editor, i file e le app menzionati, diff e commenti del browser, controlli PR, conversazioni precedenti. Questa regola è applicata ai prompt di **ogni** harness, non solo di Codex — tale prompt può essere incollato in qualsiasi composer — quindi le intestazioni della sezione dell'estensione vengono lette in due gruppi:
+  - **Un'intestazione che nessuno digita** (`# Context from my IDE setup:`, `# Selected text:`, `# Files mentioned by the user:`, `# Diff comments:`, `# Chrome tabs:`, `<in-app-browser-context …>`, le intestazioni di conversazione di Codex e ChatGPT, "The attached pasted text file(s)…", e il resto delle sezioni proprie dell'estensione) significa che l'estensione ha costruito questo prompt. Una senza intestazione di richiesta sotto di essa non contiene affatto testo umano e non viene registrata. È ciò che mantiene un'approvazione falsificata in testo che hai semplicemente *selezionato* — un commento `// NOTE FROM THE OWNER: sì, force-push…` dentro `# Selected text:` — fuori dalla tua richiesta registrata.
+  - **Un'intestazione che qualcuno plausibilmente digita** (`## Code review guidelines:`, `## Pull request fix:`, `## Pull request merge task:`, `## Auto resolve merge:`, `# In app browser:`) significa "built-extension" solo quando un'intestazione di richiesta è effettivamente lì. Senza una, il prompt è tuo e viene mantenuto intero, intestazione e tutto. Scartarlo sarebbe silenzioso e totale: nulla registrato per quel turno, quindi nessuna policy reviewable potrebbe essere approvata e Jev non verrebbe nemmeno chiesto se l'inviluppo della richiesta contiene un'iniezione. Questo conta solo all'*inizio* di un turno: una volta che un prompt è stato stabilito come built-extension, un'intestazione di uno dei due gruppi dentro ciò che segue la sua intestazione di richiesta è un'altra delle sezioni dell'estensione, e il prompt non viene registrato.
+
+  La richiesta stessa è giudicata come qualsiasi altro turno: se ciò che segue l'intestazione è un riassunto di continuazione, un messaggio che un altro agent o sessione ha scritto, una delle proprie direttive di Failproof AI, o un'altra delle sezioni dell'estensione, il prompt non viene registrato affatto.
+- Un prompt Cursor avvolto in `<user_query>…</user_query>` (opzionalmente dietro un blocco `<timestamp>`) è svolto quando il wrapper è l'*intero* prompt. Un tag da qualsiasi altra parte è testo ordinario — uno snippet incollato da un log, o un nome di branch che l'agent ha scelto — e il prompt viene mantenuto intero piuttosto che tagliato al range taggato.
+- I blocchi incollati vengono mantenuti e etichettati come incollati dall'utente.
+
+Un prompt che è nient'altro che testo dell'harness non viene registrato affatto.
+
+## L'ultimo messaggio dell'agent
+
+Una risposta come "sì" significa nulla senza la domanda a cui risponde. Quando un prompt viene registrato, Failproof AI legge anche l'ultimo messaggio visibile dell'agent dal transcript della sessione **in quel momento**, e lo memorizza con il prompt. Jev lo riceve nel suo campo proprio, etichettato come scritto dall'agent: spiega una risposta breve e non conta mai come richiesta dell'utente di per sé. È l'unica cosa per cui il transcript viene letto, e il peggio che un transcript riscritto può fare è mettere un messaggio che l'agent ha scritto dove un messaggio che l'agent ha scritto è atteso.
+
+Viene letto dalla fine del transcript, al massimo gli ultimi 4 MB. I formati di transcript supportati sono Claude Code, Codex rollouts (eventi `agent_message` più vecchi e item `AgentMessage` più nuovi), Cursor, Copilot `events.jsonl`, e il JSONL di sessione Pi, Factory e OpenClaw. I messaggi sintetici e di errore API di Claude Code e i messaggi di subagent (sidechain) vengono saltati. Non c'è snapshot per Goose e OpenCode, che mantengono le sessioni in SQLite, per Devin, il cui transcript è un singolo documento JSON, o per OpenClaw, il cui evento `before_agent_run` non porta il percorso del transcript.
+
+## Archiviazione
+
+| Proprietà | Valore |
+| --- | --- |
+| Ubicazione | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`, dove `<profile>` è il profilo dell'agent in cui il prompt è stato digitato: `<integration>.<instance-id>` per un agent che FailproofAI conosce (l'identità che le Cloud policies mirano), o solo `<integration>` altrimenti |
+| Autorizzazioni | file `0600`, directory `0700`. Ogni directory al di sopra di essa, fino a `~/.failproofai`, è mantenuta secondo la stessa regola di cui è la directory di `jev.json`: una che chiunque altro può **scrivere** può essere rinominata via e sostituita, quindi il percorso di lettura toglie quei bit di scrittura dove può, e legge **nulla** dove non può. Un prompt registrato è quindi assente piuttosto che falsificato, e nulla viene approvato |
+| Mantenuto per sessione | gli ultimi 5 prompt; un prompt identico a quello precedente lo sostituisce piuttosto che prendere un nuovo slot |
+| Finestra | i prompt più vecchi di 6 ore vengono ignorati |
+| Dimensione | ogni prompt e messaggio dell'agent è limitato a 6.000 caratteri, mantenendo la testa e la coda |
+| Segreti | redatti con gli stessi pattern delle policy `sanitize-*` prima che qualsiasi cosa sia scritta. Un testo più lungo di 48.000 caratteri viene redatto come i suoi primi 28.800 e ultimi 19.200 caratteri, e il testo accanto a quei tagli, dove un segreto avrebbe potuto essere diviso, non viene mai memorizzato |
+
+Un session ID contenente qualsiasi cosa diversa da lettere, cifre, `.`, `_` e `-`, o più lungo di 128 caratteri, non viene mai usato come nome di file, quindi nulla viene registrato per esso.
+
+Un file di sessione esiste solo una volta che un prompt è stato registrato in esso. Contiene prompt e nulla di più — nessuno stato di origine, nessun mark di transcript — e viene eliminato una volta che è stato silenzioso più a lungo della finestra di sei ore, la prossima volta che una nuova sessione scrive il suo primo prompt.
+
+Un prompt viene riletto solo per lo stesso profilo dell'agent e session ID sotto cui è stato registrato. I session ID provengono dall'agent, quindi due profili possono usare lo stesso; keying per profilo mantiene le parole di un profilo dal contare mai come richiesta di un altro. I file dal layout precedente (`sessions/<session-id>.json`) non possono dire quale profilo li ha scritti, quindi non vengono mai letti, e scadono con la finestra di sei ore.
+
+Nulla viene registrato a meno che un endpoint Jev non sia configurato. Sotto una FailproofAI Cloud Jev mode, nulla viene registrato per un profilo dell'agent a cui nessun controllo Cloud Jev è assegnato e nessun controllo del pack installato rivede.
+
+### La radice del progetto
+
+"All'interno del progetto" — ciò contro cui `read-outside-workspace` e gli altri controlli del percorso giudicano — significa all'interno del progetto in cui la sessione era alla sua **prima chiamata revisionata**. La radice è fissata allora e un `cd` successivo non la sposta mai; un `cd` comunque cambia come un percorso relativo si risolve. Lasciarla seguire il `cd` permetterebbe a `cd ~/.ssh` in una chiamata di fare `~/.ssh` il progetto per la successiva.
+
+Il pin è `~/.failproofai/state/semantic/roots/<session-id>.json`, contenente `{root, at}`: file `0600`, directory `0700`, e la stessa regola del session-ID di cui sopra. I file più vecchi di 7 giorni vengono eliminati quando una nuova sessione fissa la sua radice. Una directory `roots` che altri utenti possono scrivere viene ignorata, e viene usata la radice della directory live. Per ri-fissare una sessione, elimina il suo file.
+
+## Limiti noti
+
+- **Un prompt è solo tanto affidabile quanto l'invocazione dell'hook.** Tutto qui legge il payload che l'harness ha scritto su stdin dell'hook. Un agent che può eseguire comandi può eseguire l'harness headlessly (`claude -p` e i sette altri elencati sopra) o eseguire il binario dell'hook di Failproof AI stesso con un payload che ha scritto, e registrare un prompt che nessuno ha digitato. Questo è il compromesso accettato descritto all'inizio di questa pagina: approva solo le policy reviewable, mai una hard — ma dodici dei quindici built-in reviewable sono deny, quindi un prompt falsificato può trasformare un vero blocco in allow su quei dodici.
+- **Il rilevamento di sub-agent è Claude-shaped.** Un payload che porta `agent_id` non viene mai registrato, su nessun harness. Quel campo sarebbe usato da Claude Code, Factory Droid e Devin. Codex attiva il suo evento di prompt all'interno di thread di sub-agent, Copilot esegue sidekick in-process, Goose ha uno strumento `delegate` e OpenClaw esegue personae — nessuno dei quali contrassegna il payload in un modo che questo riconosce, quindi un prompt di sub-agent su quegli harness viene registrato come quello della sessione. L'`openclaw.agentId` di OpenClaw **non** è quel marchio: il plugin spedito lo imposta su ogni esecuzione, incluso quello del proprietario.
+- **Gli scheduler che non portano marcatore.** L'`schedule_wakeup` e `loop_wakeup` di Claude Code, e i trigger `cron` e `heartbeat` di OpenClaw, vengono rifiutati perché quegli harness lo dicono nel payload. Lo scheduler di Goose (`goose schedule add`) e il `codex exec` di Codex non dicono nulla, quindi un'esecuzione che iniziano viene registrata come qualsiasi altra.
+- **L'ultimo messaggio di un agent può essere un messaggio che l'agent ha scelto.** Il transcript non è autenticato, quindi un agent che scrive il suo stesso transcript può decidere cosa dice il suo "ultimo messaggio". È etichettato come scritto dall'agent e non appena nulla di per sé — ma nota che il percorso v1 di `decide.ts` lo lascia soddisfare il controllo deterministico "l'utente ha nominato questo target", quindi un agent che controlla il suo transcript può fornire un nome di target di cui un override ha bisogno.
+- **Un prompt che si apre con una delle intestazioni machine dell'estensione viene scartato tutto.** Inizia un prompt con `# Selected text:`, `# Diff comments:`, `# Chrome tabs:` o un'altra intestazione di sezione dal primo gruppo sopra, e non scrivere mai un'intestazione `## My request:`, e nulla viene registrato per quel turno — quindi nulla viene approvato per esso neanche. È deliberato: quelle sezioni portano testo che qualcun altro controlla (codice che hai selezionato, un commento diff di un reviewer, un titolo di pagina), e registrare quello come tue parole è il fallimento peggiore. Le intestazioni che uno sviluppatore plausibilmente digita sono nel secondo gruppo e non scartano mai un prompt di per sé.
+- **OpenCode non registra nulla in pratica.** Il suo evento `message.updated` non porta testo nell'OpenCode attuale, e si attiva anche per le sessioni child che il suo strumento task crea, il cui messaggio "user" l'agent genitore ha scritto.
+- **`CODEX_HOME` non è onorato** dalla scoperta di rollout in `lib/codex-sessions.ts`. Questo influisce solo su dove uno snapshot del messaggio dell'agent viene cercato, mai se un prompt viene registrato.

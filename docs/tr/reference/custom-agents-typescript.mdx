@@ -1,0 +1,454 @@
+---
+title: "Özel aracılar (TypeScript)"
+description: "@failproofai/sdk için yapılandırma, olay kataloğu, kapsamlar ve çerçeve adaptörleri."
+icon: "square-js"
+---
+
+TypeScript SDK için her ayarın, yöntemin ve alanın ne yaptığı. İlk kez enstrümantasyon yapıyorsanız rehberin başlangıç kısmından başlayın — bu sayfa referans amaçlıdır.
+
+<Columns cols={2}>
+  <Card title="Özel aracılar rehberi" icon="code" href="/tr/start/integrations/custom-agents">
+    Yükleme, enstrümantasyon, olay yöntemleri, işlenmiş örnek ve yaygın sorunlar.
+  </Card>
+  <Card title="Python kullanıyor musunuz?" icon="python" href="/tr/reference/custom-agents">
+    Aynı olaylar, aynı kablo formatı, aynı spool — Python'dan.
+  </Card>
+</Columns>
+
+Node 20.9 veya daha yeni. ESM ve CommonJS. Çalışma zamanı bağımlılığı yok.
+
+<Note>
+  Bu SDK ve Python versiyonu **aynı spoolaynı olayları yazar**. Node aracıları ve Python aracıları içeren bir filo bir dizi oturum üretir, ikisini değil, ve panodaki hiçbir şey onları ayırt etmez. Şirkete göre değil, hizmete göre seçin.
+</Note>
+
+## Yükle
+
+```bash
+npm install @failproofai/sdk
+```
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+
+await failproofai.agent("planner", { goal: question }, async () => {
+  const hits = await failproofai.toolCall("web_search", { input: { q } }, () => search(q));
+});
+```
+
+Çerçeve adaptörleri paketin içinde gömülüdür. Çerçeveler **isteğe bağlı eşdüzey bağımlılıklardır** — desteklenen aralıklar görünür olsun diye bildirilir, asla sizin adınıza yüklenmez ve yalnızca `instrument()` çağrısında içe aktarılır.
+
+## Failproof daemon'unu bağla
+
+Python SDK ile aynıdır: **ayarlar → api anahtarları** altında bir `events:add` anahtarı oluşturun, sonra [aracı makinesinde daemon'u bağlayın](/tr/start/setup#connect-a-machine-to-cloud). SDK diske yazar; daemon gönderir.
+
+## Yapılandırma
+
+### OpenTelemetry aralıkları (katılım sağla)
+
+OpenTelemetry'yi ayrı olarak `npm install @opentelemetry/api @opentelemetry/sdk-trace-base` ile yükleyin.
+Ardından FailproofAI'yi sağlayıcınızın işlemcilerine ekleyin:
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+
+const spanProcessors: SpanProcessor[] = [];
+await failproofai.instrument("otel", { spanProcessors });
+const provider = new BasicTracerProvider({ spanProcessors });
+const span = provider.getTracer("my-agent").startSpan("agent", {
+  attributes: { "gen_ai.operation.name": "invoke_agent" },
+});
+span.end();
+await provider.forceFlush();
+```
+
+Mevcut bir sağlayıcı için, diğer işlemcilerini aynı listede tutun. `addSpanProcessor` gösterenler sağlayıcılar bunun yerine `{ provider }` olarak geçirilebilir. Seçeneksiz, kurulum yalnızca hiçbir sağlayıcı zaten kaydedilmemişse yeni bir sağlayıcı kaydeder.
+`OtelSpanExporter` ayrıca kendi işlemciyle doğrudan kullanılabilir.
+
+Aktarımlar bağlı FailproofAI daemon'u aracılığıyla gerçekleşir; SDK ağ istekleri göndermez ve anahtar veya yerel dinleyici gerektirmez. [OpenTelemetry alımı](/tr/agenteye/opentelemetry)
+Bulutta her zaman açıktır. Çıplak `instrument()` bu dışa aktarıcıyı etkinleştirmez. `uninstrument("otel")` yalnızca kendi işlemcisini devre dışı bırakır.
+Aralık öznitelikleri içerik yakalamanızı kontrol eder; sağlayıcınızı çıkmadan önce silin.
+OpenTelemetry isteğe bağlı bir uygulama bağımlılığı kalır, sabit bir SDK bağımlılığı değil.
+
+```ts
+failproofai.configure({
+  environment: "production",
+  flushInterval: 0.5,
+  baseDir: undefined,
+});
+```
+
+| Seçenek | Ne yapar |
+| --- | --- |
+| `environment` | Her olay üzerindeki etiket — `production`, `staging`, `prod-eu`. Varsayılan `dev`. |
+| `flushInterval` | Zamanlayıcının ne sıklıkla diske yazacağı, saniye cinsinden. Varsayılan `0.5`. |
+| `baseDir` | Nereye yazacağı. Daemon'un spoolayna varsayılan olarak ayarlanır, aksi takdirde bilin. |
+
+Hepsi doğrulanmadıkça hiçbir şey uygulanmaz, bu nedenle reddedilen bir çağrı SDK'yı tam olarak yeni bir `baseDir` ve eski aralık yerine olduğu gibi bırakır.
+
+Bunun yerine ortam değişkeni olarak ayarlayın:
+
+| Değişken | Ne yapar |
+| --- | --- |
+| `AGENTEYE_ENVIRONMENT` | Kod değişikliği olmadan `environment` ayarlar. `configure()` seçeneği bunun üzerinde kazanır. |
+| `FAILPROOFAI_HOME` | Spoolaynı tutan Failproof AI kökünü taşır. |
+| `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (varsayılan), `error`, `silent`. |
+| `FAILPROOFAI_SDK_STRICT` | `1`, enstrümantasyon hatalarını günlüğe kaydedilen yerine fırlatmaya neden olur. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1`, çerçeve uyumluluğu sorununun uyarı vermek ve devam etmek yerine fırlatmaya neden olur. |
+
+<Warning>
+  **`environment`'ta virgül yok.** Alım bu alanı virgülle bölmek için filtreler oluştururken, virgül içeren her olay atlanır — bu nedenle tüm bir çalıştırma sessiz şekilde kaybolur. `prod,eu` değil `prod-eu` yazın.
+
+  `configure({ environment: "prod,eu" })` uyarı vermesini başlatan hemen fırlatır. `AGENTEYE_ENVIRONMENT` uyarı veremez — sizi hiç çağırmıyor — bu nedenle bir kez uyarı verir ve `dev`e döner.
+</Warning>
+
+SDK'nın kendi günlük satırlarını `failproofai.setLogger({ debug, info, warn, error })` ile günlüğünüze yönlendirin.
+
+## Kapama
+
+Arabelleğe alınan olaylar `process.on("exit")` işlemiyle silinir.
+
+Bir sinyal tarafından öldürülen işlem buna asla ulaşmaz ve `SIGTERM` için Node'ün varsayılan değeri çıkış işleyicileri çalıştırmadan sonlandırmaktır — bu nedenle konteynerleştirilmiş bir aracı son aralığın yazılmadığı her şeyi kaybeder.
+
+<Warning>
+  **Bu SDK sizin için bir sinyal işleyici yüklemez.** Birini kaydı sürecin davranışını değiştirir: bir dinleyici Node'ün varsayılan sonlandırmasını bastırır, bu nedenle ekleme yapan bir kitaplık sessizce Ctrl-C'nin çalışmasını durdurur. Kendi ekleyin:
+
+  ```ts
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      failproofai.flushSync();
+      process.exit(0);
+    });
+  }
+  ```
+</Warning>
+
+Kısa ömürlü bir komut dosyası veya sunucusuz bir işleyici dönmeden önce `await failproofai.flush()` yapmalıdır — aralık tek başına teslimatı garanti etmez.
+
+## Kimlik
+
+Her olay bir oturuma ve bir aracıya aittir. **Kapsamlar her ikisini de doldurur**, bu nedenle nadiren geçirirsiniz:
+
+```ts
+await failproofai.session(async () => {
+  await failproofai.agent("planner", async () => {
+    failproofai.event.toolUse({ toolName: "search", toolCallId: "c1" });
+  });
+});
+```
+
+`sessionId` veya `agentId` açıkça geçmek hala işe yarar ve kazanır. Ne bağlanmış ne de geçirilmemişse, çağrı Cloud'un sessizce atacağı bir olay yaymak yerine fırlatır.
+
+<Note>
+  Kimlik `AsyncLocalStorage` hareket eder. `await`, `.then()`, zamanlayıcılar ve kapsam içinde oluşturulan her geri çağrıyı takip eder. Bir çalıştırma sırasında depolanan ve başka bir çalıştırma sırasında çağrılan geri çağrıyı takip **etmez** veya `worker_threads` sınırını aşan işe yaramaz — `failproofai.propagate()` ile bunları sarın veya olayları ektenmemiş olarak düşün.
+</Note>
+
+### Kapsamlar
+
+| Kapsam | Yayınlar | Döndürür |
+| --- | --- | --- |
+| `session(body)` | hiçbir şey — yalnızca kimlik | `body` ne döndürürse |
+| `agent(id, options?, body)` | `agent_start`, sonra `agent_end` | `body` ne döndürürse |
+| `toolCall(name, options?, body)` | `tool_use`, sonra `tool_result` | `body` ne döndürürse |
+
+Senkron bir gövde senkron kalır: `agent("x", () => 1)` `1` döndürür, söz değil.
+
+`toolCall` gövdenin çözümlenen değerini aracın `output`u olarak kaydeder, `call.output`u kendiniz atamadığınız sürece.
+
+<Accordion title="Çıkış semantiği" icon="arrow-right-from-bracket">
+
+| Ne oldu | Olaylar | `outcome` |
+| --- | --- | --- |
+| blok döndü | `agent_end` | `"success"` veya sizin `outcome` |
+| blok fırlatıldı | `error`, sonra `agent_end` | `"failed"` |
+| bir `AbortError` | yalnızca `agent_end` | `"cancelled"` |
+
+Hata her zaman yeniden fırlatılır.
+
+Aracı döngüsünün yakaladığı bir araç hatası yaprağa kaydedilir — `tool_result` `error` dizesiyle — ve hiçbir çalıştırma düzeyi `error` olayı yayınlamaz. Yayılan bir olay tam olarak bir kez kapsayan `agent()` tarafından bildirilir.
+
+</Accordion>
+
+<Accordion title="`using` formu" icon="brackets-curly">
+
+Çalışma tek bir işlev olmadığında — bir kurucu içinde açılan ve yıkılmada kapatılan bir kapsam veya mevcut kontrol akışını aşan bir kapsam:
+
+```ts
+{
+  using span = failproofai.agent.open("planner", { goal });
+  using call = failproofai.toolCall.open("search", { input: { q } });
+  call.call.output = await search(q);
+}  // tool_result, sonra agent_end
+```
+
+Her iki form da bayt olarak özdeş olaylar yayınlar. Geri çağrı formunu tercih edin: `AsyncLocalStorage.run()` içinde çalışır, bu nedenle unwrap edilecek hiçbir şey yoktur ve "burada açıldı, orada kapatıldı" hata sınıfının tamamı ulaşılamaz haldedir.
+
+Kendi hatasını yakalayan bir `using` bloğu bunu `span.fail(error)` ile bildirir — disposer'ın kendi istisna kanalı yoktur.
+
+</Accordion>
+
+## Olay kataloğu
+
+Python SDK ile aynı on altı yöntem, camelCase'te. Çoğu **çift** halinde gelir — açıcıyı çağırırsınız, sonra kapatıcıyı, ve SDK boşluğu zamanlar.
+
+| | Açar | Kapatır |
+| --- | --- | --- |
+| **Aracılar** | `agentStart` | `agentEnd` |
+| | `agentPause` | `agentResume` |
+| **Modeller** | `modelRequest` | `modelResponse` |
+| **Araçlar** | `toolUse` | `toolResult` |
+| **Kroklar** | `hookTriggered` | `hookCompleted` |
+| **İnsanlar** | `humanWait` | `humanInput` |
+
+Dört başınız: `error`, `humanPause`, `humanInterrupt` ve `selfReport` ([Kendi Raporları](#self-reports) bakın).
+
+<Accordion title="Yöntem başına her alan" icon="table">
+
+Her yöntem ayrıca `sessionId` ve `agentId` alır, kapsamlar sizin için doldurur. Atlanan herhangi bir şey JSON `null` yerine bırakılmadığında gönderilir.
+
+| Yöntem | Zorunlu | İsteğe bağlı |
+| --- | --- | --- |
+| `agentStart` | — | `goal`, `parentId` |
+| `agentEnd` | — | `outcome`, `summary` |
+| `agentPause` | `pauseId` | `reason`, `userId` |
+| `agentResume` | `pauseId` | `reason`, `userId` |
+| `modelRequest` | — | `model`, `messages`, `system`, `tools`, `requestId` |
+| `modelResponse` | — | `model`, `stopReason`, `inputTokens`, `outputTokens`, `content`, `role`, `requestId` |
+| `toolUse` | `toolName`, `toolCallId` | `input` |
+| `toolResult` | `toolName`, `toolCallId` | `output`, `error` |
+| `hookTriggered` | `hookName`, `hookId` | `triggerEvent`, `input` |
+| `hookCompleted` | `hookName`, `hookId` | `outcome`, `output`, `error` |
+| `error` | `errorType`, `message` | `traceback` |
+| `humanWait` | `inputId` | `prompt`, `options`, `reason` |
+| `humanInput` | `inputId` | `response` |
+| `humanPause` | — | `reason`, `userId` |
+| `humanInterrupt` | — | `reason`, `userId`, `atStep` |
+| `selfReport` | `category` | `detail`, `toolCallId` |
+
+Eklediğiniz diğer anahtarlar özel yük alanı haline gelir. Çerçeveye özgü herhangi bir şeyi `fw_*` ile ad verin; bildirilen bir alanla çakışan bir ad, sessizce desteklenen bir sütunu üzerine yazacağı yerine reddedilir.
+
+</Accordion>
+
+<Warning>
+  **`duration_ms` hesaplanır, kabul edilmez.** Dört kapama yöntemi, açıcıdan boşluğu zamanlar ve çağrı tarafından sağlanan `duration_ms` reddeder — bildirilen bir süre yanlışsallaştırılamaz.
+
+  Çiftler **oturum** ve id'ye göre eşleştirilir, hiçbir zaman aracıya göre değil. `planner` altında açılan ve `worker` altında kapatılan bir araç hala eşleştirilir, bu da iç içe çok aracılı çalıştırmaların gerçekte yaptığı şeydir.
+</Warning>
+
+## Çerçeve adaptörleri
+
+```ts
+await failproofai.instrument();              // bulabildiği her şey
+await failproofai.instrument("langchain");   // tam olarak bir tane
+failproofai.uninstrument();                  // her şeyi geri koy
+```
+
+| Çerçeve | Desteklenen | Nasıl ekler |
+| --- | --- | --- |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, bu nedenle `callbacks:` herhangi bir yere geçirmeden her `invoke`/`stream`/`batch` kapsamına alınır — veya `langchainHandler()` kendiniz geçirin ve hiçbir şeyi yamalamayın. |
+| **Vercel AI SDK** | `ai` 4 – 7 | Çağrı sitesinde `telemetry()` veya `ai` 7 üzerinde tam işlem için `instrument("ai")` (`4–6` üzerinde bu katılımcı — aşağıya bakın). |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, aracının model ve araç çözümü ve iş akışı çalıştırma/adım motoru. |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (abone) artı `AgentWorkflow.runStream`, iş akışı çalıştırmaları ve adımları için. |
+
+Her aralık gerçek çerçeve sürümlerine karşı, her iki uçta, ES modülü ve CommonJS olarak, her CI çalıştırmasında test edilir.
+
+Eşleme Python SDK'nın, bu nedenle aynı program her iki dilde de aynı ağacı çizer. Bir yapı **aracı** olmasından yalnızca eğer bir LLM karar döngüsüne sahipse — bir grafik veya zincir çalıştırması, bir AI SDK `generateText`/`streamText` çağrısı, bir Mastra aracısı, bir LlamaIndex aracısı çalıştırması. Bir LangGraph düğümü veya iş akışı adımı **krok** (`hook_triggered`/`hook_completed`), asla iç içe aracı değil. Model çağrıları `model_request`/`model_response` çiftleri token sayıları ile; araç çağrıları modelin kendi araç çağrısı id'sini taşır. Bir hata taşıdığı olayda tam olarak bir kez kaydedilir.
+
+Yüklenmeye başarısız olan bir adaptör günlüğe kaydedilir ve atlanır; diğerleri hala yüklenir, çünkü bozuk bir LlamaIndex sizi LangGraph'a mal olmamalıdır.
+
+<Note>
+  Argümansız `instrument()` bir çerçeveyi zaten içe aktarılıp aktarılmadığına göre değil, **çözülüp çözülmediğine göre** algılar — Node ES modüllerine yönelik Python'ın `sys.modules` eşdeğerini göstermez. Yüklediyseniz ama kullanmadığınız bir çerçeve içe aktarılacak ve yamalanacak. Önemsiyorsanız istediğinizi adlandırın.
+</Note>
+
+<Note>
+  Bu çerçevelerin çoğu bir ES modülü derlemesi ve bir CommonJS derlemesi gönderir, Node bunları iki ilişkisiz kopya olarak yükler. Adaptörler uygulamanızın yüklediği kopyayı yamalanır (ve başka bir şey zaten `require` etmişse CommonJS kopyası da), bu nedenle her iki modül sistemi çalışır. **Esbuild veya webpack tarafından kendi çıktınıza paketlenmiş** bir çerçeve erişim dışındadır — orada çağrı sitesi yardımcılarını kullanın: `langchainHandler()`, `telemetry()`, `wrapTool()`.
+</Note>
+
+### Yamalamayan LangChain
+
+```ts
+import { langchainHandler } from "@failproofai/sdk/langchain";
+await graph.invoke(input, { callbacks: [langchainHandler()] });
+```
+
+İşleyici `instrument()` ile veya olmadan çalışır ve asla çift kayıt etmez. `instrument("langchain")` Python adaptörü gibi `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` ve `captureLimit` alır; `metadata: { failproofai_sdk_session_id }` çağrıda oturum bu çağrısı seçer.
+
+### Vercel AI SDK
+
+AI SDK, ES modülünden düz işlevleri dışarı aktarır ve bir ES modülü ad alanı spesifikasyona göre immutable'dır — yamalanacak hiçbir yer yoktur. SDK'nın kendisinin belgelediği uzantı noktalarını kullanır:
+
+```ts
+import { telemetry } from "@failproofai/sdk/ai";
+
+const { text } = await generateText({
+  model,
+  prompt,
+  experimental_telemetry: telemetry({ functionId: "answer-question" }),
+  // ai 7 üzerinde, `telemetry: telemetry({ … })` — aynı nesne, yeni ad
+});
+```
+
+Bu tam entegrasyon: bir aracı aralığı, adım başına token sayıları ile model istek/yanıt çifti ve her araç çağrısı. Bir çağrı sitesi her majörde çalışır — `ai` 4–6 taşıdığı izleyiciyi okur, `ai` 7 telemetri entegrasyonunu okur.
+
+`instrument("ai")` **`ai` 7 üzerinde** aynı işlemi yapanlı: her çağrı, AI SDK'nın küresel telemetri entegrasyon listesi aracılığıyla, additive ve başka kimden hiçbir şey almayan.
+
+**`ai` 4–6 üzerinde, `instrument("ai")` tek başına hiçbir şey kaydetmez ve uyarı vermesini söyleyen bir uyarı günlüğe kaydeder.** Bu majörlerin sahip olduğu tek işlem genişletme kancası küresel OpenTelemetry izleyici sağlayıcısı — alındıktan sonra OpenTelemetry'nin teslim ettiğini reddetmesi gereken tek bir yuva. Bizim yüklemek, daha sonra başlangıçta `NodeSDK.start()` yükseltmek sessizce reddetmek ve http/database aralıklarınızı hiçbir şeyi dışarı aktarmayan bir izleyiciye göndermek. Çağrı sitesinde `telemetry()` kullanın veya orada `wrapModel`. İşlem kendi OpenTelemetry'sini çalıştırmazsa, `instrument("ai", { registerGlobalTracer: true })` ile katılım sağlayın: daha sonra `experimental_telemetry: { isEnabled: true }` geçen her çağrıyı kaydeder ve yalnızca hala boşsa yuvayı alır. `registerGlobalTracer: false` varsayılanı tutar ve uyarıyı sessizleştirir.
+
+Modeli bir kez saracak olmayı tercih ederseniz, `wrapModel` yalnızca model çağrılarını görür, çünkü araç çağrıları model katmanının üzerinde gerçekleşir. Etrafında hiçbir şey olmadan çağrılan sarılmış bir model kendi çalıştırması olarak kaydedilir. Akışa alınan bir çağrı akışın nasıl durduğuna bağlı olarak kapanır — tüketici bunu iptal ettiğinde `stop_reason: "cancelled"`, part-way başarısız olduğunda `"error"` hatası ile:
+
+```ts
+import { wrapModel } from "@failproofai/sdk/ai";
+const model = await wrapModel(openai("gpt-4o"));
+```
+
+Her ikisini kullanmak iyidir: ara yazılım çağrının zaten kaydedilmekte olduğunu fark eder ve erteler, bu nedenle her çağrı tam olarak bir kez kaydedilir.
+
+`functionId` aracı aralığını adlandırır. Düşük kardinalite tutun — `agent_id` birincil pano yönüne iner.
+
+### Next.js
+
+`next build` sunucunuzun bağımlılıklarını varsayılan olarak paketler ve derlemesine paketlenmiş bir çerçeve `instrument()` ulaşamayacağı bir kopyası. Yapılandırmayı bir kez sarın ve Next'in başlangıç kancasından `instrument()` çağırın:
+
+```ts
+// next.config.ts
+import { withFailproofai } from "@failproofai/sdk/next";
+export default withFailproofai({ /* your config */ });
+```
+
+```ts
+// instrumentation.ts
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const failproofai = await import("@failproofai/sdk");
+  await failproofai.instrument();
+}
+```
+
+`withFailproofai` LangChain, Mastra, LlamaIndex ve SDK'nın kendisini `serverExternalPackages`ye ekler, kendi listenizi tutar. Olmadan, `instrument()` ulaşamayacağını uyarı vermesinin sessiz tarafından başarısız olması yerine; paketleri kendiniz listelerseniz, `FAILPROOFAI_NEXT_EXTERNALS=1` ayarlayın. Vercel AI SDK ve çağrı sitesi yardımcıları her iki şekilde de çalışır. Bir Edge rotası no-op derlemesi alır: SDK'nın içe aktarılması güvenlidir ve hiçbir şey kaydetmez.
+
+### Akışa alınan çağrılar üzerinde token sayıları
+
+OpenAI uyumlu API'ler yalnızca istemci sorduğunda akış üzerinde kullanımı bildirir. LangChain ve Vercel AI SDK sordu; LlamaIndex için `additionalChatOptions: { stream_options: { include_usage: true } }` öğesini `OpenAI` LLM'e geçirin ve Mastra için modeli etkinleştirilmiş kullanım ile oluşturun (örneğin `createOpenAICompatible({ includeUsage: true })`). Aksi takdirde akışa alınan model çağrıları token sayıları taşımaz.
+
+### Çalışma Zamanları
+
+Node ≥ 20.9, Bun ve Deno — her çerçeve, ES modülü ve CommonJS olarak, her karşı Node'ün izi konusunda test edilir. SDK, `failproofaid` daemon yanında çalışır, yazanları gönderir.
+
+## Kendi aracınız — çerçeve yok
+
+Kendi kendine yazdığınız bir aracı döngüsü veya adaptörü olmayan bir çerçeve için. Adaptörler altında kullanılan aynı API'yı kullanarak olayları yayarsınız, bu nedenle ize aynı şekil ve kalite vardır.
+
+Aracının nasıl organize edildiğini bilmeniz gerekmez. Elle oluşturulan her aracının zaten üç yeri vardır, fonksiyonları ne olarak adlandırılırsa adlandırılsın ve bu üçü tüm entegrasyondur:
+
+| Nerede | Ne ekleyeceği | Yayınlar |
+| --- | --- | --- |
+| **Bir çalıştırma** başladığı ve bittiği yer | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
+| **Modeli çağıran işlev** | `event.modelRequest` önce, `event.modelResponse` sonra — hatada bile her iki yarı | çalıştırma başına bir çift model |
+| **Araçları çalıştıran işlev** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
+
+```ts
+async function callModel(messages) {
+  const requestId = randomUUID();
+  const started = Date.now();
+  failproofai.event.modelRequest({ model: MODEL, requestId, messages });
+  try {
+    const reply = await client.chat.completions.create({ model: MODEL, messages, tools });
+    failproofai.event.modelResponse({
+      model: reply.model, requestId, stopReason: reply.choices[0].finish_reason,
+      inputTokens: reply.usage?.prompt_tokens, outputTokens: reply.usage?.completion_tokens,
+      duration_ms: Date.now() - started,
+    });
+    return reply.choices[0].message;
+  } catch (error) {
+    failproofai.event.modelResponse({ model: MODEL, requestId, stopReason: "error",
+      error: String(error), duration_ms: Date.now() - started });
+    throw error;
+  }
+}
+
+async function dispatch(call) {
+  const input = JSON.parse(call.function.arguments);
+  return failproofai.toolCall(call.function.name, { toolCallId: call.id, input },
+    () => runTool(call.function.name, input));
+}
+
+await failproofai.agent("inventory", { goal: question }, async () => {
+  for (;;) {
+    const message = await callModel(messages);
+    if (!message.tool_calls?.length) return message.content;
+    for (const call of message.tool_calls) await dispatch(call);
+  }
+});
+```
+
+Kimlik ortamsal: `agent()` içindeki her şey bir id'ye aldığı çalıştırmanın oturumuna iner ve programdaki başka hiçbir şey değişmez — aracının zaten kendi veritabanına yazdığı dışında.
+
+- **Bir hizmet veya işçi:** kendi istek veya iş id'nizi `sessionId` olarak geçirin, bu nedenle pano üzerindeki bir oturum ve kendi günlüklerinizde veya veritabanında bir kayıt aynı dizedir.
+- **Alt aracılar:** `agent()` çağrılarını yerleştirin. İçteki dış oturuma `parent_id` olarak katılır.
+- **Çiftleri yayınla.** `modelResponse` olmayan bir `modelRequest` dashboard'ın sonsuza kadar çalışan bir aralık olarak gösterdiği bir arandır — bu nedenle `catch`.
+
+Deponun [`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) tam, çalıştırılabilir sürümdür: tam OpenAI araç döngüsü tam olarak bu şekilde enstrümante edilen, her değişiklikte CI'da ES modülü ve CommonJS olarak çalıştırılan.
+
+## Kendi Raporları
+
+Aracınıza, `failproofai_report` adında bir araç daha sunun, böylece model bunun sıkışıp kaldığını söyleyebilir. Çağrı mevcut oturum ve aracıda bir `self_report` olayını `source: "sdk"` ile kaydeder ve `Recorded.` yanıt verir. Kategoriler için [Kendi Raporları](/tr/self-reports) bakın.
+
+Çerçeve ile, alt yolundan hazır araçları ekleyin:
+
+```ts
+import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
+await generateText({ model, prompt, tools: { failproofai_report: selfReportTool(), ...tools } });
+
+import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/core
+createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
+```
+
+`@failproofai/sdk/mastra` ve `@failproofai/sdk/llamaindex` aynı `selfReportTool()`'u dışarı aktarır. Sağlayıcı SDK ile doğrudan:
+
+```ts
+const tools = [failproofai.openaiTool(), ...yours];   // or openaiResponsesTool(), anthropicTool()
+const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallId: call.id });
+if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
+```
+
+`handleToolCall` herhangi bir başka araç için `null` döndürür ve asla fırlatmaz. `failproofai.selfReport(category, detail)` kendi kodunuzdan bir rapor kaydeder, `failproofai.selfReportSpec()` herhangi bir başka araç biçimi için `{ name, description, inputSchema }` döndürür ve `failproofai.isSelfReportTool(name)` çağrıyı UI'nuzde gizlemenize izin verir. Kategoriler `~/.failproofai/self-report.json`'dan gelir, yoksa altı varsayılan. Edge derlemeleri aynı araçları sunmak, `Recorded.` yanıt vermek ve hiçbir şey kaydetmemek.
+
+## Değerlendirmeler
+
+```ts
+import { Evaluator, EvalResult, Score } from "@failproofai/sdk/evaluator";
+
+export const app = new Evaluator({ name: "my-evals", version: "1" });
+
+app.eval("tool_success_rate", { version: "1" }, (session) => {
+  const results = session.eventsOfType("tool_result");
+  const failures = results.filter((event) => event.payload.error != null).length;
+  return new EvalResult({
+    score: new Score(results.length === 0 ? 1 : 1 - failures / results.length),
+    reasoning: `${failures} of ${results.length} tool calls failed`,
+  });
+});
+```
+
+```bash
+FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
+  npx failproofai-evaluator ./my-evals.js
+```
+
+Protokol, işçi ayarları ve sonuç türleri için [Evaluator SDK referansı](/tr/reference/evaluator-sdk) bölümüne bakın.
+
+<Warning>
+  **Bir değerlendirme verim sağlamalıdır.** Asla döndürmeyen senkron bir işlev Node'in sahip olduğu tek iş parçacığını engeller ve hiçbir zaman ayarlanamamış zamanlama. `async` değerlendirmeleri yazın.
+</Warning>
+
+## Sizin işleminize ne yapmayacağı
+
+| | |
+| --- | --- |
+| **Aracı döngünüzü engelle** | Olaylar bellek içi kuyruğa gider; bir zamanlayıcı onları yazar. Zamanlayıcı `unref`'dir, bu nedenle bu paketi içe aktarmak bir komut dosyasını asla çıkmaktan durdurmuyor. |
+| **Sınır olmadan büyü** | Kuyruk sayı ve ölçülen bayt *ve* ile kapaklanır. Her biri geçtikten sonra, en eski olaylar atılır ve uyarı söyler — telemetri kesintisi OOM öldürüsü olmaz. |
+| **İşlemi aşağı götür** | Bir kodlanamayan olay yalnız düşürülür, etrafındaki toplu iş değil. Çarptırıcı bir getter, dairesel bir referans, bir `BigInt`, yalnız bir vekil: her biri yayılmış yerine işlenmiş. |
+| **Yarı yazılmış toplu iş bırak** | İçerik yapı değiştirilmeden önce `fsync`olur, dizin sonra `fsync`olur ve başarısız yazılış geçici dosyasını temizler. |
+| **Transkriptleri okunabilir bırak** | Toplu işler `0700` dizin içinde `0600` olur. Amaçlar, istemler, araç argümanları ve araç çıktısı taşır. |
+| **Kimlik bilgileri gönder** | API anahtarları, jetonlar, JWT'ler, taşıyıcı başlıkları ve gizli şekilli atamalar disk'e ulaşmadan önce redakte edilir. Daemon yükleme öncesinde yeniden redakte eder. |

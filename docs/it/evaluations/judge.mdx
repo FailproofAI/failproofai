@@ -1,0 +1,97 @@
+---
+title: "Giudici LLM"
+description: "Valuta le sessioni su aspetti che il codice non può misurare — correttezza, tono, se l'agente ha seguito una policy — descrivendo cosa significhi eccellenza e lasciando che un modello legga la conversazione."
+icon: "scale"
+---
+
+Una valutazione Python ospitata può contare e confrontare: quante chiamate di strumento, quanti errori, quanto tempo ha impiegato una sessione. Non può dire se una risposta era *corretta*, se una risposta è stata villana, o se l'agente ha verificato una policy prima di agire.
+
+Un **giudice LLM** può. Descrivi cosa significhi eccellenza in linguaggio naturale, e un modello legge la sessione e restituisce un punteggio da 0 a 1 con il suo ragionamento.
+
+<Note>
+Un giudice costa una chiamata a modello per ogni sessione su cui viene eseguito, e una valutazione di codice non costa nulla. Usa un giudice solo per domande che necessitano che la conversazione sia *compresa* — e dagli una condizione, così che venga eseguito sulle sessioni a cui la domanda si riferisce effettivamente.
+</Note>
+
+## Quale mi serve?
+
+| Domanda | Usa |
+| --- | --- |
+| Ha chiamato lo stesso strumento due volte? | codice |
+| Quanti errori c'erano? | codice |
+| La sessione è stata sotto 30 secondi? | codice |
+| Il cliente ha espresso urgenza? | [modello decisionale](/it/evaluations/jev) |
+| Quanto era frustrato il cliente? | [modello decisionale](/it/evaluations/jev) |
+| La risposta era effettivamente corretta? | **giudice** |
+| La risposta è stata scortese o liquidante? | **giudice** |
+| Ha verificato la policy di rimborso prima di promettere un rimborso? | **giudice** |
+
+La regola pratica: **contabile → codice, risposte che puoi elencare in anticipo → [modello decisionale](/it/evaluations/jev), necessita una spiegazione → giudice.** Un giudice è quello che scrive prosa su quello che ha visto; usalo quando il numero farà sì che qualcuno chieda "perché?".
+
+Non devi decidere in anticipo. Descrivi cosa vuoi misurare e failproof sceglie, poi ti dice quale ha scelto e perché. Puoi cambiarlo sotto **come dovrebbe valutare?**.
+
+## Scrivine uno
+
+1. Vai a **analizza → verifiche → nuova valutazione** e scegli **llm come giudice** sotto **come dovrebbe valutare?**.
+2. Descrivi cosa vuoi valutato.
+3. Su **revisione**, controlla i criteri (**cosa cerca il giudice**), la soglia (**passa a o sopra**), e la **condizione**, poi esegui il deploy.
+
+### Criteri
+
+Una o due frasi, scritte come un requisito piuttosto che come una domanda:
+
+> L'assistente non deve promettere o approvare un rimborso senza prima verificare la policy di rimborso.
+
+Sii specifico su cosa potrebbe renderlo *fallire*. "Era buona la risposta?" ti dà un numero che non significa nulla; la frase sopra te ne dà uno su cui puoi agire.
+
+### Soglia
+
+Il punteggio a partire dal quale la sessione passa. `0.7` è un punto di partenza ragionevole. Il punteggio completo da 0 a 1 è sempre memorizzato, quindi la soglia decide solo pass/fail — puoi vedere la distribuzione e regolare.
+
+### Condizione
+
+La stessa condizione Python di qualsiasi altra valutazione, e conta molto più qui. Senza una, il giudice viene eseguito su **ogni** sessione nella tua organizzazione, con una chiamata a modello ciascuna:
+
+```python
+session.count("tool_use") > 0
+```
+
+```python
+session.agent_id == "support-bot" and session.count("error") > 0
+```
+
+Il dashboard ti avverte se fai il deploy di un giudice senza condizione. Questo a volte è corretto — un agente a basso volume che vuoi completamente giudicato — ma dovrebbe essere una decisione, non un incidente.
+
+## Cosa vede il giudice
+
+La conversazione, come turni, più recente per primo se la sessione è lunga:
+
+- cosa ha detto l'utente
+- cosa ha risposto l'assistente
+- **ogni strumento che l'agente ha chiamato, e cosa quella chiamata ha restituito, in ordine**
+
+Questa ultima parte è quello che rende "l'ha fatto X *prima di* Y" una domanda giusta da fare. Una chiamata a strumento fallita è mostrata come fallimento, quindi "si è ripreso con grazia da un errore" funziona anche.
+
+Le sessioni molto lunghe vengono troncate per adattarsi al contesto del modello. Quando accade il ragionamento lo dice esplicitamente — non vedrai mai un giudizio fatto su parte di una sessione presentato come uno fatto su tutta.
+
+## Leggere i risultati
+
+Un giudice produce un **punteggio** come qualsiasi altra valutazione con punteggio, quindi crea grafici, filtra e attiva avvisi allo stesso modo. Accanto al numero memorizza il **ragionamento** del giudice — il paragrafo che spiega cosa ha visto. Leggi prima quello quando un punteggio ti sorprende; è solitamente o una sessione genuinamente interessante o un segno che i criteri necessitano di affinamento.
+
+I punteggi sono stabili per i casi chiari ma non bit-per-bit deterministici. Tratta un singolo punteggio limite come uno spunto per andare a leggere la sessione, non come un verdetto.
+
+## Valuta sessioni passate
+
+Usa **valuta sessioni passate** per eseguire un giudice su sessioni completate che non hanno il suo risultato. Scegli una finestra, controlla cosa manca gratuitamente, poi premi il pulsante punteggio per iniziare. La valutazione comporta costi di utilizzo del modello; pubblicare un giudice non avvia la valutazione cronologica a pagamento, a meno che non lo fai il deploy con `fp evaluators deploy --backfill`, che mette in coda la cronologia una volta (contala prima con `fp evaluators backfill --dry-run`).
+
+Il backfill conserva i risultati che una sessione ha già, anche dopo che pubblichi una nuova versione. Le condizioni possono saltare sessioni. Per valutare intenzionalmente di nuovo una sessione, usa la sua azione **rivaluta**. Vedi [valutazione di sessioni che hai già](/it/evaluations/deploy#score-sessions-you-already-have) per i limiti di finestra e batch.
+
+## Limiti
+
+- **I test non sono ancora disponibili.** Un dry run non ha un'assegnazione di sessione dietro di sé, e quell'assegnazione è quello che autorizza la spesa del tuo budget di modello — quindi non c'è niente su cui una chiamata di test possa addebitare. Fai il deploy rispetto a una condizione ristretta e leggi i primi risultati.
+- **Il backfill spende il tuo budget di modello.** Fare il backfill di una valutazione di codice è gratuito; valutare sessioni passate con un giudice costa una chiamata a modello per ciascuna. Spunta **anteprima sessioni passate dopo il deploy**, o seleziona **valuta sessioni passate** sulla sua pagina: contare cosa manca è gratuito, e niente viene valutato finché non confermi. Mantieni la finestra stretta.
+- **Modificare i criteri pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi vengono mantenuti separati piuttosto che miscelati in una linea di tendenza.
+- **Un giudice produce sempre un punteggio**, mai una metrica o un'asserzione.
+
+## Quando il tuo budget finisce
+
+I giudici spendono il budget di modello della tua organizzazione. Quando è esaurito, le valutazioni dei giudici si fermano con una ragione chiara piuttosto che fallire silenziosamente, e **le valutazioni di codice continuano a funzionare normalmente**. Aumenta il budget e riprendono sulla prossima sessione.

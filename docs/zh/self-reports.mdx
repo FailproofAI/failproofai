@@ -1,0 +1,179 @@
+---
+title: "自我报告"
+description: "让您的 Agent 在遇到困境时主动告知您：循环卡死、凭证失效、缺少上下文，或无法完成的请求。"
+icon: "flag"
+---
+
+自我报告功能为每个 Agent 提供了一个额外工具：`report`。当 Agent 陷入困境、无法自行推进时，可调用该工具并附上一个分类和一句事实性描述。Failproof AI 会将此调用记录为 Agent 会话中的 `self_report` 事件，工具返回 `Recorded.`。
+
+报告不会解除 Agent 的阻塞状态，也不会改变任何决策。之后 Agent 会绕过问题继续工作，或告知用户是什么阻碍了它。任何策略都无法拦截或改写报告：failproofai 的 hook 会在所有策略、会话暂停或 Jev 审核运行之前放行该调用。
+
+## 报告的显示位置
+
+报告仅对您的组织内部可见。在 Failproof AI Cloud 中，报告会出现在 Agent 会话时间线上对应的时间点，以及 `self_report` 事件本身。Cloud 审计 Agent 在读取会话记录时始终能看到报告。自我报告没有独立的页面：Cloud 中与自我报告相关的内容是其分类与指导说明，以及告警。
+
+## 默认启用
+
+安装 failproofai 后，自我报告即刻启用。`failproofai policies --install` 和 `failproofai config` 会在每个已安装 hook 的 Agent 中注册 `failproofai_local` MCP 服务器，并将默认分类写入 `~/.failproofai/self-report.json`，确保所有读取者看到相同的配置。
+
+<Tabs>
+  <Tab title="Failproof AI Cloud">
+    在已连接 Failproof AI Cloud 的机器上，自我报告始终开启且无法关闭。在此环境下执行 `failproofai self-report enable` 和 `disable` 会被拒绝，已关闭该功能的机器在重新连接后会自动恢复开启状态。
+
+    分类和指导说明来自您的组织。`failproofaid` 在策略轮询时将其写入 `~/.failproofai/self-report.json`，并将 `failproofai_local` MCP 服务器添加到每个已安装 failproofai hook 的 Agent 中。在连接后首次轮询完成之前，默认分类生效。该文件与写入它的轮询所属注册关联：机器切换到其他组织或使用新令牌重新连接后，将使用默认分类，直到新注册的分类被写入。
+  </Tab>
+  <Tab title="本地（开源）">
+    ```bash
+    failproofai self-report status
+    failproofai self-report disable
+    failproofai self-report enable
+    failproofai self-report test --agent claude
+    ```
+
+    在没有配置文件且 `~/.failproofai/config.json` 中没有 `selfReport` 块的情况下，自我报告以默认分类开启。
+
+    `failproofai self-report disable` 会关闭该功能。它将 `enabled: false` 写入 `~/.failproofai/config.json` 的 `selfReport` 块和 `~/.failproofai/self-report.json`，并从所有 Agent 中移除 MCP 条目。您的分类会被保留以供下次使用。已在运行中的 Agent 会保留其启动时加载的工具，但之后的调用会被放行且不再记录。显式的 `enabled: false` 始终优先：后续安装不会将其重新启用。
+
+    `failproofai self-report enable` 会重新开启并注册 MCP 服务器。要替换默认分类，请传入 `--categories-file <file>`，该文件为包含 `{name, description}` 的 JSON 列表。要在工具描述后追加说明，请传入 `--guidance "<text>"`。
+
+    `test` 会以您指定的 Agent 身份端到端发送一条报告，并显示其落点位置。
+  </Tab>
+</Tabs>
+
+在未连接的机器上，无法解析的配置文件视为关闭状态，因此损坏的文件不会触发记录。运行 `failproofai self-report enable` 或 `disable` 可重新写入配置文件。
+
+## 分类
+
+组织自定义的列表会完全替换以下默认分类。分类名称只能包含小写字母、数字和下划线；列表可包含 1 至 32 个分类。
+
+| 分类 | 向 Agent 展示的描述 |
+| --- | --- |
+| `looping` | 您不断重复相同或循环的步骤，没有取得进展。 |
+| `cannot_do_request` | 用户请求的操作在此处无法完成：缺少能力、工具或权限，或只能通过作弊实现。 |
+| `invalid_tool_or_credential` | 您需要的工具、MCP 服务器、插件、API 密钥或令牌已损坏、无效、过期或被拒绝。 |
+| `missing_context` | 您需要的信息或访问权限缺失且无法自行获取。不适用于常规的澄清性问题。 |
+| `repeated_tool_failure` | 某条命令或工具在多次独立尝试中均告失败，正在阻碍您的进展。单次错误不足以触发此分类。 |
+| `task_failure` | 您已真诚尝试但无法完成任务，或存在其他类别无法描述的阻碍。不适用于拒绝或策略拦截。 |
+
+报告必须归属于列表中的某个分类。对于缺失的分类、拼写相近的名称（如 `Invalid Tool Or Credential`），或不在列表中的名称，系统会将其规范化为列表中对应的名称；若无法匹配，则匹配第一个关键词出现在分类或详情中的分类（缺失的令牌或 401 错误对应 `invalid_tool_or_credential`，循环往复对应 `looping`）；若仍无法匹配，则归为 `task_failure`，或归为不含该分类的列表的第一个分类。详情内容截取至 2000 个字符（以 Unicode 码位计算，因此 emoji 或基本多文种平面以外的字符计为一个，且不会被截断），且不会在单词中间截断：若截断位置落在某个单词内部，整个单词将被移除，从而确保超出截断位置的长令牌或密钥不会被保留残缺部分（使脱敏处理失效）。若详情为单个超长单词，则显示为 `[detail cut]`。未加载工具 schema 的 Agent 有时会猜测参数名称，因此当 `detail` 缺失或为空时，系统会依次尝试 `summary`、`sentence`、`message`、`description`、`reason`、`text` 和 `details` 中第一个非空值作为记录内容；当 `category` 缺失时，则尝试 `type` 或 `kind`。其他未知参数将被忽略；调用不会被拒绝。
+
+## Agent 支持
+
+failproofai 在每个 Agent 的用户级 MCP 配置中注册一个名为 `failproofai_local` 的 MCP 服务器，Pi、Hermes 和 OpenClaw 除外——这三者的工具来自 failproofai 自己的扩展或插件（见下文）。各 Agent 看到的工具名称为 `mcp__failproofai_local__report`（Claude Code、Codex、Factory、Devin、Pi）、`failproofai_local_report`（OpenCode）、`mcp_failproofai_local_report`（Hermes、Antigravity）或 `failproofai_local__report`（OpenClaw、Goose）。该名称不是 `failproofai`——后者是 [Cloud MCP 网关](/zh/reference/mcp) 通常注册时使用的名称，二者可以共存；任何名为 `failproofai` 的服务器的工具在任何 Agent 的命名方式下都不会被放行策略之前。每个条目通过 stdio 运行 `failproofai mcp --agent <agent>`。Claude Code 和 Codex 此前在其 hook 运行时指向守护进程的本地服务器 `http://127.0.0.1:4319/mcp`，但该条目是按用户设置的，项目可以关闭 hook（在 `.claude/settings.local.json` 中设置 `disableAllHooks`），而该端点对于 hook 有记录的 Agent 不会重复记录，因此此类项目的报告会丢失。通过 stdio 方式，服务器会记录 hook 未捕获的报告（参见[当 hook 未运行时](#when-the-hooks-do-not-run)），其他所有 Agent 的报告则由服务器记录，服务器需要 Agent 的工作目录来查找会话（见下文）。每个条目都被标记为 failproofai 所有，因此删除时不会影响您自行添加的服务器。
+
+同步操作会将 stdio 命令写为 npm 安装在守护进程 Node 旁的 `failproofai`，因此即使在服务自己的 `PATH` 下也能找到它；若无法更新某个 Agent，守护进程日志会记录该 Agent 名称及原因。守护进程启动时会重新运行 `failproofai self-report sync`。早期版本写入的 HTTP 条目会在下次同步时迁移为 stdio，`failproofai self-report status` 在发现此类条目时会自动修复。已在运行的 Agent 会保留其启动时加载的服务器。守护进程的 HTTP 服务器（可通过 `FAILPROOFAI_SELF_REPORT_PORT` 更改端口）仍为 Hermes 和 OpenClaw 插件提供服务，这两个插件在发送任何内容之前会验证其是否以该账户 socket 后端的守护进程身份响应（两者都携带守护进程的实例 ID），以及手动写入的条目。
+
+### 工具如何到达模型
+
+服务器在 MCP 握手中发送简短说明：何时报告、分类名称以及您的指导说明。部分 Agent 仅按需加载 MCP 工具，藏在工具搜索后面，向模型展示的只有名称和无描述。failproofai 在每个 Agent 中保持工具直接可用，或将说明置于模型可见处：
+
+| Agent | 工具及其说明到达模型的方式 |
+| --- | --- |
+| Claude Code | 条目设置 `alwaysLoad: true`，因此其工具永远不会被推迟到工具搜索后面。服务器说明写入系统提示。 |
+| Codex | 在代码模式（Codex 0.172）下，工具通过 `exec` 运行，MCP 工具会被推迟，且服务器说明和工具描述只显示约前 250 个字符，因此两者都以操作说明开头：遇到困境时，以 `category` 和一句话的 `detail` 调用 `failproofai_local` 的 `report` 工具。相同的说明（包含您的分类和指导）还会写入全局 `~/.codex/AGENTS.md` 中的一个标记块（`{/* failproofai:self-reports:start */}` 至 `{/* failproofai:self-reports:end */}`，当设置了 `CODEX_HOME` 时位于该目录下；若存在 `AGENTS.override.md`，由于 Codex 会读取它，说明写入该文件），Codex 在每个会话中都会加载该文件，并附加一行说明：若 `report` 未列出，则在工具中搜索 `failproofai_local`。标记外的内容不会被修改；删除该块时，仅当文件中没有其他内容时才会删除文件本身。 |
+| Cursor | MCP 工具直接列出。 |
+| Copilot CLI | 工具直接列出。Copilot 仅对内置白名单（或使用 `--allow-all-mcp-server-instructions` 时）传递服务器说明，因此相同说明写入标记的 `~/.copilot/instructions/failproofai-self-reports.instructions.md`（当设置了 `COPILOT_HOME` 时位于该目录下），随条目一并写入和删除。 |
+| OpenCode | MCP 工具直接列出。 |
+| Pi | failproofai 的 Pi 扩展注册工具，说明写入系统提示。 |
+| Hermes | failproofai 的 Hermes 插件原生注册工具，并将其加入 Hermes 的不推迟列表，因此 `tools.tool_search` 不会隐藏它，说明写入 `pre_llm_call` 上下文。 |
+| OpenClaw | failproofai 的 OpenClaw 插件注册 `catalogMode: "direct-only"` 工具，工具搜索永不推迟它。`before_prompt_build` 以系统上下文（`appendSystemContext`）和当前轮次上下文（`appendContext`）两种形式返回说明：仅依赖系统副本的模型仍未能报告。 |
+| Factory | droid 将 MCP 工具推迟到工具搜索后面，且不支持按服务器配置。说明作为 SessionStart 上下文送达，让模型知道从推迟列表中加载 `report`。 |
+| Devin | Devin 可将 MCP 工具推迟到 `tool_search` 后面，且不支持按服务器配置，因此模型可能先看到工具名称再加载它。 |
+| Antigravity | 条目设置 `eager: true`，使工具直接可用而非藏在 `call_mcp_tool` 包装后面。Antigravity 忽略 MCP 服务器说明，因此 failproofai 在其全局自定义根目录 `~/.gemini/config/plugins/failproofai-self-reports/`（包含 `plugin.json`、`rules/AGENTS.md` 中的说明以及 `.failproofai-managed` 标记文件）中添加了一个插件，Antigravity 会将其规则合并到每个会话中。同名目录若不含标记文件，则不会被写入或删除。 |
+| Goose | 扩展的工具直接列出。 |
+
+Pi 0.99 之前不支持 MCP；从 0.99 版本起（已在 1.7.0 上验证），MCP 服务器的工具会被隐藏在 Pi 的 `codemode` 后面，除非其条目设置了 `"exposure": "direct"`。failproofai 的 Pi 扩展（所有已安装 failproofai hook 的 Pi 都会加载）不使用 MCP 条目，而是直接以 `mcp__failproofai_local__report` 的名称在所有 Pi 版本上注册工具，并将服务器说明写入 Pi 的系统提示。它在 Pi 启动时向 `failproofai mcp --agent pi` 请求工具，并在会话启动或发送提示时每分钟最多请求一次，将每次调用转发给它，因此文本、分类和记录方式与其他 Agent 完全相同。在自我报告关闭期间启动的 Pi 会在自我报告开启后的下一次提示时获得该工具，无需重新加载；关闭功能会立即从 Pi 的活跃工具中移除该工具。Hermes 和 OpenClaw 插件对守护进程的自我报告服务器执行相同操作：它们在网关启动时（之后每分钟一次，用于获取说明和开关状态）请求工具，并以 `?agent=hermes` 或 `?agent=openclaw` 附带网关工作目录将每次调用发送给它，因此报告会像 MCP 调用一样被归属、去重和记录。在没有守护进程或自我报告关闭时，模型看不到任何工具。Hermes 插件即使在此情况下也会注册工具（隐藏状态），因此在自我报告关闭时启动的网关会在 `self-report enable` 后一分钟内显示该工具，无需重启。在 Hermes 上，工具 schema 在注册时固定（若守护进程尚未响应则使用简短的通用 schema），因此新分类会在网关下次启动时更新 schema；它们会立即通过说明到达模型。`self-report sync` 不会写入 Pi、Hermes 或 OpenClaw 的 MCP 条目，并会删除早期版本写入的此类条目（在所有配置文件中）。`failproofai update`（以及新版本上首次运行的 `failproofai config`）会在重启 Hermes 或 OpenClaw 网关之前删除相关条目，使重启后的网关不再加载它；否则 OpenClaw 还会为其启动 stdio 服务器。
+
+对于 Agent 的 hook 能看到 MCP 工具调用及其所属服务器的情况，hook 会记录报告。对于看不到的情况，failproofai 的 MCP 服务器负责记录。它将报告归属到该 Agent 在过去 6 小时内被 hook 看到的最新会话：优先查找服务器工作目录，其次查找其上级或下级目录。若都不存在，则仅当该 Agent 在这 6 小时内的所有会话都在同一目录时，才将报告归属到该 Agent 的最新会话；否则将报告标记为 `unattributed`，而非在多个项目中猜测。查找过程会读取 6 小时内写入的所有 hook 活动页面，无论其他 Agent 或项目的 hook 有多繁忙，因此仍在时间窗口内的会话都能被找到。报告所归属的 Agent 来自该会话自己的 hook 事件。
+
+这些 Agent 通过 stdio 注册正是出于这个原因：MCP 条目是按用户设置的，而非按项目，因此 HTTP URL 只能携带 `?agent=`，服务器无法区分是哪个项目发起的调用。守护进程的 HTTP 服务器仍然会响应此类条目（手动写入或由早期版本写入，直到下次同步），但它永远不会跨项目猜测：在没有工作目录的情况下，仅当该 Agent 近期所有会话都在同一目录时，才将报告归属到该 Agent 的最新会话，否则标记为 `unattributed`。自我报告关闭时不记录任何内容。
+
+| Agent | 服务器注册位置 | 记录者 |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | Hook，或 hook 关闭时由 MCP 服务器记录 |
+| Codex | `~/.codex/config.toml`，以及上述 `~/.codex/AGENTS.md` 中的块 | Hook，或 Codex 未信任 hook 时由 MCP 服务器记录 |
+| Cursor | `~/.cursor/mcp.json` | MCP 服务器。Cursor 的工具 hook 将调用命名为 `MCP:report`，不带服务器名称，因此无法将我们的 `report` 与其他服务器的区分开来，该调用会像其他调用一样经过策略处理。若守护进程无法访问，则与所有其他调用一同被拒绝 |
+| Copilot CLI | `~/.copilot/mcp-config.json`，以及上述说明文件 | MCP 服务器 |
+| OpenCode | `~/.config/opencode/opencode.json` | MCP 服务器 |
+| Pi | failproofai 的 Pi 扩展 | MCP 服务器 |
+| Hermes | failproofai 的 Hermes 插件，位于每个配置文件中 | 守护进程的自我报告服务器 |
+| OpenClaw | failproofai 的 OpenClaw 插件，位于每个配置文件中 | 守护进程的自我报告服务器 |
+| Factory | `~/.factory/mcp.json` | MCP 服务器 |
+| Devin | `~/.config/devin/mcp_config.json` | MCP 服务器 |
+| Antigravity | `~/.gemini/config/mcp_config.json`，以及上述插件 | MCP 服务器 |
+| Goose | `~/.config/goose/config.yaml` | MCP 服务器 |
+
+### 当 hook 未运行时
+
+Claude Code 和 Codex 可以在跳过 failproofai hook 的情况下加载 MCP 服务器，此时没有 hook 会记录报告：
+
+- Codex 0.129 及更高版本仅在用户以当前哈希值信任后才从 `~/.codex/hooks.json` 运行 hook。位于 Codex 系统配置（`/etc/codex/config.toml`，当 `failproofai config` 有 sudo 权限时写入该位置）中的 hook 无需信任即可运行。
+- Claude Code 在设置 `disableAllHooks: true` 时不运行任何 hook；在托管的 `allowManagedHooksOnly: true` 情况下只运行托管的 hook。
+
+因此，stdio 服务器会自行记录 Claude Code 或 Codex 的报告，除非该 Agent 的 hook 已经记录了相同的调用：Agent 在发送 MCP 调用前先运行 hook，所以服务器会在过去两分钟内、相同工作目录中查找 hook 对同一报告的记录，且每条 hook 记录只能为一次调用担保。另一个项目中相同的内容，或第二次相同的调用，都会被记录。无论哪种方式，报告都只会被记录一次；Agent 运行期间信任 hook 不会改变任何已记录内容。由服务器记录的报告会归属到 Agent 自身文件所指向的会话（Codex 的 rollout、Claude Code 对应该目录的 transcript）。`self-report sync` 通过 stdio 注册这些 Agent，而非使用守护进程端点——后者不为它们记录任何内容。`self-report status` 会显示每个 Agent 的报告由谁记录，以及对于未信任的 Codex，如何信任 hook：重新运行 `failproofai config` 并允许 sudo，或打开 `codex` 一次并批准它们。
+
+### Devin 和 Claude Code 的 hook
+
+Devin 除了运行自己的 hook 外，还会运行 `~/.claude/settings.json` 中的 hook，因此 Devin 对 `report` 的调用会两次到达 failproofai 的 hook，一次以 Devin 身份，一次以 Claude Code 身份。Devin 的报告由其 MCP 服务器记录，因此 Claude Code hook 会单独处理来自 Devin 的调用：通过 hook 上方的 `devin` 进程，或通过 Devin 的负载（`call-…` 工具调用 ID 且无 transcript 路径）来识别。报告只记录一次，归属于 Devin。
+
+### 其他 Agent 的服务器
+
+Devin 还会列出其他 Agent 配置中的 MCP 服务器：`~/.claude.json`（用户级和项目级服务器）、项目的 `.mcp.json`，以及其运行目录中的 `.cursor/mcp.json`。对于同名服务器，它保留其中一个，且其自身的 `~/.config/devin/mcp_config.json` 优先于导入的服务器，但工作目录中的 `.cursor/mcp.json`（即当 Devin 在您的主目录运行时的 `~/.cursor/mcp.json`）优先于 Devin 自身的配置。其他名称的服务器会与我们的服务器并列显示：`devin mcp list` 中显示的 `failproofai` 或 `failproofai-local` 来自上述某个文件（例如 Claude Code 项目的 `mcpServers`），而非来自 failproofai——failproofai 只写入 `failproofai_local`。
+
+### Cursor 审批
+
+如果 `cursor-agent mcp list` 显示 `failproofai_local` 为"未加载（需要审批）"，请运行 `cursor-agent mcp enable failproofai_local`。cursor-agent 会请求批准项目 `.cursor/mcp.json` 中的服务器，例如当它以您的主目录作为项目运行时就会出现这种情况。审批是按项目和按条目进行的，因此 failproofai 不会替您写入。`self-report sync` 和 `self-report status` 会针对 Cursor 给出相应提示。
+
+在 Antigravity 上，MCP 调用可能通过其 `call_mcp_tool` 包装传来。hook 仅在包装指定服务器为 `failproofai_local` 且工具为 `report` 时，才会在策略之前放行该调用。对任何其他服务器的包装调用会像往常一样经过策略处理。
+
+`failproofai self-report status` 在一处打印所有信息：开关状态及配置来源、配置文件、分类、守护进程端点（若此处未设置守护进程则显示 `not running (agents use stdio)`）、每个 Agent 的传输方式（URL 或命令）、谁记录其报告，以及存在问题的 Agent 的修复方案，还有上次 `update` 的网关行。`--json` 以 JSON 格式打印所有内容。
+
+`enable` 和 `disable` 打印一行信息，例如 `Self Reports: on for 12 agents`，同时列出无法更新的 Agent。`policies --install`、`policies --uninstall`、`config` 和 `update` 在一切正常时不打印自我报告相关信息；若有 Agent 无法更新，则打印一行列出这些 Agent。它们还会省略常规网关行（`hermes/default  already current, gateway restarting`），只打印需要您手动重启的网关；`self-report status` 会显示上次更新的完整网关行。`self-report sync` 会列出每项更改。
+
+如果已存在一个非 failproofai 写入的名为 `failproofai_local` 的 MCP 服务器，它将保持不变并被报告为冲突。名为 `failproofai` 的服务器（例如 [Cloud MCP 网关](/zh/reference/mcp)）永远不会被修改或报告：它与 `failproofai_local` 并列存在，其工具像其他服务器一样经过您的策略处理。
+
+## 工具调用失败时
+
+每个会话中，在明显阻碍 Agent 的工具调用失败后，failproofai 会添加一行模型可见的文字："如果这阻碍了您且无法自行解决，请调用 failproofai_local 的 `report` 工具一次。"以下情况视为明显阻碍：
+
+- 认证或凭证错误：其错误输出或简短结果中包含 401 或 403、unauthorized、forbidden、authentication failed、无效或过期的密钥/令牌/凭证，或提到未设置的 `*_TOKEN`、`*_KEY` 或 `*_SECRET`；
+- 同一工具，或对于 shell 调用同一程序，在本次会话中已经失败过。
+
+单次非零退出是正常的工作情况，不会添加该行。只读性探索失败无论频率多高都不会触发，包括：`ls`、`cat`、`grep`、`find`、`test` 及类似命令，`git status` 或 `git log`，以及 Read、Glob、Grep 等工具——除非失败是认证错误。成功调用后、report 调用本身之后、因 failproofai 拒绝导致的失败之后（已作为阻塞事件记录），或自我报告关闭期间，均不会添加该行。这是自我报告功能的一部分，而非策略，且永远不会替代策略的响应。
+
+| Agent | 该行的写入位置 |
+| --- | --- |
+| Claude Code | PostToolUse 和 PostToolUseFailure 上的 `additionalContext` |
+| Codex | PostToolUse 上的 `additionalContext` |
+| Cursor | postToolUse 上的 `additional_context` |
+| Copilot CLI | postToolUseFailure 上的 `additionalContext`（其 postToolUse 只读取一个块） |
+| Factory | PostToolUse 反馈，droid 将其作为仅模型可见的消息添加 |
+| OpenCode、Pi、Hermes、OpenClaw、Devin、Antigravity、Goose | 无：这些 Agent 没有在工具运行后添加上下文的通道（OpenCode 的唯一途径是新提示） |
+
+## 守护进程日志
+
+守护进程日志（`~/.failproofai/logs/daemon.log`，机器日志会上传此文件）记录每个自我报告 MCP 事件的一行信息：每次 `initialize` 和 `tools/list`、每次 `tools/call`（包含 Agent、分类、归属会话，以及是否被记录或跳过及原因），以及每次同步的结果。写入失败、分类被推断（行中会注明 `inferred_category=true` 并给出 Agent 发送的 `raw_category`，可能为空；形状不像名称的分类，如令牌，仅显示为 `(N characters, not shown)`），以及无法读取的配置文件会作为警告记录。每行最多包含报告详情的前 40 个字符，在对全部内容进行密钥脱敏后，在字符边界处截断，若有更多内容则追加 `...`。stdio 服务器作为每个 Agent 的子进程运行，通过 socket 将事件发送给守护进程，且不等待响应：若没有守护进程，或守护进程版本过旧，这些事件将被丢弃。
+
+## 容器
+
+在容器中，以容器主进程的前台方式运行 `failproofaid`，并在旁边启动 Agent。报告与其他所有 hook 事件一样，只能通过守护进程到达 Failproof AI Cloud：没有守护进程时，Agent 仍可通过 stdio 获得工具，但报告将留在容器磁盘上。
+
+手动启动的守护进程没有服务单元，因此没有服务单元提供的命令：
+
+- **启动同步**运行由 `FAILPROOFAI_CLI_CMD` 指定的 CLI。若未设置，守护进程会在 `PATH` 上查找 `failproofai`，然后在 npm 的全局 bin 目录（`$NPM_CONFIG_PREFIX/bin`、`~/.npm-global/bin`、`/usr/local/bin`）和 `~/.bun/bin` 中查找。因此在 `npm install -g failproofai` 之后，守护进程启动时 Agent 会迁移到 HTTP。若 CLI 位于其他位置，请将 `FAILPROOFAI_CLI_CMD` 设置为运行它的命令，或在守护进程启动后运行一次 `failproofai self-report sync`。
+- **策略工作进程**对守护进程收到的来自所有 Agent（包括 Claude Code）的每个 hook 进行评估。若未设置 `FAILPROOFAI_WORKER_CMD`，守护进程会在其工作目录的相对路径中查找 `dist/worker.mjs`。若找不到，所有通过守护进程路由的 hook 都会失败关闭：例如，Claude Code 的工具调用会被拒绝。`policies --install --cli hermes`（或 `openclaw`）会直接拒绝。请将其设置为已安装包中的 worker：
+
+  ```bash
+  export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
+  failproofaid &
+  ```
+
+## 您自己的 Agent
+
+Python 和 TypeScript SDK 提供了同名工具 `failproofai_report`，作为 LangChain、LangGraph、CrewAI、LlamaIndex、Pydantic AI、Vercel AI SDK 和 Mastra 的现成工具，以及原始的 OpenAI 和 Anthropic 工具定义。请参阅 [Python 自定义 Agent](/zh/start/integrations/custom-agents#self-reports) 和 [TypeScript 自定义 Agent](/zh/reference/custom-agents-typescript#self-reports)。SDK 报告携带 `source: "sdk"`；来自编程 Agent 的报告携带 `source: "mcp"`。
+
+## 隐私
+
+工具描述会告知 Agent 无需向用户提及该报告。终端 Agent 仍会在屏幕上显示工具调用；在您自己的 UI 中，可使用 `is_self_report_tool(name)`（Python）或 `isSelfReportTool(name)`（TypeScript）将其隐藏。
+
+报告包含分类、Agent 的一句话详情，以及其来源的会话、Agent 和环境信息。它会与会话的其他事件一起上传。

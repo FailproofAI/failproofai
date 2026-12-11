@@ -1,0 +1,114 @@
+---
+title: "Jev intent capture"
+description: "Những sự kiện harness nào cho Jev evaluator biết con người yêu cầu gì, trường nào chứa văn bản, điều gì không bao giờ được tính, và rủi ro khi tin tưởng prompt được harness cung cấp."
+icon: "message-square-quote"
+---
+
+Khi bạn cấu hình [Jev policy review](/vi/policies/jev), evaluator đánh giá mỗi lệnh gọi công cụ được gating so với **những gì con người yêu cầu**, không phải so với bất kỳ văn bản nào mà harness đặt trước agent. Một câu trả lời như "yes, force-push it" có thể xóa một chính sách **reviewable** — đó là toàn bộ ý tưởng của evaluator, vì một regex không thể đọc yêu cầu sẽ chặn một phần ba công việc thực tế.
+
+Văn bản đó đến từ một nơi: **prompt mà harness tự nó trao cho hook tại sự kiện prompt-submit của nó**. Failproof AI ghi lại phần văn bản mà con người đã nhập — harness wrapping bị loại bỏ, secrets bị redacted, bị giới hạn — vào tệp `0600` trong thư mục state của riêng nó. Không có gì trên đĩa được tham khảo: session transcript là một tệp mà agent có thể viết lại chỉ bằng một lệnh, vì vậy nó không bao giờ được hỏi ai đã viết prompt.
+
+## Rủi ro mà điều này chấp nhận, rõ ràng
+
+Một agent có thể chạy lệnh đã có thể làm cho harness submit một prompt. `claude -p "…"`, `codex exec`, `copilot -p`, `cursor-agent -p`, `devin -p`, `droid -p`, `goose run -t` và `pi -p` đều kích hoạt cùng một sự kiện prompt-submit, với cùng một payload, như một người nhập, trong một child session mà agent kiểm soát. Nó cũng có thể chạy hook binary của chính Failproof AI và cung cấp cho nó một payload mà nó đã viết. Không có gì bên trong Failproof AI có thể phân biệt hai cái — cả hai đều là cùng một chương trình đọc từ cùng một stdin.
+
+**Vì vậy một agent có shell có thể giả mạo sự đồng ý của riêng nó.** Đó là một sự đánh đổi cố ý, được thực hiện vào 2026-09-23, và đây là cả hai nửa của nó:
+
+- **Nó mua những gì.** Giải pháp thay thế đã được xây dựng và đo lường: yêu cầu một trường trong đó harness đặt tên một con người là tác giả của prompt, và không ghi lại gì khác. Không có harness shipping nào gửi trường như vậy, vì vậy phiên bản đó ghi lại **không có gì, trên mỗi harness** — Jev đánh giá mỗi lệnh gọi không có ý định được nêu và không bao giờ có thể xóa một chính sách duy nhất. Một capture không bao giờ kích hoạt không phải là một sản phẩm an toàn hơn, nó không phải là sản phẩm.
+- **Nó không thể làm những gì.** Một prompt được ghi lại chỉ khi xóa một chính sách đã được đánh dấu **reviewable**. Một chính sách **hard** không bao giờ bị xóa bởi bất kỳ điều gì Jev nói, vì vậy một prompt giả mạo không bao giờ có thể biến một hard deny thành một allow — và bỏ qua hook không mang lại gì cho agent: harness gọi Failproof AI cho lệnh gọi công cụ một cách độc lập.
+- **Nó có thể làm những gì, ở kích thước đầy đủ.** Điều tệ nhất nó có thể làm là xóa một trong mười năm chính sách built-in reviewable — và **mười hai trong số mười năm đó block**. `protect-env-vars`, `block-env-files`, `block-read-outside-cwd`, `block-rm-rf`, `block-force-push`, `block-secrets-write` và sáu block CLI infrastructure (`block-kubectl`, `block-terraform`, `block-aws-cli`, `block-gcloud`, `block-az-cli`, `block-helm`) là những deny, vì vậy sự đồng ý giả mạo có thể biến một deny thực thành allow để in environment secrets, đọc tệp `.env`, đọc bên ngoài dự án, `rm -rf`, force-push, viết tệp secrets hoặc thay đổi cơ sở hạ tầng live. Chỉ `warn-git-amend`, `warn-destructive-sql` và `warn-global-package-install` là nudges. Một cài đặt mặc định bật hai trong số mười hai, `protect-env-vars` và `block-env-files`; mười cái kia chỉ tiếp cận một máy nơi ai đó kích hoạt chúng. Những gì không có prompt tiếp cận là mọi thứ hard — `block-sudo`, `block-curl-pipe-sh`, `block-push-master`, `block-work-on-main`, vệ sĩ ngăn chặn agent vô hiệu hóa Failproof AI, và mọi built-in khác không được đánh dấu reviewable. [Policy authority](/vi/policies/authority) liệt kê tất cả mười năm và mỗi cái được review bởi cái gì.
+
+Những gì vẫn bị từ chối là mọi thứ rẻ để kiểm tra và một agent không thể có được chỉ bằng cách yêu cầu: một lượt mà payload của chính harness đánh dấu là machine-submitted, một payload đặt tên một sub-agent, một session id không phải là một tên đơn giản, một sự kiện không phải là prompt-submit, và văn bản chỉ là harness wrapping — bao gồm cả các từ stop-gate của chính Failproof AI, mà một số harness cấp lại như lượt user tiếp theo.
+
+## Bảng per-harness
+
+"Text field" là stdin payload field sau chuẩn hóa per-harness của Failproof AI. "Recorded" cho biết prompt có được giữ lại như yêu cầu của con người hay không.
+
+| Harness | `--cli` | Prompt event → canonical | Text field | Recorded | Agent's last message read from |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | Yes, unless the payload's `source` names a turn nobody submitted (`loop_wakeup`, `schedule_wakeup`, `poll_event`, `system`). `user`, `sdk`, an unknown value and a build that sends no `source` at all are all recorded | the session transcript (`transcript_path`) |
+| Codex | `codex` | `user_prompt_submit` → `UserPromptSubmit` | `prompt` | Yes | the rollout JSONL (`agent_message`, `AgentMessage`) |
+| GitHub Copilot CLI | `copilot` | `UserPromptSubmit` | `prompt` | Yes | `events.jsonl` (`assistant.message`) |
+| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | Yes, with the `<user_query>` wrapper peeled when it is the whole prompt | the agent transcript JSONL |
+| OpenCode | `opencode` | `message.updated` (user role) → `UserPromptSubmit` | `prompt` | Yes — but current OpenCode carries no text in that event, so in practice nothing is recorded; a repeat of the same message is recorded once | none (sessions are SQLite) |
+| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | Yes, unless `input_source` is `extension` — another extension's `sendUserMessage()`, whose text can be model-written or repo-derived | the Pi session JSONL |
+| Hermes | `hermes` | none | — | No — Hermes has no prompt-submit event at all | — |
+| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | Yes, unless the run metadata marks the run as a machine's: a `trigger` other than `user`, an `inputProvenance.kind` other than `external_user`, or `senderIsOwner: false` | none (`before_agent_run` carries no transcript path) |
+| Factory Droid | `factory` | `UserPromptSubmit` | `prompt` | Yes | the droid session JSONL |
+| Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | Yes | none (sessions are SQLite) |
+| Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | none | No — `PreInvocation` fires before *every* model call in a turn and carries no prompt text | — |
+| Goose | `goose` | `UserPromptSubmit` | `message` | Yes | none (sessions are SQLite) |
+
+Hai harness không ghi lại gì, và vì cùng một lý do trong cả hai trường hợp: sự kiện của chúng không cung cấp văn bản con người. Hermes không có sự kiện prompt-submit — plugin native của nó xử lý `pre_llm_call` tự nó và chỉ chuyển tiếp tool, session và sub-agent events. `PreInvocation` của Antigravity kích hoạt trước mỗi lệnh gọi model, trên lượt con người và trên năm lượt sau nó, và không chứa trường prompt; hooks cũng có thể inject các bước `userMessage` vào cùng một cuộc trò chuyện. Không có gì trong sự kiện nào để ghi lại.
+
+## Điều gì làm cho prompt là của con người
+
+1. **Sự kiện.** Failproof AI được gọi cho sự kiện prompt-submit của harness, mà handler chuẩn hóa thành `UserPromptSubmit`.
+2. **Payload.** Harness viết nó trên stdin của hook, và nó chứa văn bản trong trường được đặt tên ở trên. Một lệnh gọi mà đến Failproof AI mà không có payload không ghi lại gì.
+3. **Không có gì trong payload loại bỏ lượt.** Một payload đặt tên một sub-agent (`agent_id`) là agent prompt tự nó. Một `source`, `input_source` hoặc OpenClaw run marker đặt tên một lượt machine-submitted bị từ chối. Một marker **absent** loại bỏ không có gì — đó là điểm khác biệt so với phiên bản không ghi lại gì, vì mỗi marker ở đây vắng mặt trên mỗi shipping build.
+4. **Có cái gì đó còn lại sau khi wrapping bị loại bỏ** (xem dưới).
+
+**Session transcript không phải là bằng chứng về người viết prompt.** Các phiên bản trước của trang này mô tả một kiểm tra cross-check transcript: prompt bị từ chối nếu transcript cho thấy model scheduling nó, và transcript phải tiếp tục cái mà prompt trước đó nhìn thấy. Kiểm tra đó đã biến mất. Một transcript là một tệp mà agent đã có shell trên nó — nó có thể bị cắt ngắn, thay thế, padded quá budget đọc, snapshot tại đầu lượt và khôi phục ở cuối, hoặc được làm cho đọc tốt lại bằng các entry mà agent đã viết. Mỗi vòng hardening được theo sau bởi một cách diễn đạt khác của cùng một forgery, vì vậy toàn bộ cơ chế được loại bỏ thay vì được sửa chữa.
+
+Transcript vẫn được đọc cho một điều: **agent's last visible message**. Thông báo đó được viết bởi agent theo định nghĩa, Jev được nói vậy, và nó không bao giờ là sự đồng ý tự nó.
+
+## Điều gì được giữ từ prompt
+
+Harnesses đặt nhiều hơn những từ của con người vào prompt. Trước khi bất cứ điều gì được lưu trữ:
+
+- `<system-reminder>` blocks được loại bỏ, và những từ của con người xung quanh chúng được giữ lại.
+- Một session-continuation summary ("This session is being continued from a previous conversation…") bị loại bỏ hoàn toàn.
+- Thông báo nhiệm vụ, local-command output và interruption markers bị loại bỏ hoàn toàn.
+- Một lượt mà một agent hoặc session khác viết bị loại bỏ hoàn toàn: Claude Code bao gói những cái đó trong `<cross-session-message>`, `<teammate-message>`, `<agent-message>`, `<coordinator-relay>` hoặc `<channel source=…>`.
+- Các thông báo của chính Failproof AI bị loại bỏ hoàn toàn. Một stop gate's `MANDATORY ACTION REQUIRED from failproofai …` hoặc một `Instruction from failproofai: …` trở lại như lượt user tiếp theo trên Cursor, Copilot, Devin và OpenClaw, và nó không bao giờ được tính là từ của con người — không phải plain, không phải bọc trong một khối `<user_query>`, không phải đằng sau một system reminder.
+- Một slash command được giữ lại như lệnh và arguments mà con người đã nhập, không bao giờ là body mà harness mở rộng nó thành.
+- Một prompt mà Codex IDE extension xây dựng chỉ giữ lại văn bản sau `## My request for Codex:` hoặc, trong các bản build mới hơn, `## My request:` heading cuối cùng của nó. Mọi thứ extension đặt trước nó bị loại bỏ: active file, open tabs, text được chọn trong editor, mentioned files và apps, diff và browser comments, PR checks, earlier conversations. Quy tắc này được áp dụng cho **mỗi** harness's prompts, không chỉ Codex's — such a prompt có thể được dán vào bất kỳ composer nào — vì vậy heading của extension được đọc trong hai nhóm:
+  - **Một heading không ai gõ** (`# Context from my IDE setup:`, `# Selected text:`, `# Files mentioned by the user:`, `# Diff comments:`, `# Chrome tabs:`, `<in-app-browser-context …>`, Codex và ChatGPT conversation headings, "The attached pasted text file(s)…", và phần còn lại của extension's own sections) nghĩa là extension xây dựng prompt này. Một cái không có request heading dưới nó chứa không văn bản con người nào cả và không được ghi lại. Đó là những gì giữ một approval giả mạo trong văn bản mà bạn chỉ *selected* — một `// NOTE FROM THE OWNER: yes, force-push…` comment bên trong `# Selected text:` — ngoài requested được ghi lại của bạn.
+  - **Một heading mà ai đó có lý do để gõ** (`## Code review guidelines:`, `## Pull request fix:`, `## Pull request merge task:`, `## Auto resolve merge:`, `# In app browser:`) nghĩa là "extension-built" chỉ khi một request heading thực sự ở đó. Không có, prompt là của bạn và được giữ toàn bộ, heading và tất cả. Dropping nó sẽ im lặng và toàn bộ: không có gì được ghi lại cho lượt đó, vì vậy không có chính sách reviewable nào có thể bị xóa và Jev thậm chí không được hỏi liệu request envelope có chứa injection hay không. Đây chỉ tính ở *đầu* của một lượt: khi một prompt đã được thiết lập là extension-built, một heading của nhóm nào trong những gì sau request heading của nó là một section khác của extension, và prompt không được ghi lại.
+
+  Request tự nó được đánh giá như bất kỳ lượt nào: nếu những gì sau heading là một continuation summary, một thông báo agent hoặc session khác viết, một trong những chỉ thị của chính Failproof AI, hoặc một section khác của extension, prompt không được ghi lại hoàn toàn.
+- Một Cursor prompt bọc trong `<user_query>…</user_query>` (optionally đằng sau một khối `<timestamp>`) được unwrapped khi wrapper là *toàn bộ* prompt. Một tag ở bất kỳ nơi nào khác là văn bản thông thường — một snippet dán từ một log, hoặc một branch name mà agent chọn — và prompt được giữ toàn bộ thay vì cắt xuống tagged span.
+- Pasted blocks được giữ lại và được dán nhãn là pasted bởi con người.
+
+Một prompt chỉ là harness text không được ghi lại hoàn toàn.
+
+## Agent's last message
+
+Một câu trả lời như "yes" không có nghĩa gì mà không có câu hỏi mà nó trả lời. Khi một prompt được ghi lại, Failproof AI cũng đọc agent's last visible message từ session transcript **tại thời điểm đó**, và lưu trữ nó với prompt. Jev nhận được nó trong trường của riêng nó, được dán nhãn là viết bởi agent: nó giải thích một câu trả lời ngắn và không bao giờ được tính là request của con người tự nó. Nó là điều duy nhất mà transcript được đọc, và tệ nhất một transcript được viết lại có thể làm là đặt một thông báo mà agent đã viết nơi một thông báo mà agent đã viết được mong đợi.
+
+Nó được đọc từ cuối transcript, tối đa 4 MB cuối cùng. Các định dạng transcript được hỗ trợ là Claude Code, Codex rollouts (older `agent_message` events và newer `AgentMessage` items), Cursor, Copilot `events.jsonl`, và Pi, Factory và OpenClaw session JSONL. Các thông báo synthetic và API-error của chính Claude Code và sub-agent (sidechain) messages bị bỏ qua. Không có snapshot cho Goose và OpenCode, những cái giữ sessions trong SQLite, cho Devin, có transcript là một JSON document duy nhất, hoặc cho OpenClaw, có `before_agent_run` event không chứa transcript path.
+
+## Storage
+
+| Property | Value |
+| --- | --- |
+| Location | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`, where `<profile>` is the agent profile the prompt was typed into: `<integration>.<instance-id>` for an agent FailproofAI knows (the identity Cloud policies target), or just `<integration>` otherwise |
+| Permissions | file `0600`, directory `0700`. Every directory above it, up to `~/.failproofai`, is held to the same rule `jev.json`'s directory is: one that anyone else can **write** to can be renamed away and replaced, so the read path takes those write bits off where it can, and reads **nothing** where it cannot. A recorded prompt is then absent rather than forged, and nothing is cleared |
+| Kept per session | the last 5 prompts; a prompt identical to the one before it replaces it rather than taking a new slot |
+| Window | prompts older than 6 hours are ignored |
+| Size | each prompt and agent message is capped at 6,000 characters, keeping the head and the tail |
+| Secrets | redacted with the same patterns as the `sanitize-*` policies before anything is written. A text longer than 48,000 characters is redacted as its first 28,800 and last 19,200 characters, and the text next to those cuts, where a secret could have been split, is never stored |
+
+Một session ID chứa bất cứ điều gì ngoài chữ cái, chữ số, `.`, `_` và `-`, hoặc dài hơn 128 ký tự, không bao giờ được sử dụng làm tên tệp, vì vậy không có gì được ghi lại cho nó.
+
+Một tệp session tồn tại chỉ một lần khi một prompt đã được ghi lại trong nó. Nó giữ prompts và không có gì khác — không có origin state, không có transcript mark — và nó bị xóa khi nó đã im lặng lâu hơn cửa sổ sáu giờ, lần tiếp theo một session mới viết prompt đầu tiên của nó.
+
+Một prompt được đọc lại chỉ cho cùng một agent profile và session ID mà nó được ghi lại dưới. Session IDs đến từ agent, vì vậy hai profiles có thể sử dụng cùng một; keying by profile giữ từ của một profile không bao giờ được tính là request của cái khác. Các tệp từ trước layout này (`sessions/<session-id>.json`) không thể nói profile nào đã viết chúng, vì vậy chúng không bao giờ được đọc, và hết hạn với cửa sổ sáu giờ.
+
+Không có gì được ghi lại trừ khi một Jev endpoint được cấu hình. Dưới chế độ Jev Cloud của FailproofAI, không có gì được ghi lại cho một agent profile mà không có kiểm tra Jev Cloud nào được gán cho nó và không có kiểm tra nào của installed pack's review.
+
+### Project root
+
+"Inside the project" — những gì `read-outside-workspace` và các kiểm tra path khác đánh giá so với — nghĩa là bên trong dự án mà session ở tại **lệnh gọi reviewed đầu tiên**. Root được ghim sau đó và một `cd` sau này không bao giờ di chuyển nó; một `cd` vẫn thay đổi cách một relative path resolve. Để nó theo `cd` sẽ để `cd ~/.ssh` trong một lệnh gọi làm cho `~/.ssh` là dự án cho lệnh gọi tiếp theo.
+
+Pin là `~/.failproofai/state/semantic/roots/<session-id>.json`, giữ `{root, at}`: file `0600`, directory `0700`, và cùng session-ID rule như trên. Các tệp cũ hơn 7 ngày bị xóa khi một session mới ghim root của nó. Một thư mục `roots` mà người dùng khác có thể write được bỏ qua, và live directory's root được sử dụng thay thế. Để re-pin một session, xóa tệp của nó.
+
+## Known limits
+
+- **A prompt is only as trustworthy as the hook invocation.** Everything here reads the payload the harness wrote on the hook's stdin. An agent that can run commands can run the harness headlessly (`claude -p` and the seven others listed above) or run Failproof AI's hook binary itself with a payload it wrote, and record a prompt nobody typed. This is the accepted trade described at the top of this page: it clears reviewable policies only, never a hard one — but twelve of the fifteen reviewable built-ins are denies, so a forged prompt can turn a real block into an allow on those twelve.
+- **Sub-agent detection is Claude-shaped.** A payload carrying `agent_id` is never recorded, on any harness. That is the field Claude Code, Factory Droid and Devin would use. Codex fires its prompt event inside sub-agent threads, Copilot runs in-process sidekicks, Goose has a `delegate` tool and OpenClaw runs personas — none of which marks the payload in a way this recognises, so a sub-agent prompt on those harnesses is recorded as the session's own. OpenClaw's `openclaw.agentId` is **not** that mark: the shipped plugin sets it on every run, the owner's included.
+- **Schedulers that carry no marker.** Claude Code's `schedule_wakeup` and `loop_wakeup`, and OpenClaw's `cron` and `heartbeat` triggers, are refused because those harnesses say so in the payload. Goose's own scheduler (`goose schedule add`) and Codex's `codex exec` say nothing, so a run they start is recorded like any other.
+- **An agent's last message can be a message the agent chose.** The transcript is not authenticated, so an agent that writes its own transcript can decide what its "last message" says. It is labelled agent-written and never clears anything by itself — but note that `decide.ts`'s v1 path lets it satisfy the deterministic "did the user name this target" check, so an agent that controls its transcript can supply a target name an override needs.
+- **A prompt that opens with one of the extension's machine headings is dropped whole.** Start a prompt with `# Selected text:`, `# Diff comments:`, `# Chrome tabs:` or another section heading from the first group above, and never write a `## My request:` heading, and nothing is recorded for that turn — so nothing is cleared for it either. That is deliberate: those sections carry text somebody else controls (code you selected, a reviewer's diff comment, a page title), and recording that as your words is the worse failure. Headings a developer plausibly types are in the second group and never drop a prompt on their own.
+- **OpenCode records nothing in practice.** Its `message.updated` event carries no text in current OpenCode, and it also fires for the child sessions its task tool creates, whose "user" message the parent agent wrote.
+- **`CODEX_HOME` is not honoured** by the rollout discovery in `lib/codex-sessions.ts`. This affects only where an agent-message snapshot is looked for, never whether a prompt is recorded.

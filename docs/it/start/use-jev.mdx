@@ -1,0 +1,63 @@
+---
+title: "Usa Jev"
+description: "Configura le valutazioni Jev per sessioni completate o le politiche Jev per la revisione di tool call in tempo reale."
+icon: "sparkles"
+---
+
+Jev aiuta in due punti durante l'esecuzione di un agente: valuta una sessione completata rispetto a risposte note, oppure esamina una tool call nel contesto di ciò che hai chiesto all'agente di fare.
+
+<Tabs>
+  <Tab title="Jev evals">
+    Usa una Jev eval quando una sessione completata può essere valutata rispetto a una domanda con alcune risposte note, ad esempio "Il cliente ha chiesto un rimborso? Rispondi sì o no." Ti aiuta a trovare modelli ricorrenti tra le sessioni.
+
+    ## Creare una valutazione
+
+    Nel dashboard Cloud, apri **analyse → checks → new check** (oppure **new evaluation**). Descrivi una domanda con risposta fissa, esamina la regola che genera, e verifica che **how it checks** sia il **decision model** — cioè Jev. [Testalo](/it/evaluations/test) su sessioni reali, quindi attivalo.
+
+    ![Il modulo di creazione della valutazione condivisa dove descrivi una domanda, esamini la bozza e la distribuisci. Questo screenshot mostra una bozza di codice; usa una domanda con risposta fissa per Jev.](/images/dashboard/eval-authoring-draft.png)
+
+    ## Leggi i punteggi
+
+    Dopo che una nuova sessione è completata, apri **analyse → checks → evals** e seleziona la valutazione, oppure usa Cloud CLI:
+
+    ```bash
+    fp evals --since 7d
+    fp evals --aggregate --since 7d
+    ```
+
+    La CLI legge i punteggi; la creazione di una Jev eval attualmente utilizza il dashboard. Vedi [Jev evaluations](/it/evaluations/jev) per i tipi di domande ed esempi.
+  </Tab>
+  <Tab title="Jev policies">
+    Usa la revisione della politica Jev quando una politica basata sulla corrispondenza di stringhe ha bisogno del contesto della tua richiesta per decidere se una tool call è sicura. Inizia in modalità **observe** così puoi ispezionare le risposte di Jev mentre le tue politiche installate decidono ancora ogni chiamata.
+
+    I controlli di Jev provengono da un pacchetto; Failproof AI non ne spedisce nessuno. Finché non li installi, Jev non chiede nulla, anche se è configurato:
+
+    ```bash
+    failproofai policies add FailproofAI/jev-policies
+    ```
+
+    ## Configura Cloud Jev
+
+    Nel dashboard Cloud, apri **settings → api keys** e, sotto **new key**, scegli **a machine running failproofai**. Usalo con `failproofai config` come mostrato nel [quickstart](/it/start/quickstart). Su una macchina senza una configurazione Jev esistente, questo abilita Cloud Jev in modalità observe. Controlla la connessione con:
+
+    ```bash
+    failproofai jev status
+    failproofai jev test
+    ```
+
+    ## Usa il tuo endpoint
+
+    Nel dashboard locale, apri **Settings → Jev**. Scegli il provider, incolla il suo token, seleziona **observe**, e attiva Jev.
+
+    ![Il pannello delle impostazioni Jev locale con un provider, un campo token e la modalità observe selezionata.](/images/dashboard/jev-settings.png)
+
+    Oppure configura e testa il tuo endpoint da un terminale:
+
+    ```bash
+    failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+    failproofai jev test
+    ```
+
+    Chiedi a un agente con hook di usare il suo tool di lettura file su `README.md`. Conferma che la tool call appaia nella sessione, quindi ispezionala sotto **Policies → Activity** nel dashboard locale. Una volta che i risultati di observe sembrano corretti, [Jev policies](/it/policies/jev) spiega quando applicare. Per i dettagli del provider e la configurazione, vedi il [integration reference](/it/reference/jev).
+  </Tab>
+</Tabs>

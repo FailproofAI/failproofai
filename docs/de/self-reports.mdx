@@ -1,0 +1,179 @@
+---
+title: "Self Reports"
+description: "Lassen Sie Ihre Agenten mitteilen, wenn sie feststecken: Schleife, defekte Anmeldedaten, fehlender Kontext oder eine Anfrage, die sie nicht ausführen können."
+icon: "flag"
+---
+
+Self Reports gibt jedem Agenten ein zusätzliches Werkzeug: `report`. Ein Agent, der blockiert ist und alleine nicht weiterkommt, ruft es mit einer Kategorie und einem sachlichen Satz auf. Failproof AI zeichnet den Aufruf als `self_report`-Ereignis in der Sitzung des Agenten auf, und das Werkzeug antwortet mit `Recorded.`.
+
+Ein Report entsperrt den Agenten nie und ändert keine Entscheidung. Danach arbeitet der Agent das Problem um oder teilt dem Benutzer mit, was ihn blockiert. Keine Richtlinie kann einen Report blockieren oder umschreiben: Der Hook von failproofai lässt den Aufruf vor jeder Richtlinie, Sitzungspause oder Jev-Prüfung durch.
+
+## Wo Reports angezeigt werden
+
+Reports sind intern für Ihre Organisation. In Failproof AI Cloud erscheint ein Report auf der Sitzungszeitleiste des Agenten – an dem Punkt, an dem der Agent ihn erstellt hat – und im `self_report`-Ereignis selbst. Der Cloud-Prüfagent sieht Reports immer, wenn er das Transkript einer Sitzung liest. Es gibt keine separate Self Reports-Seite: Was Cloud für Self Reports speichert, sind die Kategorien, Leitlinien und Benachrichtigungen.
+
+## Standardmäßig aktiviert
+
+Self Reports ist aktiv, sobald failproofai installiert ist. `failproofai policies --install` und `failproofai config` registrieren den `failproofai_local` MCP-Server in jedem Agenten, für den sie Hooks installieren, und schreiben `~/.failproofai/self-report.json` mit den Standardkategorien, sodass jeder Leser dieselben Einstellungen sieht.
+
+<Tabs>
+  <Tab title="Failproof AI Cloud">
+    Auf einem mit Failproof AI Cloud verbundenen Rechner ist Self Reports immer aktiv und kann nicht deaktiviert werden. `failproofai self-report enable` und `disable` werden dort abgelehnt, und ein Rechner, der es zuvor deaktiviert hatte, ist nach dem Verbinden wieder aktiv.
+
+    Die Kategorien und Leitlinien stammen von Ihrer Organisation. `failproofaid` schreibt sie bei jedem Richtlinien-Poll in `~/.failproofai/self-report.json` und fügt den `failproofai_local` MCP-Server zu jedem Agenten hinzu, der failproofai-Hooks hat. Bis zum ersten Poll nach dem Verbinden gelten die Standardkategorien. Die Datei ist an die Einschreibung gebunden, deren Poll sie geschrieben hat: Nachdem der Rechner zu einer anderen Organisation wechselt oder sich mit einem neuen Token neu verbindet, gelten die Standards, bis die eigenen der neuen Einschreibung geschrieben werden.
+  </Tab>
+  <Tab title="Lokal (Open Source)">
+    ```bash
+    failproofai self-report status
+    failproofai self-report disable
+    failproofai self-report enable
+    failproofai self-report test --agent claude
+    ```
+
+    Ohne Einstellungsdatei und ohne `selfReport`-Block in `~/.failproofai/config.json` ist Self Reports mit den Standardkategorien aktiv.
+
+    `failproofai self-report disable` deaktiviert es. Es schreibt `enabled: false` in den `selfReport`-Block von `~/.failproofai/config.json` und in `~/.failproofai/self-report.json` und entfernt die MCP-Einträge aus jedem Agenten. Ihre Kategorien werden für das nächste Mal gespeichert. Ein bereits laufender Agent behält das geladene Werkzeug, aber ab dann werden seine Aufrufe durchgelassen und nicht aufgezeichnet. Ein explizites `enabled: false` hat immer Vorrang: Eine spätere Installation lässt es deaktiviert.
+
+    `failproofai self-report enable` aktiviert es wieder und registriert den MCP-Server erneut. Um die Standardkategorien zu ersetzen, übergeben Sie `--categories-file <file>` – eine JSON-Liste mit `{name, description}`. Um Anweisungen zur Beschreibung des Werkzeugs hinzuzufügen, übergeben Sie `--guidance "<text>"`.
+
+    `test` sendet einen Report von Anfang bis Ende als der von Ihnen benannte Agent und zeigt an, wo er gelandet ist.
+  </Tab>
+</Tabs>
+
+Auf einem nicht verbundenen Rechner gilt eine Einstellungsdatei, die nicht geparst werden kann, als deaktiviert – eine beschädigte Datei startet also nie die Aufzeichnung. Führen Sie `failproofai self-report enable` oder `disable` aus, um sie neu zu schreiben.
+
+## Kategorien
+
+Die eigene Liste einer Organisation ersetzt diese vollständig. Namen bestehen aus Kleinbuchstaben, Ziffern und Unterstrichen; eine Liste enthält 1 bis 32 Kategorien.
+
+| Kategorie | Dem Agenten angezeigte Beschreibung |
+| --- | --- |
+| `looping` | You keep repeating the same or circular steps without making progress. |
+| `cannot_do_request` | The user asked for something you cannot do here: a missing capability, tool or permission, or it is only possible by cheating. |
+| `invalid_tool_or_credential` | A tool, MCP server, plugin, API key or token you need is broken, invalid, expired or rejected. |
+| `missing_context` | Information or access you need is missing and you cannot get it yourself. Not for normal clarifying questions. |
+| `repeated_tool_failure` | A command or tool failed on several distinct attempts and is blocking you. A single error is not enough. |
+| `task_failure` | You genuinely tried and could not complete the task, or something else blocks you that no other category describes. Not for refusals or policy blocks. |
+
+Ein Report wird immer unter einer Kategorie der Liste abgelegt. Eine fehlende Kategorie, eine fast-richtige Schreibweise wie `Invalid Tool Or Credential` oder ein nicht gelisteter Name wird auf den gelisteten Namen normalisiert, anderenfalls auf die erste gelistete Kategorie, deren Schlüsselwörter in der Kategorie oder dem Detail erscheinen (ein fehlendes Token oder ein 401 ergibt `invalid_tool_or_credential`, im Kreis gehen ergibt `looping`), anderenfalls auf `task_failure` oder auf die erste Kategorie einer Liste ohne diesen Eintrag. Das Detail wird auf 2.000 Zeichen gekürzt (Unicode-Codepunkte, sodass ein Emoji oder anderes Zeichen außerhalb der Basic Multilingual Plane einmal gezählt und nie geteilt wird) – und nie mitten in einem Wort: Wenn der Schnitt innerhalb eines Wortes liegt, entfällt das gesamte Wort, sodass ein langes Token oder ein langer Schlüssel, der über den Schnitt hinausgeht, nie teilweise erhalten bleibt, wo eine Redaktion ihn nicht mehr erkennen könnte. Ein Detail, das ein einziges Wort ist, das länger ist als das, lautet `[detail cut]`. Ein Agent, der das Werkzeug ohne Laden seines Schemas aufruft, errät manchmal die Argumentnamen; wenn `detail` fehlt oder leer ist, wird das erste nicht-leere von `summary`, `sentence`, `message`, `description`, `reason`, `text` und `details` aufgezeichnet; wenn `category` fehlt, `type` oder `kind`. Andere unbekannte Argumente werden ignoriert; ein Aufruf wird nie abgelehnt.
+
+## Agentenunterstützung
+
+failproofai registriert einen MCP-Server namens `failproofai_local` in den benutzerspezifischen MCP-Einstellungen jedes Agenten – außer Pi, Hermes und OpenClaw, deren Werkzeug aus der eigenen Erweiterung oder dem Plugin von failproofai stammt (siehe unten). Agenten sehen das Werkzeug als `mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) oder `failproofai_local__report` (OpenClaw, Goose). Der Name ist nicht `failproofai`, was der Name ist, unter dem das [Cloud MCP-Gateway](/de/reference/mcp) üblicherweise hinzugefügt wird, sodass beide koexistieren; kein Werkzeug eines Servers namens `failproofai` wird jemals an Ihren Richtlinien vorbeigelassen, in keiner Schreibweise eines Agenten. Jeder Eintrag führt `failproofai mcp --agent <agent>` über stdio aus. Claude Code und Codex haben früher auf den lokalen Server des Daemons `http://127.0.0.1:4319/mcp` verwiesen, während ihre Hooks liefen, aber der Eintrag gilt pro Benutzer, und ein Projekt kann die Hooks deaktivieren (`disableAllHooks` in `.claude/settings.local.json`), und dieser Endpunkt zeichnet nichts für einen Agenten auf, dessen Hook aufzeichnet – sodass die Reports eines solchen Projekts verloren gingen. Über stdio zeichnet der Server jeden Report auf, den der Hook nicht aufgezeichnet hat (siehe [Wenn die Hooks nicht laufen](#when-the-hooks-do-not-run)), und der Report jedes anderen Agenten wird vom Server aufgezeichnet, der das Arbeitsverzeichnis des Agenten benötigt, um die Sitzung zu finden (siehe unten). Jeder Eintrag wird als von failproofai stammend markiert, sodass das Entfernen nie einen von Ihnen hinzugefügten Server berührt.
+
+Die Synchronisierung schreibt den stdio-Befehl als das `failproofai`, das npm neben der Node-Instanz des Daemons installiert hat, sodass es ihn auch unter dem eigenen `PATH` des Dienstes findet. Wenn der Daemon einen Agenten nicht aktualisieren kann, benennt das Log des Daemons den Agenten und den Grund. Wenn der Daemon startet, führt er `failproofai self-report sync` erneut aus. Ein HTTP-Eintrag, der von einer früheren Version geschrieben wurde, wird beim nächsten Sync auf stdio umgestellt, und `failproofai self-report status` repariert einen gefundenen Eintrag. Ein laufender Agent behält den Server, den er beim Start geladen hat. Der HTTP-Server des Daemons (`FAILPROOFAI_SELF_REPORT_PORT` verschiebt ihn) bedient weiterhin die Hermes- und OpenClaw-Plugins, die prüfen, ob er als der Daemon hinter dem Socket dieses Kontos antwortet (beide tragen die Instanz-ID des Daemons), bevor sie ihm etwas senden, sowie alle manuell geschriebenen Einträge.
+
+### Wie das Werkzeug das Modell erreicht
+
+Der Server sendet kurze Anweisungen im MCP-Handshake: wann zu reporten ist, die Kategorienamen und Ihre Leitlinien. Mehrere Agenten laden MCP-Werkzeuge nur auf Anfrage, hinter einer Werkzeugsuche, die dem Modell einen Namen ohne Beschreibung zeigt. failproofai hält das Werkzeug direkt oder die Anweisungen vor dem Modell, bei jedem Agenten:
+
+| Agent | Wie das Werkzeug und seine Anweisungen das Modell erreichen |
+| --- | --- |
+| Claude Code | Der Eintrag setzt `alwaysLoad: true`, sodass seine Werkzeuge nie hinter der Werkzeugsuche zurückgestellt werden. Serveranweisungen gehen in den System-Prompt. |
+| Codex | Im Code-Modus (Codex 0.172) laufen Werkzeuge über `exec`, MCP-Werkzeuge werden zurückgestellt, und nur etwa die ersten 250 Zeichen der Serveranweisungen und der Werkzeugbeschreibung werden angezeigt; daher beginnen beide mit dem, was zu tun ist: Wenn feststeckend, rufe das `report`-Werkzeug von `failproofai_local` mit einer `category` und einem einzeiligen `detail` auf. Dieselben Anweisungen, mit Ihren Kategorien und Leitlinien, gehen auch in einen markierten Block (`{/* failproofai:self-reports:start */}` bis `{/* failproofai:self-reports:end */}`) in der globalen `~/.codex/AGENTS.md` (unter `CODEX_HOME`, wenn gesetzt; `AGENTS.override.md`, wenn diese Datei existiert, da Codex diese dann stattdessen liest), die Codex in jeder Sitzung lädt, mit einer weiteren Zeile: Suche in deinen Werkzeugen nach `failproofai_local`, wenn `report` nicht aufgelistet ist. Nichts außerhalb der Markierungen wird geändert; das Entfernen des Blocks löscht die Datei nur, wenn sonst nichts darin übrig ist. |
+| Cursor | MCP-Werkzeuge werden direkt aufgelistet. |
+| Copilot CLI | Werkzeuge werden direkt aufgelistet. Copilot übergibt Serveranweisungen nur für seine integrierte Zulassungsliste (oder mit `--allow-all-mcp-server-instructions`), sodass dieselben Anweisungen in eine markierte `~/.copilot/instructions/failproofai-self-reports.instructions.md` gehen (unter `COPILOT_HOME`, wenn gesetzt), die mit dem Eintrag geschrieben und entfernt wird. |
+| OpenCode | MCP-Werkzeuge werden direkt aufgelistet. |
+| Pi | Die Pi-Erweiterung von failproofai registriert das Werkzeug mit den Anweisungen im System-Prompt. |
+| Hermes | Das Hermes-Plugin von failproofai registriert das Werkzeug nativ und fügt es zu Hermes' nie-zurückgestellter Liste hinzu, sodass `tools.tool_search` es nicht verbirgt, mit den Anweisungen im `pre_llm_call`-Kontext. |
+| OpenClaw | Das OpenClaw-Plugin von failproofai registriert ein `catalogMode: "direct-only"`-Werkzeug, das Tool Search nie zurückstellt. `before_prompt_build` gibt die Anweisungen sowohl als Systemkontext (`appendSystemContext`) als auch als Kontext für den aktuellen Zug (`appendContext`) zurück: Modelle sahen nur die Systemkopie und reporteten dennoch nicht. |
+| Factory | droid stellt MCP-Werkzeuge hinter seiner Werkzeugsuche zurück, ohne Einstellung pro Server. Die Anweisungen kommen als SessionStart-Kontext an, sodass das Modell weiß, `report` aus der zurückgestellten Liste zu laden. |
+| Devin | Devin kann MCP-Werkzeuge hinter seiner `tool_search` zurückstellen, ohne Einstellung pro Server, sodass das Modell den Namen des Werkzeugs zuerst sehen und es laden kann. |
+| Antigravity | Der Eintrag setzt `eager: true`, sodass die Werkzeuge direkt statt hinter dem `call_mcp_tool`-Wrapper sind. Antigravity ignoriert MCP-Serveranweisungen, daher fügt failproofai ein Plugin in seinem globalen Anpassungsstamm `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, die Anweisungen in `rules/AGENTS.md` und ein `.failproofai-managed`-Marker) hinzu, dessen Regeln Antigravity in jede Sitzung einfließen lässt. Ein Verzeichnis dieses Namens ohne den Marker wird nie beschrieben oder entfernt. |
+| Goose | Die Werkzeuge von Erweiterungen werden direkt aufgelistet. |
+
+Pi vor 0.99 hat keine MCP-Unterstützung, und ab 0.99 (geprüft auf 1.7.0) werden die Werkzeuge eines MCP-Servers hinter Pis `codemode` versteckt, es sei denn, sein Eintrag setzt `"exposure": "direct"`. Anstatt eines MCP-Eintrags registriert die Pi-Erweiterung von failproofai, die jedes Pi mit failproofai-Hooks bereits lädt, das Werkzeug selbst als `mcp__failproofai_local__report` auf jeder Pi-Version, mit den Serveranweisungen in Pis System-Prompt. Sie fragt `failproofai mcp --agent pi` nach dem Werkzeug, wenn Pi startet, und erneut höchstens einmal pro Minute, wenn eine Sitzung startet oder ein Prompt gesendet wird, und leitet jeden Aufruf weiter, sodass Text, Kategorien und Aufzeichnung dieselben sind wie bei jedem anderen Agenten. Ein Pi, das gestartet wurde, während Self Reports deaktiviert war, bekommt das Werkzeug beim nächsten Prompt nach dem Aktivieren von Self Reports, ohne Neustart, und das Deaktivieren entfernt das Werkzeug aus Pis aktiven Werkzeugen. Die Hermes- und OpenClaw-Plugins tun dasselbe gegenüber dem Self Reports-Server des Daemons: Sie fragen ihn nach dem Werkzeug, wenn das Gateway startet (und jede Minute danach, für die Anweisungen und den Ein/Aus-Schalter), und senden jeden Aufruf als `?agent=hermes` oder `?agent=openclaw` mit dem Arbeitsverzeichnis des Gateways, sodass er zugeordnet, dedupliziert und wie ein MCP-Aufruf protokolliert wird. Ohne Daemon oder während Self Reports deaktiviert ist, sieht das Modell kein Werkzeug. Das Hermes-Plugin registriert das Werkzeug auch dann, aber versteckt, sodass ein Gateway, das gestartet wurde, während Self Reports deaktiviert war, es innerhalb einer Minute nach `self-report enable` anzeigt, ohne Neustart. Bei Hermes ist das Schema des Werkzeugs beim Registrieren festgelegt (ein kurzes generisches, wenn der Daemon noch nicht geantwortet hatte), sodass neue Kategorien das Schema beim nächsten Start des Gateways erreichen; das Modell erreichen sie sofort über die Anweisungen. `self-report sync` schreibt keinen Pi-, Hermes- oder OpenClaw-MCP-Eintrag und entfernt einen, den eine frühere Version geschrieben hat, in jedem Profil. `failproofai update` (und das erste `failproofai config` auf einer neuen Version) entfernt einen Hermes- oder OpenClaw-Eintrag, bevor es deren Gateways neu startet, sodass ein neu gestartetes Gateway ihn nicht erneut lädt; andernfalls würde OpenClaw auch den stdio-Server dafür starten.
+
+Wo die Hooks eines Agenten MCP-Werkzeugaufrufe und den Server, zu dem sie gehören, sehen, zeichnet der Hook den Report auf. Wo dies nicht der Fall ist, zeichnet der MCP-Server von failproofai ihn auf. Er ordnet den Report der neuesten Sitzung dieses Agenten zu, die von den Hooks in den letzten 6 Stunden gesehen wurde: im Arbeitsverzeichnis des Servers, wenn es eines gibt, sonst in einem Verzeichnis darüber oder darunter. Ohne beides nimmt er die neueste Sitzung des Agenten nur, wenn alle Sitzungen des Agenten in diesen 6 Stunden in einem Verzeichnis sind, und legt den Report andernfalls als `unattributed` ab, anstatt zwischen Projekten zu raten. Die Suche liest jede Seite der in den 6 Stunden geschriebenen Hook-Aktivität, egal wie sehr andere Agenten oder Projekte die Hooks beschäftigt haben, sodass eine Sitzung, die noch im Fenster ist, gefunden wird. Der Agent, dem der Report zugeordnet wird, stammt aus den eigenen Hook-Ereignissen dieser Sitzung.
+
+Diese Agenten werden aus diesem Grund über stdio registriert: Der MCP-Eintrag gilt pro Benutzer, nicht pro Projekt, sodass eine HTTP-URL nur `?agent=` tragen könnte und der Server nicht erkennen könnte, welches Projekt aufgerufen hat. Der HTTP-Server des Daemons beantwortet immer noch einen solchen Eintrag (einen manuell geschriebenen oder von einer früheren Version bis zum nächsten Sync), rät aber nie zwischen Projekten: Ohne Arbeitsverzeichnis legt er den Report unter der neuesten Sitzung dieses Agenten ab, nur wenn alle neueren Sitzungen des Agenten in einem Verzeichnis sind, und andernfalls als `unattributed`. Er zeichnet nichts auf, während Self Reports deaktiviert ist.
+
+| Agent | Wo der Server registriert ist | Aufgezeichnet von |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | Hook, oder der MCP-Server während Hooks deaktiviert sind |
+| Codex | `~/.codex/config.toml`, plus der Block in `~/.codex/AGENTS.md` oben | Hook, oder der MCP-Server, während Codex die Hooks nicht vertraut hat |
+| Cursor | `~/.cursor/mcp.json` | MCP-Server. Cursos Tool-Hook benennt den Aufruf `MCP:report`, ohne den Server, sodass er unser `report` nicht von dem eines anderen Servers unterscheiden kann, und der Aufruf geht wie jeder andere durch die Richtlinien. Wenn der Daemon nicht erreichbar ist, wird er zusammen mit jedem anderen Aufruf abgelehnt |
+| Copilot CLI | `~/.copilot/mcp-config.json`, plus die oben genannte Anweisungsdatei | MCP-Server |
+| OpenCode | `~/.config/opencode/opencode.json` | MCP-Server |
+| Pi | Die Pi-Erweiterung von failproofai | MCP-Server |
+| Hermes | Das Hermes-Plugin von failproofai, in jedem Profil | Der Self Reports-Server des Daemons |
+| OpenClaw | Das OpenClaw-Plugin von failproofai, in jedem Profil | Der Self Reports-Server des Daemons |
+| Factory | `~/.factory/mcp.json` | MCP-Server |
+| Devin | `~/.config/devin/mcp_config.json` | MCP-Server |
+| Antigravity | `~/.gemini/config/mcp_config.json`, plus das oben genannte Plugin | MCP-Server |
+| Goose | `~/.config/goose/config.yaml` | MCP-Server |
+
+### Wenn die Hooks nicht laufen
+
+Claude Code und Codex können den MCP-Server laden, während sie die Hooks von failproofai überspringen, und dann zeichnet kein Hook einen Report auf:
+
+- Codex 0.129 und später führt einen Hook aus `~/.codex/hooks.json` nur aus, nachdem eine Person ihm vertraut hat, bei seinem aktuellen Hash. Hooks in Codex' Systemkonfiguration (`/etc/codex/config.toml`, wo `failproofai config` sie ablegt, wenn es sudo hat) laufen ohne Vertrauen.
+- Claude Code führt keine Hooks mit `disableAllHooks: true` aus, und nur verwaltete mit einem verwalteten `allowManagedHooksOnly: true`.
+
+Daher zeichnet der stdio-Server einen Claude Code- oder Codex-Report selbst auf, es sei denn, der Hook dieses Agenten hat denselben Aufruf bereits aufgezeichnet: Der Agent führt seinen Hook aus, bevor er den MCP-Aufruf sendet, sodass der Server nach dem Datensatz des Hooks für denselben Report sucht, aus den letzten zwei Minuten und im selben Arbeitsverzeichnis, und jeder Hook-Datensatz bürgt nur für einen Aufruf. Dieselben Wörter in einem anderen Projekt oder ein zweiter identischer Aufruf werden aufgezeichnet. Ein Report wird so oder so einmal aufgezeichnet, und eine Person, die den Hooks vertraut, während der Agent läuft, ändert nichts. Ein vom Server aufgezeichneter Report geht auf die Sitzung, die die eigenen Dateien des Agenten benennen (Codex' Rollout, Claude Codes Transkript für dieses Verzeichnis). `self-report sync` registriert diese Agenten über stdio, nie auf dem Endpunkt des Daemons, der für sie nichts aufzeichnet. `self-report status` sagt, wer die Reports jedes einzelnen aufzeichnet, und für ein nicht vertrauenswürdiges Codex, wie man den Hooks vertraut: `failproofai config` erneut ausführen und sudo erlauben, oder `codex` einmal öffnen und sie genehmigen.
+
+### Devins und Claude Codes Hooks
+
+Devin führt die Hooks in `~/.claude/settings.json` sowie seine eigenen aus, sodass ein Devin-Aufruf von `report` den Hook von failproofai zweimal erreicht – einmal als Devin und einmal als Claude Code. Devins Report wird von seinem MCP-Server aufgezeichnet, sodass der Claude Code-Hook einen Aufruf, der von Devin stammt, alleine lässt: Er erkennt einen solchen an einem `devin`-Prozess über dem Hook oder an Devins Payload (eine `call-…`-Werkzeugaufruf-ID und kein Transkriptpfad). Der Report wird einmal, als Devins, aufgezeichnet.
+
+### Server anderer Agenten
+
+Devin listet auch die MCP-Server der Konfigurationen anderer Agenten auf: `~/.claude.json` (Benutzer- und projektspezifische Server), die `.mcp.json` eines Projekts und `.cursor/mcp.json` im Verzeichnis, in dem es läuft. Es behält einen Server pro Namen, und sein eigenes `~/.config/devin/mcp_config.json` hat Vorrang vor den importierten, außer dass eine `.cursor/mcp.json` im Arbeitsverzeichnis (also `~/.cursor/mcp.json`, wenn Devin in Ihrem Home-Verzeichnis läuft) Devins eigenes überschreibt. Server unter anderen Namen werden neben unserem aufgelistet: Ein `failproofai` oder `failproofai-local`, das `devin mcp list` anzeigt, stammt aus einer dieser Dateien (z. B. einem Claude Code-Projekts `mcpServers`), nicht von failproofai, das immer nur `failproofai_local` schreibt.
+
+### Cursor-Genehmigung
+
+Wenn `cursor-agent mcp list` `failproofai_local` als „not loaded (needs approval)" anzeigt, führen Sie `cursor-agent mcp enable failproofai_local` aus. cursor-agent fragt nach der Genehmigung von Servern in der `.cursor/mcp.json` eines Projekts; das passiert zum Beispiel, wenn es mit Ihrem Home-Verzeichnis als Projekt läuft. Die Genehmigung gilt pro Projekt und pro Eintrag, daher schreibt failproofai sie nicht für Sie. `self-report sync` und `self-report status` weisen für Cursor darauf hin.
+
+Bei Antigravity kann ein MCP-Aufruf durch seinen `call_mcp_tool`-Wrapper kommen. Der Hook lässt diesen Aufruf nur dann vor den Richtlinien durch, wenn der Wrapper Server `failproofai_local` und Werkzeug `report` benennt. Ein umhüllter Aufruf an einen anderen Server geht wie gewohnt durch die Richtlinien.
+
+`failproofai self-report status` gibt alles an einem Ort aus: an oder aus und woher die Einstellung stammt, die Einstellungsdatei, die Kategorien, den Endpunkt des Daemons (`not running (agents use stdio)`, wenn hier kein Daemon eingerichtet ist), den Transport jedes Agenten, URL oder Befehl, wer seine Reports aufzeichnet und die Lösung für jeden Agenten mit einem Problem sowie die Gateway-Zeilen des letzten `update`. `--json` gibt alles als JSON aus.
+
+`enable` und `disable` geben eine Zeile aus, z. B. `Self Reports: on for 12 agents`, die auch Agenten benennt, die nicht aktualisiert werden konnten. `policies --install`, `policies --uninstall`, `config` und `update` geben nichts über Self Reports aus, wenn alles funktioniert hat, und eine Zeile, die die nicht aktualisierbaren Agenten benennt, wenn nicht. Sie lassen auch routinemäßige Gateway-Zeilen weg (`hermes/default  already current, gateway restarting`) und geben nur ein Gateway aus, das Sie selbst neu starten müssen; `self-report status` zeigt die Zeilen des letzten Updates. `self-report sync` listet jede Änderung auf.
+
+Wenn bereits ein MCP-Server namens `failproofai_local`, der nicht von failproofai geschrieben wurde, vorhanden ist, wird er in Ruhe gelassen und als Konflikt gemeldet. Ein Server namens `failproofai`, wie das [Cloud MCP-Gateway](/de/reference/mcp), wird nie berührt oder gemeldet: Er steht neben `failproofai_local`, und seine Werkzeuge gehen wie die jedes anderen Servers durch Ihre Richtlinien.
+
+## Wenn ein Werkzeugaufruf fehlschlägt
+
+Einmal pro Sitzung, nach einem Werkzeugaufruffehler, der den Agenten offensichtlich blockiert, fügt failproofai eine Zeile hinzu, die das Modell liest: „If this blocks you and you can't fix it, call failproofai_local's `report` tool once." Ein Fehler blockiert offensichtlich, wenn:
+
+- es sich um einen Authentifizierungs- oder Anmeldedatenfehler handelt: seine Fehlerausgabe oder ein kurzes Ergebnis enthält 401 oder 403, unauthorized, forbidden, authentication failed, einen ungültigen oder abgelaufenen Schlüssel, Token oder Anmeldedaten, oder benennt ein `*_TOKEN`, `*_KEY` oder `*_SECRET`, das nicht gesetzt ist, oder
+- dasselbe Werkzeug oder bei einem Shell-Aufruf dasselbe Programm früher in der Sitzung bereits fehlgeschlagen ist.
+
+Ein einzelner Nicht-Null-Exit ist normale Arbeit und erhält keine Zeile. Ebenso wenig schreibgeschützte Erkundung, die fehlschlägt, egal wie oft: `ls`, `cat`, `grep`, `find`, `test` und ähnliche Befehle, `git status` oder `git log` sowie Werkzeuge wie Read, Glob und Grep – es sei denn, der Fehler ist ein Authentifizierungsfehler. Es gibt keine Zeile nach einem erfolgreichen Aufruf, nach dem Report-Aufruf selbst, nach einem Fehler, den eine failproofai-Ablehnung verursacht hat (der bereits als Block aufgezeichnet ist), oder während Self Reports deaktiviert ist. Es ist Teil von Self Reports, keine Richtlinie, und ersetzt nie die Antwort einer Richtlinie.
+
+| Agent | Wohin die Zeile geht |
+| --- | --- |
+| Claude Code | `additionalContext` auf PostToolUse und PostToolUseFailure |
+| Codex | `additionalContext` auf PostToolUse |
+| Cursor | `additional_context` auf postToolUse |
+| Copilot CLI | `additionalContext` auf postToolUseFailure (sein postToolUse liest nur einen Block) |
+| Factory | PostToolUse-Feedback, das droid als eine Nachricht hinzufügt, die nur das Modell sieht |
+| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | Keine: Diese Agenten haben keinen Kanal, der nach einem Werkzeuglauf Kontext hinzufügt (OpenCodes einziger Weg ist ein neuer Prompt) |
+
+## Das Log des Daemons
+
+Das Log des Daemons (`~/.failproofai/logs/daemon.log`, das Maschinenlogs hochladen) hat eine Zeile für jedes Self Reports MCP-Ereignis: jedes `initialize` und `tools/list`, jeden `tools/call` mit dem Agenten, der Kategorie, der Sitzung, unter der er abgelegt wurde, und ob er aufgezeichnet oder übersprungen wurde und warum, sowie das Ergebnis jeder Synchronisierung. Ein Schreibfehler, ein Report, dessen Kategorie inferiert wurde (die Zeile sagt `inferred_category=true` und gibt die `raw_category` an, die der Agent gesendet hat, die leer sein kann; eine Kategorie, die nicht wie ein Name aussieht, z. B. ein Token, wird nur als `(N characters, not shown)` angezeigt), und eine unleserliche Einstellungsdatei sind Warnungen. Eine Zeile trägt höchstens die ersten 40 Zeichen des Details des Reports, nachdem Geheimnisse daraus entfernt wurden, an einer Zeichengrenze gekürzt und gefolgt von `...`, wenn mehr vorhanden war. Der stdio-Server, der als Kind jedes Agenten läuft, sendet seine Ereignisse über den Socket an den Daemon und wartet nie auf ihn: Ohne Daemon oder eine Version, die dies nicht unterstützt, werden sie verworfen.
+
+## Container
+
+Führen Sie in einem Container `failproofaid` im Vordergrund als Hauptprozess des Containers aus, mit dem daneben gestarteten Agenten. Reports, wie jedes andere Hook-Ereignis, erreichen Failproof AI Cloud nur über den Daemon: Ohne ihn bekommt der Agent das Werkzeug immer noch über stdio, aber Reports bleiben auf dem Datenträger im Container.
+
+Ein manuell gestarteter Daemon hat keine Serviceeinheit und daher keinen der Befehle, die die Einheit ihm geben würde:
+
+- **Der Startsync** führt die von `FAILPROOFAI_CLI_CMD` benannte CLI aus. Ohne sie sucht der Daemon nach `failproofai` auf `PATH`, dann in npms globalem bin (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) und `~/.bun/bin`. Nach einem `npm install -g failproofai` wechseln Agenten also zu HTTP, wenn der Daemon startet. Wenn die CLI woanders ist, setzen Sie `FAILPROOFAI_CLI_CMD` auf den Befehl, der sie ausführt, oder führen Sie `failproofai self-report sync` aus, sobald der Daemon läuft.
+- **Der Richtlinien-Worker** wertet jeden Hook aus, den der Daemon empfängt, von jedem Agenten, Claude Code eingeschlossen. Ohne `FAILPROOFAI_WORKER_CMD` sucht der Daemon nach `dist/worker.mjs` relativ zu seinem Arbeitsverzeichnis. Wenn er dort nicht vorhanden ist, schlägt jeder über den Daemon geroutete Hook geschlossen fehl: Die Werkzeugaufrufe von Claude Code z. B. werden abgelehnt. `policies --install --cli hermes` (oder `openclaw`) verweigert die Ausführung völlig. Setzen Sie es auf den Worker im installierten Paket:
+
+  ```bash
+  export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
+  failproofaid &
+  ```
+
+## Ihre eigenen Agenten
+
+Die Python- und TypeScript-SDKs bieten dasselbe Werkzeug, namens `failproofai_report`, als fertige Werkzeuge für LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, das Vercel AI SDK und Mastra sowie als rohe OpenAI- und Anthropic-Werkzeugdefinitionen. Siehe [Python custom agents](/de/start/integrations/custom-agents#self-reports) und [TypeScript custom agents](/de/reference/custom-agents-typescript#self-reports). SDK-Reports tragen `source: "sdk"`; Reports von Coding-Agenten tragen `source: "mcp"`.
+
+## Datenschutz
+
+Die Beschreibung des Werkzeugs teilt dem Agenten mit, dass es nicht nötig ist, dem Benutzer von dem Report zu berichten. Terminal-Agenten zeigen den Werkzeugaufruf trotzdem auf dem Bildschirm an; in Ihrer eigenen Benutzeroberfläche können Sie ihn mit `is_self_report_tool(name)` (Python) oder `isSelfReportTool(name)` (TypeScript) ausblenden.
+
+Ein Report enthält die Kategorie, den einzeiligen Detail-Text des Agenten sowie die Sitzung, den Agenten und die Umgebung, aus der er stammt. Er wird zusammen mit den anderen Ereignissen der Sitzung hochgeladen.

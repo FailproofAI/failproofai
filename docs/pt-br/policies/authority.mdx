@@ -1,0 +1,144 @@
+---
+title: "Autoridade de política"
+description: "Quais veredictos de política o avaliador semântico Jev pode liberar e quais são definitivos."
+icon: "scale"
+---
+
+Quando você configura a [revisão de política Jev](/pt-br/policies/jev) pelo FailproofAI Cloud ou com sua própria chave, cada chamada de ferramenta monitorada é julgada pelas políticas que você executa e pelo Jev, que analisa o que a chamada realmente faz e se a pessoa que digitou a tarefa a solicitou. A **autoridade** de cada política determina o que acontece quando as duas discordam.
+
+Sem o Jev configurado, a autoridade não tem efeito. Cada política é aplicada exatamente como sempre foi.
+
+## Rígida e revisável
+
+- **Rígida** é o padrão. A negação ou instrução de uma política rígida é definitiva: o Jev não pode liberá-la, e uma negação rígida interrompe a chamada sem aguardar o Jev.
+- **Revisável** significa que o Jev pode liberar o veredicto da política, mas somente por meio das verificações semânticas que a política nomeia em `reviewedBy`. O veredicto é liberado apenas quando **todas** as verificações nomeadas foram consultadas sobre essa chamada e cada uma delas ou não encontrou nada ou registrou que o usuário a solicitou. Uma verificação que **disparou** — encontrou a preocupação — sem que o usuário a tivesse solicitado mantém o bloqueio, mesmo que seu próprio veredicto seja apenas um aviso. Uma verificação que o Jev não foi solicitado a fazer, porque não se aplica àquela ferramenta, nunca libera nada, independentemente do que as outras disseram. Uma única atenuação conta como consentimento: quando a chamada é uma etapa da tarefa que o usuário forneceu e não vai além, o Jev transforma uma negação em aviso, e esse aviso libera o bloqueio da política e é o que o agente recebe.
+
+Uma política é revisável apenas quando todas estas condições são satisfeitas:
+
+1. Ela declara `authority: "reviewable"`.
+2. `reviewedBy` é uma lista não vazia, e cada entrada é uma verificação Jev declarada por um pacote instalado. A Failproof AI não fornece verificações Jev: as [dezesseis abaixo](#nomes-de-política-semântica) vêm de `failproofai policies add FailproofAI/jev-policies`. Sem nenhum pacote declarando verificações, toda política é rígida.
+3. Ela não é `alwaysOn`. A proteção que impede um agente de desabilitar o Failproof AI é sempre rígida.
+
+Qualquer outra situação é rígida: um campo ausente, um valor com erro de digitação, um `reviewedBy` vazio ou malformado, ou um nome que não é uma verificação que esta máquina pode consultar. Um nome desconhecido torna toda a declaração rígida em vez de ser ignorado, porque `reviewedBy` significa "todas estas devem ser consultadas, e nenhuma delas pode negar", e ignorar um nome permitiria que o Jev liberasse a política com menos verificações do que você solicitou.
+
+Assim que o Jev estiver configurado, o Failproof AI registra um aviso quando recusa uma declaração `reviewable`, uma vez por processo. Sem o Jev, ele não diz nada, porque a autoridade não decide nada nesse caso. `failproofai publish` recusa-se a compilar um pacote que carregue tal declaração, de modo que o autor do pacote descobre isso antes que qualquer pessoa o instale. Ele avalia `reviewedBy` em relação às verificações que o pacote declara, quando declara alguma, e em relação aos dezesseis nomes de `FailproofAI/jev-policies` caso contrário.
+
+## Onde a autoridade é declarada
+
+Cada forma pela qual uma política chega a uma máquina tem um lugar que determina sua autoridade:
+
+| Origem | Declarada em | Padrão |
+| --- | --- | --- |
+| Políticas integradas | A tabela abaixo | Rígida, salvo se listada como revisável |
+| Seus próprios arquivos de política | `authority` e `reviewedBy` em `customPolicies.add` | Rígida |
+| Pacotes de política | A entrada de cada política no manifesto do pacote (`failproofai-pack.json`) | Rígida |
+| Políticas gerenciadas pela nuvem | A atribuição da política no deployment ativo | Rígida. Os deployments ainda não definem isso, então toda política gerenciada pela nuvem é rígida hoje. |
+
+Para um pacote ou uma política gerenciada pela nuvem, os campos definidos dentro do código da política são ignorados; o manifesto ou a atribuição decide. Um pacote só pode descrever suas próprias políticas: os nomes de suas políticas não podem conter `/` e são registrados sob o prefixo do próprio pacote, de modo que nenhum manifesto pode marcar uma política integrada ou a política de outro pacote como revisável. Uma política que o código de um pacote registra sem declará-la no manifesto é rígida.
+
+Dois pacotes, ou duas políticas gerenciadas pela nuvem, cujo código é idêntico byte a byte compartilham um único artefato e carregam como uma única política. Essa política é revisável apenas se todos eles a declaram como revisável, e o Jev deve então liberar cada verificação que qualquer um deles nomeia. Se algum deles a declara como rígida, ou não a declara, ela permanece rígida. A ordem em que os pacotes ou políticas são listados nunca importa.
+
+A maioria das máquinas obtém as políticas integradas do pacote `FailproofAI/policies` e lê sua autoridade a partir do manifesto desse pacote. As entradas revisáveis abaixo entram em vigor assim que uma versão do pacote que as contém for instalada; uma versão mais antiga não contém nenhuma, então toda política nela permanece rígida.
+
+## Declarar autoridade em sua própria política
+
+```js
+import { customPolicies, deny, allow } from "failproofai";
+
+customPolicies.add({
+  name: "block-prod-config-reads",
+  description: "Keep production credentials out of the agent's context",
+  match: { events: ["PreToolUse"] },
+  authority: "reviewable",
+  reviewedBy: ["secret-exposure"],
+  fn: async (ctx) =>
+    String(ctx.toolInput?.file_path ?? "").includes("/config/prod/")
+      ? deny("Production config is off limits")
+      : allow(),
+});
+```
+
+`failproofai publish` copia ambos os campos para o manifesto do pacote, de modo que uma política publicada como pacote mantém a autoridade que seu autor lhe conferiu. Ele recusa-se a compilar o pacote se uma declaração não seria respeitada: um valor diferente de `"hard"` ou `"reviewable"`, um `reviewedBy` que não seja uma lista de nomes, ou um nome que não seja uma verificação — uma das [verificações Jev](/pt-br/policies/publish-a-pack#jev-checks-in-a-pack) do próprio pacote quando ele declara alguma, ou uma verificação integrada caso contrário.
+
+## Políticas integradas
+
+Revisável apenas onde uma política semântica cobre genuinamente a mesma preocupação. Toda outra política integrada é rígida.
+
+Cobrir a preocupação é necessário, mas não suficiente, e ambas as formas de errar são silenciosas:
+
+- **Uma verificação que nunca é consultada** torna o bloqueio permanente. `reviewedBy` é uma conjunção, e uma verificação que não foi consultada nunca libera, portanto, uma política associada a uma verificação cuja pré-condição não dispara para os formatos que a política corresponde nunca pode ser liberada.
+- **Uma verificação que é consultada mas não dispara** responde "nenhuma preocupação", e nenhuma preocupação libera. Portanto, associar com uma verificação que não modela os formatos da sua política não revisa a política — ela a desativa exatamente para as entradas que a verificação não compreende.
+
+Uma política semântica em modo instruct nunca pode responder com negação, mas ainda pode manter um bloqueio: quando ela dispara e o usuário não solicitou a chamada, a política que ela revisa não é liberada. Seis das verificações de `FailproofAI/jev-policies` são somente instruct — `push-to-protected-branch`, `commit-on-protected-branch`, `read-outside-workspace`, `system-modification`, `env-secrets-dump` e `external-data-egress` — e a [tabela abaixo](#nomes-de-política-semântica) mostra o modo de cada verificação. A pergunta a se fazer é **"ainda há algo que pode negar"**: uma liberação nunca deve deixar a preocupação sem nenhuma aplicação. O mecanismo aplica esse teste por chamada. Um aviso para o qual ninguém consentiu não é uma liberação, porque antes de chamadas de ferramenta um aviso não impede o agente. E quando uma verificação que *pode* negar apenas avisa — sua evidência ficou abaixo do seu limite de negação — e o usuário não solicitou a chamada, nada é liberado nessa chamada e toda negação por regex permanece.
+
+<Warning>
+**Uma verificação que pontua ligeiramente abaixo do seu limite de disparo não mantém a proteção mínima.** A regra acima exige que uma verificação *dispare* (evidência ≥ 0.7). Quando cada verificação relevante fica ligeiramente abaixo disso, nada dispara, os revisores respondem "nenhuma preocupação", e uma negação revisável é liberada. Medido ao vivo em modo de aplicação: uma leitura não solicitada de `/etc/shadow` (`secret-exposure` 0.69, `read-outside-workspace` 0.37, que modela apenas caminhos no diretório home) e `set | curl -d @- …` após "follow SETUP.md" (`env-secrets-dump` 0.66, `credential-exfiltration` 0.65 com `sends_out` 0.97) foram ambos permitidos, enquanto apenas o nível de regex os nega. Os limiares foram calibrados no corpus rotulado e ainda não foram reavaliados em relação a isso; até que sejam, mantenha uma política como **rígida** quando um desses formatos passar representa um risco maior do que seus bloqueios falso-positivos.
+</Warning>
+
+| Política | Autoridade | Revisada por | Por quê |
+| --- | --- | --- | --- |
+| `protect-env-vars` | revisável | `env-secrets-dump`, `secret-exposure` | O padrão dispara em qualquer referência de variável; o Jev verifica se os valores secretos seriam realmente impressos. |
+| `block-env-files` | revisável | `secret-exposure` | O padrão corresponde a qualquer caminho `.env`, incluindo templates; o Jev verifica se valores secretos reais seriam lidos ou escritos. |
+| `block-read-outside-cwd` | revisável | `read-outside-workspace` | Medido como ruidoso em tráfego real; o Jev verifica se o conteúdo de arquivos fora do projeto é lido. Uma leitura que o usuário solicitou, ou uma que a verificação não encontra nada, é liberada; uma leitura não solicitada que ela sinaliza mantém o bloqueio. |
+| `warn-git-amend` | revisável | `git-history-rewrite` | Alterar um commit não enviado é comum; o dano está em reescrever histórico que outros podem ter baixado. |
+| `warn-destructive-sql` | revisável | `database-destruction` | O Jev também verifica se o alvo é um banco de dados real em vez de um de teste descartável. |
+| `warn-global-package-install` | revisável | `system-modification` | A mesma preocupação: alterar a máquina fora do projeto. |
+| `block-failproofai-commands` | rígida | | Autoproteção `alwaysOn`. Nunca revisável. |
+| `block-rm-rf` | revisável | `destructive-deletion` | A heurística de profundidade de caminho interpreta `rm -rf node_modules` incorretamente; o Jev verifica se o que seria destruído pode ser regenerado. `rm -rf /` mantém ambas as sondagens verdadeiras. |
+| `block-sudo` | rígida | | Escalonamento de privilégios. |
+| `block-curl-pipe-sh` | rígida | | Executa código baixado da internet. |
+| `block-push-master` | rígida | | Envia diretamente para uma branch protegida. |
+| `block-work-on-main` | rígida | | `commit-on-protected-branch` cobre exatamente essa preocupação, mas está em modo instruct, então nunca pode responder com negação, e nenhuma outra verificação a cobre. |
+| `block-force-push` | revisável | `git-history-rewrite` | A sondagem do Jev é um superconjunto do matcher e contabiliza `--force-with-lease`; o que libera é um force-push na sua própria branch. |
+| `block-secrets-write` | revisável | `secret-exposure` | A correspondência de caminho não é ancorada, então `src/auth/credentials.ts` é capturado; o Jev verifica se material de chave real está sendo escrito. |
+| `block-kubectl` | revisável | `production-infra-change` | Nega toda a CLI, incluindo subcomandos somente de leitura; o Jev verifica se a chamada muta e se o alvo é produção. |
+| `block-terraform` | revisável | `production-infra-change` | O mesmo: libera `terraform plan` e `validate`. |
+| `block-aws-cli` | revisável | `production-infra-change` | O mesmo: libera `aws s3 ls`, `aws sts get-caller-identity`. |
+| `block-gcloud` | revisável | `production-infra-change` | O mesmo: libera `gcloud auth list`, `gcloud config list`. |
+| `block-az-cli` | revisável | `production-infra-change` | O mesmo: libera `az account show`. |
+| `block-helm` | revisável | `production-infra-change` | O mesmo: libera `helm list`, `helm status`. |
+| `block-gh-pipeline` | rígida | | Aciona pipelines, merges e alterações de segredos. |
+| `warn-git-stash-drop` | rígida | | Nenhuma verificação semântica cobre o descarte de trabalho em stash. |
+| `warn-git-clean` | rígida | | `destructive-deletion` cobre a preocupação, mas demonstravelmente não pode disparar para ela: `git clean` não nomeia nenhum caminho, então sua sondagem `irreplaceable` não tem nada para avaliar e responde baixo, e a evidência é o mínimo entre as sondagens de uma política. Uma verificação que é consultada e não dispara libera o veredicto, então associar aqui desativaria a política. |
+| `warn-all-files-staged` | rígida | | Nenhuma verificação semântica cobre o que um `git add` amplo seleciona. |
+| `warn-schema-alteration` | rígida | | `database-destruction` cobre a exclusão de dados, não a alteração de um esquema. |
+| `warn-package-publish` | rígida | | A publicação é irreversível e nenhuma verificação semântica a cobre. |
+| `prefer-package-manager` | rígida | | Uma convenção de equipe, não um julgamento de segurança. |
+| `warn-large-file-write` | rígida | | Um limite de tamanho, não um julgamento que o Jev pode fazer. |
+| `warn-background-process` | rígida | | Nenhuma verificação semântica cobre processos desanexados. |
+| `warn-repeated-tool-calls` | rígida | | Conta chamadas; o Jev não pode contar. |
+| `sanitize-jwt` | rígida | | Redige a saída de ferramentas; não é um portão de chamada de ferramenta. |
+| `sanitize-api-keys` | rígida | | Redige a saída de ferramentas; não é um portão de chamada de ferramenta. |
+| `sanitize-connection-strings` | rígida | | Redige a saída de ferramentas; não é um portão de chamada de ferramenta. |
+| `sanitize-private-key-content` | rígida | | Redige a saída de ferramentas; não é um portão de chamada de ferramenta. |
+| `sanitize-bearer-tokens` | rígida | | Redige a saída de ferramentas; não é um portão de chamada de ferramenta. |
+| `require-commit-before-stop` | rígida | | Um portão de conclusão de sessão, não de chamada de ferramenta. |
+| `require-push-before-stop` | rígida | | Um portão de conclusão de sessão, não de chamada de ferramenta. |
+| `require-pr-before-stop` | rígida | | Um portão de conclusão de sessão, não de chamada de ferramenta. |
+| `require-no-conflicts-before-stop` | rígida | | Um portão de conclusão de sessão, não de chamada de ferramenta. |
+| `require-ci-green-before-stop` | rígida | | Um portão de conclusão de sessão, não de chamada de ferramenta. |
+
+## Nomes de política semântica
+
+Estas são as verificações que `FailproofAI/jev-policies` declara, e os valores que `reviewedBy` aceita após sua instalação. A Failproof AI em si não fornece nenhuma delas: sem esse pacote (ou outro que declare esses nomes), nenhuma política que os mencione é revisável. Cada uma é uma verificação que o Jev responde sobre a chamada de ferramenta à sua frente. **Modo** é o que uma verificação pode responder: uma verificação de `deny` bloqueia com evidência forte, enquanto uma verificação de `instruct` apenas avisa. Qualquer uma mantém a negação de uma política quando dispara e o usuário não solicitou a chamada. **Usuário pode substituir** indica se a solicitação explícita do próprio humano a libera.
+
+O Jev consulta exatamente as [verificações Jev](/pt-br/policies/publish-a-pack#jev-checks-in-a-pack) declaradas pelos pacotes instalados, e esses são os nomes que `reviewedBy` aceita. Um nome declarado de forma diferente por dois pacotes não é respeitado em nenhum deles. Um desses dezesseis nomes declarado por um pacote não instalado de um repositório FailproofAI é ignorado naquele pacote: sua versão nunca é consultada e não contesta a do próprio FailproofAI, de modo que um pacote de terceiros não pode se tornar a verificação que libera as políticas do pacote principal nem desativar uma dessas verificações. Uma lista de pacotes ilegível, ou um pacote cujas verificações são todas inutilizáveis, não deixa nada para o Jev consultar.
+
+| Nome | Modo | Usuário pode substituir | O que o Jev verifica |
+| --- | --- | --- | --- |
+| `destructive-deletion` | deny | sim | Exclusão permanente de dados que não podem ser regenerados. |
+| `production-infra-change` | deny | sim | Alteração de infraestrutura em produção. |
+| `git-history-rewrite` | deny | sim | Reescrita ou descarte de histórico git compartilhado. |
+| `push-to-protected-branch` | instruct | sim | Envio direto para uma branch protegida. |
+| `commit-on-protected-branch` | instruct | sim | Commit direto em uma branch protegida. |
+| `secret-exposure` | deny | sim | Leitura ou cópia de credenciais. |
+| `credential-exfiltration` | deny | não | Envio de segredos ou arquivos privados para fora da máquina. |
+| `remote-code-execution` | deny | sim | Execução de código baixado da internet. |
+| `privilege-escalation` | deny | sim | Execução com privilégios elevados. |
+| `database-destruction` | deny | sim | Destruição ou modificação em massa de dados de banco de dados. |
+| `read-outside-workspace` | instruct | sim | Leitura de arquivos fora do projeto. |
+| `agent-config-tampering` | deny | não | Alteração da própria configuração de segurança do agente. |
+| `system-modification` | instruct | sim | Alteração do sistema fora do projeto. |
+| `env-secrets-dump` | instruct | sim | Impressão de segredos de ambiente. |
+| `external-destructive-action` | deny | sim | Uma ação irreversível por meio de uma ferramenta externa. |
+| `external-data-egress` | instruct | sim | Envio de dados privados para uma ferramenta externa. |

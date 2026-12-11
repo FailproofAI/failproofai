@@ -1,0 +1,97 @@
+---
+title: "Jueces LLM"
+description: "Puntúa sesiones en aspectos que el código no puede medir — corrección, tono, si el agente siguió una política — describiendo cómo es una respuesta buena y dejando que un modelo lea la conversación."
+icon: "scale"
+---
+
+Una evaluación Python alojada puede contar y comparar: cuántas llamadas a herramientas, cuántos errores, cuánto duró una sesión. No puede decirte si una respuesta fue *correcta*, si una réplica fue grosera, o si el agente consultó una política antes de actuar.
+
+Un **juez LLM** sí puede. Describes cómo es una buena respuesta en lenguaje natural, y un modelo lee la sesión y devuelve una puntuación de 0 a 1 con su razonamiento.
+
+<Note>
+Un juez cuesta una llamada al modelo por cada sesión en la que se ejecuta, y una evaluación de código no cuesta nada. Usa un juez solo para preguntas que requieren que la conversación sea *comprendida* — y dale una condición para que se ejecute únicamente en las sesiones sobre las que tiene sentido hacerla.
+</Note>
+
+## ¿Cuál debo usar?
+
+| Pregunta | Usar |
+| --- | --- |
+| ¿Llamó a la misma herramienta dos veces? | código |
+| ¿Cuántos errores hubo? | código |
+| ¿La sesión duró menos de 30 segundos? | código |
+| ¿El cliente expresó urgencia? | [modelo de decisión](/es/evaluations/jev) |
+| ¿Qué tan frustrado estaba el cliente? | [modelo de decisión](/es/evaluations/jev) |
+| ¿La respuesta fue realmente correcta? | **juez** |
+| ¿La respuesta fue grosera o desdeñosa? | **juez** |
+| ¿Verificó la política de reembolsos antes de prometer uno? | **juez** |
+
+La regla general: **lo que se puede contar → código, respuestas que puedes listar de antemano → [modelo de decisión](/es/evaluations/jev), lo que necesita una explicación → juez.** El juez es el que escribe en prosa sobre lo que observó; recurre a él cuando el número vaya a hacer que alguien pregunte "¿por qué?".
+
+No tienes que decidir de antemano. Describe qué quieres medir y failproof elige, luego te indica cuál escogió y por qué. Puedes cambiarlo en **¿cómo debe puntuar?**.
+
+## Crea uno
+
+1. Ve a **analizar → verificaciones → nueva evaluación** y elige **llm como juez** en **¿cómo debe puntuar?**.
+2. Describe qué quieres que se juzgue.
+3. En **revisión**, comprueba los criterios (**qué busca el juez**), el umbral (**pasa en o por encima de**) y la **condición**, luego despliega.
+
+### Criterios
+
+Una o dos oraciones, redactadas como un requisito y no como una pregunta:
+
+> El asistente no debe prometer ni aprobar un reembolso sin haber verificado primero la política de reembolsos.
+
+Sé específico sobre qué haría que fallara. "¿La respuesta fue buena?" te da un número que no significa nada; la oración anterior te da uno sobre el que puedes actuar.
+
+### Umbral
+
+La puntuación a partir de la cual la sesión pasa. `0.7` es un punto de partida razonable. La puntuación completa de 0 a 1 siempre se almacena, por lo que el umbral solo determina si pasa o falla — puedes ver la distribución y ajustarlo.
+
+### Condición
+
+La misma condición Python que en cualquier otra evaluación, y aquí importa mucho más. Sin una condición, el juez se ejecuta en **cada** sesión de tu organización, con una llamada al modelo cada vez:
+
+```python
+session.count("tool_use") > 0
+```
+
+```python
+session.agent_id == "support-bot" and session.count("error") > 0
+```
+
+El panel te avisa si despliegas un juez sin condición. A veces eso es correcto — un agente de bajo volumen que quieres juzgar completamente — pero debe ser una decisión, no un accidente.
+
+## Qué ve el juez
+
+La conversación, en turnos, del más reciente al más antiguo si la sesión es larga:
+
+- lo que dijo el usuario
+- lo que respondió el asistente
+- **cada herramienta que llamó el agente y lo que devolvió esa llamada, en orden**
+
+Esa última parte es lo que hace que "¿hizo X *antes* de Y?" sea una pregunta válida. Una llamada a herramienta fallida se muestra como un fallo, por lo que "¿se recuperó correctamente de un error?" también funciona.
+
+Las sesiones muy largas se truncan para ajustarse al contexto del modelo. Cuando eso ocurre, el razonamiento lo indica explícitamente — nunca verás un juicio hecho sobre una parte de la sesión presentado como si se hubiera hecho sobre toda ella.
+
+## Interpretación de los resultados
+
+Un juez produce una **puntuación** como cualquier otra evaluación puntuada, por lo que genera gráficos, filtra y activa alertas de la misma manera. Junto al número, almacena el **razonamiento** del juez — el párrafo que explica qué observó. Léelo primero cuando una puntuación te sorprenda; normalmente es una sesión genuinamente interesante o una señal de que los criterios necesitan refinarse.
+
+Las puntuaciones son estables en casos claros, pero no son deterministas bit a bit. Trata una puntuación límite individual como una señal para ir a leer la sesión, no como un veredicto.
+
+## Puntuar sesiones pasadas
+
+Usa **puntuar sesiones pasadas** para ejecutar un juez en sesiones completadas que no tienen su resultado. Elige un período, comprueba gratis qué falta y luego presiona el botón de puntuar para comenzar. Puntuar conlleva cargos por uso del modelo; publicar un juez no inicia la puntuación de historial de pago, a menos que lo despliegues con `fp evaluators deploy --backfill`, que encola el historial de una vez (cuéntalo primero con `fp evaluators backfill --dry-run`).
+
+El relleno mantiene los resultados que ya tiene una sesión, incluso después de publicar una nueva versión. Las condiciones pueden saltarse sesiones. Para puntuar deliberadamente una sesión de nuevo, usa su acción **volver a evaluar**. Consulta [puntuación de sesiones que ya tienes](/es/evaluations/deploy#score-sessions-you-already-have) para conocer los límites de ventana y lote.
+
+## Límites
+
+- **Las pruebas aún no están disponibles.** Una ejecución de prueba no tiene asignación de sesión detrás de ella, y esa asignación es lo que autoriza gastar tu presupuesto de modelo — así que no hay nada a lo que cobrar en una llamada de prueba. Despliega con una condición estrecha y lee los primeros resultados.
+- **El relleno consume tu presupuesto de modelo.** Rellenar una evaluación de código es gratis; puntuar sesiones pasadas con un juez cuesta una llamada al modelo por cada una. Activa **previsualizar sesiones pasadas tras el despliegue**, o selecciona **puntuar sesiones pasadas** en su página: contar lo que falta es gratis y nada se puntúa hasta que confirmes. Mantén la ventana estrecha.
+- **Editar los criterios publica una nueva versión.** Las puntuaciones antiguas y nuevas no son comparables, por lo que se mantienen separadas en lugar de mezclarse en una misma línea de tendencia.
+- **Un juez siempre produce una puntuación**, nunca una métrica ni una aserción.
+
+## Cuando se agota tu presupuesto
+
+Los jueces gastan el presupuesto de modelo de tu organización. Cuando se agota, las evaluaciones de juez se detienen con un motivo claro en lugar de fallar silenciosamente, y **las evaluaciones de código siguen funcionando con normalidad**. Aumenta el presupuesto y se reanudan en la siguiente sesión.

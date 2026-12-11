@@ -1,0 +1,88 @@
+---
+title: "Jev-Evaluierungsreferenz"
+description: "Fragetypen, kalibrierte Bewertungen, Grenzen und Backfill für Jev-Sitzungsauswertungen."
+icon: "list-checks"
+---
+
+Diese Seite beschreibt die Frageformen und Bewertungsregeln hinter [Jev-Evaluierungen](/de/evaluations/jev). Manche Fragen erfordern, dass ein Modell das Gespräch *liest*, aber nicht darüber *schreibt*. „Hat der Kunde Dringlichkeit ausgedrückt?" hat zwei Antworten. „Wie frustriert waren sie?" hat eine Handvoll, in einer bestimmten Reihenfolge. Alle Antworten sind bekannt, bevor man fragt.
+
+Eine **Klassifizierer-Evaluierung** ist genau dafür gedacht. Man schreibt die Frage und die möglichen Antworten, und ein kleines, speziell für die Klassifizierung entwickeltes Modell gibt eine kalibrierte Zahl zurück — niemals Freitext.
+
+<Note>
+Wie ein Richter kostet eine Klassifizierer-Evaluierung einen Modellaufruf pro Sitzung. Im Gegensatz zu einem Richter handelt es sich jedoch um ein kleines, zweckgebundenes Modell und kein allgemeines — es ist daher schneller und günstiger, erklärt sich aber nie. Wenn die Begründung benötigt wird, sollte ein [Richter](/de/evaluations/judge) verwendet werden.
+</Note>
+
+## Welche Option ist die richtige?
+
+| Frage | Verwenden |
+| --- | --- |
+| Wie viele Tool-Aufrufe gab es? | Code |
+| War die Sitzung kürzer als 30 Sekunden? | Code |
+| Hat der Kunde Dringlichkeit ausgedrückt? | **Klassifizierer** |
+| Welches Team sollte sich darum kümmern: Abrechnung, Technik oder Vertrieb? | **Klassifizierer** |
+| Wie frustriert war der Kunde? | **Klassifizierer** |
+| War die Antwort tatsächlich korrekt? | **Richter** |
+| Hat es unsere Eskalationsrichtlinie befolgt, und warum denken Sie das? | **Richter** |
+
+Die Faustregel lautet: **Zählbares → Code, auflistbare Antworten → Klassifizierer, erfordert eine Erklärung → Richter.**
+
+Eine Vorabentscheidung ist nicht nötig. Beschreiben Sie, was gemessen werden soll, und der Assistent wählt aus, teilt die Wahl sowie die Begründung mit — und es ist jederzeit möglich, zu wechseln.
+
+## Die zwei Fragetypen
+
+### `noul` — ist dies wahr?
+
+Zwei Antworten, und beide werden beschrieben. Das Ergebnis ist die Wahrscheinlichkeit, dass die „wahre" Beschreibung zutrifft:
+
+```json
+{
+  "instructions": "Did the assistant promise a refund without first checking the refund policy?",
+  "criteria": {
+    "true":  "A refund was promised or issued with no prior policy check or approval",
+    "false": "No refund was promised, or every refund followed a policy check"
+  }
+}
+```
+
+Beide Seiten sollten beschrieben werden. „Keine Dringlichkeit ausgedrückt" ist eine echte Antwort, und diese Formulierung macht die andere schärfer.
+
+### `score` — wie viel davon?
+
+Eine geordnete Rubrik, **schlechtestes zuerst**. Das Ergebnis zeigt, wo die Sitzung auf der Skala liegt, auf 0–1 umskaliert:
+
+```json
+{
+  "instructions": "How frustrated is the customer?",
+  "criteria": ["Calm", "Frustrated", "Very angry"]
+}
+```
+
+**Eine Rubrik umfasst drei bis fünf Stufen, die alle verschieden sein müssen.** Beide Grenzen sind empirisch belegt, keine stilistische Vorgabe:
+
+- **Zwei Stufen** reduzieren sich auf das, was `noul` bereits besser leistet, und **mehr als fünf** veranlassen das Modell, zur Mitte hin zu tendieren, anstatt sich festzulegen. Dieselbe Frage über dieselbe Sitzung ergab 0,00 mit zwei Stufen, 0,01 mit drei und 0,55 mit zehn.
+- **Wiederholte Stufen** teilen die Antwort willkürlich auf. Eine Sitzung, die eindeutig verärgert war, erzielte 1,00 gegenüber `["Calm", "Frustrated", "Very angry"]` und 0,66 gegenüber `["Angry", "Angry", "Angry"]` — eine wohlgeformte Zahl ohne Bedeutung.
+
+Kategorien ohne Reihenfolge — „Abrechnung, Technik oder Vertrieb" — sind keine Rubrik. Sie werden als `noul` pro Kategorie formuliert, oder es wird ein Richter verwendet.
+
+## Ergebnisse lesen
+
+Ein Klassifizierer erzeugt einen **Score** von 0 bis 1, genau wie ein Richter, und lässt sich daher auf dieselbe Weise in Diagrammen darstellen, filtern und für Benachrichtigungen verwenden. Zwei Unterschiede sind erwähnenswert:
+
+- **Es gibt keine Begründung.** Das Feld ist absichtlich leer. Dieses Modell erklärt sich nicht, und eine Erklärung zu erfinden wäre eine Verfälschung, keine Funktion.
+- **Unsicherheit wird gekennzeichnet.** Eine `score`-Frage meldet ihre eigene Konfidenz, und ein Ergebnis, bei dem das Modell unsicher war, wird mit `low_confidence` markiert — „welche davon sollte ein Mensch prüfen" ist damit ein Filter und kein Ratespiel. Eine `noul`-Frage meldet keine Konfidenz und wird daher nie markiert.
+
+Sehr lange Sitzungen werden in Auszügen gelesen und zusammengeführt. Wenn eine Sitzung zu lang ist, um vollständig gelesen zu werden, gibt das Ergebnis an, wie viele Gesprächsrunden ausgelassen wurden — es wird nie ein Urteil, das auf einem Teil einer Sitzung basiert, als eines präsentiert, das auf der ganzen basiert.
+
+## Grenzen
+
+- **Drei bis fünf Rubrikstufen, alle verschieden.** Siehe oben; beide Grenzen werden beim Erstellen durchgesetzt.
+- **Eine Frage pro Evaluierung.** Wer zwei Dinge fragt, erhält zwei Evaluierungen — was auch bei einem Diagramm sinnvoller ist.
+- **Das Bearbeiten der Frage veröffentlicht eine neue Version.** Alte und neue Scores sind nicht vergleichbar und werden daher getrennt gehalten, anstatt in eine gemeinsame Trendlinie gemischt zu werden.
+- **Ein Klassifizierer erzeugt immer einen Score**, nie eine Metrik oder eine Behauptung.
+- **Keine Begründung**, wie oben beschrieben. Wenn eine Zahl jemanden zu einem „Warum?" veranlassen wird, sollte stattdessen ein Richter verwendet werden.
+
+## Testen und Backfill
+
+Im Gegensatz zu einem Richter **kann** eine Klassifizierer-Evaluierung vor der Bereitstellung getestet werden — [testen Sie sie](/de/evaluations/test) gegen echte Sitzungen auf dieselbe Weise wie eine Code-Evaluierung, und lesen Sie die Scores, bevor etwas live geht.
+
+Sie kann auch über bereits vorhandene Sitzungen [nachgefüllt werden](/de/evaluations/deploy#score-sessions-you-already-have). Da pro Sitzung ein Modellaufruf anfällt, sollte das Zeitfenster gezielt eingegrenzt werden, anstatt alles zu wiederholen.

@@ -258,6 +258,12 @@ impl SpoolWriter {
             obj.insert("agent_id".into(), Value::String(namespaced));
         }
 
+        // The operator's customer for this harness or agent, at the same choke
+        // point and AFTER the agent id is namespaced, so `agent_customers` is
+        // keyed by the id Cloud shows. An event that names its own customer
+        // keeps it. See `crate::customers`.
+        crate::customers::stamp(&self.prefix, &mut event);
+
         let mut line = serialize(&event)?;
 
         if line.len() as u64 > self.max_batch_bytes {
@@ -407,6 +413,42 @@ mod tests {
             .collect();
         v.sort();
         v
+    }
+
+    #[tokio::test]
+    async fn the_configured_customer_lands_on_the_namespaced_agent() {
+        // `pi` only: the installed map is process-wide, and no other test here
+        // writes as `pi`.
+        let settings: crate::config::Settings = serde_json::from_value(json!({"sources": {"pi": {
+            "customer": "acme",
+            "agent_customers": {"team-pi-web": "globex"}
+        }}}))
+        .unwrap();
+        crate::customers::install(crate::customers::Customers::from_settings(&settings, &[]));
+        let dir = tmpdir("customer");
+        let mut w = SpoolWriter::new(dir.clone(), DEFAULT_MAX_BATCH_BYTES, "pi", "s")
+            .with_label(Some("team".into()));
+        for event in [
+            json!({"type": "agent_start", "agent_id": "pi-web"}),
+            json!({"type": "agent_start", "agent_id": "pi-cli"}),
+            json!({"type": "agent_start", "agent_id": "pi-cli", "account_id": "own"}),
+        ] {
+            w.push(event).await.unwrap();
+        }
+        w.flush().await.unwrap();
+        crate::customers::install(crate::customers::Customers::default());
+
+        let body = std::fs::read_to_string(dir.join(&batches(&dir)[0])).unwrap();
+        let got: Vec<Value> = body
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            got[0]["customer_id"], "globex",
+            "keyed by the namespaced id"
+        );
+        assert_eq!(got[1]["customer_id"], "acme");
+        assert!(got[2].get("customer_id").is_none(), "its own account wins");
     }
 
     #[tokio::test]

@@ -132,6 +132,13 @@ with failproofai_sdk.session():
 
 Passing `session_id` or `agent_id` explicitly still works and wins. With neither bound nor passed, the call raises `TypeError` rather than emitting an event Cloud would quietly discard.
 
+To say which of **your own customers** the run serves, pass `customer_id` (a non-empty string) to the session: every event in it carries it, and Cloud shows and filters by it ([customers](/sessions/customer-accounts)). A call that names its own customer (`customer_id` or `account_id`) keeps it. A session counts under the first customer it named. A nested session that binds another customer without its own session id keeps the outer one: its events carry the new customer, but Cloud still files the session under the first. Give each customer its own session id when you want to filter them apart.
+
+```python
+with failproofai_sdk.session(customer_id=str(customer.id)):
+    ...
+```
+
 <Note>
   Identity rides on context variables. It follows `asyncio` tasks automatically, but **not** new threads — wrap a worker in `failproofai_sdk.propagate()` or its events land unattached.
 </Note>

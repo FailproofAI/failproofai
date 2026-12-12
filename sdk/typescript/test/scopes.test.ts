@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { current, propagate } from "../src/context.js";
 import { agent, session, toolCall } from "../src/scopes.js";
+import { runExitClosers } from "../src/exit.js";
+import { RunTracker } from "../src/integrations/core.js";
+import { runtime } from "../src/runtime.js";
 import { flushed, useSpool } from "./helpers.js";
 import type { Spool } from "./helpers.js";
 
@@ -38,6 +41,102 @@ describe("session", () => {
   it("unbinds on the way out", async () => {
     await session({ sessionId: "s" }, () => undefined);
     expect(current().sessionId).toBeNull();
+  });
+
+  it("stamps its customerId on every event in scope, nested scopes inheriting it", async () => {
+    await session({ sessionId: "s", customerId: "cust-42" }, async () => {
+      await agent("planner", () => undefined);
+      await session({ customerId: "inner" }, async () => {
+        await agent("helper", () => undefined);
+      });
+    });
+    await agent("after", { sessionId: "s2" }, () => undefined);
+    const events = await flushed(spool);
+    expect(events.map((e) => e.customer_id)).toEqual(["cust-42", "cust-42", "inner", "inner", undefined, undefined]);
+  });
+
+  it("refuses an empty customerId", () => {
+    expect(() => session({ sessionId: "s", customerId: " " }, () => undefined)).toThrow("customerId");
+  });
+
+  describe("runs still open when the process exits", () => {
+    // Review of #1159: the exit closers stamped whatever account was bound
+    // where the process exited — none outside every scope, another run's
+    // inside one. Each run's closing events carry the customer it opened under.
+    const gates: Array<() => void> = [];
+    const trackers: RunTracker[] = []; // the exit registry holds trackers weakly
+    afterEach(() => {
+      gates.splice(0).forEach((release) => release());
+      trackers.length = 0;
+    });
+    const hang = () => new Promise<void>((resolve) => gates.push(resolve));
+
+    /** A scope run, an adapter run and a raw tool call, all left open, for `customerId`. */
+    const openRuns = (prefix: string, customerId: string) =>
+      session({ sessionId: `${prefix}-scope`, customerId }, () => {
+        void agent("bot", () => toolCall("slow", { toolCallId: `${prefix}-t` }, hang));
+        const tracker = new RunTracker("t");
+        trackers.push(tracker);
+        tracker.startAgent(`${prefix}-run`, { agentId: "graph", sessionId: `${prefix}-adapter` });
+        runtime.event.toolUse({ sessionId: `${prefix}-raw`, agentId: "bot", toolName: "raw", toolCallId: `${prefix}-r` });
+      });
+    const closing = async (prefix: string) =>
+      (await flushed(spool))
+        .filter((e) => String(e.session_id).startsWith(`${prefix}-`))
+        .filter((e) => ["tool_result", "error", "agent_end"].includes(String(e.type)))
+        .map((e) => `${String(e.session_id)} ${String(e.type)} ${String(e.customer_id ?? e.account_id)}`)
+        .sort();
+    const expected = (prefix: string, account: string) => [
+      `${prefix}-adapter agent_end ${account}`,
+      `${prefix}-adapter error ${account}`,
+      `${prefix}-raw tool_result ${account}`,
+      `${prefix}-scope agent_end ${account}`,
+      `${prefix}-scope error ${account}`,
+      `${prefix}-scope tool_result ${account}`,
+    ];
+
+    it("closes each under its own customer when the exit is outside every scope", async () => {
+      await openRuns("xa", "customer-A");
+      await openRuns("xb", "customer-B");
+      runExitClosers(143);
+      expect(await closing("xa")).toEqual(expected("xa", "customer-A"));
+      expect(await closing("xb")).toEqual(expected("xb", "customer-B"));
+    });
+
+    it("does not give them the customer bound where the process exits", async () => {
+      await openRuns("ya", "customer-A");
+      // A call that named its own account keeps it on its closing event too.
+      runtime.event.toolUse({ sessionId: "ya-own", agentId: "bot", toolName: "raw", toolCallId: "ya-o", account_id: "own-Z" });
+      await session({ customerId: "customer-C" }, () => runExitClosers(143));
+      expect(await closing("ya")).toEqual([...expected("ya", "customer-A"), "ya-own tool_result own-Z"].sort());
+    });
+
+    it("keeps a numeric account_id a raw call named", async () => {
+      // Ingest reads 66843 and "66843" as one customer; the closer must not
+      // drop the number, nor take the customer bound where the process exits.
+      await session({ sessionId: "na-scope", customerId: "customer-A" }, () => {
+        runtime.event.toolUse({ sessionId: "na-raw", agentId: "bot", toolName: "raw", toolCallId: "na-r", account_id: 66843 });
+      });
+      await session({ customerId: "customer-C" }, () => runExitClosers(143));
+      expect(await closing("na")).toEqual(["na-raw tool_result 66843"]);
+    });
+
+    it("keeps the account_id an adapter run was started with", async () => {
+      await session({ customerId: "customer-A" }, () => {
+        for (const [key, account] of [["own", "own-Z"], ["num", 66843]] as const) {
+          const tracker = new RunTracker("t");
+          trackers.push(tracker);
+          tracker.startAgent(`aa-${key}`, { agentId: "graph", sessionId: `aa-${key}`, account_id: account });
+        }
+      });
+      await session({ customerId: "customer-C" }, () => runExitClosers(143));
+      expect(await closing("aa")).toEqual([
+        "aa-num agent_end 66843",
+        "aa-num error 66843",
+        "aa-own agent_end own-Z",
+        "aa-own error own-Z",
+      ]);
+    });
   });
 });
 

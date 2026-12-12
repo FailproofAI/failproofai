@@ -490,6 +490,13 @@ class EventNamespace:
         bad = _RESERVED & fields.keys()
         if bad:
             raise ValueError(f"Reserved field names cannot be used as custom fields: {sorted(bad)}")
+        # The customer bound by `session(customer_id=...)` rides on every
+        # event in scope as `customer_id`; a call that names its own customer
+        # (`customer_id` or `account_id`, both read by Cloud) keeps it.
+        if "customer_id" not in fields and "account_id" not in fields:
+            ambient_account = _context.account_id()
+            if ambient_account is not None:
+                fields["customer_id"] = ambient_account
         # `_build` omits None only from a dataclass's named `specifics`; `extra`
         # is merged verbatim, so a promoted key left at None reaches the wire as
         # an explicit JSON null — accepted at 200 OK, stored as NULL, invisible

@@ -2,6 +2,16 @@
 
 ## 1.0.21 — 2026-12-04
 
+### Features
+
+- Customers: `failproofai_sdk.session(customer_id=...)` and `failproofai.session({ customerId })` stamp `customer_id` on every event in the run, following `propagate()` into threads and workers; a call that names its own customer (`customer_id` or `account_id`) keeps it (#1159)
+- `failproofai harness set-customer <agent> <customer> [--agent <agent id>]` (and `clear-customer`) names the customer a harness, or one of its agents, works for; the daemon stamps `customer_id` on its events unless an event names its own. `FAILPROOFAI_<HARNESS>_CUSTOMER` does the same per harness (#1159)
+- `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --customer` and `fp evals --customer` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#1159)
+
+### Docs
+
+- New page: Customers (send the customer, from a harness, choose the payload field, name customers, where they show up); the harness, Cloud CLI and SDK references gain `harness set-customer`, `fp customers`, `--customer` and the session `customer_id` (#1159)
+
 ### Fixes
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)

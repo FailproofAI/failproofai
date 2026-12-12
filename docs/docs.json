@@ -106,6 +106,7 @@
                 "group": "Understand every run",
                 "pages": [
                   "sessions/overview",
+                  "sessions/customer-accounts",
                   "sessions/live-events",
                   "sessions/read-a-trace",
                   "sessions/models",

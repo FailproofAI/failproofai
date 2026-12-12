@@ -28,3 +28,34 @@
 # id = "GHSA-xxxx-xxxx-xxxx"
 # ignoreUntil = 2026-07-01
 # reason = "No upstream fix yet; transitive via <pkg>; not reachable in our usage. Re-review by 2026-07-01."
+
+# ---------------------------------------------------------------------------
+# orjson 3.12.0 — four advisories, none with a fixed version (OSV lists
+# `last_affected = 3.13.0`, the latest release, and no `fixed`), so there is
+# nothing to bump to. They fail this gate on `main` too.
+#
+# orjson appears only in sdk/python/uv.lock, the dev/test lockfile that pins
+# every extra, transitive via langsmith and langgraph-sdk. The SDK declares no
+# unconditional dependencies, so `pip install` of it never brings orjson; a user
+# gets it only through the langchain/langgraph extras, which pull it in
+# themselves. Id-scoped, so a new or FIXABLE orjson advisory still blocks.
+# Re-review by 2027-01-31, or as soon as orjson ships a patched release.
+[[IgnoredVulns]]
+id = "PYSEC-2026-4403"
+ignoreUntil = 2027-01-31
+reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-sdk. Re-review by 2027-01-31."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4404"
+ignoreUntil = 2027-01-31
+reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-sdk. Re-review by 2027-01-31."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4405"
+ignoreUntil = 2027-01-31
+reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-sdk. Re-review by 2027-01-31."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+ignoreUntil = 2027-01-31
+reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-sdk. Re-review by 2027-01-31."

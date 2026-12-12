@@ -519,6 +519,7 @@ _TOP_LEVEL_GROUPS = [
     ("OBSERVE", [
         ("events", "List the raw per-step agent event trail.", "latency"),
         ("sessions", "List agent runs — one row per run.", "show export history re-evaluate import"),
+        ("customers", "Your own customers, as your sessions name them.", "show status"),
         ("evals", "List scored agent evaluations.", "--aggregate"),
         ("evaluators", "Author, test and deploy managed evaluators.", "list show create deploy draft dry-run enable disable label instances schema jobs backfill"),
         ("sentiment", "Inspect conversation sentiment.", "summary messages sessions session"),

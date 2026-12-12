@@ -313,7 +313,7 @@ export interface FpConfig {
      * file is byte-identical to what this version wrote before the field
      * existed.
      */
-    sources?: Record<string, { extraPaths: string[] }>;
+    sources?: Record<string, SourceConfig>;
   };
   telemetry: {
     /**
@@ -444,6 +444,25 @@ export const DEFAULT_CONFIG: FpConfig = {
 };
 
 /**
+ * One `collector.sources.<harness>` table.
+ *
+ * `customer` and `agentCustomers` say which of the operator's own customers
+ * this harness (or one agent id of it) works for; the daemon stamps
+ * `customer_id` on their events (`crates/fpai-collect/src/customers.rs`), and
+ * an event that names its own customer keeps it.
+ */
+export interface SourceConfig {
+  extraPaths: string[];
+  customer?: string;
+  agentCustomers?: Record<string, string>;
+}
+
+/** A table worth writing: it configures at least one thing. */
+export function sourceConfigured(s: SourceConfig | undefined): boolean {
+  return !!s && (s.extraPaths.length > 0 || !!s.customer || Object.keys(s.agentCustomers ?? {}).length > 0);
+}
+
+/**
  * `[collector.sources.*]` → the in-memory shape, dropping anything unusable.
  *
  * Entries are kept as written rather than normalised. The daemon parses them
@@ -458,13 +477,23 @@ export const DEFAULT_CONFIG: FpConfig = {
  */
 function readSources(raw: unknown): FpConfig["collector"]["sources"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: Record<string, { extraPaths: string[] }> = {};
+  const out: Record<string, SourceConfig> = {};
   for (const [name, table] of Object.entries(raw as Record<string, unknown>)) {
     if (!table || typeof table !== "object" || Array.isArray(table)) continue;
-    const entries = (table as Record<string, unknown>).extra_paths;
-    if (!Array.isArray(entries)) continue;
+    const t = table as Record<string, unknown>;
+    const entries = Array.isArray(t.extra_paths) ? t.extra_paths : [];
     const paths = entries.filter((e): e is string => typeof e === "string" && e.trim() !== "");
-    if (paths.length > 0) out[name] = { extraPaths: paths };
+    const source: SourceConfig = { extraPaths: paths };
+    if (typeof t.customer === "string" && t.customer.trim() !== "") source.customer = t.customer;
+    if (t.agent_customers && typeof t.agent_customers === "object" && !Array.isArray(t.agent_customers)) {
+      const agents = Object.fromEntries(
+        Object.entries(t.agent_customers as Record<string, unknown>).filter(
+          (e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "" && e[0].trim() !== "",
+        ),
+      );
+      if (Object.keys(agents).length > 0) source.agentCustomers = agents;
+    }
+    if (sourceConfigured(source)) out[name] = source;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -662,6 +691,8 @@ const OWNED_CONFIG_KEYS: readonly (readonly string[])[] = [
   ["collector", "environment"],
   ["collector", "machine_id"],
   ["collector", "sources", "*", "extra_paths"],
+  ["collector", "sources", "*", "customer"],
+  ["collector", "sources", "*", "agent_customers"],
   ["collector", "agents", "*", "sessions"],
   ["collector", "otlp", "enabled"],
   ["collector", "otlp", "port"],
@@ -751,12 +782,20 @@ export function writeConfig(config: FpConfig, raw?: Record<string, unknown>): vo
       // `[collector]`, or the scalars after it read as belonging to the
       // sub-table. JSON has no such ordering hazard, which is one of the things
       // the format change buys.)
-      ...(Object.entries(c.sources ?? {}).some(([, s]) => s.extraPaths?.length)
+      // Each key of a table only when set, for the same reason.
+      ...(Object.values(c.sources ?? {}).some(sourceConfigured)
         ? {
             sources: Object.fromEntries(
               Object.entries(c.sources ?? {})
-                .filter(([, s]) => s.extraPaths?.length)
-                .map(([name, s]) => [name, { extra_paths: s.extraPaths }]),
+                .filter(([, s]) => sourceConfigured(s))
+                .map(([name, s]) => [
+                  name,
+                  {
+                    ...(s.extraPaths.length ? { extra_paths: s.extraPaths } : {}),
+                    ...(s.customer ? { customer: s.customer } : {}),
+                    ...(Object.keys(s.agentCustomers ?? {}).length ? { agent_customers: s.agentCustomers } : {}),
+                  },
+                ]),
             ),
           }
         : {}),

@@ -20,7 +20,7 @@ import {
 } from "./schema.js";
 import type { EventWriter } from "./writer.js";
 import { formatMicros, nowMicros } from "./clock.js";
-import { fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
+import { accountOf as accountOfValue, fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
 import { SELF_REPORT_DETAIL_LIMIT, clipDetail, clipReportText, isSelfReportTool } from "./self-report-spec.js";
 
 /**
@@ -432,7 +432,13 @@ interface OpenLeaf {
   name: string | undefined;
   /** When it opened: the exit path's ordering, and a model call's duration. */
   startedMicros: number;
+  /** The customer account its opening event carried: its closing event's too. */
+  account: string | null;
 }
+
+/** The customer a validated event names (`account_id` first, as Cloud reads it, then `customer_id`), or null. */
+const accountOf = (fields: Record<string, unknown>): string | null =>
+  accountOfValue(fields.account_id) ?? accountOfValue(fields.customer_id);
 
 export class EventNamespace {
   private readonly writer: EventWriter;
@@ -479,7 +485,7 @@ export class EventNamespace {
     const items: OpenItem[] = [];
     for (const [key, leaf] of this.openLeaves) {
       if ((this.pausedSessions.get(leaf.sessionId) ?? 0) > 0) continue;
-      items.push({ opened: leaf.startedMicros, close: (exitCode) => this.closeLeaf(key, leaf, exitCode) });
+      items.push({ opened: leaf.startedMicros, account: leaf.account, close: (exitCode) => this.closeLeaf(key, leaf, exitCode) });
     }
     return items;
   }
@@ -534,6 +540,13 @@ export class EventNamespace {
         `Reserved field names cannot be used as custom fields: ${JSON.stringify(bad.sort())}`,
       );
     }
+    // The customer bound by `session({ customerId })` rides on every event in
+    // scope as `customer_id`; a call that names its own customer (`customer_id`
+    // or `account_id`, both read by Cloud) keeps it.
+    if (!("customer_id" in fields) && !("account_id" in fields)) {
+      const account = context.accountId();
+      if (account !== null) fields.customer_id = account;
+    }
     // The schema merges extras verbatim, so a promoted key left nullish would
     // reach the wire as an explicit JSON null — accepted at 200 OK, stored as
     // NULL, invisible to every filter on that column. For a promoted column "no
@@ -583,7 +596,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof toolCallId === "string") {
-      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros() });
+      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     const ts = this.now();
     this.trackPending(toolKey(sid, toolCallId), ts);
@@ -628,7 +641,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof requestId === "string" && requestId !== "") {
-      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros() });
+      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     this.writer.submit(
       modelRequestEvent({
@@ -766,7 +779,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof hookId === "string") {
-      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros() });
+      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros(), account: accountOf(fields) });
     }
     const ts = this.now();
     this.trackPending(hookKey(sid, hookId), ts);

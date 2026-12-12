@@ -439,8 +439,14 @@ mod tests {
         crate::customers::install(crate::customers::Customers::default());
 
         let body = std::fs::read_to_string(dir.join(&batches(&dir)[0])).unwrap();
-        let got: Vec<Value> = body.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(got[0]["customer_id"], "globex", "keyed by the namespaced id");
+        let got: Vec<Value> = body
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            got[0]["customer_id"], "globex",
+            "keyed by the namespaced id"
+        );
         assert_eq!(got[1]["customer_id"], "acme");
         assert!(got[2].get("customer_id").is_none(), "its own account wins");
     }

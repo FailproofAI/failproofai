@@ -28,7 +28,7 @@ await failproofai.session({ customerId: String(customer.id) }, async () => {
 });
 ```
 
-An event can also carry it directly, as `customer_id` or `account_id` at the top level of the event: `{"type": "agent_start", "customer_id": "66843", ...}`. That is how a raw HTTP or OpenTelemetry integration sends it. An event that names its own customer keeps it.
+An event can also carry it directly, as `customer_id` or `account_id` at the top level of the event: `{"type": "agent_start", "customer_id": "66843", ...}`. That is how a raw HTTP integration sends it. An event that names its own customer keeps it.
 
 ## From a harness
 
@@ -41,7 +41,7 @@ failproofai harness list                                                  # what
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-An agent's customer beats its harness's. The daemon picks up a change within a few seconds, and only new events carry it; to re-send the last week with it, run `failproofai backfill --since 7d`. In a container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (for example `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) does the same as `set-customer` for a whole harness.
+An agent's customer beats its harness's. The daemon picks up a change within a few seconds, and only new events carry it; to re-send the last week with it, run `failproofai backfill --since 7d`. Goose, OpenCode and Devin keep one database each, so a backfill re-sends their whole history rather than the window; Hermes profiles are not re-sent. In a container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (for example `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) does the same as `set-customer` for a whole harness.
 
 ## Point at a field you already send
 

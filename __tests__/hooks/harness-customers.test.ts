@@ -79,6 +79,15 @@ describe("harness customers", () => {
     expect(onDisk().collector.sources.claude).toEqual({ agent_customers: { "claude-y": "b" } });
   });
 
+  it("says what still applies after a clear", () => {
+    setCustomer("claude", "acme");
+    setCustomer("claude", "globex", "claude-x");
+    expect(JSON.stringify(clearCustomer("claude", "claude-x"))).toContain("now carries acme");
+    setCustomer("claude", "globex", "claude-x");
+    expect(JSON.stringify(clearCustomer("claude"))).toContain("1 agent keeps its own");
+    expect(JSON.stringify(clearCustomer("claude", "claude-x"))).toContain("no longer carry a customer");
+  });
+
   it("refuses an unknown harness, an empty id, a long id, and clearing nothing", () => {
     expect(setCustomer("claud", "acme").exitCode).toBe(1);
     expect(setCustomer("claude", "   ").exitCode).toBe(1);

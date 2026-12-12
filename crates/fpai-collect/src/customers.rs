@@ -43,7 +43,10 @@ pub const MAX_CHARS: usize = 128;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Customers {
     by_harness: BTreeMap<String, String>,
-    by_agent: BTreeMap<String, String>,
+    /// Keyed by (harness, agent id): two harnesses can derive the same agent
+    /// id (a Claude extra path labelled `goose` and Goose itself), and each
+    /// keeps its own assignment.
+    by_agent: BTreeMap<(String, String), String>,
 }
 
 /// A usable id, or `None`: trimmed, non-empty, at most [`MAX_CHARS`].
@@ -63,8 +66,11 @@ impl Customers {
                 out.by_harness.insert(harness.clone(), c);
             }
             for (agent, customer) in &source.agent_customers {
-                if let (Some(a), Some(c)) = (clean(agent), clean(customer)) {
-                    out.by_agent.insert(a, c);
+                // An agent id is a key, not a customer id: no length cap, or a
+                // long labelled id would be accepted by the CLI and never match.
+                let agent = agent.trim();
+                if let (false, Some(c)) = (agent.is_empty(), clean(customer)) {
+                    out.by_agent.insert((harness.clone(), agent.to_string()), c);
                 }
             }
         }
@@ -94,29 +100,35 @@ impl Customers {
         lines.extend(
             self.by_agent
                 .iter()
-                .map(|(a, c)| format!("agent {a}: events carry customer {c:?}")),
+                .map(|((h, a), c)| format!("{h} agent {a}: events carry customer {c:?}")),
         );
         lines
     }
 
     /// The customer for an event from `prefix`'s writer: its agent's, else its
     /// harness's. `prefix` is the writer's source kind (`claude`,
-    /// `claude-subagent`, `openclaw-sqlite`, `hooks`, …); hook rows name their
-    /// harness in `integration`.
+    /// `claude-subagent`, `openclaw-sqlite`, `hooks`, …).
     fn customer_for(&self, prefix: &str, event: &Map<String, Value>) -> Option<&str> {
-        if let Some(agent) = event.get("agent_id").and_then(Value::as_str)
-            && let Some(c) = self.by_agent.get(agent)
+        let agent = event.get("agent_id").and_then(Value::as_str);
+        // No harness key has a hyphen of its own, so the first part names it:
+        // `claude-subagent` → `claude`, `openclaw-sqlite` → `openclaw`.
+        let first = |s: &str| s.split('-').next().unwrap_or(s).to_string();
+        let harness = if prefix == "hooks" {
+            // A hook row's agent id is `<integration>-<project>` (or the bare
+            // integration); only self-reports carry `integration` itself.
+            match event.get("integration").and_then(Value::as_str) {
+                Some(i) => i.to_string(),
+                None => first(agent?),
+            }
+        } else {
+            first(prefix)
+        };
+        if let Some(agent) = agent
+            && let Some(c) = self.by_agent.get(&(harness.clone(), agent.to_string()))
         {
             return Some(c);
         }
-        let harness = if prefix == "hooks" {
-            event.get("integration").and_then(Value::as_str)?
-        } else {
-            // `claude-subagent` → `claude`, `openclaw-sqlite` → `openclaw`: no
-            // harness key has a hyphen of its own.
-            prefix.split('-').next().unwrap_or(prefix)
-        };
-        self.by_harness.get(harness).map(String::as_str)
+        self.by_harness.get(&harness).map(String::as_str)
     }
 
     /// Write [`FIELD`] on `event` unless it already names a customer.
@@ -153,7 +165,9 @@ pub fn install(customers: Customers) {
 
 /// Stamp `event` from the installed map; nothing when none is configured.
 pub fn stamp(prefix: &str, event: &mut Value) {
-    let Some(obj) = event.as_object_mut() else { return };
+    let Some(obj) = event.as_object_mut() else {
+        return;
+    };
     if let Ok(slot) = CURRENT.read()
         && let Some(customers) = slot.as_ref()
     {
@@ -205,15 +219,75 @@ mod tests {
 
     #[test]
     fn hook_rows_use_their_integration() {
-        let e = stamped("hooks", json!({"agent_id":"claude-web","integration":"claude"}));
+        let e = stamped(
+            "hooks",
+            json!({"agent_id":"claude-web","integration":"claude"}),
+        );
         assert_eq!(e["customer_id"], "acme");
-        let e = stamped("hooks", json!({"agent_id":"codex-web","integration":"codex"}));
+        let e = stamped(
+            "hooks",
+            json!({"agent_id":"codex-web","integration":"codex"}),
+        );
         assert!(e.get("customer_id").is_none());
     }
 
     #[test]
+    fn hook_rows_without_integration_use_their_agent_id() {
+        // Ordinary hook events and allow aggregates carry no `integration`.
+        let e = stamped(
+            "hooks",
+            json!({"agent_id":"claude-web","type":"hook_completed"}),
+        );
+        assert_eq!(e["customer_id"], "acme");
+        let e = stamped("hooks", json!({"agent_id":"claude"}));
+        assert_eq!(e["customer_id"], "acme");
+        let e = stamped("hooks", json!({"agent_id":"claude-billing"}));
+        assert_eq!(e["customer_id"], "globex");
+        assert!(
+            stamped("hooks", json!({"agent_id":"codex-web"}))
+                .get("customer_id")
+                .is_none()
+        );
+        assert!(stamped("hooks", json!({})).get("customer_id").is_none());
+    }
+
+    #[test]
+    fn an_agent_customer_belongs_to_its_harness() {
+        let c = Customers::from_settings(
+            &settings(
+                r#"{"sources":{
+                    "claude":{"agent_customers":{"goose-claude-web":"acme"}},
+                    "goose":{"agent_customers":{"goose-claude-web":"globex"}}
+                }}"#,
+            ),
+            &[],
+        );
+        let mut e = json!({"agent_id":"goose-claude-web"});
+        c.stamp("claude", e.as_object_mut().unwrap());
+        assert_eq!(e["customer_id"], "acme");
+        let mut e = json!({"agent_id":"goose-claude-web"});
+        c.stamp("goose", e.as_object_mut().unwrap());
+        assert_eq!(e["customer_id"], "globex");
+    }
+
+    #[test]
+    fn a_long_agent_id_still_matches() {
+        let long = format!("{}-claude-web", "x".repeat(MAX_CHARS));
+        let raw =
+            format!(r#"{{"sources":{{"claude":{{"agent_customers":{{"{long}":"acme"}}}}}}}}"#);
+        let c = Customers::from_settings(&settings(&raw), &[]);
+        let mut e = json!({"agent_id": long});
+        c.stamp("claude", e.as_object_mut().unwrap());
+        assert_eq!(e["customer_id"], "acme");
+    }
+
+    #[test]
     fn an_event_that_names_its_customer_keeps_it() {
-        for named in [json!({"account_id":"own"}), json!({"customer_id":"own"}), json!({"account_id":66843})] {
+        for named in [
+            json!({"account_id":"own"}),
+            json!({"customer_id":"own"}),
+            json!({"account_id":66843}),
+        ] {
             let mut e = named.clone();
             e["agent_id"] = json!("claude-web");
             let e = stamped("claude", e);
@@ -228,8 +302,16 @@ mod tests {
 
     #[test]
     fn harnesses_without_a_customer_and_blank_ones_stamp_nothing() {
-        assert!(stamped("codex", json!({"agent_id":"codex-x"})).get("customer_id").is_none());
-        assert!(stamped("hermes", json!({"agent_id":"hermes-x"})).get("customer_id").is_none());
+        assert!(
+            stamped("codex", json!({"agent_id":"codex-x"}))
+                .get("customer_id")
+                .is_none()
+        );
+        assert!(
+            stamped("hermes", json!({"agent_id":"hermes-x"}))
+                .get("customer_id")
+                .is_none()
+        );
         assert!(Customers::from_settings(&settings("{}"), &[]).is_empty());
     }
 
@@ -237,7 +319,10 @@ mod tests {
     fn ids_are_trimmed_and_bounded() {
         assert_eq!(clean("  a  ").as_deref(), Some("a"));
         assert_eq!(clean("   "), None);
-        assert_eq!(clean(&"x".repeat(MAX_CHARS)).map(|s| s.len()), Some(MAX_CHARS));
+        assert_eq!(
+            clean(&"x".repeat(MAX_CHARS)).map(|s| s.len()),
+            Some(MAX_CHARS)
+        );
         assert_eq!(clean(&"x".repeat(MAX_CHARS + 1)), None);
     }
 }

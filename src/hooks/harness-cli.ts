@@ -428,10 +428,13 @@ export function clearCustomer(harness: string, agentId: string | null = null): H
     delete agents[agentId];
     return { ...cur, agentCustomers: Object.keys(agents).length ? agents : undefined };
   });
-  return ok([
-    kit.ok(agentId === null ? `${harness}: events no longer carry a customer` : `${harness} agent ${agentId}: events no longer carry a customer`),
-    "  Applies to new events within a few seconds.",
-  ]);
+  // Say what still applies: a cleared override falls back to the harness's
+  // customer, and a cleared harness customer leaves the per-agent ones.
+  const left = Object.keys(s?.agentCustomers ?? {}).filter((a) => a !== agentId).length;
+  const now = agentId === null
+    ? (left ? `${harness}: customer removed; ${left === 1 ? "1 agent keeps its own" : `${left} agents keep their own`}` : `${harness}: events no longer carry a customer`)
+    : (s?.customer ? `${harness} agent ${agentId}: override removed; it now carries ${s.customer}` : `${harness} agent ${agentId}: events no longer carry a customer`);
+  return ok([kit.ok(now), "  Applies to new events within a few seconds."]);
 }
 
 /** The customer lines `list` shows for one harness. */

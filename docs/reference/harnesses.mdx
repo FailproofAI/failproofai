@@ -202,7 +202,7 @@ failproofai harness list
 failproofai harness clear-customer claude
 ```
 
-`--agent` takes the agent id Cloud shows, and beats the harness's customer. An event that already names a customer keeps it. The daemon picks up a change within a few seconds, without a restart; only new events carry it, so run a `backfill` to re-send history with it.
+`--agent` takes the agent id Cloud shows, and beats the harness's customer. An event that already names a customer keeps it. The daemon picks up a change within a few seconds, without a restart; only new events carry it, so run a `backfill` to re-send history with it (Goose, OpenCode and Devin re-send their whole history; Hermes profiles are not re-sent).
 
 <Tip>
   Run one new session after installation. Verify both the live event stream and an actual policy decision before expanding the rollout.

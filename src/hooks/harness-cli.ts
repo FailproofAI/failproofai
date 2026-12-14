@@ -339,7 +339,7 @@ export function listPaths(harness?: string): HarnessResult {
       : [];
 
   const configured = names.reduce(
-    (n, name) => n + (sources[name]?.extraPaths?.length ?? 0) + customerRows(sources[name]).length,
+    (n, name) => n + (sources[name]?.extraPaths?.length ?? 0) + customerRows(sources[name], name).length,
     0,
   );
   if (configured === 0 && !harness) {
@@ -366,7 +366,7 @@ export function listPaths(harness?: string): HarnessResult {
         }),
       ),
     );
-    const customers = customerRows(sources[name]);
+    const customers = customerRows(sources[name], name);
     if (customers.length > 0) lines.push(...kit.rows(customers));
     lines.push(...untracedLine(name), "");
   }
@@ -376,6 +376,22 @@ export function listPaths(harness?: string): HarnessResult {
 
 /** Cloud cuts customer ids at this many characters (`customers::MAX_CHARS`). */
 const MAX_CUSTOMER_CHARS = 128;
+
+/** `FAILPROOFAI_<HARNESS>_CUSTOMER`, which the daemon reads over the file's `customer`. */
+function customerEnvName(harness: string): string {
+  return `FAILPROOFAI_${harness.toUpperCase().replace(/-/g, "_")}_CUSTOMER`;
+}
+
+/**
+ * The harness customer this shell's environment sets, as the daemon reads it
+ * (trimmed, at most 128 characters), or null. It wins over the file's, so
+ * clearing the file's leaves it in force: what `clear-customer` and `list` say
+ * must include it.
+ */
+function envCustomer(harness: string): string | null {
+  const v = process.env[customerEnvName(harness)]?.trim();
+  return v && [...v].length <= MAX_CUSTOMER_CHARS ? v : null;
+}
 
 const CUSTOMER_TAKES_EFFECT = ["  Applies to new events within a few seconds; `backfill` re-sends older ones."];
 
@@ -403,8 +419,10 @@ export function setCustomer(harness: string, customer: string, agentId: string |
   writeSource(harness, (s) =>
     agentId === null ? { ...s, customer: id } : { ...s, agentCustomers: { ...(s.agentCustomers ?? {}), [agentId]: id } },
   );
+  const env = agentId === null ? envCustomer(harness) : null;
   return ok([
     kit.ok(agentId === null ? `${harness}: events carry customer ${id}` : `${harness} agent ${agentId}: events carry customer ${id}`),
+    ...(env !== null && env !== id ? [`  While ${customerEnvName(harness)}=${env} is set, it wins over this.`] : []),
     ...CUSTOMER_TAKES_EFFECT,
     ...untracedLine(harness),
   ]);
@@ -429,18 +447,34 @@ export function clearCustomer(harness: string, agentId: string | null = null): H
     return { ...cur, agentCustomers: Object.keys(agents).length ? agents : undefined };
   });
   // Say what still applies: a cleared override falls back to the harness's
-  // customer, and a cleared harness customer leaves the per-agent ones.
+  // customer (the environment's when set, as the daemon reads it), and a
+  // cleared harness customer leaves the environment's and the per-agent ones.
+  const env = envCustomer(harness);
+  const envNote = env !== null ? ` (from ${customerEnvName(harness)})` : "";
   const left = Object.keys(s?.agentCustomers ?? {}).filter((a) => a !== agentId).length;
-  const now = agentId === null
-    ? (left ? `${harness}: customer removed; ${left === 1 ? "1 agent keeps its own" : `${left} agents keep their own`}` : `${harness}: events no longer carry a customer`)
-    : (s?.customer ? `${harness} agent ${agentId}: override removed; it now carries ${s.customer}` : `${harness} agent ${agentId}: events no longer carry a customer`);
-  return ok([kit.ok(now), "  Applies to new events within a few seconds."]);
+  const keep = left ? `; ${left === 1 ? "1 agent keeps its own" : `${left} agents keep their own`}` : "";
+  let now: string;
+  if (agentId === null) {
+    now = env !== null
+      ? `${harness}: customer removed from the config; events still carry ${env}${envNote}${keep}`
+      : left ? `${harness}: customer removed${keep}` : `${harness}: events no longer carry a customer`;
+  } else {
+    const fallback = env ?? s?.customer ?? null;
+    now = fallback !== null
+      ? `${harness} agent ${agentId}: override removed; it now carries ${fallback}${envNote}`
+      : `${harness} agent ${agentId}: events no longer carry a customer`;
+  }
+  const lines = [kit.ok(now), "  Applies to new events within a few seconds."];
+  if (env !== null) lines.push(`  Unset ${customerEnvName(harness)} (and restart the daemon if it was set there) to stop it.`);
+  return ok(lines);
 }
 
 /** The customer lines `list` shows for one harness. */
-function customerRows(s: SourceConfig | undefined): [string, string][] {
+function customerRows(s: SourceConfig | undefined, harness: string): [string, string][] {
   const rows: [string, string][] = [];
-  if (s?.customer) rows.push(["every event", `customer ${s.customer}`]);
+  const env = envCustomer(harness);
+  if (env !== null) rows.push(["every event", `customer ${env} · from ${customerEnvName(harness)}`]);
+  else if (s?.customer) rows.push(["every event", `customer ${s.customer}`]);
   for (const [agent, c] of Object.entries(s?.agentCustomers ?? {})) rows.push([`agent ${agent}`, `customer ${c}`]);
   return rows;
 }

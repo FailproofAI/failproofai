@@ -79,6 +79,30 @@ describe("harness customers", () => {
     expect(onDisk().collector.sources.claude).toEqual({ agent_customers: { "claude-y": "b" } });
   });
 
+  it("counts the environment override in what still applies", () => {
+    // Review of #1159: with FAILPROOFAI_CLAUDE_CUSTOMER set, clearing an agent's
+    // override said "no longer carry a customer" while the daemon kept stamping
+    // the environment's customer.
+    const prev = process.env.FAILPROOFAI_CLAUDE_CUSTOMER;
+    process.env.FAILPROOFAI_CLAUDE_CUSTOMER = " env-customer ";
+    try {
+      setCustomer("claude", "globex", "claude-billing");
+      const agent = JSON.stringify(clearCustomer("claude", "claude-billing"));
+      expect(agent).toContain("override removed; it now carries env-customer (from FAILPROOFAI_CLAUDE_CUSTOMER)");
+      expect(agent).not.toContain("no longer carry");
+      setCustomer("claude", "acme");
+      expect(JSON.stringify(setCustomer("claude", "acme"))).toContain("FAILPROOFAI_CLAUDE_CUSTOMER=env-customer is set, it wins over this");
+      const harness = JSON.stringify(clearCustomer("claude"));
+      expect(harness).toContain("customer removed from the config; events still carry env-customer");
+      expect(harness).toContain("Unset FAILPROOFAI_CLAUDE_CUSTOMER");
+      setCustomer("claude", "acme");
+      expect(JSON.stringify(runHarnessCommand(["list"]))).toContain("customer env-customer · from FAILPROOFAI_CLAUDE_CUSTOMER");
+    } finally {
+      if (prev === undefined) delete process.env.FAILPROOFAI_CLAUDE_CUSTOMER;
+      else process.env.FAILPROOFAI_CLAUDE_CUSTOMER = prev;
+    }
+  });
+
   it("says what still applies after a clear", () => {
     setCustomer("claude", "acme");
     setCustomer("claude", "globex", "claude-x");

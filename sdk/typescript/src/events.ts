@@ -1,5 +1,5 @@
 import * as context from "./context.js";
-import { customerFrom } from "./customerField.js";
+import { customerFor, stampCustomer } from "./customerField.js";
 import { logger } from "./logger.js";
 import {
   agentEndEvent,
@@ -21,7 +21,7 @@ import {
 } from "./schema.js";
 import type { EventWriter } from "./writer.js";
 import { formatMicros, nowMicros } from "./clock.js";
-import { accountOf as accountOfValue, fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
+import { fatalSuffix, onProcessExit, type OpenItem } from "./exit.js";
 import { SELF_REPORT_DETAIL_LIMIT, clipDetail, clipReportText, isSelfReportTool } from "./self-report-spec.js";
 
 /**
@@ -437,10 +437,6 @@ interface OpenLeaf {
   account: string | null;
 }
 
-/** The customer a validated event names (`account_id` first, as Cloud reads it, then `customer_id`), or null. */
-const accountOf = (fields: Record<string, unknown>): string | null =>
-  accountOfValue(fields.account_id) ?? accountOfValue(fields.customer_id);
-
 export class EventNamespace {
   private readonly writer: EventWriter;
   private readonly pending = new Map<string, number>();
@@ -534,20 +530,22 @@ export class EventNamespace {
     return value;
   }
 
+  /**
+   * Submit a built event, after naming its customer from the WHOLE payload: its
+   * own `customer_id` / `account_id`, else the configured customer field (which
+   * may point into a named field such as `input`), else the session's.
+   */
+  private emit(event: Record<string, unknown>): void {
+    stampCustomer(event);
+    this.writer.submit(event);
+  }
+
   private validateFields(fields: Extras): void {
     const bad = Object.keys(fields).filter((key) => RESERVED.has(key));
     if (bad.length > 0) {
       throw new Error(
         `Reserved field names cannot be used as custom fields: ${JSON.stringify(bad.sort())}`,
       );
-    }
-    // A call that names its own customer (`customer_id` or `account_id`, both
-    // read by Cloud) keeps it. Otherwise the caller's own field set with
-    // `configure({ customerField })` names it, then the customer bound by
-    // `session({ customerId })`; either rides as `customer_id`.
-    if (!("customer_id" in fields) && !("account_id" in fields)) {
-      const account = customerFrom(fields) ?? context.accountId();
-      if (account !== null) fields.customer_id = account;
     }
     // The schema merges extras verbatim, so a promoted key left nullish would
     // reach the wire as an explicit JSON null — accepted at 200 OK, stored as
@@ -598,11 +596,11 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof toolCallId === "string") {
-      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros(), account: accountOf(fields) });
+      this.openLeaf(`tool:${sid}:${toolCallId}`, { kind: "tool", sessionId: sid, agentId: aid, id: toolCallId, name: toolName, startedMicros: nowMicros(), account: customerFor({ ...fields, input }) });
     }
     const ts = this.now();
     this.trackPending(toolKey(sid, toolCallId), ts);
-    this.writer.submit(
+    this.emit(
       toolUseEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -623,7 +621,7 @@ export class EventNamespace {
     this.openLeaves.delete(`tool:${sid}:${toolCallId}`);
     const ts = this.now();
     const durationMs = measuredDurationMs(this.takePending(toolKey(sid, toolCallId)), ts);
-    this.writer.submit(
+    this.emit(
       toolResultEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -643,9 +641,9 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof requestId === "string" && requestId !== "") {
-      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros(), account: accountOf(fields) });
+      this.openLeaf(`model:${sid}:${requestId}`, { kind: "model", sessionId: sid, agentId: aid, id: requestId, name: model ?? undefined, startedMicros: nowMicros(), account: customerFor({ ...fields, model, messages, system, tools, request_id: requestId }) });
     }
-    this.writer.submit(
+    this.emit(
       modelRequestEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -681,7 +679,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof requestId === "string") this.openLeaves.delete(`model:${sid}:${requestId}`);
-    this.writer.submit(
+    this.emit(
       modelResponseEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -702,7 +700,7 @@ export class EventNamespace {
     const { sessionId, agentId, goal, parentId, ...fields } = options;
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
-    this.writer.submit(
+    this.emit(
       agentStartEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -718,7 +716,7 @@ export class EventNamespace {
     const { sessionId, agentId, outcome, summary, ...fields } = options;
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
-    this.writer.submit(
+    this.emit(
       agentEndEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -737,7 +735,7 @@ export class EventNamespace {
     this.pausedSessions.set(sid, (this.pausedSessions.get(sid) ?? 0) + 1);
     const ts = this.now();
     this.trackPending(pauseKey(sid, pauseId), ts);
-    this.writer.submit(
+    this.emit(
       agentPauseEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -762,7 +760,7 @@ export class EventNamespace {
     }
     const ts = this.now();
     const durationMs = measuredDurationMs(this.takePending(pauseKey(sid, pauseId)), ts);
-    this.writer.submit(
+    this.emit(
       agentResumeEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -781,11 +779,11 @@ export class EventNamespace {
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     if (typeof hookId === "string") {
-      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros(), account: accountOf(fields) });
+      this.openLeaf(`hook:${sid}:${hookId}`, { kind: "hook", sessionId: sid, agentId: aid, id: hookId, name: hookName, startedMicros: nowMicros(), account: customerFor({ ...fields, hook_name: hookName, hook_id: hookId, trigger_event: triggerEvent, input }) });
     }
     const ts = this.now();
     this.trackPending(hookKey(sid, hookId), ts);
-    this.writer.submit(
+    this.emit(
       hookTriggeredEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -807,7 +805,7 @@ export class EventNamespace {
     const ts = this.now();
     this.openLeaves.delete(`hook:${sid}:${hookId}`);
     const durationMs = measuredDurationMs(this.takePending(hookKey(sid, hookId)), ts);
-    this.writer.submit(
+    this.emit(
       hookCompletedEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -827,7 +825,7 @@ export class EventNamespace {
     const { sessionId, agentId, errorType, message, traceback, ...fields } = options;
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
-    this.writer.submit(
+    this.emit(
       errorEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -868,7 +866,7 @@ export class EventNamespace {
     this.validateFields(fields);
     const callId = typeof toolCallId === "string" && toolCallId !== "" ? toolCallId : undefined;
     const [sid, aid, matchedCallId] = this.reportIdentity(sessionId, agentId, callId);
-    this.writer.submit(
+    this.emit(
       selfReportEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -955,7 +953,7 @@ export class EventNamespace {
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     const ts = this.now();
     this.trackPending(humanKey(sid, inputId), ts);
-    this.writer.submit(
+    this.emit(
       humanWaitEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -976,7 +974,7 @@ export class EventNamespace {
     const [sid, aid] = resolveIdentity(sessionId, agentId);
     const ts = this.now();
     const durationMs = measuredDurationMs(this.takePending(humanKey(sid, inputId)), ts);
-    this.writer.submit(
+    this.emit(
       humanInputEvent({
         timestamp: this.fmtTs(ts),
         sessionId: sid,
@@ -993,7 +991,7 @@ export class EventNamespace {
     const { sessionId, agentId, reason, userId, ...fields } = options;
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
-    this.writer.submit(
+    this.emit(
       humanPauseEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,
@@ -1009,7 +1007,7 @@ export class EventNamespace {
     const { sessionId, agentId, reason, userId, atStep, ...fields } = options;
     this.validateFields(fields);
     const [sid, aid] = resolveIdentity(sessionId, agentId);
-    this.writer.submit(
+    this.emit(
       humanInterruptEvent({
         timestamp: this.fmtTs(this.now()),
         sessionId: sid,

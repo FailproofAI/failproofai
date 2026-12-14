@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 const use = (id: string, fields: Record<string, unknown> = {}) =>
-  runtime.event.toolUse({ sessionId: "s", agentId: "bot", toolName: "t", toolCallId: id, ...fields });
+  runtime.event.toolUse({ sessionId: "s", agentId: "bot", toolName: "t", toolCallId: id, ...(fields as { input?: Record<string, unknown> }) });
 
 describe("configure({ customerField })", () => {
   it("copies the caller's own field into customer_id and leaves the field", async () => {
@@ -46,6 +46,19 @@ describe("configure({ customerField })", () => {
     use("b", { tenant_id: "acme", customer_id: "own" });
     const events = await flushed(spool);
     expect(events.map((e) => [e.account_id, e.customer_id])).toEqual([["own", undefined], [undefined, "own"]]);
+  });
+
+  it("reaches into named fields such as input, before the session's customer", async () => {
+    // Review of #1159 (F2): the lookup saw only the extras, so `input.tenant.id`
+    // found nothing and the session's customer won.
+    setCustomerField("input.tenant.id");
+    await session({ sessionId: "s", customerId: "fallback" }, () => {
+      use("a", { input: { tenant: { id: "acme" } } });
+      use("b", { input: { tenant: { id: "acme" } }, account_id: "own" });
+      use("c", { input: { other: 1 } });
+    });
+    const events = await flushed(spool);
+    expect(events.map((e) => [e.customer_id, e.account_id])).toEqual([["acme", undefined], [undefined, "own"], ["fallback", undefined]]);
   });
 
   it("comes before the session's customer", async () => {

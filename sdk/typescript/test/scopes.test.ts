@@ -5,6 +5,7 @@ import { agent, session, toolCall } from "../src/scopes.js";
 import { runExitClosers } from "../src/exit.js";
 import { RunTracker } from "../src/integrations/core.js";
 import { runtime } from "../src/runtime.js";
+import { setCustomerField } from "../src/customerField.js";
 import { flushed, useSpool } from "./helpers.js";
 import type { Spool } from "./helpers.js";
 
@@ -119,6 +120,38 @@ describe("session", () => {
       });
       await session({ customerId: "customer-C" }, () => runExitClosers(143));
       expect(await closing("na")).toEqual(["na-raw tool_result 66843"]);
+    });
+
+    it("closes a run under the customer its own start named, explicitly or through customerField", async () => {
+      // Review of #1159 (F1): an agent scope and an adapter run recorded the
+      // customer BOUND where they opened, not the one their agent_start carried,
+      // so their closing agent_end and error named the session's customer.
+      setCustomerField("tenant_id");
+      try {
+        await session({ sessionId: "ex-x", customerId: "customer-A" }, () => {
+          void agent("bot", { sessionId: "ex-own", account_id: "own-Z" }, () => toolCall("slow", { toolCallId: "ex-o" }, hang));
+          void agent("bot", { sessionId: "ex-map", tenant_id: "mapped-T" }, () => toolCall("slow", { toolCallId: "ex-m" }, hang));
+          const tracker = new RunTracker("t");
+          trackers.push(tracker);
+          tracker.startAgent("ex-run", { agentId: "graph", sessionId: "ex-adapter", tenant_id: "mapped-T" });
+          runtime.event.toolUse({ sessionId: "ex-raw", agentId: "bot", toolName: "raw", toolCallId: "ex-r", tenant_id: "mapped-T" });
+        });
+        await session({ customerId: "customer-C" }, () => runExitClosers(143));
+        expect(await closing("ex")).toEqual([
+          "ex-adapter agent_end mapped-T",
+          "ex-adapter error mapped-T",
+          // The tool calls inside carried the session's customer when they opened.
+          "ex-map agent_end mapped-T",
+          "ex-map error mapped-T",
+          "ex-map tool_result customer-A",
+          "ex-own agent_end own-Z",
+          "ex-own error own-Z",
+          "ex-own tool_result customer-A",
+          "ex-raw tool_result mapped-T",
+        ]);
+      } finally {
+        setCustomerField(null);
+      }
     });
 
     it("keeps the account_id an adapter run was started with", async () => {

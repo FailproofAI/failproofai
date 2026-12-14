@@ -13,6 +13,8 @@ event as it was.
 
 An event that already names a customer (`customer_id` or `account_id`) keeps
 it; the configured field comes next, then `session(customer_id=...)`.
+The field is looked up in the complete event, named fields such as `input`
+included, not only the extras.
 """
 
 import math
@@ -87,3 +89,15 @@ def customer_from(fields: dict) -> "str | None":
     if not value or len(value) > MAX_CHARS:
         return None
     return value
+
+
+def stamp(entry: dict, session_customer: "str | None") -> None:
+    """Write `customer_id` on a built event that names no customer of its own:
+    the configured field, looked up in the complete event, else the session's."""
+    if "customer_id" in entry or "account_id" in entry:
+        return
+    customer = customer_from(entry)
+    if customer is None:
+        customer = session_customer
+    if customer is not None:
+        entry["customer_id"] = customer

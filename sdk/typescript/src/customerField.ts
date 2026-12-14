@@ -21,6 +21,7 @@
  * two copies of the SDK in one process agree.
  */
 
+import * as context from "./context.js";
 import { shared } from "./shared.js";
 
 export const CUSTOMER_FIELD_ENV = "FAILPROOFAI_CUSTOMER_FIELD";
@@ -78,4 +79,35 @@ export function customerFrom(fields: Record<string, unknown>): string | null {
   const id = value.trim();
   if (id === "" || [...id].length > MAX_CHARS) return null;
   return id;
+}
+
+/**
+ * The customer an event is for, from its whole payload (the named fields and the
+ * extras): its own `account_id` / `customer_id` when it carries either key (a
+ * number as its digits; null names none), else the configured customer field,
+ * else the session's. One rule for the event itself (`stampCustomer`) and for
+ * the closing events an open run gets at exit.
+ */
+export function customerFor(payload: Record<string, unknown>): string | null {
+  if ("account_id" in payload || "customer_id" in payload) {
+    return idOf(payload.account_id) ?? idOf(payload.customer_id);
+  }
+  return customerFrom(payload) ?? context.accountId();
+}
+
+function idOf(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+/**
+ * Write `customer_id` on a built event that names no customer of its own, read
+ * against the COMPLETE payload, so a configured path like `input.tenant.id`
+ * reaches the named fields too, not only the extras.
+ */
+export function stampCustomer(event: Record<string, unknown>): void {
+  if ("account_id" in event || "customer_id" in event) return;
+  const customer = customerFrom(event) ?? context.accountId();
+  if (customer !== null) event.customer_id = customer;
 }

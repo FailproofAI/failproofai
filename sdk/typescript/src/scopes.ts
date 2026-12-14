@@ -28,6 +28,7 @@
 import { randomUUID } from "node:crypto";
 
 import * as context from "./context.js";
+import { customerFor } from "./customerField.js";
 import { nowMicros } from "./clock.js";
 import { ProcessExit, onProcessExit } from "./exit.js";
 import type { Identity, Store } from "./context.js";
@@ -103,8 +104,8 @@ const openScopes = new Set<OpenScope>();
  * answers false when the exit closer already ended the scope, so the event is
  * never emitted twice.
  */
-function trackOpen(close: (exitCode: number) => void): { settle(): boolean } {
-  const entry: OpenScope = { closed: false, opened: nowMicros(), account: context.accountId(), close };
+function trackOpen(close: (exitCode: number) => void, account: string | null = context.accountId()): { settle(): boolean } {
+  const entry: OpenScope = { closed: false, opened: nowMicros(), account, close };
   openScopes.add(entry);
   return {
     settle(): boolean {
@@ -410,6 +411,9 @@ export class AgentScope {
     this.sessionId = sid;
     this.entered = next;
     this.previous = context.enterWith(next);
+    // The customer its agent_start carries (its own, a mapped field, or the
+    // session's): the closing events it gets at exit carry the same one.
+    const startCustomer = customerFor({ goal: options.goal, parent_id: parent, ...agentStartFields(options) });
     try {
       runtime.event.agentStart({
         sessionId: sid,
@@ -434,6 +438,7 @@ export class AgentScope {
         new ProcessExit(exitCode, `agent ${JSON.stringify(this.agentId)}`),
         true,
       ),
+      startCustomer,
     );
   }
 
@@ -530,8 +535,10 @@ const agentImpl = (<T>(
       parentId: parent,
       ...agentStartFields(options),
     });
-    const open = trackOpen((exitCode) =>
-      emitAgentEnd(sid, agentId, options, new ProcessExit(exitCode, `agent ${JSON.stringify(agentId)}`), true),
+    // Closes at exit under the customer its agent_start carried (see AgentScope).
+    const open = trackOpen(
+      (exitCode) => emitAgentEnd(sid, agentId, options, new ProcessExit(exitCode, `agent ${JSON.stringify(agentId)}`), true),
+      customerFor({ goal: options.goal, parent_id: parent, ...agentStartFields(options) }),
     );
     return settleWith(
       () => body(context.current()),

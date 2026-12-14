@@ -9,18 +9,13 @@ with `fp sessions --customer <id>` and `fp evals --customer <id>`.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import typer
 
 from .. import client as api
 from .. import dates, output
 from .._context import GLOBALS_EPILOG, AppState, collect_multi, require_auth, resolve_dates, validate_choice, validate_limit
-
-
-def _label(a: Dict[str, Any]) -> str:
-    name = a.get("name")
-    return f"{name} · {a.get('id', '')}" if name else str(a.get("id", ""))
 
 
 def customers(
@@ -70,21 +65,9 @@ def customers(
     if state.json:
         output.emit_json(data)
         return
-    rows = [
-        [_label(a), a.get("sessions", 0), a.get("errored_sessions", 0), a.get("open_issues", 0), a.get("last_seen") or ""]
-        for a in data.get("accounts", [])
-    ]
-    output.print_table(
-        ["customer", "sessions", "with errors", "open issues", "last seen"],
-        rows,
-        title=f"Customers ({len(rows)})",
-    )
-    t = data.get("totals") or {}
-    if t:
-        typer.echo(
-            f"{t.get('sessions_with_account', 0)} of {t.get('sessions', 0)} sessions named a customer; "
-            f"{t.get('sessions_without_account', 0)} named none (`fp sessions --customer __none__`)."
-        )
+    accounts = data.get("accounts", [])
+    output.render_customers(accounts, sort=sort)
+    output.customers_footer(len(accounts), data.get("totals"))
 
 
 #: Literal routes under /api/accounts/ that win over /api/accounts/{id} on the
@@ -113,25 +96,7 @@ def customers_show(
     if state.json:
         output.emit_json(data)
         return
-    output.print_table(
-        ["field", "value"],
-        [
-            ["customer", _label(data)],
-            ["sessions", data.get("sessions", 0)],
-            ["with errors", data.get("errored_sessions", 0)],
-            ["open issues", data.get("open_issues", 0)],
-            ["first seen", data.get("first_seen") or ""],
-            ["last seen", data.get("last_seen") or ""],
-        ],
-        title="Customer",
-    )
-    served = data.get("served_by") or []
-    if served:
-        output.print_table(
-            ["agent", "environment", "sessions"],
-            [[s.get("agent_id", ""), s.get("environment", ""), s.get("sessions", 0)] for s in served],
-            title="Served by",
-        )
+    output.render_customer_show(data)
 
 
 def customers_status(ctx: typer.Context) -> None:
@@ -142,18 +107,7 @@ def customers_status(ctx: typer.Context) -> None:
     if state.json:
         output.emit_json(data)
         return
-    last = data.get("last_7_days") or {}
-    backfill = data.get("backfill") or {}
-    output.print_table(
-        ["field", "value"],
-        [
-            ["customer fields", ", ".join(data.get("keys") or []) or "(none: not reading customers)"],
-            ["last 7 days", f"{last.get('sessions_with_account', 0)} of {last.get('sessions', 0)} sessions named one of {last.get('accounts', 0)} customers"],
-            ["named customers", data.get("named_accounts", 0)],
-            ["history re-read", backfill.get("state", "never") + (f" ({round(100 * float(backfill.get('progress') or 0))}%)" if backfill else "")],
-        ],
-        title="Customers",
-    )
+    output.render_customers_status(data)
 
 
 def register(app: typer.Typer) -> None:

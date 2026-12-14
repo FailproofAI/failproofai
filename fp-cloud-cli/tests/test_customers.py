@@ -74,6 +74,10 @@ def test_customers_lists_accounts_with_the_window_and_search(logged_in, runner):
     assert "from" in params
     assert "Acme · 66843" in result.output
     assert "6 named none" in result.output
+    # The shared list panel, like fp sessions: a rounded box titled by the command, and the
+    # summary as a footer line.
+    assert "╭─ customers · 1 · busiest first" in result.output
+    assert "1 shown" in result.output and "4 of 10 sessions named a customer" in result.output
 
     result = runner.invoke(app, ["--json", "customers"])
     assert json.loads(result.stdout) == body
@@ -103,7 +107,7 @@ def test_customers_show_encodes_the_id_and_status_reads_coverage(logged_in, runn
     result = runner.invoke(app, ["customers", "status"])
     assert result.exit_code == 0, result.output
     assert "4 of 10 sessions" in result.output
-    assert "running (50%)" in result.output
+    assert "running · 50%" in result.output
 
 
 def test_customers_show_refuses_an_id_the_server_routes_elsewhere(logged_in, runner):

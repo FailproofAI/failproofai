@@ -314,7 +314,9 @@ export function listPaths(harness?: string): HarnessResult {
   const sources = readConfig().collector.sources ?? {};
   const names: string[] = harness
     ? [harness]
-    : HARNESS_KEYS.filter((k) => sourceConfigured(sources[k]));
+    // A harness whose customer comes only from FAILPROOFAI_<HARNESS>_CUSTOMER is
+    // configured too: the daemon stamps it, so the default listing shows it.
+    : HARNESS_KEYS.filter((k) => sourceConfigured(sources[k]) || envCustomer(k) !== null);
 
   // Computed BEFORE the empty-state return, not after. A config whose only
   // tables are typos has no known harness configured, so the early return fired

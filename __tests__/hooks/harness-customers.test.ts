@@ -97,6 +97,11 @@ describe("harness customers", () => {
       expect(harness).toContain("Unset FAILPROOFAI_CLAUDE_CUSTOMER");
       setCustomer("claude", "acme");
       expect(JSON.stringify(runHarnessCommand(["list"]))).toContain("customer env-customer · from FAILPROOFAI_CLAUDE_CUSTOMER");
+      // With only the environment setting it, the default listing still shows it.
+      clearCustomer("claude");
+      const bare = JSON.stringify(runHarnessCommand(["list"]));
+      expect(bare).toContain("customer env-customer · from FAILPROOFAI_CLAUDE_CUSTOMER");
+      expect(bare).not.toContain("No extra capture paths configured");
     } finally {
       if (prev === undefined) delete process.env.FAILPROOFAI_CLAUDE_CUSTOMER;
       else process.env.FAILPROOFAI_CLAUDE_CUSTOMER = prev;

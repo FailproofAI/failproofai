@@ -43,15 +43,22 @@ failproofai harness clear-customer codex --agent codex-billing-api
 
 An agent's customer beats its harness's. The daemon picks up a change within a few seconds, and only new events carry it; to re-send the last week with it, run `failproofai backfill --since 7d`. Goose, OpenCode and Devin keep one database each, so a backfill re-sends their whole history rather than the window; Hermes profiles are not re-sent. In a container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (for example `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) does the same as `set-customer` for a whole harness.
 
-## Point at a field you already send
+## Already name the customer under your own field?
 
-By default Failproof AI reads `account_id`, then `customer_id`. If your events already name the customer under another field, change the list in **settings › customers**: the first field holding a value wins, and a dotted path reaches a nested field, such as `metadata.customer.id`. Up to eight fields. Keep `customer_id` in the list if you also use the SDK or `harness set-customer`, which write that field.
+If your events carry the customer under a field of your own, such as `tenant_id`, tell the SDK once instead of changing every call. Every event whose own fields hold a value there also carries it as `customer_id`; the field itself is sent unchanged. A dotted name reaches a nested field, such as `meta.tenant.id`.
 
-New events use the new fields at once. Sessions from the last 30 days are re-read in the background, newest first, and their old customer is replaced; the settings page shows the progress, and can re-read up to 90 days.
+```python
+failproofai_sdk.configure(customer_field="tenant_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", tenant_id="acme")  # carries customer_id "acme"
+```
 
-## Name your customers
+```ts
+failproofai.configure({ customerField: "tenant_id" });
+```
 
-Customer ids are often numbers. In **settings › customers**, paste `id,name` lines, straight from a spreadsheet, and every page shows "Acme Corp · 66843" instead. A line with only an id removes that name.
+`FAILPROOFAI_CUSTOMER_FIELD=tenant_id` does the same without a code change. An event that passes `customer_id` or `account_id` keeps it; the field comes before `session(customer_id=...)`.
+
+Without the SDK, put the customer in `account_id` or `customer_id`. Failproof AI reads those two by default; the org setting `customer_accounts.keys` (`fp settings set`) changes which fields it reads, and re-reads the last 30 days when it does.
 
 ## Where customers show up
 

@@ -80,6 +80,7 @@ failproofai.configure({
   environment: "production",
   flushInterval: 0.5,
   baseDir: undefined,
+  customerField: undefined,
 });
 ```
 
@@ -88,6 +89,7 @@ failproofai.configure({
 | `environment` | The label on every event — `production`, `staging`, `prod-eu`. Defaults to `dev`. |
 | `flushInterval` | How often the timer writes to disk, in seconds. Defaults to `0.5`. |
 | `baseDir` | Where to write. Defaults to the daemon's spool, which is what you want unless you know otherwise. |
+| `customerField` | A field of your own events that names your customer, such as `"tenant_id"` or the dotted `"meta.tenant.id"`. Events whose fields hold a value there also carry it as `customer_id` ([customers](/sessions/customer-accounts)). |
 
 Nothing is applied unless all of it validates, so a rejected call leaves the SDK exactly as it was rather than with a new `baseDir` and the old interval.
 
@@ -97,6 +99,7 @@ Set by environment variable instead:
 | --- | --- |
 | `AGENTEYE_ENVIRONMENT` | Sets `environment` without a code change. A `configure()` option wins over it. |
 | `FAILPROOFAI_HOME` | Moves the Failproof AI root that holds the spool. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | Sets `customerField` without a code change. A `configure()` option wins over it. |
 | `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (default), `error`, `silent`. |
 | `FAILPROOFAI_SDK_STRICT` | `1` makes instrumentation errors throw instead of being logged. |
 | `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` makes a framework-compatibility problem throw instead of warning and carrying on. |

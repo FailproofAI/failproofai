@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from failproofai_sdk import _context
+from failproofai_sdk import _context, _customer_field
 
 from failproofai_sdk._schema import (
     AgentEndEvent,
@@ -490,13 +490,16 @@ class EventNamespace:
         bad = _RESERVED & fields.keys()
         if bad:
             raise ValueError(f"Reserved field names cannot be used as custom fields: {sorted(bad)}")
-        # The customer bound by `session(customer_id=...)` rides on every
-        # event in scope as `customer_id`; a call that names its own customer
-        # (`customer_id` or `account_id`, both read by Cloud) keeps it.
+        # A call that names its own customer (`customer_id` or `account_id`,
+        # both read by Cloud) keeps it. Otherwise the caller's own field set
+        # with `configure(customer_field=...)` names it, then the customer
+        # bound by `session(customer_id=...)`; either rides as `customer_id`.
         if "customer_id" not in fields and "account_id" not in fields:
-            ambient_account = _context.account_id()
-            if ambient_account is not None:
-                fields["customer_id"] = ambient_account
+            named = _customer_field.customer_from(fields)
+            if named is None:
+                named = _context.account_id()
+            if named is not None:
+                fields["customer_id"] = named
         # `_build` omits None only from a dataclass's named `specifics`; `extra`
         # is merged verbatim, so a promoted key left at None reaches the wire as
         # an explicit JSON null — accepted at 200 OK, stored as NULL, invisible

@@ -6,6 +6,7 @@
 
 - Customers: `failproofai_sdk.session(customer_id=...)` and `failproofai.session({ customerId })` stamp `customer_id` on every event in the run, following `propagate()` into threads and workers; a call that names its own customer (`customer_id` or `account_id`) keeps it (#1159)
 - `failproofai harness set-customer <agent> <customer> [--agent <agent id>]` (and `clear-customer`) names the customer a harness, or one of its agents, works for; the daemon stamps `customer_id` on its events unless an event names its own. `FAILPROOFAI_<HARNESS>_CUSTOMER` does the same per harness (#1159)
+- SDK `configure(customer_field=...)` / `configure({ customerField })`, or `FAILPROOFAI_CUSTOMER_FIELD`: a field of your own events (dotted for nested) that names your customer; events holding a value there also carry it as `customer_id`. An event's own `customer_id`/`account_id` wins; the field comes before the session's customer (#1159)
 - `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --customer` and `fp evals --customer` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#1159)
 
 ### Docs

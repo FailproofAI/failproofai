@@ -1,4 +1,5 @@
 import * as context from "./context.js";
+import { customerFrom } from "./customerField.js";
 import { logger } from "./logger.js";
 import {
   agentEndEvent,
@@ -540,11 +541,12 @@ export class EventNamespace {
         `Reserved field names cannot be used as custom fields: ${JSON.stringify(bad.sort())}`,
       );
     }
-    // The customer bound by `session({ customerId })` rides on every event in
-    // scope as `customer_id`; a call that names its own customer (`customer_id`
-    // or `account_id`, both read by Cloud) keeps it.
+    // A call that names its own customer (`customer_id` or `account_id`, both
+    // read by Cloud) keeps it. Otherwise the caller's own field set with
+    // `configure({ customerField })` names it, then the customer bound by
+    // `session({ customerId })`; either rides as `customer_id`.
     if (!("customer_id" in fields) && !("account_id" in fields)) {
-      const account = context.accountId();
+      const account = customerFrom(fields) ?? context.accountId();
       if (account !== null) fields.customer_id = account;
     }
     // The schema merges extras verbatim, so a promoted key left nullish would

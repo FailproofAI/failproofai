@@ -1,22 +1,22 @@
 ---
 title: "Riferimento integrazione Jev"
-description: "Configurazione, provider, chiavi, dati di richiesta e comportamento in caso di errore per Jev."
+description: "Configurazione, provider, chiavi, dati della richiesta e comportamento in caso di errore per Jev."
 icon: "braces"
 ---
 
-Jev ha due usi in Failproof AI:
+Jev ha due utilizzi in Failproof AI:
 
-| Uso | Quando viene eseguito | Cosa restituisce | Inizia qui |
+| Utilizzo | Quando viene eseguito | Cosa restituisce | Inizia qui |
 | --- | --- | --- | --- |
-| Valutazione della sessione | Dopo che una sessione si conclude | Un punteggio per una domanda a risposta fissa | [Valutazioni Jev](/it/evaluations/jev) |
-| Revisione della politica di tool-call | Prima che venga eseguita una tool-call controllata | Un verdetto insieme alle politiche installate | [Politiche Jev](/it/policies/jev) |
+| Valutazione della sessione | Dopo che una sessione è terminata | Un punteggio per una domanda a risposta fissa | [Valutazioni Jev](/it/evaluations/jev) |
+| Revisione della politica di chiamata dello strumento | Prima che una chiamata dello strumento controllata venga eseguita | Un verdetto insieme alle politiche installate | [Politiche Jev](/it/policies/jev) |
 
 ## Pagine di riferimento
 
 | Argomento | Dettagli |
 | --- | --- |
 | [Domande di valutazione](/it/reference/jev-evaluations) | Criteri booleani e punteggio ordinato, risultati, limiti e backfill. |
-| [Confronto dei provider e configurazione con chiave propria](/it/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare e endpoint personalizzati; inferenza URL, ID modello, `jev.json`, modalità e codici di fallback. |
-| [Rotta FailproofAI Cloud](/it/reference/jev-cloud) | Permessi chiave machine, configurazione observe automatica, limiti di utilizzo, stato della connessione e gestione dei dati. |
+| [Confronto dei provider e configurazione della propria chiave](/it/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare ed endpoint personalizzati; inferenza URL, ID modello, `jev.json`, modalità e codici di fallback. |
+| [Rotta Failproof AI Cloud](/it/reference/jev-cloud) | Permessi della chiave machine, configurazione automatica dell'osservazione, limiti di utilizzo, stato della connessione e gestione dei dati. |
 
-I comandi CLI locali sono elencati nel [riferimento CLI di Failproof AI](/it/reference/failproof-cli). Il [riferimento del dashboard locale](/it/reference/local-dashboard#set-up-jev) descrive le sue impostazioni Jev e la visualizzazione dell'attività.
+I comandi CLI locali sono elencati nel [riferimento CLI Failproof AI](/it/reference/failproof-cli). Il [riferimento del dashboard locale](/it/reference/local-dashboard#set-up-jev) descrive le sue impostazioni Jev e la visualizzazione dell'attività.

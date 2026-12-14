@@ -1,43 +1,43 @@
 ---
 title: "Sentiment-Analyse"
-description: "Finden Sie frustrierte, verwirrete und korrigierende Nachrichten mit Jev-Sentiment-Scores."
+description: "Finde frustrierte, verwirrte und korrigierende Nachrichten mit Jev-Sentiment-Scores."
 icon: "smile"
 ---
 
-Jev bewertet jede Nachricht, die eine Person an Ihre Agents sendet, auf einer Skala von 0 bis 100 für vier Gefühle — **wütend**, **frustriert**, **glücklich** und **verwirrt** — sowie drei Signale darüber, wie der Agent abschneidet:
+Jev bewertet jede Nachricht, die eine Person an deine Agents sendet, auf einer Skala von 0 bis 100 für vier Gefühle – **wütend**, **frustriert**, **glücklich** und **verwirrt** – sowie drei Signale darüber, wie der Agent abschneidet:
 
-- **Korrigierend**: Die Person gibt an, dass der Agent etwas falsch gemacht hat.
+- **Korrigierend**: Die Person sagt, dass der Agent etwas falsch gemacht hat.
 - **Gelöst**: Die Person bestätigt, dass der Agent ihr Problem gelöst hat.
 - **Zweifelnd**: Die Person hinterfragt, ob die Antwort des Agents korrekt ist oder ob er die Arbeit tatsächlich erledigt hat.
 
-Nutzen Sie die Sentiment-Analyse, um Gespräche zu finden, in denen Personen die Geduld verlieren, Agents, die ständig korrigiert werden, und Antworten, die gut ankommen. Dies ist ein eingebautes Jev-Scoring; Sie müssen keine Evaluierung erstellen. Für Ihre eigene Frage mit fester Antwort [erstellen Sie eine Jev-Evaluierung](/de/evaluations/jev).
+Nutze die Sentiment-Analyse, um Gespräche zu finden, in denen Menschen die Geduld verlieren, Agents, die ständig korrigiert werden, und Antworten, die gut ankommen. Dies ist eine integrierte Jev-Bewertung; du musst keine eigene Evaluation erstellen. Für deine eigene Frage mit festem Ergebnis kannst du [eine Jev-Eval erstellen](/de/evaluations/jev).
 
 <Note>
-  Sentiment ist deaktiviert, bis ein Administrator es für die Organisation einschaltet. Jev stellt pro Nachricht eine Scoring-Anfrage und erhält diese Nachricht zusammen mit der vorherigen Agent-Antwort. Das Scoring wird aus dem Modellbudget Ihrer Organisation finanziert.
+  Sentiment ist deaktiviert, bis ein Admin es für die Organisation einschaltet. Jev stellt pro Nachricht eine Bewertungsanfrage und erhält dabei die Nachricht zusammen mit der vorherigen Agent-Antwort. Die Bewertung wird über das Modellbudget deiner Organisation abgerechnet.
 </Note>
 
 ## Einschalten
 
-1. Gehen Sie zu **Einstellungen → Allgemein**.
-2. Schalten Sie unter **Messungen** die Option **Menschliches Sentiment** ein und bestätigen Sie.
+1. Gehe zu **Einstellungen → Allgemein**.
+2. Schalte unter **Messungen** die Option **Menschliches Sentiment** ein und bestätige.
 
-Nachrichten vom letzten Tag werden zuerst bewertet. Danach werden neue Nachrichten innerhalb von ein bis zwei Minuten nach Eingang bewertet.
+Nachrichten vom letzten Tag werden zuerst bewertet. Danach werden neue Nachrichten innerhalb von ein bis zwei Minuten nach dem Eingang bewertet.
 
 ## Ein Gespräch zur Überprüfung finden
 
-Öffnen Sie **Trace → Sentiment**. Filtern Sie nach Zeit, Umgebung, Agent oder Session-ID. Die Kopfzeile zeigt die Anzahl der Nachrichten und Sessions, wie viele Nachrichten **markiert** sind, und nennt das wichtigste Signal. Eine Nachricht wird markiert, wenn ein wütender, frustrierter, korrigierender, verwirrter oder zweifelnder Score 35 von 100 erreicht.
+Öffne **Trace → Sentiment**. Filtere nach Zeitraum, Umgebung, Agent oder Session-ID. Die Kopfzeile zeigt die Anzahl der Nachrichten und Sessions, wie viele Nachrichten **markiert** sind, und das häufigste Signal. Eine Nachricht wird markiert, wenn ein Wutend-, Frustriert-, Korrigierend-, Verwirrt- oder Zweifelnd-Score einen Wert von 35 von 100 erreicht.
 
-![Das Sentiment-Dashboard zeigt Nachrichten- und Session-Zählungen, markierte Nachrichten und Jev-Scores im Zeitverlauf.](/images/dashboard/sentiment-overview.png)
+![Das Sentiment-Dashboard mit Nachrichten- und Session-Zählungen, markierten Nachrichten und Jev-Scores im Zeitverlauf.](/images/dashboard/sentiment-overview.png)
 
-Verwenden Sie **Score im Zeitverlauf**, um Signale zu vergleichen. Wählen Sie die anzuzeigenden Scores aus und klicken Sie dann auf einen Punkt, um die Nachrichten in diesem Zeitfenster zu sehen. Die **Nach Agent**-Tabelle zeigt, wo ein Signal konzentriert ist. Sortieren Sie in **Nachrichten** nach dem stärksten negativen Score oder wählen Sie einen einzelnen Score aus. Öffnen Sie eine Nachricht in ihrer Session, um das umgebende Gespräch zu lesen, bevor Sie entscheiden, was schief gelaufen ist.
+Nutze **Score über Zeit**, um Signale zu vergleichen. Wähle die anzuzeigenden Scores aus und klicke dann auf einen Punkt, um die Nachrichten dieses Zeitabschnitts zu sehen. Die Tabelle **Nach Agent** zeigt, wo ein Signal konzentriert ist. Unter **Nachrichten** kannst du nach dem stärksten negativen Score sortieren oder einen einzelnen Score auswählen. Öffne eine Nachricht in ihrer Session, um das umgebende Gespräch zu lesen, bevor du entscheidest, was schiefgelaufen ist.
 
-![Die Sentiment-Nachrichtenliste sortiert nach dem stärksten negativen Score, mit einem Link zur jeweiligen Quell-Session.](/images/dashboard/sentiment-messages.png)
+![Die Sentiment-Nachrichtenliste, sortiert nach dem stärksten negativen Score, mit einem Link zur jeweiligen Quell-Session.](/images/dashboard/sentiment-messages.png)
 
 ## Welche Nachrichten bewertet werden
 
 Nur Nachrichten, die eine Person geschrieben hat:
 
-- Nachrichten, die Ihre benutzerdefinierten Agents als menschliche Eingabe mit dem SDK aufzeichnen.
-- In Claude Code, Codex, OpenCode, pi, Hermes und OpenClaw eingegebene Prompts, wenn Session-Transkripte gesendet werden (Standard). Geplante Jobs, eingefügte Anweisungen, Sub-Agent-Übergaben und anderer Text, den die eigene Laufzeit des Agents schreibt, werden nicht bewertet. Ebenso wenig nicht-interaktive Ausführungen wie `claude -p`, `codex exec` und `hermes -z`: Diese Prompts wurden von einem Skript geschrieben, nicht von einer Person.
+- Nachrichten, die deine eigenen Agents als menschliche Eingabe mit dem SDK erfassen.
+- Prompts, die in Claude Code, Codex, OpenCode, pi, Hermes und OpenClaw eingegeben werden, wenn Session-Transkripte gesendet werden (Standardeinstellung). Geplante Jobs, eingefügte Anweisungen, Übergaben an Sub-Agents und anderer Text, den die eigene Laufzeit des Agents schreibt, werden nicht bewertet. Ebenso wenig nicht-interaktive Ausführungen wie `claude -p`, `codex exec` und `hermes -z`: Diese Prompts wurden von einem Skript geschrieben, nicht von einer Person.
 
-Das Scoring beurteilt die eigenen Worte der Person. Eine kurze, knappe Anweisung wie „fix it" wird nicht als Wut gewertet, und das Stellen einer Frage wird nicht als Verwirrung gewertet. Eine neue Anfrage ist keine Korrektur, und Dankesworte allein zählen nicht als gelöst.
+Die Bewertung beurteilt die eigenen Worte der Person. Eine kurze, direkte Anweisung wie „fix it" wird nicht als Wut gezählt, und eine Frage zu stellen gilt nicht als Verwirrung. Eine neue Anfrage ist keine Korrektur, und alleiniges Bedanken zählt nicht als gelöst.

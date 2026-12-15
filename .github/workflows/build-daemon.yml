@@ -30,7 +30,15 @@ on:
         type: string
         required: false
         default: ""
+  # The same input by hand: build the four binaries as a given version, to
+  # try the stamp without a release. Nothing here publishes.
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Build as this version (empty: as Cargo.toml says)"
+        type: string
+        required: false
+        default: ""
 
 # Consecutive pushes to a Rust PR would otherwise stack 4-leg cross-compile
 # matrices that nothing cancels — the most expensive PR-triggered workflow in

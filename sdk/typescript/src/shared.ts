@@ -20,6 +20,8 @@ const KEY = Symbol.for("@failproofai/sdk.settings");
 export interface SharedSettings {
   environment: string | null;
   baseDir: string | null;
+  /** `configure({ customerField })`, split on dots; absent in older copies. */
+  customerField?: string[] | null;
 }
 
 export function shared(): SharedSettings {

@@ -519,6 +519,7 @@ _TOP_LEVEL_GROUPS = [
     ("OBSERVE", [
         ("events", "List the raw per-step agent event trail.", "latency"),
         ("sessions", "List agent runs — one row per run.", "show export history re-evaluate import"),
+        ("customers", "Your own customers, as your sessions name them.", "show status"),
         ("evals", "List scored agent evaluations.", "--aggregate"),
         ("evaluators", "Author, test and deploy managed evaluators.", "list show create deploy draft dry-run enable disable label instances schema jobs backfill"),
         ("sentiment", "Inspect conversation sentiment.", "summary messages sessions session"),
@@ -6896,3 +6897,149 @@ def render_fleet_diff(rows: Sequence[dict]) -> None:
                       empty_message="no machines have checked in yet", title=title)
     if drifted_n:
         hint("a machine is 'behind' until it next polls — it is still enforcing its previous set")
+
+
+# ── customers ────────────────────────────────────────────────────────────────
+# `fp customers`, `customers show`, `customers status`: the same boxed list as
+# sessions/events/evals, and the identity card `keys show` uses for one record.
+
+
+def _count_cell(n: Any, style_if_any: str) -> Text:
+    """A right-hand count: coloured when non-zero (errors red, issues amber), dim at 0."""
+    try:
+        v = int(n or 0)
+    except (TypeError, ValueError):
+        v = 0
+    return Text(str(v), style=style_if_any if v > 0 else theme.TEXT_DIM)
+
+
+def _customer_cell(a: dict) -> Text:
+    """``name · id`` with the name bright and the id dim, or the id alone (bright)."""
+    cid = str(a.get("id") or "-")
+    name = a.get("name")
+    if name:
+        cell = Text(str(name), style=theme.TEXT)
+        cell.append(f" · {cid}", style=theme.TEXT_DIM)
+        return cell
+    return Text(cid, style=theme.TEXT)
+
+
+def render_customers(accounts: Sequence[dict], *, sort: str = "recent",
+                     empty_message: str = "no customers in this window") -> None:
+    """The default ``customers`` view: ``last seen · customer · sessions · errors · issues`` in
+    the shared list panel, titled ``customers · {n} · {busiest|last seen} first · {date}``."""
+    tcells, days = _row_times([_parse_iso(a.get("last_seen") or "") for a in accounts])
+    rows = []
+    for a, t in zip(accounts, tcells):
+        rows.append([
+            Text(t if t is not None else (a.get("last_seen") or "-"), style=theme.TEXT_DIM),
+            _customer_cell(a),
+            Text(str(a.get("sessions", 0)), style=theme.TEXT),
+            _count_cell(a.get("errored_sessions"), theme.ERROR),
+            _count_cell(a.get("open_issues"), theme.AMBER),
+        ])
+    title = Text()
+    title.append("customers", style=f"bold {theme.ACCENT}")
+    title.append(f" · {len(accounts)}", style=theme.LABEL)
+    title.append(" · busiest first" if sort == "sessions" else " · last seen first", style=theme.LABEL)
+    if days:
+        span = f"{min(days)} → {max(days)}" if len(days) > 1 else str(next(iter(days)))
+        title.append(f" · {span}", style=theme.LABEL)
+    render_list_panel("customers", header=["last seen", "customer", "sessions", "errors", "issues"],
+                      rows=rows, days=days, order=None, empty_message=empty_message, title=title)
+
+
+def customers_footer(shown: int, totals: Optional[dict]) -> None:
+    """The customers summary line (stderr): ``{n} shown · {a} of {b} sessions named a customer``
+    then ``· {c} named none · fp sessions --customer __none__`` when some named none."""
+    if _quiet:
+        return
+    line = Text("  ")
+    line.append(f"{shown} shown", style=theme.LABEL)
+    t = totals or {}
+    if t:
+        line.append("  ·  ", style=theme.FAINT)
+        line.append(f"{t.get('sessions_with_account', 0)} of {t.get('sessions', 0)} sessions named a customer",
+                    style=theme.LABEL)
+        none = t.get("sessions_without_account", 0) or 0
+        if none:
+            line.append("  ·  ", style=theme.FAINT)
+            line.append(f"{none} named none", style=theme.LABEL)
+            line.append("  ·  ", style=theme.FAINT)
+            line.append("fp sessions --customer __none__", style=theme.ACCENT)
+    _stderr.print(line)
+    _stderr.print()
+
+
+def _when(ts: Optional[str]) -> str:
+    dt = _parse_iso(ts or "")
+    return dt.strftime("%Y-%m-%d %H:%M") if dt else (ts or "-")
+
+
+def render_customer_show(data: dict) -> None:
+    """The ``customers show <id>`` view: a ``customer`` card (name · id, then sessions · errors ·
+    issues, then first/last seen), and a ``served by`` list of the agents behind it."""
+    line1 = Text(str(data.get("name") or data.get("id") or "-"), style=f"bold {theme.TEXT}")
+    if data.get("name"):
+        line1.append(f" · {data.get('id')}", style=theme.TEXT_DIM)
+    line2 = Text()
+    line2.append(f"{data.get('sessions', 0)} sessions", style=theme.TEXT)
+    line2.append(" · ", style=theme.FAINT)
+    line2.append_text(_count_cell(data.get("errored_sessions"), theme.ERROR))
+    line2.append(" with errors", style=theme.LABEL)
+    line2.append(" · ", style=theme.FAINT)
+    line2.append_text(_count_cell(data.get("open_issues"), theme.AMBER))
+    line2.append(" open issues", style=theme.LABEL)
+    line3 = Text()
+    line3.append("first seen ", style=theme.LABEL)
+    line3.append(_when(data.get("first_seen")), style=theme.TEXT_DIM)
+    line3.append(" · ", style=theme.FAINT)
+    line3.append("last seen ", style=theme.LABEL)
+    line3.append(_when(data.get("last_seen")), style=theme.TEXT_DIM)
+    card = Panel(Group(line1, line2, line3), box=ROUNDED, border_style=theme.ACCENT,
+                 title=Text("customer", style=f"bold {theme.ACCENT}"),
+                 title_align="left", padding=(0, 1), expand=False)
+    _stdout.print()
+    _stdout.print(Padding(card, (0, 0, 0, 2)))
+    served = data.get("served_by") or []
+    if served:
+        rows = [[Text(str(s.get("agent_id") or "-"), style=theme.TEXT),
+                 Text(str(s.get("environment") or "-"), style=theme.LABEL),
+                 Text(str(s.get("sessions", 0)), style=theme.TEXT)] for s in served]
+        title = Text()
+        title.append("served by", style=f"bold {theme.ACCENT}")
+        title.append(f" · {len(served)}", style=theme.LABEL)
+        render_list_panel("served by", header=["agent", "env", "sessions"], rows=rows, days=set(),
+                          order=None, empty_message="", title=title)
+    _stdout.print()
+
+
+def render_customers_status(data: dict) -> None:
+    """The ``customers status`` card: which fields name a customer, last-7-days coverage, how
+    many have names, and the history re-read."""
+    last = data.get("last_7_days") or {}
+    backfill = data.get("backfill") or {}
+    keys = ", ".join(data.get("keys") or [])
+    rows = [
+        ("customer fields", Text(keys or "none: customers are not read", style=theme.TEXT if keys else theme.AMBER)),
+        ("last 7 days", Text(f"{last.get('sessions_with_account', 0)} of {last.get('sessions', 0)} sessions named "
+                              f"one of {last.get('accounts', 0)} customers", style=theme.TEXT)),
+        ("named", Text(f"{data.get('named_accounts', 0)} customers have a name", style=theme.TEXT)),
+    ]
+    state = backfill.get("state") or "never"
+    re_read = Text(state, style=_STATUS_COLORS.get(state, theme.TEXT_DIM) if state != "done" else theme.SUCCESS)
+    if backfill and state != "done":
+        re_read.append(f" · {round(100 * float(backfill.get('progress') or 0))}%", style=theme.LABEL)
+    rows.append(("history re-read", re_read))
+    width = max(len(k) for k, _ in rows)
+    lines = []
+    for k, v in rows:
+        line = Text(k.ljust(width + 2), style=theme.LABEL)
+        line.append_text(v)
+        lines.append(line)
+    card = Panel(Group(*lines), box=ROUNDED, border_style=theme.ACCENT,
+                 title=Text("customers", style=f"bold {theme.ACCENT}"),
+                 title_align="left", padding=(0, 1), expand=False)
+    _stdout.print()
+    _stdout.print(Padding(card, (0, 0, 0, 2)))
+    _stdout.print()

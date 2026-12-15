@@ -182,6 +182,13 @@ pub struct SourceSettings {
     /// for what each rejection prevents.
     #[serde(default)]
     pub extra_paths: Vec<String>,
+    /// Which of the operator's own customers this harness works for: every
+    /// event from it carries `customer_id` (see [`crate::customers`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub customer: Option<String>,
+    /// The same per agent id (as Cloud shows it), beating `customer`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_customers: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]

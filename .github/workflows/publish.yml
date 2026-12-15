@@ -325,6 +325,10 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.has_daemon == 'true'
     uses: ./.github/workflows/build-daemon.yml
+    with:
+      # Built AS the version being published, so the daemon and the npm
+      # package can never name different versions (see build-daemon.yml).
+      version: ${{ needs.preflight.outputs.publish_version }}
 
   # The CLI's own installable artifact. Deliberately NOT gated on has_daemon:
   # a release should carry an installable `failproofai` whether or not that ref

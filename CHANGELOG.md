@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.23 — 2026-12-15
+
+### Fixes
+
+- The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
+
+## 1.0.22 — 2026-12-15
 
 ### Breaking
 

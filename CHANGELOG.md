@@ -11,6 +11,7 @@
 
 ### Docs
 
+- Release notes for failproofai-sdk 0.0.1b9, @failproofai/sdk 0.0.1-beta.4 and fp-cloud-cli 0.0.5 in each package's changelog, and their versions moved off the ones already published (#1176)
 - New page: Customers (send the customer, from a harness, choose the payload field, name customers, where they show up); the harness, Cloud CLI and SDK references gain `harness set-customer`, `fp customers`, `--customer` and the session `customer_id` (#1159)
 
 ### Fixes

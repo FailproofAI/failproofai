@@ -1,5 +1,13 @@
 # Changelog — `fp` CLI
 
+## 0.0.5 — 2026-12-15
+
+### Added
+
+- **`fp customers`: your own customers, as your sessions name them.** `fp customers --sort sessions` lists them busiest first, in the same panels as `fp sessions`, with errors in red and open issues in amber. `fp customers show <id>` shows one customer and the agents that served it, and `fp customers status` which fields Cloud reads and how many sessions named a customer. (#1159)
+- **`--customer` on `fp sessions` and `fp evals`** keeps one customer's sessions or evaluations; `fp sessions --customer __none__` lists the sessions that named no customer. In `--json`, every session and evaluation carries its `account`. (#1159)
+- **Read the customer from a field of your own.** If your agents send the customer under another name and you can't change them, `fp settings set customer_accounts.keys --json-value '["account_id","customer_id","tenant_id"]'` tells Cloud which fields to read. Cloud re-reads the last 30 days with the new fields in the background; `fp customers status` shows the progress. (#1159)
+
 ## 0.0.4 — 2026-12-02
 
 ### Removed

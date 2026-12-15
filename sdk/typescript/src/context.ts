@@ -55,7 +55,7 @@ export interface Store {
   readonly agentStack: readonly string[];
   /**
    * Which of the caller's OWN customers the run serves, bound by
-   * `session({ customerId })`. Every event in scope carries it as `customer_id`
+   * `session({ customer })`. Every event in scope carries it as `customer`
    * unless the call names one. Absent = none.
    */
   readonly accountId?: string | null;
@@ -110,7 +110,7 @@ export function snapshot(): Store {
   return read();
 }
 
-/** The customer bound by `session({ customerId })`, or null. */
+/** The customer bound by `session({ customer })`, or null. */
 export function accountId(): string | null {
   return read().accountId ?? null;
 }

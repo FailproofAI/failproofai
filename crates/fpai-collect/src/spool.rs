@@ -260,8 +260,8 @@ impl SpoolWriter {
 
         // The operator's customer for this harness or agent, at the same choke
         // point and AFTER the agent id is namespaced, so `agent_customers` is
-        // keyed by the id Cloud shows. An event that names its own customer
-        // keeps it. See `crate::customers`.
+        // keyed by the id Cloud shows. An event that carries its own
+        // `customer` keeps it. See `crate::customers`.
         crate::customers::stamp(&self.prefix, &mut event);
 
         let mut line = serialize(&event)?;
@@ -431,7 +431,7 @@ mod tests {
         for event in [
             json!({"type": "agent_start", "agent_id": "pi-web"}),
             json!({"type": "agent_start", "agent_id": "pi-cli"}),
-            json!({"type": "agent_start", "agent_id": "pi-cli", "account_id": "own"}),
+            json!({"type": "agent_start", "agent_id": "pi-cli", "customer": "own"}),
         ] {
             w.push(event).await.unwrap();
         }
@@ -443,12 +443,9 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(
-            got[0]["customer_id"], "globex",
-            "keyed by the namespaced id"
-        );
-        assert_eq!(got[1]["customer_id"], "acme");
-        assert!(got[2].get("customer_id").is_none(), "its own account wins");
+        assert_eq!(got[0]["customer"], "globex", "keyed by the namespaced id");
+        assert_eq!(got[1]["customer"], "acme");
+        assert_eq!(got[2]["customer"], "own", "its own customer wins");
     }
 
     #[tokio::test]

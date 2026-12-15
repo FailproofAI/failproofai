@@ -2,10 +2,14 @@
 
 ## 0.0.6b0 — 2026-12-15
 
-Open for the next release. `0.0.5` published on 2026-12-15 and the `bump` job
-moved the version here automatically; nothing has landed against `0.0.6b0` yet.
-Add entries as changes merge — this section becomes the GitHub Release body when
-it ships.
+### Changed
+
+- `fp customers`, `fp sessions --customer` and `fp evals --customer` use Cloud's
+  renamed customer API: `/customers` (was `/accounts`) and the `customer` filter (was
+  `account_id`). With `--json`, a session or evaluation carries `customer` (was
+  `account`), and `fp customers --json` returns `customers` with `totals.customers`,
+  `sessions_with_customer` and `sessions_without_customer`. Needs the Cloud release
+  with the rename (agenteye #2496); 0.0.5 gets 404 from it.
 
 ## 0.0.5 — 2026-12-15
 

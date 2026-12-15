@@ -489,11 +489,12 @@ class EventNamespace:
     def _emit(self, entry: dict) -> None:
         """Submit a built event, after naming its customer from the WHOLE payload.
 
-        A call that names its own customer (`customer_id` or `account_id`, both
-        read by Cloud) keeps it. Otherwise the field set with
-        `configure(customer_field=...)` names it, read against the complete
+        A call that passes its own `customer=` keeps it. Otherwise the field set
+        with `configure(customer_field=...)` names it, read against the complete
         event, so a path such as `input.tenant.id` reaches the named fields too,
-        then the customer bound by `session(customer_id=...)`.
+        then the customer bound by `session(customer=...)`. Written as
+        `customer`, which Cloud reads before the event's own `customer_id`,
+        `tenant_id` and `account_id`; those are left as they are.
         """
         _customer_field.stamp(entry, _context.account_id())
         self._writer.submit(entry)

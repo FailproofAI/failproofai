@@ -25,7 +25,7 @@ export interface OpenItem {
   /** When it opened, in the event clock's microseconds (`clock.ts`). */
   opened: number;
   /**
-   * The customer (`session({ customerId })`) it opened under, or null.
+   * The customer (`session({ customer })`) it opened under, or null.
    * Its closing events carry this one, not whatever happens to be bound where
    * the process exits: that is another run's customer, or none.
    */
@@ -34,7 +34,7 @@ export interface OpenItem {
 }
 
 /**
- * The customer an event's `account_id` names, as an exit item records it: a
+ * The customer an event's `customer` names, as an exit item records it: a
  * string as it is, a finite number as its decimal string (ingest reads
  * `42` and `"42"` as the same customer), anything else (null included) as no
  * customer. Null is still recorded, so the item closes with none rather than

@@ -83,13 +83,14 @@ class session:
     otherwise generates `uuid4().hex`. That inheritance is what lets a nested
     scope stay inside one run instead of splitting it into two sessions.
 
-    `customer_id=` names which of YOUR customers the run serves. Every event in
-    the scope carries it as `customer_id` (unless the call names a customer
-    itself, as `customer_id` or `account_id`), and
-    FailproofAI Cloud shows and filters sessions, evaluations, issues and audit
-    findings by it:
+    `customer=` names which of YOUR customers the run serves. Every event in
+    the scope carries it as `customer` (unless the call passes a `customer=` of
+    its own, or `configure(customer_field=...)` finds one in the event).
+    FailproofAI Cloud reads `customer` before anything else the event carries,
+    and shows and filters sessions, evaluations, issues and audit findings by
+    it. `customer_id=` is accepted as an older name for it:
 
-        with failproofai_sdk.session(customer_id=str(customer.id)):
+        with failproofai_sdk.session(customer=str(customer.id)):
             ...
     """
 
@@ -110,13 +111,18 @@ class session:
         session_id: str | None = None,
         *,
         agent_id: str | None = None,
+        customer: str | None = None,
         customer_id: str | None = None,
     ) -> None:
-        if customer_id is not None and not (isinstance(customer_id, str) and customer_id.strip()):
-            raise ValueError("customer_id must be a non-empty string")
+        if customer is not None and customer_id is not None and customer != customer_id:
+            raise ValueError("pass customer= or its older name customer_id=, not both")
+        if customer is None:
+            customer = customer_id
+        if customer is not None and not (isinstance(customer, str) and customer.strip()):
+            raise ValueError("customer must be a non-empty string")
         self._requested = session_id
         self._agent_id = agent_id
-        self._account_id = customer_id
+        self._account_id = customer
         self.id: str | None = None
         self._sid_token: "contextvars.Token | None" = None
         self._agent_token: "contextvars.Token | None" = None

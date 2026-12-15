@@ -103,7 +103,7 @@ failproofai_sdk.configure(
 | `environment` | The label on every event — `production`, `staging`, `prod-eu`. Defaults to `dev`. |
 | `flush_interval` | How often the background thread writes to disk, in seconds. Defaults to `0.5`. |
 | `base_dir` | Where to write. Defaults to the daemon's spool, which is what you want unless you know otherwise. |
-| `customer_field` | A field of your own events that names your customer, such as `"tenant_id"` or the dotted `"meta.tenant.id"`. Events whose fields hold a value there also carry it as `customer_id` ([customers](/sessions/customer-accounts)). |
+| `customer_field` | A field of your own events that names your customer, such as `"tenant_id"` or the dotted `"meta.tenant.id"`. Events whose fields hold a value there also carry it as `customer` ([customers](/sessions/customer-accounts)). |
 
 Set by environment variable instead:
 
@@ -135,10 +135,10 @@ with failproofai_sdk.session():
 
 Passing `session_id` or `agent_id` explicitly still works and wins. With neither bound nor passed, the call raises `TypeError` rather than emitting an event Cloud would quietly discard.
 
-To say which of **your own customers** the run serves, pass `customer_id` (a non-empty string) to the session: every event in it carries it, and Cloud shows and filters by it ([customers](/sessions/customer-accounts)). A call that names its own customer (`customer_id` or `account_id`) keeps it. A session counts under the first customer it named. A nested session that binds another customer without its own session id keeps the outer one: its events carry the new customer, but Cloud still files the session under the first. Give each customer its own session id when you want to filter them apart.
+To say which of **your own customers** the run serves, pass `customer` (a non-empty string) to the session: every event in it carries it as `customer`, which Cloud reads before any other customer field the event carries, and shows and filters by ([customers](/sessions/customer-accounts)). A call that passes its own `customer=` keeps it. `customer_id=` is accepted as an older name. A session counts under the first customer it named. A nested session that binds another customer without its own session id keeps the outer one: its events carry the new customer, but Cloud still files the session under the first. Give each customer its own session id when you want to filter them apart.
 
 ```python
-with failproofai_sdk.session(customer_id=str(customer.id)):
+with failproofai_sdk.session(customer=str(customer.id)):
     ...
 ```
 

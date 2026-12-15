@@ -11,10 +11,15 @@ see `scripts/changelog-section.py`.
 
 ## 0.0.1b10 — 2026-12-15
 
-Open for the next release. `0.0.1b9` published on 2026-12-15 and the `bump` job
-moved the version here automatically; nothing has landed against `0.0.1b10` yet.
-Add entries as changes merge — this section becomes the GitHub Release body when
-it ships.
+### Breaking
+
+- The customer is written as `customer` (was `customer_id`), and what you configure
+  wins. `session(customer=...)` names it (`customer_id=` is still accepted as an older
+  name); `configure(customer_field=...)` copies a field of your own into it. Both now
+  apply to every event, even one that carries its own `customer_id`, `tenant_id` or
+  `account_id`: those are left as they are, and FailproofAI Cloud reads `customer`
+  before them. Only a `customer=` a call passes itself is kept as it is. Needs the
+  Cloud release that reads `customer`.
 
 ## 0.0.1b9 — 2026-12-15
 

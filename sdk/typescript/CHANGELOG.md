@@ -10,9 +10,16 @@ section is missing or empty is refused before anything is built.
 
 ## 0.0.1-beta.5 — 2026-12-15
 
-### Fixes
+### Breaking
 
-- _Nothing yet._
+- The customer is written as `customer` (was `customer_id`), and what you configure
+  wins. `session({ customer })` names it (`customerId` is still accepted as an older
+  name); `configure({ customerField })` copies a field of your own into it. Both now
+  apply to every event, even one that carries its own `customer_id`, `tenant_id` or
+  `account_id`: those are left as they are, and FailproofAI Cloud reads `customer`
+  before them. Only a `customer` a call passes itself is kept as it is; a run left
+  open at exit closes under the customer its start carried. Needs the Cloud release
+  that reads `customer`.
 
 ## 0.0.1-beta.4 — 2026-12-15
 

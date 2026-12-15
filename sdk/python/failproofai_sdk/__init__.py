@@ -100,9 +100,10 @@ def configure(
         customer_field: The field of your own events that names which of YOUR
                      customers an event is for, e.g. "tenant_id" or the dotted
                      "meta.tenant.id". Every event whose fields hold a value
-                     there also carries it as `customer_id`, which Cloud reads.
-                     An event that passes `customer_id` or `account_id` keeps
-                     it; this comes before `session(customer_id=...)`. Can also
+                     there also carries it as `customer`, which Cloud reads
+                     before the event's own `customer_id`, `tenant_id` and
+                     `account_id`. An event that passes `customer=` keeps it;
+                     this comes before `session(customer=...)`. Can also
                      be set with FAILPROOFAI_CUSTOMER_FIELD. None maps nothing.
 
     Raises:

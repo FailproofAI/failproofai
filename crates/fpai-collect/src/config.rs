@@ -183,7 +183,7 @@ pub struct SourceSettings {
     #[serde(default)]
     pub extra_paths: Vec<String>,
     /// Which of the operator's own customers this harness works for: every
-    /// event from it carries `customer_id` (see [`crate::customers`]).
+    /// event from it carries `customer` (see [`crate::customers`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub customer: Option<String>,
     /// The same per agent id (as Cloud shows it), beating `customer`.

@@ -448,8 +448,9 @@ export const DEFAULT_CONFIG: FpConfig = {
  *
  * `customer` and `agentCustomers` say which of the operator's own customers
  * this harness (or one agent id of it) works for; the daemon stamps
- * `customer_id` on their events (`crates/fpai-collect/src/customers.rs`), and
- * an event that names its own customer keeps it.
+ * `customer` on their events (`crates/fpai-collect/src/customers.rs`), which
+ * Cloud reads before the event's own `customer_id`, `tenant_id` and
+ * `account_id`.
  */
 export interface SourceConfig {
   extraPaths: string[];

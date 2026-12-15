@@ -6924,13 +6924,13 @@ def _customer_cell(a: dict) -> Text:
     return Text(cid, style=theme.TEXT)
 
 
-def render_customers(accounts: Sequence[dict], *, sort: str = "recent",
+def render_customers(customers: Sequence[dict], *, sort: str = "recent",
                      empty_message: str = "no customers in this window") -> None:
     """The default ``customers`` view: ``last seen · customer · sessions · errors · issues`` in
     the shared list panel, titled ``customers · {n} · {busiest|last seen} first · {date}``."""
-    tcells, days = _row_times([_parse_iso(a.get("last_seen") or "") for a in accounts])
+    tcells, days = _row_times([_parse_iso(a.get("last_seen") or "") for a in customers])
     rows = []
-    for a, t in zip(accounts, tcells):
+    for a, t in zip(customers, tcells):
         rows.append([
             Text(t if t is not None else (a.get("last_seen") or "-"), style=theme.TEXT_DIM),
             _customer_cell(a),
@@ -6940,7 +6940,7 @@ def render_customers(accounts: Sequence[dict], *, sort: str = "recent",
         ])
     title = Text()
     title.append("customers", style=f"bold {theme.ACCENT}")
-    title.append(f" · {len(accounts)}", style=theme.LABEL)
+    title.append(f" · {len(customers)}", style=theme.LABEL)
     title.append(" · busiest first" if sort == "sessions" else " · last seen first", style=theme.LABEL)
     if days:
         span = f"{min(days)} → {max(days)}" if len(days) > 1 else str(next(iter(days)))
@@ -6959,9 +6959,9 @@ def customers_footer(shown: int, totals: Optional[dict]) -> None:
     t = totals or {}
     if t:
         line.append("  ·  ", style=theme.FAINT)
-        line.append(f"{t.get('sessions_with_account', 0)} of {t.get('sessions', 0)} sessions named a customer",
+        line.append(f"{t.get('sessions_with_customer', 0)} of {t.get('sessions', 0)} sessions named a customer",
                     style=theme.LABEL)
-        none = t.get("sessions_without_account", 0) or 0
+        none = t.get("sessions_without_customer", 0) or 0
         if none:
             line.append("  ·  ", style=theme.FAINT)
             line.append(f"{none} named none", style=theme.LABEL)
@@ -7022,9 +7022,9 @@ def render_customers_status(data: dict) -> None:
     keys = ", ".join(data.get("keys") or [])
     rows = [
         ("customer fields", Text(keys or "none: customers are not read", style=theme.TEXT if keys else theme.AMBER)),
-        ("last 7 days", Text(f"{last.get('sessions_with_account', 0)} of {last.get('sessions', 0)} sessions named "
-                              f"one of {last.get('accounts', 0)} customers", style=theme.TEXT)),
-        ("named", Text(f"{data.get('named_accounts', 0)} customers have a name", style=theme.TEXT)),
+        ("last 7 days", Text(f"{last.get('sessions_with_customer', 0)} of {last.get('sessions', 0)} sessions named "
+                              f"one of {last.get('customers', 0)} customers", style=theme.TEXT)),
+        ("named", Text(f"{data.get('named_customers', 0)} customers have a name", style=theme.TEXT)),
     ]
     state = backfill.get("state") or "never"
     re_read = Text(state, style=_STATUS_COLORS.get(state, theme.TEXT_DIM) if state != "done" else theme.SUCCESS)

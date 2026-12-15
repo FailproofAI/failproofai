@@ -1,14 +1,14 @@
 ---
 title: "OpenTelemetry CLI"
-description: "OTEL für Coding-Agents aktivieren, die Auslieferung prüfen und frühere Einstellungen wiederherstellen."
+description: "OTEL für Coding-Agenten aktivieren, die Zustellung prüfen und frühere Einstellungen wiederherstellen."
 icon: "radio"
 ---
 
-`failproofai otel` konfiguriert optionales OpenTelemetry-Reporting an Failproof AI Cloud. Verbinden Sie zunächst Ihren Rechner mit `failproofai config`. Die OpenTelemetry-Aufnahme ist in Cloud immer aktiv, sodass kein organisationsweiter Schalter betätigt werden muss.
+`failproofai otel` konfiguriert optionales OpenTelemetry-Reporting an FailproofAI Cloud. Verbinden Sie Ihren Rechner zunächst mit `failproofai config`. OpenTelemetry-Ingest ist in Cloud immer aktiv, daher gibt es keinen organisationsweiten Schalter zum Einschalten.
 
-Das interaktive Setup fragt nach OpenTelemetry, sobald das Cloud-Schlüsselfeld und die Agent-Auswahl abgeschlossen sind. Dieser optionale Schritt ist standardmäßig auf „Nein" eingestellt. Wählen Sie „Ja", um OTEL-Agents auszuwählen; danach wird derselbe Aktivierungscode ausgeführt, nachdem die Verbindung gespeichert wurde. Wenn Sie vor dem Setup Esc drücken, werden keine Änderungen übernommen. Unbeaufsichtigtes Setup, ein mitgelieferter Schlüssel, der Open-Source-Modus sowie das Beibehalten einer gespeicherten Verbindung aktivieren OTEL nicht automatisch.
+Das interaktive Setup fragt nach OpenTelemetry, nachdem das Cloud-Schlüsselfeld und die Agentenauswahl abgearbeitet wurden. Der optionale Schritt ist standardmäßig auf „Nein" gesetzt. Wählen Sie „Ja", um OTEL-Agenten auszuwählen; derselbe Aktivierungscode läuft nach dem Schreiben der Verbindung. Wenn Sie vor Abschluss des Setups Esc drücken, werden keine Änderungen übernommen. Unbeaufsichtigtes Setup, ein mitgelieferter Schlüssel, Open-Source-Modus und das Beibehalten einer gespeicherten Verbindung aktivieren OTEL nicht automatisch.
 
-## Einen Agent aktivieren
+## Einen Agenten aktivieren
 
 ```bash
 failproofai otel enable claude
@@ -18,29 +18,29 @@ failproofai otel enable copilot
 failproofai otel enable all --yes
 ```
 
-Die unterstützten Agents sind `claude`, `codex` und `copilot` (VS Code). Das Copilot-Setup erfordert eine VS Code-Ausführungsdatei oder eine installierte Copilot-Erweiterung. Ein verwaistes Einstellungsverzeichnis allein genügt nicht; das Setup überspringt Copilot, wenn keines von beiden gefunden wird.
+Die unterstützten Agenten sind `claude`, `codex` und `copilot` (VS Code). Für das Copilot-Setup ist eine VS Code-Ausführungsdatei oder eine installierte Copilot-Erweiterung erforderlich. Ein verwaistes Einstellungsverzeichnis allein genügt nicht; das Setup überspringt Copilot, wenn keines von beidem gefunden wird.
 
-`--local` sendet Daten an den lokalen Relay statt direkt an Cloud. Copilot verwendet den Relay automatisch, da dessen Einstellungen keinen Authentifizierungs-Header speichern können.
+`--local` sendet an das lokale Relay anstatt direkt an Cloud. Copilot nutzt das Relay automatisch, da seine Einstellungen den Authentifizierungs-Header nicht speichern können.
 
-Der Relay lauscht ausschließlich auf Ihrem Rechner. Ihr konfigurierter Failproof AI-Daemon übernimmt die Änderung innerhalb von Sekunden; ein Neustart ist nicht erforderlich. Wenn eine andere Anwendung den Relay-Port belegt, meldet der Status ihn als inaktiv, während der Daemon weiterläuft.
+Das Relay lauscht ausschließlich auf Ihrem Rechner. Ihr konfigurierter FailproofAI-Daemon übernimmt die Änderung innerhalb von Sekunden; ein Neustart ist nicht erforderlich. Belegt eine andere Anwendung den Relay-Port, meldet der Status ihn als inaktiv, und der Daemon läuft weiter.
 
 <Warning>
-Die Texterfassung ist standardmäßig aktiviert. Fügen Sie `--no-content` hinzu, um Prompts und Tool-Details wegzulassen. Agent-Versionen können unterschiedliche Inhaltskontrollen bereitstellen; prüfen Sie, was Ihr Agent exportiert, bevor Sie ihn mit sensiblen Daten verwenden.
+Texterfassung ist standardmäßig aktiviert. Fügen Sie `--no-content` hinzu, um Prompts und Tool-Details wegzulassen. Verschiedene Agenten-Versionen können unterschiedliche Inhaltskontrollen bereitstellen; prüfen Sie, was Ihr Agent exportiert, bevor Sie ihn mit sensiblen Daten verwenden.
 </Warning>
 
-Codex exportiert ausschließlich Gesprächsprotokolle, keine internen Laufzeit-Traces oder Metriken. Ein explizites `log_user_prompt = false` in Ihrer Codex-Konfiguration bleibt deaktiviert; enable gibt einen Hinweis aus, wenn diese Einstellung beibehalten wird.
+Codex exportiert ausschließlich Gesprächsprotokolle, keine internen Laufzeit-Traces oder Metriken. Ein explizit gesetztes `log_user_prompt = false` in Ihrer Codex-Konfiguration bleibt deaktiviert; der Enable-Befehl gibt einen Hinweis aus, wenn diese Einstellung beibehalten wird.
 
-### Einen Berichtspfad wählen
+### Einen Reporting-Pfad wählen
 
-Wenn das Transcript-Reporting für einen Agent aktiviert ist, fragt das Setup:
+Wenn das Transcript-Reporting für einen Agenten aktiviert ist, fragt das Setup:
 
-> failproofai sendet Claude Code-Sitzungen bereits an Cloud. Diese stattdessen mit OTEL senden? Der Transcript-Upload für Claude Code wird beendet.
+> failproofai sendet Claude Code-Sitzungen bereits an Cloud. Sollen diese stattdessen per OTEL gesendet werden? Der Transcript-Upload für Claude Code wird dann eingestellt.
 
-Der Standard ist „Nein". `--yes` akzeptiert den Wechsel ohne Nachfrage. Andere Agents und die Richtliniendurchsetzung sind davon nicht betroffen.
+Der Standard ist „Nein". `--yes` akzeptiert den Wechsel ohne Rückfrage. Andere Agenten und die Policy-Durchsetzung sind davon nicht betroffen.
 
-Das Codex-Setup wartet, bis der Daemon die Collector-Änderung bestätigt, bevor die Exporter-Einstellungen gespeichert werden. Wenn die Bestätigung das Zeitlimit überschreitet, warnt das Setup davor, Codex zu früh zu starten.
+Das Codex-Setup wartet, bis der Daemon die Collector-Änderung bestätigt, bevor die Exporter-Einstellungen geschrieben werden. Läuft die Bestätigung ab, warnt das Setup Sie, vor dem Start von Codex zu warten.
 
-Config v2 speichert die gespeicherte Tracing-Liste unter `agents.selected` (und den Erkennungsverlauf unter `agents.seen`). Die agentenbezogene Transcript-Einstellung verbleibt unter `collector.agents.<agent>.sessions`, OTEL-Zugehörigkeit unter `otel.agents` und Relay-Einstellungen unter `collector.otlp.enabled` / `collector.otlp.port`. Diese separaten Schlüssel halten ältere OTEL-Konfigurationen lesbar: Das Setup kann die Tracing-Liste ändern, ohne die Transporteinstellung oder den für die Wiederherstellung der Agent-Einstellungen benötigten Zustand zu verlieren.
+Config v2 speichert die aufgezeichnete Tracing-Liste unter `agents.selected` (und den Erkennungsverlauf unter `agents.seen`). Die agentenseitige Transcript-Präferenz verbleibt unter `collector.agents.<agent>.sessions`, der OTEL-Besitz unter `otel.agents` und die Relay-Einstellungen unter `collector.otlp.enabled` / `collector.otlp.port`. Diese getrennten Schlüssel erhalten ältere OTEL-Konfigurationen lesbar: Das Setup kann die Tracing-Liste ändern, ohne die Transportpräferenz oder den für die Wiederherstellung der Agenteneinstellungen benötigten Zustand zu verlieren.
 
 ## Setup prüfen
 
@@ -48,11 +48,11 @@ Config v2 speichert die gespeicherte Tracing-Liste unter `agents.selected` (und 
 failproofai otel status
 ```
 
-Der Status zeigt jeden Agent, ob seine Einstellungen von Failproof AI verwaltet werden, sein Ziel, den organisationsweiten Ingest-Schalter, den Relay-Zustand und das letzte Relay-Upload-Ergebnis.
+Status zeigt jeden Agenten, ob seine Einstellungen von FailproofAI verwaltet werden, sein Ziel, den Ingest-Schalter der Organisation, den Relay-Zustand und das letzte Relay-Upload-Ergebnis.
 
-`unknown` beim Organisations-Schalter bedeutet, dass der Server diesen Wert nicht geliefert hat oder nicht erreichbar war. Dies ist kein Fehler und verhindert keine Konfiguration auf einer älteren Cloud-Version.
+`unknown` beim Organisations-Schalter bedeutet, dass der Server diesen nicht bereitgestellt hat oder nicht erreichbar war. Dies ist kein Fehler und verhindert keine Konfiguration auf einer älteren Cloud-Version.
 
-Wenn Cloud OTEL noch nicht unterstützt, behält der Relay abgelehnte Exporte anstatt sie zu verwerfen. Wenn eine ältere Cloud-Version den organisationsweiten Ingest als deaktiviert meldet, schreibt `enable` nichts und beendet sich mit einem Fehler.
+Unterstützt Cloud OTEL noch nicht, behält das Relay abgelehnte Exporte, anstatt sie zu verwerfen. Meldet eine ältere Cloud-Version den organisations­weiten Ingest als deaktiviert, schreibt `enable` nichts und beendet sich mit einem Fehler.
 
 ## Konfiguration für eine Anwendung ausgeben
 
@@ -61,7 +61,7 @@ failproofai otel env --service my-agent
 failproofai otel env --service my-agent --local
 ```
 
-Die Ausgabe ist ein Shell-Umgebungsblock für einen OTLP/HTTP-Exporter. Die Cloud-Ausgabe setzt `OTEL_EXPORTER_OTLP_ENDPOINT` auf die OTLP-Basis von Cloud, `https://<cloud>/otel`, wobei der Exporter `/v1/<signal>` anhängt; eine signalspezifische Variable wie `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` benötigt die vollständige URL `https://<cloud>/otel/v1/logs`. Die lokale Ausgabe verweist auf den Relay, `http://127.0.0.1:<port>`. Die Cloud-Ausgabe enthält den konfigurierten API-Schlüssel; behandeln Sie ihn als Geheimnis. Die lokale Ausgabe lässt den Schlüssel weg. Um die lokale Ausgabe zu nutzen, aktivieren Sie zunächst einen lokalen Agent, damit der Relay läuft.
+Die Ausgabe ist ein Shell-Umgebungsblock für einen OTLP/HTTP-Exporter. Die Cloud-Ausgabe setzt `OTEL_EXPORTER_OTLP_ENDPOINT` auf die OTLP-Basis von Cloud, `https://<cloud>/otel`, und der Exporter hängt `/v1/<signal>` an; eine signalspezifische Variable wie `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` benötigt die vollständige URL `https://<cloud>/otel/v1/logs`. Die lokale Ausgabe zeigt auf das Relay, `http://127.0.0.1:<port>`. Die Cloud-Ausgabe enthält den konfigurierten API-Schlüssel; behandeln Sie ihn als Geheimnis. Die lokale Ausgabe lässt den Schlüssel weg. Um die lokale Ausgabe zu nutzen, aktivieren Sie zunächst einen lokalen Agenten, damit das Relay läuft.
 
 ## Frühere Einstellungen wiederherstellen
 
@@ -70,8 +70,8 @@ failproofai otel disable claude
 failproofai otel disable all
 ```
 
-Disable stellt ausschließlich die von Failproof AI geschriebenen Einstellungen wieder her, behält nicht verwandte Änderungen und stellt die frühere Transcript-Reporting-Einstellung jedes Agents wieder her. Wenn der letzte verwaltete lokale Agent deaktiviert wird, stellt der Relay keine Exporte mehr entgegen.
+Disable stellt ausschließlich die von FailproofAI geschriebenen Einstellungen wieder her, behält nicht verwandte Änderungen bei und stellt für jeden Agenten die frühere Transcript-Reporting-Einstellung wieder her. Wird der letzte verwaltete lokale Agent deaktiviert, stellt das Relay den Export-Empfang ein.
 
-Für Codex zeichnet disable außerdem `collector.agents.codex.sessions_resume_after` auf (Epochenmillisekunden). Vorhandene Rollout-Bytes werden als zugestellt behandelt, damit Sitzungen, die mit OTEL erfasst wurden, nicht erneut hochgeladen werden; spätere Ergänzungen fließen weiterhin durch das Transcript-Reporting.
+Für Codex zeichnet disable zusätzlich `collector.agents.codex.sessions_resume_after` (Epoch-Millisekunden) auf. Vorhandene Rollout-Bytes gelten als zugestellt, sodass mit OTEL erfasste Sitzungen nicht erneut hochgeladen werden; spätere Ergänzungen fließen weiterhin über das Transcript-Reporting.
 
-Jeder Befehl unterstützt `--help`. Siehe [OpenTelemetry in Cloud](/de/agenteye/opentelemetry) für Anwendungs- und Coding-Agent-Beispiele.
+Jeder Befehl unterstützt `--help`. Siehe [OpenTelemetry in Cloud](/de/agenteye/opentelemetry) für Anwendungs- und Coding-Agenten-Beispiele.

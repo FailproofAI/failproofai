@@ -1,49 +1,53 @@
 ---
-title: "Özel aracılar"
-description: "Konfigürasyon, olay kataloğu, korelasyon kuralları ve failproofai-sdk için teslimat."
+title: "Özel ajanlar"
+description: "failproofai-sdk için yapılandırma, olay kataloğu, korelasyon kuralları ve teslim."
 icon: "python"
 ---
 
-Her ayarın, metodun ve alanın ne işe yaradığı. İlk kez enstrümantasyon yapıyorsanız, rehberi okuyarak başlayın — bu sayfa referans amaçlıdır.
+Her ayarın, metodun ve alanın ne yaptığı. İlk kez enstrümantasyon yapıyorsanız, kılavuzla başlayın — bu sayfa referans amacıyla kullanılır.
 
 <Columns cols={2}>
-  <Card title="Özel aracılar rehberi" icon="code" href="/tr/start/integrations/custom-agents">
-    Kurulum, enstrümantasyon, olay metodları, pratik örnek ve yaygın sorunlar.
+  <Card title="Özel ajanlar kılavuzu" icon="code" href="/tr/start/integrations/custom-agents">
+    Yükleme, enstrümantasyon, olay metodları, çalışan bir örnek ve sık karşılaşılan sorunlar.
   </Card>
-  <Card title="Framework kullanıyor musunuz?" icon="plug" href="/tr/start/integrations">
-    LangChain, CrewAI, LlamaIndex ve Pydantic AI kendilerini tek çağrı ile enstrümante ederler.
+  <Card title="TypeScript kullanıyor musunuz?" icon="square-js" href="/tr/reference/custom-agents-typescript">
+    Aynı olaylar, aynı kablo formatı, aynı spool — Node.js'ten.
   </Card>
 </Columns>
 
-Python 3.11 veya daha yeni. Runtime bağımlılığı yok.
+Python 3.11 veya daha yeni. Hiçbir çalışma zamanı bağımlılığı yok. Bir çerçeve mi kullanıyorsunuz? [LangChain, CrewAI, LlamaIndex ve Pydantic AI](/tr/start/integrations) kendilerini tek bir çağrıyla enstrümante ederler.
 
-## Kurulum
+<Note>
+  Ayrıca bir **TypeScript SDK** var ve ikisi de aynı olayları aynı spool'a yazıyor. Node ajanları ve Python ajanlarından oluşan bir filo, iki değil bir dizi oturumlar oluşturur. Şirkete göre değil, hizmet başına seçin.
+</Note>
+
+## Yükleme
 
 ```bash
 pip install failproofai-sdk
 ```
 
-Paket `failproofai-sdk` olarak yüklenir ve Python'da `failproofai_sdk` olarak içe aktarılır. `failproofai-sdk[langgraph]` gibi framework ek paketleri framework'ü kendisini yükler; adaptörler her zaman temel wheel'de bulunur.
+Paket `failproofai-sdk` olarak yüklenir ve Python'da `failproofai_sdk` olarak içe aktarılır. `failproofai-sdk[langgraph]` gibi çerçeve ek özellikleri çerçevenin kendisini de yükler; adaptörler her zaman temel wheel'de birlikte gönderilir.
 
-## Failproof daemon'ını bağlayın
+## Failproof daemon'u bağlayın
 
 <Tabs>
-  <Tab title="Gösterge Paneli">
-    1. **Admin → Keys** bölümüne gidin ve `events:add` ile bir anahtar oluşturun.
-    2. [Failproof daemon'ını Cloud'a bağlayın](/tr/start/setup#bir-makineyi-buluta-bağlayın) ajan makinesinde.
-    3. Bir enstrümante edilmiş oturum çalıştırın, sonra **Observe → Events** altında tam ID'sini bulun.
-    4. **Observe → Sessions** bölümüne gidin, aynı ortamı seçin ve yeniden oluşturulan iz'i açın.
+  <Tab title="Dashboard">
+    1. **settings → api keys** bölümüne gidin ve `events:add` ile bir anahtar oluşturun.
+    2. [Failproof daemon'u Cloud'a bağlayın](/tr/start/setup#connect-a-machine-to-cloud) ajan makinesinde.
+    3. Bir enstrümante oturumunu çalıştırın, ardından **trace → live events** altında tam ID'sini bulun.
+    4. **trace → sessions** bölümüne gidin, aynı ortamı seçin ve yeniden oluşturulan izlemeyi açın.
 
-    ![Bir özel Python ajan oturumu yürütme grafiği ve sıralı olay izi olarak yeniden oluşturulmuş.](/images/dashboard/session-detail.png)
+    ![Bir özel Python ajan oturumu yürütme grafiği ve sıralı olay izlemesi olarak yeniden oluşturulmuş.](/images/dashboard/session-detail.png)
   </Tab>
   <Tab title="CLI">
-    `events:add` anahtarını shell'e okuyun. `read -s` bunu yankılanmayan bir istemiçinde alır, bu nedenle hiçbir komutta veya shell geçmişinde görünmez:
+    `events:add` anahtarını shell'e okuyun. `read -s` bunu yankılamayan bir istemde alır, böylece hiçbir zaman bir komuta veya shell geçmişine görünmez:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    Ardından makineyi ayarlayın ve bağlandığını kontrol edin:
+    Daha sonra makineyi ayarlayın ve bağlanıp bağlanmadığını kontrol edin:
 
     ```bash
     failproofai config
@@ -52,7 +56,29 @@ Paket `failproofai-sdk` olarak yüklenir ve Python'da `failproofai_sdk` olarak i
   </Tab>
 </Tabs>
 
-## Konfigürasyon
+## Yapılandırma
+
+### OpenTelemetry yayınları (opsiyonel)
+
+`opentelemetry-sdk` öğesini ayrı olarak yükleyin, ardından isteğe bağlı dışa aktarıcıyı takın:
+
+```python
+import failproofai_sdk
+from opentelemetry.sdk.trace import TracerProvider
+
+provider = TracerProvider()
+failproofai_sdk.instrument("otel", provider=provider)
+with provider.get_tracer("my-agent").start_as_current_span(
+    "agent", attributes={"gen_ai.operation.name": "invoke_agent"}
+):
+    pass
+provider.force_flush()
+```
+
+Kurulum, `provider` öğesini atlarsanız kayıtlı sağlayıcınızı kullanır ve hiçbiri kaydedilmediğinde yalnızca birini oluşturur.
+Ayrıca `failproofai_sdk.OtelSpanExporter()` öğesini doğrudan kendi yayın işlemcinize de geçirebilirsiniz. Diğer dışa aktarıcılar değişmeden kalır.
+
+Bağlı FailproofAI daemon dışa aktarımları iletir; SDK'ya ağ kurulumu, anahtar veya yerel dinleyici gerekmez. [OpenTelemetry alımı](/tr/agenteye/opentelemetry) Cloud'da her zaman açıktır. Basit `instrument()` hiçbir zaman OTEL'i etkinleştirmez. `uninstrument("otel")` yalnızca kendi işlemcisini devre dışı bırakır. Enstrümantasyonunuz içerik yakalaması kontrolü eder. Çıkmadan önce sağlayıcıyı temizleyin. SDK hala sıfır sabit çalışma zamanı bağımlılığı bildirir ve OpenTelemetry'yi yalnızca istendiğinde içe aktarır.
 
 ```python
 import failproofai_sdk
@@ -61,35 +87,38 @@ failproofai_sdk.configure(
     base_dir=None,
     flush_interval=0.5,
     environment="production",
+    customer_field=None,
 )
 ```
 
-| Bağımsız Değişken | Ne işe yarar |
+| Argüman | Ne yaptığı |
 | --- | --- |
-| `environment` | Her olaydaki etiket — `production`, `staging`, `prod-eu`. Varsayılan `dev`'dir. |
-| `flush_interval` | Arka plan iş parçacığının diske ne sıklıkta yazacağı, saniye cinsinden. Varsayılan `0.5`'tir. |
-| `base_dir` | Yazılanacak yer. Varsayılan olarak daemon'ın spool'u olup, aksi takdirde bilmiyorsanız istediğiniz yerdir. |
+| `environment` | Her olay üzerindeki etiket — `production`, `staging`, `prod-eu`. Varsayılan olarak `dev`'dir. |
+| `flush_interval` | Arka plan iş parçacığının diske ne sıklıkla yazacağı, saniye cinsinden. Varsayılan olarak `0.5`'dir. |
+| `base_dir` | Nereye yazılacağı. Varsayılan olarak daemon'un spool'udur, aksi takdirde bilemiyorsanız istediğiniz şeydir. |
+| `customer_field` | Müşterinizi adlandıran kendi olaylarınızın bir alanı, örneğin `"tenant_id"` veya noktalı `"meta.tenant.id"`. Alanları orada bir değer tutan olaylar da bunu `customer` olarak taşırlar ([müşteriler](/tr/sessions/customer-accounts)). |
 
-Bunun yerine ortam değişkeni tarafından ayarlayın:
+Bunun yerine ortam değişkeni ile ayarlayın:
 
-| Değişken | Ne işe yarar |
+| Değişken | Ne yaptığı |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | Kod değişikliği olmadan `environment`'ı ayarlar, etiket dağıtıma ait olduğunda. Bir `configure()` bağımsız değişkeni bunu geçersiz kılar. |
+| `AGENTEYE_ENVIRONMENT` | Kod değişikliği olmadan `environment` öğesini ayarlar, etiket dağıtıma değil uygulamaya ait olduğunda. Bir `configure()` argümanı bunu geçersiz kılar. |
 | `FAILPROOFAI_HOME` | Spool'u tutan Failproof AI kökünü taşır. |
-| `FAILPROOFAI_SDK_STRICT` | `1` enstrümantasyon hatalarının kaydedilmek yerine yükseltilmesini sağlar. |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` framework uyumluluğu sorununda uyarı verip devam etmek yerine yükseltmeyi sağlar. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | Kod değişikliği olmadan `customer_field` öğesini ayarlar. Bir `configure()` argümanı bunu geçersiz kılar. |
+| `FAILPROOFAI_SDK_STRICT` | `1` enstrümantasyon hatalarını kayıtla tutulması yerine yükseltir. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` çerçeve uyumluluğu sorunu uyarı ve devam etme yerine yükseltir. |
 
 <Warning>
-  **`environment`'da virgül yok.** Ingest bu alanı virgülle bölmesi için filtreler oluşturur ve virgül içeren herhangi bir olayı atlar — böylece tüm bir çalıştırma sessizce kaybolur. `prod,eu` değil `prod-eu` yazın.
+  **`environment` içinde virgül yok.** Alım bu alanı virgülleri bölümlerine ayırarak filtreleri oluşturur ve bir virgül içeren herhangi bir olayı atlar — böylece tüm çalıştırma sessizce kaybolur. `prod,eu` değil `prod-eu` yazın.
 
-  `configure(environment="prod,eu")` yükseltir böylece hemen fark edersiniz. `AGENTEYE_ENVIRONMENT` yükseltemez — hiç sizi aramıyor — bu nedenle bir kez uyarır ve `dev`'e geri döner.
+  `configure(environment="prod,eu")` derhal bulmanız için yükseltir. `AGENTEYE_ENVIRONMENT` yükseltemez — sizi kimse çağırmıyor — bu yüzden bir kez uyarır ve `dev` öğesine geri döner.
 </Warning>
 
-Olaylar bellekte sıraya alınır ve arka planda her `flush_interval` saniyede diske yazılır; yorumlayıcı çıkışında son bir flush yapılır. Doğrudan öldürülen bir işlem henüz yazılmış olmayan her şeyi kaybeder.
+Olaylar bellekte sıraya alınır ve her `flush_interval` saniyede arka planda yazılır, yorumlayıcı çıkışında son bir temizlemedir. Tamamen öldürülen bir işlem henüz yazılmamış olan her şeyi kaybeder.
 
 ## Kimlik
 
-Her olay bir oturum ve bir ajanına aittir. **Kapsamlar her ikisini de doldurur**, bu nedenle nadiren bunları geçersiniz:
+Her olay bir oturuma ve bir ajana aittir. **Kapsamlar her ikisini de doldurur**, bu nedenle nadiren iletirsiniz:
 
 ```python
 with failproofai_sdk.session():
@@ -97,32 +126,39 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-`session_id` veya `agent_id`'yi açıkça geçmek hala çalışır ve kazanır. Bağlı ne de geçilmiş olmadan, çağrı Cloud'un sessizce atılacağı bir olayı yayınlamak yerine `TypeError` yükseltir.
+`session_id` veya `agent_id` öğesini açıkça iletmek yine de çalışır ve kazanır. Ne bağlı ne de iletilmediğinde, çağrı Cloud'un sessizce atacağı bir olay yaymak yerine `TypeError` yükseltir.
+
+**Kendi müşterilerinizden** hangisine hizmet ettiğini söylemek için, oturuma `customer` (boş olmayan bir dize) iletin: içindeki her olay bunu `customer` olarak taşır, Cloud bunu olay taşıyan diğer herhangi bir müşteri alanından önce okur, gösterir ve filtreler ([müşteriler](/tr/sessions/customer-accounts)). Kendi `customer=` öğesini ileten bir çağrı bunu tutar. `customer_id=` eski bir ad olarak kabul edilir. Bir oturum ilk adlandırdığı müşteri altında sayılır. Kendi oturum kimliği olmadan başka bir müşteri bağlayan iç içe bir oturum dış oturumu tutar: olayları yeni müşteri taşır, ancak Cloud yine de oturumu ilkine dosyalandırır. Her müşterinin kendi oturum kimliğini verme istiyorsanız bunları filtre ile ayırt edin.
+
+```python
+with failproofai_sdk.session(customer=str(customer.id)):
+    ...
+```
 
 <Note>
-  Kimlik bağlam değişkenlerinde durur. `asyncio` görevlerini otomatik olarak takip eder, ancak **yeni iş parçacıklarını değil** — bir işçiyi `failproofai_sdk.propagate()` içine sarın veya olayları bağlantısız kalırlar.
+  Kimlik bağlam değişkenlerine biner. `asyncio` görevlerini otomatik olarak takip eder, ancak **yeni iş parçacıklarını takip etmez** — bir çalışanı `failproofai_sdk.propagate()` ile sarın veya olayları eklenmemiş şekilde iner.
 </Note>
 
 ## Olay kataloğu
 
-On beş metod. Çoğu **çiftler halinde** gelir — açanı çağırırısınız, sonra kapatıcısını, ve SDK açıklığı ölçer.
+On beş metod. Çoğu **çiftler** halinde gelir — açıcıyı çağırırsınız, sonra kapatıcıyı ve SDK boşluğu zamanlar.
 
 | | Açar | Kapar |
 | --- | --- | --- |
-| **Aracılar** | `agent_start` | `agent_end` |
+| **Ajanlar** | `agent_start` | `agent_end` |
 | | `agent_pause` | `agent_resume` |
 | **Modeller** | `model_request` | `model_response` |
 | **Araçlar** | `tool_use` | `tool_result` |
 | **Kancalar** | `hook_triggered` | `hook_completed` |
 | **İnsanlar** | `human_wait` | `human_input` |
 
-Üçü bağımsız: `error`, `human_pause`, `human_interrupt`.
+Üçü bağımsızdır: `error`, `human_pause`, `human_interrupt`.
 
-<Accordion title="Her alan, her metod başına" icon="table">
+<Accordion title="Her alan, metod başına" icon="table">
 
-Her metod ayrıca `session_id` ve `agent_id` alır, kapsamlar bunları sizin için doldurur. `None` olarak bırakılan her şey JSON `null` olarak gönderilmek yerine atılır ve her metod `None` döndürür.
+Her metod ayrıca kapsamlar için doldurduğu `session_id` ve `agent_id` alır. `None` olarak bırakılan herhangi bir şey JSON `null` olarak gönderilmek yerine düşürülür ve her metod `None` döndürür.
 
-| Metod | Gerekli | İsteğe Bağlı |
+| Metod | Gerekli | İsteğe bağlı |
 | --- | --- | --- |
 | `agent_start` | — | `goal`, `parent_id` |
 | `agent_end` | — | `outcome`, `summary` |
@@ -143,14 +179,14 @@ Her metod ayrıca `session_id` ve `agent_id` alır, kapsamlar bunları sizin iç
 </Accordion>
 
 <Warning>
-  Bir çalıştırmayı başarısız olarak işaretlemek için, `outcome` şunlardan biri olmalıdır: `failed`, `error`, `timeout` veya `rejected`. Başka bir şey — yakın kaçış `"failure"` dahil — başarı olarak sayılır.
+  Bir çalıştırmayı başarısız olarak işaretlemek için, `outcome` öğesi `failed`, `error`, `timeout` veya `rejected` öğelerinden biri olmalıdır. Başka herhangi bir şey — yakın ıskaya `"failure"` dahil — bir başarı olarak sayılır.
 </Warning>
 
 ## Eşleştirme ve süre
 
-**Bir kural: kapatıcı olayına açıcısı ile aynı id'yi verin.** Bunun ne eşleştirdikleri ne de SDK'nın boşluğu zamanlamasını sağlayan şeydir.
+**Bir kural: kapayan olaya açıcısıyla aynı kimliği verin.** Bu onları eşleştirir ve SDK'ya boşluğu zamanlamasını sağlar.
 
-| Çift | Eşleştirilen |
+| Çift | Eşleştirildi |
 | --- | --- |
 | `tool_use` → `tool_result` | `tool_call_id` |
 | `hook_triggered` → `hook_completed` | `hook_id` |
@@ -158,23 +194,23 @@ Her metod ayrıca `session_id` ve `agent_id` alır, kapsamlar bunları sizin iç
 | `human_wait` → `human_input` | `input_id` |
 | `model_request` → `model_response` | `request_id` |
 
-**Kendiniz `duration_ms` geçmeyin.** SDK onu ölçer ve geçmesi `ValueError` yükseltir.
+**`duration_ms` öğesini kendiniz iletmeyin.** SDK bunu ölçer ve iletmek `ValueError` yükseltir.
 
-Tek istisna `model_response`'tir, burada yalnızca siz gerçek sağlayıcı gecikmesini bilirsiniz. Tam bir milisaniye sayısı geçin — kayan sayı yükseltir, çünkü sütun 32-bit bir tamsayıdır ve aksi takdirde boş kalırdı.
+Tek istisna `model_response` olup, burada yalnızca siz gerçek sağlayıcı gecikmesini bilirsiniz. Milisaniye cinsinden tam bir sayı iletin — bir kayan nokta yükseltir, çünkü sütun 32 bitlik bir tamsayıdır ve aksi takdirde boş şekilde inecekti.
 
 <Accordion title="Kenar durumları" icon="circle-help">
 
-- **ID'ler yalnızca tür başına, oturum başına benzersiz olması gerekir.** Bir araç çağrısı ve bir kanca bir taneyi paylaşabilir; aynı anda çalışan iki oturum çarpışma olmadan aynı ID'leri yeniden kullanabilir.
-- **Onlar bir ajanın kapsamında değildir.** Bir çift bir ajan altında açılıp başka bir ajan altında kapatılırsa yine eşleşir — bu, çok ajanın kodunda normal durumdur.
-- **`request_id` isteğe bağlıdır ancak önerilir.** Olmadan, model olayları gelişte sıraya alınırlar, bu nedenle aynı ajan içindeki iki eşzamanlı çağrı hatalı eşleşebilir.
-- **İşlemler arasında bölünmüş bir çift** Cloud'da yine eşleşir, ancak SDK onu zamanlamaz — hiçbir işlem her iki yarıyı da görmedi.
-- **En fazla 10.000 açıcı aynı anda kapatıcıyı bekler.** Bunun ötesinde en eski atılır, böylece bir sızıntı sınırsızca büyüyemez.
+- **Kimlikler yalnızca tür başına, oturum başına benzersiz olması gerekir.** Bir araç çağrısı ve bir kanca birini paylaşabilir; aynı anda çalışan iki oturum çarpışmadan aynı kimliklerini yeniden kullanabilir.
+- **Bunlar bir ajana kapsamlı değildir.** Bir çift bir ajan altında açılmış ve başka bir ajan altında kapatılmış olanlar yine de eşleşir — bu çok aracı kodda normal durumdur.
+- **`request_id` isteğe bağlıdır ancak önerilir.** Olmadan, model olayları geldiği sırada eşleşir, bu nedenle aynı ajan içindeki iki eş zamanlı çağrı yanlış eşleşebilir.
+- **Bir çift işlemler arasında bölünmüş** hala Cloud'da eşleşir, ancak SDK zamanlaması yapamaz — hiçbir işlem her iki yarıyı da görmedi.
+- **En fazla 10.000 açıcı aynı anda daha yakın bekler.** Bunun ötesinde en eski düşürülür, bu nedenle bir sızıntı sınırsız şekilde büyüyemez.
 
 </Accordion>
 
 ## Kendi alanlarınız
 
-Geçtiğiniz herhangi bir ekstra anahtar sözcük olayda depolanır:
+İlettiğiniz herhangi bir ekstra anahtar sözcük olay ile saklanır:
 
 ```python
 failproofai_sdk.event.tool_use(
@@ -183,21 +219,21 @@ failproofai_sdk.event.tool_use(
 )
 ```
 
-Daha sonra sorgulamak istiyorsanız JSON türlerini tercih edin. Başka bir şey — bir UUID, tarih/saat, bir `Decimal`, küme, bayt, bir model nesnesi — bir dizi olarak depolanır.
+Daha sonra sorgulamak istiyorsanız JSON türlerini tercih edin. Başka herhangi bir şey — bir UUID, bir tarih saat, bir `Decimal`, bir küme, baytlar, bir model nesnesi — dize olarak saklanır.
 
 <Warning>
-  **Alan adlarınızı önek yapın.** Ekstralar son olarak uygulanır, bu nedenle `model`, `tool_name` veya `outcome` adlı bir alan sessizce gerçek olanın yerini alır. Framework adaptörleri `fw_` kullanır; aynısını yapın ve hiçbir şey çarpışamaz.
+  **Alan adlarınızı önek yapın.** Ekstralar son olarak uygulanır, bu nedenle `model`, `tool_name` veya `outcome` adı verilen bir alan gerçek olanı sessizce üzerine yazar. Çerçeve adaptörleri `fw_` kullanır; aynısını yapın ve hiçbir şey çarpışamaz.
 
-  Bu aynı zamanda yanlış yazılmış isteğe bağlı bir alanın neden hiçbir zaman hata vermediğinin nedenidir — sadece yeni bir özel alan olur. Standart bir alan Cloud'da eksikse, ilk olarak yazımı kontrol edin.
+  Bu ayrıca yanlış yazılmış isteğe bağlı bir alanın asla hata vermemesinin nedenidir — sadece yeni bir özel alan haline gelir. Standart bir alan Cloud'da eksikse, önce yazımı kontrol edin.
 </Warning>
 
-Bu beş ad ayrılmıştır ve tamamen reddedilir: `timestamp`, `session_id`, `agent_id`, `type`, `environment`.
+Bu beş ad ayrılmıştır ve kesinlikle reddedilir: `timestamp`, `session_id`, `agent_id`, `type`, `environment`.
 
 ## Teslimat ve doğrulama
 
 <Tabs>
-  <Tab title="Gösterge Paneli">
-    **Observe → Events** bölümünde önce `agent_start` var mı kontrol edin ve `agent_end` sonunda var mı. Sonra **Observe → Sessions** bölümünü açın ve model, araç, insan, kanca ve hata olaylarının amaçlanan sırada göründüğünü doğrulayın. Oturum ID'sini birincil sorun giderme anahtarı olarak kullanın.
+  <Tab title="Dashboard">
+    **trace → live events** içinde, önce `agent_start` öğesinin var olduğunu, daha sonra `agent_end` öğesinin en sonda olduğunu doğrulayın. Daha sonra **trace → sessions** öğesini açın ve model, araç, insan, kanca ve hata olaylarının amaçlanan sırada görüneceğini onaylayın. Oturum kimliğini birincil sorun giderme anahtarı olarak kullanın.
   </Tab>
   <Tab title="CLI">
     ```bash
@@ -209,14 +245,14 @@ Bu beş ad ayrılmıştır ve tamamen reddedilir: `timestamp`, `session_id`, `ag
   </Tab>
 </Tabs>
 
-Cloud boşsa, `$FAILPROOFAI_HOME/custom-agents/events` bölümünü inceleyin, aksi takdirde `~/.failproofai/custom-agents/events` bölümünü inceleyin. JSONL dosyaları SDK yayınını kanıtlar; büyüyen bir spool daemon konfigürasyonunu veya teslimatı gösterirken boş bir spool enstrümantasyonu veya süreç ömrünü gösterir.
+Cloud boşsa, `$FAILPROOFAI_HOME/custom-agents/events` öğesini, aksi takdirde `~/.failproofai/custom-agents/events` öğesini inceleyin. JSONL dosyaları SDK yayımını kanıtlar; artan spool daemon yapılandırması veya teslime işaret ederken, boş spool enstrümantasyon veya işlem yaşam döngüsüne işaret eder.
 
 <Note>
-  Spool'u yalnızca daemon durdurulmuş durumdayken inceleyin. Çalışırken, her topluyu milisaniye cinsinden toplar ve siler, bu nedenle bir dizin listesi toplayıcıyla yarışır ve yayınlanan etkinliklerden çok daha azını gösterir.
+  Spool'u yalnızca daemon durdurulmuşken inceleyin. Çalışırken, her topluyu milisaniye cinsinden toplar ve siler, bu nedenle bir dizin listesi toplayıcıyla yarışır ve yayınlanan olaylardan çok daha az gösterir.
 </Note>
 
-## Özel runtime'da başarısızlıkları önleyin
+## Özel bir çalışma zamanında hataları önleyin
 
-Güvensiz eylemi, gerekli kanıtı ve amaçlanan yanıtı tanımlamak için denetim bulgularını ve bağlı izleri kullanın. Özel bir uygulama entegrasyonu, yürütülmeden önce eylemi ortaya çıkarmalı, yapılandırılmış girdisini ilke motoruna geçirmeli ve ortaya çıkan allow, instruct veya deny kararını uygulamalıdır.
+Güvenli olmayan eylemi, gerekli kanıtı ve amaçlanan yanıtı tanımlamak için denetim bulgularını ve bağlantılı izlemeleri kullanın. Özel bir uygulama tümleştirmesi eylemi yürütmeden önce ortaya koymak, yapılandırılmış girdisini ilke motoru'na iletmek ve sonuçta elde edilen allow, instruct veya deny kararını uygulamalıdır.
 
-[Failproof AI ile iletişime geçin](mailto:support@befailproof.ai) ve runtime'ınızın model, araç ve yaşam döngüsü sınırlarını ilke kancalarına eşlemesine yardımcı olacak, ardından entegrasyonu sizle doğrulayacağız.
+[Failproof AI ile iletişime geçin](mailto:support@befailproof.ai) ve çalışma zamanınızın model, araç ve yaşam döngüsü sınırlarını ilke kancalarına eşleştirmeyi sağlayacak, daha sonra tümleştirmeyi sizinle doğrulayacağız.

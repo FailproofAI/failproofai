@@ -1,21 +1,25 @@
 ---
-title: "وكلاء مخصصة"
-description: "الإعدادات وفهرس الأحداث وقواعد الارتباط والتسليم لـ failproofai-sdk."
+title: "الوكلاء المخصصون"
+description: "التكوين، وكتالوج الأحداث، وقواعد الارتباط، والتسليم لـ failproofai-sdk."
 icon: "python"
 ---
 
-شرح لكل إعداد وطريقة وحقل ويعمل. إذا كنت تقوم بالتجهيز للمرة الأولى، ابدأ بالدليل — هذه الصفحة مخصصة للبحث.
+ما يفعله كل إعداد وطريقة وحقل. إذا كنت تقوم بالأداة لأول مرة، ابدأ بالدليل — هذه الصفحة مخصصة للبحث عن الأشياء.
 
 <Columns cols={2}>
-  <Card title="دليل الوكلاء المخصصة" icon="code" href="/ar/start/integrations/custom-agents">
-    التثبيت والتجهيز وطرق الأحداث ومثال عملي ومشاكل شائعة.
+  <Card title="دليل الوكلاء المخصصين" icon="code" href="/ar/start/integrations/custom-agents">
+    التثبيت والأداة وطرق الأحداث ومثال عملي والمشاكل الشائعة.
   </Card>
-  <Card title="هل تستخدم إطار عمل؟" icon="plug" href="/ar/start/integrations">
-    تجهز LangChain و CrewAI و LlamaIndex و Pydantic AI نفسها بمكالمة واحدة.
+  <Card title="هل تستخدم TypeScript؟" icon="square-js" href="/ar/reference/custom-agents-typescript">
+    نفس الأحداث وصيغة السلك نفسها والسبول نفسه — من Node.
   </Card>
 </Columns>
 
-Python 3.11 أو أحدث. بدون متطلبات وقت التشغيل.
+Python 3.11 أو أحدث. بدون تبعيات وقت التشغيل. هل تستخدم إطار عمل؟ يقوم [LangChain و CrewAI و LlamaIndex و Pydantic AI](/ar/start/integrations) بأداة أنفسهم بمكالمة واحدة.
+
+<Note>
+  هناك أيضاً **SDK لـ TypeScript**، واثنتان تكتبان نفس الأحداث في نفس السبول. يُنتج الأسطول الذي يحتوي على وكلاء Node ووكلاء Python مجموعة واحدة من الجلسات وليس اثنتين. اختر لكل خدمة وليس لكل شركة.
+</Note>
 
 ## التثبيت
 
@@ -23,27 +27,27 @@ Python 3.11 أو أحدث. بدون متطلبات وقت التشغيل.
 pip install failproofai-sdk
 ```
 
-يتم تثبيت الحزمة باسم `failproofai-sdk` واستيرادها في Python كـ `failproofai_sdk`. الإضافات الإطار مثل `failproofai-sdk[langgraph]` تثبت الإطار نفسه؛ تأتي المحولات دائماً في الحزمة الأساسية.
+يتم تثبيت الحزمة باسم `failproofai-sdk` واستيرادها في Python باسم `failproofai_sdk`. الإضافات الإطارية مثل `failproofai-sdk[langgraph]` تثبت الإطار نفسه؛ المحولات تأتي دائماً في العجلة الأساسية.
 
-## توصيل مُراقب Failproof
+## توصيل خادم Failproof
 
 <Tabs>
   <Tab title="لوحة التحكم">
-    1. انتقل إلى **Admin → Keys** وأنشئ مفتاحاً بـ `events:add`.
-    2. [وصّل مُراقب Failproof إلى Cloud](/ar/start/setup#توصيل-جهاز-بـ-cloud) على جهاز الوكيل.
-    3. قم بتشغيل جلسة واحدة مجهزة، ثم ابحث عن معرّفها الدقيق ضمن **Observe → Events**.
-    4. انتقل إلى **Observe → Sessions** واختر نفس البيئة وافتح الأثر المعاد بناؤه.
+    1. انتقل إلى **الإعدادات ← مفاتيح API** وأنشئ مفتاحاً باستخدام `events:add`.
+    2. [وصّل خادم Failproof بـ Cloud](/ar/start/setup#connect-a-machine-to-cloud) على جهاز الوكيل.
+    3. قم بتشغيل جلسة واحدة مزودة بالأداة، ثم ابحث عن معرّفها الدقيق ضمن **التتبع ← الأحداث المباشرة**.
+    4. انتقل إلى **التتبع ← الجلسات**، وحدد نفس البيئة، وافتح التتبع المعاد بناؤه.
 
-    ![جلسة وكيل Python مخصصة معاد بناؤها كرسم بياني للتنفيذ وتتبع الأحداث المرتبة.](/images/dashboard/session-detail.png)
+    ![جلسة وكيل Python مخصصة معاد بناؤها كرسم بياني للتنفيذ وتتبع الأحداث المرتب.](/images/dashboard/session-detail.png)
   </Tab>
-  <Tab title="سطر الأوامر">
-    اقرأ مفتاح `events:add` إلى الـ shell. `read -s` يأخذها عند نص لا يتكرر، لذا لا تظهر أبداً في أمر أو في سجل shell:
+  <Tab title="CLI">
+    اقرأ مفتاح `events:add` في الصدفة. `read -s` يأخذه من موجه لا يصدر صدى، لذا لا يظهر أبداً في أمر أو في سجل الصدفة:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    ثم جهز الجهاز وتحقق من أنه متصل:
+    ثم قم بإعداد الجهاز والتحقق من أنه متصل:
 
     ```bash
     failproofai config
@@ -52,7 +56,35 @@ pip install failproofai-sdk
   </Tab>
 </Tabs>
 
-## الإعدادات
+## التكوين
+
+### رموز OpenTelemetry (اختياري)
+
+ثبّت `opentelemetry-sdk` بشكل منفصل، ثم أرفق المُصدِّر الاختياري:
+
+```python
+import failproofai_sdk
+from opentelemetry.sdk.trace import TracerProvider
+
+provider = TracerProvider()
+failproofai_sdk.instrument("otel", provider=provider)
+with provider.get_tracer("my-agent").start_as_current_span(
+    "agent", attributes={"gen_ai.operation.name": "invoke_agent"}
+):
+    pass
+provider.force_flush()
+```
+
+الإعداد يستخدم موفرك المسجل إذا حذفت `provider`، وينشئ واحداً فقط
+عندما لا يكون هناك موفر مسجل. يمكنك أيضاً تمرير `failproofai_sdk.OtelSpanExporter()`
+مباشرة إلى معالج الرموز الخاص بك. تبقى المُصدِّرات الأخرى دون تغيير.
+
+يقوم خادم FailproofAI المتصل بتسليم الصادرات؛ SDK لا يحتاج إلى أي إعداد شبكة أو مفتاح أو مستمع محلي. [إدراج OpenTelemetry](/ar/agenteye/opentelemetry)
+مفعّل دائماً في Cloud. `instrument()` مجردة لا تفعل أبداً
+تفعيل OTEL. `uninstrument("otel")` تعطّل فقط معالج المعالجة الخاص بها.
+يتحكم أداتك في التقاط المحتوى. اشطف الموفر قبل الخروج.
+SDK لا يزال يعلن عن صفر تبعيات وقت التشغيل الثابتة ولا يستورد OpenTelemetry
+إلا عند طلبه.
 
 ```python
 import failproofai_sdk
@@ -61,35 +93,38 @@ failproofai_sdk.configure(
     base_dir=None,
     flush_interval=0.5,
     environment="production",
+    customer_field=None,
 )
 ```
 
-| الوسيط | ما يفعله |
+| الحجة | ما يفعله |
 | --- | --- |
-| `environment` | التسمية على كل حدث — `production` أو `staging` أو `prod-eu`. الافتراضي هو `dev`. |
-| `flush_interval` | عدد مرات كتابة الـ thread في الخلفية إلى القرص، بالثواني. الافتراضي هو `0.5`. |
-| `base_dir` | مكان الكتابة. الافتراضي هو spool المُراقب، وهو ما تريده إلا إذا كنت تعرف خلاف ذلك. |
+| `environment` | التسمية على كل حدث — `production` أو `staging` أو `prod-eu`. الافتراضي `dev`. |
+| `flush_interval` | كيف كثيراً تكتب الخيط الخلفي إلى القرص بالثواني. الافتراضي `0.5`. |
+| `base_dir` | مكان الكتابة. الافتراضي إلى سبول الخادم وهو ما تريده ما لم تعرف خلاف ذلك. |
+| `customer_field` | حقل من أحداثك الخاصة يسمي عميلك مثل `"tenant_id"` أو `"meta.tenant.id"` المنقوط. الأحداث التي تحتفظ حقولها بقيمة هناك تحملها أيضاً باسم `customer` ([العملاء](/ar/sessions/customer-accounts)). |
 
-عيّن من خلال متغير البيئة بدلاً من ذلك:
+عيّن من متغير البيئة بدلاً من ذلك:
 
 | المتغير | ما يفعله |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | يضبط `environment` بدون تغيير في الكود، لما تكون التسمية تخص النشر وليس التطبيق. وسيط `configure()` يفوز عليه. |
-| `FAILPROOFAI_HOME` | ينقل جذر Failproof AI الذي يحتفظ بـ spool. |
-| `FAILPROOFAI_SDK_STRICT` | `1` يجعل أخطاء التجهيز ترفع بدلاً من أن تُسجل. |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` يجعل مشكلة توافق الإطار ترفع بدلاً من التحذير والمتابعة. |
+| `AGENTEYE_ENVIRONMENT` | يعيّن `environment` بدون تغيير الكود لعندما تنتمي التسمية إلى النشر وليس التطبيق. تفوز حجة `configure()` عليه. |
+| `FAILPROOFAI_HOME` | ينقل جذر Failproof AI الذي يحمل السبول. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | يعيّن `customer_field` بدون تغيير الكود. تفوز حجة `configure()` عليه. |
+| `FAILPROOFAI_SDK_STRICT` | `1` يجعل أخطاء الأداة ترفع بدلاً من أن تُسجّل. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` يجعل مشكلة توافق الإطار ترفع بدلاً من تحذير والاستمرار. |
 
 <Warning>
-  **لا فواصل في `environment`.** يقسم Ingest هذا الحقل على الفواصل لبناء عوامل تصفيتها، وتخطي أي حدث تحتوي تسميته على واحدة — لذا يختفي التشغيل الكامل بصمت. اكتب `prod-eu` وليس `prod,eu`.
+  **بدون فاصلات في `environment`.** يقسم الإدراج هذا الحقل على الفاصلات لبناء مرشحاتها ويتخطى أي حدث يحتوي تسميته على واحدة — لذا يختفي تشغيل بأكمله بصمت. اكتب `prod-eu` وليس `prod,eu`.
 
-  `configure(environment="prod,eu")` ترفع لذا تكتشف على الفور. `AGENTEYE_ENVIRONMENT` لا يمكن أن ترفع — لا أحد يناديك — لذا تحذر مرة واحدة وتعود إلى `dev`.
+  `configure(environment="prod,eu")` ترفع حتى تكتشف فوراً. `AGENTEYE_ENVIRONMENT` لا يمكنها رفع — لا أحد يستدعيك — لذا تحذر مرة واحدة وتعود إلى `dev`.
 </Warning>
 
-يتم وضع الأحداث في قائمة الانتظار في الذاكرة والكتابة في الخلفية كل `flush_interval` ثانية، مع كتابة نهائية عند خروج المفسّر. تخسر العملية المقتولة بشكل مباشر كل ما لم يتم كتابته بعد.
+الأحداث تُوضع في قائمة الانتظار في الذاكرة وتُكتب في الخلفية كل `flush_interval` ثانية، مع كتابة نهائية عند خروج المترجم. العملية المقتولة بشكل مباشر تفقد أي شيء لم يتم كتابته بعد.
 
 ## الهوية
 
-ينتمي كل حدث إلى جلسة ووكيل. **النطاقات تملأ كليهما**، لذا نادراً ما تمررهما:
+كل حدث ينتمي إلى جلسة ووكيل. **تملأ النطاقات كليهما**، لذا نادراً ما تمررهما:
 
 ```python
 with failproofai_sdk.session():
@@ -97,58 +132,65 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-لا يزال تمرير `session_id` أو `agent_id` بشكل صريح يعمل ويفوز. بدون ربط أو تمرير، تطرح المكالمة `TypeError` بدلاً من إصدار حدث سيتجاهله Cloud بصمت.
+تمرير `session_id` أو `agent_id` بشكل صريح يعمل بعد ويفوز. بدون ربط ولا تمرير، المكالمة ترفع `TypeError` بدلاً من إصدار حدث Cloud سيتجاهله بصمت.
+
+لقول أي من **عملائك الخاصين** يخدمهم التشغيل، مرّر `customer` (سلسلة غير فارغة) إلى الجلسة: كل حدث فيها يحمله باسم `customer`، الذي تقرأه Cloud قبل أي حقل عميل آخر يحمله الحدث، وتعرضه وتصفيه به ([العملاء](/ar/sessions/customer-accounts)). مكالمة تمرر `customer=` الخاص بها تبقيه. `customer_id=` يُقبل باسم أقدم. جلسة تُحتسب تحت العميل الأول الذي سماه. جلسة متداخلة تربط عميلاً آخر بدون معرّف جلسة خاص بها تبقي الخارجية: أحداثها تحمل العميل الجديد لكن Cloud لا تزال تُرسل الجلسة تحت الأول. أعط كل عميل معرّف جلسة خاص به عندما تريد تصفيتهم بعيداً.
+
+```python
+with failproofai_sdk.session(customer=str(customer.id)):
+    ...
+```
 
 <Note>
-  الهوية تركب على متغيرات السياق. تتبع مهام `asyncio` تلقائياً، لكن **ليس** الـ threads الجديدة — لف عامل في `failproofai_sdk.propagate()` أو أحداثه تهبط غير مرتبطة.
+  الهوية تركب على متغيرات السياق. تتبع مهام `asyncio` تلقائياً، لكن **ليس** الخيوط الجديدة — لف عاملاً في `failproofai_sdk.propagate()` أو أحداثه تهبط غير متصلة.
 </Note>
 
-## فهرس الأحداث
+## كتالوج الأحداث
 
-خمسة عشر طريقة. معظمها يأتي في **أزواج** — تستدعي الفاتح، ثم الإغلاق، وتوقيت الـ SDK الفجوة.
+خمسة عشر طريقة. معظمها يأتي في **أزواج** — تستدعي المفتاح ثم المُغلِق والـ SDK يؤقت الفجوة.
 
-| | يفتح | يغلق |
+| | يفتح | يُغلق |
 | --- | --- | --- |
 | **الوكلاء** | `agent_start` | `agent_end` |
 | | `agent_pause` | `agent_resume` |
 | **النماذج** | `model_request` | `model_response` |
 | **الأدوات** | `tool_use` | `tool_result` |
-| **الخطافات** | `hook_triggered` | `hook_completed` |
+| **الخطاطيف** | `hook_triggered` | `hook_completed` |
 | **البشر** | `human_wait` | `human_input` |
 
-ثلاثة تقف وحدها: `error` و `human_pause` و `human_interrupt`.
+ثلاثة تقف بمفردها: `error` و `human_pause` و `human_interrupt`.
 
 <Accordion title="كل حقل لكل طريقة" icon="table">
 
-كل طريقة تأخذ أيضاً `session_id` و `agent_id`، التي تملأها النطاقات لك. أي شيء متروك كـ `None` يتم حذفه بدلاً من إرساله كـ JSON `null`، وكل طريقة تعود `None`.
+كل طريقة تأخذ أيضاً `session_id` و `agent_id` التي تملأ النطاقات بها. أي شيء يبقى `None` يُسقط بدلاً من إرساله كـ JSON `null` وكل طريقة ترجع `None`.
 
-| الطريقة | مطلوبة | اختيارية |
+| الطريقة | مطلوب | اختياري |
 | --- | --- | --- |
-| `agent_start` | — | `goal`, `parent_id` |
-| `agent_end` | — | `outcome`, `summary` |
-| `agent_pause` | `pause_id` | `reason`, `user_id` |
-| `agent_resume` | `pause_id` | `reason`, `user_id` |
-| `model_request` | — | `model`, `messages`, `system`, `tools`, `request_id` |
-| `model_response` | — | `model`, `stop_reason`, `input_tokens`, `output_tokens`, `content`, `role`, `request_id`, `duration_ms` |
-| `tool_use` | `tool_name`, `tool_call_id` | `input` |
-| `tool_result` | `tool_name`, `tool_call_id` | `output`, `error` |
-| `hook_triggered` | `hook_name`, `hook_id` | `trigger_event`, `input` |
-| `hook_completed` | `hook_name`, `hook_id` | `outcome`, `output`, `error` |
-| `error` | `error_type`, `message` | `traceback` |
-| `human_wait` | `input_id` | `prompt`, `options`, `reason` |
+| `agent_start` | — | `goal` و `parent_id` |
+| `agent_end` | — | `outcome` و `summary` |
+| `agent_pause` | `pause_id` | `reason` و `user_id` |
+| `agent_resume` | `pause_id` | `reason` و `user_id` |
+| `model_request` | — | `model` و `messages` و `system` و `tools` و `request_id` |
+| `model_response` | — | `model` و `stop_reason` و `input_tokens` و `output_tokens` و `content` و `role` و `request_id` و `duration_ms` |
+| `tool_use` | `tool_name` و `tool_call_id` | `input` |
+| `tool_result` | `tool_name` و `tool_call_id` | `output` و `error` |
+| `hook_triggered` | `hook_name` و `hook_id` | `trigger_event` و `input` |
+| `hook_completed` | `hook_name` و `hook_id` | `outcome` و `output` و `error` |
+| `error` | `error_type` و `message` | `traceback` |
+| `human_wait` | `input_id` | `prompt` و `options` و `reason` |
 | `human_input` | `input_id` | `response` |
-| `human_pause` | — | `reason`, `user_id` |
-| `human_interrupt` | — | `reason`, `user_id`, `at_step` |
+| `human_pause` | — | `reason` و `user_id` |
+| `human_interrupt` | — | `reason` و `user_id` و `at_step` |
 
 </Accordion>
 
 <Warning>
-  لوضع علامة على التشغيل كفاشل، يجب أن يكون `outcome` أحد `failed` أو `error` أو `timeout` أو `rejected`. أي شيء آخر — بما في ذلك `"failure"` القريب جداً — يعتبر نجاحاً.
+  لتعليم التشغيل كفشل `outcome` يجب أن يكون واحداً من `failed` أو `error` أو `timeout` أو `rejected`. أي شيء آخر — بما في ذلك الفشل القريب `"failure"` — يُحتسب كنجاح.
 </Warning>
 
 ## الاقتران والمدة
 
-**قاعدة واحدة: أعط حدث الإغلاق نفس معرّف الفاتح.** هذا هو ما يقرنهما، وما يسمح للـ SDK بتوقيت الفجوة.
+**قاعدة واحدة: أعط حدث الإغلاق نفس المعرّف كمفتاحه.** هذا ما يقترنهما وما يسمح للـ SDK بتوقيت الفجوة.
 
 | الزوج | مطابقة على |
 | --- | --- |
@@ -158,48 +200,48 @@ with failproofai_sdk.session():
 | `human_wait` → `human_input` | `input_id` |
 | `model_request` → `model_response` | `request_id` |
 
-**لا تمرر `duration_ms` بنفسك.** الـ SDK يقيسها، ومررها يرفع `ValueError`.
+**لا تمرّر `duration_ms` بنفسك.** SDK يقيسها وتمريرها ترفع `ValueError`.
 
-الاستثناء الوحيد هو `model_response`، حيث فقط أنت تعرف زمن انتظار المزود الحقيقي. مرّر عدداً صحيحاً من الملي ثواني — عائم يرفع، لأن العمود عدد صحيح 32 بت وسيهبط فارغاً وإلا.
+الاستثناء الوحيد هو `model_response` حيث فقط أنت تعرف زمن الوصول الحقيقي للمزود. مرّر عدد صحيح من الميلي ثانية — عدد عشري ترفع لأن العمود عدد صحيح 32 بت وسيهبط خالياً خلاف ذلك.
 
-<Accordion title="حالات حافة" icon="circle-help">
+<Accordion title="حالات الحافة" icon="circle-help">
 
-- **المعرّفات تحتاج فقط أن تكون فريدة لكل نوع، لكل جلسة.** يمكن لاستدعاء أداة وخطاف أن يشاركا واحداً؛ جلستان تعملان في نفس الوقت يمكن أن تعيد استخدام نفس المعرّفات بدون اصطدام.
-- **لم يتم نطاقها لوكيل.** زوج مفتوح تحت وكيل واحد ومغلق تحت آخر لا يزال يطابق — وهي الحالة الطبيعية في كود متعدد الوكلاء.
-- **`request_id` اختياري ولكن موصى به.** بدونه، تقترن أحداث النموذج بترتيب وصولها، لذا يمكن لمكالمتي متزامنة في نفس الوكيل أن تخطئا في الاقتران.
-- **زوج مقسوم عبر العمليات** لا يزال يطابق في Cloud، لكن الـ SDK لا يمكنه توقيته — لم تر أي عملية كلا النصفين.
-- **على الأكثر 10,000 فاتح ينتظر إغلاقاً في نفس الوقت.** بعد ذلك الأقدم يتم حذفه، لذا التسريب لا يمكن أن ينمو بدون حد.
+- **المعرّفات تحتاج فقط أن تكون فريدة لكل نوع لكل جلسة.** استدعاء أداة وخطاف يمكنهما مشاركة واحد؛ جلستان تعملان في نفس الوقت يمكنهما إعادة استخدام نفس المعرّفات بدون تضارب.
+- **لا يتم نطقها إلى وكيل.** زوج مفتوح تحت وكيل واحد ومُغلق تحت آخر لا يزال يطابق — وهي الحالة الطبيعية في الكود متعدد الوكلاء.
+- **`request_id` اختياري لكن موصى به.** بدونه أحداث النموذج تقترن بالترتيب الذي تصل فيه لذا مكالمتان متزامنتان في نفس الوكيل يمكنهما عدم المطابقة.
+- **زوج منقسم عبر العمليات** لا يزال يطابق في Cloud لكن SDK لا يمكنه توقيته — لا شيء في أي عملية رأى كلا النصفين.
+- **على الأكثر 10,000 مفاتيح تنتظر مُغلِق في نفس الوقت.** بعد ذلك الأقدم يُسقط لذا تسرب لا يمكنه أن ينمو بدون حد.
 
 </Accordion>
 
 ## حقولك الخاصة
 
-أي كلمة مفتاحية إضافية تمررها يتم تخزينها مع الحدث:
+أي كلمة رئيسية إضافية تمررها تُخزن مع الحدث:
 
 ```python
 failproofai_sdk.event.tool_use(
     tool_name="search", tool_call_id="c1",
-    fw_tenant="acme", fw_region="eu-west-1",     # حقولك الخاصة
+    fw_tenant="acme", fw_region="eu-west-1",     # خاصتك
 )
 ```
 
-فضّل أنواع JSON إذا كنت تريد الاستعلام عنها لاحقاً. أي شيء آخر — UUID أو datetime أو `Decimal` أو مجموعة أو bytes أو كائن نموذج — يتم تخزينه كسلسلة.
+فضّل أنواع JSON إذا أردت الاستعلام عنها لاحقاً. أي شيء آخر — UUID أو datetime أو `Decimal` أو مجموعة أو bytes أو كائن نموذج — يُخزن كسلسلة.
 
 <Warning>
-  **أضف بادئة لأسماء الحقول الخاصة بك.** يتم تطبيق الإضافات أخيراً، لذا حقل يسمى `model` أو `tool_name` أو `outcome` سيكتب فوق الحقل الحقيقي بصمت. المحولات الإطار تستخدم `fw_`؛ افعل الشيء ذاته ولا شيء يمكن أن يصطدم.
+  **أضف بادئة إلى أسماء حقولك.** الإضافات تُطبق أخيراً لذا حقل يُسمى `model` أو `tool_name` أو `outcome` بصمت يكتب فوق الحقيقي. محولات الإطار تستخدم `fw_`؛ افعل نفس الشيء ولا شيء يمكنه أن يتضارب.
 
-  هذا هو أيضاً لماذا حقل اختياري مكتوب بشكل خاطئ لا ينتج خطأ — فقط يصبح حقل مخصص جديد. إذا كان حقل قياسي غائب في Cloud، تحقق من الإملاء أولاً.
+  هذا أيضاً لماذا حقل اختياري مكتوب بشكل خاطئ لا يخطئ أبداً — يصبح فقط حقل مخصص جديد. إذا حقل قياسي مفقود في Cloud تحقق من التهجئة أولاً.
 </Warning>
 
-هذه خمسة أسماء محجوزة ومرفوضة بشكل مباشر: `timestamp` و `session_id` و `agent_id` و `type` و `environment`.
+هذه الأسماء الخمسة محجوزة ومرفوضة بشكل مباشر: `timestamp` و `session_id` و `agent_id` و `type` و `environment`.
 
-## التسليم والتحقق
+## تسليم والتحقق
 
 <Tabs>
   <Tab title="لوحة التحكم">
-    في **Observe → Events**، تحقق من وجود `agent_start` أولاً و `agent_end` موجود أخيراً. ثم افتح **Observe → Sessions** وأكد ظهور نموذج وأداة وإنسان وخطاف وأحداث خطأ بالترتيب المقصود. استخدم معرّف الجلسة كمفتاح استكشاف أخطاء أساسي.
+    في **التتبع ← الأحداث المباشرة** تحقق من `agent_start` موجود أولاً و `agent_end` موجود آخراً. ثم افتح **التتبع ← الجلسات** وأكد أن أحداث النموذج والأداة والإنسان والخطاف والخطأ تظهر بالترتيب المقصود. استخدم معرّف الجلسة كمفتاح استكشاف الأخطاء الأساسي.
   </Tab>
-  <Tab title="سطر الأوامر">
+  <Tab title="CLI">
     ```bash
     failproofai flush --wait --timeout 60
     failproofai config --status
@@ -209,14 +251,14 @@ failproofai_sdk.event.tool_use(
   </Tab>
 </Tabs>
 
-إذا كانت Cloud فارغة، افحص `$FAILPROOFAI_HOME/custom-agents/events`، وإلا `~/.failproofai/custom-agents/events`. ملفات JSONL تثبت إصدار SDK؛ تشير مخزونة متنامية إلى إعدادات المُراقب أو التسليم، بينما تشير مخزونة فارغة إلى التجهيز أو عمر العملية.
+إذا Cloud فارغ فتفقد `$FAILPROOFAI_HOME/custom-agents/events` خلاف ذلك `~/.failproofai/custom-agents/events`. ملفات JSONL تثبت إصدار SDK؛ سبول متنام يشير إلى خادم configuration أو تسليم بينما سبول فارغ يشير إلى أداة أو حياة العملية.
 
 <Note>
-  افحص المخزن فقط عند توقف المُراقب. بينما يعمل، يجمع ويحذف كل دفعة خلال ملي ثانية، لذا قائمة الدليل تتنافس مع المجمّع وتظهر أحداثاً أقل بكثير مما تم إصدارها.
+  فقط فتش السبول عندما يتوقف الخادم. بينما يعمل يجمع ويحذف كل دفعة ضمن ميلي ثانية لذا قائمة مجلد سباق جامع ويعرض أحداث أقل بكثير مما أُصدرت.
 </Note>
 
-## منع الأخطاء في وقت تشغيل مخصص
+## منع الفشل في وقت التشغيل المخصص
 
-استخدم نتائج التدقيق والأثار المرتبطة لتحديد الإجراء غير الآمن والدليل المطلوب والرد المقصود. يجب أن يكشف التكامل الإنفاذ المخصص الإجراء قبل التنفيذ، ومرّر مدخلاته المنظمة إلى محرك السياسة، وطبّق قرار allow أو instruct أو deny الناتج.
+استخدم نتائج المراجعة والتتبعات المرتبطة لتعريف الإجراء غير الآمن والأدلة المطلوبة والاستجابة المقصودة. تكامل الإنفاذ المخصص يجب أن يعرّض الإجراء قبل التنفيذ مرّر إدخاله المُنظم إلى محرك السياسة وطبّق قرار allow أو instruct أو deny الناتج.
 
-[تواصل مع Failproof AI](mailto:support@befailproof.ai) وسيساعدك في ربط نموذج وقت التشغيل المخصص وحدود الأداة والدورة الحياة إلى خطافات السياسة، ثم التحقق من التكامل معك.
+[اتصل بـ Failproof AI](mailto:support@befailproof.ai) وسنساعدك على خريطة حدود النموذج والأداة والدورة الحياة في الوقت التشغيل الخاص بك إلى خطاطيف السياسة ثم تحقق من التكامل معك.

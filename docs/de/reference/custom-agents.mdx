@@ -1,21 +1,25 @@
 ---
-title: "Benutzerdefinierte Agents"
-description: "Konfiguration, der Event-Katalog, Korrelationsregeln und Zustellung für failproofai-sdk."
+title: "Custom agents"
+description: "Konfiguration, der Event-Katalog, Korrelationsregeln und Auslieferung für failproofai-sdk."
 icon: "python"
 ---
 
-Was jede Einstellung, Methode und jedes Feld bewirkt. Wenn Sie zum ersten Mal instrumentieren, beginnen Sie mit dem Leitfaden – diese Seite dient als Nachschlagewerk.
+Was jede Einstellung, jede Methode und jedes Feld bewirkt. Wenn du zum ersten Mal instrumentierst, beginne mit dem Leitfaden — diese Seite dient als Nachschlagewerk.
 
 <Columns cols={2}>
-  <Card title="Leitfaden für benutzerdefinierte Agents" icon="code" href="/de/start/integrations/custom-agents">
+  <Card title="Leitfaden für Custom agents" icon="code" href="/de/start/integrations/custom-agents">
     Installation, Instrumentierung, die Event-Methoden, ein ausgearbeitetes Beispiel und häufige Probleme.
   </Card>
-  <Card title="Framework im Einsatz?" icon="plug" href="/de/start/integrations">
-    LangChain, CrewAI, LlamaIndex und Pydantic AI instrumentieren sich mit einem einzigen Aufruf selbst.
+  <Card title="TypeScript im Einsatz?" icon="square-js" href="/de/reference/custom-agents-typescript">
+    Dieselben Events, dasselbe Wire-Format, derselbe Spool — aus Node.
   </Card>
 </Columns>
 
-Python 3.11 oder neuer. Keine Laufzeitabhängigkeiten.
+Python 3.11 oder neuer. Keine Laufzeit-Abhängigkeiten. Verwendest du ein Framework? [LangChain, CrewAI, LlamaIndex und Pydantic AI](/de/start/integrations) instrumentieren sich selbst mit einem einzigen Aufruf.
+
+<Note>
+  Es gibt auch ein **TypeScript SDK**, und beide schreiben dieselben Events in denselben Spool. Eine Flotte mit Node-Agents und Python-Agents erzeugt einen gemeinsamen Satz an Sessions, nicht zwei getrennte. Wähle pro Service, nicht pro Unternehmen.
+</Note>
 
 ## Installation
 
@@ -23,27 +27,27 @@ Python 3.11 oder neuer. Keine Laufzeitabhängigkeiten.
 pip install failproofai-sdk
 ```
 
-Das Paket wird als `failproofai-sdk` installiert und in Python als `failproofai_sdk` importiert. Framework-Extras wie `failproofai-sdk[langgraph]` installieren das Framework selbst; die Adapter werden stets im Basis-Wheel mitgeliefert.
+Das Paket wird als `failproofai-sdk` installiert und in Python als `failproofai_sdk` importiert. Framework-Extras wie `failproofai-sdk[langgraph]` installieren das Framework selbst; die Adapter werden immer im Basis-Wheel mitgeliefert.
 
-## Verbindung zum Failproof-Daemon herstellen
+## Verbindung zum Failproof-Daemon
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Gehen Sie zu **Admin → Keys** und erstellen Sie einen Schlüssel mit `events:add`.
-    2. [Verbinden Sie den Failproof-Daemon mit Cloud](/de/start/setup#eine-maschine-mit-der-cloud-verbinden) auf der Agent-Maschine.
-    3. Führen Sie eine instrumentierte Sitzung aus und suchen Sie die genaue ID unter **Observe → Events**.
-    4. Gehen Sie zu **Observe → Sessions**, wählen Sie dieselbe Umgebung und öffnen Sie den rekonstruierten Trace.
+    1. Gehe zu **Settings → API Keys** und erstelle einen Schlüssel mit `events:add`.
+    2. [Verbinde den Failproof-Daemon mit Cloud](/de/start/setup#connect-a-machine-to-cloud) auf der Agent-Maschine.
+    3. Führe eine instrumentierte Session aus und notiere ihre genaue ID unter **Trace → Live Events**.
+    4. Gehe zu **Trace → Sessions**, wähle dieselbe Umgebung aus und öffne den rekonstruierten Trace.
 
-    ![Eine benutzerdefinierte Python-Agent-Sitzung, rekonstruiert als Ausführungsgraph und geordneter Event-Trace.](/images/dashboard/session-detail.png)
+    ![Eine Custom-Python-Agent-Session, rekonstruiert als Ausführungsgraph und geordneter Event-Trace.](/images/dashboard/session-detail.png)
   </Tab>
   <Tab title="CLI">
-    Lesen Sie den `events:add`-Schlüssel in die Shell ein. `read -s` nimmt ihn über eine Eingabeaufforderung entgegen, die nicht angezeigt wird – er erscheint daher weder in einem Befehl noch im Shell-Verlauf:
+    Lies den `events:add`-Schlüssel in die Shell ein. `read -s` nimmt ihn an einer Eingabeaufforderung entgegen, die keine Ausgabe erzeugt, sodass er nie in einem Befehl oder im Shell-Verlauf erscheint:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    Richten Sie anschließend die Maschine ein und prüfen Sie die Verbindung:
+    Richte dann die Maschine ein und prüfe, ob sie verbunden ist:
 
     ```bash
     failproofai config
@@ -54,6 +58,27 @@ Das Paket wird als `failproofai-sdk` installiert und in Python als `failproofai_
 
 ## Konfiguration
 
+### OpenTelemetry-Spans (opt-in)
+
+Installiere `opentelemetry-sdk` separat und hänge dann den optionalen Exporter an:
+
+```python
+import failproofai_sdk
+from opentelemetry.sdk.trace import TracerProvider
+
+provider = TracerProvider()
+failproofai_sdk.instrument("otel", provider=provider)
+with provider.get_tracer("my-agent").start_as_current_span(
+    "agent", attributes={"gen_ai.operation.name": "invoke_agent"}
+):
+    pass
+provider.force_flush()
+```
+
+Beim Setup wird dein registrierter Provider verwendet, wenn du `provider` weglässt; ein neuer wird nur erstellt, wenn keiner registriert ist. Du kannst `failproofai_sdk.OtelSpanExporter()` auch direkt an deinen eigenen Span-Processor übergeben. Andere Exporter bleiben unverändert.
+
+Der verbundene FailproofAI-Daemon übernimmt die Auslieferung der Exporte; das SDK benötigt kein Netzwerk-Setup, keinen Schlüssel und keinen lokalen Listener. Die [OpenTelemetry-Ingest](/de/agenteye/opentelemetry) ist in Cloud immer aktiv. Ein einfaches `instrument()` aktiviert OTEL nie. `uninstrument("otel")` deaktiviert nur den eigenen Processor. Deine Instrumentierung steuert die Inhaltserfassung. Leere den Provider vor dem Beenden. Das SDK erklärt weiterhin null harte Laufzeit-Abhängigkeiten und importiert OpenTelemetry nur auf Anforderung.
+
 ```python
 import failproofai_sdk
 
@@ -61,35 +86,38 @@ failproofai_sdk.configure(
     base_dir=None,
     flush_interval=0.5,
     environment="production",
+    customer_field=None,
 )
 ```
 
 | Argument | Funktion |
 | --- | --- |
-| `environment` | Die Bezeichnung für jeden Event – `production`, `staging`, `prod-eu`. Standardwert: `dev`. |
-| `flush_interval` | Wie oft der Hintergrundthread auf die Festplatte schreibt, in Sekunden. Standardwert: `0.5`. |
-| `base_dir` | Speicherort für Ausgaben. Standardmäßig wird der Daemon-Spool verwendet, was in der Regel das Richtige ist. |
+| `environment` | Das Label auf jedem Event — `production`, `staging`, `prod-eu`. Standard ist `dev`. |
+| `flush_interval` | Wie oft der Hintergrund-Thread auf Disk schreibt, in Sekunden. Standard ist `0.5`. |
+| `base_dir` | Schreibverzeichnis. Standard ist der Spool des Daemons, was in der Regel die richtige Wahl ist. |
+| `customer_field` | Ein Feld deiner eigenen Events, das den Kunden benennt, z. B. `"tenant_id"` oder das punktnotierte `"meta.tenant.id"`. Events, deren Felder dort einen Wert tragen, übermitteln diesen auch als `customer` ([Customers](/de/sessions/customer-accounts)). |
 
 Alternativ per Umgebungsvariable setzen:
 
 | Variable | Funktion |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | Setzt `environment` ohne Codeänderung – sinnvoll, wenn die Bezeichnung zum Deployment und nicht zur App gehört. Ein `configure()`-Argument hat Vorrang. |
-| `FAILPROOFAI_HOME` | Verschiebt das Failproof AI-Stammverzeichnis, das den Spool enthält. |
-| `FAILPROOFAI_SDK_STRICT` | `1` lässt Instrumentierungsfehler als Exception aufsteigen, anstatt sie zu protokollieren. |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` lässt Framework-Kompatibilitätsprobleme als Exception aufsteigen, anstatt zu warnen und fortzufahren. |
+| `AGENTEYE_ENVIRONMENT` | Setzt `environment` ohne Code-Änderung, wenn das Label eher zum Deployment als zur App gehört. Ein `configure()`-Argument hat Vorrang. |
+| `FAILPROOFAI_HOME` | Verschiebt das Failproof-AI-Stammverzeichnis, das den Spool enthält. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | Setzt `customer_field` ohne Code-Änderung. Ein `configure()`-Argument hat Vorrang. |
+| `FAILPROOFAI_SDK_STRICT` | `1` lässt Instrumentierungsfehler eine Exception werfen, statt sie nur zu loggen. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` lässt ein Framework-Kompatibilitätsproblem eine Exception werfen, statt nur zu warnen und fortzufahren. |
 
 <Warning>
-  **Keine Kommas in `environment`.** Die Verarbeitungspipeline teilt dieses Feld an Kommas auf, um Filter zu erstellen, und verwirft jeden Event, dessen Bezeichnung ein Komma enthält – ein ganzer Durchlauf verschwindet dabei lautlos. Schreiben Sie `prod-eu`, nicht `prod,eu`.
+  **Keine Kommas in `environment`.** Die Ingest teilt dieses Feld an Kommas auf, um Filter zu bauen, und überspringt alle Events, deren Label eines enthält — so verschwindet ein ganzer Lauf stillschweigend. Schreibe `prod-eu`, nicht `prod,eu`.
 
-  `configure(environment="prod,eu")` löst eine Exception aus, damit Sie es sofort bemerken. `AGENTEYE_ENVIRONMENT` kann keine Exception auslösen – niemand ruft Sie auf – daher wird einmal gewarnt und auf `dev` zurückgefallen.
+  `configure(environment="prod,eu")` wirft eine Exception, damit du es sofort bemerkst. `AGENTEYE_ENVIRONMENT` kann keine Exception werfen — niemand ruft dich auf — daher wird einmalig gewarnt und auf `dev` zurückgefallen.
 </Warning>
 
-Events werden im Arbeitsspeicher gepuffert und im Hintergrund alle `flush_interval` Sekunden geschrieben, mit einem abschließenden Flush beim Beenden des Interpreters. Ein abrupt beendeter Prozess verliert alle noch nicht geschriebenen Events.
+Events werden im Speicher gepuffert und im Hintergrund alle `flush_interval` Sekunden geschrieben, mit einem abschließenden Flush beim Beenden des Interpreters. Ein direkt abgebrochener Prozess verliert alles, was noch nicht geschrieben wurde.
 
 ## Identität
 
-Jeder Event gehört zu einer Sitzung und einem Agent. **Die Scopes füllen beides aus**, sodass Sie sie selten selbst übergeben müssen:
+Jedes Event gehört zu einer Session und einem Agent. **Die Scopes füllen beides automatisch aus**, sodass du sie selten selbst übergeben musst:
 
 ```python
 with failproofai_sdk.session():
@@ -97,32 +125,39 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-`session_id` oder `agent_id` explizit zu übergeben funktioniert weiterhin und hat Vorrang. Wenn weder ein Scope gebunden noch ein Wert übergeben wird, löst der Aufruf einen `TypeError` aus, anstatt einen Event zu senden, den Cloud stillschweigend verwerfen würde.
+`session_id` oder `agent_id` explizit zu übergeben funktioniert weiterhin und hat Vorrang. Ist weder ein Scope gebunden noch ein Wert übergeben, wirft der Aufruf `TypeError`, statt ein Event zu senden, das Cloud still verwerfen würde.
+
+Um anzugeben, welchem **deiner eigenen Kunden** der Lauf dient, übergib `customer` (einen nicht-leeren String) an die Session: Jedes Event darin trägt ihn als `customer`, den Cloud vor allen anderen Kundenfeldern des Events liest, anzeigt und filtert ([Customers](/de/sessions/customer-accounts)). Ein Aufruf, der sein eigenes `customer=` übergibt, behält dieses. `customer_id=` wird als älterer Name akzeptiert. Eine Session wird dem ersten genannten Kunden zugeordnet. Eine verschachtelte Session, die einen anderen Kunden bindet, ohne eine eigene Session-ID zu haben, behält die äußere: Ihre Events tragen den neuen Kunden, aber Cloud ordnet die Session weiterhin dem ersten zu. Gib jedem Kunden eine eigene Session-ID, wenn du sie separat filtern möchtest.
+
+```python
+with failproofai_sdk.session(customer=str(customer.id)):
+    ...
+```
 
 <Note>
-  Die Identität wird über Kontextvariablen weitergegeben. Sie folgt `asyncio`-Tasks automatisch, jedoch **nicht** neuen Threads – umschließen Sie einen Worker mit `failproofai_sdk.propagate()`, sonst landen seine Events ohne Zuordnung.
+  Die Identität liegt auf Kontextvariablen. Sie folgt `asyncio`-Tasks automatisch, aber **nicht** neuen Threads — umhülle einen Worker mit `failproofai_sdk.propagate()`, sonst landen seine Events ohne Zuordnung.
 </Note>
 
 ## Event-Katalog
 
-Fünfzehn Methoden. Die meisten kommen in **Paaren** – Sie rufen den Öffner auf, dann den Schließer, und das SDK misst den Zeitraum dazwischen.
+Fünfzehn Methoden. Die meisten kommen in **Paaren** — du rufst den Öffner auf, dann den Schließer, und das SDK misst die Zeitspanne dazwischen.
 
 | | Öffnet | Schließt |
 | --- | --- | --- |
 | **Agents** | `agent_start` | `agent_end` |
 | | `agent_pause` | `agent_resume` |
-| **Modelle** | `model_request` | `model_response` |
+| **Models** | `model_request` | `model_response` |
 | **Tools** | `tool_use` | `tool_result` |
 | **Hooks** | `hook_triggered` | `hook_completed` |
-| **Menschen** | `human_wait` | `human_input` |
+| **Humans** | `human_wait` | `human_input` |
 
-Drei stehen für sich allein: `error`, `human_pause`, `human_interrupt`.
+Drei stehen allein: `error`, `human_pause`, `human_interrupt`.
 
 <Accordion title="Alle Felder pro Methode" icon="table">
 
-Jede Methode akzeptiert außerdem `session_id` und `agent_id`, die die Scopes für Sie befüllen. Alles, was als `None` belassen wird, wird weggelassen und nicht als JSON `null` gesendet; jede Methode gibt `None` zurück.
+Jede Methode akzeptiert auch `session_id` und `agent_id`, die von den Scopes automatisch gefüllt werden. Alles, was `None` bleibt, wird weggelassen statt als JSON `null` gesendet, und jede Methode gibt `None` zurück.
 
-| Methode | Erforderlich | Optional |
+| Methode | Pflichtfelder | Optionale Felder |
 | --- | --- | --- |
 | `agent_start` | — | `goal`, `parent_id` |
 | `agent_end` | — | `outcome`, `summary` |
@@ -143,14 +178,14 @@ Jede Methode akzeptiert außerdem `session_id` und `agent_id`, die die Scopes f�
 </Accordion>
 
 <Warning>
-  Um einen Durchlauf als fehlgeschlagen zu markieren, muss `outcome` einen der folgenden Werte haben: `failed`, `error`, `timeout` oder `rejected`. Alles andere – einschließlich des ähnlichen `"failure"` – wird als Erfolg gewertet.
+  Um einen Lauf als fehlgeschlagen zu markieren, muss `outcome` einen der folgenden Werte haben: `failed`, `error`, `timeout` oder `rejected`. Alles andere — einschließlich des nahezu korrekten `"failure"` — gilt als Erfolg.
 </Warning>
 
 ## Paarung und Dauer
 
-**Eine Regel: Geben Sie dem schließenden Event dieselbe ID wie dem öffnenden.** Damit werden sie verknüpft, und das SDK kann den Zeitraum dazwischen messen.
+**Eine Regel: Gib dem schließenden Event dieselbe ID wie seinem Öffner.** Das ist es, was sie paart, und was dem SDK erlaubt, die Zeitspanne zu messen.
 
-| Paar | Abgeglichen über |
+| Paar | Abgeglichen anhand von |
 | --- | --- |
 | `tool_use` → `tool_result` | `tool_call_id` |
 | `hook_triggered` → `hook_completed` | `hook_id` |
@@ -158,23 +193,23 @@ Jede Methode akzeptiert außerdem `session_id` und `agent_id`, die die Scopes f�
 | `human_wait` → `human_input` | `input_id` |
 | `model_request` → `model_response` | `request_id` |
 
-**Übergeben Sie `duration_ms` nicht selbst.** Das SDK misst den Wert, und eine eigene Übergabe löst einen `ValueError` aus.
+**Übergib `duration_ms` nicht selbst.** Das SDK misst es, und eine eigene Übergabe wirft `ValueError`.
 
-Die einzige Ausnahme ist `model_response`, wo nur Sie die tatsächliche Provider-Latenz kennen. Übergeben Sie eine ganze Anzahl von Millisekunden – ein Float löst eine Exception aus, da die Spalte eine 32-Bit-Ganzzahl ist und der Wert sonst leer gespeichert würde.
+Die einzige Ausnahme ist `model_response`, wo nur du die echte Provider-Latenz kennst. Übergib eine ganze Zahl in Millisekunden — ein Float wirft eine Exception, da die Spalte ein 32-Bit-Integer ist und sonst leer bliebe.
 
-<Accordion title="Sonderfälle" icon="circle-help">
+<Accordion title="Randfälle" icon="circle-help">
 
-- **IDs müssen nur pro Typ und pro Sitzung eindeutig sein.** Ein Tool-Aufruf und ein Hook können dieselbe ID teilen; zwei gleichzeitig laufende Sitzungen können dieselben IDs ohne Kollision wiederverwenden.
-- **Sie sind nicht auf einen Agent beschränkt.** Ein Paar, das unter einem Agent geöffnet und unter einem anderen geschlossen wird, wird dennoch korrekt zugeordnet – was bei Multi-Agent-Code der Normalfall ist.
-- **`request_id` ist optional, wird aber empfohlen.** Ohne sie werden Model-Events in der Reihenfolge ihres Eintreffens gepaart, sodass zwei gleichzeitige Aufrufe im selben Agent falsch zugeordnet werden können.
-- **Ein Paar, das sich über mehrere Prozesse erstreckt,** wird in Cloud weiterhin abgeglichen, aber das SDK kann die Zeit nicht messen – kein Prozess hat beide Hälften gesehen.
-- **Höchstens 10.000 Öffner warten gleichzeitig auf einen Schließer.** Darüber hinaus wird der älteste verworfen, damit ein Speicherleck nicht unbegrenzt wachsen kann.
+- **IDs müssen nur pro Typ und pro Session eindeutig sein.** Ein Tool-Call und ein Hook können dieselbe ID teilen; zwei gleichzeitig laufende Sessions können dieselben IDs wiederverwenden, ohne zu kollidieren.
+- **Sie sind nicht auf einen Agent beschränkt.** Ein Paar, das unter einem Agent geöffnet und unter einem anderen geschlossen wird, wird trotzdem gematcht — was bei Multi-Agent-Code der Normalfall ist.
+- **`request_id` ist optional, aber empfohlen.** Ohne sie werden Model-Events in der Reihenfolge ihres Eintreffens gepaart, sodass zwei gleichzeitige Aufrufe im selben Agent falsch gepaart werden können.
+- **Ein Paar, das über Prozesse aufgeteilt ist,** wird in Cloud trotzdem gematcht, aber das SDK kann es nicht timen — kein Prozess hat beide Hälften gesehen.
+- **Maximal 10.000 Öffner warten gleichzeitig auf einen Schließer.** Darüber hinaus wird der älteste verworfen, sodass ein Leak nicht unbegrenzt wachsen kann.
 
 </Accordion>
 
 ## Eigene Felder
 
-Jedes zusätzliche Schlüsselwort, das Sie übergeben, wird zusammen mit dem Event gespeichert:
+Jedes zusätzliche Keyword-Argument, das du übergibst, wird mit dem Event gespeichert:
 
 ```python
 failproofai_sdk.event.tool_use(
@@ -183,21 +218,21 @@ failproofai_sdk.event.tool_use(
 )
 ```
 
-Verwenden Sie nach Möglichkeit JSON-Typen, wenn Sie die Werte später abfragen möchten. Alles andere – eine UUID, ein Datetime-Objekt, ein `Decimal`, ein Set, Bytes, ein Modellobjekt – wird als Zeichenkette gespeichert.
+Bevorzuge JSON-Typen, wenn du sie später abfragen möchtest. Alles andere — eine UUID, ein Datetime, ein `Decimal`, ein Set, Bytes, ein Modell-Objekt — wird als String gespeichert.
 
 <Warning>
-  **Präfixieren Sie Ihre Feldnamen.** Zusätzliche Felder werden zuletzt angewendet, sodass ein Feld mit dem Namen `model`, `tool_name` oder `outcome` den eigentlichen Wert stillschweigend überschreibt. Die Framework-Adapter verwenden `fw_`; tun Sie dasselbe, und es kann zu keinen Kollisionen kommen.
+  **Präfixiere deine Feldnamen.** Extras werden zuletzt angewendet, sodass ein Feld namens `model`, `tool_name` oder `outcome` das echte Feld stillschweigend überschreibt. Die Framework-Adapter verwenden `fw_`; mach dasselbe, und nichts kann kollidieren.
 
-  Aus diesem Grund führt ein falsch geschriebenes optionales Feld auch nie zu einem Fehler – es wird einfach zu einem neuen benutzerdefinierten Feld. Wenn ein Standardfeld in Cloud fehlt, prüfen Sie zuerst die Schreibweise.
+  Das ist auch der Grund, warum ein falsch geschriebenes optionales Feld nie einen Fehler erzeugt — es wird einfach zu einem neuen benutzerdefinierten Feld. Wenn ein Standardfeld in Cloud fehlt, prüfe zuerst die Schreibweise.
 </Warning>
 
 Diese fünf Namen sind reserviert und werden direkt abgelehnt: `timestamp`, `session_id`, `agent_id`, `type`, `environment`.
 
-## Zustellung und Überprüfung
+## Auslieferung und Überprüfung
 
 <Tabs>
   <Tab title="Dashboard">
-    Überprüfen Sie unter **Observe → Events**, ob `agent_start` als erster und `agent_end` als letzter Event vorhanden ist. Öffnen Sie dann **Observe → Sessions** und stellen Sie sicher, dass Model-, Tool-, Human-, Hook- und Error-Events in der vorgesehenen Reihenfolge erscheinen. Verwenden Sie die Sitzungs-ID als primären Schlüssel zur Fehlersuche.
+    Prüfe unter **Trace → Live Events**, ob `agent_start` als erstes und `agent_end` als letztes Event vorhanden ist. Öffne dann **Trace → Sessions** und bestätige, dass Model-, Tool-, Human-, Hook- und Error-Events in der vorgesehenen Reihenfolge erscheinen. Verwende die Session-ID als primären Troubleshooting-Schlüssel.
   </Tab>
   <Tab title="CLI">
     ```bash
@@ -209,14 +244,14 @@ Diese fünf Namen sind reserviert und werden direkt abgelehnt: `timestamp`, `ses
   </Tab>
 </Tabs>
 
-Wenn Cloud leer ist, prüfen Sie `$FAILPROOFAI_HOME/custom-agents/events`, andernfalls `~/.failproofai/custom-agents/events`. JSONL-Dateien belegen die Emission durch das SDK; ein wachsender Spool deutet auf ein Daemon-Konfigurations- oder Zustellungsproblem hin, während ein leerer Spool auf ein Instrumentierungs- oder Prozesslebensdauerproblem hindeutet.
+Wenn Cloud leer ist, prüfe `$FAILPROOFAI_HOME/custom-agents/events`, andernfalls `~/.failproofai/custom-agents/events`. JSONL-Dateien belegen die SDK-Ausgabe; ein wachsender Spool deutet auf ein Daemon-Konfigurations- oder Auslieferungsproblem hin, ein leerer Spool auf ein Instrumentierungs- oder Prozesslebensdauerproblem.
 
 <Note>
-  Prüfen Sie den Spool nur, wenn der Daemon gestoppt ist. Während er läuft, erfasst und löscht er jede Charge innerhalb von Millisekunden – eine Verzeichnisauflistung steht dann im Wettbewerb mit dem Collector und zeigt weit weniger Events als tatsächlich emittiert wurden.
+  Inspiziere den Spool nur, wenn der Daemon gestoppt ist. Während er läuft, sammelt und löscht er jeden Batch innerhalb von Millisekunden, sodass eine Verzeichnisauflistung mit dem Collector konkurriert und deutlich weniger Events anzeigt, als tatsächlich ausgegeben wurden.
 </Note>
 
-## Fehler in einer benutzerdefinierten Laufzeitumgebung verhindern
+## Fehler in einer Custom-Runtime verhindern
 
-Nutzen Sie Audit-Befunde und verknüpfte Traces, um die unsichere Aktion, den erforderlichen Nachweis und die beabsichtigte Reaktion zu definieren. Eine benutzerdefinierte Enforcement-Integration muss die Aktion vor der Ausführung offenlegen, ihre strukturierte Eingabe an die Policy-Engine weiterleiten und die daraus resultierende allow-, instruct- oder deny-Entscheidung anwenden.
+Verwende Audit-Findings und verknüpfte Traces, um die unsichere Aktion, den erforderlichen Nachweis und die beabsichtigte Reaktion zu definieren. Eine benutzerdefinierte Enforcement-Integration muss die Aktion vor der Ausführung offenlegen, ihre strukturierten Eingaben an die Policy-Engine übergeben und die resultierende allow-, instruct- oder deny-Entscheidung anwenden.
 
-[Kontaktieren Sie Failproof AI](mailto:support@befailproof.ai) – wir helfen Ihnen dabei, die Modell-, Tool- und Lebenszyklus-Grenzen Ihrer Laufzeitumgebung auf Policy-Hooks abzubilden, und validieren die Integration gemeinsam mit Ihnen.
+[Kontaktiere Failproof AI](mailto:support@befailproof.ai) — wir helfen dabei, die Modell-, Tool- und Lifecycle-Grenzen deiner Runtime auf Policy-Hooks abzubilden und die Integration gemeinsam mit dir zu validieren.

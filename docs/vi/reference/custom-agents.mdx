@@ -4,18 +4,22 @@ description: "Cấu hình, danh mục sự kiện, quy tắc tương quan và ph
 icon: "python"
 ---
 
-Mỗi cài đặt, phương thức và trường làm gì. Nếu bạn lần đầu tiên cấu hình, hãy bắt đầu bằng hướng dẫn — trang này dành cho việc tra cứu.
+Mô tả chi tiết về từng thiết lập, phương thức và trường. Nếu bạn đang thiết lập lần đầu tiên, hãy bắt đầu với hướng dẫn — trang này dùng để tra cứu thông tin.
 
 <Columns cols={2}>
   <Card title="Hướng dẫn custom agents" icon="code" href="/vi/start/integrations/custom-agents">
-    Cài đặt, cấu hình, các phương thức sự kiện, một ví dụ chi tiết và các vấn đề thường gặp.
+    Cài đặt, thiết lập, các phương thức sự kiện, ví dụ hoàn chỉnh và các vấn đề thường gặp.
   </Card>
-  <Card title="Đang dùng framework?" icon="plug" href="/vi/start/integrations">
-    LangChain, CrewAI, LlamaIndex và Pydantic AI tự cấu hình với một lệnh gọi.
+  <Card title="Sử dụng TypeScript?" icon="square-js" href="/vi/reference/custom-agents-typescript">
+    Cùng các sự kiện, cùng định dạng dây, cùng spool — từ Node.
   </Card>
 </Columns>
 
-Python 3.11 hoặc mới hơn. Không có phụ thuộc thời gian chạy.
+Python 3.11 trở lên. Không có phụ thuộc runtime. Sử dụng framework? [LangChain, CrewAI, LlamaIndex và Pydantic AI](/vi/start/integrations) tự thiết lập với một lệnh gọi.
+
+<Note>
+  Cũng có một **TypeScript SDK**, và cả hai ghi các sự kiện giống nhau vào cùng một spool. Một đội có các agents Node và agents Python tạo ra một bộ phiên, không phải hai. Chọn theo từng dịch vụ, không phải theo công ty.
+</Note>
 
 ## Cài đặt
 
@@ -23,21 +27,21 @@ Python 3.11 hoặc mới hơn. Không có phụ thuộc thời gian chạy.
 pip install failproofai-sdk
 ```
 
-Gói được cài đặt dưới dạng `failproofai-sdk` và nhập trong Python dưới dạng `failproofai_sdk`. Các tính năng bổ sung của framework như `failproofai-sdk[langgraph]` cài đặt framework; các adapter luôn được đi kèm trong wheel cơ bản.
+Gói được cài đặt là `failproofai-sdk` và được nhập trong Python là `failproofai_sdk`. Các phần bổ sung framework như `failproofai-sdk[langgraph]` sẽ cài đặt chính framework; các adapter luôn được đi kèm trong wheel cơ sở.
 
 ## Kết nối daemon Failproof
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Đi tới **Admin → Keys** và tạo một khóa với `events:add`.
-    2. [Kết nối daemon Failproof với Cloud](/vi/start/setup#kết-nối-máy-đến-cloud) trên máy agent.
-    3. Chạy một phiên cấu hình, sau đó tìm ID chính xác của nó trong **Observe → Events**.
-    4. Đi tới **Observe → Sessions**, chọn cùng một environment, và mở trace được tái tạo.
+    1. Đi tới **settings → api keys** và tạo một khóa với `events:add`.
+    2. [Kết nối daemon Failproof tới Cloud](/vi/start/setup#connect-a-machine-to-cloud) trên máy agent.
+    3. Chạy một phiên có thiết lập, sau đó tìm ID chính xác của nó dưới **trace → live events**.
+    4. Đi tới **trace → sessions**, chọn cùng môi trường và mở trace được tái cấu trúc.
 
-    ![Một phiên custom Python agent được tái tạo dưới dạng biểu đồ thực thi và trace sự kiện theo thứ tự.](/images/dashboard/session-detail.png)
+    ![Một phiên Python agent tùy chỉnh được tái cấu trúc dưới dạng biểu đồ thực thi và dấu vết sự kiện theo thứ tự.](/images/dashboard/session-detail.png)
   </Tab>
   <Tab title="CLI">
-    Đọc khóa `events:add` vào shell. `read -s` nhận nó ở một lời nhắc không được hiển thị, do đó nó không bao giờ xuất hiện trong lệnh hoặc lịch sử shell:
+    Đọc khóa `events:add` vào shell. `read -s` lấy nó tại dấu nhắc không hiển thị, vì vậy nó không bao giờ xuất hiện trong lệnh hoặc lịch sử shell:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
@@ -54,6 +58,34 @@ Gói được cài đặt dưới dạng `failproofai-sdk` và nhập trong Pyth
 
 ## Cấu hình
 
+### OpenTelemetry spans (tùy chọn)
+
+Cài đặt `opentelemetry-sdk` riêng biệt, sau đó đính kèm trình xuất tùy chọn:
+
+```python
+import failproofai_sdk
+from opentelemetry.sdk.trace import TracerProvider
+
+provider = TracerProvider()
+failproofai_sdk.instrument("otel", provider=provider)
+with provider.get_tracer("my-agent").start_as_current_span(
+    "agent", attributes={"gen_ai.operation.name": "invoke_agent"}
+):
+    pass
+provider.force_flush()
+```
+
+Thiết lập sử dụng nhà cung cấp đã đăng ký của bạn nếu bạn bỏ qua `provider`, chỉ tạo một khi
+không có nhà cung cấp nào được đăng ký. Bạn cũng có thể chuyển `failproofai_sdk.OtelSpanExporter()`
+trực tiếp tới bộ xử lý span của riêng bạn. Các trình xuất khác vẫn không thay đổi.
+
+Daemon FailproofAI được kết nối cung cấp các xuất; SDK không cần thiết lập mạng,
+khóa hoặc trình nghe cục bộ. [Tiếp nhận OpenTelemetry](/vi/agenteye/opentelemetry)
+luôn bật trong Cloud. Một `instrument()` trần không bao giờ
+kích hoạt OTEL. `uninstrument("otel")` chỉ vô hiệu hóa bộ xử lý của nó. Kỹ thuật thiết lập của bạn kiểm soát
+việc nắm bắt nội dung. Xóa nhà cung cấp trước khi thoát. SDK vẫn khai báo
+không có phụ thuộc runtime cứng và chỉ nhập OpenTelemetry khi được yêu cầu.
+
 ```python
 import failproofai_sdk
 
@@ -61,35 +93,38 @@ failproofai_sdk.configure(
     base_dir=None,
     flush_interval=0.5,
     environment="production",
+    customer_field=None,
 )
 ```
 
-| Tham số | Chức năng |
+| Đối số | Chức năng |
 | --- | --- |
-| `environment` | Nhãn trên mọi sự kiện — `production`, `staging`, `prod-eu`. Mặc định là `dev`. |
+| `environment` | Nhãn trên mỗi sự kiện — `production`, `staging`, `prod-eu`. Mặc định là `dev`. |
 | `flush_interval` | Tần suất luồng nền ghi vào đĩa, tính bằng giây. Mặc định là `0.5`. |
-| `base_dir` | Nơi ghi. Mặc định là spool của daemon, đó là những gì bạn muốn trừ khi bạn biết cách khác. |
+| `base_dir` | Nơi ghi. Mặc định là spool của daemon, đó là những gì bạn muốn trừ khi bạn biết ngôn ngữ khác. |
+| `customer_field` | Một trường của các sự kiện của riêng bạn đặt tên cho khách hàng của bạn, chẳng hạn như `"tenant_id"` hoặc `"meta.tenant.id"` được phân tách bằng dấu chấm. Các sự kiện có trường chứa giá trị ở đó cũng mang nó dưới dạng `customer` ([customers](/vi/sessions/customer-accounts)). |
 
-Đặt theo biến môi trường thay thế:
+Đặt bằng biến môi trường thay thế:
 
 | Biến | Chức năng |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | Đặt `environment` mà không thay đổi mã, cho trường hợp nhãn thuộc về triển khai chứ không phải ứng dụng. Tham số `configure()` sẽ được ưu tiên. |
+| `AGENTEYE_ENVIRONMENT` | Đặt `environment` mà không cần thay đổi mã, dành cho khi nhãn thuộc về triển khai hơn là ứng dụng. Một đối số `configure()` thắng nó. |
 | `FAILPROOFAI_HOME` | Di chuyển gốc Failproof AI chứa spool. |
-| `FAILPROOFAI_SDK_STRICT` | `1` làm cho lỗi cấu hình tăng thay vì được ghi lại. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | Đặt `customer_field` mà không cần thay đổi mã. Một đối số `configure()` thắng nó. |
+| `FAILPROOFAI_SDK_STRICT` | `1` làm cho các lỗi thiết lập tăng thay vì được ghi nhật ký. |
 | `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` làm cho vấn đề tương thích framework tăng thay vì cảnh báo và tiếp tục. |
 
 <Warning>
-  **Không có dấu phẩy trong `environment`.** Ingest chia trường đó trên dấu phẩy để xây dựng các bộ lọc và bỏ qua bất kỳ sự kiện nào có nhãn chứa một — vì vậy toàn bộ lần chạy biến mất âm thầm. Viết `prod-eu`, không phải `prod,eu`.
+  **Không có dấu phẩy trong `environment`.** Tiếp nhận chia trường đó trên dấu phẩy để xây dựng các bộ lọc của nó và bỏ qua bất kỳ sự kiện nào có nhãn chứa một — vì vậy toàn bộ chạy sẽ biến mất im lặng. Viết `prod-eu`, không phải `prod,eu`.
 
-  `configure(environment="prod,eu")` tăng để bạn tìm ra ngay lập tức. `AGENTEYE_ENVIRONMENT` không thể tăng — không có gì gọi bạn — vì vậy nó cảnh báo một lần và quay lại `dev`.
+  `configure(environment="prod,eu")` tăng để bạn tìm ra ngay. `AGENTEYE_ENVIRONMENT` không thể tăng — không ai gọi bạn — vì vậy nó cảnh báo một lần và quay lại `dev`.
 </Warning>
 
-Các sự kiện được xếp hàng trong bộ nhớ và được ghi ở chế độ nền mỗi `flush_interval` giây, với một lần xóa cuối cùng khi thoát thông dịch viên. Một quy trình bị giết hoàn toàn mất bất cứ điều gì chưa được ghi.
+Các sự kiện được xếp hàng trong bộ nhớ và được ghi trong nền mỗi `flush_interval` giây, với một xóa cuối cùng khi trình thông dịch thoát. Một quá trình bị giết hoàn toàn sẽ mất bất cứ thứ gì chưa được ghi.
 
 ## Danh tính
 
-Mỗi sự kiện thuộc về một phiên và một agent. **Các phạm vi điền cả hai**, vì vậy bạn hiếm khi chuyển chúng:
+Mỗi sự kiện thuộc về một phiên và một agent. **Các phạm vi điền cả hai vào**, vì vậy bạn hiếm khi vượt qua chúng:
 
 ```python
 with failproofai_sdk.session():
@@ -97,15 +132,22 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-Chuyển `session_id` hoặc `agent_id` một cách rõ ràng vẫn hoạt động và thắng. Không có cả ràng buộc lẫn được truyền, cuộc gọi tăng `TypeError` chứ không phải phát thải một sự kiện Cloud sẽ yên lặng loại bỏ.
+Truyền `session_id` hoặc `agent_id` rõ ràng vẫn hoạt động và thắng. Không có cả lợi kèo lẫn thông qua, lệnh gọi sẽ tăng `TypeError` thay vì phát hành một sự kiện Cloud sẽ im lặng loại bỏ.
+
+Để nói **khách hàng của riêng bạn** mà lần chạy phục vụ, hãy chuyển `customer` (một chuỗi không trống) tới phiên: mỗi sự kiện trong nó mang nó là `customer`, mà Cloud đọc trước bất kỳ trường khách hàng nào khác sự kiện mang theo, và hiển thị và lọc theo ([customers](/vi/sessions/customer-accounts)). Một lệnh gọi chuyển `customer=` của riêng nó giữ nó. `customer_id=` được chấp nhận làm tên cũ hơn. Một phiên được tính dưới khách hàng đầu tiên mà nó đặt tên. Một phiên lồng nhau ràng buộc một khách hàng khác mà không có session id của riêng nó giữ lại cái ngoài: các sự kiện của nó mang khách hàng mới, nhưng Cloud vẫn nằm phiên dưới cái đầu tiên. Cung cấp cho mỗi khách hàng session id của riêng nó khi bạn muốn lọc chúng riêng biệt.
+
+```python
+with failproofai_sdk.session(customer=str(customer.id)):
+    ...
+```
 
 <Note>
-  Danh tính di trên các biến ngữ cảnh. Nó theo `asyncio` tự động, nhưng **không** các luồng mới — bao quanh công nhân trong `failproofai_sdk.propagate()` hoặc sự kiện của nó hạ cánh không được gắn.
+  Danh tính đi kèm với các biến ngữ cảnh. Nó theo các tác vụ `asyncio` tự động, nhưng **không** các luồng mới — bao một worker trong `failproofai_sdk.propagate()` hoặc các sự kiện của nó sẽ hạ cánh không được gắn.
 </Note>
 
 ## Danh mục sự kiện
 
-Mười lăm phương thức. Hầu hết đi theo **cặp** — bạn gọi bộ mở, sau đó bộ đóng, và SDK đo khoảng thời gian.
+Mười lăm phương thức. Hầu hết đến trong **cặp** — bạn gọi mở, sau đó người đóng, và SDK thời gian khoảng cách.
 
 | | Mở | Đóng |
 | --- | --- | --- |
@@ -116,11 +158,11 @@ Mười lăm phương thức. Hầu hết đi theo **cặp** — bạn gọi b�
 | **Hooks** | `hook_triggered` | `hook_completed` |
 | **Humans** | `human_wait` | `human_input` |
 
-Ba tự đứng: `error`, `human_pause`, `human_interrupt`.
+Ba đứng độc lập: `error`, `human_pause`, `human_interrupt`.
 
 <Accordion title="Mỗi trường, theo phương thức" icon="table">
 
-Mỗi phương thức cũng có `session_id` và `agent_id`, mà các phạm vi điền cho bạn. Bất cứ điều gì để lại là `None` được thả ra chứ không phải được gửi dưới dạng JSON `null`, và mỗi phương thức trả về `None`.
+Mỗi phương thức cũng lấy `session_id` và `agent_id`, mà các phạm vi điền cho bạn. Bất cứ gì còn lại là `None` được loại bỏ thay vì được gửi dưới dạng JSON `null`, và mỗi phương thức trả về `None`.
 
 | Phương thức | Bắt buộc | Tùy chọn |
 | --- | --- | --- |
@@ -143,14 +185,14 @@ Mỗi phương thức cũng có `session_id` và `agent_id`, mà các phạm vi 
 </Accordion>
 
 <Warning>
-  Để đánh dấu một lần chạy là thất bại, `outcome` phải là một trong số `failed`, `error`, `timeout` hoặc `rejected`. Bất cứ điều gì khác — kể cả gần như thất bại `"failure"` — đếm là thành công.
+  Để đánh dấu một lần chạy là thất bại, `outcome` phải là một trong `failed`, `error`, `timeout` hoặc `rejected`. Bất cứ điều gì khác — bao gồm cả lần bỏ lỡ gần `"failure"` — được tính là thành công.
 </Warning>
 
-## Ghép đôi và thời lượng
+## Ghép và thời lượng
 
-**Một quy tắc: cho sự kiện đóng cùng id với bộ mở của nó.** Đó là những gì ghép đôi chúng, và những gì cho phép SDK đo khoảng thời gian.
+**Một quy tắc: cung cấp sự kiện đóng cùng id của người mở của nó.** Đó là những gì ghép chúng và những gì cho phép SDK thời gian khoảng cách.
 
-| Cặp | Khớp với |
+| Cặp | Khớp trên |
 | --- | --- |
 | `tool_use` → `tool_result` | `tool_call_id` |
 | `hook_triggered` → `hook_completed` | `hook_id` |
@@ -158,46 +200,46 @@ Mỗi phương thức cũng có `session_id` và `agent_id`, mà các phạm vi 
 | `human_wait` → `human_input` | `input_id` |
 | `model_request` → `model_response` | `request_id` |
 
-**Không tự truyền `duration_ms`.** SDK đo nó, và truyền nó tăng `ValueError`.
+**Không tự mình truyền `duration_ms`.** SDK đo nó và truyền nó tăng `ValueError`.
 
-Ngoại lệ duy nhất là `model_response`, nơi chỉ bạn biết độ trễ nhà cung cấp thực. Chuyển một số nguyên của mili giây — một float tăng, bởi vì cột là một số nguyên 32-bit và sẽ hạ cánh trống.
+Ngoại lệ duy nhất là `model_response`, nơi chỉ bạn biết độ trễ nhà cung cấp thực tế. Truyền toàn bộ số mili giây — một float tăng vì cột là một số nguyên 32 bit và sẽ nếu không hạ cánh trống rỗng.
 
-<Accordion title="Các trường hợp cạnh" icon="circle-help">
+<Accordion title="Trường hợp cạnh" icon="circle-help">
 
-- **Id chỉ cần phải là duy nhất cho mỗi loại, mỗi phiên.** Một lệnh gọi công cụ và một móc có thể chia một; hai phiên chạy cùng lúc có thể tái sử dụng cùng các id mà không va chạm.
-- **Chúng không được phạm vi vào một agent.** Một cặp mở dưới một agent và đóng dưới một agent khác vẫn khớp — đó là trường hợp bình thường trong mã đa agent.
-- **`request_id` là tùy chọn nhưng được khuyến khích.** Không có nó, các sự kiện mô hình ghép đôi theo thứ tự họ tới, vì vậy hai lệnh gọi đồng thời trong cùng một agent có thể sai lệch.
-- **Một cặp chia tách trên các quy trình** vẫn khớp trong Cloud, nhưng SDK không thể đo nó — không có gì trong quy trình nào thấy cả hai nửa.
-- **Nhiều nhất 10,000 bộ mở chờ một bộ đóng cùng một lúc.** Quá điều đó, bộ cũ nhất bị thả, vì vậy rò rỉ không thể phát triển mà không bị ràng buộc.
+- **Ids chỉ cần duy nhất cho mỗi loại, trên mỗi phiên.** Một lệnh gọi công cụ và một hook có thể chia sẻ một; hai phiên chạy cùng lúc có thể tái sử dụng các ids giống nhau mà không va chạm.
+- **Chúng không được phạm vi cho một agent.** Một cặp mở dưới một agent và đóng dưới một agent khác vẫn khớp — đó là trường hợp bình thường trong mã multi-agent.
+- **`request_id` là tùy chọn nhưng được khuyến nghị.** Nếu không có nó, các sự kiện mô hình ghép thành thứ tự chúng đến, vì vậy hai lệnh gọi đồng thời trong cùng một agent có thể sai.
+- **Một cặp chia tách qua các quá trình** vẫn khớp trong Cloud, nhưng SDK không thể thời gian nó — không có gì trong quá trình nào thấy cả hai nửa.
+- **Tối đa 10,000 mở chờ một người đóng cùng một lúc.** Vượt quá điều đó cái cũ nhất bị loại, vì vậy một rò rỉ không thể lớn mà không bị ràng buộc.
 
 </Accordion>
 
-## Trường của riêng bạn
+## Các trường của riêng bạn
 
-Bất kỳ từ khóa bổ sung nào bạn chuyển được lưu trữ với sự kiện:
+Bất kỳ bổ sung nào bạn truyền được lưu trữ với sự kiện:
 
 ```python
 failproofai_sdk.event.tool_use(
     tool_name="search", tool_call_id="c1",
-    fw_tenant="acme", fw_region="eu-west-1",     # của bạn
+    fw_tenant="acme", fw_region="eu-west-1",     # your own
 )
 ```
 
-Ưu tiên các loại JSON nếu bạn muốn truy vấn chúng sau này. Bất cứ điều gì khác — một UUID, một datetime, một `Decimal`, một tập hợp, byte, một đối tượng mô hình — được lưu trữ dưới dạng chuỗi.
+Thích các loại JSON nếu bạn muốn truy vấn chúng sau. Bất cứ điều gì khác — một UUID, một datetime, một `Decimal`, một bộ, byte, một đối tượng mô hình — được lưu trữ dưới dạng chuỗi.
 
 <Warning>
-  **Tiền tố tên trường của bạn.** Các cái bổ sung được áp dụng cuối cùng, vì vậy một trường được gọi là `model`, `tool_name` hoặc `outcome` yên lặng ghi đè trường thực. Các adapter framework sử dụng `fw_`; làm như vậy và không có gì có thể va chạm.
+  **Tiền tố tên trường của bạn.** Bổ sung được áp dụng cuối cùng, vì vậy một trường được gọi là `model`, `tool_name` hoặc `outcome` im lặng ghi đè cái thực. Các adapter framework sử dụng `fw_`; làm như vậy và không có gì có thể va chạm.
 
-  Đây cũng là lý do tại sao một trường tùy chọn sai chính tả không bao giờ xảy ra lỗi — nó chỉ trở thành một trường tùy chỉnh mới. Nếu một trường tiêu chuẩn bị thiếu trong Cloud, kiểm tra chính tả trước tiên.
+  Đây cũng là lý do tại sao một trường tùy chọn được viết sai không bao giờ lỗi — nó chỉ trở thành một trường tùy chỉnh mới. Nếu một trường tiêu chuẩn bị thiếu trong Cloud, hãy kiểm tra chính tả trước.
 </Warning>
 
-Năm tên này được dành riêng và bị từ chối hoàn toàn: `timestamp`, `session_id`, `agent_id`, `type`, `environment`.
+Năm tên này được dành riêng và từ chối hoàn toàn: `timestamp`, `session_id`, `agent_id`, `type`, `environment`.
 
 ## Phân phối và xác minh
 
 <Tabs>
   <Tab title="Dashboard">
-    Trong **Observe → Events**, xác minh `agent_start` tồn tại trước tiên và `agent_end` tồn tại cuối cùng. Sau đó mở **Observe → Sessions** và xác nhận các sự kiện mô hình, công cụ, con người, móc và lỗi xuất hiện theo thứ tự dự định. Sử dụng ID phiên làm khóa khắc phục sự cố chính.
+    Trong **trace → live events**, xác minh `agent_start` tồn tại trước và `agent_end` tồn tại cuối cùng. Sau đó mở **trace → sessions** và xác nhận các sự kiện mô hình, công cụ, con người, hook và lỗi xuất hiện theo thứ tự dự định. Sử dụng session ID làm khóa xử lý sự cố chính.
   </Tab>
   <Tab title="CLI">
     ```bash
@@ -209,14 +251,14 @@ Năm tên này được dành riêng và bị từ chối hoàn toàn: `timestam
   </Tab>
 </Tabs>
 
-Nếu Cloud trống, kiểm tra `$FAILPROOFAI_HOME/custom-agents/events`, nếu không `~/.failproofai/custom-agents/events`. Các tệp JSONL chứng minh phát thải SDK; một spool phát triển trỏ đến cấu hình daemon hoặc phân phối, trong khi một spool trống trỏ đến cấu hình hoặc thời lượng quá trình.
+Nếu Cloud trống, kiểm tra `$FAILPROOFAI_HOME/custom-agents/events`, nếu không `~/.failproofai/custom-agents/events`. Các tệp JSONL chứng minh phát hành SDK; một spool ngày càng tăng chỉ đến cấu hình daemon hoặc phân phối, trong khi một spool trống chỉ đến kỹ thuật thiết lập hoặc thời gian quá trình.
 
 <Note>
-  Chỉ kiểm tra spool khi daemon được dừng. Khi nó chạy, nó thu thập và xóa mỗi lô trong vài mili giây, vì vậy danh sách thư mục đua với bộ sưu tập và hiển thị ít sự kiện hơn nhiều so với sự kiện được phát thải.
+  Chỉ kiểm tra spool khi daemon bị dừng. Trong khi nó chạy, nó thu thập và xóa mỗi lô trong vòng mili giây, vì vậy liệt kê thư mục đua với bộ sưu tập và hiển thị ít hơn nhiều sự kiện so với những sự kiện được phát hành.
 </Note>
 
-## Ngăn ngừa lỗi trong thời gian chạy tùy chỉnh
+## Ngăn chặn lỗi trong runtime tùy chỉnh
 
-Sử dụng các phát hiện kiểm toán và các trace được liên kết để xác định hành động không an toàn, bằng chứng bắt buộc và phản ứng dự định. Một tích hợp thực thi tùy chỉnh phải hiển thị hành động trước khi thực thi, chuyển đầu vào có cấu trúc của nó đến công cụ chính sách và áp dụng quyết định cho phép, hướng dẫn hoặc từ chối kết quả.
+Sử dụng phát hiện kiểm toán và dấu vết liên kết để xác định hành động không an toàn, bằng chứng bắt buộc và phản ứng dự định. Một tích hợp thực thi tùy chỉnh phải hiển thị hành động trước khi thực thi, chuyển đầu vào có cấu trúc của nó tới động cơ chính sách và áp dụng quyết định cho phép, hướng dẫn hoặc từ chối kết quả.
 
-[Liên hệ Failproof AI](mailto:support@befailproof.ai) và chúng tôi sẽ giúp bạn ánh xạ các ranh giới mô hình, công cụ và vòng đời của thời gian chạy của bạn tới các móc chính sách, sau đó xác thực tích hợp với bạn.
+[Liên hệ Failproof AI](mailto:support@befailproof.ai) và chúng tôi sẽ giúp ánh xạ ranh giới mô hình, công cụ và vòng đời của runtime của bạn với các hook chính sách, sau đó xác thực tích hợp với bạn.

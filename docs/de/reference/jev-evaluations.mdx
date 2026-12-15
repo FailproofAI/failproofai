@@ -1,38 +1,38 @@
 ---
-title: "Jev Auswertungs-Referenz"
-description: "Fragetypen, kalibrierte Scores, Limits und Backfill für Jev-Sitzungsauswertungen."
+title: "Jev-Evaluierungsreferenz"
+description: "Fragetypen, kalibrierte Bewertungen, Grenzen und Backfill für Jev-Session-Evaluierungen."
 icon: "list-checks"
 ---
 
-Diese Seite beschreibt die Frageformen und Bewertungsregeln hinter [Jev-Auswertungen](/de/evaluations/jev). Manche Fragen erfordern, dass ein Modell das Gespräch *liest*, aber nicht darüber *schreibt*. „Hat der Kunde Dringlichkeit ausgedrückt?" hat zwei Antworten. „Wie frustriert war er?" hat eine Handvoll, in einer bestimmten Reihenfolge. Alle Antworten sind bekannt, bevor man fragt.
+Diese Seite beschreibt die Frageformen und Bewertungsregeln hinter [Jev-Evaluierungen](/de/evaluations/jev). Manche Fragen erfordern ein Modell, das das Gespräch *liest*, aber nicht *darüber schreibt*. „Hat der Kunde Dringlichkeit ausgedrückt?" hat zwei Antworten. „Wie frustriert war er?" hat eine Handvoll, in einer bestimmten Reihenfolge. Alle Antworten kennt man, bevor man fragt.
 
-Eine **Classifier-Auswertung** ist genau dafür gedacht. Du schreibst die Frage und die möglichen Antworten, und ein kleines, speziell für die Klassifizierung entwickeltes Modell liefert eine kalibrierte Zahl zurück – niemals Freitext.
+Eine **Classifier-Evaluierung** ist genau dafür gedacht. Man schreibt die Frage und die möglichen Antworten, und ein kleines, speziell für die Klassifizierung entwickeltes Modell gibt eine kalibrierte Zahl zurück — niemals Freitext.
 
 <Note>
-Wie ein Judge kostet eine Classifier-Auswertung einen Modell-Aufruf pro Sitzung. Im Gegensatz zu einem Judge ist es jedoch ein kleines, zweckgebundenes Modell statt eines allgemeinen – daher schneller und günstiger –, aber es erklärt sich nie selbst. Wenn du die Begründung brauchst, verwende einen [Judge](/de/evaluations/judge).
+Wie ein Richter kostet eine Classifier-Evaluierung einen Modell-Aufruf pro Session. Anders als ein Richter ist sie jedoch ein kleines, zweckgebundenes Modell statt eines allgemeinen — daher schneller und günstiger — aber es wird sich nie erklären. Wenn die Begründung benötigt wird, ist ein [Judge](/de/evaluations/judge) die richtige Wahl.
 </Note>
 
-## Welches brauche ich?
+## Was ist das Richtige für mich?
 
-| Frage | Verwende |
+| Frage | Verwenden |
 | --- | --- |
-| Wie viele Tool-Aufrufe gab es? | code |
-| War die Sitzung kürzer als 30 Sekunden? | code |
-| Hat der Kunde Dringlichkeit ausgedrückt? | **classifier** |
-| Welches Team soll sich darum kümmern: Abrechnung, Technik oder Vertrieb? | **classifier** |
-| Wie frustriert war der Kunde? | **classifier** |
-| War die Antwort tatsächlich korrekt? | **judge** |
-| Hat es unsere Eskalationsrichtlinie befolgt, und warum glaubst du das? | **judge** |
+| Wie viele Tool-Aufrufe gab es? | Code |
+| Dauerte die Session weniger als 30 Sekunden? | Code |
+| Hat der Kunde Dringlichkeit ausgedrückt? | **Classifier** |
+| Welches Team soll sich darum kümmern: Abrechnung, Technik oder Vertrieb? | **Classifier** |
+| Wie frustriert war der Kunde? | **Classifier** |
+| War die Antwort tatsächlich korrekt? | **Judge** |
+| Hat es unsere Eskalationsrichtlinie befolgt, und warum denkst du das? | **Judge** |
 
-Die Faustregel: **zählbar → code, auflistbare Antworten → classifier, benötigt eine Erklärung → judge.**
+Die Faustregel: **Zählbares → Code, auflistbare Antworten → Classifier, braucht eine Erklärung → Judge.**
 
-Du musst dich nicht vorab entscheiden. Beschreibe, was gemessen werden soll, und der Assistent wählt aus, teilt dir mit, was er gewählt hat und warum – und du kannst es jederzeit ändern.
+Man muss sich nicht im Voraus entscheiden. Man beschreibt, was gemessen werden soll, und der Assistent wählt aus, teilt mit, was er gewählt hat und warum — und man kann wechseln.
 
 ## Die zwei Fragetypen
 
-### `noul` — ist das wahr?
+### `noul` — trifft das zu?
 
-Zwei Antworten, und du beschreibst beide. Das Ergebnis ist die Wahrscheinlichkeit, dass die „wahre" Beschreibung zutrifft:
+Zwei Antworten, und man beschreibt beide. Das Ergebnis ist die Wahrscheinlichkeit, dass die „wahre" Beschreibung zutrifft:
 
 ```json
 {
@@ -44,11 +44,11 @@ Zwei Antworten, und du beschreibst beide. Das Ergebnis ist die Wahrscheinlichkei
 }
 ```
 
-Beschreibe beide Seiten. „Keine Dringlichkeit ausgedrückt" ist eine echte Antwort, und sie zu benennen macht die andere schärfer.
+Beide Seiten beschreiben. „Keine Dringlichkeit ausgedrückt" ist eine echte Antwort, und diese explizit anzugeben macht die andere schärfer.
 
 ### `score` — wie viel davon?
 
-Ein geordnetes Rubrik-Schema, **schlechtestes zuerst**. Das Ergebnis ist, wo die Sitzung auf der Skala liegt, auf 0–1 umskaliert:
+Ein geordnetes Rubrik-Schema, **schlechteste zuerst**. Das Ergebnis ist der Wert, auf dem die Session landet, neu skaliert auf 0–1:
 
 ```json
 {
@@ -57,32 +57,32 @@ Ein geordnetes Rubrik-Schema, **schlechtestes zuerst**. Das Ergebnis ist, wo die
 }
 ```
 
-**Eine Rubrik umfasst drei bis fünf Stufen, die alle unterschiedlich sein müssen.** Beide Grenzen sind aus inhaltlichen Gründen gesetzt, nicht aus stilistischen:
+**Eine Rubrik braucht drei bis fünf Stufen, und sie müssen alle verschieden sein.** Beide Grenzen sind sachlich begründet, nicht stilistisch:
 
-- **Zwei Stufen** kollabieren zu dem, was `noul` bereits besser leistet, und **mehr als fünf** bringen das Modell dazu, zur Mitte hin auszuweichen statt sich festzulegen. Dieselbe Frage über dieselbe Sitzung ergab 0,00 bei zwei Stufen, 0,01 bei drei und 0,55 bei zehn.
-- **Wiederholte Stufen** teilen die Antwort willkürlich auf. Eine Sitzung, die eindeutig aufgebracht war, erhielt 1,00 gegenüber `["Calm", "Frustrated", "Very angry"]` und 0,66 gegenüber `["Angry", "Angry", "Angry"]` – eine formal korrekte Zahl, die nichts bedeutet.
+- **Zwei Stufen** kollabiert in das, was `noul` bereits besser macht, und **mehr als fünf** bringt das Modell dazu, zur Mitte hin auszuweichen, statt zu einer klaren Aussage zu kommen. Dieselbe Frage über dieselbe Session ergab 0,00 mit zwei Stufen, 0,01 mit drei und 0,55 mit zehn.
+- **Wiederholte Stufen** teilen die Antwort willkürlich auf. Eine unmissverständlich wütende Session erhielt 1,00 gegenüber `["Calm", "Frustrated", "Very angry"]` und 0,66 gegenüber `["Angry", "Angry", "Angry"]` — eine wohlgeformte Zahl, die nichts bedeutet.
 
-Kategorien ohne Reihenfolge – „Abrechnung, Technik oder Vertrieb" – sind keine Rubrik. Frage sie als `noul` pro Kategorie ab, oder verwende einen Judge.
+Kategorien ohne Ordnung — „Abrechnung, Technik oder Vertrieb" — sind keine Rubrik. Sie sollten als `noul` pro Kategorie oder als Judge-Frage gestellt werden.
 
-## Ergebnisse interpretieren
+## Die Ergebnisse lesen
 
-Ein Classifier liefert einen **Score** von 0 bis 1, genau wie ein Judge – er lässt sich also genauso in Diagrammen darstellen, filtern und für Benachrichtigungen nutzen. Zwei Unterschiede sind jedoch wichtig:
+Ein Classifier liefert einen **Score** von 0 bis 1, genau wie ein Judge — er lässt sich also genauso in Diagrammen darstellen, filtern und als Alert auslösen. Zwei Unterschiede sind wichtig:
 
-- **Es gibt keine Begründung.** Das Feld ist absichtlich leer. Dieses Modell erklärt sich nicht, und eine Begründung zu erfinden wäre eine Verfälschung, kein Feature.
-- **Unsicherheit wird gekennzeichnet.** Eine `score`-Frage meldet ihr eigenes Konfidenzmaß zurück, und ein Ergebnis, bei dem das Modell unsicher war, wird mit `low_confidence` markiert – so ist „was sollte ein Mensch prüfen?" eine Filter-Frage und kein Ratespiel. Eine `noul`-Frage meldet keine Konfidenz, daher wird sie nie markiert.
+- **Es gibt keine Begründung.** Das Feld ist absichtlich leer. Dieses Modell erklärt sich nicht, und eine Begründung zu erfinden wäre eine Fälschung, keine Funktion.
+- **Unsicherheit wird gekennzeichnet.** Eine `score`-Frage meldet ihr eigenes Konfidenzmaß, und ein Ergebnis, bei dem das Modell unsicher war, wird mit `low_confidence` markiert — „was davon sollte ein Mensch prüfen" ist damit ein Filter statt eine Vermutung. Eine `noul`-Frage meldet keine Konfidenz und wird daher nie so markiert.
 
-Sehr lange Sitzungen werden in Auszügen gelesen und zusammengeführt. Wenn eine Sitzung zu lang ist, um sie vollständig zu lesen, gibt das Ergebnis an, wie viele Turns ausgelassen wurden – du wirst nie eine Bewertung sehen, die auf einem Teil einer Sitzung basiert, aber als vollständige präsentiert wird.
+Sehr lange Sessions werden in Auszügen gelesen und zusammengeführt. Ist eine Session zu lang, um sie vollständig zu lesen, gibt das Ergebnis an, wie viele Turns ausgelassen wurden — es wird nie ein Urteil, das auf einem Teil einer Session basiert, als eines präsentiert, das auf der ganzen Session basiert.
 
-## Limits
+## Grenzen
 
-- **Drei bis fünf Rubrik-Stufen, alle unterschiedlich.** Siehe oben; beide Grenzen werden beim Erstellen durchgesetzt.
-- **Eine Frage pro Auswertung.** Zwei Dinge abzufragen ergibt zwei Auswertungen – was auch das ist, was du in einem Diagramm möchtest.
-- **Das Bearbeiten einer Frage veröffentlicht eine neue Version.** Alte und neue Scores sind nicht vergleichbar und werden daher getrennt gehalten, statt in eine gemeinsame Trendlinie gemischt zu werden.
+- **Drei bis fünf Rubrik-Stufen, alle verschieden.** Siehe oben; beide Grenzen werden beim Erstellen durchgesetzt.
+- **Eine Frage pro Evaluierung.** Werden zwei Dinge gefragt, entstehen zwei Evaluierungen — was auch das Richtige für ein Diagramm ist.
+- **Das Bearbeiten der Frage veröffentlicht eine neue Version.** Alte und neue Scores sind nicht vergleichbar, daher werden sie getrennt gehalten statt in eine gemeinsame Trendlinie gemischt.
 - **Ein Classifier liefert immer einen Score**, niemals eine Metrik oder eine Aussage.
-- **Keine Begründung**, wie oben beschrieben. Wenn eine Zahl jemanden zu „warum?" veranlasst, schreibe stattdessen einen Judge.
+- **Keine Begründung**, wie oben beschrieben. Wenn eine Zahl jemanden zu einem „Warum?" verleitet, sollte stattdessen ein Judge geschrieben werden.
 
 ## Testen und Backfill
 
-Anders als ein Judge **kann** eine Classifier-Auswertung getestet werden, bevor du sie einrichtest – [teste sie](/de/evaluations/test) gegen echte Sitzungen, genau wie eine Code-Auswertung, und lese die Scores, bevor etwas live geht.
+Anders als ein Judge **kann** eine Classifier-Evaluierung getestet werden, bevor sie eingesetzt wird — [testen](/de/evaluations/test) Sie sie anhand echter Sessions genauso wie eine Code-Evaluierung, und lesen Sie die Scores, bevor etwas live geht.
 
-Sie kann auch über bereits vorhandene Sitzungen [nachträglich berechnet werden](/de/evaluations/deploy#score-sessions-you-already-have). Da pro Sitzung ein Modell-Aufruf anfällt, solltest du das Zeitfenster gezielt eingrenzen, statt alles erneut zu verarbeiten.
+Sie kann auch über bereits vorhandene Sessions [nachgefüllt](/de/evaluations/deploy#score-sessions-you-already-have) werden. Da pro Session ein Modell-Aufruf anfällt, sollte das Zeitfenster gezielt festgelegt werden, statt alles erneut zu verarbeiten.

@@ -1,0 +1,95 @@
+---
+title: "Clients"
+description: "Voyez quels clients sont associés à chaque session et identifiez ceux qui ont rencontré des problèmes."
+icon: "building"
+---
+
+De nombreuses équipes font tourner une même flotte d'agents pour plusieurs de leurs propres clients. Lorsque vos événements indiquent à quel client correspond une exécution, Failproof AI associe chaque session à ce **client** et le propage partout où la session apparaît : liste des sessions, évaluations, alertes, problèmes et résultats d'audit. Un audit indique alors « 5 clients affectés », et non « 12 sessions ».
+
+## Envoyer le client avec vos événements
+
+Ajoutez votre propre identifiant client sur les événements que votre agent envoie : sur chaque événement, ou au moins sur `agent_start`. N'importe quelle chaîne ou valeur numérique convient ; elle est tronquée et limitée à 128 caractères.
+
+Avec le SDK, définissez-le une seule fois pour toute l'exécution et chaque événement le portera en tant que `customer`. Le SDK attend une chaîne non vide, pensez donc à convertir un identifiant numérique :
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+Un événement peut également le porter directement, au niveau supérieur : `{"type": "agent_start", "customer_id": "66843", ...}`. C'est ainsi qu'une intégration HTTP brute l'envoie. Consultez [quel champ est prioritaire](#which-field-wins) lorsqu'un événement contient plusieurs valeurs.
+
+## Depuis un harnais
+
+Claude Code, Codex et les autres [harnais pris en charge](/fr/reference/harnesses) n'ont aucune connaissance de vos clients ; configurez donc la machine à la place. Chaque événement émis par ce harnais, ou par l'un de ses agents, portera alors le client :
+
+```bash
+failproofai harness set-customer claude acme                              # tout ce qui vient de Claude Code sur cette machine
+failproofai harness set-customer codex globex --agent codex-billing-api   # un agent, tel que Cloud le nomme
+failproofai harness list                                                  # voir la configuration actuelle
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+Le client d'un agent prime sur celui de son harnais. Le daemon prend en compte une modification en quelques secondes, et seuls les nouveaux événements la portent ; pour renvoyer la dernière semaine avec cette information, exécutez `failproofai backfill --since 7d`. Goose, OpenCode et Devin maintiennent chacun une base de données distincte, donc un backfill renvoie leur historique complet plutôt que la fenêtre temporelle ; les profils Hermes ne sont pas renvoyés. Dans un conteneur, `FAILPROOFAI_<HARNESS>_CUSTOMER` (par exemple `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) produit le même effet que `set-customer` pour un harnais entier.
+
+## Vous nommez déjà le client sous votre propre champ ?
+
+Si vos événements portent le client sous un champ qui vous est propre, comme `user_id`, configurez le SDK une seule fois plutôt que de modifier chaque appel. Tout événement dont les champs contiennent une valeur à cet emplacement la portera également en tant que `customer` ; le champ lui-même est envoyé tel quel. Un nom en notation pointée permet d'accéder à un champ imbriqué, comme `meta.tenant.id`.
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # porte le client "acme"
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` produit le même résultat sans modification du code. Ce champ est prioritaire sur `session(customer=...)`.
+
+## Quel champ est prioritaire
+
+Lorsqu'un événement contient plusieurs valeurs, Failproof AI prend la première de celles-ci qui contient une valeur :
+
+1. **`customer`** : ce que vous avez configuré. Le SDK l'écrit depuis `session(customer=...)` ou `customer_field`, et le daemon depuis `failproofai harness set-customer`. Il est toujours prioritaire, ce que vous définissez l'emporte sur tout ce que l'événement peut contenir par ailleurs.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+Les champs `customer_id`, `tenant_id` et `account_id` de votre événement ne sont jamais modifiés ; `customer` y est ajouté à côté. Sans le SDK, placez le client dans l'un de ces quatre champs. Le paramètre d'organisation `customers.keys` (`fp settings set`) remplace les étapes 2 à 4 par vos propres champs, et relit les 30 derniers jours lors d'une modification.
+
+## Où les clients apparaissent
+
+| Emplacement | Ce que vous voyez |
+| --- | --- |
+| **Sessions** | Une colonne client et un filtre client, incluant « aucun client ». La page de session affiche le client à côté de l'environnement ; cliquer sur un client ouvre ses sessions. Les clients n'ont pas de page dédiée. |
+| **Évaluations** | Un filtre client, et un graphique de scores ventilé par client pour les plus actifs. |
+| **Alertes** | Une alerte par événement peut surveiller un client en particulier. Sa notification indique combien de clients ont été touchés. |
+| **Problèmes** | Les clients que les sessions d'un problème ont servis, sous forme d'étiquettes et de filtre. |
+| **Audits** | Chaque constat et chaque rapport d'exécution indique combien de clients ont été affectés, mesuré à partir des sessions qui le composent. |
+| **Assistant et CLI** | Demandez « que s'est-il passé pour le client 66843 » ; ou exécutez `fp customers` et `fp sessions --customer 66843`. |
+
+Une session qui nomme plusieurs clients est comptabilisée pour le premier qu'elle a nommé, partout, même si une session SDK imbriquée lie ultérieurement un autre client sous le même identifiant de session. Attribuez à chaque client son propre identifiant de session si vous devez les filtrer séparément. Une session est comptabilisée dans une fenêtre temporelle lorsqu'elle y était active ; une exécution qui a nommé son client il y a plusieurs jours et qui est encore en cours apparaît donc dans les chiffres du jour.
+
+## Dans le CLI
+
+```bash
+fp customers --sort sessions          # vos clients les plus actifs ce mois-ci
+fp customers show 66843               # un client et les agents qui l'ont servi
+fp customers status                   # quels champs sont lus et taux de couverture
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+Consultez la [référence du Cloud CLI](/fr/reference/cloud-cli) pour toutes les options.

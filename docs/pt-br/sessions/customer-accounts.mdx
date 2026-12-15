@@ -1,0 +1,95 @@
+---
+title: "Clientes"
+description: "Veja quais dos seus próprios clientes cada sessão atendeu e quem teve problemas."
+icon: "building"
+---
+
+Muitas equipes executam uma frota de agentes para vários clientes próprios. Quando seus eventos indicam para qual cliente uma execução foi realizada, o Failproof AI mapeia cada sessão para aquele **cliente** e o mantém em todo lugar que a sessão aparece: na lista de sessões, avaliações, alertas, issues e descobertas de auditoria. Uma auditoria passa a ler "5 clientes afetados", e não "12 sessões".
+
+## Envie o cliente junto com seus eventos
+
+Inclua o id do seu próprio cliente nos eventos que seu agente envia: em todos os eventos, ou pelo menos no `agent_start`. Qualquer string ou número funciona; o valor é truncado e limitado a 128 caracteres.
+
+Com o SDK, vincule-o uma vez para toda a execução e cada evento nela o carregará como `customer`. O SDK aceita uma string não vazia, portanto converta um id numérico:
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+Um evento também pode carregá-lo diretamente, no nível superior: `{"type": "agent_start", "customer_id": "66843", ...}`. É assim que uma integração HTTP pura o envia. Veja [qual campo vence](#which-field-wins) quando um evento carrega mais de um.
+
+## A partir de um harness
+
+Claude Code, Codex e os demais [harnesses suportados](/pt-br/reference/harnesses) não sabem nada sobre seus clientes, então informe à máquina em vez disso. Cada evento daquele harness, ou de um de seus agentes, passará a carregar o cliente:
+
+```bash
+failproofai harness set-customer claude acme                              # tudo do Claude Code nesta máquina
+failproofai harness set-customer codex globex --agent codex-billing-api   # um agente específico, como o Cloud o nomeia
+failproofai harness list                                                  # o que está configurado
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+O cliente de um agente tem prioridade sobre o do seu harness. O daemon aplica uma alteração em alguns segundos, e apenas novos eventos a carregam; para reenviar a última semana com ela, execute `failproofai backfill --since 7d`. Goose, OpenCode e Devin mantêm um banco de dados cada, então um backfill reenvia todo o histórico deles em vez de apenas a janela; perfis do Hermes não são reenviados. Em um container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (por exemplo, `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) faz o mesmo que `set-customer` para um harness inteiro.
+
+## Já nomeia o cliente com seu próprio campo?
+
+Se seus eventos carregam o cliente em um campo próprio, como `user_id`, informe o SDK uma vez em vez de alterar cada chamada. Cada evento cujos próprios campos contêm um valor ali também o carrega como `customer`; o campo em si é enviado sem alteração. Um nome com ponto acessa um campo aninhado, como `meta.tenant.id`.
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # carrega customer "acme"
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` faz o mesmo sem alteração de código. O campo tem precedência sobre `session(customer=...)`.
+
+## Qual campo vence
+
+Quando um evento carrega mais de um, o Failproof AI usa o primeiro destes que contiver um valor:
+
+1. **`customer`**: o que você configurou. O SDK o grava a partir de `session(customer=...)` ou `customer_field`, e o daemon a partir de `failproofai harness set-customer`. Sempre vem primeiro, então o que você define prevalece sobre qualquer outro valor que o evento carregue.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+Os campos `customer_id`, `tenant_id` e `account_id` do seu evento nunca são alterados; `customer` é adicionado ao lado deles. Sem o SDK, coloque o cliente em qualquer um desses quatro campos. A configuração da org `customers.keys` (`fp settings set`) substitui os passos 2 a 4 por campos próprios e relê os últimos 30 dias quando for alterada.
+
+## Onde os clientes aparecem
+
+| Onde | O que você vê |
+| --- | --- |
+| **Sessões** | Uma coluna de cliente e um filtro de cliente, incluindo "sem cliente". A página da sessão mostra o cliente ao lado do ambiente; qualquer cliente em que você clica abre suas sessões. Clientes não têm página própria. |
+| **Avaliações** | Um filtro de cliente e um gráfico de pontuação dividido por cliente para os mais ativos. |
+| **Alertas** | Um alerta por evento pode monitorar um cliente específico. Sua notificação indica quantos clientes ele atingiu. |
+| **Issues** | Os clientes que as sessões de uma issue atenderam, como tags e como filtro. |
+| **Auditorias** | Cada descoberta e cada relatório de execução informa quantos clientes foram afetados, medido a partir das sessões relacionadas. |
+| **Assistente e CLI** | Pergunte "o que aconteceu para o cliente 66843"; ou execute `fp customers` e `fp sessions --customer 66843`. |
+
+Uma sessão que nomeia mais de um cliente é contada como o primeiro que nomeou, em todo lugar, mesmo quando uma sessão SDK aninhada vincula outro cliente ao mesmo id de sessão. Dê a cada cliente seu próprio id de sessão se precisar filtrá-los separadamente. Uma sessão é contada em uma janela de tempo quando estava ativa nela, portanto uma execução que nomeou seu cliente dias atrás e ainda está em andamento aparece nos números de hoje.
+
+## No CLI
+
+```bash
+fp customers --sort sessions          # seus clientes mais ativos neste mês
+fp customers show 66843               # um cliente e os agentes que o atenderam
+fp customers status                   # quais campos são lidos e a cobertura
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+Consulte a [referência do Cloud CLI](/pt-br/reference/cloud-cli) para todas as opções.

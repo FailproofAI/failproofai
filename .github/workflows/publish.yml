@@ -319,6 +319,24 @@ jobs:
             echo "::notice::No Rust workspace on this ref — publishing the npm package only."
           fi
 
+      # The daemon reports the version in Cargo.toml (`failproofaid --version`,
+      # and to Cloud), while the npm package takes the tag's. A release cut
+      # without bumping Cargo.toml publishes a daemon that names an older
+      # version: 1.0.21 and 1.0.22 shipped a daemon reporting 1.0.20, which
+      # verify-install only caught AFTER every package was on npm. Refuse here,
+      # before anything is built or published.
+      - name: The daemon's version is the one being published
+        if: steps.daemon.outputs.has_daemon == 'true'
+        env:
+          PUBLISH_VERSION: ${{ steps.version.outputs.publish_version }}
+        run: |
+          CARGO_VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml | head -1)
+          printf 'Cargo.toml workspace version: %s, publishing: %s\n' "$CARGO_VERSION" "$PUBLISH_VERSION"
+          if [ "$CARGO_VERSION" != "$PUBLISH_VERSION" ]; then
+            echo "::error::Cargo.toml says $CARGO_VERSION but this run publishes $PUBLISH_VERSION, so the daemon would report the wrong version. Bump [workspace.package] version (and Cargo.lock, package.json, hermes-plugin/plugin.yaml) to $PUBLISH_VERSION in a release commit, then tag that commit."
+            exit 1
+          fi
+
   # Builds the four platform binaries from this exact commit. Skipped entirely
   # on a ref with no Rust workspace.
   daemon:

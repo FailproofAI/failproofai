@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixes
+
+- The daemon reports the version it was released as. 1.0.21 and 1.0.22 were tagged without bumping the repository's version, so their `failproofaid --version`, and the version the daemon reports to Cloud, said 1.0.20; the npm packages and the code were the released ones. The repository is now at 1.0.22, and the publish workflow refuses a release whose `Cargo.toml` version differs from the one being published, before anything is built.
+
+## 1.0.22 — 2026-12-15
+
 ### Breaking
 
 - Customers are called `customer` everywhere, and what you configure wins. The daemon's `failproofai harness set-customer` now stamps `customer` (was `customer_id`), which FailproofAI Cloud reads before the event's own `customer_id`, `tenant_id` and `account_id`, so the harness's customer beats any customer field an event already carries. Those fields are left as they are. An event that carries its own `customer` keeps it. Needs the Cloud release that reads `customer` (agenteye #2496).

@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- The daemon reports the version it was released as. 1.0.21 and 1.0.22 were tagged without bumping the repository's version, so their `failproofaid --version`, and the version the daemon reports to Cloud, said 1.0.20; the npm packages and the code were the released ones. The repository is now at 1.0.22, and the publish workflow refuses a release whose `Cargo.toml` version differs from the one being published, before anything is built.
+- The daemon reports the version it was released as. 1.0.21 and 1.0.22 were tagged without bumping the repository's version, so their `failproofaid --version`, and the version the daemon reports to Cloud, said 1.0.20; the npm packages and the code were the released ones. A release now builds the daemon as the version it publishes (the release tag, or the branch's version for a beta run), whatever `Cargo.toml` says, and checks the built binary reports it. The repository moves to 1.0.23.
 
 ## 1.0.22 — 2026-12-15
 

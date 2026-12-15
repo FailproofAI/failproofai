@@ -20,6 +20,16 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/build-daemon.yml"
   workflow_call:
+    inputs:
+      version:
+        description: >-
+          The version being published. Written into the Cargo workspace before
+          the build, so the daemon reports the version its npm package carries
+          whatever Cargo.toml in the repository says. Empty builds as the
+          repository says (pull requests).
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
 
 # Consecutive pushes to a Rust PR would otherwise stack 4-leg cross-compile
@@ -196,8 +206,44 @@ jobs:
       # Cargo is free to resolve something newer and silently rewrite the
       # lockfile in the runner, making the published artifact unreproducible
       # from the commit it claims to come from.
+      # A release builds the daemon AS the version it publishes. The daemon
+      # reports `CARGO_PKG_VERSION` (`--version`, its user agent, the
+      # `daemonVersion` it sends Cloud), while the npm package takes its version
+      # from the release tag. 1.0.21 and 1.0.22 were tagged without anyone
+      # bumping Cargo.toml and shipped a daemon calling itself 1.0.20. Stamping
+      # here makes the two agree whatever the repository says. Cargo.lock moves
+      # with it (`--workspace` touches only the workspace's own entries), so
+      # the `--locked` build below still uses exactly the committed
+      # dependencies.
+      - name: Build as the published version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          perl -0pi -e 's/(\[workspace\.package\]\n(?:[^\[]*?\n)?version = ")[^"]*(")/${1}'"$VERSION"'${2}/' Cargo.toml
+          CARGO_VERSION=$(perl -0ne 'print $1 if /\[workspace\.package\][^\[]*?version = "([^"]*)"/' Cargo.toml)
+          if [ "$CARGO_VERSION" != "$VERSION" ]; then
+            echo "::error file=Cargo.toml::Could not set the Cargo workspace version to '$VERSION' (found '$CARGO_VERSION')"
+            exit 1
+          fi
+          cargo update --workspace --offline || cargo update --workspace
+          printf 'Building failproofaid as %s\n' "$VERSION"
+
       - name: cargo build --release
         run: cargo build --locked --release --target ${{ matrix.target }} -p failproofaid
+
+      - name: The binary reports the published version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          REPORTED=$("target/${{ matrix.target }}/release/failproofaid" --version)
+          if [ "$REPORTED" != "failproofaid $VERSION" ]; then
+            echo "::error::Built daemon reports '$REPORTED', expected 'failproofaid $VERSION'"
+            exit 1
+          fi
 
       # Plain gzip, not tar: the CLI decompresses this with `node:zlib` and no
       # dependency, and a single-file stream needs no archive format. It also

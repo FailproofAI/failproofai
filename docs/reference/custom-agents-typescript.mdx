@@ -89,7 +89,7 @@ failproofai.configure({
 | `environment` | The label on every event — `production`, `staging`, `prod-eu`. Defaults to `dev`. |
 | `flushInterval` | How often the timer writes to disk, in seconds. Defaults to `0.5`. |
 | `baseDir` | Where to write. Defaults to the daemon's spool, which is what you want unless you know otherwise. |
-| `customerField` | A field of your own events that names your customer, such as `"tenant_id"` or the dotted `"meta.tenant.id"`. Events whose fields hold a value there also carry it as `customer_id` ([customers](/sessions/customer-accounts)). |
+| `customerField` | A field of your own events that names your customer, such as `"tenant_id"` or the dotted `"meta.tenant.id"`. Events whose fields hold a value there also carry it as `customer` ([customers](/sessions/customer-accounts)). |
 
 Nothing is applied unless all of it validates, so a rejected call leaves the SDK exactly as it was rather than with a new `baseDir` and the old interval.
 
@@ -147,10 +147,10 @@ await failproofai.session(async () => {
 
 Passing `sessionId` or `agentId` explicitly still works and wins. With neither bound nor passed, the call throws rather than emitting an event Cloud would quietly discard.
 
-To say which of **your own customers** the run serves, pass `customerId` (a non-empty string) to the session: every event in it carries `customer_id`, and Cloud shows and filters by it ([customers](/sessions/customer-accounts)). A call that names its own customer (`customer_id` or `account_id`) keeps it. A session counts under the first customer it named. A nested session that binds another customer without its own session id keeps the outer one: its events carry the new customer, but Cloud still files the session under the first. Give each customer its own session id when you want to filter them apart.
+To say which of **your own customers** the run serves, pass `customer` (a non-empty string) to the session: every event in it carries `customer`, which Cloud reads before any other customer field the event carries, and shows and filters by ([customers](/sessions/customer-accounts)). A call that passes its own `customer` keeps it. `customerId` is accepted as an older name. A session counts under the first customer it named. A nested session that binds another customer without its own session id keeps the outer one: its events carry the new customer, but Cloud still files the session under the first. Give each customer its own session id when you want to filter them apart.
 
 ```ts
-await failproofai.session({ customerId: String(customer.id) }, async () => {
+await failproofai.session({ customer: String(customer.id) }, async () => {
   // ...
 });
 ```

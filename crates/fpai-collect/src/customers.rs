@@ -1,6 +1,6 @@
 //! Which of the user's own customers a harness, or one agent of it, works for.
 //!
-//! An SDK run says so itself (`session(customer_id=...)`). A harness cannot:
+//! An SDK run says so itself (`session(customer=...)`). A harness cannot:
 //! Claude Code, Codex and the rest know nothing of the operator's customers. So
 //! the operator says it once in `config.json`:
 //!
@@ -11,14 +11,16 @@
 //! } } } }
 //! ```
 //!
-//! and every event from that harness (or that agent id) carries
-//! `customer_id`, which Cloud reads by default. Stamped in
+//! and every event from that harness (or that agent id) carries `customer`,
+//! which Cloud reads before anything else the event carries. Stamped in
 //! [`crate::spool::SpoolWriter::push`], the one point every transcript and hook
 //! event passes through, after the agent id is namespaced, so `agent_customers`
 //! is keyed by the agent id Cloud shows.
 //!
-//! An event that already names a customer (`account_id` or `customer_id`) keeps
-//! it: the operator's default never overrides what a run said about itself.
+//! What the operator configured wins: the event's own `customer_id`,
+//! `tenant_id` or `account_id` stay as they are, and Cloud reads `customer`
+//! before them. Only an event that already carries `customer` (an SDK run that
+//! named its customer itself) keeps it.
 //!
 //! `FAILPROOFAI_<HARNESS>_CUSTOMER` overrides the file's `customer`, the same
 //! env → file precedence as `extra_paths`.
@@ -30,12 +32,9 @@ use serde_json::{Map, Value};
 
 use crate::config::Settings;
 
-/// The payload field the daemon writes. One of the fields Cloud reads by
-/// default (`customer_accounts.keys`), and the one the SDKs write.
-pub const FIELD: &str = "customer_id";
-
-/// Fields that already name a customer. Either one means "leave it alone".
-const NAMED_BY: [&str; 2] = ["account_id", "customer_id"];
+/// The payload field the daemon writes: the one Cloud reads first, and the
+/// one the SDKs write for a customer someone configured.
+pub const FIELD: &str = "customer";
 
 /// Cloud cuts ids to this many characters; a longer one is a mistake.
 pub const MAX_CHARS: usize = 128;
@@ -131,7 +130,7 @@ impl Customers {
         self.by_harness.get(&harness).map(String::as_str)
     }
 
-    /// Write [`FIELD`] on `event` unless it already names a customer.
+    /// Write [`FIELD`] on `event` unless it already carries one.
     pub fn stamp(&self, prefix: &str, event: &mut Map<String, Value>) {
         if self.is_empty() || names_a_customer(event) {
             return;
@@ -143,14 +142,16 @@ impl Customers {
     }
 }
 
-/// An event names a customer when either field holds a non-empty string or a
-/// number. A null or blank one names none, and is filled.
+/// An event names its customer when [`FIELD`] holds a non-empty string or a
+/// number. A null or blank one names none, and is filled. Its other fields
+/// (`customer_id`, `account_id`, …) do not count: what the operator configured
+/// beats them.
 fn names_a_customer(event: &Map<String, Value>) -> bool {
-    NAMED_BY.iter().any(|k| match event.get(*k) {
+    match event.get(FIELD) {
         Some(Value::String(s)) => !s.trim().is_empty(),
         Some(Value::Number(_)) => true,
         _ => false,
-    })
+    }
 }
 
 /// The map every writer stamps from. Replaced whole on each collector cycle,
@@ -206,15 +207,15 @@ mod tests {
     #[test]
     fn a_harness_customer_lands_on_its_events_and_its_subagents() {
         let e = stamped("claude", json!({"agent_id":"claude-web"}));
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
         let e = stamped("claude-subagent", json!({"agent_id":"claude-web"}));
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
     }
 
     #[test]
     fn an_agent_customer_beats_its_harness() {
         let e = stamped("claude", json!({"agent_id":"claude-billing"}));
-        assert_eq!(e["customer_id"], "globex");
+        assert_eq!(e["customer"], "globex");
     }
 
     #[test]
@@ -223,12 +224,12 @@ mod tests {
             "hooks",
             json!({"agent_id":"claude-web","integration":"claude"}),
         );
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
         let e = stamped(
             "hooks",
             json!({"agent_id":"codex-web","integration":"codex"}),
         );
-        assert!(e.get("customer_id").is_none());
+        assert!(e.get("customer").is_none());
     }
 
     #[test]
@@ -238,17 +239,17 @@ mod tests {
             "hooks",
             json!({"agent_id":"claude-web","type":"hook_completed"}),
         );
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
         let e = stamped("hooks", json!({"agent_id":"claude"}));
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
         let e = stamped("hooks", json!({"agent_id":"claude-billing"}));
-        assert_eq!(e["customer_id"], "globex");
+        assert_eq!(e["customer"], "globex");
         assert!(
             stamped("hooks", json!({"agent_id":"codex-web"}))
-                .get("customer_id")
+                .get("customer")
                 .is_none()
         );
-        assert!(stamped("hooks", json!({})).get("customer_id").is_none());
+        assert!(stamped("hooks", json!({})).get("customer").is_none());
     }
 
     #[test]
@@ -264,10 +265,10 @@ mod tests {
         );
         let mut e = json!({"agent_id":"goose-claude-web"});
         c.stamp("claude", e.as_object_mut().unwrap());
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
         let mut e = json!({"agent_id":"goose-claude-web"});
         c.stamp("goose", e.as_object_mut().unwrap());
-        assert_eq!(e["customer_id"], "globex");
+        assert_eq!(e["customer"], "globex");
     }
 
     #[test]
@@ -278,38 +279,46 @@ mod tests {
         let c = Customers::from_settings(&settings(&raw), &[]);
         let mut e = json!({"agent_id": long});
         c.stamp("claude", e.as_object_mut().unwrap());
-        assert_eq!(e["customer_id"], "acme");
+        assert_eq!(e["customer"], "acme");
     }
 
     #[test]
-    fn an_event_that_names_its_customer_keeps_it() {
-        for named in [
-            json!({"account_id":"own"}),
-            json!({"customer_id":"own"}),
-            json!({"account_id":66843}),
-        ] {
-            let mut e = named.clone();
-            e["agent_id"] = json!("claude-web");
-            let e = stamped("claude", e);
-            assert!(e.get("customer_id") == named.get("customer_id"), "{e}");
+    fn the_configured_customer_beats_the_events_own_fields_which_stay() {
+        let e = stamped(
+            "claude",
+            json!({"agent_id":"claude-web","customer_id":"c-42","account_id":66843}),
+        );
+        assert_eq!(e["customer"], "acme");
+        assert_eq!(e["customer_id"], "c-42");
+        assert_eq!(e["account_id"], 66843);
+    }
+
+    #[test]
+    fn an_event_that_carries_its_own_customer_keeps_it() {
+        for own in [json!("sdk-set"), json!(66843)] {
+            let e = stamped(
+                "claude",
+                json!({"agent_id":"claude-web","customer":own.clone()}),
+            );
+            assert_eq!(e["customer"], own);
         }
         // A blank or null one names none, and is filled.
-        let e = stamped("claude", json!({"agent_id":"claude-web","customer_id":" "}));
-        assert_eq!(e["customer_id"], "acme");
-        let e = stamped("claude", json!({"agent_id":"claude-web","account_id":null}));
-        assert_eq!(e["customer_id"], "acme");
+        let e = stamped("claude", json!({"agent_id":"claude-web","customer":" "}));
+        assert_eq!(e["customer"], "acme");
+        let e = stamped("claude", json!({"agent_id":"claude-web","customer":null}));
+        assert_eq!(e["customer"], "acme");
     }
 
     #[test]
     fn harnesses_without_a_customer_and_blank_ones_stamp_nothing() {
         assert!(
             stamped("codex", json!({"agent_id":"codex-x"}))
-                .get("customer_id")
+                .get("customer")
                 .is_none()
         );
         assert!(
             stamped("hermes", json!({"agent_id":"hermes-x"}))
-                .get("customer_id")
+                .get("customer")
                 .is_none()
         );
         assert!(Customers::from_settings(&settings("{}"), &[]).is_empty());

@@ -10,25 +10,25 @@ Many teams run one fleet of agents for many customers of their own. When your ev
 
 Put your own customer id on the events your agent sends: on every event, or at least on `agent_start`. Any string or number works; it is trimmed and kept to 128 characters.
 
-With the SDK, bind it once for the whole run and every event in it carries it as `customer_id`. The SDK takes a non-empty string, so convert a numeric id:
+With the SDK, bind it once for the whole run and every event in it carries it as `customer`. The SDK takes a non-empty string, so convert a numeric id:
 
 ```python
 import failproofai_sdk
 
-with failproofai_sdk.session(customer_id=str(customer.id)):
+with failproofai_sdk.session(customer=str(customer.id)):
     with failproofai_sdk.agent("support-bot"):
         ...
 ```
 
 ```ts
-await failproofai.session({ customerId: String(customer.id) }, async () => {
+await failproofai.session({ customer: String(customer.id) }, async () => {
   await failproofai.agent("support-bot", async () => {
     // ...
   });
 });
 ```
 
-An event can also carry it directly, as `customer_id` or `account_id` at the top level of the event: `{"type": "agent_start", "customer_id": "66843", ...}`. That is how a raw HTTP integration sends it. An event that names its own customer keeps it.
+An event can also carry it directly, at the top level: `{"type": "agent_start", "customer_id": "66843", ...}`. That is how a raw HTTP integration sends it. See [which field wins](#which-field-wins) when an event carries more than one.
 
 ## From a harness
 
@@ -45,20 +45,29 @@ An agent's customer beats its harness's. The daemon picks up a change within a f
 
 ## Already name the customer under your own field?
 
-If your events carry the customer under a field of your own, such as `tenant_id`, tell the SDK once instead of changing every call. Every event whose own fields hold a value there also carries it as `customer_id`; the field itself is sent unchanged. A dotted name reaches a nested field, such as `meta.tenant.id`.
+If your events carry the customer under a field of your own, such as `user_id`, tell the SDK once instead of changing every call. Every event whose own fields hold a value there also carries it as `customer`; the field itself is sent unchanged. A dotted name reaches a nested field, such as `meta.tenant.id`.
 
 ```python
-failproofai_sdk.configure(customer_field="tenant_id")
-failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", tenant_id="acme")  # carries customer_id "acme"
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # carries customer "acme"
 ```
 
 ```ts
-failproofai.configure({ customerField: "tenant_id" });
+failproofai.configure({ customerField: "user_id" });
 ```
 
-`FAILPROOFAI_CUSTOMER_FIELD=tenant_id` does the same without a code change. An event that passes `customer_id` or `account_id` keeps it; the field comes before `session(customer_id=...)`.
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` does the same without a code change. The field comes before `session(customer=...)`.
 
-Without the SDK, put the customer in `account_id` or `customer_id`. Failproof AI reads those two by default; the org setting `customer_accounts.keys` (`fp settings set`) changes which fields it reads, and re-reads the last 30 days when it does.
+## Which field wins
+
+When an event carries more than one, Failproof AI takes the first of these that holds a value:
+
+1. **`customer`**: what you configured. The SDK writes it from `session(customer=...)` or `customer_field`, and the daemon from `failproofai harness set-customer`. It always comes first, so what you set beats whatever else the event carries.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+Your event's own `customer_id`, `tenant_id` and `account_id` are never changed; `customer` is added beside them. Without the SDK, put the customer in any of these four fields. The org setting `customers.keys` (`fp settings set`) replaces steps 2 to 4 with fields of your own, and re-reads the last 30 days when it changes.
 
 ## Where customers show up
 

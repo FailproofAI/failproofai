@@ -1,21 +1,24 @@
 /**
  * Which of the caller's own event fields names their customer.
  *
- * Cloud reads `account_id`, then `customer_id`, from every event. An agent that
- * already carries its customer under a name of its own (`tenantId`,
- * `org.id`, ...) says so once:
+ * Cloud reads `customer` first, then the event's own `customer_id`,
+ * `tenant_id` and `account_id`. `customer` is the field this SDK writes for a
+ * customer YOU configured, so what you configured always wins over whatever
+ * else the event carries. An agent whose events name their customer under a
+ * field of their own (`user_id`, `org.id`, ...) says so once:
  *
  * ```ts
- * configure({ customerField: "tenant_id" });
+ * configure({ customerField: "user_id" });
  * ```
  *
- * or with `FAILPROOFAI_CUSTOMER_FIELD=tenant_id`, and every event whose own
- * fields hold a value there also carries it as `customer_id`. A dotted name
+ * or with `FAILPROOFAI_CUSTOMER_FIELD=user_id`, and every event whose own
+ * fields hold a value there also carries it as `customer`. A dotted name
  * reaches into a nested field (`meta.tenant.id`). The field itself stays on
- * the event as it was.
+ * the event as it was, and so do the event's own `customer_id`, `tenant_id`
+ * and `account_id`.
  *
- * An event that already names a customer (`customer_id` or `account_id`) keeps
- * it; the configured field comes next, then `session({ customerId })`.
+ * The order, on each event: a `customer` the call passes itself; else the
+ * configured field; else `session({ customer })`.
  *
  * Held in the process-wide settings (./shared.ts), like the environment, so
  * two copies of the SDK in one process agree.
@@ -82,16 +85,14 @@ export function customerFrom(fields: Record<string, unknown>): string | null {
 }
 
 /**
- * The customer an event is for, from its whole payload (the named fields and the
- * extras): its own `account_id` / `customer_id` when it carries either key (a
- * number as its digits; null names none), else the configured customer field,
- * else the session's. One rule for the event itself (`stampCustomer`) and for
- * the closing events an open run gets at exit.
+ * The customer this SDK writes as `customer` for an event, from its whole
+ * payload (the named fields and the extras): a `customer` the call passed
+ * itself (a number as its digits; null names none), else the configured
+ * customer field, else the session's. One rule for the event itself
+ * (`stampCustomer`) and for the closing events an open run gets at exit.
  */
 export function customerFor(payload: Record<string, unknown>): string | null {
-  if ("account_id" in payload || "customer_id" in payload) {
-    return idOf(payload.account_id) ?? idOf(payload.customer_id);
-  }
+  if ("customer" in payload) return idOf(payload.customer);
   return customerFrom(payload) ?? context.accountId();
 }
 
@@ -102,12 +103,14 @@ function idOf(value: unknown): string | null {
 }
 
 /**
- * Write `customer_id` on a built event that names no customer of its own, read
- * against the COMPLETE payload, so a configured path like `input.tenant.id`
- * reaches the named fields too, not only the extras.
+ * Write `customer` on a built event, read against the COMPLETE payload, so a
+ * configured path like `input.tenant.id` reaches the named fields too, not only
+ * the extras. A `customer` the call passed itself is kept; the event's own
+ * `customer_id` / `tenant_id` / `account_id` are left as they are, since Cloud
+ * reads `customer` before them.
  */
 export function stampCustomer(event: Record<string, unknown>): void {
-  if ("account_id" in event || "customer_id" in event) return;
+  if ("customer" in event) return;
   const customer = customerFrom(event) ?? context.accountId();
-  if (customer !== null) event.customer_id = customer;
+  if (customer !== null) event.customer = customer;
 }

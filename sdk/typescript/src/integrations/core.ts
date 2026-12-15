@@ -1114,7 +1114,7 @@ export class RunTracker {
     };
     this.runs.delete(key);
     this.evict(this.runs);
-    // The customer its agent_start carries: an `account_id` or `customer_id` the adapter passed
+    // The customer its agent_start carries: a `customer` the adapter passed
     // (the customer field, or the bound one); its exit closers name the same.
     // (emitNow drops a null field, so it is left out here too.)
     const sent = Object.fromEntries(Object.entries({ goal, ...fields }).filter(([, v]) => v !== null && v !== undefined));

@@ -531,9 +531,10 @@ export class EventNamespace {
   }
 
   /**
-   * Submit a built event, after naming its customer from the WHOLE payload: its
-   * own `customer_id` / `account_id`, else the configured customer field (which
-   * may point into a named field such as `input`), else the session's.
+   * Submit a built event, after naming its customer from the WHOLE payload: a
+   * `customer` the call passed, else the configured customer field (which may
+   * point into a named field such as `input`), else the session's, written as
+   * `customer`.
    */
   private emit(event: Record<string, unknown>): void {
     stampCustomer(event);

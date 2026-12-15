@@ -198,18 +198,27 @@ export interface SessionOptions {
   agentId?: string;
   /**
    * Which of YOUR customers the run serves. Every event in the scope carries it
-   * as `customer_id` (unless the call names its own, as `customer_id` or `account_id`), and FailproofAI Cloud
-   * shows and filters sessions, evaluations, issues and audit findings by it.
+   * as `customer` (unless the call passes a `customer` of its own, or
+   * `configure({ customerField })` finds one in the event). FailproofAI Cloud
+   * reads `customer` before anything else the event carries, and shows and
+   * filters sessions, evaluations, issues and audit findings by it.
    */
+  customer?: string;
+  /** The older name for `customer`. */
   customerId?: string;
 }
 
 function withAccountOption(store: Store, options: SessionOptions): Store {
-  if (options.customerId === undefined) return store;
-  if (typeof options.customerId !== "string" || options.customerId.trim() === "") {
-    throw new Error("customerId must be a non-empty string");
+  const { customer, customerId } = options;
+  if (customer !== undefined && customerId !== undefined && customer !== customerId) {
+    throw new Error("pass customer or its older name customerId, not both");
   }
-  return context.withAccountBound(store, options.customerId);
+  const chosen = customer ?? customerId;
+  if (chosen === undefined) return store;
+  if (typeof chosen !== "string" || chosen.trim() === "") {
+    throw new Error("customer must be a non-empty string");
+  }
+  return context.withAccountBound(store, chosen);
 }
 
 /** The handle `session.open()` returns. Disposing it unwinds the binding. */

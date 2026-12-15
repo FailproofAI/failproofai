@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- Customers are called `customer` everywhere, and what you configure wins. The daemon's `failproofai harness set-customer` now stamps `customer` (was `customer_id`), which FailproofAI Cloud reads before the event's own `customer_id`, `tenant_id` and `account_id`, so the harness's customer beats any customer field an event already carries. Those fields are left as they are. An event that carries its own `customer` keeps it. Needs the Cloud release that reads `customer` (agenteye #2496).
+
+### Docs
+
+- Customers: a "Which field wins" section (`customer`, then `customer_id`, `tenant_id`, `account_id`); the SDK references use `session(customer=...)` / `session({ customer })`.
+
 ## 1.0.21 — 2026-12-04
 
 ### Features

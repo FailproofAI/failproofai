@@ -1,20 +1,21 @@
 """Which of the caller's own event fields names their customer.
 
-Cloud reads `account_id`, then `customer_id`, from every event. An agent that
-already carries its customer under a name of its own (`tenant_id`,
-`org.id`, ...) says so once::
+Cloud reads `customer` first, then the event's own `customer_id`,
+`tenant_id` and `account_id`. `customer` is the field this SDK writes for a
+customer YOU configured, so what you configured always wins over whatever else
+the event carries. An agent whose events name their customer under a field of
+their own (`user_id`, `org.id`, ...) says so once::
 
-    failproofai_sdk.configure(customer_field="tenant_id")
+    failproofai_sdk.configure(customer_field="user_id")
 
-or with `FAILPROOFAI_CUSTOMER_FIELD=tenant_id`, and every event whose own
-fields hold a value there also carries it as `customer_id`. A dotted name
-reaches into a nested field (`meta.tenant.id`). The field itself stays on the
-event as it was.
+or with `FAILPROOFAI_CUSTOMER_FIELD=user_id`, and every event whose own fields
+hold a value there also carries it as `customer`. A dotted name reaches into a
+nested field (`meta.tenant.id`). The field itself stays on the event as it was,
+and so do the event's own `customer_id`, `tenant_id` and `account_id`.
 
-An event that already names a customer (`customer_id` or `account_id`) keeps
-it; the configured field comes next, then `session(customer_id=...)`.
-The field is looked up in the complete event, named fields such as `input`
-included, not only the extras.
+The order, on each event: a `customer=` the call passes itself; else the
+configured field; else `session(customer=...)`. The field is looked up in the
+complete event, named fields such as `input` included, not only the extras.
 """
 
 import math
@@ -92,12 +93,14 @@ def customer_from(fields: dict) -> "str | None":
 
 
 def stamp(entry: dict, session_customer: "str | None") -> None:
-    """Write `customer_id` on a built event that names no customer of its own:
-    the configured field, looked up in the complete event, else the session's."""
-    if "customer_id" in entry or "account_id" in entry:
+    """Write `customer` on a built event: the configured field, looked up in the
+    complete event, else the session's. A `customer` the call passed itself is
+    kept. The event's own `customer_id` / `tenant_id` / `account_id` are left as
+    they are: Cloud reads `customer` before them."""
+    if "customer" in entry:
         return
     customer = customer_from(entry)
     if customer is None:
         customer = session_customer
     if customer is not None:
-        entry["customer_id"] = customer
+        entry["customer"] = customer

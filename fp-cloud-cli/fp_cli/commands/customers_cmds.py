@@ -1,7 +1,7 @@
 """customers — the org's OWN customers, as its sessions name them.
 
 Many teams run one fleet of agents for many customers of their own and put the
-customer in each event (`account_id`, `customer_id`, or a field the org picks in
+customer in each event (`customer`, `customer_id`, or a field the org picks in
 settings > customers). FailproofAI Cloud maps every session to that
 customer; these commands read the map. Filter sessions and evaluations by one
 with `fp sessions --customer <id>` and `fp evals --customer <id>`.
@@ -35,8 +35,8 @@ def customers(
     ended with an error, its open issues, and when it was last seen. The footer says how
     many sessions named no customer at all.
 
-    Needs `events:read` or `evaluations:read`. With `--json`: `{"accounts": [...], "totals":
-    {...}, "from", "to"}` — each account `{id, name, sessions, errored_sessions,
+    Needs `events:read` or `evaluations:read`. With `--json`: `{"customers": [...], "totals":
+    {...}, "from", "to"}` — each customer `{id, name, sessions, errored_sessions,
     open_issues, first_seen, last_seen}`.
 
     Examples:
@@ -52,7 +52,7 @@ def customers(
     validate_choice(sort, ("recent", "sessions"), flag="--sort")
     validate_limit(limit)
     frm, to = resolve_dates(since, ts_from, ts_to)
-    data = api.list_customer_accounts(
+    data = api.list_customers(
         cctx,
         ts_from=frm,
         ts_to=to,
@@ -65,34 +65,34 @@ def customers(
     if state.json:
         output.emit_json(data)
         return
-    accounts = data.get("accounts", [])
-    output.render_customers(accounts, sort=sort)
-    output.customers_footer(len(accounts), data.get("totals"))
+    customers = data.get("customers", [])
+    output.render_customers(customers, sort=sort)
+    output.customers_footer(len(customers), data.get("totals"))
 
 
-#: Literal routes under /api/accounts/ that win over /api/accounts/{id} on the
+#: Literal routes under /api/customers/ that win over /api/customers/{id} on the
 #: server: `show status` would print the coverage report as a customer.
 RESERVED_IDS = frozenset({"status", "directory", "backfill"})
 
 
 def customers_show(
     ctx: typer.Context,
-    account_id: str = typer.Argument(..., help="The customer id."),
+    customer: str = typer.Argument(..., help="The customer id."),
     since: Optional[str] = typer.Option(None, "--since", help=f"Relative window from now: {', '.join(dates.SINCE_CHOICES)}. Omitted: the last 30 days."),
     ts_from: Optional[str] = typer.Option(None, "--from", help="Custom-range start, ISO-8601 UTC. Overrides --since."),
     ts_to: Optional[str] = typer.Option(None, "--to", help="Custom-range end, ISO-8601 UTC. Overrides --since."),
 ) -> None:
     """Show one customer: its sessions, errors, open issues, and the agents that served it."""
-    if account_id in RESERVED_IDS:
+    if customer in RESERVED_IDS:
         raise typer.BadParameter(
-            f"'{account_id}' is an API route, not a customer: it cannot be shown by id. "
-            f"Find it with `fp customers --search {account_id}`.",
+            f"'{customer}' is an API route, not a customer: it cannot be shown by id. "
+            f"Find it with `fp customers --search {customer}`.",
             param_hint="CUSTOMER_ID",
         )
     state: AppState = ctx.obj
     cctx = require_auth(state)
     frm, to = resolve_dates(since, ts_from, ts_to)
-    data = api.get_customer_account(cctx, account_id, ts_from=frm, ts_to=to)
+    data = api.get_customer(cctx, customer, ts_from=frm, ts_to=to)
     if state.json:
         output.emit_json(data)
         return
@@ -103,7 +103,7 @@ def customers_status(ctx: typer.Context) -> None:
     """Which payload keys name a customer, how many recent sessions named one, and the history re-read."""
     state: AppState = ctx.obj
     cctx = require_auth(state)
-    data = api.customer_accounts_status(cctx)
+    data = api.customers_status(cctx)
     if state.json:
         output.emit_json(data)
         return

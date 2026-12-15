@@ -23,6 +23,7 @@
 ### Dependencies
 
 - Pin cross-spawn 7.1.2 for GHSA-w3gc-668g-rf8f and minimatch 11.0.10 for GHSA-3924-r96c-gp9w, in the root package and the TypeScript SDK, and update the Python SDK's locked filelock to 4.3.3 for the 30 advisories fixed by 4.3.0, so the Supply Chain OSV-Scanner gate passes again (#1134)
+- Bump dev dependencies `jsdom` to 31.2.0, `lucide-react` to 1.90.0, `posthog-node` to 6.9.0, `@tanstack/react-virtual` to 3.14.34 and `@anthropic-ai/sdk` to 1.20.0, and the `fp` CLI's locked `posthog` to 8.16.1, taking Dependabot's #1162, #1163, #1164, #1166, #1169 and #1171 in one change (#1175)
 
 ## 1.0.20 — 2026-12-03
 

@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.23 — 2026-12-15
 
 ### Fixes
 
-- The daemon reports the version it was released as. 1.0.21 and 1.0.22 were tagged without bumping the repository's version, so their `failproofaid --version`, and the version the daemon reports to Cloud, said 1.0.20; the npm packages and the code were the released ones. A release now builds the daemon as the version it publishes (the release tag, or the branch's version for a beta run), whatever `Cargo.toml` says, and checks the built binary reports it. The repository moves to 1.0.23.
+- The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
 
 ## 1.0.22 — 2026-12-15
 

@@ -53,6 +53,12 @@ export interface Identity {
 export interface Store {
   readonly sessionId: string | null;
   readonly agentStack: readonly string[];
+  /**
+   * Which of the caller's OWN customers the run serves, bound by
+   * `session({ customerId })`. Every event in scope carries it as `customer_id`
+   * unless the call names one. Absent = none.
+   */
+  readonly accountId?: string | null;
 }
 
 export const EMPTY_STORE: Store = Object.freeze({
@@ -104,12 +110,21 @@ export function snapshot(): Store {
   return read();
 }
 
+/** The customer bound by `session({ customerId })`, or null. */
+export function accountId(): string | null {
+  return read().accountId ?? null;
+}
+
 export function withSessionBound(store: Store, sid: string): Store {
-  return { sessionId: sid, agentStack: store.agentStack };
+  return { ...store, sessionId: sid };
+}
+
+export function withAccountBound(store: Store, account: string): Store {
+  return { ...store, accountId: account };
 }
 
 export function withAgentPushed(store: Store, aid: string): Store {
-  return { sessionId: store.sessionId, agentStack: Object.freeze([...store.agentStack, aid]) };
+  return { ...store, agentStack: Object.freeze([...store.agentStack, aid]) };
 }
 
 /** Run `fn` with `store` bound. The clean form: nothing to unwind, ever. */
@@ -178,7 +193,7 @@ export function withAgentDiscarded(store: Store, aid: string): Store {
   for (let i = stack.length - 1; i >= 0; i -= 1) {
     if (stack[i] === aid) {
       return {
-        sessionId: store.sessionId,
+        ...store,
         agentStack: Object.freeze([...stack.slice(0, i), ...stack.slice(i + 1)]),
       };
     }

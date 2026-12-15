@@ -13,6 +13,7 @@
 
 pub mod config;
 pub mod cursor;
+pub mod customers;
 pub mod delivery;
 pub mod extra_paths;
 pub mod filetail;

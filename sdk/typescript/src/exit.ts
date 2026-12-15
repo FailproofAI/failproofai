@@ -18,11 +18,32 @@
  * nothing — the runs it would close are still running.
  */
 
+import * as context from "./context.js";
+
 /** Something still open when the process exits, and how to close it. */
 export interface OpenItem {
   /** When it opened, in the event clock's microseconds (`clock.ts`). */
   opened: number;
+  /**
+   * The customer (`session({ customerId })`) it opened under, or null.
+   * Its closing events carry this one, not whatever happens to be bound where
+   * the process exits: that is another run's customer, or none.
+   */
+  account: string | null;
   close(exitCode: number): void;
+}
+
+/**
+ * The customer an event's `account_id` names, as an exit item records it: a
+ * string as it is, a finite number as its decimal string (ingest reads
+ * `42` and `"42"` as the same customer), anything else (null included) as no
+ * customer. Null is still recorded, so the item closes with none rather than
+ * with whatever is bound where the process exits.
+ */
+export function accountOf(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
 }
 
 /** Returns what its owner still has open. Called once, at exit. */
@@ -86,7 +107,7 @@ export function runExitClosers(exitCode: number): void {
   items.sort((a, b) => b.opened - a.opened);
   for (const item of items) {
     try {
-      item.close(exitCode);
+      context.runWith({ ...context.snapshot(), accountId: item.account }, () => item.close(exitCode));
     } catch {
       // Swallowed: an exception thrown inside `process.on("exit")` prints a
       // stack into the host's stderr and would skip the final flush.

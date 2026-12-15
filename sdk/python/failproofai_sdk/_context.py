@@ -39,6 +39,12 @@ _SESSION_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 _AGENT_STACK: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "failproofai_sdk_agent_stack", default=()
 )
+# Which of the caller's OWN customers the run serves (FailproofAI Cloud reads it
+# as the session's customer account). Bound by `session(customer_id=...)`; every
+# event emitted in scope carries it as `customer_id` unless the call names one.
+_ACCOUNT_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "failproofai_sdk_account_id", default=None
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +92,19 @@ def parent_agent_id() -> str | None:
 
 def bind_session(sid: str) -> contextvars.Token:
     return _SESSION_ID.set(sid)
+
+
+def account_id() -> str | None:
+    """The customer bound by `session(customer_id=...)`, or None."""
+    return _ACCOUNT_ID.get()
+
+
+def bind_account(account: str) -> contextvars.Token:
+    return _ACCOUNT_ID.set(account)
+
+
+def restore_account(account: str | None) -> None:
+    _ACCOUNT_ID.set(account)
 
 
 def push_agent(aid: str) -> contextvars.Token:
@@ -178,7 +197,7 @@ def restore(snap: Snapshot) -> tuple[contextvars.Token, contextvars.Token]:
     return (_SESSION_ID.set(sid), _AGENT_STACK.set(stack))
 
 
-def discard(tokens: tuple[contextvars.Token, contextvars.Token] | None) -> None:
+def discard(tokens: tuple[contextvars.Token, ...] | None) -> None:
     if tokens is None:
         return
     for token in reversed(tokens):
@@ -206,10 +225,12 @@ def propagate(fn: Callable[..., Any]) -> Callable[..., Any]:
     stack into the next.
     """
     snap = snapshot()
+    # The customer bound by `session(customer_id=...)` travels with the identity.
+    account = _ACCOUNT_ID.get()
 
     @functools.wraps(fn)
     def _failproofai_propagated(*args: Any, **kwargs: Any) -> Any:
-        tokens = restore(snap)
+        tokens = restore(snap) + (_ACCOUNT_ID.set(account),)
         try:
             return fn(*args, **kwargs)
         finally:

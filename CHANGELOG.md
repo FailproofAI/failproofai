@@ -8,6 +8,7 @@
 
 ### Dependencies
 
+- Update Vite to 8.1.7 (root) and 8.3.7 (TypeScript SDK) for GHSA-p4f5-76q4-ffq7.
 - Update locked semver 6 to 6.3.2 in the root package and semver 7 to 7.8.6 in the root package and TypeScript SDK for GHSA-rfgr-cjwv-66j6.
 
 ## 1.0.22 — 2026-12-15

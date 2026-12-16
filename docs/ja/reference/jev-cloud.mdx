@@ -1,80 +1,80 @@
 ---
-title: "FailproofAI Cloud 経由の Jev"
-description: "Jev ポリシーレビューのためのクラウドマシンキー、接続状態、制限、およびフェイルバック動作。"
+title: "FailproofAI Cloud を通じた Jev"
+description: "ライブ Jev ポリシーレビューのためのクラウドマシンキー、接続状態、制限、および障害時の動作。"
 icon: "cloud"
 ---
 
-これは [Jev ポリシー](/ja/policies/jev) のクラウドルートリファレンスです。TypeSafe のクラシファイアである Jev は、各ツール呼び出しを実際のリクエスト内容と照合し、ポリシーに代わってではなくポリシーと並行して判定を返します。**FailproofAI Cloud** を通じると、接続済みのマシンは既存の接続キーでそのまま Jev を使用できます。TypeSafe アカウント不要、追加のキー不要、エンドポイントの設定も不要です。各呼び出しは組織の既存プランの利用枠から課金されます。
+これは [Jev ポリシー](/ja/policies/jev) の Cloud ルートリファレンスです。TypeSafe の分類器である Jev は、各ツール呼び出しを実際に要求した内容と照合し、ポリシーの代わりにではなく、ポリシーと並行して判定します。**FailproofAI Cloud** を通じると、接続済みのマシンは既に使用しているキーでそのまま Jev を利用できます。TypeSafe アカウント不要、2つ目のキー不要、設定が必要なエンドポイントもありません。各呼び出しは、組織の既存プランの利用枠から課金されます。
 
-Jev の動作はすべて [bring-your-own-key セットアップ](/ja/reference/jev-providers) と同じです。ハードポリシーは最終的なままで、レビュー可能なポリシーの deny は Jev がまさにその懸念事項について照会された場合にのみ解除され、いかなる失敗もその呼び出しの正規表現結果へのフォールバックになります。
+Jev の動作は [独自キーを使用するセットアップ](/ja/reference/jev-providers) と完全に同じです。ハードポリシーは最終的であり、レビュー可能なポリシーの deny は Jev がまさにその懸念事項について問い合わせた場合にのみ解除されます。また、いかなる障害も該当呼び出しの正規表現結果へのフォールバックとなります。
 
 <Note>
-**failproofai 1.0.8-beta.0** 以降が必要です。1.0.7 には Jev がありません（1.0.7 ベータより後にソートされますが）。Jev の設定がない場合、変化はありません。フックは従来どおり正規表現ポリシーを実行します。
+**failproofai 1.0.8-beta.0** 以降が必要です。1.0.7 には Jev がありません（1.0.7 ベータより後にソートされますが）。Jev の設定がない場合は何も変わりません。フックは従来通り正規表現ポリシーを実行します。
 </Note>
 
-## 開始前の準備
+## 開始前に
 
-エージェントが動作するマシンに Failproof AI をインストールし、フックを[対応ハーネス](/ja/reference/harnesses)に接続します。ゼロから始める場合は、[クイックスタート](/ja/start/quickstart)のフックインストールまでの手順に従ってください。インストール済みの CLI を `failproofai --version` で確認し、Jev より前のバージョンであれば更新してください。また、マシンキーを作成するために組織の **settings → api keys** ページへのアクセスが必要です。
+エージェントが実行されるマシンに Failproof AI をインストールし、フックを[対応ハーネス](/ja/reference/harnesses)にアタッチします。ゼロから始める場合は、フックインストールまで[クイックスタート](/ja/start/quickstart)の手順に従ってください。インストール済みの CLI を `failproofai --version` で確認し、Jev より前のバージョンであれば更新してください。マシンキーを作成するために、組織の **settings → api keys** ページへのアクセスも必要です。
 
-Jev は `PreToolUse` または `PermissionRequest` ゲートで指定されたツール呼び出しをレビューします。セッション内のすべてのイベントをレビューするわけではありません。Jev がポリシーの deny を解除する動作を確認するには、[reviewable](/ja/policies/authority) とマークされたポリシーがインストールされている必要があります。その他のポリシーの deny は最終的なままです。
+Jev は `PreToolUse` または `PermissionRequest` ゲートで指定されたツール呼び出しをレビューします。セッション内のすべてのイベントをレビューするわけではありません。Jev がポリシーの deny を解除するのを確認するには、[reviewable](/ja/policies/authority) とマークされたポリシーがインストールされている必要があります。その他のポリシーの deny はすべて最終的です。
 
-## 有効化する
+## 有効にする
 
-1. **Jev 付きキーを作成します。** FailproofAI Cloud ダッシュボードで **settings → api keys** を開き、**new key** フォームで **a machine running failproofai** を選択します。これにより、マシンに必要な3つの権限が付与されます。`events:add`（アクティビティの送信）、`policies:pull`（ポリシーの受信）、`jev:evaluate`（Jev、組織のプランから課金）です。キーは他の2つなしに `jev:evaluate` のみを持つことはできません。
-2. **そのキーでマシンを接続します。** プロンプトで使い捨てシークレットを読み取り、次のセットアップコマンド全体を実行します。
+1. **Jev 付きキーを作成します。** FailproofAI Cloud ダッシュボードで **settings → api keys** を開き、**new key** フォームで **a machine running failproofai** を選択します。これにより、マシンに必要な3つの権限が付与されます。`events:add`（アクティビティの送信）、`policies:pull`（ポリシーの受信）、`jev:evaluate`（Jev、組織のプランから課金）です。キーは他の2つなしに `jev:evaluate` を持つことはできません。
+2. そのキーで**マシンを接続します**。プロンプトでワンタイムシークレットを読み取り、完全なセットアップコマンドを実行します。
 
    ```bash
    read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
    failproofai config
    ```
 
-   `failproofai config` はデーモンをインストールし、検出されたエージェント CLI のフックを接続し、マシンを接続します。環境変数を使うことで、キーがコマンドの引数やシェルの履歴に残りません。ハーネスを後からインストールした場合は、[明示的に接続してください](/ja/start/quickstart)。
+   `failproofai config` はデーモンをインストールし、検出されたエージェント CLI 用のフックをアタッチし、マシンを接続します。環境変数により、キーがコマンドの引数やシェル履歴に残らないようにします。ハーネスを後でインストールした場合は、[明示的にアタッチ](/ja/start/quickstart)してください。
 
-   組織がホスト型ではなく独自の FailproofAI Cloud を運用している場合は、そのアドレスを追加します。`--url https://<your dashboard host>`（または `FAILPROOFAI_CLOUD_URL` をエクスポート）。指定しない場合、キーはホスト型サービスに対して検証され、接続が失敗します。そのホストの証明書がプライベート CA から発行されている場合は、`NODE_EXTRA_CA_CERTS` だけでなく、マシンのシステムトラストストアに CA をインストールしてください（例：`update-ca-certificates` を使用）。イベントを送信しポリシーを取得するデーモンはシステムストアを読み取ります。[トラブルシューティング](/ja/reference/troubleshooting)を参照してください。
+   組織がホスト型ではなく独自の FailproofAI Cloud を運用している場合は、そのアドレスを追加します: `--url https://<your dashboard host>`（または `FAILPROOFAI_CLOUD_URL` をエクスポート）。指定しないと、キーはホスト型サービスに対して検証され、接続が失敗します。そのホストの証明書がプライベート CA からの場合は、`NODE_EXTRA_CA_CERTS` にのみ設定するのではなく、マシンのシステムトラストストアに CA をインストールしてください（例: `update-ca-certificates` を使用）。イベントを送信してポリシーを取得するデーモンはシステムストアを読み取ります。[トラブルシューティング](/ja/reference/troubleshooting)を参照してください。
 
-以上です。接続するとキーが保存され、マシンに Jev の設定が**まだない**場合、FailproofAI Cloud 用の設定が書き込まれます。マシンの最初のデプロイメント（約30秒以内）から、FailproofAI Cloud がモードを設定します。Jev ポリシーがデプロイされている間は `enforce`、デプロイされていない場合は `off`（[モードの設定主体](#モードの設定主体)を参照）。出力にはその旨が表示されます。
+以上です。接続するとキーが保存され、マシンに Jev の設定が**まだない**場合は、FailproofAI Cloud 用の設定が書き込まれます。マシンの最初のデプロイ（約30秒以内）から、FailproofAI Cloud がモードを設定します: Jev ポリシーがデプロイされている間は `enforce`、いずれもデプロイされていない場合は `off`（[モードの設定主体](#モードの設定主体)を参照）。出力にその旨が表示されます。
 
 ```text
   Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
 ```
 
-FailproofAI Cloud がデプロイするチェックはクラウド上で実行されます。マシン上に独自のチェックを追加するには、パックをインストールします。
+FailproofAI Cloud がデプロイするチェックは Cloud 上で実行されます。マシン上に独自のチェックを追加するには、パックをインストールします:
 
 ```bash
 failproofai policies add FailproofAI/jev-policies
 ```
 
-**`--no-transcripts` を使って接続した場合、Jev は有効になりません。** Jev は確認した各ツール呼び出しと直近のプロンプトを FailproofAI Cloud に送信しますが、これは決定のみの送信を求められた接続が送信できる量を超えています。キーは引き続き保存され、出力には Jev が利用可能であること、およびオンにする方法が表示されます。
+**`--no-transcripts` を指定した場合、接続しても Jev は有効になりません。** Jev は確認した各ツール呼び出しと直近のプロンプトを FailproofAI Cloud に送信します。これは、決定のみの接続が送信を求められる以上のものです。キーは引き続き保存され、Jev が利用可能であることと有効にする方法が出力に表示されます:
 
 ```bash
 failproofai jev setup --provider failproofai
 ```
 
-これは FailproofAI Cloud 経由の Jev を**オフ**にもします。FailproofAI Cloud 経由で Jev を実行する `jev.json`（トランスクリプトを有効にした以前の接続で残されたもの）は `config --disconnect` と同じルールで削除され、出力にはこのマシンで FailproofAI Cloud 経由の Jev がオフのままであることが表示されます。独自の Jev エンドポイント用の `jev.json` はそのまま残り、`--mode off` でオフにした FailproofAI Cloud のものも同様です。
+これは FailproofAI Cloud を通じた Jev を**オフ**にもします。FailproofAI Cloud を通じて Jev を実行する `jev.json`（トランスクリプトを有効にした以前の接続で残されたもの）は、`config --disconnect` が使用するのと同じルールによって削除されます。出力には、このマシン上の FailproofAI Cloud 経由の Jev がオフのままになることが表示されます。独自の Jev エンドポイント用の `jev.json` はそのまま残り、オフに切り替えた（`--mode off`）FailproofAI Cloud のものも同様です。
 
 <Warning>
-接続は既存の `~/.failproofai/jev.json` を**絶対に上書きしません**。すでに独自の Jev エンドポイントを使用している場合、それが引き続き使用され、出力にはファイルが設定どおりに残されたことが表示されます。そのファイルで Jev がオフになっている場合（拒否またはオフに切り替えられた場合）は、その旨と修正方法も表示されます。そのマシンを FailproofAI Cloud に切り替えるには、`failproofai jev setup --provider failproofai` を実行してください。
+接続は既存の `~/.failproofai/jev.json` を**絶対に上書きしません**。すでに独自の Jev エンドポイントを使用している場合は引き続き使用され、出力にはファイルが設定済みのまま残されたことが表示されます。また、そのファイルが Jev をオフにしている場合（拒否またはオフに切り替え済み）はその旨と修正方法が表示されます。そのマシンを FailproofAI Cloud に切り替えるには、`failproofai jev setup --provider failproofai` を実行します。
 </Warning>
 
 ## モードの設定主体
 
-FailproofAI Cloud に接続されたマシンでは、**FailproofAI Cloud が Jev モードを設定します**。マシン側では何も設定しません。
+FailproofAI Cloud に接続されたマシンでは、**FailproofAI Cloud が Jev モードを設定します**。マシン側では何も設定しません:
 
-- **`enforce`**：Jev（または正規表現 + Jev）ポリシーがマシンにデプロイされている間：それらのポリシーが対象とするエージェントからのゲート済みツール呼び出しは FailproofAI Cloud に送信され、そこにインストールされたパックのチェックとともに照会されます。クラウドの Jev ポリシーが対象としていないエージェントからの呼び出しで、パック独自のチェックもない場合は、まったく送信されません。`enforce` モードでは、Jev 自身の deny チェックが呼び出しをブロックするとともに、レビューした正規表現の判定を解除します。
-- **`off`**：Jev ポリシーがデプロイされていない場合：`jev.json` の内容に関わらず、Jev はまったく機能しません。
+- Jev（または正規表現 + Jev）ポリシーがマシンにデプロイされている間は `enforce`: それらのポリシーがターゲットとするエージェントからのゲート対象ツール呼び出しは FailproofAI Cloud に送信され、そこにインストールされたパックのチェックとともに確認されます。Cloud の Jev ポリシーがターゲットとしないエージェントからの呼び出しで、独自のパックチェックもない場合は、まったく送信されません。`enforce` では、Jev 自身の deny チェックが呼び出しをブロックするとともに、レビューした正規表現の判定を解除します。
+- Jev ポリシーがない場合は `off`: `jev.json` の内容に関わらず、Jev は一切機能しません。
 
-Jev ポリシーを実際に適用する前に試すには、エフェクト **observe** でデプロイします。チェックは引き続き実行され、何が起こったかは **fix → activity** に **would-have** として記録されますが、呼び出しをブロックしたり解除したりすることはありません。`failproofai jev setup --mode` とローカルダッシュボードの **Settings → Jev** スイッチには、モードが FailproofAI Cloud によって管理されていることが表示され、変更はできません。`jev.json` はクラウドのチェックには使用されません（別のプロバイダーが指定されていても同様）。`failproofai config --disconnect` を実行すると、Jev はマシン自身の `jev.json` に戻ります。
+Jev ポリシーを実際に適用する前に試すには、effect を **observe** としてデプロイします。チェックは引き続き実行され、何が行われたかは **fix → activity** に **would-have** として記録されますが、呼び出しをブロックすることも解除することもありません。`failproofai jev setup --mode` とローカルダッシュボードの **Settings → Jev** スイッチには、モードが FailproofAI Cloud によって管理されていることが表示され、変更はできません。`jev.json` は Cloud のチェックには使用されません（別のプロバイダーを指定していても）。`failproofai config --disconnect` を実行すると、Jev はマシン自身の `jev.json` に戻ります。
 
-`failproofai jev status` には `Jev checks run on FailproofAI Cloud (mode: enforce)` と表示されます。また、各 `both` ポリシーをレビューするチェックも一覧表示されます。フリートページには、モードを持つマシンが照会できない理由が表示されます。
+`failproofai jev status` には `Jev checks run on FailproofAI Cloud (mode: enforce)` と表示されます。また、各 `both` ポリシーをレビューするチェックの名前も表示されます。フリートページには、マシンがモードを問い合わせできない理由が表示されます:
 
-- `transcripts_disabled`：マシンが `--no-transcripts` で接続されており、Jev が有効になっていません。
-- `jev_unconfigured`：マシンのキーに `jev:evaluate` が含まれていません。
-- `jev_rate_limited`：FailproofAI Cloud が組織の Jev レート制限により一部の呼び出しを拒否し、それらの呼び出しは正規表現ポリシーのみで判定されました。
-- `jev_unavailable`：連続して複数回の呼び出しが失敗したため、マシンは FailproofAI Cloud の Jev を1分間スキップしています。自動的にリトライします。
+- `transcripts_disabled`: マシンが `--no-transcripts` で接続されたため、Jev が有効になっていません。
+- `jev_unconfigured`: マシンのキーに `jev:evaluate` が含まれていません。
+- `jev_rate_limited`: FailproofAI Cloud が組織の Jev レート制限により一部の呼び出しを拒否し、それらの呼び出しは正規表現ポリシーのみで判定されました。
+- `jev_unavailable`: 連続して複数の呼び出しが失敗したため、マシンは FailproofAI Cloud の Jev を1分間スキップします。自動的に再試行します。
 
-FailproofAI Cloud が5秒以内に応答しない場合、Jev の障害時と同様に正規表現ポリシーのみで判定されます。3回連続して失敗すると、マシンは1分間ずつ照会を停止するため、クラウドの障害が各ツール呼び出しの速度を低下させません。
+FailproofAI Cloud が5秒以内に応答しない場合、Jev の障害時と同様に正規表現ポリシーのみで判定されます。3回連続して失敗すると、マシンは1分間ずつ問い合わせを停止します。これにより、Cloud の障害発生時にすべてのツール呼び出しが遅延しません。
 
-セッションの一時停止（`failproofai config --pause`）は、クラウド管理ポリシーを停止しないのと同様に、FailproofAI Cloud の Jev チェックを停止しません。ただし、マシンにインストールされたパックの Jev チェックは一時停止されます。
+セッションの一時停止（`failproofai config --pause`）は、Cloud 管理ポリシーを停止しないのと同様に、FailproofAI Cloud の Jev チェックを停止しません。マシンにインストールされたパックの Jev チェックは一時停止されます。
 
 ## 動作の確認
 
@@ -83,64 +83,64 @@ failproofai jev status
 failproofai jev test
 ```
 
-`status` はプロバイダーを **FailproofAI Cloud**、マシンが接続しているクラウドホスト、モード、キーのソースを **FailproofAI Cloud connection** として表示します（キー自体は表示されません）。FailproofAI Cloud の `jev.json` が存在するが Jev が実行できない場合、その理由が表示されます。
+`status` には、プロバイダーが **FailproofAI Cloud**、マシンが接続した Cloud ホスト、モード、キーのソースが **FailproofAI Cloud connection** として表示されます（キー自体は表示されません）。FailproofAI Cloud の `jev.json` が存在するが Jev が実行できない場合は、その理由が表示されます:
 
 | `status` の表示 | `status --json` | 意味 |
 | --- | --- | --- |
 | **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | マシンは接続されているが、Jev キーが保存されていません。キーに `jev:evaluate` がないか、接続時に確認できませんでした。`FAILPROOFAI_CLOUD_TOKEN` にキーを設定して `failproofai config` を再実行してください。権限がない場合は **machine** キーを使用してください。 |
-| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | このマシンに FailproofAI Cloud の接続がなく、Jev キーの帰属先がありません。 |
+| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | このマシンには Jev キーが属する FailproofAI Cloud 接続がありません。 |
 
-`failproofai config --disconnect` 後は FailproofAI Cloud の `jev.json` がなくなります（オフに切り替えたものは残ります）。そのため `status` は単に Jev がオフと報告します。`status --json` は、設定が存在しないか拒否された場合も含め、同じ情報（`provider: "failproofai"`、`keySource: "cloud"`、`cloudConnected`、`keyCarriesJev`）を返します。`permissions` は常に `jev.json` のものです。`credentials.json` に関する拒否がある場合は `credentialsPermissions` が追加され、1つのコマンドで修正できる場合は `fix` も追加されます。`test` は1件のライブリクエストを送信し、そのレイテンシと応答した Jev のバージョンを報告します。フックのタイムアウト後に応答が届いた場合（フックは `timeout` を記録）やチェック質問への回答が誤っている場合は、終了コード1で、タイトルにその旨が表示されます。
+`failproofai config --disconnect` 実行後、FailproofAI Cloud の `jev.json` はなくなります（オフに切り替えたものは保持）。そのため `status` は単純に Jev がオフとして報告します。`status --json` は同じ情報（`provider: "failproofai"`、`keySource: "cloud"`、`cloudConnected`、`keyCarriesJev`）を持ちます（設定が存在しない場合や拒否された場合も同様）。`permissions` は常に `jev.json` のものです。`credentials.json` に関する拒否がある場合は `credentialsPermissions` が追加され、1つのコマンドで修正できる場合は `fix` が追加されます。`test` はライブリクエストを1件送信し、レイテンシと応答した Jev のバージョンを報告します。フックタイムアウト後に応答が届いた場合（フックは `timeout` を記録）、またはチェック質問への回答が誤っている場合は、exit 1 となり、タイトルにその旨が表示されます。
 
-ローカルダッシュボードの **Settings → Jev** パネルにも **FailproofAI Cloud connection** が表示されます。マシンが所属する組織、およびキーに Jev が含まれているかどうかが確認できます。ネットワーク呼び出しなしで、マシン自身のファイルから読み取られます。
+ローカルダッシュボードの **Settings → Jev** パネルにも **FailproofAI Cloud connection** が表示されます。マシンが所属する組織と、キーに Jev が含まれているかどうかが確認できます。ネットワーク呼び出しなしに、マシン自身のファイルから読み取られます。
 
 ## 実際の呼び出しを確認する
 
-フックを接続したエージェントで新しいセッションを開始します。`README.md` のファイル読み取りツールを使用してタイトルを報告するよう指示します。セッションにそのツール呼び出しが含まれていることを確認し、`failproofai jev status` を再実行します。直近の評価済み呼び出しカウントが増加するはずです。[ローカルダッシュボード](/ja/reference/local-dashboard#review-policy-activity)の **Policies → Activity** を開いて、その呼び出しの Jev 判定とモードを確認します。クラウドでは、**fix → activity** に配信されたアクティビティの Jev 結果が表示されます。observe モードでは、判定は **would-have** として記録され、ポリシーの結果が引き続き呼び出しを決定します。解除は、reviewable なポリシーがマッチし、Jev がその名前付きチェックを解除した場合にのみ表示されます。
+フックが設定されたエージェントで新しいセッションを開始します。ファイル読み取りツールを使用して `README.md` を読み、タイトルを報告するよう要求します。セッションにそのツール呼び出しが含まれていることを確認し、`failproofai jev status` を再度実行します。最近の評価済み呼び出しカウントが増加しているはずです。[ローカルダッシュボード](/ja/reference/local-dashboard#review-policy-activity)の **Policies → Activity** を開き、その呼び出しの Jev 判定とモードを確認します。Cloud では **fix → activity** に配信済みアクティビティの Jev 結果が表示されます。observe モードでは、判定が **would-have** として記録され、ポリシー結果が引き続き呼び出しを判定します。解除は、reviewable ポリシーがマッチし、Jev がその指定チェックを解除した場合にのみ表示されます。
 
 ## ポリシーページに表示される内容
 
-マシンはすでにフックのアクティビティを FailproofAI Cloud に送信しています（`events:add`）。Jev が有効な場合、各ゲート済み呼び出しのレコードには、実行された評価器、Jev の判定、解除されたポリシー、フォールバックした理由（該当する場合）、レイテンシ、応答したモデルも含まれます。コマンドやプロンプトは含まれません（決定、コード、名前のみ）。クラウドの **fix → activity** では以下のように表示されます。
+マシンはすでにフックアクティビティを FailproofAI Cloud に送信しています（`events:add`）。Jev が有効な場合、各ゲート対象呼び出しのレコードには、使用された評価器、Jev の判定、解除されたポリシー、フォールバックした理由、レイテンシ、応答したモデルも含まれます。コマンドやプロンプトは含まれず、決定、コード、名前のみです。Cloud の **fix → activity** では:
 
-- Jev 自身の判定で決定された呼び出し（enforce モード）は **Jev** に帰属し、パックの判定チェックが決定した場合は、そのパック名とバージョンも記録されます。
-- observe モードでは、Jev の deny または warning は **would-have** として表示され、観察中のロールアウトの横に並びます。
-- Jev が解除したポリシー（observe モードでは解除したであろうポリシー）はポリシーごとにカウントされます。
-- Jev が関与した決定（ブロック、警告、解除、または observe モードの would-have）には、照会した各チェックとその結論が一覧表示されます。判定、理由（`not-detected`、`exempt`、`fired`、`op-requested` など）、証拠 `p`、`exempt` の回答、および各プローブの回答が含まれます。observe（監視）でデプロイされたポリシーのチェックも「監視中」と表示されますが、ブロックはしません。Jev は確率で回答するため、自由記述の理由はありません。単純な allow はカウントにまとめられ、このリストは含まれません。
+- Jev 自身の判定で決定された呼び出し（enforce モード）は **Jev** に帰属し、パックの判定チェックによるものであれば、そのパックとバージョンも記録に記載されます。
+- observe モードでは、Jev の deny または warning が **would-have** として表示され、観察中のロールアウトの横に並びます。
+- Jev が解除したポリシー（または observe モードで解除したであろうポリシー）はポリシーごとにカウントされます。
+- Jev が関与した決定（ブロック、警告、解除、または observe モードでの would-have）には、問い合わせた各チェックとその結論がリストされます。判定、理由（`not-detected`、`exempt`、`fired`、`op-requested` など）、証拠 `p`、`exempt` の回答、各プローブの回答が含まれます。observe（監視）でデプロイされたポリシーのチェックもリストされ、監視中とマークされます。これはブロックしません。Jev は散文ではなく確率で答えるため、フリーテキストの理由はありません。単純な allow はカウントにまとめられ、このリストは持ちません。
 
 ## Jev が応答できない場合
 
-以下のいずれの場合も、その呼び出しのポリシー結果へのフォールバックとなり、理由とともに記録されます。
+これらはすべてその呼び出しのポリシー結果へのフォールバックとなり、理由とともに記録されます:
 
 | 理由 | 原因 |
 | --- | --- |
 | `out-of-credits` | 組織がプランの利用枠を使い切りました。 |
-| `http-401`、`http-403` | キーが失効しているか、`jev:evaluate` が含まれていません。対応するキーで再接続してください。 |
-| `http-429` | FailproofAI Cloud が組織の Jev をレート制限しています。要求された待機時間（`Retry-After`、最大60秒）が終わるまで、マシンは何も送信せず、すべての呼び出しは即座にフォールバックします。そのようにブロックされた呼び出しは `http-429`、またはマシン自身のレート制限に先にブロックされた場合は `rate-limited` として記録されます。 |
-| `http-429`（日次制限） | 組織が日次 Jev 呼び出し数（**UTCで1日あたり10,000回**、FailproofAI Cloud の運用者が別の制限を設定していない限り）を使い切りました。カウントが00:00 UTCにリセットされるまで、すべての呼び出しがフォールバックします。マシンは最大1分に1回再試行するため、リセット後1分以内に検知します。`failproofai jev test` には「Daily Jev limit for this org reached; resets at 00:00 UTC.」と表示されます。 |
-| `http-422` | Jev がこの呼び出しのリクエストを拒否しました。通常、ツール呼び出しに Jev のトークン上限を超える密なテキスト（base64、hex、圧縮コードなど）が含まれているためです。この呼び出しは毎回フォールバックします。障害ではありません。 |
-| `http-502` | 現在 Jev が利用できません。 |
-| `http-503` | このクラウドは組織に Jev を提供できません。モデルゲートウェイがない、組織がまだプロビジョニングされていない、またはゲートウェイがダウンしています。管理者に問い合わせてください。フックは最大1分に1回再試行します。 |
+| `http-401`、`http-403` | キーが無効化されたか、`jev:evaluate` が含まれていません。対応するキーで再接続してください。 |
+| `http-429` | FailproofAI Cloud が組織に対して Jev のレート制限を適用しています。要求された待機時間（`Retry-After`、最大60秒）が終わるまで、マシンは何も送信せず、すべての呼び出しは即座にフォールバックします。この方法で保留された呼び出しは `http-429` として記録されます。マシン自身のレート制限が先に保留した場合は `rate-limited` として記録されます。 |
+| `http-429`（日次制限） | 組織が日次 Jev 呼び出し数を使い切りました: **1 UTC 日あたり10,000件**（FailproofAI Cloud の運営者が別の制限を設定していない限り）。カウントが 00:00 UTC にリセットされるまで、すべての呼び出しがフォールバックします。マシンは最大1分に1回再試行するため、1分以内にリセットを検知します。`failproofai jev test` には「Daily Jev limit for this org reached; resets at 00:00 UTC.」と表示されます。 |
+| `http-422` | Jev がこの呼び出しのリクエストを拒否しました。通常、ツール呼び出しに Jev のトークン予算を超える密なテキスト（base64、hex、圧縮コード）が含まれているためです。この呼び出しは毎回フォールバックします。これは障害ではありません。 |
+| `http-502` | Jev は現在利用できません。 |
+| `http-503` | この Cloud は組織に対して Jev を提供できません。モデルゲートウェイがない、組織がまだプロビジョニングされていない、またはゲートウェイがダウンしています。管理者に連絡してください。フックは最大1分に1回再試行します。 |
 | `http-404` | この FailproofAI Cloud はまだ Jev を提供していません。 |
-| `timeout` | `timeoutMs`（デフォルト3000）以内に応答がありませんでした。FailproofAI Cloud がマシンの Jev モードを設定している間は、待機時間は5000ミリ秒となり、`jev.json` の `timeoutMs` は使用されません。 |
-| `model-mismatch` | 1.13 以外のバージョンの Jev が応答しました。 |
+| `timeout` | `timeoutMs`（デフォルト3000）以内に応答がありませんでした。FailproofAI Cloud がマシンの Jev モードを設定している間、待機時間は5000ミリ秒となり、`jev.json` の `timeoutMs` は使用されません。 |
+| `model-mismatch` | バージョン 1.13 以外の Jev が応答しました。 |
 
 ## キーの保存場所と送信先
 
-- キーは `~/.failproofai/credentials.json`（`0600`、オーナーのみのディレクトリ）に1度保存され、他の FailproofAI Cloud の認証情報と並んでいます。このルートでは `jev.json` にキーは保存されません。そこに書き込まれたキーは設定を無効にします。
-- `credentials.json` にオーナー以外（グループまたはその他）の読み取りまたは書き込み権限がある場合、またはそのディレクトリがオーナー以外から**書き込み**可能な場合、ファイルは**拒否**されて読み取られず、修正するまで Jev はオフになります。ファイルに `chmod 600`、ディレクトリに `chmod 700`（または再接続してください。再接続するとファイルが `0600` で書き直され、ディレクトリがオーナーのみになります）。他者が読み取りのみできるディレクトリは問題ありません。書き込みができると、ファイルを差し替えられる可能性があります。
-- キーは、同じファイル内に同じ FailproofAI Cloud の**同じキー**によるポリシーまたはレポートの認証情報が存在する接続がマシン上にある間のみ有効です。接続なしで残されたキーは無視され、Jev はオフのままです。これは、古い failproofai の `config --disconnect` が Jev キーをそのまま残した場合（削除方法を知らないため）、または古い failproofai の `config --token` が別のキーで接続した場合（FailproofAI Cloud では別の組織に属する可能性がある）に発生します。Jev を再度オンにするには、**machine** キーで再接続してください。
-- キーは、検証されたクラウドオリジンにのみ送信されます。別の場所を指す `jev.json` は拒否されます。
-- **マシン上のエージェントはキーを読み取ることができます。** `credentials.json` はオーナーのみがアクセスでき、エージェントはそのオーナーとして実行されます。failproofai 自身のファイルを読み取ることは意図的に許可されています（変更のみが `block-failproofai-commands` によってブロックされます）。そのため、エージェントとこのファイルの間にあるのは `block-read-outside-cwd`（*reviewable* なポリシー）のみです。ホームディレクトリで開始したセッションからは何もありません。`jev:evaluate` を持つキーは、使用される場所から組織の Jev 利用枠（日次上限まで）を消費するため、マシンキーは他の支出に使う認証情報と同様に扱ってください。エージェントがキーを読み取った可能性がある場合は、**settings → api keys** で失効させ、新しいキーで再接続してください。
-- これはすべてグローバルファイルによって決まります。リポジトリはクラウドの Jev をオンにしたり、別の場所に向けたり、キーを提供したりすることはできません。また、このルートでは `FAILPROOFAI_JEV_API_KEY` は無視されます。
-- Jev が評価する各呼び出しに対して、1つのリクエストが FailproofAI Cloud に送信されます。内容は [bring-your-own-key ページ](/ja/reference/jev-providers#what-leaves-the-machine)に記載されたものです（シークレットは除去済み）。FailproofAI Cloud はそれを TypeSafe に転送し、ログに記録したり保持したりしません。
+- キーは `~/.failproofai/credentials.json`（`0600`、オーナーのみのディレクトリ）に1度だけ保存され、他の FailproofAI Cloud 認証情報と並んで格納されます。このルートでは `jev.json` にキーは保存されません。そこに書かれているキーは設定を無効にします。
+- `credentials.json` の権限が自分以外（グループまたはその他、読み取りまたは書き込み）にある場合、またはそのディレクトリに自分以外の**書き込み**権限がある場合、ファイルは**拒否**されて読み取られず、修正するまで Jev はオフになります。ファイルに `chmod 600`、ディレクトリに `chmod 700` を実行するか（または再接続してファイルを `0600` で書き直してディレクトリをオーナーのみにする）修正してください。他のユーザーが読み取りのみ可能なディレクトリは問題ありませんが、書き込み可能なディレクトリはファイルの置き換えを許可してしまいます。
+- キーは、同じ FailproofAI Cloud への同じキーを使用したポリシーまたはレポート認証情報と同じファイルにある接続が存在する間のみ有効です。接続なしで残された Jev キーは無視され、Jev はオフのままです。これは、古い failproofai の `config --disconnect` が Jev キーをそのまま残した場合（削除方法を知らないため）、または古い failproofai の `config --token` が別のキーで接続した場合（FailproofAI Cloud では別の組織に属する可能性がある）に発生します。Jev を再度有効にするには、**machine** キーで再接続してください。
+- キーは検証された Cloud オリジンにのみ送信されます。別の場所を指す `jev.json` は拒否されます。
+- **マシン上のエージェントはキーを読み取ることができます。** `credentials.json` はオーナーのみですが、エージェントはそのオーナーとして実行されます。failproofai 自身のファイルの読み取りは意図的に許可されています（変更のみが `block-failproofai-commands` によってブロックされます）。そのため、エージェントとこのファイルの間にあるのは `block-read-outside-cwd`（*reviewable* ポリシー）のみであり、ホームディレクトリで開始したセッションからは何もありません。`jev:evaluate` を持つキーは、使用場所に関わらず組織の Jev 利用枠（日次上限まで）を消費します。そのため、マシンキーは他の支出認証情報と同様に扱ってください。エージェントがキーを読み取った可能性がある場合は、**settings → api keys** で無効化し、新しいキーで再接続してください。
+- これはグローバルファイルのみで制御されます。リポジトリが Cloud Jev を有効にしたり、別の場所に向けたり、キーを提供したりすることはできません。また、このルートでは `FAILPROOFAI_JEV_API_KEY` は無視されます。
+- Jev が評価する各呼び出しに対して、1件のリクエストが FailproofAI Cloud に送信され、[独自キーページ](/ja/reference/jev-providers#what-leaves-the-machine)に記載された内容（シークレットはリダクト済み）が含まれます。FailproofAI Cloud はそれを TypeSafe に転送し、ログに記録したり保持したりしません。
 
 ## オフにする
 
-接続済みのマシンでは、FailproofAI Cloud がそのマシンに Jev ポリシーをデプロイしていない場合、Jev はオフです。クラウド側の Jev ポリシーを削除またはアーカイブしてください。
+接続済みマシンでは、FailproofAI Cloud が Jev ポリシーをデプロイしていない場合に Jev がオフになります。そこにある Jev ポリシーを削除またはアーカイブしてください。
 
 | コマンド | 結果 |
 | --- | --- |
-| FailproofAI Cloud でマシンの Jev ポリシーを削除する | 次のポーリング（約30秒後）でクラウドのモードが `off` になります。`jev.json` の内容に関わらず、Jev はまったく機能しなくなります。 |
-| `failproofai config --disconnect` | マシンを切断します。キーが削除され、`jev.json` が FailproofAI Cloud を指していてオフに切り替えられていない場合は `jev.json` も削除されます。独自エンドポイント用の `jev.json` はそのまま残ります。 |
+| FailproofAI Cloud でマシンの Jev ポリシーを削除する | Cloud のモードは次のポーリング時（約30秒後）に `off` になります。`jev.json` の内容に関わらず、Jev は一切機能しなくなります。 |
+| `failproofai config --disconnect` | マシンを切断します。キーが削除され、`jev.json` が FailproofAI Cloud を参照しているかつオフに切り替えていない場合は `jev.json` も削除されます。独自エンドポイント用の `jev.json` は残ります。 |
 
-次のツール呼び出しから、フックは従来どおり正規表現ポリシーのみを実行します。
+次のツール呼び出しから、フックは従来通り正規表現ポリシーを実行します。

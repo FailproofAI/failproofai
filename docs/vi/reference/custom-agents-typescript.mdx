@@ -4,24 +4,24 @@ description: "Configuration, the event catalog, the scopes and the framework ada
 icon: "square-js"
 ---
 
-Hướng dẫn toàn bộ những gì mỗi cài đặt, phương thức và trường làm cho TypeScript SDK. Nếu bạn đang tích hợp lần đầu tiên, hãy bắt đầu với hướng dẫn — trang này dành để tra cứu.
+Tìm hiểu chi tiết về mọi cài đặt, phương thức và trường trong TypeScript SDK. Nếu bạn đang tích hợp lần đầu tiên, hãy bắt đầu với hướng dẫn — trang này dành cho tra cứu.
 
 <Columns cols={2}>
   <Card title="Custom agents guide" icon="code" href="/vi/start/integrations/custom-agents">
-    Cài đặt, tích hợp, các phương thức sự kiện, một ví dụ thực tế và những vấn đề phổ biến.
+    Cài đặt, tích hợp, các phương thức event, ví dụ thực tế và các vấn đề phổ biến.
   </Card>
   <Card title="Using Python?" icon="python" href="/vi/reference/custom-agents">
-    Các sự kiện giống nhau, định dạng dây giống nhau, spool giống nhau — từ Python.
+    Các sự kiện giống nhau, định dạng wire giống nhau, cùng một spool — từ Python.
   </Card>
 </Columns>
 
 Node 20.9 hoặc mới hơn. ESM và CommonJS. Không có phụ thuộc runtime.
 
 <Note>
-  SDK này và SDK Python **ghi các sự kiện giống nhau vào cùng một spool**. Một đội với các agent Node và agent Python tạo ra một bộ sessions, không phải hai, và không có gì trong dashboard phân biệt chúng. Chọn theo dịch vụ, không phải theo công ty.
+  SDK này và SDK Python ghi **các sự kiện giống nhau vào cùng một spool**. Một đội tác vụ với các agent Node và agent Python tạo ra một bộ phiên, không phải hai, và không có gì trong dashboard phân biệt chúng. Chọn theo dịch vụ, không phải theo công ty.
 </Note>
 
-## Cài đặt
+## Install
 
 ```bash
 npm install @failproofai/sdk
@@ -35,18 +35,18 @@ await failproofai.agent("planner", { goal: question }, async () => {
 });
 ```
 
-Các framework adapter được cung cấp trong chính gói. Các framework là **các phụ thuộc peer tùy chọn** — được khai báo để các phạm vi được hỗ trợ hiển thị, không bao giờ được cài đặt thay bạn, và chỉ được nhập khi bạn gọi `instrument()`.
+Các framework adapter được gửi trong chính gói. Các framework là **peer dependencies tuỳ chọn** — được khai báo để các phạm vi được hỗ trợ hiển thị, không bao giờ được cài đặt thay bạn, và chỉ được nhập khi bạn gọi `instrument()`.
 
-## Kết nối daemon Failproof
+## Connect the Failproof daemon
 
-Giống hệt SDK Python: tạo khóa `events:add` trong **settings → api keys**, rồi [kết nối daemon](/vi/start/setup#connect-a-machine-to-cloud) trên máy agent. SDK ghi vào đĩa; daemon vận chuyển.
+Giống hệt SDK Python: tạo khóa `events:add` trong **settings → api keys**, sau đó [kết nối daemon](/vi/start/setup#connect-a-machine-to-cloud) trên máy agent. SDK ghi vào đĩa; daemon vận chuyển.
 
-## Cấu hình
+## Configuration
 
-### OpenTelemetry spans (tùy chọn)
+### OpenTelemetry spans (opt in)
 
 Cài đặt OpenTelemetry riêng biệt với `npm install @opentelemetry/api @opentelemetry/sdk-trace-base`.
-Rồi thêm FailproofAI vào các bộ xử lý của nhà cung cấp của bạn:
+Sau đó thêm FailproofAI vào các processor của nhà cung cấp của bạn:
 
 ```ts
 import * as failproofai from "@failproofai/sdk";
@@ -63,17 +63,12 @@ span.end();
 await provider.forceFlush();
 ```
 
-Đối với một nhà cung cấp hiện có, giữ các bộ xử lý khác của nó trong cùng danh sách. Các nhà cung cấp
-công khai `addSpanProcessor` thay vào đó có thể được chuyển dưới dạng `{ provider }`. Không có
-các tùy chọn, cài đặt chỉ đăng ký một nhà cung cấp mới nếu chưa có nhà cung cấp nào được đăng ký.
-`OtelSpanExporter` cũng có thể được sử dụng trực tiếp với bộ xử lý của riêng bạn.
+Đối với một nhà cung cấp hiện có, giữ các processor khác của nó trong cùng danh sách. Các nhà cung cấp hiển thị `addSpanProcessor` có thể được truyền dưới dạng `{ provider }`. Không có tùy chọn, setup chỉ đăng ký một nhà cung cấp mới nếu chưa có nhà cung cấp nào được đăng ký.
+`OtelSpanExporter` cũng có thể được sử dụng trực tiếp với processor của riêng bạn.
 
-Các export đi qua daemon FailproofAI được kết nối; SDK không gửi yêu cầu mạng
-và không cần khóa hoặc trình nghe cục bộ. [Ingest OpenTelemetry](/vi/agenteye/opentelemetry)
-luôn bật trong Cloud. Một `instrument()` trần không
-kích hoạt exporter này. `uninstrument("otel")` chỉ vô hiệu hóa bộ xử lý của nó.
-Các thuộc tính span của bạn kiểm soát việc nắm bắt nội dung; xả nhà cung cấp của bạn trước khi thoát.
-OpenTelemetry vẫn là một phụ thuộc ứng dụng tùy chọn, không phải phụ thuộc SDK cứng.
+Các export đi qua daemon FailproofAI được kết nối; SDK không gửi yêu cầu mạng và không cần khóa hoặc trình nghe cục bộ. [Ingest OpenTelemetry](/vi/agenteye/opentelemetry)
+luôn bật trong Cloud. `instrument()` không có tham số không bật exporter này. `uninstrument("otel")` chỉ vô hiệu hóa processor của nó. Các thuộc tính span của bạn kiểm soát việc thu thập nội dung; flush provider của bạn trước khi thoát.
+OpenTelemetry vẫn là một phụ thuộc ứng dụng tuỳ chọn, không phải phụ thuộc SDK cứng.
 
 ```ts
 failproofai.configure({
@@ -84,42 +79,42 @@ failproofai.configure({
 });
 ```
 
-| Tùy chọn | Chức năng |
+| Option | Chức năng |
 | --- | --- |
-| `environment` | Nhãn trên mọi sự kiện — `production`, `staging`, `prod-eu`. Mặc định là `dev`. |
-| `flushInterval` | Tần suất bộ hẹn giờ ghi vào đĩa, tính bằng giây. Mặc định là `0.5`. |
-| `baseDir` | Nơi để ghi. Mặc định là spool của daemon, đó là những gì bạn muốn trừ khi bạn biết ngược lại. |
-| `customerField` | Một trường của các sự kiện của riêng bạn đặt tên khách hàng của bạn, chẳng hạn như `"tenant_id"` hoặc `"meta.tenant.id"` được phân tách bằng dấu chấm. Các sự kiện có trường chứa giá trị ở đó cũng mang theo nó dưới dạng `customer` ([customers](/vi/sessions/customer-accounts)). |
+| `environment` | Nhãn trên mọi event — `production`, `staging`, `prod-eu`. Mặc định là `dev`. |
+| `flushInterval` | Tần suất bộ định thời ghi vào đĩa, tính bằng giây. Mặc định là `0.5`. |
+| `baseDir` | Nơi để ghi. Mặc định là spool của daemon, đó là những gì bạn muốn trừ khi bạn biết rõ hơn. |
+| `customerField` | Một trường của các event của bạn chỉ định khách hàng của bạn, chẳng hạn như `"tenant_id"` hoặc `"meta.tenant.id"` được phân tách bằng dấu chấm. Các event có trường chứa giá trị ở đó cũng mang nó dưới dạng `customer` ([customers](/vi/sessions/customer-accounts)). |
 
-Không có gì được áp dụng trừ khi tất cả nó xác thực, vì vậy cuộc gọi bị từ chối sẽ để SDK chính xác như cách nó là thay vì có `baseDir` mới và khoảng thời gian cũ.
+Không có gì được áp dụng trừ khi tất cả nó được xác thực, vì vậy cuộc gọi bị từ chối sẽ để SDK chính xác như cũ chứ không phải với `baseDir` mới và khoảng thời gian cũ.
 
-Đặt bằng biến môi trường thay vào đó:
+Đặt bằng biến môi trường thay thế:
 
-| Biến | Chức năng |
+| Variable | Chức năng |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | Đặt `environment` mà không cần thay đổi mã. Một tùy chọn `configure()` sẽ chiến thắng nó. |
+| `AGENTEYE_ENVIRONMENT` | Đặt `environment` mà không cần thay đổi mã. Một tùy chọn `configure()` sẽ thắng nó. |
 | `FAILPROOFAI_HOME` | Di chuyển gốc Failproof AI chứa spool. |
-| `FAILPROOFAI_CUSTOMER_FIELD` | Đặt `customerField` mà không cần thay đổi mã. Một tùy chọn `configure()` sẽ chiến thắng nó. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | Đặt `customerField` mà không cần thay đổi mã. Một tùy chọn `configure()` sẽ thắng nó. |
 | `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (mặc định), `error`, `silent`. |
-| `FAILPROOFAI_SDK_STRICT` | `1` làm cho các lỗi tích hợp ném thay vì được ghi lại. |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` làm cho vấn đề tương thích framework ném thay vì cảnh báo và tiếp tục. |
+| `FAILPROOFAI_SDK_STRICT` | `1` làm cho các lỗi tích hợp throw thay vì được ghi lại. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` làm cho vấn đề tương thích framework throw thay vì cảnh báo và tiếp tục. |
 
 <Warning>
-  **Không có dấu phẩy trong `environment`.** Ingest chia trường đó cho các dấu phẩy để xây dựng các bộ lọc của nó, và bỏ qua bất kỳ sự kiện nào có nhãn chứa một — vì vậy toàn bộ chạy biến mất im lặng. Viết `prod-eu`, không phải `prod,eu`.
+  **Không có dấu phẩy trong `environment`.** Ingest chia trường đó trên dấu phẩy để xây dựng các bộ lọc của nó, và bỏ qua bất kỳ event nào có nhãn chứa một — vì vậy toàn bộ chạy sẽ biến mất im lặng. Viết `prod-eu`, không phải `prod,eu`.
 
-  `configure({ environment: "prod,eu" })` ném để bạn tìm hiểu ngay. `AGENTEYE_ENVIRONMENT` không thể ném — không có gì gọi bạn — vì vậy nó cảnh báo một lần và quay lại `dev`.
+  `configure({ environment: "prod,eu" })` throw để bạn tìm ra ngay lập tức. `AGENTEYE_ENVIRONMENT` không thể throw — không có gì gọi bạn — vì vậy nó cảnh báo một lần và quay lại `dev`.
 </Warning>
 
-Định tuyến các dòng nhật ký của SDK của riêng mình vào logger của bạn với `failproofai.setLogger({ debug, info, warn, error })`.
+Định tuyến các dòng log của SDK vào logger của bạn với `failproofai.setLogger({ debug, info, warn, error })`.
 
-## Tắt máy
+## Shutdown
 
-Các sự kiện được đệm được xả trên `process.on("exit")`.
+Các event được đệm được flush trên `process.on("exit")`.
 
-Một quá trình bị giết bởi một tín hiệu không bao giờ đạt được điều đó, và mặc định của Node cho `SIGTERM` là chấm dứt mà không chạy các trình xử lý thoát — vì vậy một agent được đặt trong container mất bất cứ điều gì khoảng thời gian cuối cùng không được ghi.
+Một quá trình bị giết bởi một tín hiệu không bao giờ đạt được điều đó, và mặc định của Node cho `SIGTERM` là chấm dứt mà không chạy exit handler — vì vậy một agent được container hóa mất bất cứ điều gì khoảng thời gian cuối cùng không được ghi.
 
 <Warning>
-  **SDK này sẽ không cài đặt trình xử lý tín hiệu cho bạn.** Đăng ký một cái thay đổi hành vi của quá trình của bạn: một trình nghe chặn mặc định của Node, vì vậy một thư viện đã thêm một sẽ âm thầm dừng Ctrl-C hoạt động. Thêm của bạn:
+  **SDK này sẽ không cài đặt signal handler cho bạn.** Đăng ký một cái thay đổi hành vi của quá trình của bạn: một listener chặn ngừng mặc định của Node, vì vậy một thư viện đã thêm một sẽ âm thầm ngừng Ctrl-C hoạt động. Thêm của riêng bạn:
 
   ```ts
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -131,11 +126,11 @@ Một quá trình bị giết bởi một tín hiệu không bao giờ đạt đ
   ```
 </Warning>
 
-Một tập lệnh sống ngắn hoặc trình xử lý serverless nên `await failproofai.flush()` trước khi trả về — khoảng thời gian một mình không đảm bảo giao hàng.
+Một tập lệnh chạy ngắn hoặc một xử lý serverless nên `await failproofai.flush()` trước khi quay lại — khoảng thời gian một mình không đảm bảo giao hàng.
 
-## Danh tính
+## Identity
 
-Mọi sự kiện thuộc về một session và một agent. **Các phạm vi điền cả hai vào**, vì vậy bạn hiếm khi vượt qua chúng:
+Mọi event thuộc một phiên và một agent. **Các scope điền cả hai vào**, vì vậy bạn hiếm khi truyền chúng:
 
 ```ts
 await failproofai.session(async () => {
@@ -145,9 +140,9 @@ await failproofai.session(async () => {
 });
 ```
 
-Vượt qua `sessionId` hoặc `agentId` một cách rõ ràng vẫn hoạt động và chiến thắng. Không có cả ràng buộc và lớp vượt qua, cuộc gọi ném thay vì phát ra một sự kiện Cloud sẽ âm thầm loại bỏ.
+Truyền `sessionId` hoặc `agentId` một cách rõ ràng vẫn hoạt động và thắng. Không có cả lần ràng buộc lẫn truyền, cuộc gọi throw chứ không phát ra một event Cloud sẽ âm thầm loại bỏ.
 
-Để nói những **khách hàng của riêng bạn** chạy các dịch vụ, vượt qua `customer` (một chuỗi không trống) cho session: mọi sự kiện trong nó mang `customer`, mà Cloud đọc trước bất kỳ trường khách hàng nào khác sự kiện mang, và hiển thị và bộ lọc bởi ([customers](/vi/sessions/customer-accounts)). Một cuộc gọi vượt qua `customer` của riêng nó giữ nó. `customerId` được chấp nhận như một tên cũ hơn. Một session đếm dưới khách hàng đầu tiên mà nó đặt tên. Một session lồng nhau ràng buộc một khách hàng khác mà không có session id của riêng nó giữ cái bên ngoài: các sự kiện của nó mang khách hàng mới, nhưng Cloud vẫn nằm dưới session dưới cái đầu tiên. Cung cấp cho mỗi khách hàng session id của riêng nó khi bạn muốn lọc chúng riêng biệt.
+Để nói những **khách hàng của riêng bạn** chạy phục vụ, hãy truyền `customer` (một chuỗi không trống) cho phiên: mọi event trong nó mang `customer`, mà Cloud đọc trước bất kỳ trường khách hàng nào khác event mang theo, và hiển thị và lọc theo ([customers](/vi/sessions/customer-accounts)). Một cuộc gọi truyền `customer` của riêng nó giữ nó. `customerId` được chấp nhận như một tên cũ hơn. Một phiên được tính dưới khách hàng đầu tiên nó được đặt tên. Một phiên lồng nhau ràng buộc một khách hàng khác mà không có id phiên của riêng nó giữ cái ngoài: các event của nó mang khách hàng mới, nhưng Cloud vẫn lưu trữ phiên dưới cái đầu tiên. Hãy cho mỗi khách hàng id phiên của riêng nó khi bạn muốn lọc chúng riêng biệt.
 
 ```ts
 await failproofai.session({ customer: String(customer.id) }, async () => {
@@ -156,38 +151,38 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 ```
 
 <Note>
-  Danh tính đi trên `AsyncLocalStorage`. Nó theo dõi `await`, `.then()`, bộ hẹn giờ và bất kỳ callback nào được tạo bên trong phạm vi. Nó **không** theo dõi callback được lưu trữ trong một lần chạy và được gọi trong lần chạy khác, hoặc công việc được trao qua ranh giới `worker_threads` — bọc những trong `failproofai.propagate()` hoặc các sự kiện của chúng hạ cánh chưa được gắn.
+  Identity đi kèm với `AsyncLocalStorage`. Nó theo sau `await`, `.then()`, bộ định thời và bất kỳ callback nào được tạo bên trong scope. Nó **không** theo một callback được lưu trữ trong một lần chạy và được gọi trong một lần chạy khác, hoặc công việc được vượt qua trong ranh giới `worker_threads` — bọc những cái đó trong `failproofai.propagate()` hoặc các event của chúng sẽ hạ cánh không được gắn.
 </Note>
 
-### Phạm vi
+### Scopes
 
-| Phạm vi | Phát ra | Trả về |
+| Scope | Phát | Trả lại |
 | --- | --- | --- |
-| `session(body)` | không có gì — chỉ danh tính | bất cứ điều gì `body` trả về |
-| `agent(id, options?, body)` | `agent_start`, rồi `agent_end` | bất cứ điều gì `body` trả về |
-| `toolCall(name, options?, body)` | `tool_use`, rồi `tool_result` | bất cứ điều gì `body` trả về |
+| `session(body)` | không có gì — chỉ identity | bất cứ điều gì `body` trả lại |
+| `agent(id, options?, body)` | `agent_start`, sau đó `agent_end` | bất cứ điều gì `body` trả lại |
+| `toolCall(name, options?, body)` | `tool_use`, sau đó `tool_result` | bất cứ điều gì `body` trả lại |
 
-Một cơ thể đồng bộ vẫn đồng bộ: `agent("x", () => 1)` trả về `1`, không phải một lời hứa.
+Một body đồng bộ vẫn đồng bộ: `agent("x", () => 1)` trả lại `1`, không phải một promise.
 
-`toolCall` ghi lại giá trị được giải quyết của cơ thể như `output` của công cụ, trừ khi bạn gán `call.output` cho riêng bạn.
+`toolCall` ghi lại giá trị được giải quyết của body làm `output` của công cụ, trừ khi bạn gán `call.output` của riêng bạn.
 
 <Accordion title="Exit semantics" icon="arrow-right-from-bracket">
 
-| Điều gì đã xảy ra | Sự kiện | `outcome` |
+| Điều gì đã xảy ra | Events | `outcome` |
 | --- | --- | --- |
-| khối trả về | `agent_end` | `"success"`, hoặc `outcome` của bạn |
-| khối ném | `error`, rồi `agent_end` | `"failed"` |
+| khối trả lại | `agent_end` | `"success"`, hoặc `outcome` của bạn |
+| khối ném | `error`, sau đó `agent_end` | `"failed"` |
 | một `AbortError` | chỉ `agent_end` | `"cancelled"` |
 
 Lỗi luôn được ném lại.
 
-Một thất bại công cụ được ghi lại trên lá — `tool_result` có chuỗi `error` — và phát ra **không** sự kiện `error` cấp chạy. Một cái mà vòng lặp agent bắt được không phải là một lần chạy không thành công, và một cái mà lan truyền được báo cáo chính xác một lần, bởi enclosing `agent()`.
+Một thất bại công cụ được ghi lại trên lá — `tool_result` với một chuỗi `error` — và phát ra **không** event `error` cấp chạy. Một loại mà vòng lặp agent bắt được không phải là thất bại chạy, và một loại lan truyền được báo cáo chính xác một lần, bởi `agent()` đặt vào.
 
 </Accordion>
 
 <Accordion title="The `using` form" icon="brackets-curly">
 
-Khi công việc không phải là một chức năng duy nhất — một phạm vi được mở trong hàm tạo và đóng trong một quá trình tách rời, hoặc một cái xen kẽ luồng điều khiển hiện có:
+Khi công việc không phải là một hàm duy nhất — một scope được mở trong một constructor và đóng trong một teardown, hoặc một scope vượt qua luồng điều khiển hiện có:
 
 ```ts
 {
@@ -197,17 +192,17 @@ Khi công việc không phải là một chức năng duy nhất — một phạ
 }  // tool_result, then agent_end
 ```
 
-Cả hai hình thức phát ra các sự kiện byte-identical. Thích hình thức gọi lại: nó chạy bên trong `AsyncLocalStorage.run()`, vì vậy không có gì để tháo gỡ và toàn bộ lớp lỗi "mở ở đây, đóng ở đó" là không thể tiếp cận.
+Cả hai hình thức phát ra các event byte-identical. Ưu tiên hình thức callback: nó chạy bên trong `AsyncLocalStorage.run()`, vì vậy không có gì để unwind và toàn bộ lớp lỗi mở ở đây, đóng qua lỗi là không thể tiếp cận.
 
-Một khối `using` bắt được lỗi của riêng nó báo cáo nó với `span.fail(error)` — disposer không có kênh ngoại lệ riêng của nó.
+Một khối `using` bắt được thất bại của riêng nó báo cáo nó với `span.fail(error)` — disposer không có kênal ngoại lệ của riêng nó.
 
 </Accordion>
 
-## Danh mục sự kiện
+## Event catalog
 
-Cùng mười sáu phương thức như SDK Python, trong camelCase. Hầu hết đến trong **cặp** — bạn gọi mở, rồi đóng, và SDK hẹn khoảng cách.
+Dieciséis phương thức giống nhau như SDK Python, trong camelCase. Hầu hết đến trong **cặp** — bạn gọi opener, sau đó closer, và SDK định thời khoảng cách.
 
-| | Mở | Đóng |
+| | Opens | Closes |
 | --- | --- | --- |
 | **Agents** | `agentStart` | `agentEnd` |
 | | `agentPause` | `agentResume` |
@@ -216,13 +211,13 @@ Cùng mười sáu phương thức như SDK Python, trong camelCase. Hầu hết
 | **Hooks** | `hookTriggered` | `hookCompleted` |
 | **Humans** | `humanWait` | `humanInput` |
 
-Bốn đứng riêng biệt: `error`, `humanPause`, `humanInterrupt`, và `selfReport` (xem [Self Reports](#self-reports)).
+Bốn đứng riêng: `error`, `humanPause`, `humanInterrupt`, và `selfReport` (xem [Self Reports](#self-reports)).
 
-<Accordion title="Mỗi trường, theo phương thức" icon="table">
+<Accordion title="Every field, per method" icon="table">
 
-Mỗi phương thức cũng lấy `sessionId` và `agentId`, mà các phạm vi điền cho bạn. Bất cứ điều gì bị bỏ qua được loại bỏ thay vì được gửi như JSON `null`.
+Mỗi phương thức cũng lấy `sessionId` và `agentId`, mà các scope điền vào cho bạn. Bất cứ điều gì được bỏ qua sẽ bị loại bỏ chứ không phải được gửi dưới dạng JSON `null`.
 
-| Phương thức | Bắt buộc | Tùy chọn |
+| Method | Required | Optional |
 | --- | --- | --- |
 | `agentStart` | — | `goal`, `parentId` |
 | `agentEnd` | — | `outcome`, `summary` |
@@ -241,17 +236,17 @@ Mỗi phương thức cũng lấy `sessionId` và `agentId`, mà các phạm vi 
 | `humanInterrupt` | — | `reason`, `userId`, `atStep` |
 | `selfReport` | `category` | `detail`, `toolCallId` |
 
-Bất kỳ khóa nào khác bạn thêm trở thành trường tải trọng tùy chỉnh. Namespace bất cứ điều gì cụ thể framework `fw_*`; một tên va chạm với trường khai báo bị từ chối thay vì âm thầm ghi đè một cột được thúc đẩy.
+Bất kỳ khóa nào khác bạn thêm sẽ trở thành một trường tải trọng tùy chỉnh. Namespace bất cứ điều gì dành riêng cho framework `fw_*`; một tên va chạm với một trường được khai báo bị từ chối chứ không phải âm thầm ghi đè một cột được thăng chức.
 
 </Accordion>
 
 <Warning>
-  **`duration_ms` được tính toán, không được chấp nhận.** Bốn phương thức đóng thời gian khoảng cách từ mở của chúng và từ chối `duration_ms` được cung cấp bởi người gọi — một thời lượng được báo cáo là không thể xác minh.
+  **`duration_ms` được tính toán, không được chấp nhận.** Bốn phương thức đóng định thời khoảng cách từ opener của chúng và từ chối một `duration_ms` được cung cấp bởi người gọi — một thời lượng được báo cáo là không thể giả mạo.
 
-  Các cặp được khớp trên **session** và id, không bao giờ trên agent. Một công cụ mở dưới `planner` và đóng dưới `worker` vẫn cặp, đó là những gì các chạy multi-agent lồng nhau thực sự làm.
+  Các cặp được khớp trên **phiên** và id, không bao giờ trên agent. Một công cụ được mở dưới `planner` và đóng dưới `worker` vẫn được ghép lại, đó là những gì các chạy đa agent lồng nhau thực sự làm.
 </Warning>
 
-## Các adapter framework
+## Framework adapters
 
 ```ts
 await failproofai.instrument();              // whatever it can find
@@ -259,39 +254,39 @@ await failproofai.instrument("langchain");   // exactly one
 failproofai.uninstrument();                  // put everything back
 ```
 
-| Framework | Hỗ trợ | Cách nó gắn kèm |
+| Framework | Supported | How it attaches |
 | --- | --- | --- |
-| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, vì vậy mọi `invoke`/`stream`/`batch` được bao phủ mà không cần chuyển `callbacks:` ở bất kỳ nơi nào — hoặc chuyển `langchainHandler()` cho riêng bạn và không vá gì. |
-| **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` tại vị trí gọi, hoặc `instrument("ai")` cho toàn bộ quá trình trên `ai` 7 (trên 4–6 đó là opt-in — xem bên dưới). |
-| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, mô hình của agent và giải quyết công cụ, và cơ chế quản lý quy trình/bước công việc. |
-| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (đăng ký) cộng với `AgentWorkflow.runStream`, cho các quy trình công việc và các bước của chúng. |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, vì vậy mỗi `invoke`/`stream`/`batch` được bao phủ mà không cần truyền `callbacks:` ở bất cứ nơi nào — hoặc truyền `langchainHandler()` của riêng bạn và không vá gì. |
+| **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` tại vị trí cuộc gọi, hoặc `instrument("ai")` cho toàn bộ quá trình trên `ai` 7 (trên 4–6 đó là opt-in — xem bên dưới). |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, mô hình của agent và giải pháp công cụ, và engine chạy quy trình công việc/bước. |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (đã đăng ký) cộng với `AgentWorkflow.runStream`, cho các chạy quy trình công việc và các bước của chúng. |
 
-Mỗi phạm vi được kiểm tra so với các bản phát hành framework thực tế, ở cả hai đầu, như một mô-đun ES và như CommonJS, trên mỗi chạy CI.
+Mỗi phạm vi được kiểm tra dựa trên các bản phát hành framework thực tế, ở cả hai đầu, như một mô-đun ES và như CommonJS, trên mỗi chạy CI.
 
-Ánh xạ là SDK Python, vì vậy cùng một chương trình vẽ cùng một cây ở một trong hai ngôn ngữ. Một cấu trúc là một **agent** chỉ nếu nó sở hữu vòng lặp quyết định LLM — một biểu đồ hoặc chạy chuỗi, một cuộc gọi AI SDK `generateText`/`streamText`, một agent Mastra, một chạy agent LlamaIndex. Một nút LangGraph hoặc bước công việc là một **hook** (`hook_triggered`/`hook_completed`), không bao giờ một agent lồng nhau. Các cuộc gọi mô hình là các cặp `model_request`/`model_response` có số đếm token; các cuộc gọi công cụ mang id cuộc gọi công cụ của mô hình. Một thất bại được ghi lại một lần, trên sự kiện nó xảy ra.
+Ánh xạ là SDK Python, vì vậy cùng một chương trình vẽ cây giống nhau ở một trong hai ngôn ngữ. Một cấu trúc là một **agent** chỉ nếu nó sở hữu một vòng lặp quyết định LLM — một chạy biểu đồ hoặc chuỗi, một cuộc gọi AI SDK `generateText`/`streamText`, một agent Mastra, một chạy agent LlamaIndex. Một nút LangGraph hoặc một bước quy trình công việc là một **hook** (`hook_triggered`/`hook_completed`), không bao giờ là một agent lồng nhau. Các cuộc gọi mô hình là các cặp `model_request`/`model_response` với số lượng token; các cuộc gọi công cụ mang id cuộc gọi công cụ của mô hình. Một thất bại được ghi lại một lần, trên event nó xảy ra.
 
-Một adapter không cài đặt được đăng nhập và bỏ qua; những cái khác vẫn cài đặt, bởi vì một LlamaIndex bị hỏng không nên khiến bạn mất LangGraph.
+Một adapter không cài đặt được ghi lại và bỏ qua; những cái khác vẫn cài đặt, bởi vì một LlamaIndex bị hỏng không nên khiến bạn mất LangGraph.
 
 <Note>
-  `instrument()` không có đối số phát hiện framework bằng cách nó **giải quyết**, không phải bằng cách nó đã được nhập — Node không tiếp xúc tương đương với `sys.modules` của Python cho các mô-đun ES. Một framework bạn đã cài đặt nhưng không sử dụng sẽ được nhập và vá. Đặt tên cái bạn muốn nếu điều đó quan trọng.
+  `instrument()` không có tham số phát hiện framework bằng cách nó **giải quyết**, không phải bằng cách nó đã được nhập — Node không hiển thị tương đương Python của `sys.modules` cho mô-đun ES. Một framework bạn đã cài đặt nhưng không sử dụng sẽ được nhập và vá. Hãy đặt tên cái bạn muốn nếu điều đó quan trọng.
 </Note>
 
 <Note>
-  Hầu hết các framework này vận chuyển bản dựng mô-đun ES và bản dựng CommonJS, mà Node tải dưới dạng hai bản sao không liên quan. Các adapter vá bản sao ứng dụng của bạn tải (và bản sao CommonJS cũng nếu một cái đã `require` nó), vì vậy cả hai hệ thống mô-đun hoạt động. Một framework **được gói vào đầu ra của riêng bạn** bởi esbuild hoặc webpack nằm ngoài tầm với — sử dụng các trợ giúp vị trí cuộc gọi ở đó: `langchainHandler()`, `telemetry()`, `wrapTool()`.
+  Hầu hết các framework này gửi một bản dựng mô-đun ES và một bản dựng CommonJS, mà Node tải dưới dạng hai bản sao không liên quan. Các adapter vá bản sao ứng dụng của bạn tải (và bản sao CommonJS cũng nếu cái gì đó đã `require`d nó), vì vậy cả hai hệ thống mô-đun hoạt động. Một framework **được gói vào output của riêng bạn** bởi esbuild hoặc webpack nằm ngoài tầm — sử dụng các helper vị trí cuộc gọi ở đó: `langchainHandler()`, `telemetry()`, `wrapTool()`.
 </Note>
 
-### LangChain không vá
+### LangChain without patching
 
 ```ts
 import { langchainHandler } from "@failproofai/sdk/langchain";
 await graph.invoke(input, { callbacks: [langchainHandler()] });
 ```
 
-Trình xử lý hoạt động với hoặc không có `instrument()` và không bao giờ ghi đôi. `instrument("langchain")` lấy `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` và `captureLimit`, như adapter Python làm; `metadata: { failproofai_sdk_session_id }` trên cuộc gọi chọn session cho invocation đó.
+Handler hoạt động với hoặc không có `instrument()` và không bao giờ ghi đôi lần. `instrument("langchain")` lấy `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` và `captureLimit`, như adapter Python làm; `metadata: { failproofai_sdk_session_id }` trên một cuộc gọi chọn phiên cho invocation đó.
 
 ### Vercel AI SDK
 
-AI SDK xuất các chức năng thuần túy từ một mô-đun ES, và một namespace mô-đun ES là bất biến theo thông số kỹ thuật — không có nơi nào để vá. Nó sử dụng các điểm mở rộng SDK tự nó ghi lại:
+AI SDK xuất các hàm đơn giản từ một mô-đun ES, và một namespace mô-đun ES là bất biến theo đặc tả — không có nơi để vá. Nó sử dụng các điểm mở rộng SDK tự nó ghi lại:
 
 ```ts
 import { telemetry } from "@failproofai/sdk/ai";
@@ -304,26 +299,26 @@ const { text } = await generateText({
 });
 ```
 
-Đó là tích hợp hoàn chỉnh: một span agent, một cặp yêu cầu/phản ứng mô hình trên mỗi bước với số đếm token, và mọi cuộc gọi công cụ. Một vị trí cuộc gọi hoạt động trên mọi chính — `ai` 4–6 đọc tracer nó mang, `ai` 7 tích hợp telemetry.
+Đó là tích hợp hoàn chỉnh: một span agent, một cặp request/response mô hình trên mỗi bước với số lượng token, và mọi cuộc gọi công cụ. Một vị trí cuộc gọi hoạt động trên mỗi chính — `ai` 4–6 đọc tracer nó mang theo, `ai` 7 tích hợp telemetry.
 
-`instrument("ai")` làm cách tương tự quá trình rộng **trên `ai` 7**: mọi cuộc gọi, thông qua danh sách tích hợp telemetry toàn cầu của AI SDK, là phụ gia và không lấy gì từ bất kỳ người khác.
+`instrument("ai")` làm cùng một cách toàn bộ quá trình **trên `ai` 7**: mỗi cuộc gọi, thông qua danh sách tích hợp telemetry toàn cầu của AI SDK, là phụ gia và không lấy gì từ ai khác.
 
-**Trên `ai` 4–6, `instrument("ai")` không ghi lại bất cứ điều gì bởi chính nó, và ghi lại một cảnh báo nói rằng vậy.** Điểm cuộc gọi toàn cầu duy nhất những chính đó có là nhà cung cấp tracer OpenTelemetry toàn cầu — một vị trí duy nhất OpenTelemetry từ chối trao qua một khi được thực hiện. Đăng ký của chúng tôi sẽ âm thầm từ chối `NodeSDK.start()` của bạn sau này trong khởi động và gửi các span http/database của bạn tới tracer không xuất bất cứ điều gì. Sử dụng `telemetry()` tại vị trí cuộc gọi hoặc `wrapModel` ở đó. Nếu quá trình chạy không OpenTelemetry của riêng nó, opt in với `instrument("ai", { registerGlobalTracer: true })`: nó sau đó ghi lại mọi cuộc gọi vượt qua `experimental_telemetry: { isEnabled: true }`, và chỉ lấy vị trí nếu nó vẫn trống. `registerGlobalTracer: false` giữ mặc định và im lặng cảnh báo.
+**Trên `ai` 4–6, `instrument("ai")` không ghi lại bất cứ điều gì, và ghi lại một cảnh báo nói như vậy.** Điểm móc toàn cầu duy nhất mà những chuyên ngành đó có là nhà cung cấp tracer OpenTelemetry toàn cầu — một khe một OpenTelemetry từ chối bàn giao một khi thực hiện. Đăng ký của chúng tôi sẽ âm thầm từ chối `NodeSDK.start()` của bạn sau này trong startup và gửi các span http/database của bạn tới một tracer không xuất bất cứ điều gì. Sử dụng `telemetry()` tại vị trí cuộc gọi hoặc `wrapModel` ở đó. Nếu quá trình không chạy OpenTelemetry của riêng nó, opt in với `instrument("ai", { registerGlobalTracer: true })`: nó sau đó ghi lại mọi cuộc gọi truyền `experimental_telemetry: { isEnabled: true }`, và chỉ lấy khe nếu nó vẫn trống. `registerGlobalTracer: false` giữ mặc định và im lặng cảnh báo.
 
-Nếu bạn thà bọc mô hình một lần, `wrapModel` chỉ thấy cuộc gọi mô hình, bởi vì cuộc gọi công cụ xảy ra trên lớp mô hình. Một mô hình bọc được gọi không có gì xung quanh được ghi lại như chạy của riêng nó. Một cuộc gọi được truyền phát đóng cách nào dòng dừng — `stop_reason: "cancelled"` khi người tiêu dùng hủy nó, `"error"` với lỗi khi nó không thành công một phần:
+Nếu bạn thà bọc mô hình một lần, `wrapModel` chỉ nhìn thấy cuộc gọi mô hình, bởi vì cuộc gọi công cụ xảy ra phía trên lớp mô hình. Một mô hình bọc được gọi mà không có gì xung quanh nó được ghi lại như chạy của riêng nó. Một cuộc gọi được truyền phát đóng lại bất cứ cách luồng dừng — `stop_reason: "cancelled"` khi người tiêu dùng hủy nó, `"error"` với lỗi khi nó không thành công một phần:
 
 ```ts
 import { wrapModel } from "@failproofai/sdk/ai";
 const model = await wrapModel(openai("gpt-4o"));
 ```
 
-Sử dụng cả hai là ổn: middleware nhận thấy cuộc gọi đã được ghi lại và trì hoãn, vì vậy mỗi cuộc gọi được ghi lại một lần.
+Sử dụng cả hai là tốt: middleware nhận thấy cuộc gọi đã được ghi lại và trì hoãn, vì vậy mỗi cuộc gọi được ghi lại một lần.
 
-`functionId` đặt tên span agent. Giữ nó cardinality thấp — nó hạ cánh trong `agent_id`, khía cạnh dashboard chính.
+`functionId` đặt tên cho span agent. Giữ nó cardinality thấp — nó nằm trong `agent_id`, facet dashboard chính.
 
 ### Next.js
 
-`next build` gói các phụ thuộc máy chủ của bạn theo mặc định, và một framework được gói vào bản dựng là một bản sao `instrument()` không thể tiếp cận. Bọc cấu hình một lần và gọi `instrument()` từ móc khởi động của Next:
+`next build` gói các phụ thuộc máy chủ của bạn theo mặc định, và một framework được gói vào bản dựng là một bản sao `instrument()` không thể tiếp cận. Bọc cấu hình một lần và gọi `instrument()` từ hook khởi động của Next:
 
 ```ts
 // next.config.ts
@@ -340,27 +335,27 @@ export async function register() {
 }
 ```
 
-`withFailproofai` thêm LangChain, Mastra, LlamaIndex và SDK chính nó vào `serverExternalPackages`, giữ danh sách của bạn. Không có nó, `instrument()` cảnh báo một lần cho mỗi framework nó không thể tiếp cận thay vì không thành công im lặng; nếu bạn liệt kê các gói của riêng bạn, đặt `FAILPROOFAI_NEXT_EXTERNALS=1`. Vercel AI SDK và các trợ giúp vị trí cuộc gọi hoạt động một cách. Một tuyến Edge nhận bản dựng no-op: nhập SDK là an toàn và ghi lại không có gì.
+`withFailproofai` thêm LangChain, Mastra, LlamaIndex và SDK chính nó vào `serverExternalPackages`, giữ danh sách của riêng bạn. Không có nó, `instrument()` cảnh báo một lần cho mỗi framework nó không thể tiếp cận chứ không phải thất bại âm thầm; nếu bạn liệt kê các gói của riêng bạn, hãy đặt `FAILPROOFAI_NEXT_EXTERNALS=1`. Vercel AI SDK và các helper vị trí cuộc gọi hoạt động ở mỗi cách. Một tuyến Edge nhận một bản dựng no-op: nhập SDK là an toàn và ghi lại không có gì.
 
-### Token đếm trên cuộc gọi được truyền phát
+### Token counts on streamed calls
 
-Các API tương thích OpenAI chỉ báo cáo việc sử dụng trên luồng khi máy khách yêu cầu. LangChain và Vercel AI SDK yêu cầu; cho LlamaIndex chuyển `additionalChatOptions: { stream_options: { include_usage: true } }` tới `OpenAI` LLM của nó, và cho Mastra xây dựng mô hình với việc sử dụng được bật (ví dụ `createOpenAICompatible({ includeUsage: true })`). Nếu không các cuộc gọi mô hình được truyền phát không mang số đếm token.
+Các API tương thích OpenAI chỉ báo cáo cách sử dụng trên luồng khi máy khách yêu cầu. LangChain và Vercel AI SDK yêu cầu; cho LlamaIndex truyền `additionalChatOptions: { stream_options: { include_usage: true } }` cho LLM `OpenAI` của nó, và cho Mastra xây dựng mô hình với cách sử dụng được bật (ví dụ `createOpenAICompatible({ includeUsage: true })`). Nếu không, các cuộc gọi mô hình được truyền phát không mang số lượng token.
 
 ### Runtimes
 
-Node ≥ 20.9, Bun và Deno — mọi framework, như một mô-đun ES và như CommonJS, được kiểm tra trên mỗi so với dấu vết của Node. SDK chạy bên cạnh daemon `failproofaid`, mà vận chuyển những gì nó ghi.
+Node ≥ 20.9, Bun và Deno — mỗi framework, như một mô-đun ES và như CommonJS, được kiểm tra trên mỗi thương tranh Node. SDK chạy bên cạnh daemon `failproofaid`, vận chuyển những gì nó ghi.
 
-## Agent của riêng bạn — không có framework
+## Your own agent — no framework
 
-Đối với vòng lặp agent bạn viết cho riêng bạn, hoặc một framework mà không có adapter. Bạn phát ra các sự kiện với cùng API các adapter sử dụng bên dưới, vì vậy dấu vết có cùng hình dáng và chất lượng.
+Cho một vòng lặp agent bạn tự viết, hoặc một framework không có adapter. Bạn phát ra các sự kiện với cùng API các adapter sử dụng bên dưới, vì vậy trace có cùng hình dạng và chất lượng.
 
-Bạn không cần biết agent được tổ chức như thế nào. Mọi agent được xây dựng tay đã có ba địa điểm, bất cứ những chức năng của nó được gọi, và ba người đó là toàn bộ tích hợp:
+Bạn không cần biết agent được tổ chức như thế nào. Mỗi agent được xây dựng tay đã có ba nơi, bất kể các hàm của nó được gọi là gì, và ba đó là toàn bộ tích hợp:
 
-| Nơi | Những gì để thêm | Phát ra |
+| Nơi | Những gì để thêm | Phát |
 | --- | --- | --- |
 | Nơi **một chạy** bắt đầu và kết thúc | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
-| **Một chức năng gọi mô hình** | `event.modelRequest` trước, `event.modelResponse` sau — cả hai nửa, ngay cả khi thất bại | một cặp cho mỗi lượt mô hình |
-| **Một chức năng chạy công cụ** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
+| **Hàm duy nhất gọi mô hình** | `event.modelRequest` trước, `event.modelResponse` sau — cả hai nửa, ngay cả trên thất bại | một cặp cho mỗi lượt mô hình |
+| **Hàm duy nhất chạy công cụ** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
 
 ```ts
 async function callModel(messages) {
@@ -397,19 +392,19 @@ await failproofai.agent("inventory", { goal: question }, async () => {
 });
 ```
 
-Danh tính là xung quanh: mọi thứ bên trong `agent()` hạ cánh trên session chạy của nó mà không cần lấy id, và không có gì khác trong chương trình thay đổi — bao gồm bất cứ điều gì agent đã viết vào cơ sở dữ liệu của riêng nó.
+Identity là xung quanh: mọi thứ bên trong `agent()` hạ cánh trên phiên chạy của nó mà không lấy id, và không có gì khác trong chương trình thay đổi — bao gồm bất cứ điều gì agent đã ghi vào cơ sở dữ liệu của riêng nó.
 
-- **Một dịch vụ hoặc một công nhân:** chuyển id yêu cầu hoặc công việc của riêng bạn như `sessionId`, vì vậy một session trên dashboard và bản ghi trong nhật ký hoặc cơ sở dữ liệu của riêng bạn là chuỗi giống nhau.
-- **Sub-agents:** lồng nhau `agent()` cuộc gọi. Cái bên trong tham gia session với bên ngoài như `parent_id` của nó.
-- **Phát ra các cặp.** Một `modelRequest` không có `modelResponse` là span dashboard hiển thị chạy mãi mãi — do đó `catch`.
+- **Một dịch vụ hoặc một công nhân:** truyền id yêu cầu hoặc công việc của riêng bạn làm `sessionId`, vì vậy một phiên trên dashboard và hồ sơ trong nhật ký hoặc cơ sở dữ liệu của riêng bạn là chuỗi giống nhau.
+- **Sub-agents:** lồng các cuộc gọi `agent()`. Cái bên trong tham gia phiên với cái bên ngoài như `parent_id` của nó.
+- **Phát các cặp.** Một `modelRequest` không có `modelResponse` là một span dashboard hiển thị như chạy mãi mãi — do đó `catch`.
 
-[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) trong kho lưu trữ là phiên bản hoàn chỉnh, có thể chạy: một vòng lặp công cụ OpenAI thực tế được tích hợp chính xác như thế này, chạy trong CI trên mọi thay đổi như một mô-đun ES và như CommonJS.
+[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) trong kho lưu trữ là phiên bản hoàn chỉnh, có thể chạy: một vòng lặp công cụ OpenAI thực tế được tích hợp chính xác như thế này, chạy trong CI trên mỗi thay đổi như một mô-đun ES và CommonJS.
 
-## Báo cáo tự mình
+## Self Reports
 
-Cung cấp cho agent của bạn một công cụ nữa, `failproofai_report`, vì vậy mô hình có thể nói nó bị kẹt. Cuộc gọi ghi lại một sự kiện `self_report` trong session và agent hiện tại, với `source: "sdk"`, và trả lời `Recorded.`. Xem [Self Reports](/vi/self-reports) cho các danh mục.
+Cung cấp cho agent của bạn một công cụ nữa, `failproofai_report`, vì vậy mô hình có thể nói nó bị kẹt. Cuộc gọi ghi lại một sự kiện `self_report` trong phiên và agent hiện tại, với `source: "sdk"`, và trả lời `Recorded.`. Xem [Self Reports](/vi/self-reports) cho các danh mục.
 
-Với một framework, thêm công cụ được chuẩn bị từ đường dẫn phụ của nó:
+Với một framework, thêm công cụ sẵn sàng từ đường dẫn phụ của nó:
 
 ```ts
 import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
@@ -419,7 +414,7 @@ import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/cor
 createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
 ```
 
-`@failproofai/sdk/mastra` và `@failproofai/sdk/llamaindex` xuất cùng `selfReportTool()`. Với SDK nhà cung cấp trực tiếp:
+`@failproofai/sdk/mastra` và `@failproofai/sdk/llamaindex` xuất cùng một `selfReportTool()`. Với một SDK nhà cung cấp trực tiếp:
 
 ```ts
 const tools = [failproofai.openaiTool(), ...yours];   // or openaiResponsesTool(), anthropicTool()
@@ -427,9 +422,9 @@ const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallI
 if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
 ```
 
-`handleToolCall` trả về `null` cho bất kỳ công cụ nào khác và không bao giờ ném. `failproofai.selfReport(category, detail)` ghi lại một báo cáo từ mã của riêng bạn, `failproofai.selfReportSpec()` trả về `{ name, description, inputSchema }` cho bất kỳ định dạng công cụ nào khác, và `failproofai.isSelfReportTool(name)` cho phép bạn ẩn cuộc gọi trong UI của bạn. Các danh mục đến từ `~/.failproofai/self-report.json`, khác sáu mặc định. Các bản dựng Edge cung cấp cùng một công cụ, trả lời `Recorded.` và ghi lại không có gì.
+`handleToolCall` trả về `null` cho bất kỳ công cụ nào khác và không bao giờ ném. `failproofai.selfReport(category, detail)` ghi lại một báo cáo từ mã của riêng bạn, `failproofai.selfReportSpec()` trả về `{ name, description, inputSchema }` cho bất kỳ định dạng công cụ nào khác, và `failproofai.isSelfReportTool(name)` cho bạn ẩn cuộc gọi trong UI của bạn. Các danh mục đến từ `~/.failproofai/self-report.json`, khác là sáu cái mặc định. Các bản dựng Edge cung cấp các công cụ giống nhau, trả lời `Recorded.` và ghi lại không có gì.
 
-## Đánh giá
+## Evaluations
 
 ```ts
 import { Evaluator, EvalResult, Score } from "@failproofai/sdk/evaluator";
@@ -454,16 +449,16 @@ FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
 Xem [Evaluator SDK reference](/vi/reference/evaluator-sdk) cho giao thức, cài đặt worker và các loại kết quả.
 
 <Warning>
-  **Một đánh giá phải để lại.** Một chức năng đồng bộ không bao giờ trả về khối luồng duy nhất Node có, và không có timeout có thể kích hoạt trong khi nó làm. Viết `async` đánh giá.
+  **Một đánh giá phải nhập.** Một hàm đồng bộ không bao giờ quay lại chặn luồng duy nhất Node có, và không có timeout có thể bắn trong khi nó làm. Viết các đánh giá `async`.
 </Warning>
 
-## Những gì nó sẽ không làm cho quá trình của bạn
+## What it will not do to your process
 
 | | |
 | --- | --- |
-| **Chặn vòng lặp agent của bạn** | Các sự kiện đi vào hàng đợi trong bộ nhớ; bộ hẹn giờ ghi chúng. Bộ hẹn giờ là `unref`'d, vì vậy nhập gói này không bao giờ dừng một tập lệnh thoát. |
-| **Phát triển mà không có ràng buộc** | Hàng đợi được capped bằng số lượng *và* bằng byte được đo. Quá khí cầu, các sự kiện cũ nhất bị loại bỏ và cảnh báo nói vậy — một mất điện telemetry phải không trở thành OOM giết. |
-| **Hạ quá trình** | Một sự kiện không thể mã hóa được loại bỏ một mình, không phải lô xung quanh nó. Một getter ném, một tham chiếu vòng tròn, một `BigInt`, một sự cách biệt: mỗi được xử lý thay vì được lan truyền. |
-| **Để lại một lô nửa viết** | Nội dung là `fsync`ed trước đổi tên nguyên tử, thư mục là `fsync`ed sau, và một ghi lại thất bại làm sạch tệp tạm thời của nó. |
-| **Để lại bản ghi có thể đọc được** | Các lô là `0600` bên trong thư mục `0700`. Chúng mang mục tiêu, nhắc nhở, đối số công cụ và đầu ra công cụ. |
-| **Thuyền thông tin xác thực** | Khóa API, token, JWT, header chủ chốt và phân công hình dạng bí mật được biên soạn trước khi byte đạt đĩa. Daemon biên soạn lại trước khi tải lên. |
+| **Block your agent loop** | Các sự kiện đi vào hàng đợi trong bộ nhớ; một bộ định thời ghi chúng. Bộ định thời là `unref`'d, vì vậy nhập gói này không bao giờ dừng một tập lệnh thoát. |
+| **Grow without bound** | Hàng đợi được gắn chặt bằng tổng số *và* bằng byte được đo. Qua một trong hai, các sự kiện cũ nhất bị loại bỏ và một cảnh báo nói như vậy — một mất điện telemetry phải không trở thành một vụ OOM kill. |
+| **Take the process down** | Một sự kiện không thể mã hóa bị loại bỏ một mình, không phải batch xung quanh nó. Một getter ném, một tham chiếu tròn, một `BigInt`, một surrogate một mình: mỗi được xử lý chứ không phải lan truyền. |
+| **Leave a half-written batch** | Nội dung là `fsync`ed trước khi đổi tên nguyên tử, thư mục là `fsync`ed sau, và một ghi không thành công làm sạch tệp tạm thời của nó. |
+| **Leave transcripts readable** | Các batch là `0600` bên trong một thư mục `0700`. Chúng mang mục tiêu, nhắc nhở, đối số công cụ và đầu ra công cụ. |
+| **Ship credentials** | Các khóa API, token, JWT, header Bearer và các nhiệm vụ hình dạng bí mật được redact trước khi byte đạt đĩa. Daemon redact lại trước khi tải lên. |

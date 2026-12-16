@@ -1,25 +1,21 @@
 ---
 title: "カスタムエージェント"
-description: "failproofai-sdk の設定、イベントカタログ、相関ルール、および配信。"
+description: "failproofai-sdk の設定、イベントカタログ、相関ルール、デリバリーについて。"
 icon: "python"
 ---
 
-各設定・メソッド・フィールドの機能説明です。初めてインスツルメンテーションを行う場合はガイドから始めてください — このページはリファレンス用です。
+各設定・メソッド・フィールドの役割を説明します。初めてインストゥルメンテーションを行う場合はガイドから始めてください。このページはリファレンスとしてご活用ください。
 
 <Columns cols={2}>
   <Card title="カスタムエージェントガイド" icon="code" href="/ja/start/integrations/custom-agents">
-    インストール、インスツルメンテーション、イベントメソッド、実例、よくある問題。
+    インストール、インストゥルメンテーション、イベントメソッド、実装例、よくある問題について説明します。
   </Card>
-  <Card title="TypeScript をお使いですか？" icon="square-js" href="/ja/reference/custom-agents-typescript">
-    同じイベント、同じワイヤーフォーマット、同じスプール — Node から使用できます。
+  <Card title="フレームワークを使用していますか？" icon="plug" href="/ja/start/integrations">
+    LangChain、CrewAI、LlamaIndex、Pydantic AI は1回の呼び出しで自動的にインストゥルメント化されます。
   </Card>
 </Columns>
 
-Python 3.11 以降。ランタイム依存なし。フレームワークをお使いですか？[LangChain、CrewAI、LlamaIndex、Pydantic AI](/ja/start/integrations) は 1 回の呼び出しで自動的にインスツルメントされます。
-
-<Note>
-  **TypeScript SDK** も用意されており、両者は同じスプールに同じイベントを書き込みます。Node エージェントと Python エージェントが混在するフリートは、2 セットではなく 1 セットのセッションを生成します。会社単位ではなく、サービス単位で選択してください。
-</Note>
+Python 3.11 以降が必要です。実行時の依存関係はありません。
 
 ## インストール
 
@@ -27,27 +23,27 @@ Python 3.11 以降。ランタイム依存なし。フレームワークをお�
 pip install failproofai-sdk
 ```
 
-パッケージは `failproofai-sdk` としてインストールされ、Python では `failproofai_sdk` としてインポートします。`failproofai-sdk[langgraph]` のようなフレームワーク用エクストラはフレームワーク本体もインストールしますが、アダプターは常にベースホイールに含まれています。
+このパッケージは `failproofai-sdk` としてインストールされ、Python では `failproofai_sdk` としてインポートします。`failproofai-sdk[langgraph]` などのフレームワーク用エクストラはフレームワーク本体もインストールしますが、アダプターは常にベースパッケージに含まれています。
 
 ## Failproof デーモンへの接続
 
 <Tabs>
   <Tab title="ダッシュボード">
-    1. **settings → api keys** に移動し、`events:add` 権限を持つキーを作成します。
-    2. エージェントマシン上で [Failproof デーモンをクラウドに接続](/ja/start/setup#connect-a-machine-to-cloud) します。
-    3. インスツルメントされたセッションを 1 回実行し、**trace → live events** でセッション ID を確認します。
-    4. **trace → sessions** に移動し、同じ環境を選択して再構築されたトレースを開きます。
+    1. **Admin → Keys** で `events:add` 権限を持つキーを作成します。
+    2. エージェントマシン上で [Failproof デーモンをクラウドに接続](/ja/start/setup#マシンをcloudに接続する) します。
+    3. インストゥルメントされたセッションを1回実行し、**Observe → Events** で正確な ID を確認します。
+    4. **Observe → Sessions** に移動して同じ環境を選択し、再構築されたトレースを開きます。
 
-    ![カスタム Python エージェントのセッションが実行グラフと順序付きイベントトレースとして再構築された様子。](/images/dashboard/session-detail.png)
+    ![カスタム Python エージェントのセッションが実行グラフと順序付きイベントトレースとして再構築されている様子。](/images/dashboard/session-detail.png)
   </Tab>
   <Tab title="CLI">
-    `events:add` キーをシェルに読み込みます。`read -s` はエコーされないプロンプトで入力を受け取るため、コマンド履歴やシェル履歴に残りません。
+    `events:add` キーをシェルに読み込みます。`read -s` はエコーされないプロンプトで入力を受け取るため、コマンド履歴に残りません。
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    次にマシンをセットアップし、接続を確認します。
+    次に、マシンをセットアップして接続状態を確認します。
 
     ```bash
     failproofai config
@@ -58,27 +54,6 @@ pip install failproofai-sdk
 
 ## 設定
 
-### OpenTelemetry スパン（オプトイン）
-
-`opentelemetry-sdk` を別途インストールし、オプションのエクスポーターをアタッチします。
-
-```python
-import failproofai_sdk
-from opentelemetry.sdk.trace import TracerProvider
-
-provider = TracerProvider()
-failproofai_sdk.instrument("otel", provider=provider)
-with provider.get_tracer("my-agent").start_as_current_span(
-    "agent", attributes={"gen_ai.operation.name": "invoke_agent"}
-):
-    pass
-provider.force_flush()
-```
-
-`provider` を省略すると、登録済みのプロバイダーが使用されます。未登録の場合のみ新規作成されます。`failproofai_sdk.OtelSpanExporter()` を直接自分のスパンプロセッサーに渡すこともできます。他のエクスポーターは変更されません。
-
-接続された FailproofAI デーモンがエクスポートを配信します。SDK 側にネットワーク設定、キー、ローカルリスナーは不要です。クラウドでは [OpenTelemetry インジェスト](/ja/agenteye/opentelemetry) が常時有効です。`instrument()` を素で呼び出しても OTEL は有効になりません。`uninstrument("otel")` は自身のプロセッサーのみを無効化します。コンテンツキャプチャの制御はインスツルメンテーション側で行います。終了前にプロバイダーをフラッシュしてください。SDK はハードなランタイム依存をゼロに保ち、OpenTelemetry は要求時にのみインポートします。
-
 ```python
 import failproofai_sdk
 
@@ -86,38 +61,35 @@ failproofai_sdk.configure(
     base_dir=None,
     flush_interval=0.5,
     environment="production",
-    customer_field=None,
 )
 ```
 
-| 引数 | 機能 |
+| 引数 | 説明 |
 | --- | --- |
-| `environment` | すべてのイベントに付くラベル — `production`、`staging`、`prod-eu` など。デフォルトは `dev`。 |
+| `environment` | すべてのイベントに付与されるラベル（例: `production`、`staging`、`prod-eu`）。デフォルトは `dev`。 |
 | `flush_interval` | バックグラウンドスレッドがディスクに書き込む間隔（秒）。デフォルトは `0.5`。 |
-| `base_dir` | 書き込み先。デフォルトはデーモンのスプール（特別な理由がない限りこのままにしてください）。 |
-| `customer_field` | 自分のイベント内で顧客名を示すフィールド（例: `"tenant_id"` またはドット記法の `"meta.tenant.id"`）。そのフィールドに値を持つイベントは `customer` としても記録されます（[customers](/ja/sessions/customer-accounts)）。 |
+| `base_dir` | 書き込み先のディレクトリ。デフォルトはデーモンのスプールディレクトリ。特別な理由がない限り変更不要。 |
 
-環境変数での設定も可能です。
+環境変数でも設定できます。
 
-| 変数 | 機能 |
+| 変数 | 説明 |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | コード変更なしに `environment` を設定します。ラベルがアプリではなくデプロイに属する場合に使用します。`configure()` の引数が優先されます。 |
-| `FAILPROOFAI_HOME` | スプールを保持する Failproof AI のルートディレクトリを変更します。 |
-| `FAILPROOFAI_CUSTOMER_FIELD` | コード変更なしに `customer_field` を設定します。`configure()` の引数が優先されます。 |
-| `FAILPROOFAI_SDK_STRICT` | `1` にするとインスツルメンテーションエラーがログ記録ではなく例外として発生します。 |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` にするとフレームワーク互換性の問題が警告して続行するのではなく例外として発生します。 |
+| `AGENTEYE_ENVIRONMENT` | コードを変更せずに `environment` を設定します。ラベルがアプリではなくデプロイ環境に属する場合に使用します。`configure()` の引数が優先されます。 |
+| `FAILPROOFAI_HOME` | スプールを含む Failproof AI のルートディレクトリを変更します。 |
+| `FAILPROOFAI_SDK_STRICT` | `1` に設定するとインストゥルメンテーションエラーがログ記録ではなく例外として発生します。 |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` に設定するとフレームワークの互換性の問題が警告ではなく例外として発生します。 |
 
 <Warning>
-  **`environment` にカンマを含めないでください。** インジェストはこのフィールドをカンマで分割してフィルターを構築するため、ラベルにカンマが含まれるイベントはすべてスキップされ、実行全体がサイレントに消えます。`prod,eu` ではなく `prod-eu` と記述してください。
+  **`environment` にカンマを含めないでください。** インジェストはこのフィールドをカンマで分割してフィルターを構築し、ラベルにカンマが含まれるイベントをすべてスキップします。結果として、実行全体がサイレントに消えてしまいます。`prod,eu` ではなく `prod-eu` と記述してください。
 
-  `configure(environment="prod,eu")` は即座に `ValueError` を発生させます。`AGENTEYE_ENVIRONMENT` は例外を発生できないため（呼び出し元がいないため）、一度警告を出して `dev` にフォールバックします。
+  `configure(environment="prod,eu")` は即座に例外を発生させるため、すぐに気づけます。一方、`AGENTEYE_ENVIRONMENT` は例外を発生させられないため、1回警告を出して `dev` にフォールバックします。
 </Warning>
 
-イベントはメモリ上にキューイングされ、`flush_interval` 秒ごとにバックグラウンドで書き込まれます。インタープリター終了時に最終フラッシュが行われます。プロセスが強制終了された場合、未書き込みのデータは失われます。
+イベントはメモリ内でキューに入れられ、バックグラウンドで `flush_interval` 秒ごとに書き込まれます。インタープリター終了時にも最終フラッシュが行われます。プロセスが強制終了された場合、未書き込みのイベントは失われます。
 
-## ID（Identity）
+## アイデンティティ
 
-すべてのイベントはセッションとエージェントに属します。**スコープが両方を自動的に設定する**ため、明示的に渡すことはほとんどありません。
+すべてのイベントはセッションとエージェントに属します。**スコープが両方を自動的に設定する**ため、通常は明示的に渡す必要はありません。
 
 ```python
 with failproofai_sdk.session():
@@ -125,39 +97,32 @@ with failproofai_sdk.session():
         failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1")
 ```
 
-`session_id` や `agent_id` を明示的に渡すことも可能で、その場合は渡した値が優先されます。スコープにも引数にも設定されていない場合は、Cloud が静かに破棄するイベントを送信する代わりに `TypeError` が発生します。
-
-**自社の顧客**のどの顧客向けの実行かを示すには、セッションに `customer`（空でない文字列）を渡します。セッション内のすべてのイベントに `customer` として記録され、Cloud はイベントが持つ他の顧客フィールドより優先してこれを読み取り、表示・フィルタリングに使用します（[customers](/ja/sessions/customer-accounts)）。独自の `customer=` を渡した呼び出しはその値を保持します。`customer_id=` は古い名前として受け付けられます。セッションは最初に指定された顧客でカウントされます。独自のセッション ID を持たないネストされたセッションが別の顧客をバインドしても、外側のセッションが維持されます。イベントには新しい顧客が記録されますが、Cloud はセッションを最初の顧客でファイルします。フィルタリングで分けたい場合は顧客ごとに独自のセッション ID を付与してください。
-
-```python
-with failproofai_sdk.session(customer=str(customer.id)):
-    ...
-```
+`session_id` や `agent_id` を明示的に渡すことも可能で、その値が優先されます。スコープが設定されておらず、かつ引数として渡されていない場合、クラウドが静かに破棄するようなイベントを送信するのではなく、`TypeError` が発生します。
 
 <Note>
-  ID はコンテキスト変数で管理されます。`asyncio` タスクには自動的に引き継がれますが、**新しいスレッドには引き継がれません** — ワーカーを `failproofai_sdk.propagate()` でラップしないと、そのイベントはどこにも属さなくなります。
+  アイデンティティはコンテキスト変数として渡されます。`asyncio` のタスクには自動的に伝播されますが、**新しいスレッドには伝播されません**。ワーカースレッドは `failproofai_sdk.propagate()` でラップしてください。そうしないと、イベントが紐付けられなくなります。
 </Note>
 
 ## イベントカタログ
 
-15 個のメソッドがあります。ほとんどは**ペア**になっており、オープナーを呼び出してからクローザーを呼び出すと、SDK が間の時間を計測します。
+15 個のメソッドがあります。ほとんどは**ペア**になっています。開始メソッドを呼び出し、その後に終了メソッドを呼び出すと、SDK が経過時間を計測します。
 
-| | オープン | クローズ |
+| | 開始 | 終了 |
 | --- | --- | --- |
 | **エージェント** | `agent_start` | `agent_end` |
 | | `agent_pause` | `agent_resume` |
 | **モデル** | `model_request` | `model_response` |
 | **ツール** | `tool_use` | `tool_result` |
 | **フック** | `hook_triggered` | `hook_completed` |
-| **人間** | `human_wait` | `human_input` |
+| **ヒューマン** | `human_wait` | `human_input` |
 
-単独で使用するものが 3 つあります: `error`、`human_pause`、`human_interrupt`。
+単独で使用するメソッドは `error`、`human_pause`、`human_interrupt` の3つです。
 
-<Accordion title="メソッドごとの全フィールド" icon="table">
+<Accordion title="メソッドごとの全フィールド一覧" icon="table">
 
-すべてのメソッドは `session_id` と `agent_id` も受け取りますが、スコープが自動的に設定します。`None` のままにしたフィールドは JSON の `null` として送信されるのではなく省略されます。すべてのメソッドは `None` を返します。
+すべてのメソッドは `session_id` と `agent_id` も受け取りますが、スコープが自動的に設定します。`None` のままのフィールドは JSON の `null` として送信されるのではなく、省略されます。すべてのメソッドは `None` を返します。
 
-| メソッド | 必須 | 任意 |
+| メソッド | 必須 | 省略可能 |
 | --- | --- | --- |
 | `agent_start` | — | `goal`, `parent_id` |
 | `agent_end` | — | `outcome`, `summary` |
@@ -178,14 +143,14 @@ with failproofai_sdk.session(customer=str(customer.id)):
 </Accordion>
 
 <Warning>
-  実行を失敗としてマークするには、`outcome` が `failed`、`error`、`timeout`、`rejected` のいずれかである必要があります。似た値の `"failure"` を含め、それ以外はすべて成功とみなされます。
+  実行を失敗としてマークするには、`outcome` が `failed`、`error`、`timeout`、`rejected` のいずれかである必要があります。`"failure"` のような類似した値を含め、それ以外はすべて成功として扱われます。
 </Warning>
 
 ## ペアリングと所要時間
 
-**ルールは 1 つ: クローズイベントにはオープナーと同じ ID を渡すこと。** それがペアリングの条件であり、SDK が間の時間を計測する仕組みです。
+**ルールは1つ：終了イベントには開始イベントと同じ ID を渡してください。** これによってペアが作られ、SDK が経過時間を計測できるようになります。
 
-| ペア | マッチするフィールド |
+| ペア | マッチキー |
 | --- | --- |
 | `tool_use` → `tool_result` | `tool_call_id` |
 | `hook_triggered` → `hook_completed` | `hook_id` |
@@ -193,46 +158,46 @@ with failproofai_sdk.session(customer=str(customer.id)):
 | `human_wait` → `human_input` | `input_id` |
 | `model_request` → `model_response` | `request_id` |
 
-**`duration_ms` を自分で渡さないでください。** SDK が計測します。渡すと `ValueError` が発生します。
+**`duration_ms` を自分で渡さないでください。** SDK が計測します。渡した場合は `ValueError` が発生します。
 
-唯一の例外は `model_response` で、実際のプロバイダーレイテンシを知っているのはあなただけです。ミリ秒単位の整数を渡してください — float を渡すと例外が発生します（このカラムは 32 ビット整数のため、float を渡すと値が空になります）。
+例外は `model_response` のみです。実際のプロバイダーレイテンシはあなた自身しか知らないためです。ミリ秒単位の整数を渡してください。float を渡すと例外が発生します。このカラムは 32 ビット整数であり、float では値が空になってしまうためです。
 
 <Accordion title="エッジケース" icon="circle-help">
 
-- **ID は種類ごと、セッションごとに一意であればよい。** ツール呼び出しとフックが同じ ID を共有することも、同時に実行される 2 つのセッションが同じ ID を再利用することも衝突しません。
-- **エージェントにスコープされない。** あるエージェント下でオープンされ、別のエージェント下でクローズされたペアも正しくマッチします — マルチエージェントコードでは通常のケースです。
-- **`request_id` は任意だが推奨。** これがないと、モデルイベントは到着順にペアリングされるため、同じエージェント内の 2 つの同時呼び出しが誤ってペアリングされる可能性があります。
-- **プロセスをまたぐペア**は Cloud 上でもマッチしますが、SDK は計測できません — どちらのプロセスも両方のハーフを見ていないためです。
-- **一度に待機できるオープナーは最大 10,000 個。** それを超えると最も古いものが破棄されるため、リークが際限なく増大することはありません。
+- **ID は種類ごと、セッションごとに一意であれば十分です。** ツール呼び出しとフックが同じ ID を共有しても構いません。同時に実行中の2つのセッションが同じ ID を再利用しても衝突しません。
+- **ID はエージェントにスコープされません。** あるエージェント下で開かれ、別のエージェント下で閉じられたペアも正しくマッチします。これはマルチエージェントコードでは通常のケースです。
+- **`request_id` は省略可能ですが推奨します。** 指定しない場合、モデルイベントは到着順にペアリングされるため、同じエージェント内の2つの並行呼び出しが誤ってペアリングされる可能性があります。
+- **プロセスをまたぐペア** はクラウド上では正しくマッチしますが、SDK は計時できません。どちらのプロセスも両方の半分を見ていないためです。
+- **最大 10,000 個の開始イベントが終了イベントを待機できます。** それを超えると最も古いものが破棄されるため、リークが無制限に増大することはありません。
 
 </Accordion>
 
-## 独自フィールド
+## カスタムフィールド
 
-渡した余分なキーワードはイベントと一緒に保存されます。
+追加のキーワード引数を渡すと、そのイベントと一緒に保存されます。
 
 ```python
 failproofai_sdk.event.tool_use(
     tool_name="search", tool_call_id="c1",
-    fw_tenant="acme", fw_region="eu-west-1",     # 独自フィールド
+    fw_tenant="acme", fw_region="eu-west-1",     # your own
 )
 ```
 
-後でクエリしたい場合は JSON 型を使用してください。それ以外（UUID、datetime、`Decimal`、set、bytes、モデルオブジェクトなど）は文字列として保存されます。
+後でクエリしたい場合は JSON 型を使用することをお勧めします。UUID、datetime、`Decimal`、set、bytes、モデルオブジェクトなど、それ以外の型は文字列として保存されます。
 
 <Warning>
-  **フィールド名にはプレフィックスを付けてください。** エクストラは最後に適用されるため、`model`、`tool_name`、`outcome` という名前のフィールドは実際の値を静かに上書きします。フレームワークアダプターは `fw_` を使用します。同じようにすれば衝突しません。
+  **フィールド名にプレフィックスを付けてください。** エクストラは最後に適用されるため、`model`、`tool_name`、`outcome` といった名前のフィールドは実際の値を静かに上書きしてしまいます。フレームワークアダプターは `fw_` を使用しています。同じようにすれば衝突を防げます。
 
-  また、スペルミスした任意フィールドはエラーにならず、単に新しいカスタムフィールドになります。Cloud で標準フィールドが見当たらない場合は、まずスペルを確認してください。
+  これは、スペルミスのある省略可能フィールドがエラーにならない理由でもあります。単に新しいカスタムフィールドになるだけです。クラウドで標準フィールドが見つからない場合は、まずスペルを確認してください。
 </Warning>
 
-以下の 5 つの名前は予約済みで、使用すると拒否されます: `timestamp`、`session_id`、`agent_id`、`type`、`environment`。
+以下の5つの名前は予約済みであり、使用できません: `timestamp`、`session_id`、`agent_id`、`type`、`environment`。
 
-## 配信と確認
+## デリバリーと検証
 
 <Tabs>
   <Tab title="ダッシュボード">
-    **trace → live events** で `agent_start` が最初に、`agent_end` が最後に存在することを確認します。次に **trace → sessions** を開き、モデル・ツール・人間・フック・エラーのイベントが意図した順序で表示されていることを確認します。トラブルシューティングの主キーとしてセッション ID を使用してください。
+    **Observe → Events** で、最初に `agent_start` が存在し、最後に `agent_end` が存在することを確認します。次に **Observe → Sessions** を開き、モデル、ツール、ヒューマン、フック、エラーの各イベントが意図した順序で表示されていることを確認します。トラブルシューティングの主キーとしてセッション ID を使用します。
   </Tab>
   <Tab title="CLI">
     ```bash
@@ -244,14 +209,14 @@ failproofai_sdk.event.tool_use(
   </Tab>
 </Tabs>
 
-Cloud が空の場合、`$FAILPROOFAI_HOME/custom-agents/events`（未設定の場合は `~/.failproofai/custom-agents/events`）を確認してください。JSONL ファイルがあれば SDK からの送信は成功しています。スプールが増大している場合はデーモンの設定や配信の問題、スプールが空の場合はインスツルメンテーションまたはプロセスのライフタイムの問題です。
+クラウドが空の場合は `$FAILPROOFAI_HOME/custom-agents/events` を、それ以外の場合は `~/.failproofai/custom-agents/events` を確認してください。JSONL ファイルが存在すれば SDK からの送信は確認できています。スプールが増え続けている場合はデーモンの設定やデリバリーの問題であり、スプールが空の場合はインストゥルメンテーションまたはプロセスのライフタイムの問題です。
 
 <Note>
-  スプールの確認はデーモンが停止しているときのみ行ってください。稼働中はミリ秒単位でバッチを収集・削除するため、ディレクトリ一覧の取得がコレクターと競合し、実際に送信されたイベントよりはるかに少ない数しか表示されません。
+  スプールはデーモンが停止しているときにのみ確認してください。実行中のデーモンは数ミリ秒以内に各バッチを収集・削除するため、ディレクトリ一覧の表示がコレクターと競合し、実際に送信されたよりもはるかに少ないイベントしか表示されません。
 </Note>
 
 ## カスタムランタイムでの障害防止
 
-監査の検出結果とリンクされたトレースを使用して、安全でないアクション・必要な証拠・意図した応答を定義します。カスタム強制実行インテグレーションは実行前にアクションを公開し、構造化された入力をポリシーエンジンに渡し、結果として得られる allow、instruct、deny の決定を適用する必要があります。
+監査の結果とリンクされたトレースを使用して、安全でないアクション、必要な証拠、および意図する対応を定義します。カスタムエンフォースメントインテグレーションは、実行前にアクションを公開し、その構造化された入力をポリシーエンジンに渡し、返された allow、instruct、deny の判断を適用する必要があります。
 
-[Failproof AI へお問い合わせください](mailto:support@befailproof.ai)。ランタイムのモデル・ツール・ライフサイクルの境界をポリシーフックにマッピングし、インテグレーションの検証をサポートします。
+[Failproof AI にお問い合わせ](mailto:support@befailproof.ai)いただければ、ランタイムのモデル・ツール・ライフサイクルの境界をポリシーフックにマッピングし、インテグレーションの検証をサポートします。

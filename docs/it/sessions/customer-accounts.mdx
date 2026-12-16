@@ -1,16 +1,16 @@
 ---
 title: "Clienti"
-description: "Vedi quali sono i tuoi clienti per ogni sessione e chi ha avuto problemi."
+description: "Scopri quali sono i tuoi clienti serviti da ogni sessione e chi ha avuto problemi."
 icon: "building"
 ---
 
-Molti team gestiscono una flotta di agent per molti loro clienti. Quando i tuoi eventi indicano per quale cliente è stata eseguita una sessione, Failproof AI associa ogni sessione a quel **cliente** e la mantiene ovunque la sessione vada: l'elenco delle sessioni, le valutazioni, gli avvisi, i problemi e i risultati dell'audit. Un audit leggerà quindi "5 clienti interessati", non "12 sessioni".
+Molti team gestiscono una flotta di agent per molti clienti propri. Quando i tuoi eventi indicano per quale cliente è stata eseguita una sessione, Failproof AI associa ogni sessione a quel **cliente** e la gestisce ovunque la sessione vada: l'elenco delle sessioni, valutazioni, avvisi, problemi e risultati di audit. Un audit allora riporta "5 clienti interessati", non "12 sessioni".
 
 ## Invia il cliente con i tuoi eventi
 
-Inserisci il tuo ID cliente negli eventi che il tuo agent invia: su ogni evento, o almeno su `agent_start`. Funziona qualsiasi stringa o numero; verrà abbreviato e mantenuto fino a 128 caratteri.
+Metti il tuo id cliente sugli eventi che il tuo agent invia: su ogni evento, o almeno su `agent_start`. Funziona qualsiasi stringa o numero; viene rimosso lo spazio bianco e mantiene un massimo di 128 caratteri.
 
-Con l'SDK, collegalo una volta per tutta l'esecuzione e ogni evento in essa lo porterà come `customer`. L'SDK accetta una stringa non vuota, quindi converti un ID numerico:
+Con l'SDK, associalo una volta per l'intera sessione e ogni evento in essa lo porta come `customer`. L'SDK accetta una stringa non vuota, quindi converti un id numerico:
 
 ```python
 import failproofai_sdk
@@ -28,11 +28,11 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 });
 ```
 
-Un evento può anche portarlo direttamente, al livello superiore: `{"type": "agent_start", "customer_id": "66843", ...}`. È così che un'integrazione HTTP grezza lo invia. Vedi [quale campo vince](#which-field-wins) quando un evento porta più di uno.
+Un evento può anche portarlo direttamente, al livello superiore: `{"type": "agent_start", "customer_id": "66843", ...}`. È così che un'integrazione HTTP grezza lo invia. Consulta [quale campo vince](#quale-campo-vince) quando un evento porta più di uno.
 
 ## Da un harness
 
-Claude Code, Codex e gli altri [harness supportati](/it/reference/harnesses) non sanno nulla dei tuoi clienti, quindi dillo piuttosto alla macchina. Ogni evento da quell'harness, o da uno dei suoi agent, porterà il cliente:
+Claude Code, Codex e gli altri [harness supportati](/it/reference/harnesses) non sanno nulla dei tuoi clienti, quindi indicalo alla macchina. Ogni evento da quell'harness, o da uno dei suoi agent, porta quindi il cliente:
 
 ```bash
 failproofai harness set-customer claude acme                              # tutto da Claude Code su questa macchina
@@ -41,11 +41,11 @@ failproofai harness list                                                  # cosa
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-Il cliente di un agent batte quello del suo harness. Il daemon raccoglie un cambiamento entro pochi secondi, e solo i nuovi eventi lo portano; per inviare di nuovo l'ultima settimana con esso, esegui `failproofai backfill --since 7d`. Goose, OpenCode e Devin mantengono un database ciascuno, quindi un backfill invia di nuovo la loro intera cronologia piuttosto che la finestra; i profili Hermes non vengono inviati di nuovo. In un contenitore, `FAILPROOFAI_<HARNESS>_CUSTOMER` (ad esempio `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) fa lo stesso di `set-customer` per un intero harness.
+Il cliente di un agent prevale su quello del suo harness. Il daemon raccoglie un cambio entro pochi secondi e solo i nuovi eventi lo portano; per inviare di nuovo l'ultima settimana con esso, esegui `failproofai backfill --since 7d`. Goose, OpenCode e Devin mantengono un database ciascuno, quindi un backfill invia di nuovo la loro intera cronologia anziché la finestra; i profili Hermes non vengono inviati di nuovo. In un contenitore, `FAILPROOFAI_<HARNESS>_CUSTOMER` (ad esempio `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) fa lo stesso di `set-customer` per un intero harness.
 
-## Stai già nominando il cliente sotto un tuo campo?
+## Hai già un nome per il cliente in un tuo campo?
 
-Se i tuoi eventi portano il cliente sotto un campo tuo, come `user_id`, dillo all'SDK una volta invece di cambiare ogni chiamata. Ogni evento i cui campi portano un valore lì lo portano anche come `customer`; il campo stesso viene inviato invariato. Un nome con punti raggiunge un campo annidato, come `meta.tenant.id`.
+Se i tuoi eventi portano il cliente in un campo proprio, come `user_id`, indicalo all'SDK una volta invece di cambiare ogni chiamata. Ogni evento i cui campi propri contengono un valore lì lo portano anche come `customer`; il campo stesso è inviato invariato. Un nome con punti raggiunge un campo annidato, come `meta.tenant.id`.
 
 ```python
 failproofai_sdk.configure(customer_field="user_id")
@@ -60,36 +60,36 @@ failproofai.configure({ customerField: "user_id" });
 
 ## Quale campo vince
 
-Quando un evento porta più di uno, Failproof AI prende il primo di questi che ha un valore:
+Quando un evento porta più di uno, Failproof AI prende il primo di questi che contiene un valore:
 
-1. **`customer`**: quello che hai configurato. L'SDK lo scrive da `session(customer=...)` o `customer_field`, e il daemon da `failproofai harness set-customer`. Viene sempre per primo, quindi quello che hai impostato batte tutto il resto che l'evento porta.
+1. **`customer`**: quello che hai configurato. L'SDK lo scrive da `session(customer=...)` o `customer_field`, e il daemon da `failproofai harness set-customer`. Viene sempre per primo, quindi quello che hai impostato prevale su tutto il resto che l'evento porta.
 2. **`customer_id`**
 3. **`tenant_id`**
 4. **`account_id`**
 
-I tuoi `customer_id`, `tenant_id` e `account_id` non vengono mai modificati; `customer` viene aggiunto accanto a loro. Senza l'SDK, inserisci il cliente in uno di questi quattro campi. L'impostazione dell'organizzazione `customers.keys` (`fp settings set`) sostituisce i passaggi 2 e 4 con campi tuoi e rilegge gli ultimi 30 giorni quando cambia.
+I tuoi `customer_id`, `tenant_id` e `account_id` propri dell'evento non vengono mai modificati; `customer` viene aggiunto accanto a loro. Senza l'SDK, metti il cliente in uno di questi quattro campi. L'impostazione organizzativa `customers.keys` (`fp settings set`) sostituisce i passaggi 2-4 con campi propri, e rilegge gli ultimi 30 giorni quando cambia.
 
 ## Dove compaiono i clienti
 
 | Dove | Cosa vedi |
 | --- | --- |
 | **Sessioni** | Una colonna cliente e un filtro cliente, incluso "nessun cliente". La pagina della sessione mostra il cliente accanto all'ambiente; qualsiasi cliente su cui fai clic apre le sue sessioni. I clienti non hanno una pagina propria. |
-| **Valutazioni** | Un filtro cliente e un grafico dei punteggi diviso per cliente per i più occupati. |
-| **Avvisi** | Un avviso per evento può guardare un cliente. La sua notifica dice quanti clienti ha colpito. |
-| **Problemi** | I clienti che le sessioni di un problema hanno servito, come tag e come filtro. |
-| **Audit** | Ogni risultato e ogni rapporto di esecuzione dice quanti clienti sono stati interessati, misurato dalle sessioni dietro di esso. |
-| **Assistente e CLI** | Chiedi "cosa è successo per il cliente 66843"; o esegui `fp customers` e `fp sessions --customer 66843`. |
+| **Valutazioni** | Un filtro cliente e un grafico dei punteggi diviso per cliente per quelli più occupati. |
+| **Avvisi** | Un avviso per evento può controllare un cliente. La sua notifica dice quanti clienti ha raggiunto. |
+| **Problemi** | I clienti serviti dalle sessioni di un problema, come tag e come filtro. |
+| **Audit** | Ogni risultato e ogni rapporto di esecuzione dice quanti clienti erano interessati, misurato dalle sessioni dietro di esso. |
+| **Assistant e CLI** | Chiedi "cosa è successo per il cliente 66843"; o esegui `fp customers` e `fp sessions --customer 66843`. |
 
-Una sessione che nomina più di un cliente conta come il primo che ha nominato, ovunque, anche quando una sessione SDK annidata in seguito collega un altro cliente sotto lo stesso ID di sessione. Dai a ogni cliente il suo ID di sessione se hai bisogno di filtrarli separatamente. Una sessione conta in una finestra temporale quando è stata attiva in essa, quindi un'esecuzione che ha nominato il suo cliente giorni fa ed è ancora in esecuzione è nei numeri di oggi.
+Una sessione che nomina più di un cliente conta come il primo che ha nominato, ovunque, anche quando una sessione SDK annidato in seguito associa un altro cliente con lo stesso id sessione. Dai a ogni cliente il suo proprio id sessione se hai bisogno di filtrarli separatamente. Una sessione conta in una finestra di tempo quando era attiva in essa, quindi una sessione che ha nominato il suo cliente giorni fa ed è ancora in esecuzione è nei numeri di oggi.
 
-## Nel CLI
+## Nella CLI
 
 ```bash
 fp customers --sort sessions          # i tuoi clienti più occupati questo mese
 fp customers show 66843               # un cliente e gli agent che lo hanno servito
-fp customers status                   # quali campi vengono letti e la copertura
+fp customers status                   # quali campi vengono letti e copertura
 fp sessions --customer 66843 --since 7d
 fp evals --customer 66843 --aggregate
 ```
 
-Vedi il [riferimento Cloud CLI](/it/reference/cloud-cli) per ogni opzione.
+Consulta il [riferimento Cloud CLI](/it/reference/cloud-cli) per ogni opzione.

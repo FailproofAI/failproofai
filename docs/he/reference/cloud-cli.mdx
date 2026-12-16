@@ -1,14 +1,12 @@
 ---
 title: "Failproof Cloud CLI"
-description: "ההתייחסות המלאה לשאילתה וניהול Failproof AI Cloud עם fp."
+description: "ספר הפניה המלא לשאילתות וניהול Failproof AI Cloud עם fp."
 icon: "cloud-cog"
 ---
 
-השתמש ב-`fp` כדי לבדוק טלמטריית Cloud, לנהל אכיפה מנוהלת בענן (מדיניות, פריסות צי, החלטות חומת הגנה), ולנהל ביקורות, ממצאים, בעיות, התראות, מפתחות, משתמשים, שאילתות והגדרות. השתמש ב-[`failproofai`](/he/reference/failproof-cli) ללוגים מקומיים, מדיניות, כידור והרשמת מכונות.
+השתמש ב-`fp` לבדיקת טלמטריית Cloud, ניהול כפיית Cloud (מדיניות, פריסות צי, החלטות guardrail), וניהול ביקורות, ממצאים, בעיות, התראות, מפתחות, משתמשים, שאילתות והגדרות. השתמש ב-[`failproofai`](/he/reference/failproof-cli) עבור hooks מקומיים, מדיניות, capture וההרשמה של מכונות.
 
-אתה יכול גם לכתוב ולפרוס קוד מתוארח, מעריכי LLM-judge ו-Jev, לנהל לוחות מחוונים, לבדוק סנטימנט, ולהשתמש ב-Failproof agent מהטרמינל.
-
-התקן את Cloud CLI המיוצא כחלק מבודד:
+התקן את Cloud CLI המשוחרר ככלי מבודד:
 
 ```bash
 uv tool install fp-cloud-cli
@@ -28,174 +26,55 @@ fp whoami
 fp [GLOBAL_OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-אפשרויות גלובליות חייבות להופיע לפני הפקודה:
+אפשרויות גלובליות חייבות להיות לפני הפקודה:
 
 ```bash
 fp --json sessions --since 24h
 ```
 
-הפעל `fp COMMAND --help` או `fp COMMAND SUBCOMMAND --help` לעזרה בטרמינל.
+הרץ `fp COMMAND --help` או `fp COMMAND SUBCOMMAND --help` לעזרה בטרמינל.
 
 ## פקודות CLI
 
-### כתיבת מעריך
-
-`fp evaluators` כותב הגדרות; `fp evals` קורא תוצאות. נדרשת מופע מנוהל מופעל (`fp evaluators instances`). הכתיבה דורשת `evaluations:trigger`; ריצות יבש של session ועיצוב סכימה דורשים גם `events:read`.
-
-הקוד הוא ביטוי Python מוגבל אחד. שמור זה בתור `error_free.py`:
-
-```python
-EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
-```
-
-```bash
-fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
-fp --json evaluators dry-run --code error_free.py --session run-001
-fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
-fp --json evaluators list --key error_free --all
-```
-
-שופט LLM:
-
-```bash
-fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
-fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
-fp --json sessions re-evaluate run-001
-fp --json sessions history run-001
-```
-
-קובץ בינארי Jev ורובריקה דורגת:
-
-```bash
-fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
-fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
-fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
-```
-
-<Warning>
-יצירה מאפשרת את המעריך. פריסה יוצרת גרסה חדשה בלתי ניתנת לשינוי, ואז מכבה גרסאות ישנות מופעלות. כשל בהמשך משאיר את הגרסה החדשה מפורסמת: בדוק `evaluators list --all` לפני ניסיון חוזר.
-ריצות יבש של Judge נדחות על ידי Cloud. ריצות יבש של Jev מוציאות תקציב מודל.
-backfill מכסה מעריכים של קוד, judge ו-Jev ומקבל לכל היותר 90 ימים; הוא מתייר רק sessions שמעריך עדיין לא דרג. backfills של judge ו-Jev מוציאות תקציב מודל, אז הפעל קודם `fp evaluators backfill --dry-run`.
-פלט אנושי מציג תוצאות ריצה יבש לכל session לפני יצירה/פריסה.
-תצוגות מקדימות כושלות עוצרות את הכתיבה אלא אם אתה עובר במפורש `--force` לאחר בדיקה.
-</Warning>
-
-טיוטה של AI דורשת `fp login` וכותבת spec המקובל על ידי create/deploy:
-
-```bash
-fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
-# בדוק את ה-key, source ו-condition של הטיוטה לפני הפעלתה.
-fp --json evaluators create --file evaluator.json --dry-run-on run-001
-fp --json evaluators dry-run --file evaluator.json
-```
-
-| פקודה | אפשרויות / התנהגות |
-| --- | --- |
-| `fp evaluators list` | `--key`, `--all` |
-| `fp evaluators show KEY[@VERSION]` | source/envelope מלא |
-| `fp evaluators create` | `--key`, `--name`, `--version`, `--label` חוזר, `--condition EXPR\|@file`, source אחד, `--dry-run-on` חוזר, `--disabled`, `--force` מפורש לתצוגות מקדימות כושלות |
-| `fp evaluators deploy KEY` | אותן דגלי source; `--version`, `--backfill 7d` (סוג כלשהו, 1–90 ימים), `--force`; גרסאות מספריות מתגבר באופן אוטומטי; KEY מספק spec-file חסר `eval_key` |
-| `fp evaluators draft "intent"` | session; `--kind code\|judge\|jev`, `--out` |
-| `fp evaluators dry-run` | דגלי source או `--file`, `--session` חוזר (מקסימום 10); none = compile בלבד |
-| `fp evaluators enable\|disable KEY[@VERSION]` | התחלף |
-| `fp evaluators label KEY[@VERSION]` | `--add` חוזר, `--remove` |
-| `fp evaluators instances\|schema\|jobs` | בדוק צי מנוהל/schema/jobs |
-| `fp evaluators backfill` | `--from`, `--to`, `--key`, `--dry-run`; קוד, judge ו-Jev |
-
-דגלי קוד הם `--code FILE|-`, `--result-kind score|metric|assertion`,
-`--timeout S`. דגלי judge הם `--judge --criteria TEXT`, `--step` חוזר ו-
-`--threshold`. דגלי Jev הם `--jev noul --instructions --true --false` או
-`--jev score --instructions` עם 3–5 ערכי `--level` ייחודיים, הגרוע ביותר ראשון.
-judge/Jev דורשים score; סף הם 0–1. שלבי judge בינארי נדחים.
-
-קובצי spec מכילים בדיוק `eval_key`, `display_name`, `eval_version`,
-`result_kind`, `labels`, `condition_source`, `evaluator_source`, `timeout_seconds`.
-Judge/Jev `evaluator_source` הוא מחרוזת JSON envelope. אל תכלול row ids,
-מצב מופעל, או metadata של נימוק AI. `--file` ודגלי spec בדידים הם
-בלעדיים; deploy יכול להעריך את הגרסה של הקובץ. קובצי פלט לעולם אינם מוחקים.
-
-### פקודות לוח מחוונים חדשות
-
-כל הפקודות מקבלות `--json` גלובלי. 404s של route לא ידוע יוצאים 6 עם "not available
-on this FailproofAI Cloud yet". 404s של record חסר יוצאים גם 6 אך מדווחים שה-
-record לא נמצא. פקודות session-only דוחות מצב key לפני HTTP (יציאה 2).
-
-פקודות אנושיות משתמשות בתקצירים ובטבלאות. לעיצוא JSON גולמי, העבר גלובלי
-`--json` או שמור עם `--out FILE`; אחרת session ו-JSON query exports מציגים
-תצוגה קריאה. CSV exports נשארים CSV רגיל לצינור.
-
-| פקודות | אפשרויות / הערות |
-| --- | --- |
-| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | Create `--name`, `--description`, `--file` הגדרה; update משמר שדות שלא הוזכרו |
-| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | Add `--query ID --chart TYPE --title`; config/geometry או layout דרך `--file` |
-| `fp sessions show\|export\|history\|re-evaluate ID` | Export `--out`; history היא היסטוריית הערכה |
-| `fp sessions import FILE...` | Claude Code transcripts, Codex rollouts או event JSONL (`.gz` בסדר); `--format auto\|failproofai\|claude\|codex`, `--env`, `--dry-run`; דורש `events:add` |
-| `fp events latency` | `--since` |
-| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`; list `--limit`; messages `--session-id` |
-| `fp query compose "question"` | session; `--run` |
-| `fp query export [ID]` | או `--sql`; `--format csv\|json`, `--out` |
-| `fp alerts recipients` / `fp alerts issues ID` | Issues יכול `--create --title --summary` או `--create --file` |
-| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`, `--body TEXT\|@file`, `--file` JSON; update `--enabled/--disabled` |
-| `fp policies author "intent" [--kind regex\|jev\|both]` | session; משרטטת מדיניות מ-events של ארגון שלך, לעולם לא מפרסמת |
-| `fp policies backtest [FILE_OR_ID]` | session; regex מחזיר את המודול; `jev`/`both` (מפורסם, או `--semantic checks.json`) משערים בחינם, `--run [--sample N]` מוציא הקצאת Jev; `--kind`, `--hours`, `--agent-id`, `--env` |
-| `fp policies candidacy --issue ID` | session; יכולה מדיניות למנוע את הבעיה הזו |
-| `fp issues facets` | ערכים שמסננים ה-inbox יכולים לקחת, עם ספירות |
-| `fp agent brief` | session; `--range 24h\|7d` |
-| `fp orgs create --name N [--slug S]` | session; משתמש slug שחוסכ, לא מחליף org |
-| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | ערכות הרשאה; create `--name --permission`; update החלף `--permission` או מיזוג `--add/--remove`; `--description`, `--file` |
-| `fp users delete ID` / `fp users defaults` | מחיקה לפי id |
-| `fp usage windows` / `fp plan` / `fp plan claim OFFER` | `usage windows` דורש API key; plan (הצעות וניסיון) ודרישה דורשים session חתום |
-| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 tokens |
-| `fp otel status` | Cloud OpenTelemetry ingest status, לא כידור מקומי. Ingest תמיד פועל בענן |
-| `fp slack status\|disconnect` | session |
-
-`fp agent ask` עורך artifact SQL כטבלאות/סטטיסטיקות דרך `queries:run`.
-אישורי כתיבה מציגים את השינוי המוצע ומתבקשים על טרמינל. סקריפטים ו-
-`--json` דוחים אלא אם `--approve` מפורש. צורות JSON קיימות נשארות
-ללא שינוי כאשר artifact לא הוחזר.
-
 ### אימות
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp login` | התחברות מקישור שאתה פותח בדפדפן, ובחירת ארגון. | `--org`; `--force` |
-| `fp logout` | שחרור והסרה של session המשתמש השמור. | — |
+| `fp login` | כניסה עם קוד חד-זמני שנשלח דוא"ל וביחור ארגון. | `--email`, `-e`; `--org`; `--force` |
+| `fp logout` | שחרור והסרה של ההפעלה המשתמש השמורה. | — |
 | `fp whoami` | הצגת הזהות הנוכחית, מצב אימות, ארגון והרשאות. | — |
 | `fp version` | הצגת גרסת CLI המותקנת. | — |
-| `fp help` | הצגת עזרה של פקודה ברמה עליונה. | — |
+| `fp help` | הצגת עזרה לפקודה בדרגה העליונה. | — |
 
 ```bash
-fp login
-fp login --org reliability-team
+fp login --email you@example.com --org reliability-team
 fp whoami
 ```
 
-`fp login` נותן לך קישור, להתחברות עם הדפדפן שלך או SSO, ופותח אותו (דרך SSH או ללא תצוגה הוא רק מציג אותו, וזה עובד מכל מכשיר); אשר אותו והטרמינל מסיים מעצמו. שהטרמינל הזה מקבל את הגישה שלך בכל הארגונים שלך עד שה-session פוקע, אז רק אשר קישור שהוזמנת בדיוק. אם ההתחברות החלה ברשת שונה, אתה מקבל דוא"ל ברגע שה-session קיים, והדף מזהיר היכן פריסה יכולה לומר. ללא טרמינל, או עם `--json`, הקישור הולך ל-stderr והפקודה מחכה לך, עד 10 דקות. איפה שלא אחד יכול לפתוח קישור, כמו CI, השתמש ב-API key (`--api-key`) במקום. פריסה self-hosted שישנה מדי כדי שיהיו לה קישורי התחברות צריכה להיות שודרגת קודם לכן.
-
-### אירועים
+### Events
 
 ```text
 fp events [OPTIONS]
 ```
 
-מוצעים אירועי agent בודדים. ה-light feed ברירת המחדל אינו כולל payloads גולמיים; השתמש ב-`--full` רק לחקירה מוגבלת.
+רשימת אירועי agent בודדים. ההזנה הקלה ברירת המחדל אינה כוללת payload גולם; השתמש ב-`--full` רק לחקירה מוגבלת.
 
-| אפשרות | תיאור |
+| Option | Description |
 | --- | --- |
-| `--limit`, `-n <n>` | שורות כוללות מקסימום. ברירת מחדל: `50`. |
+| `--limit`, `-n <n>` | מרבי שורות כוללות. ברירת מחדל: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, או `7d`. |
-| `--from <timestamp>` / `--to <timestamp>` | טווח ISO 8601 UTC; מעריך `--since`. |
+| `--from <timestamp>` / `--to <timestamp>` | טווח ISO 8601 UTC; דורס את `--since`. |
 | `--env <value>` | מסנן סביבה; חזור או הפרד בפסיקים. |
 | `--event-type <value>` | מסנן סוג אירוע; חזור או הפרד בפסיקים. |
 | `--agent-id <value>` | מסנן agent; חזור או הפרד בפסיקים. |
 | `--session-id <value>` | מסנן session; חזור או הפרד בפסיקים. |
-| `--search <text>` | חיפוש טקסט payload; חוזר, עם כל מונח תואם. |
-| `--order asc\|desc` | סדר זמן. ברירת מחדל: חדש ביותר ראשון. |
-| `--all` | עמוד אוטומטי עד `--limit`. |
-| `--cursor <token>` | התחל מחדש מקרסור אטום. |
-| `--page-size <n>` | שורות לבקשה עם `--all`; מקסימום `200`. |
-| `--full` | כלול payloads גולמיים דרך נקודת הקצה האירוע הכבדה יותר. |
-| `--fields <csv>` | החזר רק שדות שנבחרו; בקשה `payload` מאפשרת מצב מלא. |
+| `--search <text>` | חיפוש טקסט payload; חוזר, כל מונח תואם. |
+| `--order asc\|desc` | סדר זמן. ברירת מחדל: החדש ביותר תחילה. |
+| `--all` | עימוד אוטומטי עד `--limit`. |
+| `--cursor <token>` | חידוש מ-cursor אטום. |
+| `--page-size <n>` | שורות לבקשה עם `--all`; מרבי `200`. |
+| `--full` | כלול payload גולם דרך נקודת הקצה של אירוע כבדה יותר. |
+| `--fields <csv>` | החזר רק שדות נבחרים; בקשת `payload` מאפשרת מצב מלא. |
 
 ```bash
 fp events --session-id <session-id> --order asc --all --limit 10000
@@ -203,10 +82,7 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 ```
 
 <Note>
-  `--all` עמודים **עד `--limit`**, שברירת המחדל הוא **50** — אז `--all` על
-  שלו עצמו עוצר ב-50 שורות. כשהוא עוצר מוקדם התגובה נושאת
-  `next_cursor` לתחדוש מ; `"next_cursor": null` פירושו ה-feed באמת היה
-  מותש.
+  `--all` פוגן **עד `--limit`**, שברירת המחדל היא **50** — אז `--all` לבדו מעצור ב-50 שורות. כאשר הוא מעצור מוקדם התגובה נושאת `next_cursor` לחידוש מעמדה; `"next_cursor": null` פירושו שההזנה באמת הייתה מחוקה.
 </Note>
 
 ### Sessions
@@ -215,187 +91,162 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 fp sessions [OPTIONS]
 ```
 
-| אפשרות | תיאור |
+| Option | Description |
 | --- | --- |
-| `--limit`, `-n <n>` | שורות כוללות מקסימום. ברירת מחדל: `50`. |
+| `--limit`, `-n <n>` | מרבי שורות כוללות. ברירת מחדל: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, או `7d`. |
-| `--from <timestamp>` / `--to <timestamp>` | טווח ISO 8601 UTC; מעריך `--since`. |
+| `--from <timestamp>` / `--to <timestamp>` | טווח ISO 8601 UTC; דורס את `--since`. |
 | `--env <value>` | מסנן סביבה; חזור או הפרד בפסיקים. |
 | `--status <value>` | `done`, `error`, או `timeout`; חזור או הפרד בפסיקים. |
-| `--agent-id <value>` | התאם sessions שכרוכות בכל agent שנבחר. |
+| `--agent-id <value>` | התאמת sessions הכוללות כל agent נבחר. |
 | `--session-id <value>` | מסנן session; חזור או הפרד בפסיקים. |
-| `--customer <value>` | sessions ששירתו [customer](/he/sessions/customer-accounts); חזור או הפרד בפסיקים. `__none__` שומר sessions שנקבו אף אחד. |
-| `--all` | עמוד אוטומטי עד `--limit`. |
-| `--cursor <token>` | התחל מחדש מקרסור אטום. |
-| `--page-size <n>` | שורות לבקשה עם `--all`; מקסימום `200`. |
-| `--fields <csv>` | החזר רק שדות שנבחרו. |
+| `--all` | עימוד אוטומטי עד `--limit`. |
+| `--cursor <token>` | חידוש מ-cursor אטום. |
+| `--page-size <n>` | שורות לבקשה עם `--all`; מרבי `200`. |
+| `--fields <csv>` | החזר רק שדות נבחרים. |
 | `--full-ids` | אל תקצר session IDs בפלט טרמינל. |
-| `--agents` | הרחב את רוסטר ה-agent עבור sessions מרובות agent. |
+| `--agents` | הרחב רשימת agent עבור sessions מרובי-agent. |
 
-### הערכות
+### Evaluations
 
 ```text
 fp evals [OPTIONS]
 ```
 
-| אפשרות | תיאור |
+| Option | Description |
 | --- | --- |
-| `--aggregate` | הצג סכומים וסטטיסטיקות לכל score במקום הערכות בודדות. |
-| `--limit`, `-n <n>` | שורות list מקסימום. ברירת מחדל: `50`. |
-| `--since`, `--from`, `--to` | בחר את טווח הזמן. |
-| `--env`, `--status`, `--agent-id`, `--session-id` | צמצם לערך אחד בדיוק לכל מסנן. |
-| `--customer <value>` | ריצות של sessions ששירתו customer אחד; `__none__` עבור אף אחד. |
-| `--score KEY:MIN..MAX` | טווח score; חוזר וכל הטווחים חייבים להתאים. |
-| `--all`, `--cursor`, `--page-size` | שלוט בעמודי list. |
-| `--fields <csv>` | החזר רק שדות שנבחרו. |
-| `--full-ids` | הצג session IDs מלאים. |
-| `--scores-full` | הצג כל score בפלט טרמינל. |
+| `--aggregate` | הצגת סכומים וסטטיסטיקות לכל ניקוד במקום הערכות בודדות. |
+| `--limit`, `-n <n>` | מרבי שורות רשימה. ברירת מחדל: `50`. |
+| `--since`, `--from`, `--to` | בחירת טווח הזמן. |
+| `--env`, `--status`, `--agent-id`, `--session-id` | הצמצום לערך מדויק אחד לכל מסנן. |
+| `--score KEY:MIN..MAX` | טווח ניקוד; חוזר וכל הטווחים חייבים להתאים. |
+| `--all`, `--cursor`, `--page-size` | שליטה בעימוד רשימה. |
+| `--fields <csv>` | החזר רק שדות נבחרים. |
+| `--full-ids` | הצגת session IDs שלמים. |
+| `--scores-full` | הצגת כל ניקוד בפלט טרמינל. |
 
-### לקוחות
-
-```text
-fp customers [OPTIONS]
-fp customers show <customer-id> [OPTIONS]
-fp customers status
-```
-
-הלקוחות שלך, כפי שה-sessions שלך קוראים להם ([customers](/he/sessions/customer-accounts)). דורש `events:read` או `evaluations:read`.
-
-| אפשרות | תיאור |
-| --- | --- |
-| `--since`, `--from`, `--to` | בחר את טווח הזמן. ברירת מחדל: 30 הימים האחרונים. |
-| `--search <text>` | התאם customer id או את השם שנתת לו. |
-| `--sort <order>` | `recent` (ראוי לאחרונה ראשון, ברירת מחדל) או `sessions` (עסוק ביותר ראשון). |
-| `--limit`, `-n <n>` | לקוחות מקסימום. ברירת מחדל: `100`. |
-| `--env`, `--agent-id` | רק sessions בסביבות אלה או של agents אלה. |
-
-`show` הדפסות sessions של customer אחד, sessions עם שגיאות, בעיות פתוחות וה-agents ששירתו אותו. `status` הדפסות איזה שדות payload נקראו, כיסוי 7 הימים האחרונים והיסטוריית קריאה חוזרת.
-
-### שגיאות
+### Errors
 
 ```text
 fp errors [OPTIONS]
 ```
 
-| אפשרות | תיאור |
+| Option | Description |
 | --- | --- |
-| `--aggregate` | סיכום שגיאות תואמות במקום רשימת שורות. |
-| `--limit`, `-n <n>` | שורות list מקסימום. ברירת מחדל: `50`. |
-| `--since`, `--from`, `--to` | בחר את טווח הזמן. |
-| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | צמצם את אוכלוסיית השגיאה. |
+| `--aggregate` | סיכום שגיאות תואמות במקום רישום שורות. |
+| `--limit`, `-n <n>` | מרבי שורות רשימה. ברירת מחדל: `50`. |
+| `--since`, `--from`, `--to` | בחירת טווח הזמן. |
+| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | הצמצום של אוכלוסיית השגיאות. |
 | `--search <text>` | חיפוש טקסט payload; חוזר. |
 | `--order asc\|desc` | סדר זמן. |
-| `--all`, `--cursor`, `--page-size` | שלוט בעמודי list. |
-| `--fields <csv>` | החזר רק שדות שנבחרו. |
-| `--full-ids` | הצג session IDs מלאים. |
+| `--all`, `--cursor`, `--page-size` | שליטה בעימוד רשימה. |
+| `--fields <csv>` | החזר רק שדות נבחרים. |
+| `--full-ids` | הצגת session IDs שלמים. |
 
-### שימוש וערכי מסנן
+### שימוש וערכי מסננים
 
-| פקודה | מטרה |
+| Command | Purpose |
 | --- | --- |
-| `fp usage` | הצג שימוש עבור חלון המדידה הנוכחי. |
-| `fp list envs` | רשום סביבות שנצפו. |
-| `fp list agents` | רשום IDs של agent שנצפו. |
-| `fp list event_types` | רשום סוגי אירוע. |
-| `fp list score_filters` | רשום מפתחות ניקוד הערכה. |
-| `fp list models` | רשום שמות מודל. |
-| `fp list hooks` | רשום שמות hook. |
-| `fp list tools` | רשום שמות כלי. |
-| `fp list error_types` | רשום סוגי שגיאה. |
-| `fp list trigger_events` | רשום אירועי trigger של hook. |
-| `fp list eval_envs` | רשום סביבות עם תוצאות הערכה. |
-| `fp list metric_keys` | רשום מפתחות מטריקה של הערכה. |
+| `fp usage` | הצגת שימוש לחלון המדידה הנוכחי. |
+| `fp list envs` | רשימת סביבות שנצפו. |
+| `fp list agents` | רשימת agent IDs שנצפו. |
+| `fp list event_types` | רשימת סוגי אירוע. |
+| `fp list score_filters` | רשימת מפתחות ניקוד הערכה. |
+| `fp list models` | רשימת שמות מודלים. |
+| `fp list hooks` | רשימת שמות hook. |
+| `fp list tools` | רשימת שמות כלים. |
+| `fp list error_types` | רשימת סוגי שגיאה. |
 
-### ארגונים
+### Organizations
 
-| פקודה | מטרה |
+| Command | Purpose |
 | --- | --- |
-| `fp orgs list` | רשום ארגונים נגישים. |
-| `fp orgs switch [SLUG]` | שמור ארגון פעיל; מבקש כאשר חוסך. |
-| `fp orgs current` | הצג את הארגון הפעיל. |
-| `fp orgs perms` | הצג את הרשאותיך בארגון הפעיל. |
+| `fp orgs list` | רשימת ארגונים נגישים. |
+| `fp orgs switch [SLUG]` | שמירת ארגון פעיל; מהות כשהוא מושמט. |
+| `fp orgs current` | הצגת הארגון הפעיל. |
+| `fp orgs perms` | הצגת ההרשאות שלך בארגון הפעיל. |
 
-### מפתחות API
+### API keys
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp keys list` | רשום מפתחות ארגון. | `--show-id`; `--fields <csv>` |
-| `fp keys show NAME` | הצג מפתח אחד וההרשאות שלו. | — |
-| `fp keys create NAME` | יצור מפתח וגלה את הסוד שלו פעם אחת. | `--permission-set`; `--add`; `--remove` |
-| `fp keys update NAME` | החלף את ערכת ההרשאה או התאם הרשאות. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp keys regenerate NAME` | סובב את הסוד וגלה את ההחלפה פעם אחת. | `--yes`, `-y` |
-| `fp keys disable NAME` | שחרר מפתח לצמיתות. | `--yes`, `-y` |
+| `fp keys list` | רשימת מפתחות ארגון. | `--show-id`; `--fields <csv>` |
+| `fp keys show NAME` | הצגת מפתח אחד והנחות שלו. | — |
+| `fp keys create NAME` | יצירת מפתח וחשיפת הסוד שלו פעם אחת. | `--permission-set`; `--add`; `--remove` |
+| `fp keys update NAME` | החלפת קבוצת ההרשאות או התאמת הנחות. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp keys regenerate NAME` | סיבוב הסוד וחשיפת התחליף פעם אחת. | `--yes`, `-y` |
+| `fp keys disable NAME` | שחרור קבוע של מפתח. | `--yes`, `-y` |
 
-אסימוני הרשאה משתמשים ב-`resource:action`, כגון `events:add`. חזור `--add`, הפרד בפסיקים אסימונים, או השתמש בפעולות מנוקדות כגון `events:read.add`.
+token הרשאות משתמשים ב-`resource:action`, כגון `events:add`. חזור על `--add`, הפרד בפסיקים token, או השתמש בפעולות מנוקדות כגון `events:read.add`.
 
-### שאילתות
+### Queries
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp query list` | רשום שאילתות שמורות. | `--show-id`; `--fields <csv>` |
-| `fp query show NAME` | הצג שאילתה אחת. | — |
-| `fp query create NAME` | שמור שאילתה. | `--sql <text\|@file>`; `--description` |
-| `fp query update NAME` | עדכן או שנה שם שאילתה. | `--name`; `--sql`; `--description`; `--yes`, `-y` |
-| `fp query delete NAME` | מחק שאילתה שמורה. | `--yes`, `-y` |
-| `fp query run [NAME]` | הפעל שאילתה שמורה או SQL ad-hoc. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
-| `fp query schema [TABLE]` | רשום טבלאות שיכולות להשאל או בדוק טבלה אחת. | — |
+| `fp query list` | רשימת שאילתות שמורות. | `--show-id`; `--fields <csv>` |
+| `fp query show NAME` | הצגת שאילתה אחת. | — |
+| `fp query create NAME` | שמירת שאילתה. | `--sql <text\|@file>`; `--description` |
+| `fp query update NAME` | עדכון או שינוי שם של שאילתה. | `--name`; `--sql`; `--description`; `--yes`, `-y` |
+| `fp query delete NAME` | מחיקת שאילתה שמורה. | `--yes`, `-y` |
+| `fp query run [NAME]` | הרצת שאילתה שמורה או SQL ad-hoc. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
+| `fp query schema [TABLE]` | רשימת טבלאות שניתן לשאול או בדיקה של טבלה אחת. | — |
 
-### משתמשים
+### Users
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp users list` | רשום חברי ארגון. | `--active-only`; `--show-id` |
-| `fp users show EMAIL` | הצג חבר והרשאות שלהם. | — |
-| `fp users create EMAIL` | הוסף חבר. | `--permission-set`; `--add`; `--remove` |
-| `fp users update EMAIL` | שנה הרשאות של חבר. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | הסר את החבר מארגון זה. החשבון שלהם וארגונים אחרים אינם מושפעים; הזמן אותם שנית כדי להחזירם. | `--yes`, `-y` |
-| `fp users enable EMAIL` | בדל: Cloud כעת עונה כי הסרת חבר כבר לא מכבה את החשבון, וכדי להזמין אותם שנית עם `fp users create`. | `--yes`, `-y` |
+| `fp users list` | רשימת חברי ארגון. | `--active-only`; `--show-id` |
+| `fp users show EMAIL` | הצגת חברי ונחות שלו. | — |
+| `fp users create EMAIL` | הוספת חברי. | `--permission-set`; `--add`; `--remove` |
+| `fp users update EMAIL` | שינוי נחות של חברי. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp users disable EMAIL` | השבתת כניסה. | `--yes`, `-y` |
+| `fp users enable EMAIL` | הפעלה מחדש של כניסה. | `--yes`, `-y` |
 
-### הגדרות
+### Settings
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp settings list` | רשום הגדרות ארגון וערכים נוכחיים. | — |
-| `fp settings schema` | הצג ערכים מקובלים ותיאורים. | — |
-| `fp settings set KEY` | שנה הגדרה קיימת. | בדיוק אחד מ-`--value`, `--json-value`, `--file`; אופציונלי `--yes`, `-y` |
+| `fp settings list` | רשימת הגדרות ארגון וערכים נוכחיים. | — |
+| `fp settings schema` | הצגת ערכים מקובלים ותיאורים. | — |
+| `fp settings set KEY` | שינוי הגדרה קיימת. | בדיוק אחד מ-`--value`, `--json-value`, `--file`; אופציונלי `--yes`, `-y` |
 
-### התראות
+### Alerts
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp alerts list` | רשום כללי התראה. | `--show-id` |
-| `fp alerts show NAME` | הצג התראה אחת. | — |
-| `fp alerts create NAME` | יצור התראה. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
-| `fp alerts update NAME` | עדכן או שנה שם התראה. | אפשרויות create בתוספת `--name`; `--yes`, `-y` |
-| `fp alerts delete NAME` | מחק התראה. | `--yes`, `-y` |
+| `fp alerts list` | רשימת כללי התראה. | `--show-id` |
+| `fp alerts show NAME` | הצגת התראה אחת. | — |
+| `fp alerts create NAME` | יצירת התראה. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
+| `fp alerts update NAME` | עדכון או שינוי שם של התראה. | אפשרויות יצירה בתוספת `--name`; `--yes`, `-y` |
+| `fp alerts delete NAME` | מחיקת התראה. | `--yes`, `-y` |
 | `fp alerts test NAME` | שלח הודעה בדיקה. | `--channels`; `--yes`, `-y` |
 
-חומרי התראה הם `info`, `warning` ו-`critical`. סוגי trigger הם `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound` ו-`per_event`. מרווחי הערכה חייבים להיות בין 30 ל-86,400 שניות.
+חומרות התראה הן `info`, `warning`, ו-`critical`. סוגי trigger הם `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound`, ו-`per_event`. מרווחי הערכה חייבים להיות בין 30 ל-86,400 שניות.
 
-### ביקורות
+### Audits
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp audits list` | רשום ביקורות. | `--enabled-only`; `--show-id` |
-| `fp audits show NAME` | הצג הגדרת ביקורת אחת ומצב. | — |
-| `fp audits create NAME` | יצור ביקורת וערוך מיידית את הריצה הראשונה שלה. | ראה [אפשרויות יצירה](#audit-create-options). |
-| `fp audits edit NAME` | החלף הגדרות ביקורת תוך שמירה על ערכים שלא צוינו. | אפשרויות הגדרה של create; `--name`; `--yes`, `-y` |
-| `fp audits delete NAME` | מחק ביקורת, ממצאים וברוטו היסטוריה. | `--yes`, `-y` |
-| `fp audits run NAME` | ערוך ריצה ידנית. | — |
-| `fp audits runs NAME` | רשום היסטוריית ריצה. | `--limit`, `-n`; `--show-id` |
-| `fp audits context-show NAME` | הצג את הקיצור ומצב הבאת ה-URL ההתייחסות. | — |
-| `fp audits context-set NAME` | שנה את הקיצור או URLs התייחסות. | `--text`; `--text-file`; `--url`; `--clear-urls` |
-| `fp audits context-refresh NAME` | הבא מחדש URLs התייחסות. | — |
-| `fp audits findings` | רשום ממצאים. | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
-| `fp audits finding FINDING_ID` | הצג ממצא אחד והוכחה שלו. | — |
-| `fp audits ack FINDING_ID` | הודע על ממצא. | `--reason` |
-| `fp audits mute FINDING_ID` | דכא דפוס חוזר. | `--reason`; `--yes`, `-y` |
-| `fp audits dismiss FINDING_ID` | סמן דפוס כלא פעיל וסכום אותו. | `--reason`; `--yes`, `-y` |
-| `fp audits resolve FINDING_ID` | סמן ממצא כתוקן ללא ריסון עתידי. | `--yes`, `-y` |
-| `fp audits reopen FINDING_ID` | החזר ממצא לתור החי וטהר דיכוי. | — |
-| `fp audits assign FINDING_ID` | הגדר בעל ממצא. | נדרש `--to <email>` |
+| `fp audits list` | רשימת ביקורות. | `--enabled-only`; `--show-id` |
+| `fp audits show NAME` | הצגת הגדרת ביקורת אחת ומצב. | — |
+| `fp audits create NAME` | יצירת ביקורת וערבוב הריצה הראשונה שלה מיד. | ראה [אפשרויות יצירה](#audit-create-options). |
+| `fp audits edit NAME` | החלפת הגדרות ביקורת תוך שמירה על ערכים לא מוגדרים. | אפשרויות הגדרת יצירה; `--name`; `--yes`, `-y` |
+| `fp audits delete NAME` | מחיקת ביקורת, ממצאים שלו והיסטוריית ריצה. | `--yes`, `-y` |
+| `fp audits run NAME` | ערבוב ריצה ידנית. | — |
+| `fp audits runs NAME` | רשימת היסטוריית ריצה. | `--limit`, `-n`; `--show-id` |
+| `fp audits context-show NAME` | הצגת מצב ההיקף וה-URL Reference fetch. | — |
+| `fp audits context-set NAME` | שינוי התיאור או Reference URLs. | `--text`; `--text-file`; `--url`; `--clear-urls` |
+| `fp audits context-refresh NAME` | הזנת Reference URLs מחדש. | — |
+| `fp audits findings` | רשימת ממצאים. | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
+| `fp audits finding FINDING_ID` | הצגת ממצא אחד והראיה שלו. | — |
+| `fp audits ack FINDING_ID` | הכרה בממצא. | `--reason` |
+| `fp audits mute FINDING_ID` | ספיגת תבנית חוזרת. | `--reason`; `--yes`, `-y` |
+| `fp audits dismiss FINDING_ID` | סימון תבנית לא מעשית וספיגתה. | `--reason`; `--yes`, `-y` |
+| `fp audits resolve FINDING_ID` | סימון ממצא תיקון ללא ספיגה עתידית. | `--yes`, `-y` |
+| `fp audits reopen FINDING_ID` | החזרת ממצא לתור החי וניקוי הספיגה. | — |
+| `fp audits assign FINDING_ID` | הגדרת בעל ממצא. | דרוש `--to <email>` |
 
-#### אפשרויות יצירת ביקורת
+#### Audit create options
 
 ```bash
 fp audits create checkout-reliability \
@@ -408,126 +259,122 @@ fp audits create checkout-reliability \
   --url https://runbooks.example.com/checkout
 ```
 
-| אפשרות | תיאור |
+| Option | Description |
 | --- | --- |
-| `--file <path>` | בסיס הגדרה על JSON, או השתמש ב-`-` עבור stdin. דגלים מפורשים עוקפים ערכי קובץ. |
-| `--description <text>` | ציין את שאלת הכשל או המטרה. |
-| `--enabled` / `--disabled` | התחל תזמון פעיל או כבוי. ברירת מחדל: מופעל. |
+| `--file <path>` | בסיס ההגדרה על JSON, או השתמש ב-`-` עבור stdin. דגלים מפורשים דורסים ערכי קובץ. |
+| `--description <text>` | מדינת שאלת כישלון או מטרה. |
+| `--enabled` / `--disabled` | תחילת תזמון מופעל או כבוי. ברירת מחדל: מופעל. |
 | `--schedule-interval-secs <n>` | `3600`–`604800`. ברירת מחדל: `86400`. |
-| `--schedule-anchor <timestamp>` | שלב קבוע UTC ב-ISO 8601 form. ברירת מחדל: 09:00 UTC הבא. |
-| `--window-mode since_last\|fixed` | המשך לאחר החלון שעובדו לאחרונה או בדוק מחדש חלון מתגלגל. ברירת מחדל: `since_last`. |
+| `--schedule-anchor <timestamp>` | שלב UTC קבוע בצורה ISO 8601. ברירת מחדל: 09:00 UTC הבא. |
+| `--window-mode since_last\|fixed` | המשך לאחר החלון שנותח לאחרונה או בדיקה חוזרת של חלון מתגלגל. ברירת מחדל: `since_last`. |
 | `--lookback-window-secs <n>` | `3600`–`7776000`. ברירת מחדל: `604800`. |
-| `--scope '<json>'` | סנן לפי `environments`, `agent_ids` או שדות scope תמך אחר. |
-| `--ignore-error-type <type>` | אל תכלול סוגי שגיאה; חזור או הפרד בפסיקים. |
-| `--llm` / `--no-llm` | הפוך או בטל ניתוח agentic. ברירת מחדל: מופעל. |
+| `--scope '<json>'` | סנן לפי `environments`, `agent_ids`, או שדות scope נתמכים אחרים. |
+| `--ignore-error-type <type>` | הסרת סוגי שגיאה; חזור או הפרד בפסיקים. |
+| `--llm` / `--no-llm` | הפעלה או השבתה של ניתוח agentic. ברירת מחדל: מופעל. |
 | `--top-k <n>` | שמור `1`–`500` ממצאים. ברירת מחדל: `50`. |
-| `--sensitivity low\|medium\|high` | הגדר רגישות דיווח. ברירת מחדל: `medium`. |
-| `--channels '<json>'` | מערך ערוץ הודעה. |
-| `--text <brief>` | קיצור ווקטוري, מקסימום 8,192 תווים. |
-| `--text-file <path>` | קרא את הקיצור מקובץ; בלעדי הדדי עם `--text`. |
-| `--url <https-url>` | הוסף התייחסות HTTPS ציבורית; חזור עד חמש פעמים. |
+| `--sensitivity low\|medium\|high` | הגדרת רגישות דיווח. ברירת מחדל: `medium`. |
+| `--channels '<json>'` | מערך ערוץ התראה. |
+| `--text <brief>` | תיאור מובנה, מרבי 8,192 תווים. |
+| `--text-file <path>` | קרא את התיאור מקובץ; הדדיות בלעדית עם `--text`. |
+| `--url <https-url>` | הוספת reference ציבורי HTTPS; חזור עד חמש פעמים. |
 
-כלול הקשר במהלך יצירה כאשר הריצה הראשונה צריכה אותו. יצירה מתחייב הגדרה והקשר ביחד לפני תחילת הריצה המעוררת.
+כלול הקשר במהלך יצירה כאשר הריצה הראשונה זקוקה לה. יצירה מחייבת את ההגדרה וההקשר ביחד לפני תחילת הריצה בתור.
 
 <Note>
-  `fp audits run` הוא אסינכרוני. סקור `fp audits runs NAME` עד שהריצה החדשה ביותר מצליחה או נכשלת לפני קריאת ממצאים שלה.
+  `fp audits run` אסינכרוני. סקור `fp audits runs NAME` עד שהריצה האחרונה מצליחה או נכשלת לפני קריאת הממצאים שלה.
 </Note>
 
-### בעיות
+### Issues
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp issues list` | רשום בעיות. בעיות ארכיון מוסתרות אלא אם `--archived only` או `all`. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id`; מסננים `--agent-id`, `--env`, `--machine`, `--source`, `--audit-id`, `--assignee` (דוא"ל, `me`, `unassigned`), `--archived`, `--search`, `--since` |
-| `fp issues count` | ספור בעיות פתוחות או מדינות בעיה שנבחרו. | `--state`; `--alert-id`; אותם מסננים כמו `list` |
-| `fp issues show INCIDENT_ID` | הצג פרטי בעיה, הערות, מנויים ופעילות. | — |
-| `fp issues open` | פתח בעיה ידנית או קשורה להתראה. | נדרש `--summary`; אופציונלי `--title`, `--alert-id`, `--severity` |
-| `fp issues ack INCIDENT_ID` | הודע על בעיה. | — |
-| `fp issues assign INCIDENT_ID` | החלף מקבלי משימה; חוסך את האפשרות כדי לנקות אותם. | `--assignee` חוזר |
-| `fp issues resolve INCIDENT_ID` | פתור בעיה: הבעיה תוקנה. ממצא ביקורת חוזר פותח אותה מחדש. | `--yes`, `-y` |
-| `fp issues close INCIDENT_ID` | סגור בעיה: סיימת איתה, תוקנה או לא. חזרה לא פותחת אותה מחדש. | `--yes`, `-y` |
-| `fp issues archive INCIDENT_ID` | הסר בעיה מהלוח ללא שינוי כיצד היא הסתיימה. | — |
-| `fp issues unarchive INCIDENT_ID` | הצב בעיה ארכיון חזרה על הלוח. | — |
-| `fp issues clear` | סגור וארכיון בעיות פתוחות של ביקורת אחת והחליט את הממצאים מאחוריהם. בעיות מנוקות נשארות סגורות; דפוס שחוזר פותח בעיה חדשה. הפקודה לוקחת בדיוק אחד מ-`--audit`, `--all-audits` או `--everything`, אך FailproofAI Cloud כעת מקבל רק `--audit` ומשיב את שתי ההיקפים הרחבים יותר עם `422`. | `--audit` (או `--all-audits`, `--everything`); `--dry-run`; `--yes`, `-y` |
-| `fp issues comment-list INCIDENT_ID` | רשום הערות. | — |
+| `fp issues list` | רשימת בעיות. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
+| `fp issues count` | ספירת בעיות פתוחות או מדינות בעיות נבחרות. | `--state` |
+| `fp issues show INCIDENT_ID` | הצגת פרטי בעיה, הערות, מנויים ופעילות. | — |
+| `fp issues open` | פתיחת בעיה ידנית או קשורה להתראה. | דרוש `--summary`; אופציונלי `--title`, `--alert-id`, `--severity` |
+| `fp issues ack INCIDENT_ID` | הכרה בבעיה. | — |
+| `fp issues assign INCIDENT_ID` | החלפת מוקצים; הוציא את האפשרות לנקות אותם. | חוזר `--assignee` |
+| `fp issues resolve INCIDENT_ID` | פתרון בעיה. | `--yes`, `-y` |
+| `fp issues comment-list INCIDENT_ID` | רשימת הערות. | — |
 | `fp issues comment-add INCIDENT_ID` | הוסף הערה. | בדיוק אחד מ-`--body`, `--file` |
-| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | מחק הערה. | `--yes`, `-y` |
-| `fp issues subscribers INCIDENT_ID` | רשום מנויים. | — |
-| `fp issues subscribe INCIDENT_ID` | הירשם אתה או מפעיל אחר. | `--email` |
-| `fp issues unsubscribe INCIDENT_ID` | הסר מנוי. | `--email` |
+| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | מחיקת הערה. | `--yes`, `-y` |
+| `fp issues subscribers INCIDENT_ID` | רשימת מנויים. | — |
+| `fp issues subscribe INCIDENT_ID` | הרשמה לעצמך או למפעיל אחר. | `--email` |
+| `fp issues unsubscribe INCIDENT_ID` | הסרת הרשמה. | `--email` |
 
-בעיות נקראות **insights** בלוח ה-Cloud (**analyse → insights**). מדינות בעיה תקפות הן `firing`, `acknowledged`, `resolved` ו-`closed`. חומרי בעיה עצמאיים הם `info`, `warning` ו-`critical`.
+מצבי בעיה תקפים הם `firing`, `acknowledged`, ו-`resolved`. חומרות בעיה עצמאיות הן `info`, `warning`, ו-`critical`.
 
-### Failproof agent
+### Cloud assistant
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp agent health` | בדוק את הזמינות ותצורה של failproof agent. | — |
-| `fp agent models` | רשום מודלים זמינים עבור failproof agent. | — |
-| `fp agent chats` | רשום צ'אטים שמורים. | — |
-| `fp agent ask [MESSAGE]` | התחל או המשך צ'אט; קרא stdin כאשר ההודעה חוסכת. | `--chat`; `--model`; `--page-context`; `--approve` |
-| `fp agent show CHAT_ID` | הצג שיחה שמורה. | — |
-| `fp agent rename CHAT_ID` | שנה שם שיחה. | נדרש `--title` |
-| `fp agent delete CHAT_ID` | מחק שיחה. | `--yes`, `-y` |
+| `fp agent health` | בדיקת זמינות assistant והגדרה. | — |
+| `fp agent models` | רשימת מודלים assistant זמינים. | — |
+| `fp agent chats` | רשימת צ'אטים שמורים. | — |
+| `fp agent ask [MESSAGE]` | התחלה או המשך של צ'אט; קריאת stdin כאשר ההודעה הוא מושמט. | `--chat`; `--model`; `--page-context` |
+| `fp agent show CHAT_ID` | הצגת שיחה שמורה. | — |
+| `fp agent rename CHAT_ID` | שינוי שם של שיחה. | דרוש `--title` |
+| `fp agent delete CHAT_ID` | מחיקת שיחה. | `--yes`, `-y` |
 
-### מדיניות
+### Policies
 
-גרסאות מדיניות מנוהלות בענן. **session-only** — כל פקודה כאן יוצאת `2` תחת API key, לפני כל בקשה, כי אלה הן הצמדות כתיבה של root-only בעיצוב היעדרות מ-`/v1`.
+גרסות מדיניות מנוהלות ב-Cloud. **Session-only** — כל פקודה כאן יוצא `2` תחת מפתח API, לפני כל בקשה, כי אלה הן routes כתיבה root-only בכוונה לא קיים ב-`/v1`.
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp policies list` | רשום גרסאות מדיניות, עם כל אחד של סוג (`regex`, `jev`, `both`) ושמות בדיקה של Jev. | `--json` |
-| `fp policies show POLICY_ID` | הצג מדיניות אחת, עם המקור שלה ובדיקות Jev שלה. | — |
-| `fp policies publish NAME [PATH]` | טבע גרסה: JavaScript (`regex`, ברירת מחדל), בדיקות Jev מקובץ JSON של הצהרות (`jev`), או שניהם, כאשר ה-JavaScript בדיקה על ידי בדיקות שלו. | `--kind`; `--source`; `--semantic`; `--description`; `--no-verify` |
-| `fp policies enable POLICY_ID` | הוסף אותו חזרה לכל פריסה שהוסרה ממנה, טיוב דור חדש על כל אחד. | `--yes`, `-y` |
-| `fp policies disable POLICY_ID` | הסר אותו מכל פריסה הנושאת אותו, טיוב דור חדש על כל אחד. | `--yes`, `-y` |
-| `fp policies delete POLICY_ID` | מחק גרסת מדיניות. | `--yes`, `-y` |
-| `fp policies test PATH` | הפעל מדיניות מקום כנגד הקשר סינתטי. חל מסנן `match` של כל מדיניות, אז אחד שאינו מכסה את האירוע/כלי הנתון מדווח `skipped` במקום להפעיל. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | טיוט מדיניות עם failproof agent; ברירת מחדל הוא רק הדפס הטיוט. דורש `policies:write`. | `--out`; `--publish POLICY_ID` |
+| `fp policies list` | רשימת גרסות מדיניות. | `--json` |
+| `fp policies show POLICY_ID` | הצגת מדיניות אחת, עם המקור שלה. | — |
+| `fp policies publish NAME PATH` | הנפקת גרסה מ-`.mjs` מקומי. | `--description`; `--no-verify` |
+| `fp policies enable POLICY_ID` | הוסף אותה בחזרה לכל פריסה שהוא הוסר ממנה, הנפקת דור חדש בכל אחד. | `--yes`, `-y` |
+| `fp policies disable POLICY_ID` | הסר אותה מכל פריסה שנושאת אותה, הנפקת דור חדש בכל אחד. | `--yes`, `-y` |
+| `fp policies delete POLICY_ID` | מחיקת גרסת מדיניות. | `--yes`, `-y` |
+| `fp policies test PATH` | הרצת מדיניות מקומית מול הקשר סינתטי. חל כל מסנן `match` של המדיניות, אז אחד שלא מכסה את האירוע/הכלי הנתון מדווח `skipped` ולא הרץ. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
+| `fp policies compose PROMPT` | טיוטת מדיניות עם ה-assistant. צורך `policies:write`. | — |
 
-### צי
+### Fleet
 
-אילו מכונות מפעילות אילו מדיניות. **session-only**, אותה סיבה כמו למעלה.
+אילו מכונות מריצות אילו מדיניות. **Session-only**, אותו סיבה כמו לעיל.
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp fleet list` | רשום מכונות רשומות וגנרציה פריסה שלהם. | — |
-| `fp fleet show MACHINE_ID` | ערכת המדיניות שמכונה כרגע מפעילה, מצב Jev שFailproofAI Cloud הוציא ממנו, ושגיאות מדיניות שהדיווחה. | — |
-| `fp fleet deploy MACHINE_ID` | **החלף את כל ערכת המדיניות של המכונה.** הדפס את התוכנית ושאל רק בטרמינל אינטראקטיבי ללא `--json`. Jev פועל עבור מכונה בזמן שמדיניות `jev` או `both` מפורסת לה; ניסיון אחד עם `:observe`. | `--add`; `--remove`; `--set`; `--target POLICY=INTEGRATION[/agt_ID]` (היקף הקצאה אחת לשילוב או agent אחד; חזור ל-OR); `--all-agents POLICY` (טהר היקף זה); `--create`; `--yes`, `-y` |
-| `fp fleet diff MACHINE_ID` | השווה מכונה כנגד פריסה אחרת. | — |
-| `fp fleet history MACHINE_ID` | פריסות עבר עבור מכונה, עם מצב Jev שכל אחד היה. | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | החזר ערכת המדיניות של דור עבר כדור חדש. | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID LABEL` | תן למכונה שם קריא. דורש `policies:write`. | — |
+| `fp fleet list` | רשימת מכונות רשומות ודור פריסה שלהן. | — |
+| `fp fleet show MACHINE_ID` | מערך מדיניות שמכונה מריצה כרגע. | — |
+| `fp fleet deploy MACHINE_ID` | **החלפת כל מערך מדיניות של מכונה.** הדפס את התוכנית ושאל רק בטרמינל אינטראקטיבי ללא `--json`. | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
+| `fp fleet diff MACHINE_ID` | השוואת מכונה לפריסה אחרת. | — |
+| `fp fleet history MACHINE_ID` | פריסות קודמות למכונה. | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | הנחת דור קודם מערך מדיניות, כדור חדש. | `--yes`, `-y` |
+| `fp fleet rename MACHINE_ID` | תן שם קריא למכונה. | דרוש `--name` |
 
-### חומות הגנה
+### Guardrails
 
-מה אכיפה בעצם עשתה. **session-only**, אותה סיבה כמו למעלה.
+מה כפיית ממש עשתה. **Session-only**, אותו סיבה כמו לעיל.
 
-| פקודה | מטרה | אפשרויות |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp guardrails summary` | כיסוי, חסום/הערך סכומים, ניצוץ deny וטבלה לכל מדיניות. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
-| `fp guardrails timeline` | החלטות דחוסות על החלון, סכומן על כל מקור מדיניות. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails summary` | כיסוי, חסומות/מוערכות סכומות, ניצוץ deny, וטבלת per-policy. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails timeline` | החלטות מכניות על החלון, סיכמו על כל מקור מדיניות. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
 
 ## דגלים גלובליים
 
-| דגל | תיאור |
+| Flag | Description |
 | --- | --- |
-| `--json` | פלוט JSON קריא למכונה. שגיאות כוללות `request_id` של בקשה כושלת. |
-| `--base-url <url>` | השתמש בלוח מתוארח או פיתוח. זה חייב להיות `https://`; רק `http://` הגיוני עבור `localhost` וכתובות loopback. |
-| `--org <slug>` | בחר ארגון עבור הפעלה זו. |
-| `--token <token>` | עקוף את אסימון ה-session המשתמש השמור. |
-| `--api-key <key>` | אימות אוטומציה עם API key; לעולם לא נשמר. |
-| `--timeout <seconds>` | HTTP timeout; חייב להיות חיובי. ברירת מחדל: `30`. |
-| `--quiet`, `-q` | דכא פלט סטטוס ב-stderr. |
-| `--no-color` | בטל פלט צבוע. |
-| `--insecure` / `--secure` | בטל או החזר אימות תעודת TLS. |
-| `--version` | הדפס את הגרסה ויצא. |
-| `--help`, `-h` | הצג עזרה. |
+| `--json` | פלט JSON קריא למכונה. |
+| `--base-url <url>` | השתמש בדashboard שמעוכב או פיתוח. |
+| `--org <slug>` | בחר ארגון להפעלה זו. |
+| `--token <token>` | דרוס את token session המשתמש השמור. |
+| `--api-key <key>` | הוסכם אוטומציה עם מפתח API; לעולם לא נשמר. |
+| `--timeout <seconds>` | timeout HTTP; חייב להיות חיובי. ברירת מחדל: `30`. |
+| `--quiet`, `-q` | דיכוי פלט סטטוס על stderr. |
+| `--no-color` | השבתה של פלט צבעוני. |
+| `--insecure` / `--secure` | השבתה או שחזור של אימות תעודה TLS. |
+| `--version` | הדפס את הגרסה ופרוק והצא. |
+| `--help`, `-h` | הצגת עזרה. |
 
-`--api-key` מיועד לאוטומציה. התחברות, מיתוג ארגון ופקודות failproof agent דורשים session המשתמש.
+`--api-key` מיועד לאוטומציה. כניסה, החלפת ארגון, ופקודות assistant דורשות session משתמש.
 
-## משתני סביבה
+## משתנים סביבה
 
-| משתנה | שקול או מטרה |
+| Variable | Equivalent or purpose |
 | --- | --- |
 | `FP_DASHBOARD_URL` | `--base-url` |
 | `FP_ORG` | `--org` |
@@ -535,18 +382,18 @@ fp audits create checkout-reliability \
 | `FP_API_KEY` | `--api-key` |
 | `FP_JSON` | `--json` |
 | `FP_INSECURE` | `--insecure` |
-| `FP_HOME` | העבר ספרייה תצורה CLI (ברירת מחדל `~/.failproofai/fpcli`). |
-| `FP_ANALYTICS_DISABLED` או `DO_NOT_TRACK` | בטל אנליטיקה CLI אנונימית. |
-| `NO_COLOR` | בטל פלט צבוע. |
+| `FP_HOME` | עקירת ספריית תצורת CLI (ברירת מחדל `~/.failproofai/fpcli`). |
+| `FP_ANALYTICS_DISABLED` או `DO_NOT_TRACK` | השבתה של אנליטיקה CLI אנונימית. |
+| `NO_COLOR` | השבתה של פלט צבעוני. |
 
-דגלים מפורשים עוקפים משתני סביבה, המעקפים תצורה שמורה. במצב API-key, בחר את הטנאנט במפורש עם `--org` או `FP_ORG`.
+דגלים מפורשים דורסים משתנים סביבה, שדורסים תצורה שמורה. במצב מפתח API, בחר את הדייר בצורה מפורשת עם `--org` או `FP_ORG`.
 
 <Warning>
-  ההיקפים `AGENTEYE_*` של אלה הם **לא נקראים על ידי `fp`** ומעולם לא היו — ה-CLI מצהיר `FP_*` (`fp_cli/app.py`), ומשתנה לא ידוע אינו שגיאה. הגדרת `AGENTEYE_DASHBOARD_URL` לא מחדשת את המטרה של ה-CLI; הוא מתעלם וה-פקודה בשקט פועלת כנגד הלוח השמור.
+  הכתיבים `AGENTEYE_*` של משתנים אלה **אינם נקראים על ידי `fp`** ומעולם לא נקראו — ה-CLI מצהיר על `FP_*` (`fp_cli/app.py`), ומשתנה לא מוכר אינו נחשב שגיאה. הגדרת `AGENTEYE_DASHBOARD_URL` אינה מפנה את ה-CLI ליעד אחר; מתעלמים ממנה, והפקודה רצה בשקט מול ה-dashboard השמור.
 
-  `AGENTEYE_HOME` ו-`AGENTEYE_ENVIRONMENT` עדיין קיימים, אך הם שייכים ל-**collector ו-telemetry SDK**, לא ל-CLI זה.
+  `AGENTEYE_HOME` ו-`AGENTEYE_ENVIRONMENT` עדיין קיימים, אך הם משתייכים ל-**collector וה-telemetry SDK**, לא ל-CLI זה.
 </Warning>
 
 <Warning>
-  פקודות שמוחקות, משחררות, מדכאות, מחליטות או מחליפות את תצורה מבקשות ברירת מחדל. השתמש ב-`--yes` רק לאחר אימות ארגון פעיל ולמטרה.
+  פקודות המחיקות, רוקות, מדכאות, פותרות, או מחליפות תצורה מהות כברירת מחדל. השתמש ב-`--yes` רק לאחר אימות הארגון הפעיל והיעד.
 </Warning>

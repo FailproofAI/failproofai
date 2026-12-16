@@ -1,123 +1,99 @@
 ---
-title: "Agent harnessleri"
-description: "Desteklenen 12 agent harnessinin tümünde oturumları yakalayın ve politikaları uygulayın."
+title: "Ajan araçları"
+description: "Oturumları yakalayın ve desteklenen 12 ajan aracının tümünde politikaları uygulayın."
 icon: "plug-zap"
 ---
 
-Harness, ajanınızın gerçekten çalıştığı ortamdır. Failproof AI, bunların on ikisini destekler ve iki kategoriye ayrılırlar:
+Araç, ajanınızın gerçekte çalıştığı her şeydir. Failproof AI bunlardan on ikisini destekler ve iki sınıfa ayrılır:
 
-- **Kod CLI'ları** (10) — Claude Code, Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi, Factory Droid, Devin CLI, Antigravity CLI, Goose
+- **Kodlama CLI'ları** (10) — Claude Code, Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi, Factory Droid, Devin CLI, Antigravity CLI, Goose
 - **Sohbet ve asistan ağ geçitleri** (2) — Hermes (Slack, Telegram, cron), OpenClaw (kendi kendine barındırılan asistan)
 
-Aynı politikalar ve aynı oturum geçmişi, bir ajanın hangi harnesin içinde çalışmasından bağımsız olarak geçerlidir. Tek bir adapter katmanı, her harnesisin yerel olay adlarını, araç adlarını ve araç giriş alanlarını herhangi bir politika çalışmadan önce 29 kurallı olaya eşler.
+Aynı politikalar ve aynı oturum geçmişi, bir ajanın hangi araçta çalıştığından bağımsız olarak geçerlidir. Bir adaptör katmanı, her araçın yerel olay adlarını, araç adlarını ve araç-giriş alanlarını 29 kanonik olayıyla eşler ve herhangi bir politika çalışmadan önce bunu yapar.
 
-**Hiçbirinde** çalışmayan bir ajan doğrudan [Python SDK](/tr/reference/custom-agents) ile işlendirilebilir. Bu farklı bir sözleşmedir ve açıkça belirtilmeye değer: SDK, izleme, oturumlar, değerlendirmeler ve denetimler sağlar — **kendi başına politikaları uygulamaz.** Güvensiz bir eylem yürütülmeden önce engellemek, çalışma zamanının araç sınırında bir uygulama kancası gerektirir; [bizimle iletişime geçin](mailto:support@befailproof.ai) ve bunu eşleyeceğiz.
+On ikiden **hiçbirinde** çalışmayan bir ajan, [Python SDK](/tr/reference/custom-agents) ile doğrudan araçlanır. Bu farklı bir sözleşmedir ve açıkça ifade etmek değerdir: SDK izleme, oturumlar, değerlendirmeler ve denetimler sağlar — **kendi başına politikaları uygulamaz.** Güvenli olmayan bir eylemi yürütülmeden önce engelleme, çalışma zamanınızın araç sınırında bir uygulama kancası gerektirir; [bizimle iletişime geçin](mailto:support@befailproof.ai) ve bunu eşleştireceğiz.
 
-| Harness | Desteklenen kanca kapsamları |
+| Araç | Desteklenen kanca kapsamları |
 | --- | --- |
 | Claude Code | Kullanıcı, proje, yerel |
 | Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi | Kullanıcı, proje |
 | Factory Droid, Devin CLI, Antigravity CLI, Goose | Kullanıcı, proje |
 | Hermes, OpenClaw | Kullanıcı |
 
-Her entegrasyon, politikalar çalışmadan önce yerel kanca olay adlarını, araç adlarını ve araç giriş alanlarını normalleştirir. Bir politika yalnızca harnesisin açığa çıkardığı olaylara etki edebilir; tam olarak dağıttığınız harnesin ve sürümün üzerinde end-of-turn ve talimat davranışını test edin.
+Her entegrasyon, politikalar çalışmadan önce yerel kanca olay adlarını, araç adlarını ve araç-giriş alanlarını normalleştirir. Bir politika yalnızca araçın açığa çıkardığı olaylara etki edebilir; dağıttığınız tam araç ve sürümde dönem sonu ve talimat davranışını test edin.
 
 ## Uygulama yeteneği
 
-"Engelle", adlandırılmış harnesisin tarafından tüketilen mevcut adaptörün döndürülen kararı anlamına gelir. Araç sonrası engelleme, modele gösterilen sonucu değiştirebilir ancak zaten gerçekleşen bir araç yan etkisini geri alamaz.
+"Engelle" şu anlama gelir: geçerli adaptörün döndürdüğü karar, adlandırılan araç tarafından tüketilir. Araç sonrası engelleme, modele gösterilen sonucu değiştirebilir ancak zaten gerçekleşen bir araç yan etkisini geri alamaz.
 
-| Harness | Doğrulanmış engelleme olayları | Yalnızca gözlem veya engelleme dışı uyarılar |
+| Araç | Doğrulanmış engelleme olayları | Yalnızca gözlem veya engellemeyen uyarılar |
 | --- | --- | --- |
 | Claude Code | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PreCompact` ve birkaç görev/yapılandırma olayı | `PostToolUse`, oturum yaşam döngüsü, bildirimler ve başarısızlık sonrası olaylar gözlemseldir. |
-| Codex | `PreToolUse`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SubagentStop`, `PostToolUse` | Araç sonrası engelleme, yürütümden sonra sonucu değiştirir; oturum başlangıcı ve sıkıştırma olayları mevcut adaptörde gözlemseldir. |
-| GitHub Copilot CLI | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PostToolUse` | Araç sonrası engelleme, yürütümden sonra sonucu değiştirir; oturum ve bildirim olayları gözlemseldir. |
+| Codex | `PreToolUse`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SubagentStop`, `PostToolUse` | Araç sonrası engelleme, yürütülmeden sonra sonucu değiştirir; oturum başlatma ve kompakt olaylar geçerli adaptöde gözlemseldir. |
+| GitHub Copilot CLI | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PostToolUse` | Araç sonrası engelleme, yürütülmeden sonra sonucu değiştirir; oturum ve bildirim olayları gözlemseldir. |
 | Cursor | `PreToolUse`, `UserPromptSubmit`, `Stop` | `PostToolUse` ve oturum olayları gözlemseldir. |
-| OpenCode | `PreToolUse` | Araç sonrası ve yaşam döngüsü olayları gözlemseldir; mevcut durma işleme, daha sonraki bir dönüş için rehberlik olup doğrulanmış bir kapı değildir. |
+| OpenCode | `PreToolUse` | Araç sonrası ve yaşam döngüsü olayları gözlemseldir; geçerli durma işleme, daha sonraki bir dönüş için rehberlik olup doğrulanmış bir kapı değildir. |
 | Pi | `PreToolUse`, `UserPromptSubmit` | Araç sonrası ve yaşam döngüsü olayları gözlemseldir; durma rehberliği daha sonraki bir dönüşe uygulanır. |
-| Hermes | `PreToolUse` | `deny()` engeller. `instruct()` çağrıyı durdurmaz: çalışır ve rehberlik sonucunun başında yerleştirilir. Araç sonrası, oturum ve subajandurma kararları kapı değildir. |
-| OpenClaw | `PreToolUse`, `UserPromptSubmit`, `Stop` | Araç sonrası, oturum, subajandurma ve sıkıştırma olayları gözlemseldir. |
-| Factory Droid | `PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` | Araç sonrası ve subajandurma kararları gözlemseldir. |
+| Hermes | `PreToolUse` | Yerel bir eklenti, `instruct()` olayını daha sonraki bir API yinelemesine izin vermeden önce sınırlandırılmış, model tarafından görünen bir kesinti olarak sağlar. Araç sonrası, oturum ve alt ajan-durma kararları kapı değildir. |
+| OpenClaw | `PreToolUse`, `UserPromptSubmit`, `Stop` | Araç sonrası, oturum, alt ajan-durma ve kompakt olaylar gözlemseldir. |
+| Factory Droid | `PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` | Araç sonrası ve alt ajan-durma kararları gözlemseldir. |
 | Devin CLI | `PreToolUse`, `UserPromptSubmit`, `Stop`, koşullu `PermissionRequest` | İzin kancaları her izin modunda çalışmaz; araç sonrası ve oturum olayları gözlemseldir. |
-| Antigravity CLI | `PreToolUse`, `Stop` | Kullanıcı istemi ve araç sonrası kararları gözlemseldir; istemi talimatları hala enjekte edilebilir. |
-| Goose | `PreToolUse` | Kullanıcı istemi, araç sonrası ve oturum olayları gözlemseldir. Yerel bir engelleme durma kancası yukarı akışta var ancak mevcut adaptör tarafından yüklenmemiştir. |
+| Antigravity CLI | `PreToolUse`, `Stop` | Kullanıcı isteği ve araç sonrası kararları gözlemseldir; istem talimatları yine de enjekte edilebilir. |
+| Goose | `PreToolUse` | Kullanıcı isteği, araç sonrası ve oturum olayları gözlemseldir. Yerel engelleme durma kancası yukarı akışta bulunur ancak geçerli adaptör tarafından yüklenmez. |
 
-Yetenekler sürüme hassastır. Bir ajan CLI'sı yükseltildikten sonra, özellikle bir politika uyarı, durma, izin veya araç sonrası davranışa yönelik ortak ön araç kapısından ziyade güveniyorsa yeniden test edin.
+Yetenekler sürüme duyarlıdır. Bir ajan CLI'sini yükselttikten sonra yeniden test edin, özellikle bir politika yaygın ön araç kapısı yerine istemi, durma, izin veya araç sonrası davranışına dayalı olduğunda.
 
 ### Hermes yerel eklentisi
 
-Hermes, bir kabuk komutu yerine profil-yerel yerel bir eklenti aracılığıyla entegre edilir.
-Yükleme, her varsayılan ve adlandırılmış Hermes profilinin
-`plugins/failproofai` adresini npm paketinde gönderilen eklentiye bağlar (bir sembolik bağlantı oluşturulamadığı yerde bir kopya), onu bu profilin `config.yaml` dosyasında etkinleştirir ve
-yalnızca eski FailproofAI kabuk kancası girişlerini taşır. Eklenti bağlı olduğu için, `npm install -g failproofai@latest` yeniden yüklemeye gerek kalmadan bunu güncelleştirir. Bu, her kanca üzerinde bir işlem açılmasını önler. Eklenti Hermes 0.20.0 ve sonrası sürümleri destekler.
+Hermes, bir shell komutu yerine profil-yerel yerel bir eklenti aracılığıyla entegre edilir.
+Yükleme, eklentiyi her varsayılan ve adlandırılmış Hermes profiline kopyalar, bu profilde etkinleştirir
+`config.yaml` ve yalnızca eski FailproofAI shell-kanca girişlerini taşır. Bu, her kancanın işlem başlatmaktan kaçınır ve
+`instruct()` modele Hermes'in yerel engellenen araç sonucu aracılığıyla ulaşmasına izin verir.
 
-Eski kabuk kancaları (1.0.5 ve öncesi tarafından yüklenen) Hermes cron işlerini **kontrol etmez**: her cron çalışması kendi kanca kapsamını oluşturur ve yerel eklenti bağlanır, `config.yaml` kabuk kancaları ise bağlanmaz. `failproofai update` zaten FailproofAI kullanan her profili bağlı eklentiye taşır. Çalışan daemon eklentiyi sunabiliyorsa, `update` kabuk kancalarını yerinde bırakır ve sıfırdan farklı bir değerle çıkar; daemon'u güncellemek için `failproofai config` çalıştırın, sonra `failproofai update` tekrar çalıştırın. Cron işleri eklentiyi bir sonraki çalışmalarında yükler; çalışan ağ geçitleri ve etkileşimli oturumları orada yüklemek için yeniden başlatın.
-
-Hermes'te `deny()` çağrıyı engeller ve `instruct()` değil: çağrı çalışır ve
-rehberlik sonucunun başında yerleştirilir — JSON sonucu için ilk anahtar olarak `failproof_policy_reminder` şeklinde veya
-sonucu ayrıştıran komut dosyalarının çalışmaya devam etmesi için öncü `[FailproofAI policy reminder (...)]` satırı olarak — model bunu çıktıyla okur. Bir politikanın hatırlatması dönüş başına bir kez gösterilir ve büyük bir sonuç üzerinde kısa tutulur. `deny()` yöntemi, bir eylem hiç olmazsa olmayacak zaman kullanın: `instruct()` artık eylemi ilk olarak durdurmaz. Bir `execute_code` komut dosyasından yapılan araç çağrıları kendi hatırlatmalarını
-modelin okuduğu `execute_code` sonucuna koyar; komut dosyasının kendi sonuç kopyası bozulmadan bırakılır. Modele, yanıtlarında bir hatırlatmayı alıntılamak için asla tavsiye verilir.
-
-Eklenti ara yazılımı olmayan bir Hermes yapısı, eşleşen çağrıyı "FailproofAI policy guidance" ile bir kez tutmaya geri döner; bir sonraki model yanıtı bunu tekrar edebilir veya başka bir araçla aynı işi yapabilir, tekrar tutulmaksızın.
-
-Araç adları Hermes sürümleri arasında eşleştirilir: `process_manage`,
-`cronjob_manage` ve `todo_list` (Hermes 0.21) `process`, `cronjob` ve `todo` (Hermes 0.20) gibi işlenir. Hermes her eklentiyi yüklediğinde `heartbeat.json` dosyasını profilin
-`plugin-data/agent-plugin-failproofai-5296f299/` dizininde yazar, Hermes sürümünü, eklentinin yolunu ve sürümünü ve Hermes'in kabul ettiği kancaları kaydeder. Devre dışı bırakılmış, eksik, yinelenmiş veya yeni yapılandırılmamış bir profili algılamak için `failproofai config --status` çalıştırın veya hala eski kabuk kancaları üzerinde olanı ("Hermes cron işleri kontrol edilmez" olarak raporlanan).
-
-### OpenClaw eklentisi
-
-OpenClaw, FailproofAI'yi işlem içi ağ geçidi eklentisi olarak yükler ve her profilin `openclaw.json` dosyasına kaydeder. Hermes eklentisi gibi, her karar için yerel
-`failproofaid` daemon'una soketler aracılığıyla sorar, bu nedenle çalışan bir daemon'a ihtiyaç duyar: yükleme daemon olmadan reddedilir ve daemon yanıt veremezse, araç çağrıları ve istemler engellenir ve neden ağ geçidi günlüğüne yazılır. `npm install -g failproofai@latest` sonrasında, OpenClaw ağ geçidini güncellenmiş eklentiyi yüklemek için yeniden başlatın.
-
-### Codex kanca güveni
-
-Codex 0.129 ve sonrası, `~/.codex/hooks.json` dosyasından bir kancayı yalnızca etkileşimli `codex` ("İnceleme kancaları") içinde onaylandıktan sonra çalıştırır; bundan önce her Codex oturumu — başsız `codex exec` dahil — bunu atlar. Codex'in sistem yapılandırmasındaki kancalar, Linux ve macOS'ta `/etc/codex/config.toml`, bu onay olmadan çalışır.
-
-Bu nedenle `failproofai config` (veya `policies --install --cli codex` kullanıcı kapsamında) sudo kullanabiliyorsa, Codex kancalarını `/etc/codex/config.toml` dosyasına yazar, `# >>> failproofai managed hooks >>>` ve `# <<< failproofai managed hooks <<<` arasında ve bu dosyanın geri kalanını olduğu gibi bırakır.
-
-Bu dosya makinedeki her hesaba uygulanır, bu nedenle içindeki her kanca `/opt/failproofai-codex/codex-hook` adında bir komut dosyasını çalıştırır, root'un sahibi olduğu kısa bir komut dosyası. Komut dosyası olayı orada kancaları ayarlayan her hesabın kendi failproofai'sine iletir ve başka herhangi bir hesap için hiçbir şey yapmaz. failproofai'nin Codex kancalarını istemek isteyen başka bir hesap bunları kendisi için ayarlar.
-
-Bloğu yazmadan önce ve her `failproofai update` yapıldığında, failproofai `/etc/codex/config.toml` dosyasının kendisini, komut dosyasını, üstündeki her dizini ve çalıştırdığı `sh`, `id` ve `cat` komutlarının root'a ait olduğunu ve başka hiç kimse tarafından yazılamayacağını ve her hesabın failproofai'sinin o hesaba veya root'a ait olduğunu kontrol eder. Yükleme sırasında bu kontrol başarısız olduğunda, kancalarınız `~/.codex/hooks.json` dosyasında kalır. Güncellemede, başarısız olan komut dosyası bloğu alır ve başarısız olan failproofai'si olan hesap komut dosyasından çıkarılır; düzeltildikten sonra `failproofai config` tekrar çalıştırın. `failproofai update` ayrıca sudo gerektiren komut dosyasını kullanmak için önceki bir sürümde yazılmış bir bloğu yeniden yazar.
-
-Sudo olmadan ve Windows'ta, kancalar `~/.codex/hooks.json` dosyasında kalır. `failproofai config` ve `failproofai config --status` daha sonra Codex'i kancalar onaylanana kadar uygulamadığı görüp bunu nasıl düzeltileceğini söyler: `failproofai config` yeniden çalıştırın ve sudo'ya izin verin veya `codex` açın ve kancaları bir kez onaylayın.
+İlk eşleşen talimat bekleyen çağrıyı engeller. Aynı API isteği
+engellenir kalır; daha sonraki bir model yinelemesi yeniden deneyebilir. Kalıcı, profil kapsamlı bir
+defteri ve her dönüş için bir sınır, danışman bir tavsiyenin
+sınırsız bir döngü haline gelmesini önler. `deny()` sabit bir blok kalır. Çalıştırın `failproofai config --status`
+devre dışı, eksik, yinelenen veya yeni yapılandırılmamış bir profili tespit etmek için.
 
 ## Yakalama ve politika kancalarını yükleyin
 
 <Tabs>
-  <Tab title="Kontrol Paneli">
-    1. **settings → api keys** öğesini açın ve `events:add` ve `policies:pull` olan makine veya ortam için adlandırılmış bir anahtar oluşturun.
-    2. Hedef makinede, yerel CLI'ı görüntülenen anahtarla bağlayın ve harness kancalarını yükleyin.
-    3. Yeni bir ajan oturumu başlatın, ardından **trace → live events** altında kanca ve oturum olaylarını doğrulayın.
-    4. **fix → activity** öğesini aynı zaman penceresi için açın ve politika kararının makineye atfedildiğini doğrulayın.
+  <Tab title="Gösterge Paneli">
+    1. **Yönetim → Anahtarlar** açın ve `events:add` ve `policies:pull` ile makine veya ortam için adlandırılmış bir anahtar oluşturun.
+    2. Hedef makinede, yerel CLI'yi görüntülenen anahtarla bağlayın ve araç kancalarını yükleyin.
+    3. Yeni bir ajan oturumu başlatın, ardından **Gözlemle → Olaylar** altında kanca ve oturum olaylarını onaylayın.
+    4. Aynı zaman penceresi için **Gözlemle → politika** açın ve bir politika kararı makineye atfedildiğini onaylayın.
 
-    Bağlantı bir makine anahtarıyla başlar. Gizli anahtarını kopyalamadan önce hem alım hem de politika teslim izinlerini içerdiğini doğrulayın.
+    Bağlantı bir makine anahtarı ile başlar. Gizliliğini kopyalamadan önce hem alma hem de politika sunumu izinlerini içerdiğini onaylayın.
 
-    ![Olay alımı ve politika teslim izinleri vermek için kullanılan yeni API anahtar çekmeceği.](/images/dashboard/key-create.png)
+    ![Olay alımı ve politika sunumu izinleri vermek için kullanılan yeni API anahtar çekmecesi.](/images/dashboard/key-create.png)
 
-    Kancaları yükledikten sonra, Olaylar akışı makineden ve bağladığınız ortamdan yeni olayları göstermelidir.
+    Kancaları yükledikten sonra, Olaylar akışı bağladığınız makineden ve ortamdan yeni olayları göstermelidir.
 
-    ![Yeni yüklenen bir harnesisin raporladığını doğrulamak için kullanılan canlı Olaylar akışı.](/images/dashboard/events-stream.png)
+    ![Yeni yüklenen bir aracın rapor ettiğini onaylamak için kullanılan canlı Olaylar akışı.](/images/dashboard/events-stream.png)
 
-    Son olarak, politika kararlarının aynı makineye atfedildiğini doğrulayın. Bu, harnesisin izleme olaylarının yanı sıra politika aktivitesini de raporladığını doğrular.
+    Son olarak, politika kararlarının aynı makineye atfedildiğini doğrulayın. Bu, aracının izleme olaylarının yanı sıra politika etkinliğini de rapor ettiğini onaylar.
 
-    ![Yeni bağlı bir harnesisin politika kararlarını doğrulamak için kullanılan Politika sayfası.](/images/dashboard/policy-observe.png)
+    ![Yeni bağlı bir araçtan politika kararlarını doğrulamak için kullanılan Politika sayfası.](/images/dashboard/policy-observe.png)
   </Tab>
   <Tab title="CLI">
-    Makine anahtarını kabuğa okuyun. `read -s` onu yankılanmayan bir istemde alır, bu nedenle asla bir komutta veya kabuk geçmişinde görünmez:
+    Makine anahtarını kabuk içine okuyun. `read -s` bunu yankı yapmayan bir isteme alır, bu nedenle hiçbir zaman bir komutta veya kabuk geçmişinde görünmez:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    Ardından makineyi ayarlayın — bu algılanan her harness için kancaları bağlar, daemon'u yükler ve Cloud'a bağlanır:
+    Ardından makineyi kurun — bu her algılanan araç için kancaları bağlar, daemon'u yükler ve Cloud'a bağlanır:
 
     ```bash
     failproofai config
     failproofai policies add FailproofAI/policies
     ```
 
-    Kurulum kendi başına hiçbir politika etkinleştirmez, bu iki. komutun amacıdır.
+    Kurulum kendi başına politika sağlamaz, ikinci komut bunu yapar.
 
-    Veya adlandırılmış harnessler ve yapılandırma kapsamını hedefleyin:
+    Veya adlandırılmış araçları ve bir yapılandırma kapsamını hedefleyin:
 
     ```bash
     failproofai policies --install \
@@ -125,7 +101,7 @@ Sudo olmadan ve Windows'ta, kancalar `~/.codex/hooks.json` dosyasında kalır. `
       --scope user
     ```
 
-    Proje kapsamı kanca yapılandırmasını bir depo ile tutar. Kullanıcı kapsamı depolar arasında çalışmayı kapsar. Claude Code ayrıca yerel kapsamı destekler; destek harnesiş tarafından değişir ve CLI desteklenmeyen kombinasyonları reddeder.
+    Proje kapsamı, kanca yapılandırmasını bir depo ile tutar. Kullanıcı kapsamı depolardaki işi kapsar. Claude Code yerel kapsamı da destekler; destek araçlara göre değişir ve CLI desteklenmeyen kombinasyonları reddeder.
 
     Makineyi ve olaylarını doğrulayın:
 
@@ -140,13 +116,13 @@ Sudo olmadan ve Windows'ta, kancalar `~/.codex/hooks.json` dosyasında kalır. `
 ## Varsayılan olmayan bir oturum yolu ekleyin
 
 <Tabs>
-  <Tab title="Kontrol Paneli">
-    Ek yollar makinede kayıtlıdır, Cloud'da değil. Birini ekledikten sonra **trace → sessions** öğesini açın, makinenin ortamına göre filtreleyin ve yeni yoldan oturumlar göründüğünü doğrulayın. Oturum açın ve bir denetimde ona güvenmeden önce ajan, harness ve olay zaman damgalarını kontrol edin.
+  <Tab title="Gösterge Paneli">
+    Fazladan yollar makinede kaydedilir, Cloud'da değil. Bir tane ekledikten sonra, **Gözlemle → Oturumlar** açın, ortamı makinenin ortamına filtreleyin ve yeni yoldan oturumlar görüntülendiğini onaylayın. Bir oturumu açın ve denetimde buna güvenmeden önce ajanı, aracı ve olay zaman damgalarını kontrol edin.
 
-    ![Ek yakalama yolundan veri alan ortama göre filtrelenen Oturumlar listesi.](/images/dashboard/sessions-list.png)
+    ![Ek yakalama yolundan veri alan ortama filtrelenen Oturumlar listesi.](/images/dashboard/sessions-list.png)
   </Tab>
   <Tab title="CLI">
-    İsteğe bağlı bir etiketle bir yol ekleyin, ardından yapılandırılmış yolları inceleyin:
+    İsteğe bağlı bir etiket ile bir yol ekleyin, ardından yapılandırılmış yolları inceleyin:
 
     ```bash
     failproofai harness add-path claude checkout=/srv/checkout/.claude
@@ -159,19 +135,6 @@ Sudo olmadan ve Windows'ta, kancalar `~/.codex/hooks.json` dosyasında kalır. `
   </Tab>
 </Tabs>
 
-## Bir harnesisin çalıştığı müşteriyi adlandırın
-
-Bu makinedeki bir harness kendi müşterilerinizden birine işe yarayorsa, bunu bir kez söyleyin ve ondan gelen her olay `customer` olarak bu müşteriyi taşır. Cloud daha sonra oturumlarını [müşteri](/tr/sessions/customer-accounts) tarafından gösterir ve filtreler:
-
-```bash
-failproofai harness set-customer claude acme
-failproofai harness set-customer codex globex --agent codex-billing-api
-failproofai harness list
-failproofai harness clear-customer claude
-```
-
-`--agent` Cloud'un gösterdiği ajan kimliğini alır ve harnesiş müşterisi üstün gelir. Cloud'un zaten taşıdığı herhangi bir müşteri alanı üstün gelir. Daemon değişikliği bir kaç saniye içinde seçer, yeniden başlatma olmadan; yalnızca yeni olaylar bunu taşır, bu nedenle geçmişini yeniden göndermek için `backfill` çalıştırın (Goose, OpenCode ve Devin tüm geçmişlerini yeniden gönderir; Hermes profilleri yeniden gönderilmez).
-
 <Tip>
-  Yükleme sonrasında bir yeni oturum çalıştırın. Dağıtımı genişletmeden önce hem canlı olay akışını hem de gerçek politika kararını doğrulayın.
+  Yüklemeden sonra bir yeni oturum çalıştırın. Dağıtımı genişletmeden önce hem canlı olay akışını hem de gerçek bir politika kararını doğrulayın.
 </Tip>

@@ -1,116 +1,92 @@
 ---
-title: "חיבורי agents"
-description: "תפוסת סשנים והטלת מדיניות על כל 12 חיבורי agents הנתמכים."
+title: "מנגנוני אג'נט"
+description: "תפסו הפעלות והטילו מדיניות על כל 12 מנגנוני אג'נט תומכים."
 icon: "plug-zap"
 ---
 
-חיבור הוא הסביבה בה ה-agent שלך בעצם פועל. Failproof AI תומך ב-12 חיבורים, בשתי קטגוריות:
+מנגנון הוא כל סביבה שבה אג'נט שלך למעשה רץ. Failproof AI תומך בשנים עשר מהם, בשתי קטגוריות:
 
-- **Coding CLIs** (10) — Claude Code, Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi, Factory Droid, Devin CLI, Antigravity CLI, Goose
-- **Chat and assistant gateways** (2) — Hermes (Slack, Telegram, cron), OpenClaw (self-hosted assistant)
+- **CLI-ים לקידוד** (10) — Claude Code, Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi, Factory Droid, Devin CLI, Antigravity CLI, Goose
+- **שערי צ'אט והפניות** (2) — Hermes (Slack, Telegram, cron), OpenClaw (עוזר עצמי-מארח)
 
-אותה מדיניות ואותה היסטוריית סשנים חלים לכל חיבור שבו agent פועל. שכבת מתאם אחת ממפה את שמות האירועים הנטיביים של כל חיבור, שמות הכלים ושדות הקלט של הכלים לשל 29 אירועים קנוניים לפני הפעלת כל מדיניות.
+אותה מדיניות ואותו היסטוריון הפעלות חלים בכל מנגנון שבו אג'נט רץ. שכבת מתאם אחת ממפה את שמות האירועים המקוריים של כל מנגנון, שמות הכלים, ושדות קלט כלים ל-29 אירועים קנוניים לפני שמדיניות כלשהי בוצעת.
 
-Agent שפועל ב-**ללא אחד** מ-12 החיבורים מופעל ישירות באמצעות [Python SDK](/he/reference/custom-agents). זהו חוזה שונה, וראוי להצהיר זאת בבירור: ה-SDK מספק tracing, סשנים, הערכות וביקורות — **הוא לא מטיל מדיניות באופן עצמאי.** חסימת פעולה לא בטוחה לפני ביצוע דורש hook אכיפה בגבול הכלים של ה-runtime שלך; [צור קשר עימנו](mailto:support@befailproof.ai) והנו נממפה אותה.
+אג'נט שרץ ב**אף אחד** מחמשת עשר המנגנונים מכויל ישירות עם [Python SDK](/he/reference/custom-agents). זה חוזה שונה, וכדאי להציג זאת בבירור: ה-SDK מעניק תיקיעת מעקב, הפעלות, הערכות וביקורות — **הוא לא אוכף מדיניות בעצמו.** חסימת פעולה לא בטוחה לפני שהיא בוצעת דורשת hook אכיפה בגבול הכלי של הרנטיים שלך; [צור קשר איתנו](mailto:support@befailproof.ai) ואנחנו נממפה זאת.
 
-| חיבור | scopes hook נתמכים |
+| מנגנון | טווחי hook נתמכים |
 | --- | --- |
-| Claude Code | User, project, local |
-| Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi | User, project |
-| Factory Droid, Devin CLI, Antigravity CLI, Goose | User, project |
-| Hermes, OpenClaw | User |
+| Claude Code | משתמש, פרויקט, מקומי |
+| Codex, GitHub Copilot CLI, Cursor, OpenCode, Pi | משתמש, פרויקט |
+| Factory Droid, Devin CLI, Antigravity CLI, Goose | משתמש, פרויקט |
+| Hermes, OpenClaw | משתמש |
 
-כל integration מנרמל את שמות אירועי ה-hook הנטיביים שלו, שמות הכלים ושדות הקלט של הכלים לפני הפעלת מדיניות. מדיניות יכולה לפעול רק על אירועים שהחיבור חושף; בדוק התנהגות end-of-turn והוראה על החיבור וגרסה המדויקת שלך בהן אתה משתמש.
+כל אינטגרציה מנרמלת את שמות אירועי ה-hook המקוריים שלה, שמות כלים, ושדות קלט כלים לפני שמדיניות רצה. מדיניות יכולה לפעול רק על אירועים שהמנגנון חושף; בדקו התנהגות סיום תור והנחיה על המנגנון והגרסה הדקים שאתם משתמשים בהם.
 
 ## יכולת אכיפה
 
-"Block" משמעותו שהverdictה המוחזר של מתאם זה נצרך על ידי החיבור שצוין. חסימה post-tool עלולה להחליף את התוצאה המוצגת למודל אך לא יכולה לביטול תופעת צד של tool שכבר התרחשה.
+"חסום" פירושו שהקביעה שהוחזרה של המתאם הנוכחי נצרכת על ידי המנגנון שנקרא. חסימה אחרי כלי עשויה להחליף את התוצאה המוצגת למודל אך לא יכולה לבטל השפעה צד של כלי שכבר התרחשה.
 
-| חיבור | אירועי חסימה מאומתים | תצפיות בלבד או חסימה לא מלאה |
+| מנגנון | אירועי חסימה מאומתים | הערות ملاحظة בלבד או לא ממזערות |
 | --- | --- | --- |
-| Claude Code | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PreCompact` ואירועי task/config מספר | `PostToolUse`, lifecycle סשנים, notifications ו-post-failure events הם observational. |
-| Codex | `PreToolUse`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SubagentStop`, `PostToolUse` | חסימה post-tool מחליפה את התוצאה לאחר ביצוע; session-start וcompact events הם observational במתאם הנוכחי. |
-| GitHub Copilot CLI | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PostToolUse` | חסימה post-tool מחליפה את התוצאה לאחר ביצוע; session וnotification events הם observational. |
-| Cursor | `PreToolUse`, `UserPromptSubmit`, `Stop` | `PostToolUse` וsession events הם observational. |
-| OpenCode | `PreToolUse` | Post-tool וlifecycle events הם observational; stop handling נוכחי הוא guidance לתור מאוחר יותר ולא gate מאומת. |
-| Pi | `PreToolUse`, `UserPromptSubmit` | Post-tool וlifecycle events הם observational; stop guidance חל לתור מאוחר יותר. |
-| Hermes | `PreToolUse` | `deny()` חוסם. `instruct()` לא עוצר את הקריאה: היא פועלת, וה-guidance ממוקם בתחילת התוצאה. Post-tool, session וsubagent-stop verdicts אינם gates. |
-| OpenClaw | `PreToolUse`, `UserPromptSubmit`, `Stop` | Post-tool, session, subagent-stop וcompaction events הם observational. |
-| Factory Droid | `PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` | Post-tool וsubagent-stop verdicts הם observational. |
-| Devin CLI | `PreToolUse`, `UserPromptSubmit`, `Stop`, conditional `PermissionRequest` | Permission hooks אינם פועלים בכל mode הרשאה; post-tool וsession events הם observational. |
-| Antigravity CLI | `PreToolUse`, `Stop` | User-prompt וpost-tool verdicts הם observational; prompt instructions עדיין ניתן להזריק. |
-| Goose | `PreToolUse` | User-prompt, post-tool וsession events הם observational. native blocking stop hook קיים upstream אך לא מותקן על ידי המתאם הנוכחי. |
+| Claude Code | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PreCompact`, ואירועי משימה/תצורה נוספים | `PostToolUse`, מחזור חיים הפעלות, התראות, ואירועי לאחר כשל הם תצפיתיים. |
+| Codex | `PreToolUse`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SubagentStop`, `PostToolUse` | חסימה אחרי כלי מחליפה את התוצאה אחרי ביצוע; אירועי התחלת הפעלה וקומפקט הם תצפיתיים במתאם הנוכחי. |
+| GitHub Copilot CLI | `PreToolUse`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SubagentStop`, `PostToolUse` | חסימה אחרי כלי מחליפה את התוצאה אחרי ביצוע; אירועי הפעלות והתראות הם תצפיתיים. |
+| Cursor | `PreToolUse`, `UserPromptSubmit`, `Stop` | `PostToolUse` ואירועי הפעלות הם תצפיתיים. |
+| OpenCode | `PreToolUse` | אירועי אחרי כלי ומחזור חיים הם תצפיתיים; טיפול עצירה נוכחי הוא הנחיה לתור מאוחר יותר ולא שער מאומת. |
+| Pi | `PreToolUse`, `UserPromptSubmit` | אירועי אחרי כלי ומחזור חיים הם תצפיתיים; הנחיית עצירה חלה על תור מאוחר יותר. |
+| Hermes | `PreToolUse` | פלג-אין מקומי מעניק `instruct()` כהפסקה אחת מוגבלת וגלויה-מודל לפני שמאפשרים איטרציית API מאוחרת יותר. קביעות אחרי כלי, הפעלות וחסימת תת-אג'נט אינן שערים. |
+| OpenClaw | `PreToolUse`, `UserPromptSubmit`, `Stop` | אירועים אחרי כלי, הפעלות, עצירה תת-אג'נט, וקומפקט הם תצפיתיים. |
+| Factory Droid | `PreToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact` | קביעות אחרי כלי וחסימת תת-אג'נט הן תצפיתיות. |
+| Devin CLI | `PreToolUse`, `UserPromptSubmit`, `Stop`, `PermissionRequest` מותנה | hook-ות הרשאה לא רצות בכל מצב הרשאה; אירועים אחרי כלי והפעלות הם תצפיתיים. |
+| Antigravity CLI | `PreToolUse`, `Stop` | קביעות הנחיה-משתמש ואחרי כלי הן תצפיתיות; הנחיות הנחיה יכולות עדיין להיות הוזנו. |
+| Goose | `PreToolUse` | אירועי הנחיה-משתמש, אחרי כלי והפעלות הם תצפיתיים. hook עצירה חסימה מקומי קיים במפעל אך אינו מותקן על ידי המתאם הנוכחי. |
 
-יכולות תלויות גרסה. בדוק מחדש לאחר שדרוג agent CLI, במיוחד כאשר מדיניות מסתמכת על prompt, stop, permission או post-tool התנהגות במקום על ה-pre-tool gate הנפוץ.
+יכולות רגישות לגרסה. בדקו מחדש לאחר שדרוג CLI של אג'נט, במיוחד כאשר מדיניות מסתמכת על התנהגות הנחיה, עצירה, הרשאה או אחרי כלי במקום שער הנחיה-טרום משותף.
 
 ### Hermes native plugin
 
-Hermes משולב דרך profile-local native plugin במקום shell command. Installation מקשר כל default וnamed Hermes profile שלו `plugins/failproofai` לה-plugin המשלוח בחבילת npm (עותק כאשר symlink לא ניתן ליצור), מאפשר אותו ב-`config.yaml` של profile זה, ומעביר רק legacy FailproofAI shell-hook entries. מכיוון שה-plugin מקושר, `npm install -g failproofai@latest` מעדכן אותו ללא reinstall. זה מונע spawn תהליך על כל hook. ה-plugin תומך ב-Hermes 0.20.0 ומאוחר יותר.
+Hermes משולב דרך פלג-אין מקומי מקומי-פרופיל במקום פקודת shell. ההתקנה מעתיקה את הפלג-אין לכל פרופיל Hermes ברירת מחדל ובשם, מאפשרת אותו בקובץ `config.yaml` של אותו פרופיל, ומהגרת רק ערכי hook shell FailproofAI מסוגיים. זה מונע ייצור תהליך בכל hook ומאפשר `instruct()` להגיע למודל דרך תוצאת כלי חסום מקומית של Hermes.
 
-Legacy shell hooks (מותקנים על ידי 1.0.5 ומוקדם יותר) **לא** בודקים Hermes cron jobs: כל cron run בונה hook scope משלו, שה-native plugin מצטרף אליו ו-shell hooks ב-`config.yaml` לא. `failproofai update` מעביר כל profile שכבר משתמש ב-FailproofAI ל-linked plugin. אם ה-daemon הפועל לא יכול לשרת את ה-plugin, `update` משאיר את shell hooks במקומו ויוצא non-zero; הרץ `failproofai config` לעדכן את ה-daemon, ואז `failproofai update` שוב. Cron jobs טוענים את ה-plugin בתור שלהם הבא; הפעל מחדש gateways וsessions אינטראקטיביים רצים כדי לטעון אותו שם.
+ההנחיה ההתאמה הראשונה חוסמת את הקריאה הממתינה. אותו בקשת API נשארת חסומה; איטרציית מודל מאוחרת יותר עשויה לנסות שוב. קומץ קבע בטווח פרופיל וכובע לכל תור מונעים הנחיה יעוצה מלהיות לולאה בלתי מוגבלת. `deny()` נשאר חסימה קשה. הפעילו `failproofai config --status` כדי לגלות פרופיל מנוטרל, לא שלם, משוכפל או שנוצר מחדש.
 
-ב-Hermes, `deny()` חוסם את הקריאה ו-`instruct()` לא: הקריאה פועלת, וה-guidance ממוקם בתחילת התוצאה — כמו המפתח הראשון, `failproof_policy_reminder`, של תוצאת JSON, או כ-`[FailproofAI policy reminder (...)]` שורה מובילה — כך שהמודל קורא אותה עם הפלט, ודומו שמנתחים את התוצאה משך עבודה. reminder של policy מוצג פעם אחת בתור, ונשמר קצר בתוצאה גדולה. השתמש ב-`deny()` כאשר פעולה אינה חייבת להתרחש כלל: `instruct()` כבר לא עוצר את הפעולה תחילה. Tool calls שנוצרו מ-`execute_code` script מכניסים את reminder שלהם לתוצאת `execute_code` שהמודל קורא; ההעתק של התוצאה של script עצמו נותר ללא נגע. למודל אומרים לעולם לא לצטט reminder בתשובותיו.
-
-Hermes build ללא plugin middleware חוזר להחזקת ה-matching call אחת עם "FailproofAI policy guidance"; ה-model response הבא עלול לחזור עליו, או לעשות את אותה עבודה עם tool אחר, ללא שהוא מוחזק שוב.
-
-שמות כלים matched על פני Hermes versions: `process_manage`, `cronjob_manage` ו-`todo_list` (Hermes 0.21) מטופלים כמו `process`, `cronjob` ו-`todo` (Hermes 0.20). כל פעם ש-Hermes טוען את ה-plugin היא כותבת `heartbeat.json` בספרייה `plugin-data/agent-plugin-failproofai-5296f299/` של ה-profile, רושמת את גרסת Hermes, את נתיב וגרסה של ה-plugin, ואת ה-hooks ש-Hermes קיבלה. הרץ `failproofai config --status` כדי לתפוס profile מנוטרל, לא שלם, משוכפל, או newly unconfigured, או עדיין על legacy shell hooks (דווח כ-"Hermes cron jobs are not checked").
-
-### OpenClaw plugin
-
-OpenClaw טוען את FailproofAI כ-in-process gateway plugin, רשום בכל `openclaw.json` של profile. כמו ה-Hermes plugin, היא שואלת את ה-daemon `failproofaid` המקומי לכל verdict על פני socket שלה, כך שהיא צריכה daemon פועל: installation מסרב ללא אחד, ואם ה-daemon לא יכול לענות, tool calls וprompts חוסמים והסיבה כתובה לתוך gateway log. לאחר `npm install -g failproofai@latest`, הפעל מחדש את OpenClaw gateway כדי לטעון את ה-plugin המעודכן.
-
-### Codex hook trust
-
-Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק לאחר שתאשר זאת ב-interactive `codex` ("Review hooks"); עד אז, כל Codex session — headless `codex exec` כלול — מדלג עליה. Hooks ב-system config של Codex, `/etc/codex/config.toml` ב-Linux ו-macOS, פועלים ללא האישור הזה.
-
-אז כאשר `failproofai config` (או `policies --install --cli codex` ב-user scope) יכול להשתמש ב-sudo, היא כותבת את Codex hooks לתוך `/etc/codex/config.toml`, בין `# >>> failproofai managed hooks >>>` ו-`# <<< failproofai managed hooks <<<`, ומשאירה את שאר הקובץ כפי שהיה.
-
-קובץ זה חל על כל חשבון במכונה, כך שכל hook בו מריץ `/opt/failproofai-codex/codex-hook`, script קצר ש-root בבעלות. ה-script יד את האירוע ל-failproofai של חשבון עבור כל חשבון שהגדיר את ה-hooks שם, ולא עושה כלום לחשבון אחר כלשהו. חשבון אחר שרוצה Codex hooks של failproofai מגדיר אותם עבור עצמו.
-
-לפני כתיבת ה-block, וב-`failproofai update` כל פעם, failproofai בודק כי `/etc/codex/config.toml` עצמו, ה-script, כל תיקייה מעליהם, וה-`sh`, `id` ו-`cat` שהיא מריצה שייכים ל-root ולא ניתן לכתיבה מאף אחד אחר, וכל failproofai של חשבון שייך לחשבון זה או ל-root. בהתקנה, כאשר הבדיקה נכשלת, ה-hooks שלך נשארים ב-`~/.codex/hooks.json`. בעדכון, script שנכשל בו לוקח את ה-block החוצה, וחשבון שה-failproofai שלו נכשל בו מורם מה-script; הרץ `failproofai config` שוב כאשר הוא תוקן. `failproofai update` גם כותב מחדש block כתוב על ידי גרסה מוקדמת כדי להשתמש ב-script, שצריך sudo.
-
-`failproofai uninstall` וביטול סימון Codex ב-`failproofai config` לוקח את חשבונך החוצה שוב, וה-block איתו ברגע ש-no account נשאר.
-
-ללא sudo, וב-Windows, ה-hooks נשארים ב-`~/.codex/hooks.json`. `failproofai config` ו-`failproofai config --status` אז לא סופר Codex כאכיפה עד האישור של ה-hooks, ואומר כיצד לתקן: הרץ מחדש `failproofai config` ואפשר sudo, או פתח `codex` פעם אחת ואשר את ה-hooks.
-
-## התקן capture והטלת hooks של policy
+## התקן capture וhook-ות מדיניות
 
 <Tabs>
   <Tab title="Dashboard">
-    1. פתח **settings → api keys** וצור מפתח עם `events:add` ו-`policies:pull`, שם עבור המכונה או הסביבה.
-    2. במכונת היעד, חבר את CLI המקומי עם המפתח המוצג והתקן את hooks החיבור.
-    3. התחל סשן agent חדש, ואז אשר את hook ו-session events שלו תחת **trace → live events**.
-    4. פתח **fix → activity** עבור אותה חלון זמן ואשר שקביעת policy מיוחסת למכונה.
+    1. פתחו **Administration → Keys** וּיצרו מפתח עם `events:add` ו-`policies:pull`, בשם עבור המכונה או הסביבה.
+    2. במכונת היעד, חברו את ה-CLI המקומי עם המפתח המוצג והתקינו את hook-ות המנגנון.
+    3. התחילו הפעלה חדשה של אג'נט, ואז אשרו את ה-hook שלו ואירועי הפעלות תחת **Observe → Events**.
+    4. פתחו **Observe → policy** לאותו חלון זמן ואשרו שקביעת מדיניות מיוחסת למכונה.
 
-    החיבור מתחיל עם machine key. אשר שהוא כולל הן ingestion וheterogeneous-delivery permissions לפני העתקת הסוד שלו.
+    החיבור מתחיל עם מפתח מכונה. אשרו שהוא כולל הן הרשאות ספיגה והן הרשאות אספקת מדיניות לפני העתקת הסוד שלו.
 
-    ![The new API key drawer used to grant event ingestion and policy delivery permissions.](/images/dashboard/key-create.png)
+    ![מגירת מפתח API חדשה המשמשת להענקת הרשאות ספיגה אירוע והעברת מדיניות.](/images/dashboard/key-create.png)
 
-    לאחר התקנת ה-hooks, streams Events צריך להציג אירועים חדשים מהמכונה והסביבה שחברת.
+    לאחר התקנת ה-hook-ות, זרימת האירועים צריכה להראות אירועים חדשים מהמכונה והסביבה שחברתם.
 
-    ![The live Events stream used to confirm a newly installed harness is reporting.](/images/dashboard/events-stream.png)
+    ![זרימת אירועים חיה המשמשת לאישור שמנגנון שהותקן לאחרונה מדווח.](/images/dashboard/events-stream.png)
 
-    לבסוף, אמת שקביעות policy מיוחסות לאותה מכונה. זה מאשר שהחיבור מדווח על פעילות policy כמו גם trace events.
+    לבסוף, אימתו שקביעות מדיניות מיוחסות לאותה מכונה. זה מאשר שהמנגנון מדווח פעילות מדיניות כמו גם אירועי עקבות.
 
-    ![The Policy page used to verify policy decisions from a newly connected harness.](/images/dashboard/policy-observe.png)
+    ![דף מדיניות המשמש לאימות קביעות מדיניות מחיבור חדש.](/images/dashboard/policy-observe.png)
   </Tab>
   <Tab title="CLI">
-    קרא את machine key לתוך ה-shell. `read -s` לוקח אותו בנקודת הנושא שלא הד, כך שהוא לא מופיע בפקודה או בhistory shell:
+    קרא את מפתח המכונה לתוך ה-shell. `read -s` משיגה אותו בהנחיה שלא משקפת, כך שהוא לא מופיע בפקודה או בהיסטוריון shell:
 
     ```bash
     read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
     ```
 
-    ואז הגדר את המכונה — זה חוטים hooks עבור כל חיבור שגם, התקן את ה-daemon, וחבר ל-Cloud:
+    ואז הגדרו את המכונה — זה חוטים hook-ות לכל מנגנון שנוגד, מתקין את ה-daemon, וקורא קשר לעננן:
 
     ```bash
     failproofai config
     failproofai policies add FailproofAI/policies
     ```
 
-    הגדרה לא מאפשרת כל policy בעצמה, שזה מה הפקודה השנייה עבורה.
+    ההגדרה אינה מאפשרת מדיניות בעצמה, שזו הסיבה לפקודה השנייה.
 
-    או יעד named harnesses וscope configuration:
+    או לתמרן מנגנונים בשם וטווח תצורה:
 
     ```bash
     failproofai policies --install \
@@ -118,9 +94,9 @@ Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק ל
       --scope user
     ```
 
-    Project scope שמור hook configuration עם repository. User scope מכסה עבודה על פני repositories. Claude Code גם תמיכה local scope; תמיכה משתנה לפי חיבור וה-CLI דוחה שילובים לא נתמכים.
+    טווח פרויקט שומר תצורת hook עם מאגר. טווח משתמש מכסה עבודה על פני מאגרים. Claude Code תומך גם בטווח מקומי; התמיכה משתנה לפי מנגנון וה-CLI דוחה שילובים לא נתמכים.
 
-    אמת את המכונה ואת האירועים שלה:
+    אימתו את המכונה ואת האירועים שלה:
 
     ```bash
     failproofai config --status
@@ -130,16 +106,16 @@ Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק ל
   </Tab>
 </Tabs>
 
-## הוסף נתיב סשן לא ברירת מחדל
+## הוסף נתיב הפעלות לא-ברירת מחדל
 
 <Tabs>
   <Tab title="Dashboard">
-    נתיבים נוספים רשומים במכונה, לא ב-Cloud. לאחר הוספת אחד, פתח **trace → sessions**, סנן לסביבה של המכונה, ואשר סשנים מה-path החדש מופיעים. פתח סשן ובדוק את agent, harness וevent timestamps לפני סמך עליו בביקורת.
+    נתיבים נוספים רשומים במכונה, לא בעננן. לאחר הוספת אחד, פתחו **Observe → Sessions**, סננו לסביבת המכונה, והאשרו שהפעלות מהנתיב החדש מופיעות. פתחו הפעלה ובדקו את האג'נט, המנגנון וחותמות זמן אירוע לפני שתסתמכו עליו בביקורת.
 
-    ![The Sessions list filtered to the environment receiving data from the additional capture path.](/images/dashboard/sessions-list.png)
+    ![רשימת הפעלות סוננת לסביבה המקבלת נתונים מנתיב הלכידה הנוסף.](/images/dashboard/sessions-list.png)
   </Tab>
   <Tab title="CLI">
-    הוסף נתיב עם אפשרות label, ואז בדוק את הנתיבים המוגדרים:
+    הוסף נתיב עם תווית אופציונלית, ואז בדוק את הנתיבים המוגדרים:
 
     ```bash
     failproofai harness add-path claude checkout=/srv/checkout/.claude
@@ -152,19 +128,6 @@ Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק ל
   </Tab>
 </Tabs>
 
-## שם את הלקוח אחרו חיבור פועל
-
-אם חיבור במכונה זו פועל עבור אחד מהלקוחות שלך, אמור זאת פעם אחת וכל אירוע ממנו נושא לקוח כ-`customer`. Cloud אז מציג ומסנן את סשנים שלו לפי [customer](/he/sessions/customer-accounts):
-
-```bash
-failproofai harness set-customer claude acme
-failproofai harness set-customer codex globex --agent codex-billing-api
-failproofai harness list
-failproofai harness clear-customer claude
-```
-
-`--agent` לוקח את agent id Cloud מציגה, ובמצב ה-customer של ה-harness. זה מכה כל שדה customer האירוע כבר נושא. ה-daemon בוחר שינוי תוך כמה שניות, ללא הפעל מחדש; רק אירועים חדשים נושאים אותו, כך הרץ `backfill` לשיחה מחדש היסטוריה עם אותו (Goose, OpenCode וDevin שיחה מחדש הכל היסטוריה; Hermes profiles לא שיחה מחדש).
-
 <Tip>
-  הרץ סשן חדש אחד לאחר התקנה. אמת גם ה-live event stream וגם קביעת policy בפועל לפני הרחבת ה-rollout.
+  הפעילו הפעלה חדשה אחת לאחר ההתקנה. אימתו גם את זרימת האירוע החיה וגם קביעת מדיניות בפועל לפני הרחבת ההטלה.
 </Tip>

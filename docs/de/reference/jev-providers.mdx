@@ -1,33 +1,33 @@
 ---
-title: "Jev-Anbieter und Eigener-Schlüssel-Einrichtung"
+title: "Jev-Anbieter und Einrichtung mit eigenem Schlüssel"
 description: "Anbieter-Endpunkte, Modell-IDs, Konfiguration und Fehlerverhalten für die Live-Jev-Richtlinienprüfung mit eigenem Schlüssel."
 icon: "key-round"
 ---
 
-Dies ist die Anbieter- und Konfigurationsreferenz für [Jev-Richtlinien](/de/policies/jev) mit eigenem Schlüssel. Regex-Richtlinien gleichen Zeichenketten ab. Sie können nicht unterscheiden, ob `rm -rf build/` von Ihnen angefordert wurde oder ob `rm -rf ~` in einen Plan eingeschlichen ist – daher blockieren sie an einer Stelle zu viel und an einer anderen zu wenig. **Jev**, der Klassifikator von TypeSafe, liest den Aufruf im Kontext Ihrer tatsächlichen Anfrage und beantwortet in einer schnellen Anfrage eine Reihe von Ja/Nein-Fragen dazu.
+Dies ist die Anbieter- und Konfigurationsreferenz für [Jev-Richtlinien](/de/policies/jev) mit eigenem Schlüssel. Regex-Richtlinien gleichen Zeichenketten ab. Sie können `rm -rf build/`, das Sie selbst angefordert haben, nicht von `rm -rf ~` unterscheiden, das sich in einen Plan eingeschlichen hat – sie blockieren an einer Stelle zu viel und an einer anderen zu wenig. **Jev**, der Klassifikator von TypeSafe, liest den Aufruf im Kontext Ihrer tatsächlichen Anfrage und beantwortet in einer schnellen Anfrage eine Reihe von Ja/Nein-Fragen dazu.
 
-Mit konfiguriertem eigenem Jev-Endpunkt und Schlüssel fragt Failproof AI Jev zu jedem Tool-Aufruf **zusätzlich** zu den Regex-Richtlinien ab – niemals statt ihnen:
+Mit konfiguriertem eigenem Jev-Endpunkt und -Schlüssel fragt Failproof AI Jev zu jedem Tool-Aufruf **zusätzlich** zu den Regex-Richtlinien ab – niemals stattdessen:
 
-- Eine **harte** Richtlinie ist endgültig ablehnend. Jev kann sie nicht aufheben. Jede Richtlinie ist hart, sofern sie nicht ausdrücklich als prüfbar markiert ist und die Jev-Prüfungen benennt, die sie abdecken. Eine benutzerdefinierte, Pack- oder Cloud-Richtlinie, die nichts benennt, ist also hart, und der dauerhaft aktive Selbstschutz ist ebenfalls immer hart.
-- Ein **prüfbares** Ablehnen einer Richtlinie kann aufgehoben werden – jedoch nur, wenn Jev explizit zu dem genauen Anliegen befragt wurde, das diese Richtlinie abdeckt, und mit „nichts hier" oder „der Nutzer hat das angefordert" geantwortet hat. Eine Prüfung, die das Anliegen als real bewertet und der Nutzer den Aufruf nicht angefordert hat, hält das Ablehnen aufrecht – selbst wenn ihr eigenes Urteil nur eine Warnung ist, denn vor einem Tool-Aufruf stoppt eine Warnung den Agenten nicht. Und wenn diese Prüfung eine ist, die ablehnen kann (Geheimnisoffenbarung, Credential-Exfiltration, destruktive Löschung, …), wird bei diesem Aufruf nichts aufgehoben.
-- Eine Blockierung kann zu einer **Warnung** werden, wenn der Aufruf ein Schritt der von Ihnen gestellten Aufgabe ist und nicht weiter reicht: Jev mildert sein eigenes Ablehnen zu einer Warnung ab, und diese Warnung – die benennt, was tatsächlich mit dem Aufruf falsch ist – ersetzt die Blockierung der Richtlinie.
+- Ein **hartes** Richtlinien-Deny ist endgültig. Jev kann es nicht aufheben. Jede Richtlinie ist hart, sofern sie nicht ausdrücklich als prüfbar markiert ist und die Jev-Prüfungen benennt, die sie abdecken. Eine benutzerdefinierte, Pack- oder Cloud-Richtlinie, die nichts angibt, ist hart, und der immer aktive Selbstschutz ist stets hart.
+- Ein **prüfbares** Richtlinien-Deny kann aufgehoben werden – aber nur, wenn Jev explizit zu dem genauen Anliegen befragt wurde, das diese Richtlinie abdeckt, und mit „nichts hier" oder „der Benutzer hat das angefordert" geantwortet hat. Eine Prüfung, die das Anliegen als real einstuft und die der Benutzer nicht angefordert hat, hält das Deny aufrecht – selbst wenn ihr eigenes Ergebnis nur eine Warnung ist, denn vor einem Tool-Aufruf stoppt eine Warnung den Agenten nicht. Und wenn diese Prüfung eine ist, die ein Deny auslösen kann (Offenlegung von Geheimnissen, Exfiltration von Anmeldedaten, destruktives Löschen, …), wird bei diesem Aufruf nichts aufgehoben.
+- Eine Blockierung kann dennoch zur **Warnung** werden, wenn der Aufruf ein Schritt der von Ihnen gestellten Aufgabe ist und nicht weiterreicht: Jev wandelt sein eigenes Deny in eine Warnung um, und diese Warnung – mit genauen Angaben zum tatsächlichen Problem des Aufrufs – ersetzt die Blockierung der Richtlinie.
 - Jev kann auch eigenständig warnen oder ablehnen, bei Schäden, die kein Regex beschreibt.
 - Wenn Jev nicht antworten kann (Timeout, Rate-Limit, Serverfehler, kein Guthaben, unerwartete Modellversion), erhält dieser Aufruf das Regex-Ergebnis – genau wie ohne Jev.
-- Jev macht einen Aufruf nie freizügiger als Ihre Richtlinien allein, es sei denn, er hat den gesamten Aufruf gelesen und wurde zum genauen Anliegen befragt. Weniger als das – ein zu großer Aufruf zum vollständigen Senden, ein vermuteter Injection-Versuch – hebt die Freigaben auf und behält jedes Ablehnen bei.
+- Jev macht einen Aufruf nie freizügiger als Ihre Richtlinien allein, es sei denn, es hat den gesamten Aufruf gelesen und wurde zum genauen Anliegen befragt. Weniger als das – ein zu großer Aufruf, ein vermuteter Injection-Angriff – zieht die Freigaben zurück und hält jedes Deny aufrecht.
 
 <Note>
-Ohne eine Jev-Konfiguration ändert sich nichts: Hooks führen die Regex-Richtlinien exakt wie bisher aus. Die Konfiguration ist der vollständige Opt-in.
+Ohne Jev-Konfiguration ändert sich nichts: Hooks führen die Regex-Richtlinien genau wie bisher aus. Die Konfiguration ist der vollständige Opt-in.
 </Note>
 
 <Tip>
-Sie nutzen FailproofAI Cloud? Sie benötigen keinen eigenen Schlüssel: Eine mit einem Schlüssel verbundene Maschine, die `jev:evaluate` enthält, kann Jev im Rahmen des Organisationsplans nutzen. Siehe [Jev über FailproofAI Cloud](/de/reference/jev-cloud).
+Nutzen Sie FailproofAI Cloud? Sie benötigen keinen eigenen Schlüssel: Eine Maschine, die mit einem Schlüssel mit `jev:evaluate` verbunden ist, kann Jev im Rahmen des Organisationsplans nutzen. Siehe [Jev über FailproofAI Cloud](/de/reference/jev-cloud).
 </Tip>
 
 ## Vorbereitung
 
-Installieren Sie **failproofai 1.0.8-beta.0 oder höher** und hängen Sie die Hooks an ein [unterstütztes Harness](/de/reference/harnesses) auf der Maschine an, auf der Ihr Agent läuft. Folgen Sie der [Schnellstartanleitung](/de/start/quickstart) für eine neue Maschine oder richten Sie die [lokale Durchsetzung ein](/de/start/setup#enforce-locally), wenn Sie Cloud nicht verwenden. Prüfen Sie die installierte CLI mit `failproofai --version`.
+Installieren Sie **failproofai 1.0.8-beta.0 oder höher** und hängen Sie dessen Hooks an einen [unterstützten Harness](/de/reference/harnesses) auf der Maschine an, auf der Ihr Agent läuft. Folgen Sie der [Schnellstartanleitung](/de/start/quickstart) für eine neue Maschine oder richten Sie die [lokale Durchsetzung ein](/de/start/setup#enforce-locally), wenn Sie Cloud nicht verwenden. Prüfen Sie die installierte CLI mit `failproofai --version`.
 
-Holen Sie sich einen API-Schlüssel von einem der unten genannten Anbieter, oder halten Sie einen kompatiblen Endpunkt und dessen Schlüssel bereit. Jev prüft benannte Tool-Aufrufe am `PreToolUse`- oder `PermissionRequest`-Gate. Es kann ein eigenes Urteil abgeben, aber das Aufheben einer bestehenden Richtlinienablehnung erfordert außerdem eine installierte, als [prüfbar](/de/policies/authority) markierte Richtlinie. Harte Richtlinienablehnungen bleiben endgültig.
+Holen Sie sich einen API-Schlüssel von einem der unten aufgeführten Anbieter, oder halten Sie einen kompatiblen Endpunkt und dessen Schlüssel bereit. Jev prüft benannte Tool-Aufrufe am `PreToolUse`- oder `PermissionRequest`-Gate. Es kann ein eigenes Urteil fällen, aber um ein bestehendes Richtlinien-Deny aufzuheben, ist zusätzlich eine installierte und als [prüfbar](/de/policies/authority) markierte Richtlinie erforderlich. Harte Richtlinien-Denys bleiben endgültig.
 
 ## Anbieter wählen
 
@@ -36,18 +36,18 @@ Jev ist über fünf Wege erreichbar. Bringen Sie einen Schlüssel für einen dav
 | Anbieter | `--provider` | Endpunkt | Standardmodell | Hinweise |
 | --- | --- | --- | --- | --- |
 | TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Exakte Versionsangabe. |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Anfragen werden ausschließlich an Endpunkte ohne Datenspeicherung weitergeleitet, ohne Fallback auf einen anderen Anbieter. Meldet eine datierte Version wie `typesafe/jev-1.13-20260917`. |
-| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Benennt Jev nur per Alias, die antwortende Version wird daher als ungeprüft gespeichert. |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | Benötigt `--account-id`. Gemessen wurden etwa sechs Anfragen pro Sekunde je Schlüssel vor HTTP 429. |
-| Eigener Endpunkt | `custom` | `<base-url>/systemone` | `jev-1.13.0` | Jeder Endpunkt, der den Anfrage-Body von TypeSafe akzeptiert und meldet, welches Modell geantwortet hat. Nur `https`; einfaches `http` zu einem Loopback-Host (`localhost`, `127.0.0.1`, `::1`) wird für lokale Tests akzeptiert. |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | Anfragen werden ausschließlich an Endpunkte ohne Datenspeicherung weitergeleitet, ohne Fallback auf einen anderen Anbieter. Meldet eine versionierte Bezeichnung wie `typesafe/jev-1.13-20260917`. |
+| Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Benennt Jev nur per Alias, daher wird die antwortende Version als nicht verifiziert aufgezeichnet. |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | Benötigt `--account-id`. Gemessen wurden etwa sechs Aufrufe pro Sekunde und Schlüssel vor HTTP 429. |
+| Eigener Endpunkt | `custom` | `<base-url>/systemone` | `jev-1.13.0` | Jeder Endpunkt, der den TypeSafe-Anfrage-Body akzeptiert und meldet, welches Modell geantwortet hat. Nur `https`; einfaches `http` zu einem Loopback-Host (`localhost`, `127.0.0.1`, `::1`) wird für lokale Tests akzeptiert. |
 
 <Warning>
-Bei Vercels eigenem Bring-Your-Own-Key-Feature wird eine fehlgeschlagene Anfrage stillschweigend mit Vercels Zugangsdaten wiederholt. Wenn jeder Aufruf Ihrem eigenen TypeSafe-Konto zugerechnet und nur von diesem gesehen werden soll, verwenden Sie TypeSafe direkt.
+Bei Vercels eigenem Bring-your-own-key-Feature wird eine fehlgeschlagene Anfrage stillschweigend mit Vercels Anmeldedaten wiederholt. Wenn jeder Aufruf ausschließlich Ihrem TypeSafe-Konto zugerechnet und von diesem gesehen werden soll, verwenden Sie TypeSafe direkt.
 </Warning>
 
-## Einrichten
+## Einrichtung
 
-Ein Befehl, der Endpunkt und der Schlüssel. Starten Sie im `observe`-Modus, damit Sie Jevs Urteile prüfen können, während die bestehenden Richtlinien weiterhin Aufrufe entscheiden:
+Ein Befehl, der Endpunkt und der Schlüssel. Starten Sie im `observe`-Modus, um die Urteile von Jev zu prüfen, während die bestehenden Richtlinien weiterhin Aufrufe entscheiden:
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
@@ -55,9 +55,9 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
 
 ### Die URL bestimmt den Anbieter
 
-Sie müssen den Anbieter nicht benennen: Der **Host** der URL bestimmt den Anbieter.
+Sie müssen den Anbieter nicht explizit benennen: Der **Host** der URL bestimmt, um welchen Anbieter es sich handelt.
 
-| URL-Host | Anbieter | Benötigt außerdem |
+| URL-Host | Anbieter | Zusätzlich benötigt |
 | --- | --- | --- |
 | `api.typesafe.ai` | `typesafe` | — |
 | `openrouter.ai` | `openrouter` | — |
@@ -65,17 +65,17 @@ Sie müssen den Anbieter nicht benennen: Der **Host** der URL bestimmt den Anbie
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
 | beliebiger anderer Host | `custom` | — die angegebene URL ist die Basis-URL |
 
-Daraus folgen drei Dinge:
+Drei Konsequenzen folgen daraus:
 
-- **Eine URL, die der eigene API-Endpunkt des Anbieters ist, schreibt keine Überschreibung.** `--url https://api.typesafe.ai/v1` erzeugt exakt dieselbe Konfiguration wie `--provider typesafe`. Geben Sie bei einem bekannten Anbieter einen anderen Pfad oder Host an, wird dieser als Basis-URL gespeichert, wie es `--base-url` tun würde.
-- **`--provider` überschreibt weiterhin die Ableitung**, was die Möglichkeit schafft, einen Proxy zu erreichen, der die API eines Anbieters von einem eigenen Host spricht: `--url https://jev-proxy.internal/v1 --provider typesafe`.
-- **Ein `--provider`, der dem Host widerspricht, wird abgelehnt** – ohne Raten. `--provider openrouter --url https://api.typesafe.ai/v1` schreibt nichts und erklärt warum: Die beiden Angaben sind sich uneinig, wohin Ihr Schlüssel gesendet werden soll. Dasselbe Paar wird von `jev setup --base-url` und von den Jev-Einstellungen im Dashboard abgelehnt. (`--provider custom` ist kein Widerspruch – es bedeutet „behandle diese URL als sich selbst" – außer auf Cloudflares Host, dessen Pro-Account-Endpunkt über eine Custom-Route nicht erreichbar ist.)
+- **Eine URL, die der eigenen API des Anbieters entspricht, schreibt keine Überschreibung.** `--url https://api.typesafe.ai/v1` erzeugt exakt dieselbe Konfiguration wie `--provider typesafe`. Geben Sie bei einem bekannten Anbieter einen anderen Pfad oder Host an, wird dieser als Basis-URL gespeichert, wie es `--base-url` tun würde.
+- **`--provider` überschreibt weiterhin die Ableitung**, was die Möglichkeit bietet, einen Proxy zu erreichen, der die API eines Anbieters von einem eigenen Host aus anspricht: `--url https://jev-proxy.internal/v1 --provider typesafe`.
+- **Ein `--provider`, der dem Host widerspricht, wird abgelehnt** – ohne Raten. `--provider openrouter --url https://api.typesafe.ai/v1` schreibt nichts und erklärt warum: Die beiden Angaben stimmen nicht darüber überein, wohin Ihr Schlüssel gesendet werden soll. Dasselbe Paar wird auch von `jev setup --base-url` und den Jev-Einstellungen im Dashboard abgelehnt. (`--provider custom` ist kein Widerspruch – es bedeutet „behandle diese URL so wie sie ist" – außer beim Cloudflare-Host, dessen kontobezogener Endpunkt über eine Custom-Route nicht erreichbar ist.)
 
-`--url` wird genauso validiert wie `baseUrl` in der Konfigurationsdatei und mit denselben Worten abgelehnt: `https`, oder einfaches `http` zu einem Loopback-Host (`localhost`, `127.0.0.1`, `::1`) in jedem Modus. Risiko: Ein Loopback-Server wird nicht authentifiziert; solange er nicht läuft, könnte ein anderer lokaler Prozess seinen Port übernehmen und antworten. Verwenden Sie außerhalb lokaler Tests `https`.
+`--url` wird genauso validiert wie `baseUrl` in der Konfigurationsdatei und mit denselben Worten abgelehnt: `https`, oder einfaches `http` zu einem Loopback-Host (`localhost`, `127.0.0.1`, `::1`) in jedem Modus. Risiko: Ein Loopback-Server wird nicht authentifiziert; solange er inaktiv ist, könnte ein anderer lokaler Prozess seinen Port übernehmen und antworten. Verwenden Sie außerhalb lokaler Tests `https`.
 
 ### Der Schlüssel
 
-Leiten Sie ihn mit `--key-stdin` ein, oder führen Sie den Befehl ohne diesen Parameter in einem Terminal aus und fügen Sie den Schlüssel an einer verdeckten Eingabeaufforderung ein. In beiden Fällen wird er direkt in die Konfigurationsdatei geschrieben und nie zurückgegeben.
+Leiten Sie ihn mit `--key-stdin` ein, oder führen Sie den Befehl in einem Terminal ohne diesen Parameter aus und geben Sie den Schlüssel an einer verdeckten Eingabeaufforderung ein. In beiden Fällen wird er direkt in die Konfigurationsdatei geschrieben und nie zurückgegeben.
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -107,23 +107,23 @@ Leiten Sie ihn mit `--key-stdin` ein, oder führen Sie den Befehl ohne diesen Pa
   </Tab>
 </Tabs>
 
-`failproofai jev setup` akzeptiert dieselben Flags und ist die Langform für alles: `setup --provider <kind>`, wenn Sie lieber den Anbieter als die URL benennen möchten.
+`failproofai jev setup` akzeptiert dieselben Flags und ist die ausführliche Schreibweise für alles: `setup --provider <kind>`, wenn Sie lieber den Anbieter als die URL angeben möchten.
 
-### `--token` und was es kostet
+### `--token` und die damit verbundenen Kosten
 
-`--token <token>` übergibt den Schlüssel auf der Kommandozeile – das ist der schnellste Weg zur Maschinenkonfiguration und die einzige Schreibweise, die den Schlüssel außerhalb der Konfigurationsdatei hinterlässt:
+`--token <token>` übergibt den Schlüssel als Kommandozeilenargument – das ist die schnellste Methode, eine Maschine zu konfigurieren, aber auch die einzige, bei der der Schlüssel an anderer Stelle als der Konfigurationsdatei landet:
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-Ein Kommandozeilenargument landet danach in der Verlaufsdatei Ihrer Shell, und während der Befehl läuft, steht es in der Prozessliste – aus `/proc` lesbar für alles, was als Sie läuft. `setup` weist bei jeder Verwendung von `--token` darauf hin. Bevorzugen Sie `--key-stdin` auf einer gemeinsam genutzten Maschine, in einer aufgezeichneten Sitzung oder überall dort, wo die Verlaufsdatei synchronisiert wird. Rotieren Sie einen so übergebenen Schlüssel, wenn es auf Sicherheit ankommt.
+Ein Kommandozeilenargument landet anschließend in der Shell-History und ist während der Ausführung in der Prozessliste sichtbar – von `/proc` aus lesbar für alles, was als Sie läuft. `setup` weist bei jeder Verwendung von `--token` darauf hin. Bevorzugen Sie `--key-stdin` auf einer gemeinsam genutzten Maschine, in aufgezeichneten Sitzungen oder überall dort, wo die History-Datei synchronisiert wird. Rotieren Sie einen so übermittelten Schlüssel, wenn dies relevant ist.
 </Warning>
 
-`--token`, `--key-stdin` und `--key-from-env` schließen sich gegenseitig aus: Geben Sie genau eines an.
+`--token`, `--key-stdin` und `--key-from-env` schließen sich gegenseitig aus: Geben Sie genau eine Option an.
 
-Senden Sie dann eine kleine Live-Anfrage, um den Schlüssel, den Endpunkt und die antwortende Jev-Version zu prüfen:
+Senden Sie dann eine kleine Live-Anfrage, um den Schlüssel, den Endpunkt und das antwortende Jev zu überprüfen:
 
 ```bash
 failproofai jev test
@@ -138,9 +138,9 @@ failproofai jev test
   latency       523 ms — within the 3000 ms timeout
 ```
 
-`jev test` beendet sich mit 1 und zeigt es im Titel an, wenn die Antwort nach dem Timeout eintrifft (jeder Hook würde auf Regex zurückfallen, Grund: `timeout`) oder die Prüffrage falsch beantwortet.
+`jev test` beendet sich mit Exit-Code 1 und zeigt dies in seiner Überschrift an, wenn die Antwort nach dem Timeout eintrifft (jeder Hook würde dann auf Regex zurückfallen, Ursache `timeout`) oder die Prüffrage falsch beantwortet.
 
-Hooks lesen die Konfiguration bei jedem Tool-Aufruf, daher gilt sie ab dem nächsten Aufruf. Es ist kein Neustart erforderlich – weder mit noch ohne den Daemon.
+Hooks lesen die Konfiguration bei jedem Tool-Aufruf, daher gilt sie ab dem nächsten Aufruf. Es ist kein Neustart erforderlich – weder mit noch ohne Daemon.
 
 ## Prüfen, was passiert
 
@@ -149,15 +149,15 @@ failproofai jev status
 failproofai jev status --json
 ```
 
-`status` zeigt Anbieter, Endpunkt, Modell, Modus, Konfigurationsdatei und deren Berechtigungen – niemals den Schlüssel. Darunter fasst es die jüngste Aktivität zusammen: wie viele Aufrufe Jev ausgewertet hat, wie oft auf Regex zurückgefallen wurde und warum, die Latenz und welche prüfbaren Richtlinien aufgehoben wurden.
+`status` zeigt Anbieter, Endpunkt, Modell, Modus, Konfigurationsdatei und deren Berechtigungen – niemals den Schlüssel. Darunter werden die letzten Aktivitäten zusammengefasst: wie viele Aufrufe Jev ausgewertet hat, wie oft auf Regex zurückgefallen wurde und warum, die Latenz sowie welche prüfbaren Richtlinien aufgehoben wurden.
 
-## Einen echten Aufruf prüfen
+## Einen echten Aufruf verifizieren
 
-Starten Sie eine neue Sitzung im Hook-gebundenen Agenten. Bitten Sie ihn, sein Datei-Lese-Tool auf `README.md` anzuwenden und den Titel zu berichten. Bestätigen Sie, dass die Sitzung diesen Tool-Aufruf enthält, und führen Sie dann erneut `failproofai jev status` aus: Der Zähler der ausgewerteten Aufrufe sollte gestiegen sein. Öffnen Sie **Policies → Activity** im [lokalen Dashboard](/de/reference/local-dashboard#review-policy-activity), um das Jev-Urteil und den Modus des Aufrufs zu prüfen. Im Observe-Modus entscheidet weiterhin das Richtlinienergebnis. Eine Aufhebung erscheint nur, wenn eine prüfbare Richtlinie anschlug und Jev jede benannte Prüfung aufgehoben hat; ein einfaches Lesen hat möglicherweise keine Richtlinie zum Aufheben.
+Starten Sie eine neue Sitzung im eingehängten Agenten. Bitten Sie ihn, sein Dateilesewerkzeug für `README.md` zu verwenden und den Titel zurückzugeben. Vergewissern Sie sich, dass die Sitzung diesen Tool-Aufruf enthält, und führen Sie dann erneut `failproofai jev status` aus: Der Zähler der ausgewerteten Aufrufe sollte gestiegen sein. Öffnen Sie **Policies → Activity** im [lokalen Dashboard](/de/reference/local-dashboard#review-policy-activity), um das Jev-Urteil und den Modus für diesen Aufruf einzusehen. Im Observe-Modus entscheidet nach wie vor das Richtlinienergebnis über den Aufruf. Eine Aufhebung erscheint nur, wenn eine prüfbare Richtlinie ansprach und Jev jede benannte Prüfung bestanden hat; ein gewöhnlicher Lesevorgang hat möglicherweise keine aufzuhebende Richtlinie.
 
 ## Observe-Modus
 
-`enforce` ist der Standard. Um Jev zu beobachten, ohne Entscheidungen zu ändern, wechseln Sie zu `observe`: Jev wird weiterhin befragt und seine Urteile werden aufgezeichnet, aber das Regex-Ergebnis wird durchgesetzt.
+`enforce` ist der Standard. Um Jev zu beobachten, ohne Entscheidungen zu beeinflussen, wechseln Sie zu `observe`: Jev wird weiterhin befragt und seine Urteile werden aufgezeichnet, aber das Regex-Ergebnis wird durchgesetzt.
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,13 +165,13 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` behält die Konfiguration – Endpunkt und Schlüssel – und stellt die Jev-Anfragen ein: Hooks führen die Regex-Richtlinien exakt wie ohne Konfiguration aus, und `failproofai jev status` meldet „off (switched off)". Wechseln Sie zurück mit `--mode observe` oder `--mode enforce`.
+`off` behält die Konfiguration – Endpunkt und Schlüssel – und stellt die Jev-Anfragen ein: Hooks führen die Regex-Richtlinien genau wie ohne Konfiguration aus, und `failproofai jev status` meldet „off (switched off)". Wechseln Sie mit `--mode observe` oder `--mode enforce` zurück.
 
-Erneutes Ausführen von `setup` für denselben Anbieter behält den gespeicherten Schlüssel, daher ist ein Moduswechsel ein einzelnes Flag. Ein Anbieterwechsel beginnt von vorne und fragt nach dem Schlüssel des neuen Anbieters. Dasselbe gilt für eine `--base-url`, die Anfragen auf einen anderen Host verlagert: Ein gespeicherter Schlüssel wird nur an den Host gesendet, für den er eingegeben wurde, oder an die eigene API des Anbieters.
+Bei erneutem Ausführen von `setup` für denselben Anbieter bleibt der gespeicherte Schlüssel erhalten, sodass ein Moduswechsel nur ein Flag benötigt. Der Wechsel des Anbieters beginnt von vorne und fragt nach dem Schlüssel des neuen Anbieters. Dasselbe gilt für eine `--base-url`, die Anfragen auf einen anderen Host verlagert: Ein gespeicherter Schlüssel wird nur an den Host gesendet, für den er eingegeben wurde, oder an die eigene API des Anbieters.
 
 ## Die Konfigurationsdatei
 
-Alles liegt in einer Datei, `~/.failproofai/jev.json`, geschrieben von `setup`:
+Alles liegt in einer Datei, `~/.failproofai/jev.json`, die von `setup` geschrieben wird:
 
 ```json
 {
@@ -185,91 +185,91 @@ Alles liegt in einer Datei, `~/.failproofai/jev.json`, geschrieben von `setup`:
 
 | Feld | Bedeutung |
 | --- | --- |
-| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` oder `custom` – oder `failproofai`, dessen Schlüssel aus der FailproofAI Cloud-Verbindung statt aus dieser Datei kommt (siehe [Jev über FailproofAI Cloud](/de/reference/jev-cloud)). |
+| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` oder `custom` – oder `failproofai`, dessen Schlüssel aus der FailproofAI Cloud-Verbindung statt aus dieser Datei stammt (siehe [Jev über FailproofAI Cloud](/de/reference/jev-cloud)). |
 | `apiKey` | Wird als `Authorization: Bearer <key>` gesendet. |
-| `baseUrl` | Für `custom` erforderlich; ersetzt andernfalls die API-Basis des Anbieters. Muss `https` sein. Einfaches `http` zu `localhost` wird nur mit `mode: observe` akzeptiert: Ein lokaler Port wird nicht authentifiziert; solange Ihr Proxy nicht läuft, könnte jeder Prozess auf der Maschine – einschließlich des zu beurteilenden Agenten – an seiner Stelle antworten. |
-| `accountId` | Nur Cloudflare: 32 hexadezimale Kleinbuchstaben. |
-| `model` | Ersetzt die Standard-Modell-ID des Anbieters. Eine versionierte ID muss Jev 1.13 benennen. Ein Wert in der Form eines API-Schlüssels wird abgelehnt (und nicht zurückgegeben), damit ein versehentlich in `--model` eingefügter Schlüssel nie gespeichert oder als Modell-ID gesendet wird. |
+| `baseUrl` | Für `custom` erforderlich; ersetzt andernfalls die API-Basis des Anbieters. Muss `https` sein. Einfaches `http` zu `localhost` wird nur mit `mode: observe` akzeptiert: Ein lokaler Port wird nicht authentifiziert, sodass während Ihr Proxy inaktiv ist jeder Prozess auf der Maschine – einschließlich des zu beurteilenden Agenten – an seiner Stelle antworten könnte. |
+| `accountId` | Nur Cloudflare: 32 kleingeschriebene Hex-Zeichen. |
+| `model` | Ersetzt die Standard-Modell-ID des Anbieters. Eine versionierte ID muss Jev 1.13 benennen. Ein Wert im Format eines API-Schlüssels wird abgelehnt (und nicht zurückgegeben), sodass ein versehentlich in `--model` eingefügter Schlüssel nie gespeichert oder als Modell gesendet wird. |
 | `timeoutMs` | Wie lange ein Tool-Aufruf auf Jev wartet, bevor das Regex-Ergebnis verwendet wird. 100–10000, Standard 3000. |
 | `mode` | `enforce` (Standard), `observe` oder `off` (Konfiguration behalten, kein Jev ausführen). |
 
 Drei Regeln schützen die Datei:
 
-- **Nur für den Eigentümer.** Sie wird mit den Berechtigungen `0600` geschrieben. Eine Kopie, die ein anderer Nutzer oder eine Gruppe lesen oder schreiben kann, wird **abgelehnt**, und Hooks fallen auf Regex zurück, bis Sie `chmod 600 ~/.failproofai/jev.json` oder erneut `setup` ausführen. Das Verzeichnis wird ebenfalls geprüft: `~/.failproofai` darf von niemandem sonst **schreibbar** sein, da wer dort schreiben kann, die Datei unabhängig von ihren eigenen Berechtigungen ersetzen kann. `setup` entfernt solche Schreibbits, wenn es sie vorfindet. `failproofai jev status` meldet, wenn eine Konfiguration abgelehnt wurde, und zeigt den Endpunkt an, den die Datei benennt: Jemand anderes könnte sie geändert haben, prüfen Sie also, ob sie Ihnen gehört, bevor Sie `chmod` ausführen. Erneutes Ausführen von `setup` auf einer solchen Datei überträgt den gespeicherten Schlüssel nur an die eigene API des Anbieters; jeder andere Endpunkt, den sie benennt, benötigt den Schlüssel erneut (`--key-stdin`) oder `--base-url default`, um Anfragen zurück zum Anbieter zu senden.
-- **Nur global.** Ein Repository kann Jev nicht einschalten, auf einen anderen Endpunkt verweisen oder sein Modell auswählen: Eine `.failproofai/jev.json` innerhalb eines Projekts wird ignoriert, und Anbieter, URL, Modell und Account-ID werden nur aus dieser Datei gelesen – nie aus der Umgebung, die die Agenten-Einstellungen eines Repositorys setzen können. (`FAILPROOFAI_HOME` ist kein Umweg: Es verschiebt das gesamte failproofai-Verzeichnis einschließlich Ihrer Richtlinien, anstatt Jev allein umzuleiten.)
-- **Nur der Schlüssel darf aus der Umgebung kommen.** Hat die Datei kein `apiKey`, liefert `FAILPROOFAI_JEV_API_KEY` ihn für diese Sitzung (`setup --key-from-env` schreibt eine solche Datei). Es ersetzt nie einen Schlüssel, den die Datei enthält, und kann Jev ohne die Datei nicht aktivieren. Ist die Variable nicht gesetzt, ist Jev für diese Shell schlicht deaktiviert: `failproofai jev status` meldet dies, beendet sich mit 0 und lässt die Konfiguration unverändert (`status --json` meldet `"status": "key-missing"` mit `"reason": "no-env-key"`). Der `failproofaid`-Daemon sieht Ihre Shell-Umgebung nicht; halten Sie auf einer mit `failproofai config` eingerichteten Maschine den Schlüssel in der Datei.
+- **Nur für den Eigentümer.** Sie wird mit den Berechtigungen `0600` geschrieben. Eine Kopie, die von einem anderen Benutzer oder einer Gruppe gelesen oder geschrieben werden kann, wird **abgelehnt**, und Hooks fallen auf Regex zurück, bis Sie `chmod 600 ~/.failproofai/jev.json` oder erneut `setup` ausführen. Das Verzeichnis wird ebenfalls geprüft: `~/.failproofai` darf von niemandem sonst **schreibbar** sein, da wer dort schreiben kann, die Datei unabhängig von ihren eigenen Berechtigungen ersetzen kann. `setup` entfernt solche Schreibbits, wenn es sie vorfindet. `failproofai jev status` meldet, wenn eine Konfiguration abgelehnt wurde, und zeigt den in der Datei genannten Endpunkt an: Jemand anderes könnte sie geändert haben, prüfen Sie also, ob sie Ihnen gehört, bevor Sie `chmod` ausführen. Beim erneuten Ausführen von `setup` auf einer solchen Datei wird der gespeicherte Schlüssel nur zur eigenen API des Anbieters übernommen; für jeden anderen genannten Endpunkt ist der Schlüssel erneut erforderlich (`--key-stdin`), oder `--base-url default`, um Anfragen zurück zum Anbieter zu senden.
+- **Nur global.** Ein Repository kann Jev nicht aktivieren, auf einen anderen Endpunkt verweisen oder das Modell festlegen: Eine `.failproofai/jev.json` innerhalb eines Projekts wird ignoriert, und Anbieter, URL, Modell und Account-ID werden nur aus dieser Datei gelesen – nie aus der Umgebung, die die Agenten-Einstellungen eines Repositorys setzen können. (`FAILPROOFAI_HOME` ist kein Umweg: Es verschiebt das gesamte failproofai-Verzeichnis einschließlich Ihrer Richtlinien, anstatt Jev eigenständig umzuleiten.)
+- **Nur der Schlüssel darf aus der Umgebung kommen.** Enthält die Datei keinen `apiKey`, liefert `FAILPROOFAI_JEV_API_KEY` ihn für diese Sitzung (`setup --key-from-env` schreibt eine solche Datei). Es ersetzt nie einen in der Datei gespeicherten Schlüssel und kann Jev ohne die Datei nicht aktivieren. Ist die Variable nicht gesetzt, ist Jev für diese Shell einfach deaktiviert: `failproofai jev status` meldet dies, beendet sich mit Exit-Code 0 und lässt die Konfiguration unverändert (`status --json` meldet `"status": "key-missing"` mit `"reason": "no-env-key"`). Der `failproofaid`-Daemon sieht Ihre Shell-Umgebung nicht; halten Sie den Schlüssel auf einer mit `failproofai config` eingerichteten Maschine daher in der Datei.
 
 ## Welches Jev antwortet
 
-Die Entscheidungsschwellen von Failproof AI wurden auf Jev 1.13 kalibriert, daher wird eine Antwort nur verwendet, wenn sie aus dieser Familie stammt: `jev-1.13.x` oder OpenRouters `typesafe/jev-1.13-<date>`. Wenn ein Anbieter Jev nur per Alias benennt und keine Version meldet (Vercel und Cloudflare, wenn keine Angabe erfolgt), wird die Antwort verwendet und als ungeprüft gespeichert. Ein `custom`-Endpunkt muss das antwortende Modell melden; die einzige Ausnahme ist ein unversionierter `--model`-Name, den Sie dafür konfiguriert haben und der, wenn zurückgemeldet, ebenfalls als ungeprüft gespeichert wird. Eine Antwort, die eine andere Version meldet, oder eine `custom`-Antwort, die keine meldet, wird nicht verwendet: Dieser Aufruf fällt mit dem Grund `model-mismatch` auf Regex zurück.
+Die Entscheidungsschwellen von Failproof AI wurden für Jev 1.13 kalibriert; eine Antwort wird daher nur verwendet, wenn sie aus dieser Familie stammt: `jev-1.13.x` oder OpenRouters `typesafe/jev-1.13-<date>`. Wenn ein Anbieter Jev nur per Alias benennt und keine Version meldet (Vercel und Cloudflare, wenn keine Version angegeben wird), wird die Antwort verwendet und als nicht verifiziert aufgezeichnet. Ein `custom`-Endpunkt muss das antwortende Modell melden; die einzige Ausnahme ist ein unversionierter `--model`-Name, den Sie für ihn konfiguriert haben und der, wenn er zurückgegeben wird, ebenfalls als nicht verifiziert aufgezeichnet wird. Eine Antwort mit einer anderen Version oder eine `custom`-Antwort ohne Versionsangabe wird nicht verwendet: Dieser Aufruf fällt mit dem Grund `model-mismatch` auf Regex zurück.
 
 ## Wenn Jev nicht antworten kann
 
-Jeder dieser Fälle fällt für diesen Aufruf auf das Regex-Ergebnis zurück und wird mit seinem Grund gespeichert, den `failproofai jev status` summiert:
+Jeder der folgenden Fälle fällt für diesen Aufruf auf das Regex-Ergebnis zurück und wird mit seinem Grund aufgezeichnet, den `failproofai jev status` zusammenfasst:
 
 | Grund | Ursache |
 | --- | --- |
 | `timeout` | Keine Antwort innerhalb von `timeoutMs`. |
 | `http-429` | Der Anbieter hat den Schlüssel ratenlimitiert. |
-| `rate-limited` | Der eigene Begrenzer von Failproof AI hat den Aufruf zurückgehalten, bevor er gesendet wurde: 5 Anfragen pro Sekunde, in Bursts von bis zu 5, und kurze Pause nach einer `429`-Antwort des Anbieters. Nicht der Anbieter. |
-| `http-500`, `http-502`, `http-503`, … | Ein Serverfehler beim Anbieter. Der genaue Status wird gespeichert. |
+| `rate-limited` | Failproof AIs eigener Limiter hat den Aufruf zurückgehalten, bevor er gesendet wurde: 5 Anfragen pro Sekunde in Bursts von bis zu 5, und kurze Pause nach einer `429`-Antwort des Anbieters. Nicht der Anbieter. |
+| `http-500`, `http-502`, `http-503`, … | Ein Serverfehler beim Anbieter. Der genaue Status wird aufgezeichnet. |
 | `out-of-credits` | HTTP 402: Das Anbieterkonto hat kein Guthaben mehr. |
-| `provider-refused` | HTTP 402 von Cloudflare mit der Meldung „Model execution failed (Payment error)": Der Anbieter hat es abgelehnt, das Modell für diese Anfrage auszuführen. Meist kein Abrechnungsproblem, daher hilft Aufladen in der Regel nicht. |
+| `provider-refused` | HTTP 402 von Cloudflare mit der Meldung „Model execution failed (Payment error)": Der Anbieter hat es abgelehnt, das Modell für diese Anfrage auszuführen. Meistens kein Abrechnungsproblem, Aufladen hilft daher nicht. |
 | `http-401`, `http-403` | Der Schlüssel wurde abgelehnt. |
-| `http-404` | Unter `<base>/systemone` wird nichts bereitgestellt, die Basis-URL ist also falsch – `/systemone` wird daran angehängt, und jeder Anbieter stellt es unter seinem Versions-Stamm bereit. `failproofai jev models` zeigt, was der Endpunkt tatsächlich bereitstellt. |
+| `http-404` | Unter `<base>/systemone` wird nichts bereitgestellt, die Basis-URL ist also falsch – `/systemone` wird daran angehängt, und jeder Anbieter stellt es unter seinem Versions-Root bereit. `failproofai jev models` zeigt, was der Endpunkt tatsächlich bereitstellt. |
 | `network` | Der Endpunkt war nicht erreichbar. |
-| `http-301`, `http-302`, `http-307`, `http-308` | Der Endpunkt antwortete mit einer Weiterleitung. Weiterleitungen werden nie gefolgt, die Antwort kommt also immer nur von der URL in Ihrer Konfiguration; setzen Sie `--base-url` auf die endgültige URL. |
-| `malformed` | Der Endpunkt hat geantwortet, aber nicht mit einer Jev-Antwort – ein Body, der kein JSON ist oder keine Antworten enthält. |
-| `cloudflare-error`, `cloudflare-incomplete` | Cloudflares Envelope meldete einen Fehler oder einen nicht abgeschlossenen Job. |
-| `model-mismatch` | Eine andere Jev-Version als 1.13 hat geantwortet, oder ein `custom`-Endpunkt hat nicht gemeldet, welches Modell geantwortet hat. |
+| `http-301`, `http-302`, `http-307`, `http-308` | Der Endpunkt antwortete mit einer Weiterleitung. Weiterleitungen werden nie gefolgt; die Antwort kommt also immer von der in Ihrer Konfiguration angegebenen URL. Setzen Sie `--base-url` auf die endgültige URL. |
+| `malformed` | Der Endpunkt antwortete, aber nicht mit einer Jev-Antwort – ein Body, der kein JSON ist, oder einer ohne Antworten darin. |
+| `cloudflare-error`, `cloudflare-incomplete` | Cloudflares Hülle meldete einen Fehler oder einen nicht abgeschlossenen Job. |
+| `model-mismatch` | Eine andere Jev-Version als 1.13 antwortete, oder ein `custom`-Endpunkt hat nicht angegeben, welches Modell geantwortet hat. |
 | `request-cut` | **Kein Ausfall.** Jev hat geantwortet; ihm wurde nur ein Teil des Aufrufs gezeigt, daher hat seine Antwort nichts aufgehoben. Siehe [Wenn Jev geantwortet hat, aber nicht auf den gesamten Aufruf](#wenn-jev-geantwortet-hat-aber-nicht-auf-den-gesamten-aufruf). |
 
-`failproofai jev status` kann auch einige seltenere Gründe anzeigen, wie `upstream-error` (die Antwort enthielt den eigenen Fehler des Anbieters) oder `config`, und fasst jeden nicht namentlich bekannten Grund als `other` zusammen.
+`failproofai jev status` kann auch einige seltenere Gründe anzeigen, wie `upstream-error` (die Antwort enthielt den eigenen Fehler des Anbieters) oder `config`, und fasst alle nicht benennbaren Gründe als `other` zusammen.
 
-`request-cut` steht in dieser Tabelle, weil `failproofai jev status` ihn mit den übrigen summiert und weil er ebenfalls jedes Ablehnen bestehen lässt. Er ist der einzige Grund hier, der nichts über Ihren Anbieter aussagt: Die Anfrage ist angekommen und Jev hat sie beantwortet. Anders als alle Zeilen darüber zählt diese Antwort dennoch – Jevs eigenes Ablehnen oder seine Warnung gilt zusätzlich zum Regex-Ergebnis, statt verworfen zu werden. Eine Serie davon bedeutet also, dass Aufrufe den Auswerter zu groß zum vollständigen Senden erreichen, nicht dass Ihr Endpunkt nicht in Ordnung ist. Guthaben aufzuladen oder die URL zu ändern wird die Zahl nicht bewegen.
+`request-cut` ist in dieser Tabelle enthalten, weil `failproofai jev status` ihn zusammen mit den anderen auflistet und weil er ebenfalls jedes Deny bestehen lässt. Es ist der einzige Grund hier, der nichts über Ihren Anbieter aussagt: Die Anfrage ist angekommen und Jev hat geantwortet. Anders als bei allen Zeilen darüber zählt diese Antwort noch – Jevs eigenes Deny oder Warnung gilt zusätzlich zum Regex-Ergebnis, statt verworfen zu werden. Eine Häufung solcher Fälle bedeutet also, dass Aufrufe den Auswerter zu groß für eine vollständige Übermittlung erreichen – nicht, dass Ihr Endpunkt gestört ist. Guthaben aufzuladen oder die URL zu ändern, wird die Zahl nicht senken.
 
 ## Wenn Jev geantwortet hat, aber nicht auf den gesamten Aufruf
 
-Zwei weitere Dinge können passieren, bei denen Jev nicht darin versagt hat zu antworten. Beide betreffen, wie viel des Aufrufs oder des Gesprächs in eine Anfrage gepasst hat.
+Zwei weitere Situationen können eintreten – und keine davon ist ein Fehler von Jev. Beide betreffen, wie viel des Aufrufs oder des Gesprächs in eine einzige Anfrage gepasst hat.
 
-**Ein Teil des Aufrufs selbst hat nicht gepasst.** Ein Tool-Aufruf wird innerhalb eines festen Budgets gesendet; ein überdimensionierter – ein sehr großes `Write`, ein riesiger MCP-Body, ein bis zur Grenze aufgefüllter Befehl – wird mit dem gesendeten, was gepasst hat. Jev antwortet trotzdem, und seine Antwort zählt: sein eigenes Ablehnen oder seine Warnung gilt wie gewohnt. Was es nicht tun kann, ist etwas **aufzuheben**, denn ein Urteil über einen Teil eines Aufrufs ist kein Urteil über den Aufruf. Daher bleibt jedes Richtlinienablehnen bestehen, und der Aufruf wird als Fallback mit dem Grund `request-cut` gespeichert, den `failproofai jev status` neben den obigen Gründen summiert. Die Regel, die sich daraus ergibt: Einen Aufruf größer zu machen kann seine Freigaben kosten und kann nie eine kaufen.
+**Ein Teil des Aufrufs selbst hat nicht gepasst.** Ein Tool-Aufruf wird innerhalb eines festen Budgets gesendet; ein überdimensionierter – ein sehr großes `Write`, ein riesiger MCP-Body, ein bis zum Limit ausgepolsterter Befehl – wird mit dem gesendeten, was gepasst hat. Jev antwortet dennoch, und seine Antwort zählt weiterhin: Sein eigenes Deny oder seine Warnung gilt wie gewohnt. Was es nicht kann, ist etwas **aufzuheben**, denn ein Urteil, das auf einem Teil eines Aufrufs basiert, ist kein Urteil über den gesamten Aufruf. Jedes Richtlinien-Deny bleibt bestehen, und der Aufruf wird als Fallback mit dem Grund `request-cut` aufgezeichnet, den `failproofai jev status` zusammen mit den oben genannten Gründen aufführt. Die sich daraus ergebende Regel: Einen Aufruf größer zu machen, kann seine Freigaben kosten – aber nie eine hinzugewinnen.
 
-**Eine Nachricht hat nicht gepasst.** Eine lange eingefügte Eingabeaufforderung, die letzte Nachricht des Agenten oder eine Eingabeaufforderung, die der eigene Speicher dieses Auswerters bereits beschnitten hatte. **Es ändert sich nichts**: Der Aufruf wird genauso beurteilt, aufgehoben und gespeichert wie jeder andere und wird nicht als Fallback gezählt. Die Länge Ihrer Eingabe entscheidet nie über ein Urteil, und ein Beschnitt kann keine Zustimmung herstellen: Wenn eine Eingabeaufforderung bereits beschnitten ankam, ist „Sie haben das nicht angefordert" keine Schlussfolgerung, die daraus gezogen werden kann – statt dass sie zur einzigen Schlussfolgerung wird.
+**Eine Nachricht hat nicht gepasst.** Eine lange eingefügte Eingabe, die letzte Nachricht des Agenten oder eine Eingabe, die der Store dieses Auswerters bereits gekürzt hatte. **Es ändert sich nichts**: Der Aufruf wird geurteilt, aufgehoben und aufgezeichnet wie jeder andere und nicht als Fallback gezählt. Die Länge Ihrer Eingabe entscheidet nie über ein Urteil, und eine Kürzung kann keine Zustimmung konstruieren: Wenn eine Eingabe bereits gekürzt ankam, ist „Sie haben das nicht angefordert" keine Schlussfolgerung, die daraus gezogen werden kann – anstatt eine zu werden.
 
-Die Trennlinie liegt darin, wer den Text verfasst hat. Der Aufruf gehört dem Agenten, und eine Regel, die seine Länge den Schweregrad verringern lässt, wäre eine Regel, die der Agent nutzen kann; Ihre Eingabeaufforderung gehört Ihnen, und ihre Länge als Signal zu behandeln würde nur das Einfügen einer Spezifikation oder eines Stack-Traces bestrafen.
+Die Grenze zwischen beiden liegt darin, wer den Text verfasst hat. Der Aufruf gehört dem Agenten, und eine Regel, die seine Länge den Schweregrad mindern ließe, wäre eine Regel, die der Agent ausnutzen kann; Ihre Eingabe gehört Ihnen, und ihre Länge als Signal zu behandeln, bestrafte immer nur das Einfügen einer Spezifikation oder eines Stack-Traces.
 
 ## Was die Maschine verlässt
 
-Für jeden Tool-Aufruf, den Jev auswertet, geht eine Anfrage an Ihren Anbieter mit:
+Für jeden Tool-Aufruf, den Jev auswertet, geht eine Anfrage an Ihren Anbieter, die Folgendes enthält:
 
-- dem Tool-Aufruf selbst, wobei Geheimnisse wie API-Schlüssel, Bearer-Tokens und `KEY=`-Zuweisungen geschwärzt sind;
-- den jüngsten von Ihnen eingegebenen Eingabeaufforderungen, bereinigt um Text, den das Harness Ihres Agenten hinzugefügt hat;
-- der letzten Nachricht des Agenten vor Ihrer jüngsten Eingabeaufforderung, als agentengeschrieben gekennzeichnet;
-- lokal berechneten Fakten, etwa ob ein Pfad innerhalb des Projekts liegt – desjenigen, in dem die Sitzung beim ersten geprüften Aufruf war, [für die Sitzung fixiert](/de/reference/jev-intent#the-project-root) – und dem aktuellen Git-Branch.
+- den Tool-Aufruf selbst, wobei Geheimnisse wie API-Schlüssel, Bearer-Tokens und `KEY=`-Zuweisungen geschwärzt sind;
+- die zuletzt eingetippten Eingaben, ohne den Text, den der Harness Ihres Agenten hinzugefügt hat;
+- die letzte Nachricht des Agenten vor Ihrer neuesten Eingabe, als agentenverfasst gekennzeichnet;
+- lokal berechnete Fakten, z. B. ob ein Pfad innerhalb des Projekts liegt – desjenigen, in dem die Sitzung beim ersten geprüften Aufruf war, [für die Sitzung festgehalten](/de/reference/jev-intent#the-project-root) – und den aktuellen Git-Branch.
 
 Sie geht nur an den Endpunkt in Ihrer Konfiguration, unter Ihrem Schlüssel.
 
-## Deaktivieren
+## Deaktivierung
 
 ```bash
 failproofai jev remove
 ```
 
-Dies löscht `~/.failproofai/jev.json`. Ab dem nächsten Tool-Aufruf führen Hooks die Regex-Richtlinien exakt wie zuvor aus. Die sitzungsbezogenen Speicher unter `~/.failproofai/state/semantic/` (gespeicherte Eingabeaufforderungen in `sessions/`, Projektstämme in `roots/`) bleiben erhalten und laufen ab. Um Jev-Anfragen zu stoppen, aber die Konfiguration zu behalten, verwenden Sie stattdessen `failproofai jev setup --mode off`.
+Dieser Befehl löscht `~/.failproofai/jev.json`. Ab dem nächsten Tool-Aufruf führen Hooks die Regex-Richtlinien genau wie zuvor aus. Die sitzungsbezogenen Stores unter `~/.failproofai/state/semantic/` (aufgezeichnete Eingaben in `sessions/`, Projektstammpfade in `roots/`) bleiben erhalten und laufen ab. Um Jev zu stoppen, aber die Konfiguration zu behalten, verwenden Sie stattdessen `failproofai jev setup --mode off`.
 
 ## Befehlsreferenz
 
 | Befehl | Ergebnis |
 | --- | --- |
-| `failproofai jev --url <url> --key-stdin` | In einem Befehl konfigurieren; der Anbieter ergibt sich aus dem URL-Host |
-| `failproofai jev --url <url> --token <token>` | Dasselbe, mit dem Schlüssel auf der Kommandozeile – Verlauf und Prozessliste sehen ihn |
+| `failproofai jev --url <url> --key-stdin` | In einem Befehl konfigurieren; der Anbieter wird aus dem Host der URL abgeleitet |
+| `failproofai jev --url <url> --token <token>` | Dasselbe, mit dem Schlüssel in der Kommandozeile – History und Prozessliste sehen ihn |
 | `failproofai jev setup --provider <kind> --key-stdin` | Konfiguration aus einem per stdin eingeleiteten Schlüssel schreiben |
-| `failproofai jev setup --provider <kind>` | Dasselbe, mit Schlüsselabfrage an verdeckter Eingabeaufforderung |
+| `failproofai jev setup --provider <kind>` | Dasselbe, mit Schlüsseleingabe an verdeckter Eingabeaufforderung |
 | `failproofai jev setup --key-from-env` | Keinen Schlüssel speichern; `FAILPROOFAI_JEV_API_KEY` pro Sitzung lesen |
-| `failproofai jev setup --mode observe` | Modus wechseln (`enforce`, `observe` oder `off`), gespeicherten Schlüssel behalten |
-| `failproofai jev setup --model <id>` / `--base-url <url>` | Modell oder API-Basis überschreiben; `default` hebt die Überschreibung auf |
-| `failproofai jev setup --timeout-ms <n>` | Das Budget pro Aufruf ändern |
-| `failproofai jev status [--json]` | Konfiguration, Berechtigungen und jüngste Aktivität; nie den Schlüssel |
+| `failproofai jev setup --mode observe` | Modus wechseln (`enforce`, `observe` oder `off`), gespeicherter Schlüssel bleibt erhalten |
+| `failproofai jev setup --model <id>` / `--base-url <url>` | Modell oder API-Basis überschreiben; `default` löscht die Überschreibung |
+| `failproofai jev setup --timeout-ms <n>` | Budget pro Aufruf ändern |
+| `failproofai jev status [--json]` | Konfiguration, Berechtigungen und aktuelle Aktivität; nie den Schlüssel |
 | `failproofai jev test [--json]` | Eine Live-Anfrage: Latenz und die antwortende Version |
 | `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | Die Modell-IDs, die `/models` des Endpunkts meldet, mit Markierung der konfigurierten |
 | `failproofai jev remove` | Konfiguration löschen; Jev ist deaktiviert |

@@ -1,14 +1,14 @@
 ---
 title: "OpenTelemetry CLI"
-description: "הפעלת OTEL עבור סוכנים לקידוד, בדיקת מסירה, והחזרת ההגדרות הקודמות שלך."
+description: "הפעל OTEL עבור סוכנים לקידוד, בדוק משלוחים, והחזר את הגדרותיך הקודמות."
 icon: "radio"
 ---
 
-`failproofai otel` משמש להגדרת דיווח OpenTelemetry אופציונלי ל-FailproofAI Cloud. ראשית חבר את המכונה שלך עם `failproofai config`. OpenTelemetry ingest פעיל תמיד בـ Cloud, ולכן אין בחירת ארגון להפעלת הדיווח.
+`failproofai otel` מגדיר דיווח OpenTelemetry אופציונלי ל-FailproofAI Cloud. ראשית, חבר את המכונה שלך עם `failproofai config`. ingest של OpenTelemetry תמיד מופעל ב-Cloud, לכן אין מתג ארגון להפעלה.
 
-ההגדרה האינטראקטיבית שואלת על OpenTelemetry לאחר שדה מפתח Cloud ובחירת הסוכן. השלב האופציונלי מוגדר כברירת מחדל ל-No. בחר Yes כדי לבחור סוכני OTEL; אותו קוד הפעלה יופעל לאחר שהחיבור יישמר. ESC לפני ההגדרה לא יחיל שום שינויים. הגדרה ללא התערבות, מפתח מסופק, מצב קוד פתוח, ושמירת חיבור קיים לא יגרמו לך להיות מוכנס למערכת.
+ההתקנה האינטראקטיבית שואלת על OpenTelemetry לאחר שדה Cloud key ובוחר הסוכן. השלב האופציונלי מתמחה ל-No. בחר Yes כדי לבחור סוכני OTEL; אותו קוד הפעלה מופעל לאחר שהחיבור נרשם. Esc לפני ההתקנה לא מחיל שינויים. התקנה ללא התערבות, מפתח מסופק, מצב קוד פתוח, והשמירה על חיבור שמור לא מחייבים אותך.
 
-## הפעלת סוכן
+## הפעל סוכן
 
 ```bash
 failproofai otel enable claude
@@ -18,60 +18,60 @@ failproofai otel enable copilot
 failproofai otel enable all --yes
 ```
 
-הסוכנים הנתמכים הם `claude`, `codex`, ו-`copilot` (VS Code). הגדרת Copilot דורשת קובץ הפעלה של VS Code או הרחבת Copilot מותקנת. ספריית הגדרות שנותרה בלבד אינה מספיקה; ההגדרה דוללות את Copilot כאשר כלא אחד מהם נמצא.
+הסוכנים הנתמכים הם `claude`, `codex`, ו-`copilot` (VS Code). התקנת Copilot דורשת executable של VS Code או הרחבת Copilot מותקנת. תיקיית הגדרות שנשארה לבדה אינה מספיקה; ההתקנה דילגה על Copilot כאשר לא נמצא אף אחד מהם.
 
-`--local` שולח לממסר מקומי במקום ישירות ל-Cloud. Copilot משתמש בממסר באופן אוטומטי מכיוון שהגדרותיו לא יכולות לאחסן את כותרת ההזדהות.
+`--local` שולח ל-relay המקומי במקום ישירות ל-Cloud. Copilot משתמש ב-relay באופן אוטומטי מכיוון שההגדרות שלו לא יכולות לאחסן את כותרת ההתאמה.
 
-הממסר מאזין רק במכונה שלך. ה-daemon של FailproofAI המוגדר שלך יקטוף את השינוי תוך שניות; אתה לא צריך להפעיל אותו מחדש. אם יישום אחר משתלט על יציאת הממסר, דוחות סטטוס זה כ-off וה-daemon ממשיך לרוץ.
+ה-relay מקשיב רק במכונה שלך. ה-daemon של FailproofAI המוגדר שלך אוסף את השינוי תוך שניות; אתה לא צריך להפעיל אותו מחדש. אם יישום אחר משתלט על יציאת ה-relay, דוחות סטטוס זה כ-off וה-daemon ממשיך להפעול.
 
 <Warning>
-לכידת טקסט פעילה כברירת מחדל. הוסף `--no-content` כדי להשמיט הנחיות ופרטי כלים. גרסאות סוכנים יכולות להחשוף בקרות תוכן שונות; בדוק מה הסוכן שלך מייצא לפני השימוש בו עם נתונים רגישים.
+צילום טקסט מופעל כברירת מחדל. הוסף `--no-content` כדי להשמיט הנחיות ופרטי כלים. גרסאות סוכן יכולות להוציא בחשבון שליטה בתוכן שונה; בדוק מה הסוכן שלך מייצא לפני השימוש בו עם נתונים רגישים.
 </Warning>
 
-Codex מייצא רישומי שיחה בלבד, לא traces או מדדים פנימיים של runtime. `log_user_prompt = false` מפורש בהגדרת Codex שלך נשאר כבוי; enable מדפיס הערה כאשר הוא שומר על בחירה זו.
+Codex מייצא רישומי שיחה בלבד, לא שבטי זמן ריצה פנימיים או מדדים. `log_user_prompt = false` מפורש בתצורת Codex שלך נשאר כבוי; הפעלה מדפיסה הערה כאשר היא שומרת על אותו הבחירה.
 
-### בחירת נתיב דיווח אחד
+### בחר נתיב דיווח אחד
 
-אם דיווח תמלול פעיל עבור סוכן, ההגדרה שואלת:
+אם דיווח תמלול מופעל עבור סוכן, ההתקנה שואלת:
 
 > failproofai כבר שולח Claude Code sessions ל-Cloud. לשלוח אותם עם OTEL במקום? העלאת תמלול עבור Claude Code עוצרת.
 
-ברירת המחדל היא No. `--yes` מקבל את המעבר ללא הנחיה. סוכנים אחרים והטלת מדיניות אינם מושפעים.
+ברירת המחדל היא No. `--yes` מקבל את המתג ללא הנחיה. סוכנים אחרים והטלת מדיניות אינם מושפעים.
 
-הגדרת Codex מחכה לה-daemon לאשר את שינוי ה-collector לפני כתיבת הגדרות ה-exporter שלו. אם האישור עולה על הזמן, ההגדרה מזהירה אותך להמתין לפני הפעלת Codex.
+ההתקנה של Codex מחכה לה-daemon לאשר את שינוי ה-collector לפני כתיבת הגדרות ה-exporter שלו. אם האישור עולה על הזמן, ההתקנה מזהירה אותך להמתין לפני הפעלת Codex.
 
-Config v2 שומר את רשימת ה-tracing שזוכרה ב-`agents.selected` (ורשומת גילוי בـ `agents.seen`). העדפת התמלול לכל סוכן נשארת ב-`collector.agents.<agent>.sessions`, בעלות OTEL ב-`otel.agents`, והגדרות ממסר ב-`collector.otlp.enabled` / `collector.otlp.port`. מפתחות נפרדים אלה שמורים על תצורות OTEL ישנות שניתן לקרוא: ההגדרה יכולה לשנות את רשימת ה-tracing ללא אובדן העדפת התחבורה או המצב הדרוש לשחזור הגדרות הסוכן שלך.
+Config v2 שומר על רשימת הtracing המדוברת ב-`agents.selected` (ו-history גילוי ב-`agents.seen`). ההעדפה של תמלול לסוכן נשארת ב-`collector.agents.<agent>.sessions`, בעלות OTEL ב-`otel.agents`, והגדרות relay ב-`collector.otlp.enabled` / `collector.otlp.port`. מפתחות נפרדים אלה שומרים על תצורות OTEL ישנות כקריאות: ההתקנה יכולה לשנות את רשימת ה-tracing ללא אובדן העדפת ההובלה או המצב הנדרש לשחזור הגדרות הסוכן שלך.
 
-## בדיקת הגדרה
+## בדוק התקנה
 
 ```bash
 failproofai otel status
 ```
 
-סטטוס מציג כל סוכן, האם הגדרותיו מנוהלות על ידי FailproofAI, היעד שלו, בחירת ה-ingest של הארגון, מצב ממסר, ותוצאת ההעלאה האחרונה של הממסר.
+ה-status מציג כל סוכן, האם ההגדרות שלו מנוהלות על ידי FailproofAI, היעד שלו, מתג ה-ingest של הארגון, מצב relay, ותוצאת ה-relay upload האחרונה.
 
-`unknown` עבור בחירת הארגון פירושו שהשרת לא סיפק אותה או לא הצליח להגיע. זה לא שגיאה ואינו מונע תצורה בגרסת Cloud ישנה יותר.
+`unknown` עבור מתג הארגון פירושו השרת לא סיפק אותו או לא יכול היה להיות מושג. זה לא שגיאה ואינו מונע תצורה בגרסת Cloud ישנה יותר.
 
-אם Cloud עדיין לא תומך ב-OTEL, הממסר שומר על exports שנדחו במקום להשליך אותם. אם גרסת Cloud ישנה יותר מדווחת על ה-ingest של הארגון כ-off, `enable` לא כותב שום דבר ויוצא עם שגיאה.
+אם Cloud עדיין לא תומך ב-OTEL, ה-relay שומר על ייצוא מדורג במקום להשליכם. אם גרסת Cloud ישנה יותר מדווחת על ingest ארגון כ-off, `enable` לא כותב שום דבר ויוצא עם שגיאה.
 
-## הדפס תצורה עבור יישום
+## הדפס תצורה עבור אפליקציה
 
 ```bash
 failproofai otel env --service my-agent
 failproofai otel env --service my-agent --local
 ```
 
-הפלט הוא בלוק סביבת shell עבור OTLP/HTTP exporter. פלט Cloud מגדיר את `OTEL_EXPORTER_OTLP_ENDPOINT` לבסיס OTLP של Cloud, `https://<cloud>/otel`, וה-exporter מוסיף `/v1/<signal>`; משתנה לכל-signal כגון `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` צריך את ה-`https://<cloud>/otel/v1/logs` המלא. פלט מקומי מצביע על הממסר, `http://127.0.0.1:<port>`. פלט Cloud כולל את מפתח ה-API שהוגדר; התייחס אליו כסוד. פלט מקומי משמיט את המפתח. כדי להשתמש בפלט מקומי, תחילה הפעל סוכן מקומי כדי שהממסר יפעל.
+הפלט הוא בלוק סביבת shell עבור exporter של OTLP/HTTP. Cloud output מגדיר `OTEL_EXPORTER_OTLP_ENDPOINT` ל-Cloud's OTLP base, `https://<cloud>/otel`, וה-exporter מוסיף `/v1/<signal>`; משתנה לכל-signal כגון `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` צריך את ה-`https://<cloud>/otel/v1/logs` המלא. Local output מצביע ב-relay, `http://127.0.0.1:<port>`. Cloud output כולל את מפתח ה-API המוגדר; התייחס אליו כסוד. Local output משמיט את המפתח. כדי להשתמש ב-local output, ראשית הפעל סוכן מקומי כדי שה-relay יפעל.
 
-## החזרת הגדרות קודמות
+## החזר הגדרות קודמות
 
 ```bash
 failproofai otel disable claude
 failproofai otel disable all
 ```
 
-Disable משחזר רק את ההגדרות ש-FailproofAI כתבה, משמרת שינויים לא קשורים, ומשחזרת את בחירת דיווח ה-transcript הקודמת של כל סוכן. כאשר הסוכן המקומי המנוהל האחרון מופסק, הממסר מפסיק לקבל exports.
+Disable משחזר רק את ההגדרות שكتב FailproofAI, שמור על שינויים לא קשורים, והחזר את בחירת דיווח התמלול הקודמת של כל סוכן. כאשר הסוכן המקומי המנוהל האחרון מושבת, ה-relay מפסיק לקבל ייצוא.
 
-עבור Codex, disable גם רשם `collector.agents.codex.sessions_resume_after` (epoch milliseconds). bytes rollout קיימים מטופלים כמו שהועברו כך sessions שנתפסו עם OTEL לא יועלו שוב; appends מאוחרים עדיין זורמים דרך דיווח תמלול.
+עבור Codex, disable גם רשומות `collector.agents.codex.sessions_resume_after` (epoch milliseconds). בתים קיימים של rollout מטופלים כמועבדים כדי שהפגישות שנתפסו עם OTEL לא יועלו שוב; התוספות המאוחרות עדיין זורמות דרך דיווח תמלול.
 
-כל פקודה תומכת ב-`--help`. ראה [OpenTelemetry in Cloud](/he/agenteye/opentelemetry) לדוגמאות יישום וסוכן קידוד.
+כל פקודה תומכת ב-`--help`. ראה [OpenTelemetry ב-Cloud](/he/agenteye/opentelemetry) לדוגמאות אפליקציה וסוכן קידוד.

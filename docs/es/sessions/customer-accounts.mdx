@@ -1,16 +1,16 @@
 ---
 title: "Clientes"
-description: "Consulta a qué clientes propios sirvió cada sesión y quiénes tuvieron problemas."
+description: "Consulta a cuáles de tus propios clientes atendió cada sesión y quién tuvo problemas."
 icon: "building"
 ---
 
-Muchos equipos operan una misma flota de agentes para múltiples clientes propios. Cuando tus eventos indican para qué cliente se ejecutó una tarea, Failproof AI asocia cada sesión a ese **cliente** y propaga esa información a todos los lugares donde aparece la sesión: la lista de sesiones, evaluaciones, alertas, incidencias y hallazgos de auditoría. Una auditoría mostrará entonces "5 clientes afectados" en lugar de "12 sesiones".
+Muchos equipos ejecutan una misma flota de agentes para múltiples clientes. Cuando tus eventos indican para qué cliente fue cada ejecución, Failproof AI asocia cada sesión a ese **cliente** y propaga esa información a todas partes donde aparece la sesión: la lista de sesiones, evaluaciones, alertas, problemas y hallazgos de auditoría. Una auditoría mostrará entonces "5 clientes afectados", no "12 sesiones".
 
-## Envía el cliente con tus eventos
+## Envía el cliente junto con tus eventos
 
-Incluye tu propio identificador de cliente en los eventos que envía tu agente: en cada evento, o al menos en `agent_start`. Funciona cualquier cadena de texto o número; se recorta y se conservan hasta 128 caracteres.
+Incluye tu propio identificador de cliente en los eventos que envía tu agente: en cada evento, o al menos en `agent_start`. Funciona cualquier cadena o número; se recorta y se mantiene en un máximo de 128 caracteres.
 
-Con el SDK, vincúlalo una sola vez para toda la ejecución y cada evento la llevará como `customer`. El SDK acepta una cadena no vacía, así que convierte un ID numérico:
+Con el SDK, vincúlalo una sola vez para toda la ejecución y cada evento que forme parte de ella lo incluirá como `customer`. El SDK acepta una cadena no vacía, así que convierte un id numérico:
 
 ```python
 import failproofai_sdk
@@ -28,68 +28,68 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 });
 ```
 
-Un evento también puede incluirlo directamente en el nivel superior: `{"type": "agent_start", "customer_id": "66843", ...}`. Así es como lo envía una integración HTTP directa. Consulta [qué campo tiene prioridad](#which-field-wins) cuando un evento contiene más de uno.
+Un evento también puede incluirlo directamente, en el nivel superior: `{"type": "agent_start", "customer_id": "66843", ...}`. Así es como lo envía una integración HTTP directa. Consulta [qué campo tiene prioridad](#which-field-wins) cuando un evento contiene más de uno.
 
 ## Desde un harness
 
-Claude Code, Codex y los demás [harnesses compatibles](/es/reference/harnesses) no saben nada sobre tus clientes, así que indícaselo a la máquina en su lugar. Cada evento de ese harness, o de uno de sus agentes, llevará entonces el cliente:
+Claude Code, Codex y los demás [harnesses compatibles](/es/reference/harnesses) no conocen nada sobre tus clientes, así que indícaselo a la máquina en su lugar. Cada evento proveniente de ese harness, o de uno de sus agentes, llevará entonces el cliente:
 
 ```bash
 failproofai harness set-customer claude acme                              # todo lo que venga de Claude Code en esta máquina
 failproofai harness set-customer codex globex --agent codex-billing-api   # un agente específico, tal como lo nombra Cloud
-failproofai harness list                                                  # qué hay configurado
+failproofai harness list                                                  # qué está configurado
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-El cliente de un agente tiene prioridad sobre el de su harness. El daemon recoge un cambio en cuestión de segundos, y solo los nuevos eventos lo llevan; para reenviar la última semana con él, ejecuta `failproofai backfill --since 7d`. Goose, OpenCode y Devin mantienen cada uno su propia base de datos, por lo que un backfill reenvía toda su historia en lugar del período indicado; los perfiles de Hermes no se reenvían. En un contenedor, `FAILPROOFAI_<HARNESS>_CUSTOMER` (por ejemplo, `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) hace lo mismo que `set-customer` para todo un harness.
+El cliente de un agente tiene prioridad sobre el de su harness. El daemon aplica un cambio en pocos segundos, y solo los nuevos eventos lo incluyen; para reenviar la última semana con él, ejecuta `failproofai backfill --since 7d`. Goose, OpenCode y Devin mantienen cada uno su propia base de datos, por lo que un backfill reenvía su historial completo en lugar de la ventana indicada; los perfiles de Hermes no se reenvían. En un contenedor, `FAILPROOFAI_<HARNESS>_CUSTOMER` (por ejemplo, `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) hace lo mismo que `set-customer` para todo un harness.
 
-## ¿Ya nombras al cliente bajo tu propio campo?
+## ¿Ya identificas al cliente con tu propio campo?
 
-Si tus eventos incluyen al cliente bajo un campo propio, como `user_id`, configura el SDK una sola vez en lugar de modificar cada llamada. Cada evento cuyos campos propios contengan un valor ahí también lo llevará como `customer`; el campo en sí se envía sin cambios. Un nombre con puntos permite acceder a un campo anidado, como `meta.tenant.id`.
+Si tus eventos incluyen el cliente bajo un campo propio, como `user_id`, configúralo en el SDK una sola vez en lugar de modificar cada llamada. Todo evento cuyos propios campos contengan un valor en ese campo también lo incluirá como `customer`; el campo original se envía sin cambios. Un nombre con punto accede a un campo anidado, como `meta.tenant.id`.
 
 ```python
 failproofai_sdk.configure(customer_field="user_id")
-failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # lleva customer "acme"
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # incluye customer "acme"
 ```
 
 ```ts
 failproofai.configure({ customerField: "user_id" });
 ```
 
-`FAILPROOFAI_CUSTOMER_FIELD=user_id` hace lo mismo sin cambiar código. Este campo tiene prioridad sobre `session(customer=...)`.
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` hace lo mismo sin modificar el código. Este campo tiene prioridad sobre `session(customer=...)`.
 
 ## Qué campo tiene prioridad
 
-Cuando un evento contiene más de uno, Failproof AI toma el primero de estos que tenga valor:
+Cuando un evento contiene más de uno, Failproof AI toma el primero de estos que tenga un valor:
 
-1. **`customer`**: lo que hayas configurado. El SDK lo escribe desde `session(customer=...)` o `customer_field`, y el daemon desde `failproofai harness set-customer`. Siempre va primero, por lo que lo que configures tú prevalece sobre cualquier otro valor que lleve el evento.
+1. **`customer`**: lo que configuraste. El SDK lo escribe desde `session(customer=...)` o `customer_field`, y el daemon desde `failproofai harness set-customer`. Siempre va primero, por lo que lo que configures tiene prioridad sobre cualquier otro valor que lleve el evento.
 2. **`customer_id`**
 3. **`tenant_id`**
 4. **`account_id`**
 
-Los campos `customer_id`, `tenant_id` y `account_id` propios de tu evento nunca se modifican; `customer` se añade junto a ellos. Sin el SDK, incluye el cliente en cualquiera de estos cuatro campos. La configuración de organización `customers.keys` (`fp settings set`) reemplaza los pasos 2 al 4 con campos propios, y relee los últimos 30 días cuando cambia.
+Los campos `customer_id`, `tenant_id` y `account_id` propios de tu evento nunca se modifican; `customer` se añade junto a ellos. Sin el SDK, incluye el cliente en cualquiera de estos cuatro campos. La configuración de la organización `customers.keys` (`fp settings set`) reemplaza los pasos 2 a 4 con campos propios, y relee los últimos 30 días cuando cambia.
 
 ## Dónde aparecen los clientes
 
 | Dónde | Qué ves |
 | --- | --- |
-| **Sesiones** | Una columna de cliente y un filtro de cliente, incluyendo "sin cliente". La página de sesión muestra el cliente junto al entorno; al hacer clic en un cliente se abren sus sesiones. Los clientes no tienen página propia. |
+| **Sesiones** | Una columna de cliente y un filtro de cliente, incluido "sin cliente". La página de la sesión muestra el cliente junto al entorno; al hacer clic en cualquier cliente se abren sus sesiones. Los clientes no tienen página propia. |
 | **Evaluaciones** | Un filtro de cliente y un gráfico de puntuaciones desglosado por cliente para los más activos. |
-| **Alertas** | Una alerta por evento puede vigilar a un cliente. Su notificación indica cuántos clientes fueron afectados. |
-| **Incidencias** | Los clientes a los que sirvieron las sesiones de una incidencia, como etiquetas y como filtro. |
-| **Auditorías** | Cada hallazgo y cada informe de ejecución indica cuántos clientes se vieron afectados, calculado a partir de las sesiones que hay detrás. |
-| **Asistente y CLI** | Pregunta "qué ocurrió con el cliente 66843", o ejecuta `fp customers` y `fp sessions --customer 66843`. |
+| **Alertas** | Una alerta por evento puede monitorizar a un cliente específico. Su notificación indica cuántos clientes fueron afectados. |
+| **Problemas** | Los clientes a los que atendieron las sesiones de un problema, mostrados como etiquetas y como filtro. |
+| **Auditorías** | Cada hallazgo y cada informe de ejecución indica cuántos clientes se vieron afectados, calculado a partir de las sesiones asociadas. |
+| **Asistente y CLI** | Pregunta "qué pasó con el cliente 66843" o ejecuta `fp customers` y `fp sessions --customer 66843`. |
 
-Una sesión que nombra más de un cliente se cuenta como el primero que nombró, en todos los contextos, incluso cuando una sesión SDK anidada vincula posteriormente otro cliente bajo el mismo ID de sesión. Asigna a cada cliente su propio ID de sesión si necesitas filtrarlos por separado. Una sesión cuenta en una ventana temporal cuando estuvo activa en ella, por lo que una ejecución que nombró a su cliente hace días y sigue en curso aparece en los números de hoy.
+Una sesión que menciona a más de un cliente se contabiliza como el primero que nombró, en todas partes, incluso cuando una sesión SDK anidada vincula posteriormente a otro cliente bajo el mismo id de sesión. Asigna a cada cliente su propio id de sesión si necesitas filtrarlos por separado. Una sesión se contabiliza en una ventana de tiempo cuando estuvo activa en ella, por lo que una ejecución que nombró a su cliente hace días y sigue en curso aparece en los números de hoy.
 
-## En la CLI
+## En el CLI
 
 ```bash
 fp customers --sort sessions          # tus clientes más activos este mes
-fp customers show 66843               # un cliente y los agentes que le sirvieron
+fp customers show 66843               # un cliente y los agentes que lo atendieron
 fp customers status                   # qué campos se leen y la cobertura
 fp sessions --customer 66843 --since 7d
 fp evals --customer 66843 --aggregate
 ```
 
-Consulta la [referencia de Cloud CLI](/es/reference/cloud-cli) para todas las opciones.
+Consulta la [referencia del CLI de Cloud](/es/reference/cloud-cli) para ver todas las opciones.

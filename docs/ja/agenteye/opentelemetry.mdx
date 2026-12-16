@@ -1,20 +1,20 @@
 ---
 title: "OpenTelemetry"
-description: "OTLP を使用してコーディングエージェントおよびアプリケーションのテレメトリを FailproofAI Cloud に送信します。"
+description: "OTLP を使用してコーディングエージェントとアプリケーションのテレメトリーを Failproof AI Cloud に送信します。"
 icon: "radio"
 ---
 
-OpenTelemetry を使用すると、標準の OTLP/HTTP プロトコルを通じてエージェントのトレース、ログ、メトリクスを FailproofAI Cloud に送信できます。これはオプション機能です。既存の FailproofAI 統合は、有効化しなくても引き続き動作します。
+OpenTelemetry を使用すると、標準の OTLP/HTTP プロトコルでエージェントのトレース、ログ、メトリクスを Failproof AI Cloud に送信できます。これはオプション機能です。既存の FailproofAI 連携は、有効化しなくても引き続き正常に動作します。
 
 ## キーを取得する
 
-OTLP インジェストはすべての組織で常時有効になっており、追加の有効化は不要です。エージェントレポーティングと同じ `events:add` 権限を持つ Cloud API キーを使用してください。
+OTLP の受信はすべての組織で常時有効になっており、特別な設定は不要です。エージェントレポートに使用するものと同じ `events:add` 権限を持つ Cloud API キーを使用してください。
 
-ダッシュボードの **ホーム → 初回セットアップ** に **connect with OpenTelemetry** カードがあります。**create collector key** をクリックすると `events:add` キーが作成され、エクスポーター変数とともに一度だけ表示され、接続ステータスも確認できます。**設定 → API キー** で **new key** から **sending logs only** を選択して作成することもできます。
+ダッシュボードの **ホーム → 初回セットアップ** に **OpenTelemetry で接続** というカードがあります。**コレクターキーを作成** をクリックすると、`events:add` キーが作成され、エクスポーター変数とともに一度だけ表示され、接続ステータスも確認できます。また、**設定 → API キー** から **新しいキー** で **ログ送信のみ** を選択して作成することもできます。
 
 ## コーディングエージェントを接続する
 
-`failproofai config` でマシンを接続し、エージェントを選択します。
+`failproofai config` でマシンを接続したら、エージェントを選択します。
 
 ```bash
 failproofai otel enable claude
@@ -22,13 +22,13 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-セットアップコマンドは Claude Code、Codex、Copilot に対応しており、状況に応じて Cloud またはローカルの認証済みリレーを選択します。Copilot は自動的にローカルリレーを使用します。リレーを使用する前に、設定済みの FailproofAI デーモンを起動してください。
+セットアップコマンドは Claude Code、Codex、Copilot に対応しており、状況に応じて Cloud または認証済みのローカルリレーを自動的に選択します。Copilot は自動的にローカルリレーを使用します。リレーを使用する前に、設定済みの FailproofAI デーモンを起動してください。
 
-FailproofAI がすでにあるエージェントのセッショントランスクリプトを送信している場合、セットアップはそのエージェントを OTEL に切り替えるかどうかを確認します。デフォルトは「いいえ」です。承認するとそのエージェントのトランスクリプトアップロードが停止しますが、ポリシーの適用や他のエージェントからのレポーティングには影響しません。
+FailproofAI がすでにあるエージェントのセッショントランスクリプトを送信している場合、セットアップ時にそのエージェントを OTEL に切り替えるか確認されます。デフォルトはいいえです。承諾するとそのエージェントのトランスクリプトアップロードが停止しますが、ポリシーの適用や他のエージェントからのレポートには影響しません。
 
 ## アプリケーションを接続する
 
-以下の環境変数を使用して、アプリケーションの OpenTelemetry インストルメンテーションを設定します。
+アプリケーションの OpenTelemetry 計装に次の環境変数を使用してください。
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-エンドポイントは Cloud の OTLP ベース URL である `https://app.befailproof.ai/otel` です。エクスポーター側で `/v1/traces`、`/v1/logs`、または `/v1/metrics` が自動的に付加されます。`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` のようなシグナル別の変数はそのまま使用されるため、たとえば `https://app.befailproof.ai/otel/v1/logs` のようにフルパスで指定する必要があります。
+エンドポイントは Cloud の OTLP ベース URL である `https://app.befailproof.ai/otel` です。エクスポーターが自動的に `/v1/traces`、`/v1/logs`、または `/v1/metrics` を末尾に付加します。`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` のようなシグナルごとの変数はそのまま使用されるため、`https://app.befailproof.ai/otel/v1/logs` のようにフルパスを指定する必要があります。
 
-`<key>` を実際の API キーに置き換えてください。シェルの履歴、画面録画、コミット済みの設定ファイルにシークレットが含まれないよう注意してください。設定済みのマシンであれば、`failproofai otel env --service my-agent` を実行すると既存のキーを含むブロックが表示されます。その出力にはクレデンシャルが含まれます。
+`<key>` を実際の API キーに置き換えてください。シェル履歴、画面録画、コミット済みの設定ファイルにシークレットが含まれないよう注意してください。設定済みのマシンでは、`failproofai otel env --service my-agent` を実行すると既存のキーを含むブロックが表示されます。その出力には認証情報が含まれます。
 
-Cloud は protobuf または JSON 形式（gzip 圧縮リクエストを含む）のトレース、ログ、メトリクスの OTLP/HTTP エクスポートを受け付けます。OTLP/gRPC は受け付けていません。
+Cloud はトレース、ログ、メトリクスの OTLP/HTTP エクスポートを受け付け、protobuf と JSON の両形式、および gzip 圧縮リクエストに対応しています。OTLP/gRPC は受け付けていません。
 
-メトリクスはエクスポーター互換性のために受理されますが、保存・表示はされません。サポートされているエージェントトレースおよびコーディングエージェントログはセッションになります。エージェントがエクスポートしないフィールドは存在しないものとして扱われます。
+メトリクスはエクスポーターの互換性のために受け付けますが、保存も表示もされません。対応するエージェントトレースとコーディングエージェントのログはセッションになります。エージェントがエクスポートしないフィールドは存在しません。
 
 ## プロンプトテキストをキャプチャする
 
 <Warning>
-テキストキャプチャにはプロンプト、ツール引数、その他の機密コンテンツが含まれる場合があります。`failproofai otel enable` を実行するとオンになります。プロンプトおよびツール詳細のキャプチャを無効にするには `--no-content` を追加してください。
+テキストキャプチャにはプロンプト、ツール引数、その他の機密コンテンツが含まれる場合があります。`failproofai otel enable` を実行するとオンになります。プロンプトとツール詳細のキャプチャをオフにするには `--no-content` を追加してください。
 </Warning>
 
 ```bash
@@ -60,7 +60,7 @@ failproofai otel enable codex --no-content
 
 <Tabs>
   <Tab title="Claude Code">
-    上記のアプリケーションブロックに加えて、以下の変数をエージェントの環境に追加してください。
+    上記のアプリケーションブロックと合わせて、以下の変数をエージェントの環境に追加してください。
 
     ```bash
     export CLAUDE_CODE_ENABLE_TELEMETRY=1
@@ -70,10 +70,10 @@ failproofai otel enable codex --no-content
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    プロンプトとツール詳細のキャプチャを避けるには、両方のコンテンツ変数を `0` に設定してください。
+    プロンプトとツール詳細のキャプチャを無効にするには、両方のコンテンツ変数を `0` に設定してください。
   </Tab>
   <Tab title="Codex">
-    Codex のユーザー設定で OTEL の設定を使用してください。
+    Codex のユーザー設定で OTEL 設定を使用してください。
 
     ```toml
     [otel]
@@ -81,10 +81,10 @@ failproofai otel enable codex --no-content
     exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
     ```
 
-    Codex の会話コンテンツはログに記録されます。内部ランタイムトレースとメトリクスは無効のままにしてください。Codex は指定したエンドポイントをそのまま使用します。プロンプトを除外するには `log_user_prompt` を `false` に設定してください。セットアップコマンドは明示的な `false` を保持します。
+    Codex の会話コンテンツはログに記録されます。内部ランタイムのトレースとメトリクスは無効のままにしてください。Codex は指定したエンドポイントをそのまま使用します。プロンプトを除外するには `log_user_prompt` を `false` に設定してください。セットアップコマンドは明示的な `false` を保持します。
   </Tab>
   <Tab title="Gemini CLI">
-    Gemini のテレメトリ設定をローカルリレーと組み合わせて使用してください。
+    ローカルリレーと合わせて Gemini のテレメトリー設定を使用してください。
 
     ```json
     {
@@ -99,7 +99,7 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    Gemini CLI は `failproofai otel enable` ではサポートされていません。独自の認証済みコレクターを使用して手動で設定してください。プロンプトをキャプチャしない場合は `logPrompts` を `false` に設定してください。
+    Gemini CLI は `failproofai otel enable` に対応していません。独自の認証済みコレクターを使用して手動で設定してください。プロンプトをキャプチャしない場合は `logPrompts` を `false` に設定してください。
   </Tab>
   <Tab title="Copilot in VS Code">
     以下の VS Code ユーザー設定を使用してください。
@@ -113,22 +113,22 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    `failproofai otel enable copilot` を実行して認証済みリレーを有効にしてください。コンテンツを除外するには `captureContent` を `false` に設定してください。
+    `failproofai otel enable copilot` を実行して認証済みリレーを有効化してください。コンテンツを含めない場合は `captureContent` を `false` に設定してください。
   </Tab>
 </Tabs>
 
 ## セットアップの確認と取り消し
 
-リレーは一時的なネットワーク障害やサーバー障害の間もテレメトリを保持し、復旧後に再試行します。保存サイズの超過によるものも含め、恒久的な `400` 拒否が発生した場合はペイロードを修正する必要があります。リレーは繰り返し送信する代わりに、拒否されたバッチを検査用に保持します。
+リレーは一時的なネットワーク障害やサーバー障害が発生した場合にテレメトリーを保持し、復旧後に再試行します。保存サイズの超過によるものも含め、恒久的な `400` エラーが発生した場合はペイロードを修正する必要があります。リレーは繰り返し送信する代わりに、拒否されたバッチを検査用に保持します。
 
-`401` または `403` が発生した場合は、同じ組織に対して `events:add` 権限を持つキーでクレデンシャルを置き換えてください。再接続しても、クレデンシャルエラーで拒否された保持済みの OTLP エクスポートは自動的に再送信されません。これらのバッチの復旧はオペレーターに依頼してください。元の組織内に保持してください。
+`401` または `403` エラーが発生した場合は、同じ組織の `events:add` 権限を持つキーに認証情報を置き換えてください。再接続しても、認証情報の問題で拒否された保持済みの OTLP エクスポートは自動的に再送信されません。これらのバッチの復旧については担当のオペレーターにご相談ください。元の組織内で保持してください。
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-ステータスは FailproofAI が管理する設定と、他の場所で設定したテレメトリを区別して表示します。無効化すると、以前の管理設定とエージェントの以前のトランスクリプトアップロード選択が復元されます。
+ステータスコマンドは FailproofAI が管理している設定と、他の場所で設定したテレメトリーを区別して表示します。無効化すると、以前の管理設定とエージェントの以前のトランスクリプトアップロード設定が復元されます。
 
 <Card title="OpenTelemetry CLI" href="/ja/reference/otel" icon="terminal">
   コマンドオプション、ローカルリレーのセットアップ、およびトラブルシューティング。

@@ -1,0 +1,95 @@
+---
+title: "顧客"
+description: "各セッションがどの顧客にサービスを提供したか、また問題が発生した顧客を確認できます。"
+icon: "building"
+---
+
+多くのチームが、自社の複数の顧客に対して一つのエージェント群を運用しています。イベントにどの顧客向けの実行であるかが記載されている場合、Failproof AI はすべてのセッションをその**顧客**にマッピングし、セッションリスト・評価・アラート・課題・監査結果など、セッションが関わるあらゆる場所でその情報を保持します。これにより監査結果は「12セッション」ではなく「5顧客が影響を受けた」と表示されます。
+
+## イベントに顧客情報を付与する
+
+エージェントが送信するイベント（すべてのイベント、または少なくとも `agent_start`）に自社の顧客IDを含めてください。文字列・数値のどちらでも使用可能で、先頭・末尾の空白は除去され、128文字以内に収められます。
+
+SDKを使用する場合、実行全体に一度バインドするだけで、その実行内のすべてのイベントに `customer` として付与されます。SDKは空でない文字列を必要とするため、数値IDは文字列に変換してください。
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+イベントのトップレベルに直接含めることもできます。例：`{"type": "agent_start", "customer_id": "66843", ...}`。これはHTTPによる直接連携で送信する方法です。イベントに複数のフィールドが含まれる場合の優先順位については、[どのフィールドが優先されるか](#which-field-wins)を参照してください。
+
+## ハーネスから設定する
+
+Claude Code、Codex、その他の[対応ハーネス](/ja/reference/harnesses)は顧客情報を認識しないため、マシン側に設定してください。そのハーネスまたはそのエージェントからのすべてのイベントに顧客情報が付与されます。
+
+```bash
+failproofai harness set-customer claude acme                              # このマシン上の Claude Code からのすべての通信
+failproofai harness set-customer codex globex --agent codex-billing-api   # Cloud での名称で指定した特定のエージェント
+failproofai harness list                                                  # 設定内容を確認
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+エージェントの顧客設定はハーネスの設定より優先されます。デーモンは数秒以内に変更を反映し、新しいイベントにのみ適用されます。過去1週間分のデータに適用するには `failproofai backfill --since 7d` を実行してください。Goose・OpenCode・Devinはそれぞれ独自のデータベースを持つため、バックフィル実行時には指定ウィンドウではなく全履歴が再送されます（Hermesプロファイルは再送されません）。コンテナ環境では `FAILPROOFAI_<HARNESS>_CUSTOMER`（例：`FAILPROOFAI_CLAUDE_CUSTOMER=acme`）を使用することで、ハーネス全体に対して `set-customer` と同じ効果が得られます。
+
+## 独自フィールドで顧客名を管理している場合
+
+`user_id` などの独自フィールドで顧客情報を管理している場合、すべての呼び出しを変更する代わりに、SDKに一度設定するだけで対応できます。そのフィールドに値を持つすべてのイベントに `customer` として付与され、元のフィールドはそのまま送信されます。ドット区切りの名前で `meta.tenant.id` のようなネストされたフィールドにもアクセスできます。
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # customer "acme" として付与
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+コードを変更せずに `FAILPROOFAI_CUSTOMER_FIELD=user_id` を設定しても同様の効果が得られます。このフィールド設定は `session(customer=...)` より先に評価されます。
+
+## どのフィールドが優先されるか
+
+イベントに複数のフィールドが含まれる場合、Failproof AI は値が存在する最初のフィールドを採用します。
+
+1. **`customer`**: 設定済みの値。SDKは `session(customer=...)` または `customer_field` から書き込み、デーモンは `failproofai harness set-customer` から書き込みます。常に最優先されるため、設定した値がイベントの他のフィールドより優先されます。
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+イベント自体の `customer_id`・`tenant_id`・`account_id` は変更されず、`customer` が追加されます。SDKを使用しない場合は、これら4つのフィールドのいずれかに顧客情報を含めてください。組織設定 `customers.keys`（`fp settings set`）を使用すると、ステップ2〜4を独自フィールドに置き換えられ、変更時に過去30日分のデータが再読み込みされます。
+
+## 顧客情報が表示される場所
+
+| 場所 | 表示内容 |
+| --- | --- |
+| **セッション** | 顧客カラムと顧客フィルター（「顧客なし」を含む）。セッションページでは環境の隣に顧客が表示され、顧客をクリックするとそのセッション一覧が開きます。顧客専用ページはありません。 |
+| **評価** | 顧客フィルターと、アクセス数の多い顧客ごとのスコアチャート。 |
+| **アラート** | イベント単位のアラートで特定の顧客を監視できます。通知には影響を受けた顧客数が表示されます。 |
+| **課題** | 課題に関連するセッションが対象とした顧客が、タグおよびフィルターとして表示されます。 |
+| **監査** | 各検出事項と各実行レポートに、背後にあるセッションから算出された影響を受けた顧客数が表示されます。 |
+| **アシスタントとCLI** | 「顧客66843に何が起きたか」と質問するか、`fp customers` や `fp sessions --customer 66843` を実行してください。 |
+
+複数の顧客が指定されたセッションは、最初に指定された顧客としてすべての場所でカウントされます。同じセッションIDでネストされたSDKセッションが別の顧客をバインドした場合も同様です。個別にフィルタリングする必要がある場合は、顧客ごとに異なるセッションIDを使用してください。セッションはその期間内にアクティブであった場合に時間ウィンドウでカウントされます。そのため、数日前に顧客情報を記録して現在も実行中のセッションは、今日の数値にも含まれます。
+
+## CLIでの操作
+
+```bash
+fp customers --sort sessions          # 今月のアクセス数が多い顧客
+fp customers show 66843               # 特定の顧客とサービスを提供したエージェントの確認
+fp customers status                   # 読み込まれているフィールドとカバレッジの確認
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+すべてのオプションについては[Cloud CLIリファレンス](/ja/reference/cloud-cli)を参照してください。

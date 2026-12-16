@@ -1,22 +1,22 @@
 ---
-title: "Справочник интеграции Jev"
-description: "Конфигурация, провайдеры, ключи, данные запроса и поведение при сбоях для Jev."
+title: "Jev integration reference"
+description: "Configuration, providers, keys, request data, and failure behavior for Jev."
 icon: "braces"
 ---
 
-Jev имеет два применения в Failproof AI:
+Jev имеет две области применения в Failproof AI:
 
-| Применение | Когда запускается | Что возвращает | Начните отсюда |
+| Применение | Когда выполняется | Что возвращает | Начните отсюда |
 | --- | --- | --- | --- |
-| Оценка сессии | После завершения сессии | Оценка для вопроса с фиксированным ответом | [Оценки Jev](/ru/evaluations/jev) |
-| Проверка политики вызова инструмента | Перед запуском защищённого вызова инструмента | Вердикт вместе с установленными политиками | [Политики Jev](/ru/policies/jev) |
+| Оценка сессии | После завершения сессии | Оценка для вопроса с фиксированным ответом | [Jev evaluations](/ru/evaluations/jev) |
+| Проверка политики вызова инструмента | Перед выполнением защищённого вызова инструмента | Вердикт вместе с установленными политиками | [Jev policies](/ru/policies/jev) |
 
 ## Справочные страницы
 
-| Тема | Подробности |
+| Тема | Детали |
 | --- | --- |
-| [Вопросы оценки](/ru/reference/jev-evaluations) | Критерии логических значений и упорядоченных оценок, результаты, ограничения и заполнение истории. |
-| [Сравнение провайдеров и настройка собственного ключа](/ru/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare и пользовательские точки доступа; вывод URL, ID моделей, `jev.json`, режимы и коды отката. |
-| [Маршрут FailproofAI Cloud](/ru/reference/jev-cloud) | Разрешения ключа машины, автоматическая настройка режима наблюдения, ограничения использования, состояние соединения и обработка данных. |
+| [Evaluation questions](/ru/reference/jev-evaluations) | Критерии логических и упорядоченных оценок, результаты, лимиты и восполнение данных. |
+| [Provider comparison and own-key setup](/ru/reference/jev-providers) | TypeSafe, OpenRouter, Vercel, Cloudflare и пользовательские endpoints; определение URL, ID моделей, `jev.json`, режимы и коды fallback. |
+| [FailproofAI Cloud route](/ru/reference/jev-cloud) | Разрешения ключей машины, автоматическая настройка observe, лимиты использования, состояние соединения и обработка данных. |
 
-Локальные команды CLI перечислены в [справочнике CLI Failproof AI](/ru/reference/failproof-cli). [Справочник локальной панели управления](/ru/reference/local-dashboard#set-up-jev) описывает её параметры Jev и представление активности.
+Команды локального CLI перечислены в [Failproof AI CLI reference](/ru/reference/failproof-cli). [Справка локальной панели управления](/ru/reference/local-dashboard#set-up-jev) описывает параметры Jev и представление активности.

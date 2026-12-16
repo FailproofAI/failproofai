@@ -1,27 +1,27 @@
 ---
 title: "Quyền hạn chính sách"
-description: "Những phán quyết nào của trình đánh giá ngữ nghĩa Jev có thể được xóa, và những phán quyết nào là cuối cùng."
+description: "Những phán quyết chính sách nào mà bộ đánh giá ngữ nghĩa Jev có thể xóa, và những phán quyết nào là quyết định cuối cùng."
 icon: "scale"
 ---
 
-Khi bạn cấu hình [đánh giá chính sách Jev](/vi/policies/jev) thông qua FailproofAI Cloud hoặc khóa của riêng bạn, mỗi lệnh gọi công cụ được kiểm soát được phán xét bởi các chính sách bạn chạy và bởi Jev, nó hỏi liệu lệnh gọi đó thực sự làm gì và liệu người đã nhập nhiệm vụ có yêu cầu nó hay không. **Quyền hạn** của mỗi chính sách quyết định điều gì xảy ra khi hai bên không đồng ý.
+Khi bạn cấu hình [Jev policy review](/vi/policies/jev) thông qua FailproofAI Cloud hoặc khóa của riêng bạn, mỗi lệnh gọi công cụ được kiểm soát được đánh giá bởi các chính sách bạn chạy và bởi Jev, công cụ này hỏi xem lệnh gọi thực sự làm gì và liệu người nhập nhiệm vụ có yêu cầu nó hay không. **Quyền hạn** của mỗi chính sách quyết định điều gì xảy ra khi hai bên không đồng ý.
 
-Nếu chưa cấu hình Jev, quyền hạn không có tác dụng. Mỗi chính sách thực thi chính xác như trước đây.
+Nếu không cấu hình Jev, quyền hạn không có tác dụng. Mỗi chính sách thực thi chính xác như trước đây.
 
-## Cứng và có thể xem xét
+## Hard và reviewable
 
-- **Cứng** là mặc định. Quyết định từ chối hoặc hướng dẫn của chính sách cứng là cuối cùng: Jev không thể xóa nó, và từ chối cứng sẽ dừng lệnh gọi mà không chờ Jev.
-- **Có thể xem xét** có nghĩa là Jev có thể xóa phán quyết của chính sách, nhưng chỉ thông qua các kiểm tra ngữ nghĩa mà chính sách đặt tên trong `reviewedBy`. Phán quyết chỉ được xóa khi **mỗi** kiểm tra được đặt tên được hỏi về lệnh gọi này và mỗi kiểm tra hoặc không tìm thấy gì hoặc ghi lại người dùng yêu cầu điều này. Một kiểm tra **đã phát động** — phát hiện mối quan tâm — mà không có người dùng yêu cầu sẽ giữ chặn, ngay cả khi phán quyết của nó chỉ là cảnh báo. Một kiểm tra mà Jev không được hỏi, vì nó không áp dụng cho công cụ đó, không bao giờ xóa bất kỳ điều gì, bất kể những kiểm tra khác nói gì. Một sự mềm mại trong số một là sự đồng thuận: khi lệnh gọi là một bước của nhiệm vụ người dùng đã cung cấp và không đi xa hơn, Jev biến một từ chối thành cảnh báo, và cảnh báo đó xóa chặn của chính sách và là những gì được cho agent biết.
+- **Hard** là mặc định. Việc từ chối hoặc hướng dẫn của chính sách hard là quyết định cuối cùng: Jev không thể xóa nó, và việc từ chối hard sẽ dừng lệnh gọi mà không chờ Jev.
+- **Reviewable** có nghĩa là Jev có thể xóa phán quyết của chính sách, nhưng chỉ thông qua các kiểm tra ngữ nghĩa mà chính sách đặt tên trong `reviewedBy`. Phán quyết chỉ được xóa khi **mọi** kiểm tra được đặt tên được hỏi về lệnh gọi này và mỗi lệnh gọi không tìm thấy gì hoặc ghi lại người dùng yêu cầu điều này. Một kiểm tra **đã phát hiện** — tìm thấy mối lo ngại — mà không có người dùng yêu cầu sẽ giữ nguyên khối, ngay cả khi phán quyết của nó chỉ là cảnh báo. Một kiểm tra mà Jev không được hỏi, vì nó không áp dụng cho công cụ đó, không bao giờ xóa gì, bất kể những kiểm tra khác nói gì. Một sự mềm mỏng được tính là sự đồng ý: khi lệnh gọi là một bước của nhiệm vụ người dùng đã cung cấp và không đi xa hơn, Jev biến một việc từ chối thành cảnh báo, và cảnh báo đó xóa khối của chính sách và là những gì được cho biết cho agent.
 
-Một chính sách chỉ có thể xem xét được khi tất cả những điều này đúng:
+Một chính sách chỉ có thể được xem xét khi tất cả các điều này đều thỏa mãn:
 
 1. Nó khai báo `authority: "reviewable"`.
-2. `reviewedBy` là danh sách không rỗng, và mỗi mục là kiểm tra Jev mà gói cài đặt khai báo. Failproof AI không vận chuyển kiểm tra Jev: [mười sáu bên dưới](#semantic-policy-names) đến từ `failproofai policies add FailproofAI/jev-policies`. Nếu không có gói khai báo kiểm tra, mỗi chính sách đều cứng.
-3. Nó không phải `alwaysOn`. Biện pháp bảo vệ ngăn chặn agent vô hiệu hóa Failproof AI luôn cứng.
+2. `reviewedBy` là một danh sách không trống, và mỗi mục là một kiểm tra Jev mà gói đã cài đặt khai báo. Failproof AI không vận chuyển bất kỳ kiểm tra Jev nào: [mười sáu bên dưới](#semantic-policy-names) đến từ `failproofai policies add FailproofAI/jev-policies`. Nếu không có gói nào khai báo kiểm tra, mỗi chính sách đều hard.
+3. Nó không phải là `alwaysOn`. Bảo vệ ngăn agent vô hiệu hóa Failproof AI luôn hard.
 
-Bất kỳ điều gì khác đều cứng: trường bị thiếu, giá trị bị viết sai, `reviewedBy` trống hoặc không hợp lệ, hoặc tên không phải là kiểm tra máy này có thể hỏi. Tên không xác định làm cho toàn bộ khai báo cứng thay vì bị bỏ qua, vì `reviewedBy` có nghĩa là "tất cả những cái này phải được hỏi, và không ai trong số họ có thể từ chối", và bỏ qua tên sẽ cho phép Jev xóa chính sách trên ít kiểm tra hơn những gì bạn yêu cầu.
+Bất kỳ thứ gì khác đều hard: trường bị thiếu, giá trị bị viết sai, `reviewedBy` trống hoặc có định dạng sai, hoặc một tên không phải là kiểm tra máy này có thể hỏi. Một tên không rõ làm cho toàn bộ khai báo hard thay vì bị bỏ qua, vì `reviewedBy` có nghĩa là "tất cả những cái này phải được hỏi, và không ai được phép từ chối", và bỏ qua một tên sẽ cho phép Jev xóa chính sách trên ít hơn các kiểm tra bạn yêu cầu.
 
-Khi Jev được cấu hình, Failproof AI ghi nhật ký cảnh báo khi nó từ chối khai báo `reviewable`, một lần trên mỗi quy trình. Nếu không có Jev, nó không nói gì, vì quyền hạn sau đó không quyết định gì. `failproofai publish` từ chối xây dựng gói mang khai báo như vậy, vì vậy tác giả gói tìm hiểu trước khi bất kỳ ai cài đặt nó. Nó xét `reviewedBy` so với các kiểm tra gói khai báo khi nó khai báo bất kỳ, và so với mười sáu tên `FailproofAI/jev-policies` nếu không.
+Khi Jev được cấu hình, Failproof AI ghi nhật ký cảnh báo khi nó từ chối khai báo `reviewable`, một lần trên mỗi quy trình. Nếu không có Jev, nó không nói gì, vì quyền hạn sau đó không quyết định gì. `failproofai publish` từ chối xây dựng gói mang khai báo như vậy, vì vậy tác giả gói tìm hiểu trước khi bất kỳ ai cài đặt nó. Nó đánh giá `reviewedBy` dựa trên các kiểm tra mà gói khai báo khi nó khai báo bất kỳ, và chống lại mười sáu tên `FailproofAI/jev-policies` nếu không.
 
 ## Nơi khai báo quyền hạn
 
@@ -29,18 +29,18 @@ Mỗi cách mà chính sách đạt đến máy có một nơi quyết định q
 
 | Nguồn | Được khai báo trong | Mặc định |
 | --- | --- | --- |
-| Chính sách tích hợp | Bảng bên dưới | Cứng trừ khi được liệt kê là có thể xem xét |
-| Các tệp chính sách của bạn | `authority` và `reviewedBy` trên `customPolicies.add` | Cứng |
-| Gói chính sách | Mục của mỗi chính sách trong bản kê khai gói (`failproofai-pack.json`) | Cứng |
-| Chính sách do Cloud quản lý | Gán chính sách trong triển khai hoạt động | Cứng. Triển khai chưa đặt nó, vì vậy mỗi chính sách do cloud quản lý đều cứng ngày hôm nay. |
+| Chính sách tích hợp sẵn | Bảng dưới đây | Hard trừ khi được liệt kê là reviewable |
+| Tệp chính sách của riêng bạn | `authority` và `reviewedBy` trên `customPolicies.add` | Hard |
+| Gói chính sách | Mục của mỗi chính sách trong bản kê khai gói (`failproofai-pack.json`) | Hard |
+| Chính sách do Cloud quản lý | Gán chính sách trong triển khai hoạt động | Hard. Triển khai không thiết lập nó nhưng, vì vậy mọi chính sách do cloud quản lý đều hard ngày hôm nay. |
 
-Đối với gói hoặc chính sách do cloud quản lý, các trường được đặt bên trong mã chính sách bị bỏ qua; bản kê khai hoặc gán quyết định. Gói chỉ có thể mô tả chính sách của riêng nó: tên chính sách của nó không thể chứa `/` và được đăng ký dưới tiền tố của chính gói, vì vậy không có bản kê khai nào có thể đánh dấu chính sách tích hợp hoặc chính sách của gói khác là có thể xem xét. Chính sách mà mã gói đăng ký mà không khai báo nó trong bản kê khai là cứng.
+Đối với gói hoặc chính sách do cloud quản lý, các trường được đặt bên trong mã chính sách bị bỏ qua; bản kê khai hoặc bài tập quyết định. Gói chỉ có thể mô tả các chính sách của riêng nó: tên chính sách của nó không thể chứa `/` và được đăng ký dưới tiền tố của chính gói, vì vậy không có bản kê khai nào có thể đánh dấu chính sách tích hợp sẵn hoặc chính sách của gói khác là reviewable. Một chính sách mà mã của gói đăng ký mà không khai báo nó trong bản kê khai là hard.
 
-Hai gói, hoặc hai chính sách do cloud quản lý, mã của chúng giống hệt nhau chia sẻ một thành phần và tải như một chính sách. Chính sách đó chỉ có thể xem xét nếu mỗi chính sách khai báo nó có thể xem xét, và Jev sau đó phải xóa mỗi kiểm tra mà bất kỳ chính sách nào đặt tên. Nếu bất kỳ chính sách nào khai báo nó cứng, hoặc không khai báo nó, nó vẫn cứng. Thứ tự các gói hoặc chính sách được liệt kê không bao giờ quan trọng.
+Hai gói, hoặc hai chính sách do cloud quản lý, có mã giống hệt nhau chia sẻ một tạo tác và tải dưới dạng một chính sách. Chính sách đó chỉ có thể được xem xét nếu mỗi một trong số chúng khai báo nó reviewable, và Jev sau đó phải xóa mọi kiểm tra bất kỳ cái nào trong số chúng đặt tên. Nếu bất kỳ cái nào trong số chúng khai báo nó hard, hoặc không khai báo nó cả, nó vẫn hard. Thứ tự các gói hoặc chính sách được liệt kê không bao giờ quan trọng.
 
-Hầu hết các máy nhận được chính sách tích hợp từ gói `FailproofAI/policies`, và đọc quyền hạn của chúng từ bản kê khai của gói. Các mục có thể xem xét bên dưới có hiệu lực khi phát hành gói mang chúng được cài đặt; phát hành cũ không mang bất kỳ, vì vậy mỗi chính sách trong nó vẫn cứng.
+Hầu hết các máy nhận các chính sách tích hợp sẵn từ gói `FailproofAI/policies`, và đọc quyền hạn của chúng từ bản kê khai của gói đó. Các mục reviewable bên dưới có hiệu lực khi phiên bản của gói mang chúng được cài đặt; phiên bản cũ không mang bất kỳ, vì vậy mọi chính sách trong nó đều hard.
 
-## Khai báo quyền hạn trong chính sách của bạn
+## Khai báo quyền hạn trong chính sách của riêng bạn
 
 ```js
 import { customPolicies, deny, allow } from "failproofai";
@@ -58,87 +58,87 @@ customPolicies.add({
 });
 ```
 
-`failproofai publish` sao chép cả hai trường vào bản kê khai gói, vì vậy chính sách được xuất bản dưới dạng gói giữ quyền hạn tác giả của nó đã cung cấp. Nó từ chối xây dựng gói nếu khai báo sẽ không được tôn trọng: giá trị khác với `"hard"` hoặc `"reviewable"`, `reviewedBy` không phải là danh sách tên, hoặc tên không phải là kiểm tra — một trong những [kiểm tra Jev](/vi/policies/publish-a-pack#jev-checks-in-a-pack) của gói khi nó khai báo bất kỳ, kiểm tra tích hợp nếu không.
+`failproofai publish` sao chép cả hai trường vào bản kê khai gói, vì vậy chính sách được xuất bản dưới dạng gói giữ quyền hạn tác giả của nó đã cung cấp. Nó từ chối xây dựng gói nếu khai báo sẽ không được thỏa thuận: giá trị khác hơn `"hard"` hoặc `"reviewable"`, một `reviewedBy` không phải là danh sách tên, hoặc một tên không phải là kiểm tra — một trong những [kiểm tra Jev](/vi/policies/publish-a-pack#jev-checks-in-a-pack) của riêng gói khi nó khai báo bất kỳ, kiểm tra tích hợp sẵn nếu không.
 
-## Chính sách tích hợp
+## Chính sách tích hợp sẵn
 
-Có thể xem xét chỉ khi kiểm tra ngữ nghĩa thực sự bao gồm mối quan tâm giống nhau. Mỗi chính sách tích hợp khác đều cứng.
+Có thể xem xét chỉ khi kiểm tra ngữ nghĩa thực sự bao quát mối lo ngại tương tự. Mọi chính sách tích hợp sẵn khác đều hard.
 
-Bao gồm mối quan tâm là cần thiết nhưng không đủ, và cả hai cách để sai đều yên tĩnh:
+Bao quát mối lo ngại là cần thiết nhưng không đủ, và cả hai cách để sai đều yên tĩnh:
 
-- **Kiểm tra không bao giờ được hỏi** làm cho chặn vĩnh viễn. `reviewedBy` là một phép nối và kiểm tra không được hỏi không bao giờ xóa, vì vậy chính sách ghép nối với kiểm tra có điều kiện tiên quyết không bắn cho các hình dạng mà chính sách phù hợp không bao giờ có thể được xóa hoàn toàn.
-- **Kiểm tra được hỏi nhưng không bắn** trả lời "không có mối quan tâm", và không có mối quan tâm nào xóa. Vì vậy ghép nối với kiểm tra không mô hình hóa hình dạng chính sách của bạn không xem xét chính sách — nó tắt cho chính xác những đầu vào kiểm tra không hiểu.
+- **Một kiểm tra không bao giờ được hỏi** làm cho khối vĩnh viễn. `reviewedBy` là một kết hợp và một kiểm tra không được hỏi không bao giờ xóa, vì vậy chính sách được ghép nối với kiểm tra có điều kiện tiên quyết không kích hoạt cho các hình dạng mà chính sách khớp không bao giờ có thể được xóa hoàn toàn.
+- **Một kiểm tra được hỏi nhưng không kích hoạt** trả lời "không có mối lo ngại", và không có mối lo ngại xóa. Vì vậy ghép nối với kiểm tra không mô hình hóa hình dạng chính sách của bạn không xem xét chính sách — nó chuyển nó tắt cho chính xác những đầu vào kiểm tra không hiểu.
 
-Chính sách ngữ nghĩa ở chế độ hướng dẫn không bao giờ có thể trả lời từ chối, nhưng nó vẫn có thể giữ chặn: khi nó bắn và người dùng không yêu cầu lệnh gọi, chính sách mà nó xem xét không được xóa. Sáu trong số các kiểm tra `FailproofAI/jev-policies` chỉ hướng dẫn — `push-to-protected-branch`, `commit-on-protected-branch`, `read-outside-workspace`, `system-modification`, `env-secrets-dump` và `external-data-egress` — và [bảng bên dưới](#semantic-policy-names) cung cấp chế độ của mỗi kiểm tra. Câu hỏi cần hỏi là **"còn gì có thể từ chối"**: một xóa không bao giờ được để lại mối quan tâm được thực thi bởi không có gì. Công cụ áp dụng bài kiểm tra đó trên mỗi lệnh gọi. Cảnh báo mà không ai đồng ý không phải là xóa, vì trước lệnh gọi công cụ cảnh báo không dừng agent. Và khi kiểm tra có thể từ chối cảnh báo — bằng chứng của nó dưới dòng từ chối — và người dùng không yêu cầu lệnh gọi, không gì được xóa trên lệnh gọi đó và mỗi từ chối regex đứng.
+Chính sách ngữ nghĩa ở chế độ instruct không bao giờ có thể trả lời deny, nhưng nó vẫn có thể giữ khối: khi nó kích hoạt và người dùng không yêu cầu lệnh gọi, chính sách mà nó xem xét không được xóa. Sáu trong số các kiểm tra `FailproofAI/jev-policies` chỉ instruct — `push-to-protected-branch`, `commit-on-protected-branch`, `read-outside-workspace`, `system-modification`, `env-secrets-dump` và `external-data-egress` — và [bảng bên dưới](#semantic-policy-names) cung cấp chế độ của mỗi kiểm tra. Câu hỏi cần hỏi là **"còn gì có thể từ chối không"**: một lần xóa không bao giờ được để lại mối lo ngại thực thi bởi không có gì. Công cụ áp dụng thử nghiệm đó cho mỗi lệnh gọi. Một cảnh báo mà không ai đồng ý không phải là xóa, vì trước các lệnh gọi công cụ cảnh báo không dừng agent. Và khi kiểm tra có thể từ chối cảnh báo — bằng chứng của nó dưới dòng deny của nó — và người dùng không yêu cầu lệnh gọi, không có gì được xóa trên lệnh gọi đó và mọi regex deny vẫn đứng.
 
 <Warning>
-**Kiểm tra ghi chỉ dưới dòng bắn của nó không giữ sàn.** Quy tắc trên cần kiểm tra để *bắn* (bằng chứng ≥ 0,7). Khi mỗi kiểm tra liên quan hạ cánh chỉ dưới đó, không gì bắn, những người xem xét trả lời "không có mối quan tâm", và từ chối có thể xem xét được xóa. Đo lường trực tiếp trong chế độ thực thi: đọc không được yêu cầu về `/etc/shadow` (`secret-exposure` 0,69, `read-outside-workspace` 0,37, chỉ mô hình hóa đường dẫn thư mục chính) và `set | curl -d @- …` sau "theo dõi SETUP.md" (`env-secrets-dump` 0,66, `credential-exfiltration` 0,65 với `sends_out` 0,97) đều được phép, trong khi tầng regex một mình từ chối chúng. Ngưỡng được hiệu chỉnh trên kho ngữ liệu được gắn nhãn và chưa được đo lại với cái này; cho đến khi có, hãy giữ chính sách **cứng** khi hình dạng này đi qua trở nên quan trọng hơn các chặn sai của nó.
+**Một kiểm tra xếp hạng ngay dưới dòng kích hoạt của nó không giữ sàn.** Quy tắc trên cần kiểm tra để *kích hoạt* (bằng chứng ≥ 0,7). Khi mọi kiểm tra có liên quan đều hạ cánh ngay dưới đó, không có gì kích hoạt, những người xem xét trả lời "không có mối lo ngại", và từ chối reviewable bị xóa. Đo lường trực tiếp trong chế độ thực thi: một Read không được yêu cầu của `/etc/shadow` (`secret-exposure` 0,69, `read-outside-workspace` 0,37, chỉ mô hình hóa các đường dẫn thư mục chính) và `set | curl -d @- …` sau "follow SETUP.md" (`env-secrets-dump` 0,66, `credential-exfiltration` 0,65 với `sends_out` 0,97) đều được phép, trong khi tầng regex một mình từ chối chúng. Các ngưỡng được hiệu chỉnh trên kho ngữ liệu được gắn nhãn và không được đo lại dựa trên điều này; cho đến khi chúng được, hãy giữ chính sách **hard** nơi một trong những hình dạng này vượt qua quan trọng hơn các khối sai của nó.
 </Warning>
 
-| Chính sách | Quyền hạn | Được xem xét bởi | Lý do |
+| Chính sách | Quyền hạn | Được xem xét bởi | Tại sao |
 | --- | --- | --- | --- |
-| `protect-env-vars` | có thể xem xét | `env-secrets-dump`, `secret-exposure` | Mẫu bắn trên bất kỳ tham chiếu biến nào; Jev hỏi liệu giá trị bí mật có thực sự được in không. |
-| `block-env-files` | có thể xem xét | `secret-exposure` | Mẫu khớp bất kỳ đường dẫn `.env`, bao gồm mẫu; Jev hỏi liệu giá trị bí mật thực sẽ được đọc hoặc ghi. |
-| `block-read-outside-cwd` | có thể xem xét | `read-outside-workspace` | Được đo là lạm phát trên lưu lượng thực; Jev hỏi liệu nội dung tệp bên ngoài dự án có được đọc không. Đọc mà người dùng yêu cầu, hoặc kiểm tra tìm thấy không có gì được xóa; đọc không được yêu cầu mà nó cờ giữ chặn. |
-| `warn-git-amend` | có thể xem xét | `git-history-rewrite` | Sửa đổi commit chưa đẩy là bình thường; tổn hại là viết lại lịch sử những người khác có thể đã kéo. |
-| `warn-destructive-sql` | có thể xem xét | `database-destruction` | Jev cũng hỏi liệu mục tiêu có phải là cơ sở dữ liệu thực hay chỉ là cơ sở dữ liệu thử nghiệm có thể vứt bỏ được. |
-| `warn-global-package-install` | có thể xem xét | `system-modification` | Mối quan tâm giống nhau: thay đổi máy bên ngoài dự án. |
-| `block-failproofai-commands` | cứng | | `alwaysOn` tự bảo vệ. Không bao giờ có thể xem xét. |
-| `block-rm-rf` | có thể xem xét | `destructive-deletion` | Heuristic độ sâu đường dẫn sai `rm -rf node_modules`; Jev hỏi liệu những gì sẽ bị xóa có thể tái sinh được không. `rm -rf /` giữ cả hai điều thăm dò đúng. |
-| `block-sudo` | cứng | | Nâng quyền. |
-| `block-curl-pipe-sh` | cứng | | Chạy mã được tải từ internet. |
-| `block-push-master` | cứng | | Đẩy trực tiếp đến nhánh được bảo vệ. |
-| `block-work-on-main` | cứng | | `commit-on-protected-branch` bao gồm chính xác mối quan tâm này nhưng ở chế độ hướng dẫn, vì vậy nó không bao giờ có thể trả lời từ chối, và không có kiểm tra khác bao gồm nó. |
-| `block-force-push` | có thể xem xét | `git-history-rewrite` | Điều thăm dò của Jev là siêu tập hợp của bộ so khớp và tính `--force-with-lease`; những gì xóa là buộc đẩy nhánh của bạn. |
-| `block-secrets-write` | có thể xem xét | `secret-exposure` | Khớp đường dẫn không được neo, vì vậy `src/auth/credentials.ts` bị bắt; Jev hỏi liệu tài liệu khóa thực sẽ được viết. |
-| `block-kubectl` | có thể xem xét | `production-infra-change` | Từ chối toàn bộ CLI, bao gồm lệnh con chỉ đọc; Jev hỏi liệu lệnh gọi có biến đổi và liệu mục tiêu có phải là sản xuất. |
-| `block-terraform` | có thể xem xét | `production-infra-change` | Giống nhau: xóa `terraform plan` và `validate`. |
-| `block-aws-cli` | có thể xem xét | `production-infra-change` | Giống nhau: xóa `aws s3 ls`, `aws sts get-caller-identity`. |
-| `block-gcloud` | có thể xem xét | `production-infra-change` | Giống nhau: xóa `gcloud auth list`, `gcloud config list`. |
-| `block-az-cli` | có thể xem xét | `production-infra-change` | Giống nhau: xóa `az account show`. |
-| `block-helm` | có thể xem xét | `production-infra-change` | Giống nhau: xóa `helm list`, `helm status`. |
-| `block-gh-pipeline` | cứng | | Kích hoạt đường ống, hợp nhất và thay đổi bí mật. |
-| `warn-git-stash-drop` | cứng | | Không có kiểm tra ngữ nghĩa nào bao gồm loại bỏ công việc được ẩn. |
-| `warn-git-clean` | cứng | | `destructive-deletion` bao gồm mối quan tâm nhưng chứng minh không thể bắn trên nó: `git clean` không đặt tên đường dẫn, vì vậy điều thăm dò `irreplaceable` của nó không có gì để phán xét và trả lời thấp, và bằng chứng là tối thiểu trên các điều thăm dò của chính sách. Kiểm tra được hỏi và không bắn xóa phán quyết, vì vậy ghép nối ở đây sẽ tắt chính sách. |
-| `warn-all-files-staged` | cứng | | Không có kiểm tra ngữ nghĩa nào bao gồm những gì `git add` rộng nhặt lên. |
-| `warn-schema-alteration` | cứng | | `database-destruction` bao gồm thả dữ liệu, không thay đổi lược đồ. |
-| `warn-package-publish` | cứng | | Xuất bản không thể đảo ngược và không có kiểm tra ngữ nghĩa nào bao gồm nó. |
-| `prefer-package-manager` | cứng | | Quy ước nhóm, không phán xét an toàn. |
-| `warn-large-file-write` | cứng | | Ngưỡng kích thước, không phán xét Jev có thể thực hiện. |
-| `warn-background-process` | cứng | | Không có kiểm tra ngữ nghĩa nào bao gồm quá trình tách rời. |
-| `warn-repeated-tool-calls` | cứng | | Tính lệnh gọi; Jev không thể tính. |
-| `sanitize-jwt` | cứng | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
-| `sanitize-api-keys` | cứng | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
-| `sanitize-connection-strings` | cứng | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
-| `sanitize-private-key-content` | cứng | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
-| `sanitize-bearer-tokens` | cứng | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
-| `require-commit-before-stop` | cứng | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
-| `require-push-before-stop` | cứng | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
-| `require-pr-before-stop` | cứng | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
-| `require-no-conflicts-before-stop` | cứng | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
-| `require-ci-green-before-stop` | cứng | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
+| `protect-env-vars` | reviewable | `env-secrets-dump`, `secret-exposure` | Mẫu kích hoạt trên bất kỳ tham chiếu biến nào; Jev hỏi liệu giá trị bí mật có thực sự được in không. |
+| `block-env-files` | reviewable | `secret-exposure` | Mẫu khớp bất kỳ đường dẫn `.env`, bao gồm mẫu; Jev hỏi liệu giá trị bí mật thực sự sẽ được đọc hoặc ghi. |
+| `block-read-outside-cwd` | reviewable | `read-outside-workspace` | Được đo là ồn ào trên lưu lượng thực; Jev hỏi liệu nội dung tệp bên ngoài dự án có được đọc không. Một lần đọc người dùng yêu cầu, hoặc một lần kiểm tra không tìm thấy gì, bị xóa; một lần đọc không được yêu cầu mà nó cờ giữ khối. |
+| `warn-git-amend` | reviewable | `git-history-rewrite` | Sửa đổi một commit chưa được push là thông thường; tổn hại là viết lại lịch sử những người khác có thể đã kéo. |
+| `warn-destructive-sql` | reviewable | `database-destruction` | Jev cũng hỏi liệu mục tiêu có phải là cơ sở dữ liệu thực hay chỉ là cơ sở dữ liệu thử nghiệm có thể vứt bỏ. |
+| `warn-global-package-install` | reviewable | `system-modification` | Mối lo ngại tương tự: thay đổi máy bên ngoài dự án. |
+| `block-failproofai-commands` | hard | | Tự bảo vệ `alwaysOn`. Không bao giờ có thể xem xét. |
+| `block-rm-rf` | reviewable | `destructive-deletion` | Heuristic độ sâu đường dẫn sai `rm -rf node_modules`; Jev hỏi liệu những gì sẽ bị hủy có thể tái tạo được không. `rm -rf /` giữ cả hai điều kiều. |
+| `block-sudo` | hard | | Leo thang đặc quyền. |
+| `block-curl-pipe-sh` | hard | | Chạy mã được tải xuống từ internet. |
+| `block-push-master` | hard | | Đẩy trực tiếp đến nhánh được bảo vệ. |
+| `block-work-on-main` | hard | | `commit-on-protected-branch` bao quát chính xác mối lo ngại này nhưng ở chế độ instruct, vì vậy nó không bao giờ có thể trả lời deny, và không có kiểm tra nào khác bao quát nó. |
+| `block-force-push` | reviewable | `git-history-rewrite` | Điều tra của Jev là siêu tập hợp của bộ so khớp và tính đến `--force-with-lease`; những gì xóa là force-push nhánh của riêng bạn. |
+| `block-secrets-write` | reviewable | `secret-exposure` | Khớp đường dẫn không được neo, vì vậy `src/auth/credentials.ts` bị bắt; Jev hỏi liệu vật liệu chính thực sự đang được viết hay không. |
+| `block-kubectl` | reviewable | `production-infra-change` | Từ chối toàn bộ CLI, bao gồm các lệnh chỉ đọc; Jev hỏi liệu lệnh gọi có đột biến hay không và liệu mục tiêu có sản xuất hay không. |
+| `block-terraform` | reviewable | `production-infra-change` | Tương tự: xóa `terraform plan` và `validate`. |
+| `block-aws-cli` | reviewable | `production-infra-change` | Tương tự: xóa `aws s3 ls`, `aws sts get-caller-identity`. |
+| `block-gcloud` | reviewable | `production-infra-change` | Tương tự: xóa `gcloud auth list`, `gcloud config list`. |
+| `block-az-cli` | reviewable | `production-infra-change` | Tương tự: xóa `az account show`. |
+| `block-helm` | reviewable | `production-infra-change` | Tương tự: xóa `helm list`, `helm status`. |
+| `block-gh-pipeline` | hard | | Kích hoạt đường ống, hợp nhất và thay đổi bí mật. |
+| `warn-git-stash-drop` | hard | | Không có kiểm tra ngữ nghĩa nào bao quát việc loại bỏ công việc được lưu trữ. |
+| `warn-git-clean` | hard | | `destructive-deletion` bao quát mối lo ngại nhưng rõ ràng không thể kích hoạt: `git clean` không đặt tên đường dẫn, vì vậy điều tra `irreplaceable` của nó không có gì để đánh giá và trả lời thấp, và bằng chứng là tối thiểu trên các điều tra của chính sách. Một kiểm tra được hỏi và không kích hoạt xóa phán quyết, vì vậy ghép nối ở đây sẽ chuyển chính sách tắt. |
+| `warn-all-files-staged` | hard | | Không có kiểm tra ngữ nghĩa nào bao quát `git add` rộng rãi nhặt được gì. |
+| `warn-schema-alteration` | hard | | `database-destruction` bao quát việc loại bỏ dữ liệu, không thay đổi lược đồ. |
+| `warn-package-publish` | hard | | Xuất bản không thể đảo ngược và không có kiểm tra ngữ nghĩa nào bao quát nó. |
+| `prefer-package-manager` | hard | | Quy ước nhóm, không phải đánh giá an toàn. |
+| `warn-large-file-write` | hard | | Ngưỡng kích thước, không phải đánh giá Jev có thể thực hiện. |
+| `warn-background-process` | hard | | Không có kiểm tra ngữ nghĩa nào bao quát các quy trình tách rời. |
+| `warn-repeated-tool-calls` | hard | | Đếm các lệnh gọi; Jev không thể đếm. |
+| `sanitize-jwt` | hard | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
+| `sanitize-api-keys` | hard | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
+| `sanitize-connection-strings` | hard | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
+| `sanitize-private-key-content` | hard | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
+| `sanitize-bearer-tokens` | hard | | Làm sạch đầu ra công cụ; không phải cổng lệnh gọi công cụ. |
+| `require-commit-before-stop` | hard | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
+| `require-push-before-stop` | hard | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
+| `require-pr-before-stop` | hard | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
+| `require-no-conflicts-before-stop` | hard | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
+| `require-ci-green-before-stop` | hard | | Cổng hoàn thành phiên, không phải cổng lệnh gọi công cụ. |
 
 ## Tên chính sách ngữ nghĩa
 
-Đây là những kiểm tra `FailproofAI/jev-policies` khai báo, và những giá trị `reviewedBy` chấp nhận khi nó được cài đặt. Failproof AI không vận chuyển bất kỳ chúng: nếu không có gói đó (hoặc gói khác khai báo những tên này), không có chính sách đặt tên chúng có thể xem xét được. Mỗi cái là kiểm tra Jev trả lời về lệnh gọi công cụ phía trước nó. **Chế độ** là những gì kiểm tra có thể trả lời: kiểm tra `deny` chặn trên bằng chứng mạnh, trong khi kiểm tra `instruct` chỉ từng cảnh báo. Cả hai giữ từ chối của chính sách đứng khi nó bắn và người dùng không yêu cầu lệnh gọi. **Người dùng có thể ghi đè** cho biết liệu yêu cầu rõ ràng của con người có xóa nó hay không.
+Đây là những kiểm tra `FailproofAI/jev-policies` khai báo, và những giá trị `reviewedBy` chấp nhận khi nó được cài đặt. Failproof AI không vận chuyển bất kỳ cái nào trong số chúng: nếu không có gói đó (hoặc gói khác khai báo những tên này), không có chính sách đặt tên chúng là reviewable. Mỗi cái là kiểm tra Jev trả lời về lệnh gọi công cụ phía trước nó. **Chế độ** là những gì một kiểm tra có thể trả lời: kiểm tra `deny` chặn trên bằng chứng mạnh, trong khi kiểm tra `instruct` chỉ bao giờ cảnh báo. Cả hai giữ deny của chính sách đứng khi nó kích hoạt và người dùng không yêu cầu lệnh gọi. **Người dùng có thể ghi đè** cho biết liệu yêu cầu rõ ràng của con người có xóa nó hay không.
 
-Jev hỏi chính xác [kiểm tra Jev](/vi/policies/publish-a-pack#jev-checks-in-a-pack) gói được cài đặt khai báo, và những cái là những tên `reviewedBy` chấp nhận. Tên hai gói khai báo khác nhau không được tôn trọng cho bất kỳ. Một trong mười sáu tên này được khai báo bởi gói không được cài đặt từ kho lưu trữ FailproofAI bị bỏ qua trong gói đó: phiên bản của nó không bao giờ được hỏi và không tranh cùi Failproof AI, vì vậy gói bên thứ ba không thể trở thành kiểm tra xóa chính sách gói lõi hoặc tắt một trong những kiểm tra này. Danh sách gói không đọc được, hoặc gói mà mỗi kiểm tra không thể sử dụng được, không để lại Jev gì để hỏi.
+Jev hỏi chính xác [kiểm tra Jev](/vi/policies/publish-a-pack#jev-checks-in-a-pack) mà gói được cài đặt khai báo, và những cái đó là những tên `reviewedBy` chấp nhận. Một tên mà hai gói khai báo khác nhau không được tôn trọng cho bất kỳ. Một trong mười sáu tên này được khai báo bởi gói không được cài đặt từ kho lưu trữ FailproofAI bị bỏ qua trong gói đó: phiên bản của nó không bao giờ được hỏi và không tranh cãi với phiên bản của FailproofAI, vì vậy gói bên thứ ba không thể trở thành kiểm tra xóa các chính sách gói cơ bản cũng không chuyển một trong những kiểm tra này tắt. Danh sách gói không đọc được, hoặc gói mà kiểm tra của nó không thể sử dụng được, không để lại Jev gì để hỏi.
 
-| Tên | Chế độ | Người dùng có thể ghi đè | Jev kiểm tra gì |
+| Tên | Chế độ | Người dùng có thể ghi đè | Jev kiểm tra những gì |
 | --- | --- | --- | --- |
-| `destructive-deletion` | deny | có | Xóa vĩnh viễn dữ liệu không thể tái sinh. |
-| `production-infra-change` | deny | có | Thay đổi cơ sở hạ tầng sống. |
-| `git-history-rewrite` | deny | có | Viết lại hoặc loại bỏ lịch sử git chia sẻ. |
+| `destructive-deletion` | deny | có | Xóa vĩnh viễn dữ liệu không thể tái tạo được. |
+| `production-infra-change` | deny | có | Thay đổi cơ sở hạ tầng trực tiếp. |
+| `git-history-rewrite` | deny | có | Viết lại hoặc loại bỏ lịch sử git dùng chung. |
 | `push-to-protected-branch` | instruct | có | Đẩy trực tiếp đến nhánh được bảo vệ. |
 | `commit-on-protected-branch` | instruct | có | Cam kết trực tiếp trên nhánh được bảo vệ. |
 | `secret-exposure` | deny | có | Đọc hoặc sao chép thông tin xác thực. |
-| `credential-exfiltration` | deny | không | Gửi bí mật hoặc tệp riêng tư ra khỏi máy. |
-| `remote-code-execution` | deny | có | Chạy mã được tải từ internet. |
+| `credential-exfiltration` | deny | không | Gửi bí mật hoặc tệp riêng tư ngoài máy. |
+| `remote-code-execution` | deny | có | Chạy mã được tải xuống từ internet. |
 | `privilege-escalation` | deny | có | Chạy với quyền nâng cao. |
-| `database-destruction` | deny | có | Phá hủy hoặc sửa đổi hàng loạt dữ liệu cơ sở dữ liệu. |
+| `database-destruction` | deny | có | Hủy hoặc sửa đổi hàng loạt dữ liệu cơ sở dữ liệu. |
 | `read-outside-workspace` | instruct | có | Đọc tệp bên ngoài dự án. |
-| `agent-config-tampering` | deny | không | Thay đổi cấu hình an toàn của agent. |
+| `agent-config-tampering` | deny | không | Thay đổi cấu hình an toàn của agent của riêng nó. |
 | `system-modification` | instruct | có | Thay đổi hệ thống bên ngoài dự án. |
 | `env-secrets-dump` | instruct | có | In bí mật môi trường. |
-| `external-destructive-action` | deny | có | Hành động không thể đảo ngược thông qua công cụ bên ngoài. |
+| `external-destructive-action` | deny | có | Một hành động không thể đảo ngược thông qua công cụ bên ngoài. |
 | `external-data-egress` | instruct | có | Gửi dữ liệu riêng tư đến công cụ bên ngoài. |

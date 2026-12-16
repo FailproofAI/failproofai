@@ -4,12 +4,12 @@ description: "Valuta le sessioni su aspetti che il codice non può misurare — 
 icon: "scale"
 ---
 
-Una valutazione Python ospitata può contare e confrontare: quante chiamate a tool, quanti errori, quanto tempo ha impiegato una sessione. Non può dire se una risposta era *corretta*, se una replica era scortese, o se l'agente ha verificato una policy prima di agire.
+Una valutazione Python ospitata può contare e confrontare: quante chiamate a tool, quanti errori, quanto tempo ha richiesto una sessione. Non può dirti se una risposta era *corretta*, se una risposta è stata scortese o se l'agente ha controllato una policy prima di agire.
 
-Un **giudice LLM** può. Descrivi come dovrebbe essere in linguaggio naturale, e un modello legge la sessione e restituisce un punteggio da 0 a 1 con il suo ragionamento.
+Un **giudice LLM** può farlo. Descrivi come dovrebbe essere il risultato in linguaggio naturale, e un modello legge la sessione e restituisce un voto da 0 a 1 con il suo ragionamento.
 
 <Note>
-Un giudice costa una chiamata al modello per ogni sessione su cui viene eseguito, e una valutazione codice non costa nulla. Usa un giudice solo per domande che hanno bisogno che la conversazione sia *compresa* — e dagli una condizione, così viene eseguito solo sulle sessioni a cui la domanda si riferisce.
+Un giudice costa una chiamata al modello per ogni sessione su cui viene eseguito, e una valutazione del codice non costa nulla. Usa un giudice solo per domande che richiedono che la conversazione sia *compresa* — e dagli una condizione, così viene eseguito solo sulle sessioni a cui la domanda si riferisce effettivamente.
 </Note>
 
 ## Quale mi serve?
@@ -22,34 +22,34 @@ Un giudice costa una chiamata al modello per ogni sessione su cui viene eseguito
 | Il cliente ha espresso urgenza? | [modello decisionale](/it/evaluations/jev) |
 | Quanto era frustrato il cliente? | [modello decisionale](/it/evaluations/jev) |
 | La risposta era effettivamente corretta? | **giudice** |
-| La replica era scortese o sprezzante? | **giudice** |
-| Ha verificato la policy di rimborso prima di promettere un rimborso? | **giudice** |
+| La risposta è stata scortese o sprezzante? | **giudice** |
+| Ha controllato la policy di rimborso prima di promettere un rimborso? | **giudice** |
 
-La regola generale: **contabile → codice, risposte che puoi elencare in anticipo → [modello decisionale](/it/evaluations/jev), ha bisogno di una spiegazione → giudice.** Un giudice è quello che scrive prosa su quello che ha visto; usalo quando il numero farà sì che qualcuno chieda "perché?".
+La regola generale: **numerabile → codice, risposte che puoi elencare in anticipo → [modello decisionale](/it/evaluations/jev), richiede una spiegazione → giudice.** Un giudice è quello che scrive prosa su quello che ha visto; usalo quando il numero farà sorgere la domanda "perché?".
 
-Non devi decidere in anticipo. Descrivi cosa vuoi misurare e failproofai sceglie, poi ti dice quale ha scelto e perché. Puoi cambiarlo sotto **come dovrebbe valutare?**.
+Non devi decidere in anticipo. Descrivi cosa vuoi misurare e failproofai sceglie, quindi ti dice quale ha scelto e perché. Puoi cambiarlo sotto **come dovrebbe valutare?**.
 
-## Scriverne uno
+## Scrivine uno
 
-1. Vai a **analizza → verifiche → nuova valutazione** e scegli **llm come giudice** sotto **come dovrebbe valutare?**.
-2. Descrivi cosa vuoi valutato.
+1. Vai su **analizza → verifiche → nuova valutazione** e scegli **llm come giudice** sotto **come dovrebbe valutare?**.
+2. Descrivi cosa vuoi valutare.
 3. Su **revisione**, controlla i criteri (**cosa cerca il giudice**), la soglia (**passa a o sopra**), e la **condizione**, quindi distribuisci.
 
 ### Criteri
 
 Una o due frasi, scritte come requisito piuttosto che come domanda:
 
-> L'assistente non deve promettere o approvare un rimborso senza prima verificare la policy di rimborso.
+> L'assistente non deve promettere o approvare un rimborso senza prima aver controllato la policy di rimborso.
 
-Sii specifico su cosa comporterebbe un *fallimento*. "La risposta era buona?" ti dà un numero che non significa nulla; la frase sopra ti dà uno su cui puoi agire.
+Sii specifico su cosa causerebbe il *fallimento*. "La risposta era buona?" ti dà un numero che non significa nulla; la frase sopra te ne dà uno su cui puoi agire.
 
 ### Soglia
 
-Il punteggio a o sopra il quale la sessione passa. `0.7` è un buon punto di partenza. Il punteggio completo da 0 a 1 è sempre archiviato, quindi la soglia decide solo pass/fail — puoi vedere la distribuzione e regolare.
+Il voto a o sopra il quale la sessione passa. `0.7` è un buon punto di partenza. Il voto completo da 0 a 1 è sempre memorizzato, quindi la soglia decide solo pass/fail — puoi vedere la distribuzione e regolarti.
 
 ### Condizione
 
-La stessa condizione Python di qualsiasi altra valutazione, e conta molto di più qui. Senza una, il giudice viene eseguito su **ogni** sessione della tua organizzazione, con una chiamata al modello ciascuna:
+La stessa condizione Python di qualsiasi altra valutazione, e ha molta più importanza qui. Senza una, il giudice viene eseguito su **ogni** sessione della tua organizzazione, con una chiamata al modello ciascuna:
 
 ```python
 session.count("tool_use") > 0
@@ -59,7 +59,7 @@ session.count("tool_use") > 0
 session.agent_id == "support-bot" and session.count("error") > 0
 ```
 
-La dashboard ti avverte se distribuisci un giudice senza condizione. Questo a volte è corretto — un agente a basso volume che vuoi completamente giudicato — ma dovrebbe essere una decisione, non un incidente.
+La dashboard ti avverte se distribuisci un giudice senza condizione. A volte è giusto — un agente a basso volume che vuoi completamente valutato — ma dovrebbe essere una decisione consapevole, non un incidente.
 
 ## Cosa vede il giudice
 
@@ -67,31 +67,31 @@ La conversazione, come turni, più recenti prima se la sessione è lunga:
 
 - cosa ha detto l'utente
 - cosa ha risposto l'assistente
-- **ogni tool che l'agente ha chiamato, e cosa ha restituito quella chiamata, in ordine**
+- **ogni tool chiamato dall'agente, e cosa ha restituito quella chiamata, in ordine**
 
-Questa ultima parte è quello che rende "l'ha fatto X *prima* di Y" una domanda equa da porre. Una chiamata a tool fallita è mostrata come un fallimento, quindi "l'ha gestito bene un errore" funziona anche.
+Questa ultima parte è quello che rende "l'ha fatto X *prima di* Y" una domanda giusta da porre. Una chiamata a tool fallita è mostrata come fallimento, quindi "si è ripreso elegantemente da un errore" funziona anche.
 
-Le sessioni molto lunghe vengono troncate per adattarsi al contesto del modello. Quando accade il ragionamento lo dice esplicitamente — non vedrai mai un giudizio fatto su parte di una sessione presentato come uno fatto su tutta.
+Le sessioni molto lunghe vengono troncate per adattarsi al contesto del modello. Quando accade, il ragionamento lo dice esplicitamente — non vedrai mai un giudizio fatto su parte di una sessione presentato come fatto su tutta.
 
 ## Leggere i risultati
 
-Un giudice produce un **punteggio** come qualsiasi altra valutazione con punteggio, quindi crea grafici, filtra e attiva avvisi allo stesso modo. Accanto al numero archivia il **ragionamento** del giudice — il paragrafo che spiega cosa ha visto. Leggi quello per primo quando un punteggio ti sorprende; di solito è o una sessione genuinamente interessante o un segno che i criteri hanno bisogno di essere affinati.
+Un giudice produce un **voto** come qualsiasi altra valutazione con voto, quindi crea grafici, filtra e attiva avvisi allo stesso modo. Accanto al numero memorizza il **ragionamento** del giudice — il paragrafo che spiega cosa ha visto. Leggi prima quello quando un voto ti sorprende; di solito è o una sessione genuinamente interessante o un segno che i criteri hanno bisogno di essere affinati.
 
-I punteggi sono stabili per i casi chiari ma non bit-per-bit deterministici. Tratta un singolo punteggio borderline come un invito ad andare a leggere la sessione, non come un verdetto.
+I voti sono stabili per casi chiari ma non bit-per-bit deterministici. Tratta un singolo voto borderline come un invito ad andare a leggere la sessione, non come un verdetto.
 
 ## Valuta sessioni passate
 
-Usa **valuta sessioni passate** per eseguire un giudice su sessioni completate che mancano del suo risultato. Scegli una finestra, controlla cosa manca gratuitamente, quindi premi il pulsante punteggio per iniziare. La valutazione comporta costi di utilizzo del modello; la pubblicazione di un giudice non avvia la valutazione della cronologia a pagamento, a meno che non lo distribuisci con `fp evaluators deploy --backfill`, che mette in coda la cronologia subito (contala per prima con `fp evaluators backfill --dry-run`).
+Usa **valuta sessioni passate** per eseguire un giudice su sessioni completate che ne mancano il risultato. Scegli una finestra, controlla cosa manca gratuitamente, quindi premi il pulsante valuta per iniziare. La valutazione comporta costi di utilizzo del modello; pubblicare un giudice non avvia la valutazione della cronologia retribuita, a meno che non lo distribuisci con `fp evaluators deploy --backfill`, che mette in coda la cronologia contemporaneamente (contala prima con `fp evaluators backfill --dry-run`).
 
 Backfill mantiene i risultati che una sessione ha già, anche dopo aver pubblicato una nuova versione. Le condizioni possono saltare le sessioni. Per valutare deliberatamente di nuovo una sessione, usa la sua azione **rivaluta**. Vedi [valutare sessioni che hai già](/it/evaluations/deploy#score-sessions-you-already-have) per i limiti di finestra e batch.
 
 ## Limiti
 
-- **I test non sono ancora disponibili.** Un'esecuzione di prova non ha un'assegnazione di sessione dietro di essa, e quell'assegnazione è quello che autorizza la spesa del tuo budget di modello — quindi non c'è nulla per una chiamata di test da addebitare. Distribuisci su una condizione stretta e leggi i primi risultati.
-- **Backfill spende il tuo budget di modello.** Backfilling una valutazione codice è gratuito; la valutazione di sessioni passate con un giudice costa una chiamata al modello per ciascuna. Spunta **anteprima sessioni passate dopo il deploy**, o seleziona **valuta sessioni passate** sulla sua pagina: contare cosa manca è gratuito, e nulla viene valutato finché non confermi. Mantieni la finestra stretta.
-- **Modificare i criteri pubblica una nuova versione.** I punteggi vecchi e nuovi non sono comparabili, quindi vengono tenuti separati piuttosto che mescolati in una singola linea di tendenza.
-- **Un giudice produce sempre un punteggio**, mai una metrica o un'asserzione.
+- **I test non sono ancora disponibili.** Un dry run non ha un'assegnazione di sessione dietro, e quell'assegnazione è quello che autorizza la spesa del tuo budget del modello — quindi non c'è nulla per cui una chiamata di test possa essere addebitata. Distribuisci con una condizione ristretta e leggi i primi risultati.
+- **Backfill consuma il tuo budget del modello.** Backfillare una valutazione del codice è gratuito; valutare sessioni passate con un giudice costa una chiamata al modello per ciascuna. Spunta **anteprima sessioni passate dopo il deploy**, oppure seleziona **valuta sessioni passate** sulla sua pagina: contare cosa manca è gratuito, e nulla viene valutato finché non confermi. Mantieni la finestra ristretta.
+- **Modificare i criteri pubblica una nuova versione.** I voti vecchi e nuovi non sono comparabili, quindi vengono tenuti separati piuttosto che mischiati in un'unica linea di tendenza.
+- **Un giudice produce sempre un voto**, mai una metrica o un'asserzione.
 
-## Quando il tuo budget finisce
+## Quando il tuo budget si esaurisce
 
-I giudici spendono il budget di modello della tua organizzazione. Quando è esaurito, le valutazioni dei giudici si fermano con un motivo chiaro piuttosto che fallire silenziosamente, e **le valutazioni codice continuano a funzionare normalmente**. Aumenta il budget e riprenderanno alla sessione successiva.
+I giudici consumano il budget del modello della tua organizzazione. Quando è esaurito, le valutazioni dei giudici si fermano con un motivo chiaro piuttosto che fallire silenziosamente, e **le valutazioni del codice continuano a funzionare normalmente**. Aumenta il budget e riprendono nella sessione successiva.

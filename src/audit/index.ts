@@ -138,12 +138,6 @@ async function scanOneTranscript(
   let events: NormalizedToolEvent[];
   let bytesScanned = 0;
   let resumed = false;
-  // A resumed scan carries the stateful detectors' state forward across the
-  // boundary. Starting them empty would silently change what they find — the
-  // re-read detector's countdown spans tool calls, so an edit before the offset
-  // and its wasteful re-read after it would stop being a pair.
-  const sessionState: DetectorSessionState = resume?.detectorState ?? {};
-
   if (adapter.streamEventsFrom) {
     // A full scan is a resume from zero, deliberately — not a separate branch.
     //
@@ -153,10 +147,11 @@ async function scanOneTranscript(
     // them, so that tail is routinely half a line — and the next run then
     // resumed past an event nobody had read. Only the reader knows where the
     // last complete line ended, so only the reader gets to say.
-    const scan = await adapter.streamEventsFrom(meta, resume?.fromByte ?? 0);
-    // Null means it could not be read from there after all — truncated,
-    // unreadable, unparseable. A thrown error would count as a scan failure,
-    // so fall back to a full read instead and keep the transcript scannable.
+    let scan = await adapter.streamEventsFrom(meta, resume?.fromByte ?? 0);
+    resumed = !!resume && scan !== null;
+    // A result in the tail may complete a call in the cached prefix. Read
+    // both together, keeping the new line boundary for the next append.
+    if (resume && !scan) scan = await adapter.streamEventsFrom(meta, 0);
     if (!scan) {
       events = await adapter.streamEvents(meta);
       bytesScanned = 0;
@@ -164,7 +159,6 @@ async function scanOneTranscript(
       events = scan.events;
       bytesScanned = scan.bytesConsumed;
       empty.cwd = scan.cwd ?? "";
-      resumed = true;
     }
   } else {
     // A source with no byte offsets to speak of — a database. Scanned whole,
@@ -173,6 +167,9 @@ async function scanOneTranscript(
     bytesScanned = 0;
   }
 
+  // Replaying from zero with the old detector state would put the end of the
+  // prefix before its start (e.g. a Read could see a later Edit).
+  const sessionState: DetectorSessionState = resumed && resume ? resume.detectorState : {};
   if (events.length === 0) {
     return { result: empty, bytesScanned, detectorState: sessionState, resumed };
   }

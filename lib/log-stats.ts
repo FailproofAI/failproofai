@@ -1,5 +1,6 @@
 import type { LogEntry } from "./log-entries";
 import { formatDuration } from "./format-duration";
+import { isSubagentCall } from "./subagent";
 
 export interface LogStats {
   turnCount: number;
@@ -33,7 +34,7 @@ export function calculateLogStats(entries: LogEntry[]): LogStats {
       assistantCount++;
       for (const block of entry.message.content) {
         if (block.type === "tool_use") {
-          if (block.name === "Task" && (block.subagentType || block.subagentId)) {
+          if (isSubagentCall(block)) {
             subagentCount++;
           } else {
             toolCallCount++;

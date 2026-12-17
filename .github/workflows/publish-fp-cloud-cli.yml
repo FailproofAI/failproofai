@@ -31,8 +31,9 @@ name: Publish fp-cloud-cli to PyPI
 # are what a branch edit cannot reach:
 #
 #   1. Repo -> Settings -> Environments -> `pypi-fp-cloud-cli`:
-#        Deployment branches: `main` only (and add required reviewers if you want a
-#        second pair of eyes on every release).
+#        Deployment branches: `main` only. Required reviewers: the `engineers` team,
+#        with "Prevent self-review" on and admin bypass off, so a second person
+#        approves every release (FailproofAI/agenteye#1671).
 #      A job referencing this environment from any other ref is refused before it starts.
 #      NOTE: GitHub creates a missing environment implicitly, WITHOUT protection rules —
 #      so this is not self-configuring; set it up by hand.

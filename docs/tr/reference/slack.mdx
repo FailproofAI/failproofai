@@ -1,111 +1,111 @@
 ---
 title: "Slack uygulaması"
-description: "failproof aracısından Slack'te soru sor, konuda grafikler al ve düğme ile değişiklikleri onayla."
+description: "failproof aracısından Slack'te soru sorun, konudaki (thread) grafikleri görün ve bir düğmeyle değişiklikleri onaylayın."
 icon: "slack"
 ---
 
-[failproof aracısından](/tr/sessions/assistant) Slack'te soru sor. Uygulamayı bir kanala bahset, ona doğrudan mesaj gönder veya `/failproof <soru>` kullan. Cevaplar **senin kendi** Failproof AI izinlerini kullanır, grafikler konuda görünür ve bir şeyi değiştirecek her şey önce onay istenir.
+[failproof aracısından](/tr/sessions/assistant) Slack'te soru sorun. Uygulamayı bir kanalde etiketleyin, doğrudan mesaj gönderin veya `/failproof <soru>` komutunu kullanın. Yanıtlar **kendi** Failproof AI izinlerinizi kullanır, grafikler konuda görünür ve her değişiklik yapıldığında sizden onay istenir.
 
-Resmi bir uygulama vardır. Failproof AI Cloud barındırıldığında ya da kendi barındırıldığında aynı şekilde çalışır.
+Resmi bir uygulama vardır. Failproof AI Cloud'unuz barındırılmış veya kendi kendine barındırılmış olsun, aynı şekilde çalışır.
 
 <Note>
-  Cevaplar yapay zeka modelleri tarafından oluşturulur ve yanlış olabilir. Önemli her şeyi bağlantılı kaynak verilerine karşı kontrol et.
+  Yanıtlar yapay zeka modelleri tarafından oluşturulur ve yanlış olabilir. Önemli her şeyi bağlantılı kaynak verilerine karşı kontrol edin.
 </Note>
 
-## Çalışma alanını bağla
+## Çalışma alanını bağlayın
 
-Failproof AI'da `settings:write` iznine ve Slack'te çalışma alanı yöneticisi veya sahibi olman ya da uygulamayı ekleyen kişi olman gerekir.
+Failproof AI'da `settings:write` izninizin olması ve Slack'te çalışma alanı yöneticisi, sahibi veya uygulamayı ekleyen kişi olmanız gerekir.
 
 <Tabs>
   <Tab title="Failproof AI'dan">
-    1. **settings → integrations** kısmına git ve **Add to Slack** seçin.
-    2. Uygulamayı Slack'te onayla.
-    3. Failproof AI'ya geri dön ve çalışma alanını kuruluşuna bağlamayı onayla.
+    1. **settings → integrations** bölümüne gidin ve **Add to Slack** seçeneğini seçin.
+    2. Uygulamayı Slack'te onaylayın.
+    3. Failproof AI'ya geri dönüp, çalışma alanını kuruluşunuza bağlamayı onaylayın.
   </Tab>
   <Tab title="Slack'ten">
-    1. Uygulamayı ekle, sonra **Home** sekmesini aç.
-    2. **Continue with FailproofAI Cloud** seç veya **Use my own URL** seç ve giriş yaptığın adresi gir.
-    3. Devam düğmesini seç, giriş yap, kuruluşu seç ve onayla. Bağlantı bir kez çalışır ve 10 dakika sonra sona erer.
+    1. Uygulamayı ekleyin, ardından **Home** sekmesini açın.
+    2. **Continue with FailproofAI Cloud** seçeneğini seçin veya **Use my own URL** seçeneğini seçip oturum açtığınız adresi girin.
+    3. Devam düğmesini seçin, oturum açın, kuruluşu seçin ve onaylayın. Bağlantı bir kez çalışır ve 10 dakika sonra süresi dolar.
   </Tab>
 </Tabs>
 
 Bir çalışma alanı bir kuruluşa bağlanır ve bir kuruluş bir çalışma alanına bağlanır.
 
-Hesabın yok mu? Önce [bir tane oluştur](https://app.befailproof.ai/login), sonra bağla.
+Hesabınız yok mu? Önce [bir tane oluşturun](https://app.befailproof.ai/login), sonra bağlayın.
 
-## Slack'te kim olduğun
+## Slack'te kim olduğunuz
 
-İlk kez sorduğunda, uygulama hangi üye olduğunu anlar:
+İlk kez sorduğunuzda, uygulama hangi üye olduğunuzu belirler:
 
-- **Otomatik olarak, e-posta ile**, bağlı çalışma alanının tam üyesi olduğunda, Slack e-postanız doğrulandığında ve kuruluşun tam olarak bir üyesi o e-postayı kullandığında.
-- **Aksi halde**, özel bir **Link your account** düğmesi alırsın, bu Failproof AI'yı açar ve Slack kullanıcınızı hesabına bağlar.
+- **Otomatik olarak, e-postayla**, bağlı çalışma alanının tam üyesi olduğunuzda, Slack e-postanız doğrulandığında ve kuruluşun tam olarak bir üyesi o e-postayı kullandığında.
+- **Aksi takdirde**, özel bir **Link your account** düğmesi alırsınız. Bu düğme Failproof AI'ı açar ve Slack kullanıcınızı hesabınıza bağlar.
 
-## Soru sor
+## Soru sorun
 
 | Nerede | Nasıl |
 | --- | --- |
-| Bir kanalde | Uygulamayı bahset. Devam etmek için konu başlığında yanıt ver, bahsetmeye gerek yok |
-| Doğrudan mesajda | Uygulamaya mesaj gönder |
-| Uygulamanın içinde olduğu grup doğrudan mesajda | Bunu bahset, sonra devam etmek için konu başlığında yanıt ver |
-| Slack Connect kanalında | Uygulamayı bahset |
-| Uygulamanın içinde olduğu herhangi bir konuşmada | `/failproof <soru>` cevapla birlikte konu başlığı başlatır |
-| `/failproof help` | Uygulamanın ne yapabileceğini gör |
-| `/failproof status` | Hangi kuruluşun bağlı olduğunu ve kim olarak bağlı olduğunu gör |
-| `/failproof link` | Hangi Failproof AI hesabına bağlı olduğunu gör |
+| Bir kanalde | Uygulamayı etiketleyin. Konuda yanıt verin, etiketlemeye gerek yok |
+| Doğrudan mesajda | Uygulamaya mesaj gönderin |
+| Uygulamanın içinde olduğu grup doğrudan mesajında | Uygulamayı etiketleyin, ardından konuda yanıt verin |
+| Slack Connect kanalında | Uygulamayı etiketleyin |
+| Uygulamanın içinde olduğu herhangi bir konuşmada | `/failproof <soru>` yanıtla birlikte bir konu başlatır |
+| `/failproof help` | Uygulamanın ne yapabileceğini görmek |
+| `/failproof status` | Hangi kuruluşun bağlı olduğunu ve kim olarak bağlı olduğunuzu görmek |
+| `/failproof link` | Hangi Failproof AI hesabına bağlı olduğunuzu görmek |
 
-Bir konu bir konuşmadır. Meslektaşlar aynı konuda uygulamayı bahsetebilir ve kendi izinleriyle her birine cevap verir. Sadece konuyu başlatan kişi bahsetmeye gerek olmadan devam ettirir.
+Bir konu bir konuşmadır. Meslektaşlar aynı konuda uygulamayı etiketleyebilir ve uygulama her birine kendi izinleriyle yanıt verir. Yalnızca konuyu başlatan kişi etiketleme olmadan konuya devam eder.
 
-Cevap veri olduğunda, uygulama Failproof AI'da açmak için bir bağlantı ile grafik veya tablo gönderir.
+Yanıt veri olduğunda, uygulama Failproof AI'da açmak için bir bağlantı içeren grafik veya tablo gönderir.
 
-## Değişiklikleri onayla
+## Değişiklikleri onaylayın
 
-failproof aracısının yaptığı her değişiklik önce **Approve** ve **Cancel** düğmelerini gösterir ve Slack **Approve** yapılmadan önce bir kez daha sorar. Sadece sorunu soran kişi onlara cevap verebilir, düğmeler 5 dakika sonra sona erer ve değişiklik o kişinin izinleriyle yapılır.
+failproof aracısının yaptığı her değişiklik önce **Approve** ve **Cancel** düğmelerini gösterir ve Slack **Approve** seçmeden önce bir kez daha sorar. Yalnızca soruyu soran kişi bunlara yanıt verebilir, düğmelerin süresi 5 dakika sonra dolar ve değişiklik bu kişinin izinleriyle yapılır.
 
-Slack'ten failproof aracısı, kayıtlı sorguları ve panoları, değerlendirmeleri, uyarıları, denetim günlüklerini, içgörüleri ve politikaları değiştirebilir ve kod düzeltmeleri önerebilir; her biri senin iznin varsa yapılır. API anahtarlarını, kullanıcıları veya ayarları değiştiremez.
+Slack'ten, failproof aracısı kaydedilmiş sorguları ve gösterge panolarını, değerlendirmeleri, uyarıları, denetim günlüğünü, içgörüleri ve politikaları değiştirebilir ve kod düzeltmeleri önerebilir. İzniniz varsa bunların her birini yapabilir. API anahtarlarını, kullanıcıları veya ayarları değiştiremez.
 
 ## Bağlantı önizlemeleri
 
-Slack'e yapıştırılan Failproof AI içgörü, oturum ve değerlendirme bağlantıları barındırılan Failproof AI Cloud'da kartlara ayrılır. Bir kart sadece bunu tetikleyen kişinin görebileceği şeyi gösterir. Kendinden barındırılan bir adrese yapılan bağlantılar ayrılmaz, ancak failproof aracısının kendi cevaplarındaki kartlar yine de görünür.
+Slack'e yapıştırılan Failproof AI içgörüsü, oturum ve değerlendirme bağlantıları barındırılan Failproof AI Cloud'da kartlara genişlenir. Bir kart yalnızca bunu tetikleyen kişinin görebileceği şeyleri gösterir. Kendi kendine barındırılan bir adrese yapılan bağlantılar genişlemez, ancak failproof aracısının kendi yanıtlarındaki kartlar yine de görünür.
 
-## Slack Connect kanalları
+## Slack Connect kanaları
 
-Başka bir çalışma alanından gelen kişiler, kuruluşun üyesi olduktan sonra hesablarını bağladıktan sonra uygulamayı kullanabilir. Cevaplar sohbetin tüm katılımcılarına görülebilir; kuruluşun üyesi olmayan insanlara da dahil edilir, bu nedenle herkesin görebileceği yerde soru sor.
+Başka bir çalışma alanından insanlar, kuruluşun üyesi olmaları ve hesaplarını bağlamaları halinde uygulamayı kullanabilir. Yanıtlar, kuruluşunuzun üyesi olmayan insanlar da dahil olmak üzere konuşmadaki herkes için görülebilir. Bu nedenle herkesin yanıtı görebileceği yerde sorun.
 
-Uygulama sadece kanaldaki diğer çalışma alanının her birinin kuruluşa bağlı biri varsa cevap verir. Bundan önce soruyu soran kişiye nedeni söyler.
+Uygulama, kanaldaki diğer her çalışma alanının kuruluşa bağlı birisi olması halinde yanıt verir. O zamana kadar, soruyu soranın kişiye neden yanıt vermediğini söyler.
 
 ## Uygulamanın istediği izinler
 
 | Slack izni | Neden |
 | --- | --- |
-| `app_mentions:read` | Birinin uygulamayı bahsettiğini bil |
-| `channels:history`, `groups:history`, `im:history`, `mpim:history` | Doğrudan mesajları ve uygulamanın konu başlıklarındaki yanıtları al. Uygulama diğer mesajları yok sayar ve hiçbir zaman bir konuşmanın geçmiş mesajlarını okumaz |
-| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Ne tür bir konuşmada olduğunu kontrol et, böylece cevabı kimin görebileceğini bilir |
-| `chat:write` | Cevap ve onay düğmeleri gönder |
-| `commands` | `/failproof` sağla |
-| `files:write` | Grafikler gönder |
-| `links:read`, `links:write` | Yapıştırılan Failproof AI bağlantılarının önizlemelerini göster |
-| `users:read`, `users:read.email` | Seni Failproof AI hesabına eşle ve adları göster |
+| `app_mentions:read` | Birinin uygulamayı etiketlediğini bilmek |
+| `channels:history`, `groups:history`, `im:history`, `mpim:history` | Doğrudan mesajları ve uygulamanın konularındaki yanıtları alın. Uygulama diğer mesajları yoksayar ve konuşmanın geçmiş mesajlarını hiçbir zaman okumaz |
+| `channels:read`, `groups:read`, `im:read`, `mpim:read` | Ne tür bir konuşmada olduğunu kontrol edin, böylece kimin yanıtı görebileceğini bilin |
+| `chat:write` | Yanıtları ve onay düğmelerini gönderin |
+| `commands` | `/failproof` komutunu sağlayın |
+| `files:write` | Grafikleri gönderin |
+| `links:read`, `links:write` | Yapıştırılan Failproof AI bağlantılarının önizlemesini gösterin |
+| `users:read`, `users:read.email` | Sizi Failproof AI hesabınıza eşleştirin ve adları gösterin |
 
-## Bağlantıyı kes
+## Bağlantıyı kesin
 
-**settings → integrations** kısmına git ve **Disconnect** seç, uygulamanın **Home** sekmesinde **Disconnect** kullan veya Slack'ten uygulamayı kaldır.
+**settings → integrations** bölümüne gidin ve **Disconnect** seçeneğini seçin, uygulamanın **Home** sekmesinde **Disconnect** seçeneğini kullanın veya uygulamayı Slack'ten kaldırın.
 
-Bunlardan herhangi biri çalışma alanının bağlantısını, bot belirtecini, bağlantılı hesapları ve konu kayıtlarını siler. Geçmiş Slack konuşmaları panoda okunabilir kalır. Kuruluş daha sonra hemen herhangi bir çalışma alanını bağlayabilir.
+Bunların herhangi biri çalışma alanının bağlantısını, bot token'ını, bağlantılı hesapları ve konu kayıtlarını siler. Geçmiş Slack konuşmaları gösterge panelinde okunabilir kalır. Kuruluş daha sonra herhangi bir çalışma alanını hemen bağlayabilir.
 
 ## Veri ve gizlilik
 
-Sorular ve cevaplar kuruluşun panosunda, konuyu başlatan kişinin altında konuşmalar olarak kaydedilir. Slack verileri hiçbir zaman yapay zeka modellerini eğitmek için kullanılmaz. Uygulamanın ne aldığını ve ne kadar süre tutulduğunu görmek için [gizlilik politikasına](https://befailproof.ai/privacy/) bak.
+Sorular ve yanıtlar, konuyu başlatan kişinin altında, kuruluşunuzun gösterge panelinde konuşmalar olarak kaydedilir. Slack verileri hiçbir zaman yapay zeka modellerini eğitmek için kullanılmaz. Uygulamanın ne aldığı ve ne kadar süre saklandığı hakkında [gizlilik politikasına](https://befailproof.ai/privacy/) bakın.
 
 ## Sorun giderme
 
-| Gördüğün şey | Ne yapmalısın |
+| Gördüğünüz şey | Ne yapmalısınız |
 | --- | --- |
-| "Bu çalışma alanı henüz bir FailproofAI Cloud'a bağlı değil." | Bir çalışma alanı yöneticisi uygulamanın **Home** sekmesini açar ve birini seçer |
-| "Bu bağlantı süresi doldu veya zaten kullanıldı." | **Home** sekmesinde Cloud'unu tekrar seç ve yeni bir bağlantı al |
-| "Bu kuruluş zaten bir Slack çalışma alanına bağlı." | Önce ayarlarında bağlantıyı kes |
-| "Bu Slack çalışma alanı başka bir kuruluşa bağlı." | Önce onu o kuruluştan kes |
-| "Yardımcıyı kullanmak için hesabınızı bağlayın." | Düğmeyi seç ve Failproof AI'da onayla |
-| Uygulama grup doğrudan mesajında cevap vermiyor | Grup izinlerini vermek için Slack'e uygulamayı tekrar ekle. Bağlantın korunur |
-| "Kuruluşundan bu yerde cevap göndermeyeceğim" | Bu çalışma alanında kuruluşun üyesi olan biri uygulamayı bahsetir ve hesaplarını bağlar |
+| "Bu çalışma alanı henüz bir FailproofAI Cloud'a bağlı değil." | Çalışma alanı yöneticisi uygulamanın **Home** sekmesini açar ve birini seçer |
+| "Bu bağlantının süresi doldu veya zaten kullanıldı." | **Home** sekmesinde Cloud'unuzu tekrar seçip yeni bir bağlantı alın |
+| "Bu kuruluş zaten bir Slack çalışma alanına bağlı." | Önce ayarlarında bağlantıyı kesin |
+| "Bu Slack çalışma alanı başka bir kuruluşa bağlı." | Önce başka o kuruluştan bağlantıyı kesin |
+| "Asistan kullanmak için hesabınızı bağlayın." | Düğmeyi seçin ve Failproof AI'da onaylayın |
+| Uygulama grup doğrudan mesajında yanıt vermiyor | Grup izinlerini vermek için Slack'ten uygulamayı yeniden ekleyin. Bağlantınız korunur |
+| "Bu kuruluştan yanıtları buraya göndermem" | O çalışma alanında kuruluşun üyesi olan birisi uygulamayı etiketler ve hesabını bağlar |
 
-Hâlâ takılıp kaldın mı? [support@befailproof.ai](mailto:support@befailproof.ai) adresine e-posta gönder.
+Hâlâ takılmış mı? [support@befailproof.ai](mailto:support@befailproof.ai) adresine e-posta gönderin.

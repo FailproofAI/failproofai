@@ -1,44 +1,44 @@
 ---
-title: "Jev を使う"
-description: "完了したセッションの Jev 評価、またはライブのツール呼び出しレビュー用の Jev ポリシーを設定します。"
+title: "Jev を使用する"
+description: "完了したセッションの評価、またはライブのツール呼び出しレビューのための Jev ポリシーを設定します。"
 icon: "sparkles"
 ---
 
-Jev はエージェント実行の 2 つのタイミングで活躍します。完了したセッションを既知の回答と照合してスコアリングするか、エージェントへの指示の文脈でツール呼び出しをレビューします。
+Jev はエージェント実行の2つの場面で役立ちます。完了したセッションを既知の回答と照合してスコアリングする場合と、エージェントに依頼した内容のコンテキストに基づいてツール呼び出しをレビューする場合です。
 
 <Tabs>
   <Tab title="Jev evals">
-    「顧客は返金を求めましたか？はい・いいえで答えてください」のように、完了したセッションをいくつかの既知の回答がある質問に対してスコアリングできる場合は Jev eval を使用します。セッション全体のパターンを発見するのに役立ちます。
+    完了したセッションを「顧客は返金を求めましたか？はいかいいえで答えてください。」のように、いくつかの既知の回答がある質問に対してスコアリングできる場合に Jev eval を使用します。セッション全体のパターンを見つけるのに役立ちます。
 
     ## eval を作成する
 
-    Cloud ダッシュボードで **analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を記述し、下書きされたルールを確認して、**how it checks** が **decision model**（これが Jev）になっていることを確認します。実際のセッションで[テスト](/ja/evaluations/test)してから有効にしてください。
+    クラウドダッシュボードで **analyse → checks → new check**（または **new evaluation**）を開きます。固定回答の質問を1つ入力し、自動生成されたルールを確認して、**how it checks** が **decision model**（これが Jev です）になっていることを確認してください。実際のセッションで[テスト](/ja/evaluations/test)したら、有効にします。
 
-    ![質問を記述し、下書きを確認してデプロイする共有の eval 作成フォーム。このスクリーンショットはコードの下書きを示していますが、Jev には固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
+    ![質問を入力し、ドラフトを確認してデプロイする共通の eval 作成フォームです。このスクリーンショットはコードのドラフトを示していますが、Jev には固定回答の質問を使用してください。](/images/dashboard/eval-authoring-draft.png)
 
     ## スコアを確認する
 
-    新しいセッションが完了したら、**analyse → checks → evals** を開いて評価を選択するか、Cloud CLI を使用します。
+    新しいセッションが完了したら、**analyse → checks → evals** を開いて評価を選択するか、クラウド CLI を使用します。
 
     ```bash
     fp evals --since 7d
     fp evals --aggregate --since 7d
     ```
 
-    CLI はスコアを読み取ります。Jev eval の作成は現在ダッシュボードから行います。質問の種類と例については [Jev evaluations](/ja/evaluations/jev) を参照してください。
+    CLI はスコアを読み取ります。Jev eval の作成は現在ダッシュボードから行います。質問の種類や例については [Jev evaluations](/ja/evaluations/jev) を参照してください。
   </Tab>
   <Tab title="Jev policies">
-    文字列マッチングポリシーがツール呼び出しの安全性を判断するためにリクエストの文脈を必要とする場合は、Jev ポリシーレビューを使用します。まず **observe** モードで開始し、インストール済みのポリシーが各呼び出しを決定しながら Jev の回答を確認できるようにします。
+    文字列マッチングポリシーがツール呼び出しの安全性を判断するためにリクエストのコンテキストが必要な場合に、Jev によるポリシーレビューを使用します。まず **observe** モードで開始することで、インストール済みのポリシーが各呼び出しを判断しながら、Jev の回答を確認できます。
 
-    Jev のチェックはパックから提供されます。Failproof AI はパックを同梱しません。インストールするまでは、Jev が設定されていても何も確認しません。
+    Jev のチェックはパックから提供されます。Failproof AI はパックを同梱していません。インストールするまで、設定されていても Jev は何も判断しません。
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
     ```
 
-    ## Cloud Jev を設定する
+    ## クラウド Jev を設定する
 
-    Cloud ダッシュボードで **settings → api keys** を開き、**new key** の下で **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)に記載されている通り、`failproofai config` と組み合わせて使用してください。既存の Jev 設定がないマシンでは、observe モードで Cloud Jev が有効になります。接続を確認するには以下を実行します。
+    クラウドダッシュボードで **settings → api keys** を開き、**new key** の下にある **a machine running failproofai** を選択します。[クイックスタート](/ja/start/quickstart)に記載の通り、`failproofai config` と組み合わせて使用してください。既存の Jev 設定がないマシンでは、クラウド Jev が observe モードで有効になります。接続を確認するには以下を実行します。
 
     ```bash
     failproofai jev status
@@ -47,9 +47,9 @@ Jev はエージェント実行の 2 つのタイミングで活躍します。�
 
     ## 独自のエンドポイントを使用する
 
-    ローカルダッシュボードで **Settings → Jev** を開きます。プロバイダーを選択し、トークンを貼り付け、**observe** を選択して Jev をオンにします。
+    ローカルダッシュボードで **Settings → Jev** を開きます。プロバイダーを選択してトークンを貼り付け、**observe** を選んで Jev を有効にします。
 
-    ![プロバイダー、トークン入力欄、observe モードが選択されたローカル Jev 設定パネル。](/images/dashboard/jev-settings.png)
+    ![プロバイダー、トークン入力欄、observe モードが選択されているローカルの Jev 設定パネルです。](/images/dashboard/jev-settings.png)
 
     または、ターミナルからエンドポイントを設定してテストします。
 
@@ -58,6 +58,6 @@ Jev はエージェント実行の 2 つのタイミングで活躍します。�
     failproofai jev test
     ```
 
-    フックされたエージェントに `README.md` のファイル読み取りツールを使用させてください。そのツール呼び出しがセッションに表示されることを確認し、ローカルダッシュボードの **Policies → Activity** で内容を確認します。observe の結果が適切であれば、[Jev policies](/ja/policies/jev) を参照して適用するタイミングを確認してください。プロバイダーの詳細と設定については [integration reference](/ja/reference/jev) を参照してください。
+    フックされたエージェントに `README.md` のファイル読み取りツールを使用させてください。そのツール呼び出しがセッションに表示されることを確認し、ローカルダッシュボードの **Policies → Activity** で内容を確認します。observe の結果が正しく見えたら、[Jev policies](/ja/policies/jev) でいつ強制するかを確認してください。プロバイダーの詳細と設定については [integration reference](/ja/reference/jev) を参照してください。
   </Tab>
 </Tabs>

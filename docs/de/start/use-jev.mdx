@@ -1,36 +1,36 @@
 ---
 title: "Jev verwenden"
-description: "Jev-Evaluierungen für abgeschlossene Sitzungen oder Jev-Policies für die Live-Überprüfung von Tool-Aufrufen einrichten."
+description: "Jev-Evaluierungen für abgeschlossene Sitzungen oder Jev-Richtlinien für die Live-Überprüfung von Tool-Aufrufen einrichten."
 icon: "sparkles"
 ---
 
-Jev hilft an zwei Punkten eines Agentenlaufs: Bewertung einer abgeschlossenen Sitzung anhand bekannter Antworten oder Überprüfung eines Tool-Aufrufs im Kontext dessen, was Sie dem Agenten aufgetragen haben.
+Jev hilft an zwei Punkten eines Agent-Runs: Bewerte eine abgeschlossene Sitzung anhand bekannter Antworten, oder überprüfe einen Tool-Aufruf im Kontext dessen, was du den Agenten zu tun gebeten hast.
 
 <Tabs>
-  <Tab title="Jev evals">
-    Verwenden Sie ein Jev-Eval, wenn eine abgeschlossene Sitzung anhand einer Frage mit wenigen bekannten Antworten bewertet werden kann, z. B. „Hat der Kunde eine Rückerstattung beantragt? Antworten Sie mit Ja oder Nein." Es hilft Ihnen, Muster sitzungsübergreifend zu erkennen.
+  <Tab title="Jev-Evaluierungen">
+    Verwende eine Jev-Evaluierung, wenn eine abgeschlossene Sitzung anhand einer Frage mit wenigen bekannten Antworten bewertet werden kann, z. B. „Hat der Kunde nach einer Rückerstattung gefragt? Antworte mit Ja oder Nein." Das hilft dir, Muster über mehrere Sitzungen hinweg zu erkennen.
 
-    ## Ein Eval erstellen
+    ## Eine Evaluierung erstellen
 
-    Öffnen Sie im Cloud-Dashboard **Analyse → Checks → Neuer Check** (oder **Neue Evaluierung**). Beschreiben Sie eine Frage mit fester Antwort, prüfen Sie die entworfene Regel, und stellen Sie sicher, dass **wie sie prüft** das **Entscheidungsmodell** ist — das ist Jev. [Testen Sie es](/de/evaluations/test) an echten Sitzungen und aktivieren Sie es anschließend.
+    Öffne im Cloud-Dashboard **analyse → checks → new check** (oder **new evaluation**). Beschreibe eine Frage mit festgelegten Antworten, überprüfe die erstellte Regel, und stelle sicher, dass **how it checks** dem **decision model** entspricht — das ist Jev. [Teste sie](/de/evaluations/test) an echten Sitzungen und schalte sie anschließend ein.
 
-    ![Das gemeinsame Eval-Erstellungsformular, in dem Sie eine Frage beschreiben, den Entwurf prüfen und ihn bereitstellen. Dieser Screenshot zeigt einen Code-Entwurf; verwenden Sie für Jev eine Frage mit fester Antwort.](/images/dashboard/eval-authoring-draft.png)
+    ![Das gemeinsame Evaluierungs-Authoring-Formular, in dem du eine Frage beschreibst, den Entwurf überprüfst und ihn bereitstellst. Dieser Screenshot zeigt einen Code-Entwurf; für Jev bitte eine Frage mit festgelegten Antworten verwenden.](/images/dashboard/eval-authoring-draft.png)
 
-    ## Ergebnisse lesen
+    ## Die Bewertungen lesen
 
-    Nachdem eine neue Sitzung abgeschlossen ist, öffnen Sie **Analyse → Checks → Evals** und wählen Sie die Evaluierung aus, oder verwenden Sie die Cloud CLI:
+    Nachdem eine neue Sitzung abgeschlossen ist, öffne **analyse → checks → evals** und wähle die Evaluierung aus, oder verwende die Cloud-CLI:
 
     ```bash
     fp evals --since 7d
     fp evals --aggregate --since 7d
     ```
 
-    Die CLI liest Bewertungen; das Erstellen eines Jev-Evals erfolgt derzeit über das Dashboard. Unter [Jev-Evaluierungen](/de/evaluations/jev) finden Sie Fragetypen und Beispiele.
+    Die CLI liest Bewertungen; das Erstellen einer Jev-Evaluierung erfolgt derzeit über das Dashboard. Unter [Jev-Evaluierungen](/de/evaluations/jev) findest du Fragetypen und Beispiele.
   </Tab>
-  <Tab title="Jev policies">
-    Verwenden Sie die Jev-Policy-Überprüfung, wenn eine String-Matching-Policy den Kontext Ihrer Anfrage benötigt, um zu entscheiden, ob ein Tool-Aufruf sicher ist. Starten Sie im **Beobachtungs**-Modus, damit Sie Jevs Antworten prüfen können, während Ihre installierten Policies weiterhin über jeden Aufruf entscheiden.
+  <Tab title="Jev-Richtlinien">
+    Verwende die Jev-Richtlinienprüfung, wenn eine auf String-Matching basierende Richtlinie den Kontext deiner Anfrage benötigt, um zu entscheiden, ob ein Tool-Aufruf sicher ist. Starte im **observe**-Modus, damit du Jevs Antworten inspizieren kannst, während deine installierten Richtlinien weiterhin jeden Aufruf entscheiden.
 
-    Jevs Prüfungen stammen aus einem Paket; Failproof AI liefert keines mit. Bis Sie diese installieren, fragt Jev nichts, auch wenn es konfiguriert ist:
+    Jevs Prüfungen stammen aus einem Paket; Failproof AI liefert keines mit. Bis du das Paket installierst, stellt Jev keine Anfragen, auch wenn es konfiguriert ist:
 
     ```bash
     failproofai policies add FailproofAI/jev-policies
@@ -38,26 +38,26 @@ Jev hilft an zwei Punkten eines Agentenlaufs: Bewertung einer abgeschlossenen Si
 
     ## Cloud Jev einrichten
 
-    Öffnen Sie im Cloud-Dashboard **Einstellungen → API-Schlüssel** und wählen Sie unter **Neuer Schlüssel** die Option **ein Gerät, auf dem failproofai läuft**. Verwenden Sie ihn mit `failproofai config` wie im [Schnellstart](/de/start/quickstart) beschrieben. Auf einem Gerät ohne bestehende Jev-Konfiguration aktiviert dies Cloud Jev im Beobachtungsmodus. Überprüfen Sie die Verbindung mit:
+    Öffne im Cloud-Dashboard **settings → api keys** und wähle unter **new key** die Option **a machine running failproofai**. Verwende den Schlüssel mit `failproofai config` wie im [Schnellstart](/de/start/quickstart) beschrieben. Auf einem Rechner ohne bestehende Jev-Konfiguration aktiviert dies Cloud Jev im Observe-Modus. Überprüfe die Verbindung mit:
 
     ```bash
     failproofai jev status
     failproofai jev test
     ```
 
-    ## Eigenen Endpunkt verwenden
+    ## Einen eigenen Endpunkt verwenden
 
-    Öffnen Sie im lokalen Dashboard **Einstellungen → Jev**. Wählen Sie den Anbieter, fügen Sie dessen Token ein, wählen Sie **Beobachten** und aktivieren Sie Jev.
+    Öffne im lokalen Dashboard **Settings → Jev**. Wähle den Anbieter, füge dessen Token ein, wähle **observe** und schalte Jev ein.
 
-    ![Das lokale Jev-Einstellungsfenster mit einem Anbieter, einem Token-Feld und aktiviertem Beobachtungsmodus.](/images/dashboard/jev-settings.png)
+    ![Das lokale Jev-Einstellungsfeld mit einem Anbieter, Token-Feld und ausgewähltem Observe-Modus.](/images/dashboard/jev-settings.png)
 
-    Oder konfigurieren und testen Sie Ihren Endpunkt über ein Terminal:
+    Oder konfiguriere und teste deinen Endpunkt über ein Terminal:
 
     ```bash
     failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
     failproofai jev test
     ```
 
-    Bitten Sie einen verknüpften Agenten, sein Dateilese-Tool auf `README.md` anzuwenden. Bestätigen Sie, dass dieser Tool-Aufruf in der Sitzung erscheint, und untersuchen Sie ihn dann unter **Policies → Aktivität** im lokalen Dashboard. Sobald die Beobachtungsergebnisse korrekt aussehen, erklärt [Jev-Policies](/de/policies/jev), wann eine Durchsetzung sinnvoll ist. Anbieterdetails und Konfiguration finden Sie in der [Integrationsreferenz](/de/reference/jev).
+    Bitte einen eingebundenen Agenten, sein Datei-Lese-Tool auf `README.md` anzuwenden. Bestätige, dass der Tool-Aufruf in der Sitzung erscheint, und inspiziere ihn dann unter **Policies → Activity** im lokalen Dashboard. Sobald die Observe-Ergebnisse korrekt aussehen, erklärt [Jev-Richtlinien](/de/policies/jev), wann eine Durchsetzung sinnvoll ist. Anbieterdetails und Konfiguration findest du in der [Integrationsreferenz](/de/reference/jev).
   </Tab>
 </Tabs>

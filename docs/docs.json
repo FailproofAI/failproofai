@@ -2571,7 +2571,6 @@
                 "group": "Find and manage failures",
                 "pages": [
                   "it/sessions/sentiment",
-                  "it/self-reports",
                   "it/audits/overview",
                   "it/audits/local-audit",
                   "it/audits/setup",
@@ -3045,6 +3044,7 @@
                   "he/reference/overview",
                   "he/reference/harnesses",
                   "he/reference/custom-agents",
+                  "he/reference/custom-agents-typescript",
                   "he/reference/evaluator-sdk",
                   "he/reference/policy-sdk",
                   "he/reference/self-hosting"
@@ -3062,6 +3062,7 @@
                 "pages": [
                   "he/reference/jev",
                   "he/reference/jev-evaluations",
+                  "he/reference/jev-providers",
                   "he/reference/jev-cloud"
                 ]
               },

@@ -131,9 +131,11 @@ export const CACHE_SCHEMA_VERSION = 4;
  *
  * codex 2: Codex code mode (`custom_tool_call` exec / apply_patch) is parsed.
  * Before it every Codex 0.146+ session cached as zero tool calls.
+ * claude 2: a result appended after its call was cached reaches replay.
  */
 export const TRANSCRIPT_PARSER_VERSIONS: Partial<Record<IntegrationType, number>> = {
   codex: 2,
+  claude: 2,
 };
 
 /**

@@ -9,7 +9,7 @@
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
 - `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
-- OpenCode projects and audits include sessions older than the newest 1,000 across the database. Audit discovery reads session metadata once instead of once per project.
+- OpenCode projects and audits include sessions older than the newest 1,000 across the database. Audit discovery reads session metadata once instead of once per project (#1189)
 
 ### Dependencies
 

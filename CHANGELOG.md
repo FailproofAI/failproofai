@@ -12,7 +12,8 @@
 
 ### Dependencies
 
-- `@failproofai/sdk` dev dependency vite 8.3.5 → 8.4.4 for GHSA-p4f5-76q4-ffq7 (#1184)
+- vite 8.1.6 → 8.1.7 (root override) and 8.3.5 → 8.4.4 (`@failproofai/sdk` dev dependency) for GHSA-p4f5-76q4-ffq7 (#1184)
+- Locked semver 6.3.1 → 6.3.2 and 7.8.1/7.8.5 → 7.8.6 in the root package, and 7.8.5 → 7.8.6 in the TypeScript SDK, for GHSA-rfgr-cjwv-66j6, so the Supply Chain OSV-Scanner gate passes again (#1184)
 
 ### Chores
 

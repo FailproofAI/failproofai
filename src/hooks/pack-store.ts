@@ -119,6 +119,19 @@ function baseUrl(): string {
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 
+/**
+ * A tag is spliced into the PATH of every asset URL, and `fetch` resolves `.`
+ * and `..` segments before it sends. `TAG_RE` alone let
+ * `FailproofAI/policies@v1/../../../../../acme/evil/releases/download/v1` through:
+ * the request went to acme/evil's release while `owner`/`repo` — what the
+ * reserved FailproofAI/ namespace check and `installed.json` read — still said
+ * FailproofAI/policies. Git itself refuses such names (no empty component, none
+ * starting with `.`), so no real release is turned away.
+ */
+export function isSafePackTag(tag: string): boolean {
+  return TAG_RE.test(tag) && tag.split("/").every((seg) => seg !== "" && !seg.startsWith("."));
+}
+
 export const CORE_SOURCE = "FailproofAI/policies";
 
 /**
@@ -194,7 +207,7 @@ export function parsePackSpec(source: string): PackSpec {
 function validated(owner: string, repo: string, tag: string | null): PackSpec {
   if (!owner || !OWNER_RE.test(owner)) throw new Error(`unsafe owner ${JSON.stringify(owner)}`);
   if (!repo || !OWNER_RE.test(repo)) throw new Error(`unsafe repo ${JSON.stringify(repo)}`);
-  if (tag !== null && !TAG_RE.test(tag)) throw new Error(`unsafe tag ${JSON.stringify(tag)}`);
+  if (tag !== null && !isSafePackTag(tag)) throw new Error(`unsafe tag ${JSON.stringify(tag)}`);
   return { owner, repo, tag };
 }
 
@@ -234,7 +247,7 @@ export async function resolveLatestTag(spec: PackSpec): Promise<string> {
   const match = location.match(/\/releases\/tag\/(.+)$/);
   if (!match) throw new Error(`unexpected redirect from ${url}: ${location}`);
   const tag = decodeURIComponent(match[1]).replace(/\/+$/, "");
-  if (!TAG_RE.test(tag)) throw new Error(`unsafe tag ${JSON.stringify(tag)} from ${url}`);
+  if (!isSafePackTag(tag)) throw new Error(`unsafe tag ${JSON.stringify(tag)} from ${url}`);
   return tag;
 }
 
@@ -325,7 +338,7 @@ export async function resolveTagForCommit(spec: PackSpec, commit: string): Promi
     // A tag from the API becomes part of an asset URL, so it passes the same
     // check a typed one does rather than being trusted for having come back
     // over HTTPS.
-    if (!tag || !TAG_RE.test(tag)) continue;
+    if (!tag || !isSafePackTag(tag)) continue;
     const facts = parseReleaseBody(typeof release.body === "string" ? release.body : "");
     // The typed string is a PREFIX of the recorded commit, which is the
     // direction git works in and therefore the one a person copying out of
@@ -376,6 +389,9 @@ export function formatPackSpec(spec: PinnedPackSpec): string {
 }
 
 export function packAssetUrl(spec: PinnedPackSpec, asset: string): string {
+  // Checked here as well as at parse time: `fetchPinnedPackArtifact` takes its
+  // tag as a separate argument that never passes through `parsePackSpec`.
+  if (!isSafePackTag(spec.tag)) throw new Error(`unsafe tag ${JSON.stringify(spec.tag)}`);
   return `${baseUrl()}/${spec.owner}/${spec.repo}/releases/download/${spec.tag}/${asset}`;
 }
 

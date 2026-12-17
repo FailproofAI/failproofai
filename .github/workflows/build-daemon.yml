@@ -49,6 +49,11 @@ concurrency:
   group: build-daemon-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Builds and uploads artifacts of this run only, which needs no token scope.
+# A caller (publish.yml) can only narrow this, never widen it.
+permissions:
+  contents: read
+
 jobs:
   # The Rust workspace does not exist on every ref this workflow can run
   # against: `main` carries no `Cargo.toml` until the daemon lands, and the

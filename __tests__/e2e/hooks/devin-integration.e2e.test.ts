@@ -12,7 +12,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -144,8 +144,9 @@ describe("E2E: Devin integration — install/uninstall", () => {
   it("policies --install --cli devin --scope project writes .devin/config.json with Claude-style hooks wrapper", () => {
     const env = createDevinEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli devin --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "devin", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const configPath = resolve(env.cwd, ".devin", "config.json");
@@ -169,8 +170,9 @@ describe("E2E: Devin integration — install/uninstall", () => {
     try {
       let err: { status?: number; stderr?: Buffer } | null = null;
       try {
-        execSync(
-          `bun ${BINARY_PATH} policies --install block-sudo --cli devin --scope local`,
+        execFileSync(
+          "bun",
+          [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "devin", "--scope", "local"],
           { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1" }, stdio: "pipe" },
         );
       } catch (e) {
@@ -188,8 +190,9 @@ describe("E2E: Devin integration — install/uninstall", () => {
     const env = createDevinEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli devin --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "devin", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const configPath = resolve(env.cwd, ".devin", "config.json");
@@ -199,8 +202,9 @@ describe("E2E: Devin integration — install/uninstall", () => {
       withOrg.org_id = "acme";
       writeFileSync(configPath, JSON.stringify(withOrg, null, 2));
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli devin --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "devin", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(configPath, "utf-8")) as Record<string, unknown>;

@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -296,8 +296,9 @@ describe("E2E: Antigravity integration — install/uninstall", () => {
   it("policies --install --cli antigravity --scope project writes .agents/hooks.json with named-hook schema", () => {
     const env = createAntigravityEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli antigravity --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "antigravity", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const configPath = resolve(env.cwd, ".agents", "hooks.json");
@@ -323,8 +324,9 @@ describe("E2E: Antigravity integration — install/uninstall", () => {
     try {
       let err: { status?: number; stderr?: Buffer } | null = null;
       try {
-        execSync(
-          `bun ${BINARY_PATH} policies --install block-sudo --cli antigravity --scope local`,
+        execFileSync(
+          "bun",
+          [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "antigravity", "--scope", "local"],
           { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1" }, stdio: "pipe" },
         );
       } catch (e) {
@@ -342,8 +344,9 @@ describe("E2E: Antigravity integration — install/uninstall", () => {
     const env = createAntigravityEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli antigravity --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "antigravity", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const configPath = resolve(env.cwd, ".agents", "hooks.json");
@@ -353,8 +356,9 @@ describe("E2E: Antigravity integration — install/uninstall", () => {
       withOther["lint-checker"] = { PostToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: "./lint.sh" }] }] };
       writeFileSync(configPath, JSON.stringify(withOther, null, 2));
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli antigravity --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "antigravity", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(configPath, "utf-8")) as Record<string, any>;

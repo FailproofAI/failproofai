@@ -80,7 +80,7 @@ describe.each(NPM_PUBLISHERS)("$file", ({ file, environment }) => {
     // environment or the file's name moved without it, every entry would stop
     // matching, and nothing would say so until the next release failed.
     const text = source(file);
-    expect(text).toMatch(new RegExp(`Workflow:\\s+${file.replace(/\./g, "\\.")}\\b`));
+    expect(text).toMatch(new RegExp(`Workflow:\\s+${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`));
     expect(text).toMatch(new RegExp(`Environment:\\s+${environment}\\b`));
     expect(text).toMatch(/Allowed actions:\s+npm publish\b/);
   });

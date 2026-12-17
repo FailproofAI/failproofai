@@ -93,6 +93,12 @@ concurrency:
   group: publish
   cancel-in-progress: false
 
+# Read-only by default. The three jobs that write (`release-assets`,
+# `publish`, `announce`) each declare exactly what they need, which replaces
+# this for that job alone.
+permissions:
+  contents: read
+
 jobs:
   # Everything cheap and fail-fast lives here: version resolution, the checks
   # that refuse a burned version or an unauthorized stable release, and whether

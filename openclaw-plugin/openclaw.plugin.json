@@ -4,6 +4,9 @@
   "description": "Real-time policy enforcement for OpenClaw by failproofai",
   "configSchema": {},
   "contracts": {
+    "agentToolResultMiddleware": [
+      "openclaw"
+    ],
     "tools": [
       "failproofai_local__report"
     ]

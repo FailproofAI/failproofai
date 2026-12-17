@@ -499,7 +499,7 @@ const toolCall = { toolName: "exec", params: { command: "rm -rf /" } };
 const ctx = { sessionKey: "agent:main:main", runId: "r1", agentId: "main" };
 
 describe("openclaw-plugin hooks", () => {
-  it("registers the eight hooks it maps", () => {
+  it("registers the eight hooks it maps, plus the protocol context", () => {
     const { api, handlers, options } = fakeApi();
     registerFailproofaiHooks(api, { evaluate: async () => ({ ok: true, verdict: { permission: "allow" } }) });
     expect([...handlers.keys()].sort()).toEqual([
@@ -507,6 +507,7 @@ describe("openclaw-plugin hooks", () => {
       "before_agent_finalize",
       "before_agent_run",
       "before_compaction",
+      "before_prompt_build",
       "before_tool_call",
       "session_end",
       "session_start",

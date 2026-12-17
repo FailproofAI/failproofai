@@ -12,7 +12,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -136,8 +136,9 @@ describe("E2E: Goose integration — install/uninstall", () => {
   it("policies --install --cli goose --scope project writes the Open Plugins hooks.json", () => {
     const env = createGooseEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli goose --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "goose", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const hooksPath = resolve(env.cwd, ".agents", "plugins", "failproofai", "hooks", "hooks.json");
@@ -159,15 +160,17 @@ describe("E2E: Goose integration — install/uninstall", () => {
     const env = createGooseEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli goose --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "goose", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const hooksPath = resolve(env.cwd, ".agents", "plugins", "failproofai", "hooks", "hooks.json");
       expect(existsSync(hooksPath)).toBe(true);
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli goose --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "goose", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(hooksPath, "utf-8")) as Record<string, unknown>;

@@ -734,10 +734,22 @@ function deleteOwnedPath(node: Record<string, unknown>, path: readonly string[])
   }
 }
 
-/** Deep-merge `patch` onto `base`, recursing only where both sides are objects. */
+/**
+ * Deep-merge `patch` onto `base`, recursing only where both sides are objects.
+ *
+ * Keys reaching here are not all ours: `collector.sources` and
+ * `agent_customers` are maps keyed by whatever the parsed file said. A
+ * `__proto__` key from `JSON.parse` is an ordinary own property of `patch`, but
+ * `base["__proto__"]` is `Object.prototype` — a plain object by `isPlainObject`
+ * — so the recursion would have written that entry's keys onto every object in
+ * the process. Those keys are skipped, and only `base`'s OWN value is merged into.
+ */
+const UNSAFE_MERGE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function mergeOnto(base: Record<string, unknown>, patch: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(patch)) {
-    const existing = base[key];
+    if (UNSAFE_MERGE_KEYS.has(key)) continue;
+    const existing = Object.hasOwn(base, key) ? base[key] : undefined;
     if (isPlainObject(existing) && isPlainObject(value)) {
       mergeOnto(existing, value);
     } else {

@@ -16,6 +16,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job here checks out and tests; none writes to the repository, so the
+# token is read-only for all of them.
+permissions:
+  contents: read
+
 jobs:
   quality:
     runs-on: ubuntu-latest

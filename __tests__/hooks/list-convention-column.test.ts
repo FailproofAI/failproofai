@@ -80,7 +80,7 @@ describe("listHooks — convention policy column width", () => {
     expect(row).toBeDefined();
     // The regression: `...policies.mjs1 hook(s)` with no separator. The count
     // reads "1 hook" since the redesign (D14); the gutter is what is pinned.
-    expect(row).not.toMatch(new RegExp(`${LONG_NAME.replace(/\./g, "\\.")}\\d`));
+    expect(row).not.toMatch(new RegExp(`${LONG_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\d`));
     expect(row).toMatch(/\.mjs {2,}1 hook$/);
   });
 

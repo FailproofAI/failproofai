@@ -14,7 +14,7 @@ Please report security issues privately — do **not** open a public issue.
 
 - Preferred: open a [private vulnerability report](https://github.com/FailproofAI/failproofai/security/advisories/new)
   via GitHub Security Advisories.
-- Or email **failproofai@exosphere.host**.
+- Or email **security@befailproof.ai**.
 
 We aim to acknowledge reports within 3 business days and will keep you updated as
 we investigate and ship a fix. Please give us a reasonable window to remediate

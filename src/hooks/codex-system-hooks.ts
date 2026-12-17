@@ -57,8 +57,9 @@ import {
   statSync,
   type Stats,
 } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { codexHome } from "../../lib/codex-home";
 import { canElevate, runPrivileged, writePrivilegedFile } from "./daemon-service";
 import { writeConfigFileAtomic } from "./safe-config-write";
 import { compareVersions } from "./semver-precedence";
@@ -1574,11 +1575,7 @@ export type CodexHookTrust =
   /** In hooks.json and not all trusted: Codex skips the untrusted ones. */
   | { kind: "untrusted"; path: string; untrusted: number; total: number };
 
-/** The Codex profile's home: `CODEX_HOME` when set, else `~/.codex`. */
-export function codexHome(): string {
-  const dir = process.env.CODEX_HOME?.trim();
-  return dir ? resolve(dir) : resolve(homedir(), ".codex");
-}
+export { codexHome };
 
 export interface CodexTrustDeps extends CodexSystemDeps {
   /** `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`). */

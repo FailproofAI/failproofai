@@ -1,7 +1,7 @@
 /**
  * Codex (OpenAI) project discovery.
  *
- * Codex transcripts are stored at `~/.codex/sessions/<YYYY>/<MM>/<DD>/rollout-...jsonl`,
+ * Codex transcripts are stored at `$CODEX_HOME/sessions/<YYYY>/<MM>/<DD>/rollout-...jsonl`,
  * keyed by date — not by working directory. To list "projects" we scan every transcript,
  * read only the first record (`session_meta`, which carries `payload.cwd`), and group by cwd.
  *
@@ -10,17 +10,15 @@
  * naturally produces the same `name` and can be merged on the Claude side.
  */
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { cacheByCodexHome, codexSessionsRoot } from "./codex-home";
 import { encodeFolderName } from "./paths";
 import type { ProjectFolder, SessionFile } from "./projects";
-import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
 import { logWarn } from "./logger";
 import { openRegularFile } from "./read-regular-file";
 
-const CODEX_SESSIONS_ROOT = join(homedir(), ".codex", "sessions");
 const SESSION_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 // session_meta records can be large (base instructions inlined), but a single record
 // is unlikely to exceed a few hundred KB. 256 KB comfortably covers the first line
@@ -88,26 +86,27 @@ async function listJsonlFiles(dir: string): Promise<string[]> {
 }
 
 /**
- * Walk `~/.codex/sessions/<Y>/<M>/<D>/` for every `*.jsonl` transcript and read each
+ * Walk the active profile's `sessions/<Y>/<M>/<D>/` for every `*.jsonl` transcript and read each
  * file's first record to extract `cwd`. Files lacking a parsable `session_meta` or a
  * UUID-looking sessionId in the filename are skipped.
  */
 async function scanCodexSessions(): Promise<CodexSessionMeta[]> {
-  const yearDirs = await safeReaddir(CODEX_SESSIONS_ROOT);
+  const root = codexSessionsRoot();
+  const yearDirs = await safeReaddir(root);
   if (!yearDirs) return [];
 
   const filePaths: string[] = [];
   for (const y of yearDirs) {
     if (!y.isDirectory()) continue;
-    const monthDirs = await safeReaddir(join(CODEX_SESSIONS_ROOT, y.name));
+    const monthDirs = await safeReaddir(join(root, y.name));
     if (!monthDirs) continue;
     for (const m of monthDirs) {
       if (!m.isDirectory()) continue;
-      const dayDirs = await safeReaddir(join(CODEX_SESSIONS_ROOT, y.name, m.name));
+      const dayDirs = await safeReaddir(join(root, y.name, m.name));
       if (!dayDirs) continue;
       for (const d of dayDirs) {
         if (!d.isDirectory()) continue;
-        const dayPath = join(CODEX_SESSIONS_ROOT, y.name, m.name, d.name);
+        const dayPath = join(root, y.name, m.name, d.name);
         filePaths.push(...(await listJsonlFiles(dayPath)));
       }
     }
@@ -145,7 +144,7 @@ async function scanCodexSessions(): Promise<CodexSessionMeta[]> {
     .filter((v): v is CodexSessionMeta => v !== null);
 }
 
-const cachedScan = runtimeCache(scanCodexSessions, 30);
+const cachedScan = cacheByCodexHome(scanCodexSessions, 30);
 
 /** Returns one ProjectFolder per unique cwd discovered in Codex transcripts. */
 export async function getCodexProjects(): Promise<ProjectFolder[]> {
@@ -232,14 +231,6 @@ export async function getCodexSessionsByEncodedName(name: string): Promise<Codex
   };
 }
 
-export const getCachedCodexProjects = runtimeCache(getCodexProjects, 30);
-export const getCachedCodexSessionsForCwd = runtimeCache(
-  (cwd: string) => getCodexSessionsForCwd(cwd),
-  30,
-  { maxSize: 50 },
-);
-export const getCachedCodexSessionsByEncodedName = runtimeCache(
-  (name: string) => getCodexSessionsByEncodedName(name),
-  30,
-  { maxSize: 50 },
-);
+export const getCachedCodexProjects = cacheByCodexHome(getCodexProjects, 30);
+export const getCachedCodexSessionsForCwd = cacheByCodexHome(getCodexSessionsForCwd, 30, 50);
+export const getCachedCodexSessionsByEncodedName = cacheByCodexHome(getCodexSessionsByEncodedName, 30, 50);

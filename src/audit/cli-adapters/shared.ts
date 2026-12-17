@@ -7,7 +7,9 @@
  * the canonicalization function, which we delegate to
  * `src/hooks/tool-name-canonicalize.ts`.
  */
+import { statSync } from "node:fs";
 import type { LogEntry } from "../../../lib/log-entries";
+import type { ProjectFolder, SessionFile } from "../../../lib/projects";
 import type { IntegrationType } from "../../hooks/types";
 import {
   canonicalizeToolName,
@@ -16,7 +18,41 @@ import {
 import {
   AUDIT_TOOL_RESULT_MAX_BYTES,
   type NormalizedToolEvent,
+  type TranscriptMetadata,
 } from "../types";
+import type { ListOpts } from "./claude";
+
+/** The dashboard slug is lossy: /src/app-web and /src/app/web both encode
+ *  as -src-app-web. Filter and enumerate by the original cwd, not the slug. */
+export async function listCwdTranscripts(
+  cli: "codex" | "copilot" | "cursor" | "pi",
+  projects: ProjectFolder[],
+  sessionsForCwd: (cwd: string) => Promise<SessionFile[]>,
+  opts: ListOpts,
+): Promise<TranscriptMetadata[]> {
+  const projectFilter = opts.projects ? new Set(opts.projects) : null;
+  const sinceMs = opts.sinceMs ?? 0;
+  const out: TranscriptMetadata[] = [];
+  for (const project of projects) {
+    if (projectFilter && !projectFilter.has(project.path)) continue;
+    for (const session of await sessionsForCwd(project.path)) {
+      const mtimeMs = session.lastModified.getTime();
+      if (!session.sessionId || mtimeMs < sinceMs) continue;
+      let sizeBytes = 0;
+      try { sizeBytes = statSync(session.path).size; } catch { /* unreadable: skip caching */ }
+      out.push({
+        cli,
+        projectName: project.name,
+        projectCwd: project.path,
+        sessionId: session.sessionId,
+        transcriptPath: session.path,
+        mtimeMs,
+        sizeBytes,
+      });
+    }
+  }
+  return out;
+}
 
 /** Truncate a string to at most `maxBytes` UTF-8 bytes, preserving valid
  *  encoding (never splits a multi-byte sequence). `String.prototype.length`

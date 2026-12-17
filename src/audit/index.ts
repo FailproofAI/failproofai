@@ -8,6 +8,7 @@
  * time — bounds disk I/O without overwhelming the policy engine).
  */
 import { batchAll } from "../../lib/concurrency";
+import { encodeFolderName } from "../../lib/paths";
 import { POLICY_CATALOG } from "../hooks/policy-catalog";
 import { ALWAYS_ON_POLICY_NAMES } from "../hooks/self-protection-guard";
 import { readInstalledPacks } from "../hooks/pack-manifest";
@@ -299,6 +300,25 @@ function recordHit(
   }
 }
 
+/** A slug represents one project unless we know multiple distinct roots
+ *  that encode to it. A gateway channel or a cwd inside a worktree is not
+ *  evidence of a separate root. */
+class ProjectCount {
+  private readonly roots = new Map<string, Set<string>>();
+
+  add({ projectName, cwd }: TranscriptAuditResult) {
+    const paths = this.roots.get(projectName) ?? new Set<string>();
+    if (cwd && encodeFolderName(cwd) === projectName) paths.add(cwd);
+    this.roots.set(projectName, paths);
+  }
+
+  get size(): number {
+    let count = 0;
+    for (const paths of this.roots.values()) count += Math.max(1, paths.size);
+    return count;
+  }
+}
+
 function aggregateResults(
   perTranscript: TranscriptAuditResult[],
   enabledBuiltins: Set<string>,
@@ -306,7 +326,7 @@ function aggregateResults(
   // For each name: sum hits, count distinct projects, merge ranges + examples.
   const byName = new Map<string, {
     hits: number;
-    projects: Set<string>;
+    projects: ProjectCount;
     examples: { sessionId: string; cwd: string; timestamp: string; example: string }[];
     first?: string;
     last?: string;
@@ -316,11 +336,11 @@ function aggregateResults(
     for (const [name, count] of Object.entries(t.hitsByName)) {
       const bucket = byName.get(name) ?? {
         hits: 0,
-        projects: new Set<string>(),
+        projects: new ProjectCount(),
         examples: [],
       };
       bucket.hits += count;
-      bucket.projects.add(t.projectName);
+      bucket.projects.add(t);
       const tExs = t.examplesByName[name] ?? [];
       for (const e of tExs) {
         if (bucket.examples.length < AUDIT_MAX_EXAMPLES_PER_NAME) {
@@ -542,9 +562,14 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
     : tasks;
   const settled = await batchAll(run, TRANSCRIPT_CONCURRENCY);
   const perTranscript: TranscriptAuditResult[] = [];
-  for (const s of settled) {
-    if (s.status === "fulfilled") perTranscript.push(s.value);
-    else skipped++;
+  for (const [i, s] of settled.entries()) {
+    if (s.status === "rejected") {
+      skipped++;
+      continue;
+    }
+    // Project discovery knows the cwd even for a cached or tool-free log.
+    const cwd = allTranscripts[i].projectCwd;
+    perTranscript.push(cwd ? { ...s.value, cwd } : s.value);
   }
 
   // 3. Aggregate.
@@ -555,11 +580,11 @@ async function runAuditInner(opts: RunAuditOptions, startedAt: number): Promise<
   }
 
   const totalsHits = results.reduce((sum, r) => sum + r.hits, 0);
-  const projectsWithHits = new Set<string>();
+  const projectsWithHits = new ProjectCount();
   const projectsScannedSet = new Set<string>();
   let eventsScanned = 0;
   for (const t of perTranscript) {
-    if (Object.keys(t.hitsByName).length > 0) projectsWithHits.add(t.projectName);
+    if (Object.keys(t.hitsByName).length > 0) projectsWithHits.add(t);
     if (t.cwd) projectsScannedSet.add(t.cwd);
     eventsScanned += t.eventsScanned ?? 0;
   }

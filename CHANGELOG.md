@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.23 — 2026-12-15
+## 1.0.23 — 2026-12-18
 
 ### Fixes
 
@@ -8,6 +8,7 @@
 - `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
+- Audits count and filter Codex, Copilot, Cursor and Pi projects by working directory, so paths like `/src/app-web` and `/src/app/web` no longer duplicate or hide each other's sessions.
 - `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
 
 ### Dependencies

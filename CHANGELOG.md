@@ -5,6 +5,18 @@
 ### Fixes
 
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
+- `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
+- A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
+- `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
+- `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
+
+### Dependencies
+
+- `@failproofai/sdk` dev dependency vite 8.3.5 → 8.4.4 for GHSA-p4f5-76q4-ffq7 (#1184)
+
+### Chores
+
+- `ci.yml`, `publish.yml`, `translate-docs.yml` and `build-daemon.yml` default to a read-only token (`permissions: contents: read`); the jobs that write keep their own grants. The e2e install/uninstall tests run the CLI with `execFileSync` and an argument list instead of a shell string (#1184)
 
 ## 1.0.22 — 2026-12-15
 

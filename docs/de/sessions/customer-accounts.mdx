@@ -1,16 +1,16 @@
 ---
 title: "Kunden"
-description: "Sehen Sie, welche Ihrer eigenen Kunden von welcher Session bedient wurden und wer Probleme hatte."
+description: "Sehen Sie, welchen Ihrer eigenen Kunden jede Sitzung bedient hat und wer Probleme hatte."
 icon: "building"
 ---
 
-Viele Teams betreiben eine Agenten-Flotte für viele ihrer eigenen Kunden. Wenn Ihre Events angeben, für welchen Kunden ein Lauf gedacht war, ordnet Failproof AI jede Session diesem **Kunden** zu und überträgt diese Zuordnung überall dorthin, wo die Session auftaucht: in der Sessions-Liste, bei Evaluierungen, Alerts, Issues und Audit-Befunden. Ein Audit liest sich dann „5 betroffene Kunden" statt „12 Sessions".
+Viele Teams betreiben eine Agenten-Flotte für viele ihrer eigenen Kunden. Wenn Ihre Events angeben, für welchen Kunden ein Lauf ausgeführt wurde, ordnet Failproof AI jede Sitzung diesem **Kunden** zu und überträgt diese Information überall dorthin, wohin die Sitzung führt: die Sitzungsliste, Auswertungen, Warnmeldungen, Issues und Audit-Befunde. Ein Audit liest dann „5 Kunden betroffen", nicht „12 Sitzungen".
 
 ## Den Kunden mit Ihren Events übermitteln
 
-Fügen Sie Ihre eigene Kunden-ID zu den Events hinzu, die Ihr Agent sendet – bei jedem Event oder zumindest bei `agent_start`. Jeder String oder jede Zahl funktioniert; der Wert wird auf 128 Zeichen gekürzt.
+Fügen Sie Ihre eigene Kunden-ID zu den Events hinzu, die Ihr Agent sendet: bei jedem Event oder zumindest bei `agent_start`. Jede Zeichenkette oder Zahl funktioniert; sie wird gekürzt und auf 128 Zeichen begrenzt.
 
-Mit dem SDK binden Sie ihn einmalig für den gesamten Lauf, und jedes Event darin überträgt ihn als `customer`. Das SDK erwartet einen nicht-leeren String, also konvertieren Sie eine numerische ID:
+Mit dem SDK binden Sie es einmalig für den gesamten Lauf, und jedes Event darin trägt es als `customer`. Das SDK erwartet eine nicht leere Zeichenkette, also konvertieren Sie eine numerische ID:
 
 ```python
 import failproofai_sdk
@@ -28,7 +28,7 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 });
 ```
 
-Ein Event kann ihn auch direkt auf oberster Ebene mitführen: `{"type": "agent_start", "customer_id": "66843", ...}`. So sendet ihn eine direkte HTTP-Integration. Lesen Sie [welches Feld Vorrang hat](#which-field-wins), wenn ein Event mehr als eines enthält.
+Ein Event kann es auch direkt auf oberster Ebene mitführen: `{"type": "agent_start", "customer_id": "66843", ...}`. So sendet es eine reine HTTP-Integration. Siehe [welches Feld gewinnt](#which-field-wins), wenn ein Event mehr als eines enthält.
 
 ## Über ein Harness
 
@@ -41,11 +41,11 @@ failproofai harness list                                                  # was 
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-Der Kunde eines Agenten hat Vorrang vor dem seines Harness. Der Daemon übernimmt eine Änderung innerhalb weniger Sekunden, und nur neue Events tragen ihn; um die letzte Woche damit erneut zu senden, führen Sie `failproofai backfill --since 7d` aus. Goose, OpenCode und Devin führen je eine eigene Datenbank, daher sendet ein Backfill deren gesamte Historie erneut statt nur das Zeitfenster; Hermes-Profile werden nicht erneut gesendet. In einem Container erreicht `FAILPROOFAI_<HARNESS>_CUSTOMER` (zum Beispiel `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) dasselbe wie `set-customer` für ein ganzes Harness.
+Der Kunde eines Agenten hat Vorrang vor dem seines Harness. Der Daemon übernimmt eine Änderung innerhalb weniger Sekunden, und nur neue Events tragen sie; um die letzte Woche damit erneut zu senden, führen Sie `failproofai backfill --since 7d` aus. Goose, OpenCode und Devin haben jeweils eine eigene Datenbank, daher sendet ein Backfill deren gesamte Historie erneut und nicht nur das Zeitfenster; Hermes-Profile werden nicht erneut gesendet. In einem Container bewirkt `FAILPROOFAI_<HARNESS>_CUSTOMER` (zum Beispiel `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) dasselbe wie `set-customer` für ein ganzes Harness.
 
-## Verwenden Sie bereits Ihr eigenes Feld für den Kunden?
+## Verwenden Sie für den Kunden bereits Ihr eigenes Feld?
 
-Wenn Ihre Events den Kunden unter einem eigenen Feld führen, etwa `user_id`, teilen Sie das dem SDK einmalig mit, anstatt jeden Aufruf zu ändern. Jedes Event, dessen eigene Felder dort einen Wert enthalten, trägt ihn auch als `customer`; das Feld selbst wird unverändert gesendet. Ein Name mit Punkten erreicht ein verschachteltes Feld, z. B. `meta.tenant.id`.
+Wenn Ihre Events den Kunden unter einem eigenen Feld führen, z. B. `user_id`, teilen Sie dem SDK dies einmalig mit, anstatt jeden Aufruf zu ändern. Jedes Event, dessen eigene Felder dort einen Wert enthalten, trägt ihn auch als `customer`; das Feld selbst wird unverändert gesendet. Ein Punktname erreicht ein verschachteltes Feld, z. B. `meta.tenant.id`.
 
 ```python
 failproofai_sdk.configure(customer_field="user_id")
@@ -58,38 +58,38 @@ failproofai.configure({ customerField: "user_id" });
 
 `FAILPROOFAI_CUSTOMER_FIELD=user_id` bewirkt dasselbe ohne Codeänderung. Das Feld hat Vorrang vor `session(customer=...)`.
 
-## Welches Feld hat Vorrang
+## Welches Feld gewinnt
 
-Wenn ein Event mehr als eines enthält, nimmt Failproof AI das erste dieser Felder, das einen Wert hat:
+Wenn ein Event mehr als eines enthält, nimmt Failproof AI das erste dieser Felder, das einen Wert enthält:
 
-1. **`customer`**: Was Sie konfiguriert haben. Das SDK schreibt ihn aus `session(customer=...)` oder `customer_field`, und der Daemon aus `failproofai harness set-customer`. Er steht immer an erster Stelle, was Sie setzen, hat also Vorrang gegenüber allem anderen im Event.
+1. **`customer`**: Was Sie konfiguriert haben. Das SDK schreibt es aus `session(customer=...)` oder `customer_field`, und der Daemon aus `failproofai harness set-customer`. Es kommt immer zuerst, sodass Ihre Einstellung alles andere überschreibt, was das Event sonst enthält.
 2. **`customer_id`**
 3. **`tenant_id`**
 4. **`account_id`**
 
-Die eigenen Felder `customer_id`, `tenant_id` und `account_id` Ihres Events werden nie geändert; `customer` wird zusätzlich hinzugefügt. Ohne das SDK legen Sie den Kunden in einem dieser vier Felder ab. Die Org-Einstellung `customers.keys` (`fp settings set`) ersetzt die Schritte 2 bis 4 durch eigene Felder und liest die letzten 30 Tage neu ein, wenn sie geändert wird.
+Die eigenen Felder `customer_id`, `tenant_id` und `account_id` Ihres Events werden nie verändert; `customer` wird daneben hinzugefügt. Ohne das SDK setzen Sie den Kunden in eines dieser vier Felder. Die Organisationseinstellung `customers.keys` (`fp settings set`) ersetzt die Schritte 2 bis 4 durch eigene Felder und liest beim Ändern die letzten 30 Tage erneut ein.
 
 ## Wo Kunden erscheinen
 
-| Ort | Was Sie sehen |
+| Wo | Was Sie sehen |
 | --- | --- |
-| **Sessions** | Eine Kundenspalte und ein Kundenfilter, einschließlich „kein Kunde". Die Session-Seite zeigt den Kunden neben der Umgebung; ein Klick auf einen Kunden öffnet dessen Sessions. Kunden haben keine eigene Seite. |
-| **Evaluierungen** | Ein Kundenfilter und ein nach den aktivsten Kunden aufgeteiltes Bewertungsdiagramm. |
-| **Alerts** | Ein ereignisbezogener Alert kann einen einzelnen Kunden beobachten. Die Benachrichtigung gibt an, wie viele Kunden er betroffen hat. |
-| **Issues** | Die Kunden, die von den Sessions eines Issues bedient wurden, als Tags und als Filter. |
-| **Audits** | Jeder Befund und jeder Laufbericht gibt an, wie viele Kunden betroffen waren, gemessen an den zugrunde liegenden Sessions. |
-| **Assistent und CLI** | Fragen Sie „was ist bei Kunde 66843 passiert"; oder führen Sie `fp customers` und `fp sessions --customer 66843` aus. |
+| **Sitzungen** | Eine Kundenspalte und ein Kundenfilter, einschließlich „kein Kunde". Die Sitzungsseite zeigt den Kunden neben der Umgebung; ein Klick auf einen Kunden öffnet dessen Sitzungen. Kunden haben keine eigene Seite. |
+| **Auswertungen** | Ein Kundenfilter und ein nach Kunden aufgeteiltes Bewertungsdiagramm für die aktivsten Kunden. |
+| **Warnmeldungen** | Eine Event-bezogene Warnmeldung kann einen Kunden beobachten. Die Benachrichtigung gibt an, wie viele Kunden sie betroffen hat. |
+| **Issues** | Die Kunden, denen die Sitzungen eines Issues gedient haben, als Tags und als Filter. |
+| **Audits** | Jeder Befund und jeder Laufbericht gibt an, wie viele Kunden betroffen waren, gemessen anhand der dahinterliegenden Sitzungen. |
+| **Assistent und CLI** | Fragen Sie „was ist für Kunde 66843 passiert"; oder führen Sie `fp customers` und `fp sessions --customer 66843` aus. |
 
-Eine Session, die mehr als einen Kunden benennt, wird überall als der erste genannte gezählt – auch wenn eine verschachtelte SDK-Session später unter derselben Session-ID einen anderen Kunden bindet. Vergeben Sie für jeden Kunden eine eigene Session-ID, wenn Sie sie separat filtern möchten. Eine Session wird in einem Zeitfenster gezählt, wenn sie darin aktiv war; ein Lauf, der seinen Kunden vor Tagen benannt hat und noch läuft, ist daher in den heutigen Zahlen enthalten.
+Eine Sitzung, die mehr als einen Kunden benennt, zählt überall als der erste genannte – auch wenn eine verschachtelte SDK-Sitzung später einen anderen Kunden unter derselben Sitzungs-ID bindet. Geben Sie jedem Kunden eine eigene Sitzungs-ID, wenn Sie sie separat filtern möchten. Eine Sitzung zählt in einem Zeitfenster, wenn sie darin aktiv war; ein Lauf, der seinen Kunden vor Tagen benannt hat und noch läuft, erscheint also in den heutigen Zahlen.
 
 ## In der CLI
 
 ```bash
 fp customers --sort sessions          # Ihre aktivsten Kunden diesen Monat
 fp customers show 66843               # ein Kunde und die Agenten, die ihn bedient haben
-fp customers status                   # welche Felder gelesen werden und die Abdeckung
+fp customers status                   # welche Felder gelesen werden und Abdeckung
 fp sessions --customer 66843 --since 7d
 fp evals --customer 66843 --aggregate
 ```
 
-Alle Optionen finden Sie in der [Cloud CLI-Referenz](/de/reference/cloud-cli).
+Alle Optionen finden Sie in der [Cloud-CLI-Referenz](/de/reference/cloud-cli).

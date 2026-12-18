@@ -450,8 +450,7 @@
                 "pages": [
                   "zh/reference/jev",
                   "zh/reference/jev-evaluations",
-                  "zh/reference/jev-providers",
-                  "zh/reference/jev-cloud"
+                  "zh/reference/jev-providers"
                 ]
               },
               {
@@ -514,7 +513,6 @@
                 "group": "Understand every run",
                 "pages": [
                   "ja/sessions/overview",
-                  "ja/sessions/customer-accounts",
                   "ja/sessions/live-events",
                   "ja/sessions/read-a-trace",
                   "ja/sessions/models",
@@ -589,7 +587,6 @@
               {
                 "group": "Get a policy",
                 "pages": [
-                  "ja/policies/authority",
                   "ja/policies/editor",
                   "ja/policies/packs"
                 ]
@@ -852,8 +849,7 @@
                 "pages": [
                   "ko/reference/jev",
                   "ko/reference/jev-evaluations",
-                  "ko/reference/jev-providers",
-                  "ko/reference/jev-cloud"
+                  "ko/reference/jev-providers"
                 ]
               },
               {
@@ -2571,6 +2567,7 @@
                 "group": "Find and manage failures",
                 "pages": [
                   "it/sessions/sentiment",
+                  "it/self-reports",
                   "it/audits/overview",
                   "it/audits/local-audit",
                   "it/audits/setup",

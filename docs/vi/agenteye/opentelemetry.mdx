@@ -1,20 +1,20 @@
 ---
 title: "OpenTelemetry"
-description: "Gửi telemetry từ coding-agent và ứng dụng đến FailproofAI Cloud bằng giao thức OTLP."
+description: "Gửi telemetry của coding-agent và ứng dụng đến FailproofAI Cloud bằng OTLP."
 icon: "radio"
 ---
 
-OpenTelemetry cho phép bạn gửi agent traces, logs, và metrics đến FailproofAI Cloud bằng giao thức tiêu chuẩn OTLP/HTTP. Đây là tính năng tùy chọn. Các tích hợp FailproofAI hiện có của bạn sẽ tiếp tục hoạt động mà không cần bật tính năng này.
+OpenTelemetry cho phép bạn gửi agent traces, logs và metrics đến FailproofAI Cloud bằng giao thức tiêu chuẩn OTLP/HTTP. Đây là tùy chọn. Các tích hợp FailproofAI hiện có của bạn tiếp tục hoạt động mà không cần bật tính năng này.
 
-## Lấy khóa API
+## Lấy khóa
 
-OTLP ingest luôn bật cho mỗi tổ chức; không cần bất kỳ cấu hình nào. Sử dụng Cloud API key với quyền `events:add`, quyền tương tự được dùng cho báo cáo agent.
+OTLP ingest luôn bật cho mọi tổ chức; không có gì cần bật. Sử dụng Cloud API key với quyền `events:add`, quyền tương tự được sử dụng để báo cáo agent.
 
-Trong bảng điều khiển, **home → first-run setup** có card **connect with OpenTelemetry**: **create collector key** tạo khóa `events:add`, hiển thị một lần cùng các biến exporter, và hiển thị trạng thái kết nối. Bạn cũng có thể tạo khóa này trong **settings → api keys** bằng cách chọn **sending logs only** dưới **new key**.
+Trong bảng điều khiển, **home → first-run setup** có thẻ **connect with OpenTelemetry**: **create collector key** tạo khóa `events:add`, hiển thị một lần cùng với các biến exporter và hiển thị trạng thái kết nối. Bạn cũng có thể tạo một khóa dưới **settings → api keys** bằng cách chọn **sending logs only** dưới **new key**.
 
 ## Kết nối coding agent
 
-Kết nối máy của bạn với `failproofai config`, rồi chọn một agent:
+Kết nối máy của bạn bằng `failproofai config`, sau đó chọn agent:
 
 ```bash
 failproofai otel enable claude
@@ -22,13 +22,13 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-Lệnh cấu hình hỗ trợ Claude Code, Codex, và Copilot và chọn Cloud hoặc một relay được xác thực cục bộ theo thích hợp. Copilot sử dụng relay cục bộ tự động. Hãy khởi động daemon FailproofAI đã cấu hình của bạn trước khi sử dụng relay.
+Lệnh setup hỗ trợ Claude Code, Codex và Copilot và chọn Cloud hoặc một relay được xác thực cục bộ theo thích hợp. Copilot sử dụng relay cục bộ tự động. Bắt đầu daemon FailproofAI đã được cấu hình của bạn trước khi sử dụng relay.
 
-Nếu FailproofAI đã gửi bản ghi phiên của agent, thiết lập sẽ hỏi có muốn chuyển agent đó sang OTEL không. Mặc định là Không. Nếu chấp nhận, tải lên bản ghi sẽ dừng lại đối với agent đó; nó không thay đổi thực thi chính sách hoặc báo cáo từ các agent khác.
+Nếu FailproofAI đã gửi session transcripts của agent, setup sẽ hỏi có nên chuyển agent đó sang OTEL không. Mặc định là Không. Chấp nhận sẽ dừng uploads transcript cho agent đó; nó không thay đổi enforcement policy hoặc reporting từ các agent khác.
 
-## Kết nối một ứng dụng
+## Kết nối ứng dụng
 
-Sử dụng instrumentation OpenTelemetry của ứng dụng bạn với những biến môi trường này:
+Sử dụng OpenTelemetry instrumentation của ứng dụng bạn với các biến môi trường này:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-Endpoint là cơ sở OTLP của Cloud, `https://app.befailproof.ai/otel`; exporter của bạn sẽ thêm `/v1/traces`, `/v1/logs`, hoặc `/v1/metrics` vào cuối. Các biến cho từng tín hiệu riêng như `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` được sử dụng như vậy, vì vậy chúng cần đường dẫn đầy đủ, ví dụ `https://app.befailproof.ai/otel/v1/logs`.
+Endpoint là OTLP base của Cloud, `https://app.befailproof.ai/otel`; exporter của bạn thêm `/v1/traces`, `/v1/logs` hoặc `/v1/metrics` bằng chính nó. Các biến per-signal như `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` được sử dụng như-is, vì vậy chúng cần đường dẫn đầy đủ, ví dụ `https://app.befailproof.ai/otel/v1/logs`.
 
-Thay thế `<key>` bằng API key của bạn. Giữ secret ra khỏi lịch sử shell, bản ghi màn hình, và cấu hình đã được commit. Đối với máy được cấu hình, `failproofai otel env --service my-agent` in khối với khóa hiện có của nó. Kết quả của nó chứa thông tin xác thực.
+Thay thế `<key>` bằng API key của bạn. Giữ secret ra khỏi shell history, screen recordings và committed configuration. Đối với máy được cấu hình, `failproofai otel env --service my-agent` in khối với key hiện có của nó. Output của nó chứa một credential.
 
-Cloud chấp nhận xuất OTLP/HTTP cho traces, logs, và metrics, dưới dạng protobuf hoặc JSON, bao gồm các yêu cầu được nén gzip. Nó không chấp nhận OTLP/gRPC.
+Cloud chấp nhận OTLP/HTTP exports cho traces, logs và metrics, dưới dạng protobuf hoặc JSON, bao gồm các yêu cầu được nén gzip. Nó không chấp nhận OTLP/gRPC.
 
-Metrics được xác nhận để tương thích với exporter nhưng không được lưu trữ hoặc hiển thị. Các agent traces được hỗ trợ và coding-agent logs trở thành sessions; các trường agent không xuất sẽ không có.
+Metrics được thừa nhận để tương thích exporter nhưng không được lưu trữ hoặc hiển thị. Agent traces được hỗ trợ và coding-agent logs trở thành sessions; các trường agent không export sẽ vắng mặt.
 
-## Chụp text prompt
+## Capture prompt text
 
 <Warning>
-Chụp text có thể bao gồm prompts, tool arguments, và các nội dung nhạy cảm khác. `failproofai otel enable` bật tính năng này. Thêm `--no-content` để giữ chụp prompt và tool-detail bị tắt.
+Text capture có thể bao gồm prompts, tool arguments và nội dung nhạy cảm khác. `failproofai otel enable` bật nó. Thêm `--no-content` để giữ prompt và tool-detail capture tắt.
 </Warning>
 
 ```bash
@@ -56,11 +56,11 @@ failproofai otel enable claude --no-content
 failproofai otel enable codex --no-content
 ```
 
-Đối với agent bạn cấu hình thủ công, sử dụng các điều khiển chụp nội dung của chính nó:
+Đối với agent bạn cấu hình thủ công, sử dụng content-capture controls của nó:
 
 <Tabs>
   <Tab title="Claude Code">
-    Thêm những biến này vào môi trường của agent cùng với khối ứng dụng ở trên:
+    Thêm các biến này vào môi trường của agent cùng với khối ứng dụng ở trên:
 
     ```bash
     export CLAUDE_CODE_ENABLE_TELEMETRY=1
@@ -70,10 +70,10 @@ failproofai otel enable codex --no-content
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    Đặt cả hai biến nội dung thành `0` để tránh chụp prompts và tool details.
+    Đặt cả hai biến content thành `0` để tránh capturing prompts và tool details.
   </Tab>
   <Tab title="Codex">
-    Trong cấu hình người dùng Codex, sử dụng cài đặt OTEL của nó:
+    Trong user configuration của Codex, sử dụng OTEL settings của nó:
 
     ```toml
     [otel]
@@ -81,10 +81,10 @@ failproofai otel enable codex --no-content
     exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
     ```
 
-    Nội dung hội thoại Codex nằm trong logs; hãy để traces và metrics runtime nội bộ bị tắt. Codex sử dụng endpoint đầy đủ bạn cung cấp. Đặt `log_user_prompt` thành `false` để loại bỏ prompts; lệnh setup sẽ giữ nguyên `false` rõ ràng.
+    Codex conversation content nằm trong logs; để internal runtime traces và metrics vô hiệu hóa. Codex sử dụng complete endpoint bạn cung cấp. Đặt `log_user_prompt` thành `false` để bỏ prompts; lệnh setup bảo toàn `false` tường minh.
   </Tab>
   <Tab title="Gemini CLI">
-    Sử dụng cài đặt telemetry của Gemini với relay cục bộ:
+    Sử dụng telemetry settings của Gemini với local relay:
 
     ```json
     {
@@ -99,10 +99,10 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    Gemini CLI không được hỗ trợ bởi `failproofai otel enable`. Cấu hình thủ công với collector được xác thực của riêng bạn. Đặt `logPrompts` thành `false` để không chụp prompt.
+    Gemini CLI không được hỗ trợ bởi `failproofai otel enable`. Cấu hình thủ công nó với authenticated collector của chính bạn. Đặt `logPrompts` thành `false` để không capture prompt.
   </Tab>
   <Tab title="Copilot in VS Code">
-    Sử dụng các cài đặt người dùng VS Code này:
+    Sử dụng VS Code user settings này:
 
     ```json
     {
@@ -113,23 +113,23 @@ failproofai otel enable codex --no-content
     }
     ```
 
-    Chạy `failproofai otel enable copilot` để bật relay được xác thực. Đặt `captureContent` thành `false` để bỏ nội dung.
+    Chạy `failproofai otel enable copilot` để bật authenticated relay. Đặt `captureContent` thành `false` để bỏ content.
   </Tab>
 </Tabs>
 
-## Kiểm tra hoặc hoàn tác thiết lập
+## Kiểm tra hoặc hoàn tác setup
 
-Relay giữ lại telemetry qua các sự cố mạng và máy chủ tạm thời và thử lại sau khi phục hồi. Một lần từ chối `400` vĩnh viễn, bao gồm một sự kiện quá lớn để lưu trữ, yêu cầu sửa chữa payload. Relay giữ lại batch bị từ chối để kiểm tra thay vì gửi lại nhiều lần.
+Relay giữ lại telemetry thông qua các sự cố mạng tạm thời và server cũng như thử lại sau recovery. Một rejection `400` vĩnh viễn, bao gồm event quá lớn để lưu trữ, yêu cầu sửa chữa payload. Relay giữ lại batch bị từ chối để kiểm tra thay vì liên tục gửi lại nó.
 
-Sau `401` hoặc `403`, thay thế thông tin xác thực bằng khóa cấp `events:add` cho cùng một tổ chức. Kết nối lại không tự động gửi lại xuất OTLP được giữ lại bị từ chối vì thông tin xác thực; yêu cầu operator của bạn phục hồi các batch đó. Giữ chúng trong tổ chức gốc của chúng.
+Sau `401` hoặc `403`, thay thế credential bằng key cấp `events:add` cho cùng một tổ chức. Kết nối lại không tự động gửi lại OTLP exports được giữ lại bị từ chối vì credentials; hãy yêu cầu operator của bạn recover những batches đó. Giữ chúng trong tổ chức ban đầu của chúng.
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-Status phân biệt cài đặt được quản lý bởi FailproofAI và telemetry bạn cấu hình ở nơi khác. Disable sẽ khôi phục cài đặt được quản lý trước đó và lựa chọn tải lên bản ghi trước đó của agent.
+Status phân biệt settings được quản lý bởi FailproofAI với telemetry bạn cấu hình ở nơi khác. Disable khôi phục previous managed settings và previous transcript-upload choice của agent.
 
 <Card title="OpenTelemetry CLI" href="/vi/reference/otel" icon="terminal">
-  Các tùy chọn lệnh, thiết lập relay cục bộ, và khắc phục sự cố.
+  Command options, local relay setup và troubleshooting.
 </Card>

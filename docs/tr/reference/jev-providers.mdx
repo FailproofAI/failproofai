@@ -1,53 +1,53 @@
 ---
 title: "Jev sağlayıcıları ve kendi anahtarınızla kurulum"
-description: "Sağlayıcı uç noktaları, model kimlikleri, yapılandırma ve kendi anahtarınızla canlı Jev politikası incelemesi için hata davranışı."
+description: "Sağlayıcı uç noktaları, model kimlikleri, yapılandırma ve kendi anahtarınızla canlı Jev politikası incelemesi için başarısızlık davranışı."
 icon: "key-round"
 ---
 
-Bu, kendi anahtarınızla [Jev politikaları](/tr/policies/jev) için sağlayıcı ve yapılandırma referansıdır. Regex politikaları dizelerle eşleşir. `rm -rf build/` ile `rm -rf ~` arasındaki farkı anlayamaz, bu nedenle bir yerde çok fazla, başka bir yerde çok az şeyi engeller. **Jev**, TypeSafe'in sınıflandırıcısı, çağrıyı aslında ne istediğinize karşı okur ve bunu tek bir hızlı istekte bir dizi evet/hayır sorusuna yanıt verir.
+Bu, [Jev politikaları](/tr/policies/jev) için kendi anahtarınızla sağlayıcı ve yapılandırma referansıdır. Regex politikaları dizgileri eşleştirir. `rm -rf build/` ile `rm -rf ~` arasındaki farkı anlayamazlar, bu nedenle bir yerde çok fazla, başka bir yerde çok az engelleme yapılır. **Jev**, TypeSafe'in sınıflandırıcısı, çağrıyı aslında ne istediğinize karşı okur ve bunu tek hızlı bir istekte bir dizi evet/hayır sorusuna yanıt verir.
 
-Kendi Jev uç noktanız ve anahtarınız yapılandırıldığında, Failproof AI her araç çağrısı hakkında Jev'e regex politikalarının **yanında** sorar, hiçbir zaman onların yerine değil:
+Kendi Jev uç noktanız ve anahtarınız yapılandırıldığında, Failproof AI regex politikalarının **yerine değil, yanında** her araç çağrısı hakkında Jev'e sorar:
 
-- **Zor** bir politikanın reddi nihai bir kararıdır. Jev bunu iptal edemez. İnceleme için açıkça işaretlenmemiş ve bunu kapsayan Jev kontrolleriyle adlandırılmamış bir politika zor bir kararıdır, bu nedenle hiçbir şey söylemeyen özel, paket veya Bulut politikası zor, her zaman açık olan kendi kendini koruma koruması her zaman zordur.
-- **İncelenebilir** bir politikanın reddi iptal edilebilir, ancak yalnızca Jev'e o politikanın kapsadığı tam endişe hakkında sorulduğunda ve "burada bir şey yok" veya "kullanıcı bunu istedi" yanıt verdiğinde. Endişeyi gerçek bulan ve kullanıcı çağrıyı istemediğinde bir kontrol, reddi tutar — kendi kararı yalnızca bir uyarı olsa bile, çünkü bir araç çağrısından önce bir uyarı aracıyı durdurmaz. Ve eğer o kontrol reddedebilecek bir kontrol ise (gizli ifşa, kimlik bilgisi çıkartma, yıkıcı silme, …), o çağrıda hiçbir şey temizlenmez.
-- Blok yine de **uyarı** haline gelebilir: çağrı sizin verdiğiniz görevin bir adımı ve daha ileri gitmediyse: Jev kendi reddini bir uyarıya yumuşatır ve bu uyarı — çağrıyla tam olarak neyin yanlış olduğunu adlandırır — politikanın bloğunun yerini alır.
-- Jev ayrıca hiçbir regex'in açıklamadığı zarar için kendi kendine uyarabilir veya reddedebilir.
-- Jev yanıt veremezse (zaman aşımı, hız sınırı, sunucu hatası, kredi yok, beklenmeyen model sürümü), bu çağrı regex sonucunu alır, Jev olmaksızın tam olarak olduğu gibi.
-- Jev hiçbir zaman bir çağrıyı politikalarınız yalnızca tarafından daha izin verici hale getirmez, bunu tamamını okumadığı ve tam endişe hakkında sorulmadığı sürece. Daha az bir şey — tamamında gönderilemeyecek kadar büyük bir çağrı, şüpheli enjeksiyon — izinleri geri çeker ve her reddi tutar.
+- Bir **hard** politikanın deny'si kesindir. Jev bunu temizleyemez. Her politika, açıkça gözden geçirilebilir olarak işaretlenmediği ve onu kapsayan Jev kontrolleri adlandırılmadıkça hard'dır, bu nedenle hiçbir şey söylemeyen özel, pack veya Cloud politikası hard'dır ve daima açık olan kendi kendini koruma guardı her zaman hard'dır.
+- Bir **gözden geçirilebilir** politikanın deny'si temizlenebilir, ancak yalnızca Jev'in o politikanın kapsadığı tam endişe hakkında sorulduğu ve "burada hiçbir şey yok" veya "kullanıcı bunu istedi" yanıtı verdiği zaman. Endişeyi gerçek bulan bir kontrol, kullanıcı çağrıyı istemediğinde deny'yi tutarsa — kendi kararı yalnızca bir uyarı olsa bile, çünkü bir araç çağrısından önce bir uyarı acenteyi durdurmaz. Ve o kontrol deny yapabilecek türdense (gizli sızıntı, kimlik bilgisi sızdırma, yıkıcı silme, …), o çağrıda hiçbir şey temizlenmez.
+- Çağrı size verdiğiniz görevin bir adımı olduğunda ve daha ileri gitmediğinde bir blok yine de **uyarı** haline gelebilir: Jev kendi deny'sini bir uyarıya yumuşatır ve bu uyarı — çağrıyla tam olarak neyin yanlış olduğunu adlandırarak — politikanın bloğunun yerini alır.
+- Jev ayrıca hiçbir regex'in tanımlamadığı zarar için kendi başına uyarı veya deny yapabilir.
+- Jev cevap veremezse (zaman aşımı, hız sınırı, sunucu hatası, kredi yok, beklenmeyen model sürümü), o çağrı regex sonucunu alır, tam olarak Jev'siz olduğu gibi.
+- Jev, bütün çağrıyı okumadıkça ve tam endişe hakkında sorulmazsa bir çağrıyı politikalarınız kadar izin verici hale getirmez. Daha az bir şey — gönderilemeyecek kadar büyük bir çağrı, şüpheli bir enjeksiyon — temizliği çeker ve her deny'yi tutar.
 
 <Note>
-Jev yapılandırması olmadan hiçbir şey değişmez: kancalar regex politikalarını her zaman olduğu gibi çalıştırır. Yapılandırma tamamen bir seçimdir.
+Jev konfigürasyonu olmadan hiçbir şey değişmez: hooklar regex politikalarını her zaman olduğu gibi çalıştırır. Konfigürasyon tüm opt-in'dir.
 </Note>
 
 <Tip>
-FailproofAI Bulutunda mı? Kendi anahtarınıza ihtiyacınız yok: `jev:evaluate` taşıyan bir anahtarla bağlı bir makine, kuruluşunuzun planında Jev'i kullanabilir. Bkz. [FailproofAI Bulut aracılığıyla Jev](/tr/reference/jev-cloud).
+FailproofAI Cloud'da mı? Kendi bir anahtarınıza ihtiyacınız yok: `jev:evaluate` ile bağlı bir makine kuruluşunuzun planında Jev'i kullanabilir. [Jev through FailproofAI Cloud](/tr/reference/jev-cloud) bölümüne bakın.
 </Tip>
 
 ## Başlamadan önce
 
-**failproofai 1.0.8-beta.0 veya sonraki sürüm** yükleyin ve kancalarını aracının çalıştığı makinede [desteklenen bir donanım](/tr/reference/harnesses) ile takın. Bu yeni bir makineyse [hızlı başlangıç](/tr/start/quickstart) sayfasını izleyin veya Cloud kullanmıyorsanız [yerel uygulama ayarları](/tr/start/setup#enforce-locally) sayfasını izleyin. `failproofai --version` ile yüklenen CLI'yi kontrol edin.
+**failproofai 1.0.8-beta.0 veya sonrası** yükleyin ve acenteyi çalıştıran makinede [desteklenen bir harness](/tr/reference/harnesses)'a kancalarını takın. Bu yeni bir makineyse [hızlı başlangıç](/tr/start/quickstart) yapın, veya Cloud kullanmıyorsanız [yerel zorlama ayarını yapın](/tr/start/setup#enforce-locally). `failproofai --version` ile yüklü CLI'yi kontrol edin.
 
-Aşağıdan bir sağlayıcıdan API anahtarı alın veya uyumlu bir uç nokta ve onun anahtarını hazırlamış olun. Jev, `PreToolUse` veya `PermissionRequest` noktasındaki adlandırılmış araç çağrılarını gözden geçirir. Kendi kararını verebilir, ancak mevcut politika reddini temizlemek ayrıca yüklü bir [incelenebilir](/tr/policies/authority) işaretiyle politika gerektirir. Zor politika redleri nihai kalır.
+Aşağıdaki bir sağlayıcıdan API anahtarı alın, veya uyumlu bir uç nokta ve onun anahtarını hazırlamış olun. Jev, `PreToolUse` veya `PermissionRequest` kapısında adlandırılmış araç çağrılarını gözden geçirir. Kendi kararını verebilir, ancak mevcut bir politika deny'sini temizlemek aynı zamanda yüklü bir [gözden geçirilebilir](/tr/policies/authority) işaretli politika gerektirir. Hard politika deny'leri kesindir.
 
-## Sağlayıcı seçin
+## Bir sağlayıcı seçin
 
-Jev beş rota aracılığıyla erişilebilir. Bunlardan biri için bir anahtar getirin.
+Jev beş rota aracılığıyla erişilebilir. Bunlardan herhangi biri için bir anahtar getirin.
 
-| Sağlayıcı | `--provider` | Uç Nokta | Varsayılan Model | Notlar |
+| Sağlayıcı | `--provider` | Uç Nokta | Varsayılan model | Notlar |
 | --- | --- | --- | --- | --- |
-| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Tam sürüm sabitleme. |
-| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | İstekler yalnızca sıfır veri saklama uç noktalarına yönlendirilir, başka bir sağlayıcıya geri dönüş olmaksızın. `typesafe/jev-1.13-20260917` gibi tarihli bir sürümü bildirir. |
+| TypeSafe | `typesafe` | `api.typesafe.ai/v1/systemone` | `jev-1.13.0` | Tam sürüm pini. |
+| OpenRouter | `openrouter` | `openrouter.ai/api/v1/systemone` | `typesafe/jev-1.13` | İstekler yalnızca sıfır veri saklama uç noktalarına yönlendirilir, başka bir sağlayıcıya geri dönüş olmaksızın. `typesafe/jev-1.13-20260917` gibi tarihli bir sürüm bildirir. |
 | Vercel AI Gateway | `vercel` | `ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Jev'i yalnızca bir takma adla adlandırır, bu nedenle cevaplayan sürüm doğrulanmamış olarak kaydedilir. |
-| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | `--account-id` gerektirir. HTTP 429 yapılmadan önce anahtar başına saniyede yaklaşık altı çağrı ölçüldü. |
-| Kendi uç noktanız | `custom` | `<base-url>/systemone` | `jev-1.13.0` | TypeSafe'in istek gövdesini kabul eden ve cevaplayan modeli bildiren herhangi bir uç nokta. Yalnızca `https`; yerel test için loopback ana bilgisayarına (`localhost`, `127.0.0.1`, `::1`) düz `http` kabul edilir. |
+| Cloudflare Workers AI | `cloudflare` | `api.cloudflare.com/client/v4/accounts/<id>/ai/run` | `typesafe/jev` | `--account-id` gerektirir. HTTP 429'dan önce saniye başına yaklaşık altı çağrı ölçüldü. |
+| Kendi uç noktanız | `custom` | `<base-url>/systemone` | `jev-1.13.0` | TypeSafe'in istek gövdesini kabul eden ve hangi modelin yanıt verdiğini bildiren herhangi bir uç nokta. Yalnızca `https`; yerel test için loopback ana bilgisayarına (`localhost`, `127.0.0.1`, `::1`) düz `http` kabul edilir. |
 
 <Warning>
-Vercel'in kendi anahtarını getir özelliğiyle başarısız bir istek sessizce Vercel'in kimlik bilgileriyle yeniden denenir. Her çağrının yalnızca kendi TypeSafe hesabınızda faturalandırılması ve görülmesi gerekiyorsa, TypeSafe'i doğrudan kullanın.
+Vercel'in kendi get-your-own-key özelliğiyle, başarısız bir istek sessizce Vercel'in kimlik bilgileriyle yeniden denenir. Eğer her çağrının yalnızca kendi TypeSafe hesabınıza faturalandırılması ve görülmesi gerekiyorsa, TypeSafe'i doğrudan kullanın.
 </Warning>
 
-## Ayarlayın
+## Ayarla
 
-Bir komut, uç nokta ve anahtar. Mevcut politikalar çağrıları karar vermeye devam ederken Jev'in kararlarını inceleyebilmeniz için `observe` modunda başlayın:
+Bir komut, uç nokta ve anahtar. Mevcut politikalar çağrıları karar verirken Jev'in kararlarını inceleyebilmeniz için `observe` modunda başlayın:
 
 ```bash
 failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
@@ -55,27 +55,27 @@ failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/
 
 ### URL sağlayıcıyı seçer
 
-Sağlayıcıyı adlandırmanız gerekmez: URL'nin **ana bilgisayarı** hangisidir.
+Sağlayıcıyı adlandırmanız gerekmez: URL'nin **host'u** hangisidir.
 
-| URL Ana Bilgisayarı | Sağlayıcı | Ayrıca Gerekli |
+| URL host | Sağlayıcı | Ayrıca gereken |
 | --- | --- | --- |
 | `api.typesafe.ai` | `typesafe` | — |
 | `openrouter.ai` | `openrouter` | — |
 | `ai-gateway.vercel.sh` | `vercel` | — |
 | `api.cloudflare.com` | `cloudflare` | `--account-id <32-hex-account-id>` |
-| başka herhangi bir ana bilgisayar | `custom` | — verdiğiniz URL temel URL'dir |
+| başka herhangi bir host | `custom` | — verdiğiniz URL temel URL'dir |
 
 Bundan üç şey çıkar:
 
-- **Sağlayıcının kendi API'sine işaret eden URL geçersiz kılınma yazılmaz.** `--url https://api.typesafe.ai/v1`, `--provider typesafe` olacağı tam yapılandırmayı üretir. Bilinen bir sağlayıcıda farklı bir yol veya ana bilgisayar verin ve temel URL olarak depolanır, `--base-url` depolardı.
-- **`--provider` yine çıkarımı geçersiz kılar**, bu, kendi ana bilgisayarınızda bir sağlayıcının API'sine konuşan bir proxy'ye nasıl ulaşacağınızdır: `--url https://jev-proxy.internal/v1 --provider typesafe`.
-- **Ana bilgisayarla çelişen `--provider` reddedilir**, tahmin edilmez. `--provider openrouter --url https://api.typesafe.ai/v1` hiçbir şey yazmaz ve neden söyler: ikisi de anahtarınızın nereye gönderilmek üzere olduğu konusunda uyuşmaz. Aynı çift `jev setup --base-url` ve panonun Jev ayarlarından reddedilir. (`--provider custom` bir çelişki değildir — "bu URL'yi kendisi olarak işle" anlamına gelir — Cloudflare'in ana bilgisayarında dışında, özel bir rota ulaşamayacağı hesaba özel uç noktaya.)
+- **Sağlayıcının kendi API'sini yazan bir URL hiçbir geçersiz kılmayı yazmaz.** `--url https://api.typesafe.ai/v1` tam olarak `--provider typesafe` sahip olacağı yapılandırmayı üretir. Bilinen bir sağlayıcıda farklı bir yol veya host verin ve temel URL olarak depolanır, `--base-url` depolardı.
+- **`--provider` yine de tahmini geçersiz kılar**, bu, bir sağlayıcının API'sini konuşan bir proxy'ye kendi ana bilgisayarınızdan ulaşmanın yoludur: `--url https://jev-proxy.internal/v1 --provider typesafe`.
+- **Ana bilgisayarla çelişen bir `--provider` reddedilir**, tahmin edilmez. `--provider openrouter --url https://api.typesafe.ai/v1` hiçbir şey yazmaz ve neden olduğunu söyler: iki yazım anahtarınızın nereye gönderileceği konusunda anlaşmaz. Aynı çift `jev setup --base-url`'dan ve panonun Jev ayarlarından reddedilir. (`--provider custom` bir çelişki değildir — "bu URL'yi kendisi olarak işle" anlamına gelir — Cloudflare'in host'u hariç, özel bir rota erişemez.)
 
-`--url`, yapılandırma dosyasındaki `baseUrl` ile tam olarak doğrulanır ve aynı sözcüklerle reddedilir: `https` veya loopback ana bilgisayarına (`localhost`, `127.0.0.1`, `::1`) herhangi bir modda düz `http`. Risk: hiçbir şey bir loopback sunucusunu yetkilendirmez, bu nedenle aşağı olup bittiyken makinedeki başka bir yerel süreç onun yerine cevap verebilir; yerel test dışında `https` kullanın.
+`--url`, yapılandırma dosyasındaki `baseUrl` gibi doğrulanır ve aynı sözcüklerle reddedilir: `https`, veya herhangi bir modda loopback ana bilgisayarına (`localhost`, `127.0.0.1`, `::1`) düz `http`. Risk: hiçbir şey bir loopback sunucusunun kimliğini doğrulamaz, bu nedenle aşağıdauzayken başka bir yerel işlem bağlantı noktasını alıp yanıt verebilir; yerel test dışında `https` kullanın.
 
 ### Anahtar
 
-`--key-stdin` ile aktarın veya komutu onsuz bir terminalde çalıştırın ve anahtarı maskelenmiş bir istemde yapıştırın. Her iki şekilde de doğrudan yapılandırma dosyasına girer ve hiçbir zaman geri yazdırılmaz.
+`--key-stdin` ile pipe yapın, veya komutu bir terminalinde olmadan çalıştırın ve anahtarı maskeli bir istemde yapıştırın. Her iki şekilde de doğrudan yapılandırma dosyasına gider ve asla geri yazdırılmaz.
 
 <Tabs>
   <Tab title="TypeSafe">
@@ -100,30 +100,30 @@ Bundan üç şey çıkar:
       --account-id <32-hex-account-id> --mode observe --key-stdin < ~/cloudflare.token
     ```
   </Tab>
-  <Tab title="Özel">
+  <Tab title="Custom">
     ```bash
     failproofai jev --url https://jev.internal.example.com/v1 --mode observe --key-stdin < ~/jev.key
     ```
   </Tab>
 </Tabs>
 
-`failproofai jev setup` aynı bayrakları alır ve tümünün uzun biçimidir: `setup --provider <kind>` sağlayıcıyı URL yerine adlandırmayı tercih ettiğiniz yerde.
+`failproofai jev setup` aynı bayrakları alır ve hepsi için uzun formdur: `setup --provider <kind>` URL'yi adlandırmak yerine sağlayıcıyı adlandırmayı tercih ederseniz.
 
 ### `--token` ve maliyeti
 
-`--token <token>` anahtarı komut satırına koyar, bu bir makineyı yapılandırmanın en hızlı yoludur ve anahtarı yapılandırma dosyası dışında herhangi bir yere bırakan tek yazımıdır:
+`--token <token>`, anahtarı komut satırına koyar; bu, bir makineyi yapılandırmanın en hızlı yoludur ve anahtarı yapılandırma dosyası dışında herhangi bir yerde bırakan tek yazımdır:
 
 ```bash
 failproofai jev --url https://openrouter.ai/api/v1 --token <token>
 ```
 
 <Warning>
-Bir komut satırı bağımsız değişkeni daha sonra kabuğunuzun geçmiş dosyasında olacak ve komut çalışırken `/proc` öğesinden siz tarafından çalıştırılan her şey tarafından okunabilecek olan işlem listesinde — `--token` kullanıldığında `setup` her seferinde bunu söyler. Paylaşılan bir makinede, kaydedilen bir oturumda veya geçmiş dosyasının eşitlendiği herhangi bir yerde `--key-stdin`'i tercih edin; bu şekilde geçirdiğiniz anahtarı döndürün eğer önemliyse.
+Bir komut satırı argümanı daha sonra kabuk geçmiş dosyasında olur ve komut çalışırken işlem listesinde olur — sizin çalıştırdığınız her şey tarafından `/proc`'dan okunabilir. `setup` `--token` kullanıldığında bunu her seferinde söyler. Paylaşılan bir makinede, kaydedilen bir oturumda veya geçmiş dosyasının senkronize edildiği her yerde `--key-stdin` tercih edin; bu şekilde geçen bir anahtarı döndürün.
 </Warning>
 
 `--token`, `--key-stdin` ve `--key-from-env` birbirini dışlar: birini verin.
 
-Ardından anahtarı, uç noktayı ve Jev'in hangi sürümünü cevapladığını kontrol etmek için küçük bir canlı istek gönderin:
+Ardından anahtarı, uç noktayı ve Jev'in hangi sürümünün yanıt verdiğini kontrol etmek için küçük bir canlı istek gönderin:
 
 ```bash
 failproofai jev test
@@ -138,9 +138,9 @@ failproofai jev test
   latency       523 ms — within the 3000 ms timeout
 ```
 
-`jev test`, yanıt zaman aşımından sonra geldiğinde (her kanca regex'e `timeout` olarak geri dönerdi) veya kontrol sorusunu yanlış yanıtladığında 1'i çıkar ve başlığında bunu söyler.
+`jev test`, yanıt zaman aşımından sonra geldiğinde (her hook `timeout` olarak regex'e geri döner) veya soru doğru yanıtlanmadığında 1 ile çıkar ve başlığında bunu söyler.
 
-Kancalar her araç çağrısı üzerinde yapılandırmayı okur, bu nedenle sonrakine uygulanır. İşin başında veya sonunda yeniden başlatılacak bir şey yoktur.
+Hooklar her araç çağrısında yapılandırmayı okurlar, bu nedenle sonrakinden itibaren uygulanır. Daemon'la veya olmadan yeniden başlatılacak hiçbir şey yoktur.
 
 ## Ne yaptığını kontrol edin
 
@@ -149,15 +149,15 @@ failproofai jev status
 failproofai jev status --json
 ```
 
-`status` sağlayıcı, uç nokta, model, mod, yapılandırma dosyası ve onun izinlerini gösterir ve hiçbir zaman anahtarı göstermez. Altında son etkinliği özetler: Jev kaç çağrı değerlendirdi, ne sıklıkla regex'e geri döndü ve neden, gecikme süresi ve incelenebilir politikalardan hangileri temizledi.
+`status`, sağlayıcı, uç nokta, model, mod, yapılandırma dosyası ve izinlerini gösterir, hiçbir zaman anahtarı göstermez. Altında son etkinliği özetler: Jev kaç çağrıyı değerlendirdi, ne sıklıkta regex'e geri döndü ve neden, gecikme süresi ve hangi gözden geçirilebilir politikaları temizledi.
 
 ## Gerçek bir çağrıyı doğrulayın
 
-Kılavuzlu aracıda yeni bir oturum başlatın. Dosya okuma aracını `README.md` üzerinde kullanmasını ve başlığı bildirmesini isteyin. Oturumun o araç çağrısını içerdiğini doğrulayın, ardından `failproofai jev status` komutunu tekrar çalıştırın: son değerlendirilen çağrı sayısı artmalıdır. [Yerel pano](/tr/reference/local-dashboard#review-policy-activity) içindeki **Politikalar → Etkinlik** sayfasını açın ve çağrının Jev kararını ve modunu inceleyin. Gözlem modunda, politika sonucu çağrıyı karar vermeye devam eder. Bir temizleme yalnızca incelenebilir bir politika eşleşirse ve Jev her adlandırılmış kontrolü temizlerse görünür; sıradan bir okuma temizlenecek politikaya sahip olmayabilir.
+Kancalı acentede yeni bir oturum başlatın. Dosya okuma aracını `README.md`'de kullanmasını ve başlığı bildirmesini isteyin. Oturumun bu araç çağrısını içerdiğini doğrulayın, ardından `failproofai jev status`'u yeniden çalıştırın: son değerlendirilen çağrı sayısı artmalıdır. [Yerel pano](/tr/reference/local-dashboard#review-policy-activity)da **Politikalar → Etkinlik**'i açın, çağrının Jev kararını ve modunu kontrol edin. Observe modunda, politika sonucu çağrıyı karar verir. Temizlik yalnızca gözden geçirilebilir bir politika eşleşirse ve Jev her adlandırılmış kontrolü temizlemişse görünür; adi bir okuma temizlemesi gereken bir politikaya sahip olmayabilir.
 
-## Gözlem Modu
+## Observe modu
 
-`enforce` varsayılandır. Jev'i herhangi bir kararı değiştirmesine izin vermeden izlemek için `observe` öğesine geçin: Jev yine de sorulur ve onun kararları kaydedilir, ancak regex sonucu uygulanan şeydir.
+`enforce` varsayılandır. Jev'i herhangi bir kararı değiştirmesine izin vermeden izlemek için `observe`'e geçin: Jev'e yine de sorulur ve kararları kaydedilir, ancak uygulanacak olanı regex sonucudur.
 
 ```bash
 failproofai jev setup --mode observe
@@ -165,13 +165,13 @@ failproofai jev setup --mode enforce
 failproofai jev setup --mode off
 ```
 
-`off` yapılandırmayı tutar — uç noktayı ve anahtarı — ve Jev'e sormayı durdurur: kancalar regex politikalarını yapılandırma olmaksızın tam olarak çalıştırır ve `failproofai jev status` "off (switched off)" der. `--mode observe` veya `--mode enforce` ile geri dönün.
+`off` yapılandırmayı tutar — uç nokta ve anahtar — ve Jev'e sorulmasını durdurur: hooklar regex politikalarını yapılandırma olmadan olduğu gibi çalıştırır ve `failproofai jev status` "off (switched off)" olarak söyler. `--mode observe` veya `--mode enforce` ile geri geçin.
 
-Aynı sağlayıcı için yeniden çalıştırılan `setup` depolanan anahtarı tutar, bu nedenle mod anahtarı bir bayraktır. Sağlayıcı değiştirmek baştan başlar ve o sağlayıcının anahtarını sorar. Farklı bir ana bilgisayara istekleri taşıyan `--base-url` da öyle: depolanan anahtar yalnızca verildiği ana bilgisayara veya sağlayıcının kendi API'sine gönderilir.
+Aynı sağlayıcı için `setup`'ı yeniden çalıştırmak depolanan anahtarı tutar, bu nedenle mod değişimi bir bayraktır. Sağlayıcı değişimi yeniden başlar ve o sağlayıcının anahtarını sorar. Istekler farklı bir host'a hareket ettirecek bir `--base-url` de öyle: depolanan anahtar yalnızca verildiği host'a veya sağlayıcının kendi API'sine gönderilir.
 
-## Yapılandırma Dosyası
+## Yapılandırma dosyası
 
-Her şey bir dosyada yaşar, `~/.failproofai/jev.json`, `setup` tarafından yazılır:
+Her şey `~/.failproofai/jev.json` tek dosyasında yaşar, `setup` tarafından yazılır:
 
 ```json
 {
@@ -185,91 +185,91 @@ Her şey bir dosyada yaşar, `~/.failproofai/jev.json`, `setup` tarafından yaz�
 
 | Alan | Anlam |
 | --- | --- |
-| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` veya `custom` — veya `failproofai`, bunun anahtarı bu dosya yerine FailproofAI Bulut bağlantısından gelir (bkz. [FailproofAI Bulut aracılığıyla Jev](/tr/reference/jev-cloud)). |
+| `provider` | `typesafe`, `openrouter`, `vercel`, `cloudflare` veya `custom` — veya `failproofai`, kimin anahtarı bu dosya yerine FailproofAI Cloud bağlantısından gelir ([FailproofAI Cloud aracılığıyla Jev](/tr/reference/jev-cloud) bkz.). |
 | `apiKey` | `Authorization: Bearer <key>` olarak gönderilir. |
-| `baseUrl` | `custom` için gerekli; aksi takdirde sağlayıcının API tabanını değiştirir. `https` olmalıdır. `localhost` için düz `http`, yalnızca `mode: observe` ile kabul edilir: hiçbir şey bir yerel bağlantı noktasını yetkilendirmez, bu nedenle temkiniz indiğinde makinedeki başka bir süreç, yargılanmakta olan aracı da içererek onun yerine cevap verebilir. |
-| `accountId` | Yalnızca Cloudflare: 32 küçük harf hex karakter. |
-| `model` | Sağlayıcının varsayılan model kimliğini değiştirir. Sürümü olan bir kimlik Jev 1.13'ü adlandırmalıdır. API anahtarı gibi görünen bir değer reddedilir (ve geri yazdırılmaz), bu nedenle `--model`'e yapıştırılan bir anahtar asla depolanmaz veya model olarak gönderilmez. |
+| `baseUrl` | `custom` için gerekli; aksi takdirde sağlayıcının API tabanını değiştirir. `https` olmalı. Loopback ana bilgisayarına (`localhost`, `127.0.0.1`, `::1`) düz `http` yalnızca `mode: observe` ile kabul edilir: hiçbir şey bir yerel port'ı doğrulamaz, bu nedenle proxy'niz aşağıdayken makine üzerindeki başka herhangi bir işlem, hatta yargılanan agen, yerine cevap verebilir. |
+| `accountId` | Yalnızca Cloudflare: 32 küçük heksadesimal karakter. |
+| `model` | Sağlayıcının varsayılan model kimliğini değiştirir. Sürümü olan bir kimlik Jev 1.13'ü adlandırmalıdır. API anahtarı gibi görünen bir değer reddedilir (ve geri tekrar edilmez), bu nedenle `--model`'e yapıştırılan bir anahtar hiçbir zaman depolanmaz veya model olarak gönderilmez. |
 | `timeoutMs` | Bir araç çağrısının regex sonucunu kullanmadan önce Jev'i beklemesi gereken süre. 100–10000, varsayılan 3000. |
 | `mode` | `enforce` (varsayılan), `observe` veya `off` (yapılandırmayı tut, Jev çalıştırma). |
 
 Üç kural bunu korur:
 
-- **Yalnızca sahip.** `0600` izinleriyle yazılır. Başka bir kullanıcı veya grup tarafından okunabilecek veya yazılabilecek bir kopya **reddedilir** ve kancalar `chmod 600 ~/.failproofai/jev.json` çalıştırana veya tekrar `setup` kadar regex'e geri dönerler. Dizin de kontrol edilir: `~/.failproofai` başka kimse tarafından **yazılabilir** olmamalıdır, çünkü orada yazabilen kişi kendi izinlerinin ne olursa olsun dosyayı değiştirebilir. `setup` bulursa bu yazma bitlerini kapatır. `failproofai jev status` yapılandırmanın ne zaman reddedildiğini söyler ve dosyanın adlandırdığı uç noktayı gösterir: başkası değiştirmiş olabilir, bu nedenle `chmod` yapmadan önce sizin olduğunu kontrol edin. Böyle bir dosyada `setup` yeniden çalıştırmak depolanan anahtarını yalnızca sağlayıcının kendi API'sine taşır; adlandırdığı başka herhangi bir uç nokta anahtarı yeniden gerektirir (`--key-stdin`) veya `--base-url default` istekleri sağlayıcıya geri göndermek için.
-- **Yalnızca küresel.** Bir depo Jev'i açamaz, başka bir uç noktaya işaret etmez veya modelini seçemez: bir proje içindeki `.failproofai/jev.json` yoksayılır ve sağlayıcı, URL, model ve hesap kimliği yalnızca bu dosyadan okunur — ortamdan asla, bir depo'nun aracı ayarları ayarlayabilir. (`FAILPROOFAI_HOME` bunun etrafında değildir: tüm failproofai dizinini, politikalarınızı da içererek hareket ettirir, Jev'i kendi başına yeniden yönlendirir.) |
-- **Yalnızca anahtar ortamdan gelebilir.** Dosyada `apiKey` yoksa, `FAILPROOFAI_JEV_API_KEY` bu oturum için bunu sağlar (`setup --key-from-env` böyle bir dosya yazılır). Dosyanın tuttuğu anahtarı hiçbir zaman değiştirir ve onsuz Jev'i açamaz. Değişken ayarlanmazsa, Jev o kabuk için basitçe kapalıdır: `failproofai jev status` bunu söyler, 0 ile çıkar ve yapılandırmayı yalnız bırakır (`status --json` `"reason": "no-env-key"` ile `"status": "key-missing"` bildirir). `failproofaid` arka plan programı kabuğunuzun ortamını görmez, bu nedenle `failproofai config` ile kurulmuş bir makinede, anahtarı dosyada tutun.
+- **Yalnızca sahip.** `0600` izinleriyle yazılır. Başka bir kullanıcı veya grup tarafından okunabilen veya yazılabilen bir kopya **reddedilir** ve hooklar `chmod 600 ~/.failproofai/jev.json` çalıştırana veya tekrar `setup` kadar regex'e geri döner. Dizin de kontrol edilir: `~/.failproofai` başka hiç kimse tarafından **yazılabilir** olmamalı, çünkü ora yazabilen her kim dosyayı kendi izinleri ne olursa olsun değiştirebilir. `setup` bunları bulursa yazma bitlerini çıkarır. `failproofai jev status` bir yapılandırma reddedildiğinde ve dosyanın adlandırdığı uç noktayı gösterir: başka birisi bunu değiştirmiş olabilir, bu nedenle `chmod` yapmadan önce sizin olduğunu kontrol edin. Böyle bir dosyada `setup`'ı yeniden çalıştırmak depolanan anahtarı yalnızca sağlayıcının kendi API'sine taşır; adlandırdığı başka herhangi bir uç nokta anahtarı yeniden gerektirir (`--key-stdin`), veya istekleri sağlayıcıya geri göndermek için `--base-url default`.
+- **Yalnızca global.** Bir depo Jev'i açamaz, başka bir uç noktaya işaret etmez veya modelini seçemez: bir projenin içindeki `.failproofai/jev.json` yoksayılır ve sağlayıcı, URL, model ve hesap kimliği yalnızca bu dosyadan okunur — hiçbir zaman ortamdan, depo ajent ayarları ayarlayabilir. (`FAILPROOFAI_HOME` bunun etrafından değildir: bütün failproofai dizinini, politikalarınızı da içeri alarak taşır, Jev'i kendi başına yönlendirmek yerine.)
+- **Anahtarın yalnızca ortamdan gelmesi olabilir.** Dosyada `apiKey` yoksa, `FAILPROOFAI_JEV_API_KEY` bu oturum için bunu tedarik eder (`setup --key-from-env` böyle bir dosya yazar). Hiçbir zaman dosyanın tuttuğu bir anahtarın yerine geçmez ve dosya olmadan Jev'i açamaz. Değişkenin ayarlanmadığı yerde, Jev yalnızca o kabuk için kapalıdır: `failproofai jev status` öyle söyler, 0 ile çıkar ve yapılandırmayı yalnız bırakır (`status --json` `"reason": "no-env-key"` ile `"status": "key-missing"` bildirir). `failproofaid` daemon kabuk ortamınızı görmez, bu nedenle `failproofai config` ile ayarlanmış bir makinede, anahtarı dosyada tutun.
 
-## Hangi Jev Cevaplandı
+## Hangi Jev cevap verir
 
-Failproof AI'nın karar eşikleri Jev 1.13 üzerinde kalibre edildi, bu nedenle bir yanıt yalnızca o ailelerden geldiğinde kullanılır: `jev-1.13.x` veya OpenRouter'ın `typesafe/jev-1.13-<date>`. Bir sağlayıcı Jev'i yalnızca bir takma adla adlandırdığında ve sürüm bildirmediğinde (Vercel ve Cloudflare bildirmediğinde), yanıt kullanılır ve doğrulanmamış olarak kaydedilir. Özel bir uç nokta, cevaplayan modeli bildirmelidir; tek istisna, bunu yapılandırdığınız sürümlü olmayan bir `--model` adıdır, bu, geri yanıtlanır, aynı şekilde doğrulanmamış olarak kaydedilir. Başka bir sürüm bildiren veya özel bir yanıt bildirmeyen bir yanıt kullanılmaz: o çağrı `model-mismatch` nedeniyle regex'e geri döner.
+Failproof AI'nın karar eşikleri Jev 1.13 üzerinde kalibre edildi, bu nedenle bir yanıt yalnızca o ailelerden geldiğinde kullanılır: `jev-1.13.x` veya OpenRouter'ın `typesafe/jev-1.13-<date>`. Bir sağlayıcı Jev'i yalnızca bir takma ad tarafından adlandırdığında ve sürüm bildirmediğinde (Vercel ve Cloudflare söylemediğinde), yanıt kullanılır ve doğrulanmamış olarak kaydedilir. `custom` uç nokta yanıt veren modeli bildirmelidir; tek istisna, konfigüre ettiğiniz ve geri yankılanan sürümsüz `--model` adıdır, aynı şekilde doğrulanmamış olarak kaydedilir. Başka herhangi bir sürümü bildiren veya `custom` hiçbirini bildirmeyen bir yanıt kullanılmaz: o çağrı regex'e geri döner, `model-mismatch` nedeniyle.
 
-## Jev Yanıt Veremediğinde
+## Jev cevap veremediğinde
 
 Bunların her biri o çağrı için regex sonucuna geri döner ve nedeniyle kaydedilir, `failproofai jev status` toplamları:
 
 | Neden | Sebep |
 | --- | --- |
 | `timeout` | `timeoutMs` içinde yanıt yok. |
-| `http-429` | Sağlayıcı anahtarı hız sınırlandırması yaptı. |
-| `rate-limited` | Failproof AI'nın kendi sınırlayıcısı gönderilmeden önce çağrıyı tuttu: saniyede 5 istek, 5'e kadar patlamalarında ve sağlayıcı `429` yanıt verdikten sonra bir an için hiçbiri. Sağlayıcı değil. |
-| `http-500`, `http-502`, `http-503`, … | Sağlayıcıda sunucu hatası. Kesin durum kaydedilir. |
+| `http-429` | Sağlayıcı anahtarı hız sınırlandırdı. |
+| `rate-limited` | Failproof AI'nın kendi sınırlayıcısı gönderilmesinden önce çağrıyı yaptı: saniye başına 5 istek, 5'e kadar patlamalar ve sağlayıcı `429` yanıtladıktan sonra bir an için hiçbir şey. Sağlayıcı değil. |
+| `http-500`, `http-502`, `http-503`, … | Sağlayıcıda sunucu hatası. Tam durum kaydedilir. |
 | `out-of-credits` | HTTP 402: sağlayıcı hesabında kredi kalmadı. |
-| `provider-refused` | Cloudflare'den HTTP 402, "Model execution failed (Payment error)" yazıyor: sağlayıcı modeli bu istekte çalıştırmayı reddetti. Genellikle faturalandırma değil, bu nedenle kredi yükleme bunu hareket ettirmez. |
+| `provider-refused` | Cloudflare'den HTTP 402, "Model execution failed (Payment error)" okuyor: sağlayıcı bu istekte modeli çalıştırmayı reddetti. Genellikle faturalandırma değil, bu nedenle doldurma bunu hareket ettirmez. |
 | `http-401`, `http-403` | Anahtar reddedildi. |
-| `http-404` | `<base>/systemone` öğesinde hiçbir şey sunulmuyor, bu nedenle temel URL yanlış — `/systemone` ona eklenir ve her sağlayıcı bunu sürüm kökünde sunar. `failproofai jev models` uç noktanın ne sunduğunu gösterir. |
-| `network` | Uç noktaya ulaşılamadı. |
-| `http-301`, `http-302`, `http-307`, `http-308` | Uç nokta bir yeniden yönlendirmeyle cevapladı. Yönlendirmeler hiçbir zaman takip edilmez, bu nedenle cevap yalnızca yapılandırmanızda URL'den gelir; `--base-url`'ı son URL'ye ayarlayın. |
-| `malformed` | Uç nokta cevapladı, ancak Jev cevabı ile değil — JSON olmayan bir gövde veya içinde yanıt olmayan bir gövde. |
-| `cloudflare-error`, `cloudflare-incomplete` | Cloudflare'in zarfı bir hatayı bildir, veya bitmemiş bir iş. |
-| `model-mismatch` | 1.13'ten başka bir Jev sürümü yanıt verdi veya özel bir uç nokta hangi modelin cevapladığını söylemedi. |
-| `request-cut` | **Kesinti değil.** Jev cevaplandı; sadece çağrının bir bölümü gösterildi, bu nedenle cevabı hiçbir şey temizlemedi. Bkz. [Jev Yanıt Verdi, Ancak Tamamı Çağrıda Değil](#when-jev-answered-but-not-on-the-whole-call). |
+| `http-404` | `<base>/systemone` adresinde hizmet verilen hiçbir şey yok, bu nedenle temel URL yanlış — `/systemone` ona eklenir ve her sağlayıcı bunu sürüm kökünde hizmet verir. `failproofai jev models` uç noktanın ne hizmet verdiğini gösterir. |
+| `network` | Uç noktaya erişilemedi. |
+| `http-301`, `http-302`, `http-307`, `http-308` | Uç nokta yeniden yönlendirme ile yanıt verdi. Yeniden yönlendirmeler hiçbir zaman takip edilmez, bu nedenle yanıt yalnızca konfigürasyonunuzdaki URL'den gelir; `--base-url` son URL'ye ayarlayın. |
+| `malformed` | Uç nokta yanıt verdi, ancak Jev cevabı ile değil — JSON olmayan bir gövde veya içinde hiç cevap olmayan bir. |
+| `cloudflare-error`, `cloudflare-incomplete` | Cloudflare'in zarf bir başarısızlık bildirdi veya bitmeyen bir iş. |
+| `model-mismatch` | 1.13 dışında bir Jev sürümü yanıt verdi veya `custom` uç nokta hangi modelin yanıt verdiğini söylemedi. |
+| `request-cut` | **Kesinti değil.** Jev yanıt verdi; yalnızca çağrının bir bölümü gösterildi, bu nedenle cevabı hiçbir şeyi temizlemedi. [Jev yanıt verdiğinde, ancak bütün çağrıda değil](#when-jev-answered-but-not-on-the-whole-call) bölümüne bakın. |
 
-`failproofai jev status` birkaç nadir neden da gösterebilir, örneğin `upstream-error` (cevap sağlayıcının kendi hatasını taşıdı) veya `config` ve adlandırılamayan herhangi bir nedeni `other` olarak toplamları.
+`failproofai jev status` birkaç nadir neden daha gösterebilir, örneğin `upstream-error` (cevap sağlayıcının kendi hatasını taşıdı) veya `config`, ve adsız herhangi bir nedeni `other` olarak toplar.
 
-`request-cut` bu tablodadır çünkü `failproofai jev status` onu geri kalanlarla toplamlar ve çünkü o da her reddi ayakta tuttuğu için. Buradaki sağlayıcınız hakkında bir şey söylemeyen tek nedendir: istek ulaştı ve Jev bunu cevapladı. Bunu yukarıdaki her satırdan farklı olarak, bu cevap yine de sayılır — Jev'in kendi reddi veya uyarısı regex sonucunun üzerine uygulanır. Böylece bir koşu, çağrılar tam olarak gönderilemeyecek kadar büyük bir değerlendiricide eriştiğini, uç noktanızın iyi olmadığını değil ve kredi yükleme veya URL değiştirme sayıyı taşımaz.
+`request-cut`, `failproofai jev status` bunu geri kalanla topladığı ve her deny'yi ayakta bıraktığı için bu tablodadır. Sağlayıcınız hakkında hiçbir şey söylemeyen tek nedendir: istek geldi ve Jev cevap verdi. Üstündeki her satırdan farklı olarak, bu cevap hala sayılır — Jev'in kendi deny veya uyarısı regex sonucunun üstünde uygulanır yerine atılmaz. Böylece bunların bir koşu, çağrıların değerlendiriciye ulaştığı anlamına gelir bütün gönderilemeyecek kadar büyük, uç noktanız iyi olmadığı değil ve kredi doldurma veya URL değişikliği sayı hareket ettirmez.
 
-## Jev Yanıt Verdi, Ancak Tamamı Çağrıda Değil
+## Jev cevap verdiğinde, ancak bütün çağrıda değil
 
-İki şey daha olabilir ve hiçbiri Jev'in yanıt verememesi hakkında değildir. Her ikisi de çağrının ne kadarının veya konuşmanın bir istekte ne kadarının sığması hakkında.
+İki şey daha olabilir ve hiçbiri Jev'in cevap vermekte başarısızlığı değildir. Her ikisi de çağrının ne kadarı veya konuşmanın bir istekteki ne kadı sığdığı hakkındadır.
 
-**Çağrının kendisinin bir bölümü sığmadı.** Bir araç çağrısı sabit bir bütçe içinde gönderilir ve aşırı büyüklükteki bir — çok büyük `Write`, muazzam MCP gövdesi, Cap'e yastıklı komut — sığan kısmıyla gönderilir. Jev yine de cevaplandı ve cevabı yine de sayılır: kendi reddi veya uyarısı her zamanki gibi uygulanır. Yapamayacağı şey **temizlemektir**, çünkü çağrının bir bölümü üzerinde verilen bir karar çağrı üzerinde bir karar değildir. Bu nedenle her politika reddi ayakta kalır ve çağrı `request-cut` nedeniyle bir geri dönüş olarak kaydedilir, `failproofai jev status` yukarıdaki nedenlerle birlikte toplamları. Bunun size verdiği kural: bir çağrıyı daha büyük yapmak onu temizlemelerini maliyetlendirebilir ve asla birini satın alamaz.
+**Çağrının bir bölümü sığmadı.** Bir araç çağrısı sabit bir bütçe içinde gönderilir ve çok büyük bir — çok büyük bir `Write`, devasa bir MCP gövdesi, bütçeye kadar doldurulan bir komut — sığan olanla gönderilir. Jev yine de yanıt verir ve cevabı yine de sayılır: kendi deny veya uyarısı her zamanki gibi uygulanır. Ne yapamaz, hiçbir şeyi **temizlemek**dir, çünkü bir çağrının bir parçası üzerinde verilen karar çağrı üzerinde karar değildir. Bu nedenle her politika deny ayakta kalır ve çağrı `request-cut` nedeniyle fallback olarak kaydedilir, `failproofai jev status` bunu üstündeki nedenlerle toplar. Verilen kural: bir çağrıyı daha büyük yapmak temizliklerine mal olabilir ve hiçbir zaman bir almaz.
 
-**Bir mesaj sığmadı.** Yapıştırdığınız uzun istem, aracının son mesajı veya bu değerlendirici'nin kendi deposunun zaten kapaklı bir istemi. **Hiçbir şey değişmez**: çağrı yargılanır, temizlenir ve diğeri gibi kaydedilir ve geri dönüş olarak sayılmaz. Yazarken uzunluk asla bir karara karar vermez ve bir kesinti hiçbir zaman rıza üretmez: İstem zaten kapalı geldiğinde, "bunu istemediniz" bundan çıkarılabilecek bir sonuç olmaktan çıkar, bunun yerine bir haline gelir.
+**Bir mesaj sığmadı.** Yapıştırdığınız uzun bir istem, acentenin son mesajı veya bu değerlendiricinin kendi depolamasının baştan beri kapattığı bir istem. **Hiçbir şey değişmez**: çağrı diğer herhangi biri gibi değerlendirilir, temizlenir ve kaydedilir ve fallback olarak sayılmaz. Yazarken uzunluğu hiçbir zaman kararı karar vermez ve bir kesinti rıza üretmez: bir istem zaten kapaklandığında geldiğinde, "bunu istemedin" bundan çıkarılabilecek bir sonuç olmak yerine tamamen çıkarılabilir olmaktan çıkar.
 
-İkisinin arasındaki çizgi metni kimin yazdığıdır. Çağrı aracının, ve uzunluğunun ciddiyeti çıkarmasını sağlayan bir kural, aracının kullanabileceği bir kuraldır; İstem sizindir ve uzunluğunu bir sinyal olarak işleme koymak yalnızca bir spec veya stack trace yapıştırıldığında cezalandırılması gerekir.
+İkisi arasındaki sınır kimin metni yazmasıdır. Çağrı acentesinin, ve çağrısının uzunluğunun cidiyeti çıkarmasına izin veren bir kural acentenin kullanabileceği bir kuraldır; istem sizin, ve uzunluğunu sinyal olarak ele almak yalnızca bir spec veya stack trace yapıştırmayı cezalandırdı.
 
-## Makineyi Terk Eden Şey
+## Makineyi terk eden ne
 
-Jev'in değerlendirdiği her araç çağrısı için, sağlayıcınıza bir istek gider:
+Jev'in değerlendirdiği her araç çağrısı için, sağlayıcıya bir istek gider:
 
-- araç çağrısının kendisi, API anahtarları, taşıyıcı belirteçleri ve `KEY=` atamalarından gizli bilgiler redakte edilir;
-- yazdığınız son istekler, aracının donanım tarafından eklenen metni kaldırılarak;
-- son isteminizden önceki aracının son mesajı, aracı tarafından yazıldığı şeklinde etiketlenmiş;
-- bir yolun proje içinde olup olmadığı gibi yerel olarak hesaplanan gerçekler — oturum ilk incelenen çağrı için olduğu, [oturum için sabitlenmiş](/tr/reference/jev-intent#the-project-root) — ve şu anki git şubesi.
+- araç çağrısı, API anahtarları, taşıyıcı tokenlar ve `KEY=` atamaları gibi sırlar sansürlü;
+- yazıp yönettiğiniz son istekler, acentenin harness eklenmiş metni kaldırılmış;
+- son istekten önce acentenin son mesajı, agen yazılı olarak etiketlenmiş;
+- proje içinde bir yolun olup olmadığı gibi yerel olarak hesaplanan gerçekler — oturum ilk gözden geçirilen çağrıda olduğu — [oturum için pinlenmiş](/tr/reference/jev-intent#the-project-root) — ve mevcut git şubesi.
 
-Yalnızca yapılandırmanızda uç noktaya, anahtarınız altında gider.
+Yalnızca yapılandırmanızdaki uç noktaya, anahtarınız altında gider.
 
-## Kapatın
+## Kapat
 
 ```bash
 failproofai jev remove
 ```
 
-Bu `~/.failproofai/jev.json` dosyasını siler. Sonraki araç çağrısından itibaren, kancalar regex politikalarını tam olarak önceki gibi çalıştırır. `~/.failproofai/state/semantic/` altında oturum başına depolamalar (kaydedilen istemler `sessions/` içinde, proje kökleri `roots/` içinde) yerinde bırakılır ve yaşlanır. Jev'e sormayı durdurun ancak yapılandırmayı tutun, bunun yerine `failproofai jev setup --mode off` kullanın.
+Bu `~/.failproofai/jev.json` siler. Sonraki araç çağrısından, hooklar regex politikalarını tam olarak önceki gibi çalıştırır. `~/.failproofai/state/semantic/` altındaki oturum başına depolar (kayıtlı istemler `sessions/`'da, proje kökleri `roots/`'da) yerinde bırakılır ve yaş. Jev'e sorulmasını durdurmak ancak yapılandırmayı tutmak için, yerine `failproofai jev setup --mode off` kullanın.
 
-## Komut Referansı
+## Komut referansı
 
 | Komut | Sonuç |
 | --- | --- |
-| `failproofai jev --url <url> --key-stdin` | Bunu bir komutla yapılandırın; sağlayıcı URL'nin ana bilgisayarından gelir |
+| `failproofai jev --url <url> --key-stdin` | Bir komutda yapılandır; sağlayıcı URL'nin host'undan gelir |
 | `failproofai jev --url <url> --token <token>` | Aynı, anahtar komut satırında — geçmiş ve işlem listesi görür |
-| `failproofai jev setup --provider <kind> --key-stdin` | Stdin üzerinde aktarılan bir anahtardan yapılandırmayı yazın |
-| `failproofai jev setup --provider <kind>` | Aynı, maskelenmiş bir istemde anahtar isteniyor |
-| `failproofai jev setup --key-from-env` | Anahtar saklama; oturum başına `FAILPROOFAI_JEV_API_KEY` okuyun |
-| `failproofai jev setup --mode observe` | Mod değiştir (`enforce`, `observe` veya `off`), depolanan anahtarı tutma |
+| `failproofai jev setup --provider <kind> --key-stdin` | Stdin'de boru çekilen anahtardan yapılandırmayı yaz |
+| `failproofai jev setup --provider <kind>` | Aynı, anahtarı maskeli bir istemde sorun |
+| `failproofai jev setup --key-from-env` | Anahtar depolama; oturum başına `FAILPROOFAI_JEV_API_KEY` oku |
+| `failproofai jev setup --mode observe` | Modu değiştir (`enforce`, `observe` veya `off`), depolanan anahtarı tut |
 | `failproofai jev setup --model <id>` / `--base-url <url>` | Modeli veya API tabanını geçersiz kıl; `default` geçersiz kılmayı temizler |
 | `failproofai jev setup --timeout-ms <n>` | Çağrı başına bütçeyi değiştir |
 | `failproofai jev status [--json]` | Yapılandırma, izinler ve son etkinlik; hiçbir zaman anahtar |
-| `failproofai jev test [--json]` | Bir canlı istek: gecikme ve cevaplayan sürüm |
-| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | Uç noktanın `/models` bildirdiği model kimlikleri, yapılandırılan olanı işaretleyen |
+| `failproofai jev test [--json]` | Bir canlı istek: gecikme ve yanıt veren sürüm |
+| `failproofai jev models [--provider <kind>] [--url <base>] [--json]` | Uç noktanın `/models`'inin bildirdiği model kimlikleri, yapılandırılan işareti |
 | `failproofai jev remove` | Yapılandırmayı sil; Jev kapalı |

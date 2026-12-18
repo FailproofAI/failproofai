@@ -1,0 +1,465 @@
+---
+title: "कस्टम एजेंट्स (TypeScript)"
+description: "@failproofai/sdk के लिए कॉन्फ़िगरेशन, इवेंट कैटलॉग, स्कोप्स और फ्रेमवर्क एडाप्टर्स।"
+icon: "square-js"
+---
+
+TypeScript SDK के लिए हर सेटिंग, मेथड और फील्ड क्या करता है। अगर आप पहली बार इंस्ट्रूमेंटिंग कर रहे हैं, तो गाइड से शुरू करें — यह पेज चीजें देखने के लिए है।
+
+<Columns cols={2}>
+  <Card title="कस्टम एजेंट्स गाइड" icon="code" href="/hi/start/integrations/custom-agents">
+    इंस्टॉल, इंस्ट्रूमेंट, इवेंट मेथड्स, एक काम का उदाहरण, और आम समस्याएं।
+  </Card>
+  <Card title="Python का उपयोग कर रहे हैं?" icon="python" href="/hi/reference/custom-agents">
+    एक जैसे इवेंट्स, एक जैसा वायर फॉर्मेट, एक जैसा स्पूल — Python से।
+  </Card>
+</Columns>
+
+Node 20.9 या नया। ESM और CommonJS। कोई रनटाइम डिपेंडेंसीज नहीं।
+
+<Note>
+  यह SDK और Python वाला एक जैसे इवेंट्स को एक जैसे स्पूल में लिखते हैं। Node एजेंट्स और Python एजेंट्स वाली फ्लीट एक सेट सेशन्स बनाती है, दो नहीं, और डैशबोर्ड में कुछ भी उन्हें अलग नहीं करता। कंपनी के हिसाब से नहीं, सर्विस के हिसाब से चुनें।
+</Note>
+
+## इंस्टॉल करें
+
+```bash
+npm install @failproofai/sdk
+```
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+
+await failproofai.agent("planner", { goal: question }, async () => {
+  const hits = await failproofai.toolCall("web_search", { input: { q } }, () => search(q));
+});
+```
+
+फ्रेमवर्क एडाप्टर्स पैकेज में ही शिप होते हैं। फ्रेमवर्क्स **ऑप्शनल पीयर डिपेंडेंसीज** हैं — घोषित किए जाते हैं ताकि सपोर्टेड रेंजेज दिखें, आपकी ओर से कभी इंस्टॉल न हों, और सिर्फ तब इंपोर्ट किए जाएं जब आप `instrument()` को कॉल करें।
+
+## Failproof डेमन को कनेक्ट करें
+
+Python SDK के समान: **settings → api keys** के तहत एक `events:add` की बनाएं, फिर [डेमन को कनेक्ट करें](/hi/start/setup#connect-a-machine-to-cloud) एजेंट मशीन पर। SDK डिस्क पर लिखता है; डेमन शिप करता है।
+
+## कॉन्फ़िगरेशन
+
+### OpenTelemetry स्पैन्स (ऑप्ट इन)
+
+OpenTelemetry को अलग से `npm install @opentelemetry/api @opentelemetry/sdk-trace-base` के साथ इंस्टॉल करें।
+फिर अपने प्रोवाइडर के प्रोसेसर्स में FailproofAI जोड़ें:
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+
+const spanProcessors: SpanProcessor[] = [];
+await failproofai.instrument("otel", { spanProcessors });
+const provider = new BasicTracerProvider({ spanProcessors });
+const span = provider.getTracer("my-agent").startSpan("agent", {
+  attributes: { "gen_ai.operation.name": "invoke_agent" },
+});
+span.end();
+await provider.forceFlush();
+```
+
+मौजूदा प्रोवाइडर के लिए, इसके अन्य प्रोसेसर्स को एक जैसी लिस्ट में रखें। जो प्रोवाइडर्स `addSpanProcessor` को एक्सपोज करते हैं, उन्हें `{ provider }` के रूप में पास किया जा सकता है। विकल्पों के बिना, सेटअप एक नया प्रोवाइडर रजिस्टर करता है केवल अगर कोई प्रोवाइडर पहले से रजिस्टर नहीं है।
+`OtelSpanExporter` को सीधे आपके अपने प्रोसेसर के साथ भी इस्तेमाल किया जा सकता है।
+
+निर्यात कनेक्टेड FailproofAI डेमन के माध्यम से जाता है; SDK कोई नेटवर्क अनुरोध नहीं भेजता और न ही कोई की या स्थानीय लिसनर की जरूरत है। [OpenTelemetry इनजेस्ट](/hi/agenteye/opentelemetry)
+Cloud में हमेशा चालू रहता है। एक साधारण `instrument()` इस एक्सपोर्टर को सक्षम नहीं करता। `uninstrument("otel")` केवल अपने प्रोसेसर को अक्षम करता है।
+आपकी स्पैन एट्रिब्यूट्स कंटेंट कैपचर को नियंत्रित करती हैं; बाहर निकलने से पहले अपने प्रोवाइडर को फ्लश करें।
+OpenTelemetry एक हार्ड SDK डिपेंडेंसी नहीं, बल्कि एक ऑप्शनल एप्लिकेशन डिपेंडेंसी ही रहता है।
+
+```ts
+failproofai.configure({
+  environment: "production",
+  flushInterval: 0.5,
+  baseDir: undefined,
+  customerField: undefined,
+});
+```
+
+| विकल्प | यह क्या करता है |
+| --- | --- |
+| `environment` | हर इवेंट पर लेबल — `production`, `staging`, `prod-eu`। डिफ़ॉल्ट `dev` है। |
+| `flushInterval` | टाइमर कितनी बार डिस्क पर लिखता है, सेकंड में। डिफ़ॉल्ट `0.5` है। |
+| `baseDir` | कहां लिखना है। डिफ़ॉल्ट डेमन का स्पूल है, जो वह है जो आप चाहते हैं जब तक आप अन्यथा न जानते हों। |
+| `customerField` | आपने अपने इवेंट्स का एक फील्ड जो आपके कस्टमर का नाम बताता है, जैसे `"tenant_id"` या डॉटेड `"meta.tenant.id"`। वे इवेंट्स जिनके फील्ड्स में वहां कोई वैल्यू है, वह भी `customer` के रूप में ले जाते हैं ([customers](/hi/sessions/customer-accounts))। |
+
+कुछ भी लागू नहीं होता जब तक सब कुछ सत्यापित न हो जाए, इसलिए एक अस्वीकृत कॉल SDK को बिल्कुल वैसे ही छोड़ देता है जैसे वह था नई `baseDir` और पुरानी इंटरवल के साथ के बजाय।
+
+इसके बजाय पर्यावरण चर से सेट करें:
+
+| वेरिएबल | यह क्या करता है |
+| --- | --- |
+| `AGENTEYE_ENVIRONMENT` | कोड बदले बिना `environment` सेट करता है। एक `configure()` विकल्प इस पर जीत लेता है। |
+| `FAILPROOFAI_HOME` | Failproof AI रूट को हिलाता है जो स्पूल को होल्ड करता है। |
+| `FAILPROOFAI_CUSTOMER_FIELD` | कोड बदले बिना `customerField` सेट करता है। एक `configure()` विकल्प इस पर जीत लेता है। |
+| `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (डिफ़ॉल्ट), `error`, `silent`। |
+| `FAILPROOFAI_SDK_STRICT` | `1` इंस्ट्रूमेंटेशन एरर्स को लॉग किए जाने के बजाय थ्रो करता है। |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` एक फ्रेमवर्क-कम्पैटिबिलिटी समस्या को चेतावनी देने और आगे बढ़ने के बजाय थ्रो करता है। |
+
+<Warning>
+  **`environment` में कोई कॉमा नहीं।** इनजेस्ट उस फील्ड को कॉमा पर विभाजित करता है अपने फिल्टर्स बनाने के लिए, और उस इवेंट को छोड़ देता है जिसके लेबल में एक है — तो पूरा रन चुपचाप गायब हो जाता है। `prod-eu` लिखें, `prod,eu` नहीं।
+
+  `configure({ environment: "prod,eu" })` फेंकता है ताकि आप तुरंत पता लगा सकें। `AGENTEYE_ENVIRONMENT` फेंक नहीं सकता — कोई आपको कॉल नहीं कर रहा — तो यह एक बार चेतावनी देता है और `dev` पर वापस जाता है।
+</Warning>
+
+SDK की अपनी लॉग लाइन्स को अपने लॉगर में `failproofai.setLogger({ debug, info, warn, error })` के साथ रूट करें।
+
+## शटडाउन
+
+बफर किए गए इवेंट्स `process.on("exit")` पर फ्लश होते हैं।
+
+एक सिग्नल द्वारा मार दी गई प्रक्रिया कभी वहां नहीं पहुंचती, और Node का `SIGTERM` के लिए डिफ़ॉल्ट एक्जिट हैंडलर्स को चलाए बिना टर्मिनेट करना है — तो कंटेनरीकृत एजेंट वह खो देता है जो आखिरी इंटरवल ने नहीं लिखा था।
+
+<Warning>
+  **यह SDK आपके लिए सिग्नल हैंडलर इंस्टॉल नहीं करेगा।** एक को रजिस्टर करना आपकी प्रक्रिया के व्यवहार को बदलता है: एक लिसनर Node के डिफ़ॉल्ट टर्मिनेशन को दबाता है, तो एक लाइब्रेरी जिसने एक जोड़ा होता वह चुपचाप Ctrl-C को काम करना बंद कर देता है। अपना स्वयं का जोड़ें:
+
+  ```ts
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      failproofai.flushSync();
+      process.exit(0);
+    });
+  }
+  ```
+</Warning>
+
+एक अल्पकालीन स्क्रिप्ट या सर्वरलेस हैंडलर को वापस करने से पहले `await failproofai.flush()` करना चाहिए — इंटरवल अकेले डिलीवरी की गारंटी नहीं देता।
+
+## पहचान
+
+हर इवेंट एक सेशन और एक एजेंट से संबंधित है। **स्कोप्स दोनों को भरते हैं**, तो आप कभी-कभी उन्हें पास करते हैं:
+
+```ts
+await failproofai.session(async () => {
+  await failproofai.agent("planner", async () => {
+    failproofai.event.toolUse({ toolName: "search", toolCallId: "c1" });
+  });
+});
+```
+
+`sessionId` या `agentId` को स्पष्ट रूप से पास करना अभी भी काम करता है और जीत लेता है। न तो बाउंड और न ही पास के साथ, कॉल थ्रो करता है बजाय एक इवेंट को उत्सर्जित करने के जो क्लाउड चुपचाप छोड़ देता।
+
+यह कहने के लिए कि रन **आपके अपने कस्टमर्स** में से कौन से को सर्व करता है, सेशन को `customer` पास करें (एक खाली नहीं स्ट्रिंग): इसमें हर इवेंट `customer` ले जाता है, जो क्लाउड किसी अन्य कस्टमर फील्ड से पहले पढ़ता है इवेंट ले जाता है, और इसके द्वारा दिखाता और फ़िल्टर करता है ([customers](/hi/sessions/customer-accounts))। एक कॉल जो अपना स्वयं का `customer` पास करता है उसे रखता है। `customerId` पुराने नाम के रूप में स्वीकार किया जाता है। एक सेशन पहले कस्टमर के तहत गिनता है जिसका नाम दिया। एक नेस्टेड सेशन जो अपने अपने सेशन आईडी के बिना दूसरा कस्टमर बांधता है बाहरी वाले को रखता है: इसके इवेंट्स नए कस्टमर को ले जाते हैं, लेकिन क्लाउड अभी भी सेशन को पहले के तहत फाइल करता है। जब आप उन्हें अलग फ़िल्टर करना चाहते हैं तो हर कस्टमर को अपना सेशन आईडी दें।
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  // ...
+});
+```
+
+<Note>
+  पहचान `AsyncLocalStorage` पर सवारी करता है। यह `await`, `.then()`, टाइमर्स और स्कोप के अंदर बनाया गया कोई भी कॉलबैक का पालन करता है। यह एक रन के दौरान स्टोर किए गए कॉलबैक का पालन नहीं करता और दूसरे के दौरान आह्वान किया जाता है, या `worker_threads` सीमा के पार हाथ किया गया काम — उन्हें `failproofai.propagate()` में लपेटें या उनके इवेंट्स असंलग्न होते हैं।
+</Note>
+
+### स्कोप्स
+
+| स्कोप | उत्सर्जित करता है | रिटर्न करता है |
+| --- | --- | --- |
+| `session(body)` | कुछ नहीं — केवल पहचान | जो भी `body` रिटर्न करता है |
+| `agent(id, options?, body)` | `agent_start`, फिर `agent_end` | जो भी `body` रिटर्न करता है |
+| `toolCall(name, options?, body)` | `tool_use`, फिर `tool_result` | जो भी `body` रिटर्न करता है |
+
+एक सिंक्रोनस body सिंक्रोनस रहता है: `agent("x", () => 1)` `1` रिटर्न करता है, प्रॉमिस नहीं।
+
+`toolCall` body के हल की गई वैल्यू को टूल के `output` के रूप में रिकॉर्ड करता है, जब तक आप `call.output` को स्वयं असाइन नहीं करते।
+
+<Accordion title="एक्जिट सेमेन्टिक्स" icon="arrow-right-from-bracket">
+
+| क्या हुआ | इवेंट्स | `outcome` |
+| --- | --- | --- |
+| ब्लॉक रिटर्न किया | `agent_end` | `"success"`, या आपका `outcome` |
+| ब्लॉक थ्रू किया | `error`, फिर `agent_end` | `"failed"` |
+| एक `AbortError` | केवल `agent_end` | `"cancelled"` |
+
+एरर हमेशा फिर से थ्रो किया जाता है।
+
+एक टूल विफलता लीफ पर रिकॉर्ड की जाती है — `tool_result` एक `error` स्ट्रिंग के साथ — और **कोई भी** रन-लेवल `error` इवेंट उत्सर्जित नहीं करता। एक जो एजेंट लूप पकड़ता है वह एक रन विफलता नहीं है, और एक जो प्रसारित होता है वह बिल्कुल एक बार रिपोर्ट किया जाता है, एनक्लोजिंग `agent()` द्वारा।
+
+</Accordion>
+
+<Accordion title="`using` फॉर्म" icon="brackets-curly">
+
+जब काम एक एकल फंक्शन नहीं है — कंस्ट्रक्टर में खोला गया स्कोप और टेयरडाउन में बंद, या एक जो मौजूदा कंट्रोल फ्लो को स्ट्रेडल करता है:
+
+```ts
+{
+  using span = failproofai.agent.open("planner", { goal });
+  using call = failproofai.toolCall.open("search", { input: { q } });
+  call.call.output = await search(q);
+}  // tool_result, फिर agent_end
+```
+
+दोनों फॉर्म्स बाइट-आइडेंटिकल इवेंट्स उत्सर्जित करते हैं। कॉलबैक फॉर्म को प्राथमिकता दें: यह `AsyncLocalStorage.run()` के अंदर चलता है, तो कुछ भी अनवाइंड करने के लिए नहीं है और पूरी क्लास का "यहां खोला गया, वहां बंद" बग अप्राप्य है।
+
+एक `using` ब्लॉक जो अपनी स्वयं की विफलता को पकड़ता है `span.fail(error)` के साथ रिपोर्ट करता है — डिस्पोजर के पास अपना कोई एक्सेप्शन चैनल नहीं है।
+
+</Accordion>
+
+## इवेंट कैटलॉग
+
+Python SDK के समान सोलह मेथड्स, camelCase में। अधिकांश **जोड़े** में आते हैं — आप ओपनर को कॉल करते हैं, फिर क्लोजर, और SDK गैप को समय देता है।
+
+| | खोलता है | बंद करता है |
+| --- | --- | --- |
+| **एजेंट्स** | `agentStart` | `agentEnd` |
+| | `agentPause` | `agentResume` |
+| **मॉडल्स** | `modelRequest` | `modelResponse` |
+| **टूल्स** | `toolUse` | `toolResult` |
+| **हुक्स** | `hookTriggered` | `hookCompleted` |
+| **ह्यूमन्स** | `humanWait` | `humanInput` |
+
+चार अकेले खड़े होते हैं: `error`, `humanPause`, `humanInterrupt`, और `selfReport` (देखें [Self Reports](#self-reports))।
+
+<Accordion title="हर मेथड के, हर फील्ड" icon="table">
+
+हर मेथड भी `sessionId` और `agentId` लेता है, जो स्कोप्स आपके लिए भरते हैं। कुछ भी छोड़ा गया JSON `null` के रूप में भेजने के बजाय ड्रॉप किया जाता है।
+
+| मेथड | आवश्यक | ऑप्शनल |
+| --- | --- | --- |
+| `agentStart` | — | `goal`, `parentId` |
+| `agentEnd` | — | `outcome`, `summary` |
+| `agentPause` | `pauseId` | `reason`, `userId` |
+| `agentResume` | `pauseId` | `reason`, `userId` |
+| `modelRequest` | — | `model`, `messages`, `system`, `tools`, `requestId` |
+| `modelResponse` | — | `model`, `stopReason`, `inputTokens`, `outputTokens`, `content`, `role`, `requestId` |
+| `toolUse` | `toolName`, `toolCallId` | `input` |
+| `toolResult` | `toolName`, `toolCallId` | `output`, `error` |
+| `hookTriggered` | `hookName`, `hookId` | `triggerEvent`, `input` |
+| `hookCompleted` | `hookName`, `hookId` | `outcome`, `output`, `error` |
+| `error` | `errorType`, `message` | `traceback` |
+| `humanWait` | `inputId` | `prompt`, `options`, `reason` |
+| `humanInput` | `inputId` | `response` |
+| `humanPause` | — | `reason`, `userId` |
+| `humanInterrupt` | — | `reason`, `userId`, `atStep` |
+| `selfReport` | `category` | `detail`, `toolCallId` |
+
+कोई भी अन्य की जो आप जोड़ते हैं एक कस्टम पेलोड फील्ड बन जाती है। कुछ भी फ्रेमवर्क-विशिष्ट को `fw_*` में नेमस्पेस करें; एक नाम जो घोषित फील्ड के साथ कोलाइड करता है मूक ओवरराइट के बजाय अस्वीकार कर दिया जाता है।
+
+</Accordion>
+
+<Warning>
+  **`duration_ms` कंप्यूटेड है, स्वीकार नहीं।** चार क्लोजिंग मेथड्स अपने ओपनर से गैप को समय देते हैं और कॉलर-आपूर्ति `duration_ms` को अस्वीकार करते हैं — एक रिपोर्ट किया गया अवधि अनुयोज्य है।
+
+  जोड़े **सेशन** और आईडी पर मेल खाते हैं, कभी एजेंट पर नहीं। एक टूल जो `planner` के तहत खोला गया है और `worker` के तहत बंद किया गया है अभी भी मेल खाता है, जो वह है जो नेस्टेड मल्टी-एजेंट रन वास्तव में करते हैं।
+</Warning>
+
+## फ्रेमवर्क एडाप्टर्स
+
+```ts
+await failproofai.instrument();              // जो भी यह पा सकता है
+await failproofai.instrument("langchain");   // बिल्कुल एक
+failproofai.uninstrument();                  // सब कुछ वापस लगाएं
+```
+
+| फ्रेमवर्क | समर्थित | यह कैसे जोड़ता है |
+| --- | --- | --- |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, इसलिए हर `invoke`/`stream`/`batch` कहीं भी `callbacks:` पास किए बिना कवर किया जाता है — या `langchainHandler()` को स्वयं पास करें और कुछ भी पैच न करें। |
+| **Vercel AI SDK** | `ai` 4 – 7 | कॉल साइट पर `telemetry()`, या `ai` 7 पर पूरी प्रक्रिया के लिए `instrument("ai")` (4–6 पर वह ऑप्ट-इन है — नीचे देखें)। |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, एजेंट का मॉडल और टूल रेजोल्यूशन, और वर्कफ्लो रन/स्टेप इंजन। |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (सदस्यता) साथ ही `AgentWorkflow.runStream`, वर्कफ्लो रन और उनके स्टेप्स के लिए। |
+
+हर रेंज वास्तविक फ्रेमवर्क रिलीजेस के विरुद्ध परीक्षण की जाती है, दोनों सिरों पर, एक ES मॉड्यूल और CommonJS के रूप में, हर CI रन पर।
+
+मैपिंग Python SDK का है, इसलिए एक जैसा प्रोग्राम दोनों भाषाओं में एक जैसा ट्री खींचता है। एक कंस्ट्रक्ट एक **एजेंट** है केवल अगर वह एक LLM निर्णय लूप का मालिक है — एक ग्राफ या चेन रन, एक AI SDK `generateText`/`streamText` कॉल, Mastra एजेंट, LlamaIndex एजेंट रन। LangGraph नोड या वर्कफ्लो स्टेप एक **हुक** है (`hook_triggered`/`hook_completed`), कभी नेस्टेड एजेंट नहीं। मॉडल कॉल्स `model_request`/`model_response` जोड़े हैं टोकन काउंट के साथ; टूल कॉल्स मॉडल के अपने टूल कॉल आईडी ले जाते हैं। विफलता लीफ पर रिकॉर्ड की जाती है — इवेंट जहां यह हुआ।
+
+एक एडाप्टर जो इंस्टॉल नहीं हो सकता लॉग किया जाता है और छोड़ा जाता है; अन्य अभी भी इंस्टॉल होते हैं, क्योंकि एक टूटा LlamaIndex आपको LangGraph कीमत नहीं देना चाहिए।
+
+<Note>
+  `instrument()` बिना तर्क के एक फ्रेमवर्क को डिटेक्ट करता है कि क्या यह **रेजोल्व** करता है, कि क्या यह पहले से इंपोर्ट है, नहीं — Node ES मॉड्यूल्स के लिए Python के `sys.modules` के बराबर कुछ भी एक्सपोज नहीं करता। एक फ्रेमवर्क जो आपके पास है लेकिन उपयोग नहीं करते हैं इंपोर्ट और पैच किया जाएगा। नाम दें जो आप चाहते हैं अगर वह महत्वपूर्ण है।
+</Note>
+
+<Note>
+  इनमें से अधिकांश फ्रेमवर्क्स एक ES-मॉड्यूल बिल्ड और एक CommonJS बिल्ड शिप करते हैं, जो Node दो असंबंधित कॉपीज के रूप में लोड करता है। एडाप्टर्स कॉपी को पैच करते हैं जो आपका एप्लिकेशन लोड करता है (और CommonJS कॉपी भी अगर कुछ पहले से `require` किया गया है), तो दोनों मॉड्यूल सिस्टम्स काम करते हैं। एक फ्रेमवर्क **अपने आउटपुट में बंडल किया गया** esbuild या webpack द्वारा अप्राप्य है — कॉल-साइट हेल्पर्स वहां उपयोग करें: `langchainHandler()`, `telemetry()`, `wrapTool()`।
+</Note>
+
+### पैचिंग के बिना LangChain
+
+```ts
+import { langchainHandler } from "@failproofai/sdk/langchain";
+await graph.invoke(input, { callbacks: [langchainHandler()] });
+```
+
+हैंडलर `instrument()` के साथ या बिना काम करता है और कभी डबल-रिकॉर्ड नहीं करता। `instrument("langchain")` `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` और `captureLimit` लेता है, Python एडाप्टर के रूप में; `metadata: { failproofai_sdk_session_id }` कॉल पर उस आह्वान के लिए सेशन चुनता है।
+
+### Vercel AI SDK
+
+AI SDK एक ES मॉड्यूल से साधारण फंक्शन्स एक्सपोर्ट करता है, और एक ES मॉड्यूल नेमस्पेस विनियमन के द्वारा अपरिवर्तनीय है — कहीं पैच करने के लिए नहीं है। यह एक्सटेंशन पॉइंट्स उपयोग करता है SDK स्वयं दस्तावेज करता है:
+
+```ts
+import { telemetry } from "@failproofai/sdk/ai";
+
+const { text } = await generateText({
+  model,
+  prompt,
+  experimental_telemetry: telemetry({ functionId: "answer-question" }),
+  // ai 7 पर, `telemetry: telemetry({ … })` — एक जैसी वस्तु, नया नाम
+});
+```
+
+यह पूरा इंटीग्रेशन है: एक एजेंट स्पैन, हर स्टेप पर एक मॉडल अनुरोध/प्रतिक्रिया जोड़ी टोकन काउंट्स के साथ, और हर टूल कॉल। एक कॉल साइट हर मेजर पर काम करती है — `ai` 4–6 ट्रेसर पढ़ते हैं यह ले जाता है, `ai` 7 टेलीमेट्री इंटीग्रेशन।
+
+`instrument("ai")` **`ai` 7 पर** एक जैसा प्रक्रिया-व्यापी करता है: हर कॉल, AI SDK के वैश्विक टेलीमेट्री-इंटीग्रेशन सूची के माध्यम से, जो योगात्मक है और किसी और के लिए कुछ नहीं लेता।
+
+**`ai` 4–6 पर, `instrument("ai")` अपने आप से कुछ नहीं रिकॉर्ड करता, और एक चेतावनी लॉग करता है कि ऐसा है।** एकमात्र प्रक्रिया-व्यापी हुक जो उन मेजर्स के पास है वैश्विक OpenTelemetry ट्रेसर प्रोवाइडर है — एक एकल स्लॉट OpenTelemetry एक बार हाथ देने से इनकार करता है लिया जाता है। हमारे को रजिस्टर करना चुपचाप आपके अपने `NodeSDK.start()` को बाद में स्टार्टअप में अस्वीकार कर देता है और आपकी http/database स्पैन्स एक ट्रेसर को भेजता है जो कुछ भी निर्यात नहीं करता। कॉल साइट पर `telemetry()` उपयोग करें या `wrapModel` वहां। अगर प्रक्रिया अपना कोई OpenTelemetry नहीं चलाती है, `instrument("ai", { registerGlobalTracer: true })` के साथ ऑप्ट इन करें: यह हर कॉल रिकॉर्ड करता है जो `experimental_telemetry: { isEnabled: true }` पास करता है, और केवल स्लॉट लेता है अगर यह अभी भी खाली है। `registerGlobalTracer: false` डिफ़ॉल्ट रखता है और चेतावनी को शांत करता है।
+
+अगर आप बजाय मॉडल को एक बार लपेटना पसंद करेंगे, `wrapModel` केवल मॉडल कॉल्स देखता है, क्योंकि टूल कॉल्स मॉडल परत के ऊपर होते हैं। एक लपेटा गया मॉडल जो कुछ भी चारों ओर नहीं है अपने स्वयं के रन के रूप में रिकॉर्ड किया जाता है। एक स्ट्रीम किया गया कॉल बंद होता है हालांकि स्ट्रीम बंद होती है — `stop_reason: "cancelled"` जब उपभोक्ता इसे रद्द करते हैं, `"error"` त्रुटि के साथ जब यह आधे में विफल होता है:
+
+```ts
+import { wrapModel } from "@failproofai/sdk/ai";
+const model = await wrapModel(openai("gpt-4o"));
+```
+
+दोनों का उपयोग ठीक है: मिडलवेयर नोटिस करता है कॉल पहले से रिकॉर्ड किया जा रहा है और स्थगित करता है, तो हर कॉल एक बार रिकॉर्ड किया जाता है।
+
+`functionId` एजेंट स्पैन का नाम रखता है। इसे कम-कार्डिनैलिटी रखें — यह `agent_id`, प्राथमिक डैशबोर्ड पहलू में उतरता है।
+
+### Next.js
+
+`next build` अपने सर्वर की डिपेंडेंसीज को डिफ़ॉल्ट रूप से बंडल करता है, और एक फ्रेमवर्क बिल्ड में बंडल किया गया `instrument()` अप्राप्य कॉपी है। कॉन्फ़िग को एक बार लपेटें और Next के स्टार्टअप हुक से `instrument()` को कॉल करें:
+
+```ts
+// next.config.ts
+import { withFailproofai } from "@failproofai/sdk/next";
+export default withFailproofai({ /* आपका कॉन्फ़िग */ });
+```
+
+```ts
+// instrumentation.ts
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const failproofai = await import("@failproofai/sdk");
+  await failproofai.instrument();
+}
+```
+
+`withFailproofai` LangChain, Mastra, LlamaIndex और SDK को `serverExternalPackages` में जोड़ता है, अपनी सूची रखता है। इसके बिना, `instrument()` एक बार प्रति फ्रेमवर्क चेतावनी देता है चुपचाप नहीं विफल होने के बजाय; अगर आप पैकेज्स को स्वयं सूचीबद्ध करते हैं, `FAILPROOFAI_NEXT_EXTERNALS=1` सेट करें। Vercel AI SDK और कॉल-साइट हेल्पर्स दोनों तरीके से काम करते हैं। एक Edge रूट एक नो-ऑप बिल्ड मिलता है: SDK को इंपोर्ट करना सुरक्षित है और कुछ भी रिकॉर्ड नहीं करता।
+
+### स्ट्रीम किए गए कॉल्स पर टोकन काउंट्स
+
+OpenAI-कम्पैटिबल API केवल स्ट्रीम पर उपयोग रिपोर्ट करते हैं जब क्लाइंट पूछता है। LangChain और Vercel AI SDK पूछते हैं; LlamaIndex के लिए इसके `OpenAI` LLM को `additionalChatOptions: { stream_options: { include_usage: true } }` पास करें, और Mastra के लिए उपयोग सक्षम के साथ मॉडल बनाएं (उदाहरण के लिए `createOpenAICompatible({ includeUsage: true })`)। अन्यथा स्ट्रीम किए गए मॉडल कॉल्स कोई टोकन काउंट्स नहीं ले जाते।
+
+### रनटाइम्स
+
+Node ≥ 20.9, Bun और Deno — हर फ्रेमवर्क, ES मॉड्यूल और CommonJS के रूप में, Node के ट्रेस के विरुद्ध हर पर परीक्षा की जाती है। SDK `failproofaid` डेमन के बगल में चलता है, जो जो लिखता है शिप करता है।
+
+## आपका स्वयं का एजेंट — कोई फ्रेमवर्क नहीं
+
+एक एजेंट लूप आप स्वयं ने लिखा, या एक फ्रेमवर्क एडाप्टर के बिना। आप एडाप्टर्स जो अंदर से उपयोग करते हैं एक जैसा API के साथ इवेंट्स उत्सर्जित करते हैं, तो ट्री एक जैसा आकार और गुणवत्ता है।
+
+आपको एजेंट कैसे आयोजित है नहीं जानना है। हर हाथ-निर्मित एजेंट पहले से तीन जगहें हैं, जो भी इसके फंक्शन्स को कहा जाता है, और वह तीन पूरा इंटीग्रेशन है:
+
+| जहां | क्या जोड़ना है | उत्सर्जित करता है |
+| --- | --- | --- |
+| जहां **एक रन** शुरू और समाप्त होता है | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
+| **एक फंक्शन जो मॉडल को कॉल करता है** | `event.modelRequest` पहले, `event.modelResponse` बाद — दोनों हिस्से, विफलता पर भी | एक जोड़ी प्रति मॉडल मोड़ |
+| **एक फंक्शन जो टूल्स चलाता है** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
+
+```ts
+async function callModel(messages) {
+  const requestId = randomUUID();
+  const started = Date.now();
+  failproofai.event.modelRequest({ model: MODEL, requestId, messages });
+  try {
+    const reply = await client.chat.completions.create({ model: MODEL, messages, tools });
+    failproofai.event.modelResponse({
+      model: reply.model, requestId, stopReason: reply.choices[0].finish_reason,
+      inputTokens: reply.usage?.prompt_tokens, outputTokens: reply.usage?.completion_tokens,
+      duration_ms: Date.now() - started,
+    });
+    return reply.choices[0].message;
+  } catch (error) {
+    failproofai.event.modelResponse({ model: MODEL, requestId, stopReason: "error",
+      error: String(error), duration_ms: Date.now() - started });
+    throw error;
+  }
+}
+
+async function dispatch(call) {
+  const input = JSON.parse(call.function.arguments);
+  return failproofai.toolCall(call.function.name, { toolCallId: call.id, input },
+    () => runTool(call.function.name, input));
+}
+
+await failproofai.agent("inventory", { goal: question }, async () => {
+  for (;;) {
+    const message = await callModel(messages);
+    if (!message.tool_calls?.length) return message.content;
+    for (const call of message.tool_calls) await dispatch(call);
+  }
+});
+```
+
+पहचान परिवेश है: `agent()` के अंदर सब कुछ उस रन के सेशन पर एक आईडी लिए बिना उतरता है, और प्रोग्राम में कुछ भी नहीं बदलता — एजेंट जो अपने स्वयं के डेटाबेस को लिखता है सहित।
+
+- **एक सेवा या एक कर्मचारी:** अपना स्वयं का अनुरोध या नौकरी आईडी `sessionId` के रूप में पास करें, तो डैशबोर्ड पर एक सेशन और आपने अपने लॉग्स या डेटाबेस में रिकॉर्ड एक जैसी स्ट्रिंग है।
+- **उप-एजेंट्स:** `agent()` कॉल्स नेस्ट करें। आंतरिक बाहरी के साथ सेशन में शामिल होता है इसके `parent_id` के रूप में।
+- **जोड़े उत्सर्जित करें।** एक `modelRequest` कोई `modelResponse` के साथ एक स्पैन है डैशबोर्ड हमेशा के लिए चलता दिखाता है — इसलिए `catch`।
+
+[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) रिपॉजिटरी में पूर्ण, चलने योग्य संस्करण है: एक वास्तविक OpenAI टूल लूप ठीक इसी तरह इंस्ट्रूमेंटेड, CI पर हर परिवर्तन पर एक ES मॉड्यूल और CommonJS के रूप में चलाया गया।
+
+## Self Reports
+
+आपके एजेंट को एक और टूल ऑफर करें, `failproofai_report`, तो मॉडल यह कह सकता है कि यह फंसा हुआ है। कॉल वर्तमान सेशन और एजेंट में `self_report` इवेंट रिकॉर्ड करता है, `source: "sdk"` के साथ, और `Recorded.` का उत्तर देता है। देखें [Self Reports](/hi/self-reports) श्रेणियों के लिए।
+
+एक फ्रेमवर्क के साथ, इसके सबपाथ से तैयार-बनाया गया टूल जोड़ें:
+
+```ts
+import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
+await generateText({ model, prompt, tools: { failproofai_report: selfReportTool(), ...tools } });
+
+import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/core
+createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
+```
+
+`@failproofai/sdk/mastra` और `@failproofai/sdk/llamaindex` एक जैसा `selfReportTool()` एक्सपोर्ट करते हैं। एक प्रोवाइडर SDK सीधे के साथ:
+
+```ts
+const tools = [failproofai.openaiTool(), ...yours];   // या openaiResponsesTool(), anthropicTool()
+const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallId: call.id });
+if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
+```
+
+`handleToolCall` किसी भी अन्य टूल के लिए `null` रिटर्न करता है और कभी नहीं थ्रो करता। `failproofai.selfReport(category, detail)` आपने अपने स्वयं के कोड से एक रिपोर्ट रिकॉर्ड करता है, `failproofai.selfReportSpec()` `{ name, description, inputSchema }` किसी भी अन्य टूल फॉर्मेट के लिए रिटर्न करता है, और `failproofai.isSelfReportTool(name)` आपको कॉल को अपने UI में छुपाने देता है। श्रेणियां `~/.failproofai/self-report.json` से आती हैं, अन्यथा छः डिफ़ॉल्ट्स। Edge बिल्ड्स एक जैसे टूल्स ऑफर करते हैं, जो `Recorded.` का उत्तर देते हैं और कुछ भी रिकॉर्ड नहीं करते।
+
+## मूल्यांकन
+
+```ts
+import { Evaluator, EvalResult, Score } from "@failproofai/sdk/evaluator";
+
+export const app = new Evaluator({ name: "my-evals", version: "1" });
+
+app.eval("tool_success_rate", { version: "1" }, (session) => {
+  const results = session.eventsOfType("tool_result");
+  const failures = results.filter((event) => event.payload.error != null).length;
+  return new EvalResult({
+    score: new Score(results.length === 0 ? 1 : 1 - failures / results.length),
+    reasoning: `${failures} of ${results.length} tool calls failed`,
+  });
+});
+```
+
+```bash
+FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
+  npx failproofai-evaluator ./my-evals.js
+```
+
+देखें [Evaluator SDK reference](/hi/reference/evaluator-sdk) प्रोटोकॉल, कर्मचारी सेटिंग्स और परिणाम प्रकार के लिए।
+
+<Warning>
+  **एक मूल्यांकन को उपज देना चाहिए।** एक सिंक्रोनस फंक्शन जो कभी वापस नहीं आता Node के एक थ्रेड को ब्लॉक करता है, और कोई भी टाइमआउट नहीं दागी सकता जबकि यह है। `async` मूल्यांकन लिखें।
+</Warning>
+
+## यह आपकी प्रक्रिया को क्या नहीं करेगा
+
+| | |
+| --- | --- |
+| **आपके एजेंट लूप को ब्लॉक करें** | इवेंट्स एक इन-मेमोरी कतार में जाते हैं; एक टाइमर उन्हें लिखता है। टाइमर `unref`'d है, तो इस पैकेज को इंपोर्ट करना स्क्रिप्ट से कभी नहीं निकलता। |
+| **बिना बाउंड बढ़ें** | कतार को गिनती *और* मापी गई बाइट्स से कैप किया जाता है। किसी भी से आगे, सबसे पुरानी इवेंट्स त्यागी जाती हैं और एक चेतावनी इसे कहती है — एक टेलीमेट्री आउटेज एक OOM किल बन जाता है। |
+| **प्रक्रिया को नीचे ले जाएं** | एक अनकोडेबल इवेंट अकेला ड्रॉप किया जाता है, इसके चारों ओर बैच नहीं। एक फेंकने वाला गेटर, एक परिपत्र संदर्भ, `BigInt`, एक अकेला सरोगेट: हर एक हैंडल किया जाता है बजाय प्रसारित किए गए। |
+| **एक आधा-लिखा बैच छोड़ें** | कंटेंट `fsync`ed एक परमाणु नाम से पहले, डायरेक्टरी `fsync`ed बाद है, और एक विफल लिखना अपनी अस्थायी फाइल सफाई करता है। |
+| **ट्रांसक्रिप्ट्स को पठनीय रखें** | बैचेस `0600` एक `0700` डायरेक्टरी के अंदर हैं। वे लक्ष्य, प्रॉम्प्ट्स, टूल आर्गुमेंट्स और टूल आउटपुट ले जाते हैं। |
+| **क्रेडेंशियल्स शिप करें** | API की, टोकन्स, JWT, बेयरर हेडर्स और गुप्त-आकृति असाइनमेंट्स डिस्क तक पहुंचने वाली बाइट्स से पहले रिडेक्ट किए जाते हैं। डेमन अपलोड से पहले फिर से रिडेक्ट करता है। |

@@ -1,0 +1,95 @@
+---
+title: "고객"
+description: "각 세션이 어떤 고객에게 서비스를 제공했는지, 그리고 어떤 고객이 문제를 겪었는지 확인하세요."
+icon: "building"
+---
+
+많은 팀이 자사 고객들을 위해 단일 에이전트 플릿을 운영합니다. 이벤트에 어떤 고객을 위한 실행인지 명시하면, Failproof AI는 모든 세션을 해당 **고객**에 매핑하고 세션이 등장하는 모든 곳(세션 목록, 평가, 알림, 이슈, 감사 결과)에 함께 표시합니다. 그러면 감사 결과에 "세션 12개"가 아닌 "영향받은 고객 5명"으로 표시됩니다.
+
+## 이벤트에 고객 정보 포함하기
+
+에이전트가 전송하는 이벤트에 자체 고객 ID를 추가하세요. 모든 이벤트에 추가하거나, 최소한 `agent_start`에는 추가하세요. 문자열이나 숫자 모두 사용 가능하며, 공백이 제거되고 최대 128자까지 저장됩니다.
+
+SDK를 사용하면 전체 실행에 한 번만 바인딩하면 해당 실행의 모든 이벤트에 `customer`가 포함됩니다. SDK는 비어 있지 않은 문자열을 받으므로, 숫자형 ID는 변환이 필요합니다.
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+이벤트 최상위 레벨에 직접 포함할 수도 있습니다: `{"type": "agent_start", "customer_id": "66843", ...}`. 이는 HTTP 직접 연동 방식에서 사용합니다. 이벤트에 여러 필드가 있을 때 어떤 필드가 우선되는지는 [어떤 필드가 우선하는가](#which-field-wins)를 참고하세요.
+
+## 하네스에서 사용하기
+
+Claude Code, Codex 등 [지원되는 하네스](/ko/reference/harnesses)는 고객 정보를 알지 못하므로, 머신에 직접 설정하세요. 그러면 해당 하네스 또는 그 에이전트에서 발생하는 모든 이벤트에 고객 정보가 포함됩니다.
+
+```bash
+failproofai harness set-customer claude acme                              # 이 머신의 Claude Code에서 발생하는 모든 이벤트
+failproofai harness set-customer codex globex --agent codex-billing-api   # Cloud에서 지정한 이름의 특정 에이전트
+failproofai harness list                                                  # 현재 설정 확인
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+에이전트의 고객 설정이 하네스의 고객 설정보다 우선합니다. 데몬은 변경 사항을 몇 초 내에 반영하며, 새로운 이벤트에만 적용됩니다. 지난 주 데이터에도 적용하려면 `failproofai backfill --since 7d`를 실행하세요. Goose, OpenCode, Devin은 각각 하나의 데이터베이스를 유지하므로 백필 시 지정된 기간이 아닌 전체 기록이 재전송됩니다. Hermes 프로필은 재전송되지 않습니다. 컨테이너 환경에서는 `FAILPROOFAI_<HARNESS>_CUSTOMER`(예: `FAILPROOFAI_CLAUDE_CUSTOMER=acme`)를 사용하면 전체 하네스에 `set-customer`를 적용한 것과 동일한 효과를 냅니다.
+
+## 자체 필드에 고객을 이미 명시하고 있다면?
+
+이벤트에 `user_id`와 같은 자체 필드로 고객 정보를 담고 있다면, 모든 호출을 변경하는 대신 SDK에 한 번만 설정하세요. 해당 필드에 값이 있는 모든 이벤트는 `customer`도 함께 포함되며, 원래 필드는 그대로 전송됩니다. 점(`.`)으로 구분된 이름을 사용하면 `meta.tenant.id`와 같이 중첩 필드에도 접근할 수 있습니다.
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # customer "acme"를 포함
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+코드 변경 없이 `FAILPROOFAI_CUSTOMER_FIELD=user_id`로도 동일하게 설정할 수 있습니다. 이 필드는 `session(customer=...)`보다 우선합니다.
+
+## 어떤 필드가 우선하는가
+
+이벤트에 여러 필드가 있을 경우, Failproof AI는 다음 순서에서 값이 있는 첫 번째 필드를 사용합니다.
+
+1. **`customer`**: 사용자가 설정한 값입니다. SDK는 `session(customer=...)` 또는 `customer_field`를 통해, 데몬은 `failproofai harness set-customer`를 통해 이 값을 설정합니다. 항상 최우선으로 적용되므로, 직접 설정한 값이 이벤트의 다른 필드보다 우선합니다.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+이벤트의 `customer_id`, `tenant_id`, `account_id` 필드는 변경되지 않으며, `customer`가 추가로 붙습니다. SDK를 사용하지 않는 경우 이 네 가지 필드 중 하나에 고객 정보를 담으세요. 조직 설정인 `customers.keys`(`fp settings set`)를 사용하면 2~4단계를 자체 필드로 대체할 수 있으며, 설정 변경 시 최근 30일치 데이터를 다시 읽습니다.
+
+## 고객 정보가 표시되는 곳
+
+| 위치 | 표시 내용 |
+| --- | --- |
+| **세션** | 고객 열 및 고객 필터("고객 없음" 포함). 세션 페이지에서 환경 옆에 고객이 표시되며, 고객을 클릭하면 해당 고객의 세션 목록이 열립니다. 고객 전용 페이지는 없습니다. |
+| **평가** | 고객 필터, 그리고 활동이 가장 많은 고객별로 분할된 점수 차트. |
+| **알림** | 이벤트별 알림에서 특정 고객을 감시할 수 있습니다. 알림 메시지에 영향받은 고객 수가 표시됩니다. |
+| **이슈** | 이슈의 세션이 서비스한 고객 목록이 태그 및 필터로 표시됩니다. |
+| **감사** | 각 결과 및 실행 보고서에 영향받은 고객 수가 표시되며, 해당 세션을 기준으로 측정됩니다. |
+| **어시스턴트 및 CLI** | "고객 66843에게 무슨 일이 있었나요?"라고 질문하거나, `fp customers` 또는 `fp sessions --customer 66843`을 실행하세요. |
+
+한 세션에 여러 고객이 명시된 경우, 모든 위치에서 처음 명시된 고객으로 집계됩니다. 같은 세션 ID로 중첩된 SDK 세션이 나중에 다른 고객을 바인딩해도 마찬가지입니다. 고객별로 필터링이 필요하다면 각 고객에게 별도의 세션 ID를 부여하세요. 세션은 해당 시간 범위 내에 활성화된 경우 집계에 포함되므로, 며칠 전에 고객을 명시하고 아직 실행 중인 세션도 오늘 집계에 포함됩니다.
+
+## CLI에서 사용하기
+
+```bash
+fp customers --sort sessions          # 이번 달 가장 활동이 많은 고객
+fp customers show 66843               # 특정 고객과 해당 고객을 처리한 에이전트
+fp customers status                   # 읽히는 필드와 커버리지 현황
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+모든 옵션은 [Cloud CLI 참조](/ko/reference/cloud-cli)를 확인하세요.

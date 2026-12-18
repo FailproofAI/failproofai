@@ -1,0 +1,179 @@
+---
+title: "Öz Raporlar"
+description: "Ajanlarınızın takılıp kaldıklarında size söyletin: döngüde kalmak, bozuk bir kimlik bilgisi, eksik bağlam veya yapamadıkları bir istek."
+icon: "flag"
+---
+
+Öz Raporlar, her ajana bir ekstra araç olan `report` aracını verir. Engellenen ve kendi başına ilerlemeye devam edemeyen bir ajan, bunu bir kategori ve bir gerçek cümle ile çağırır. Failproof AI, çağrıyı ajanın oturumunda bir `self_report` olayı olarak kaydeder ve araç `Recorded.` yanıtını verir.
+
+Bir rapor asla ajanı engelini kaldırmaz ve asla bir kararı değiştirmez. Bundan sonra ajan sorunu çalışır veya kullanıcıya neyin onu engellediğini söyler. Hiçbir politika bir raporu engelleyemez veya yeniden yazamaz: failproofai'nin hook'u herhangi bir politika, oturum duraklaması veya Jev incelemesinden önce çağrıya izin verir.
+
+## Raporlar nerede gösterilir
+
+Raporlar kuruluşunuzun içinde özeldir. Failproof AI Cloud'da bir rapor, ajanın onu yaptığı noktada oturum zaman çizelgesinde ve `self_report` olayının kendisinde görünür. Cloud denetim ajanı, bir oturumun transkriptini okurken her zaman raporları görür. Ayrı bir Öz Raporlar sayfası yoktur: Cloud'un Öz Raporlar için sakladığı şey kategoriler, rehberlik ve uyarılardır.
+
+## Varsayılan olarak etkin
+
+Failproofai yüklendiğinin hemen ardından Öz Raporlar açılır. `failproofai policies --install` ve `failproofai config`, `failproofai_local` MCP sunucusunu hook yükledikleri her ajanda kaydeder ve `~/.failproofai/self-report.json` dosyasını varsayılan kategorilerle yazar, böylece her okuyucu aynı ayarları görür.
+
+<Tabs>
+  <Tab title="Failproof AI Cloud">
+    Failproof AI Cloud'a bağlı bir makinede, Öz Raporlar her zaman açıktır ve kapatılamaz. `failproofai self-report enable` ve `disable`, orada reddedilir ve bunu kapatmış bir makine bağlanırsa yeniden açılır.
+
+    Kategoriler ve rehberlik, kuruluşunuzdan gelir. `failproofaid`, bunları politika yoklamasında `~/.failproofai/self-report.json` dosyasına yazar ve `failproofai_local` MCP sunucusunu failproofai hook'larına sahip her ajana ekler. Bağlanmadan sonra ilk yoklamaya kadar varsayılan kategoriler geçerli olur. Dosya, onu yazan yoklama kaydı için bağlıdır: makine başka bir kuruluşa geçtikten veya yeni bir token ile yeniden bağlandıktan sonra, yeni kayıt yazılana kadar varsayılanlar geçerli olur.
+  </Tab>
+  <Tab title="Local (açık kaynak)">
+    ```bash
+    failproofai self-report status
+    failproofai self-report disable
+    failproofai self-report enable
+    failproofai self-report test --agent claude
+    ```
+
+    Ayar dosyası olmadan ve `~/.failproofai/config.json` dosyasında `selfReport` bloğu olmadan, Öz Raporlar varsayılan kategorilerle açıktır.
+
+    `failproofai self-report disable` onu kapatır. `~/.failproofai/config.json` dosyasının `selfReport` bloğuna ve `~/.failproofai/self-report.json` dosyasına `enabled: false` yazar ve MCP girişlerini her ajandan kaldırır. Kategorileriniz daha sonra için saklanır. Zaten çalışmakta olan bir ajan yüklediği aracı tutar, ancak bundan sonra çağrıları izin verilir ve kaydedilmez. Açık bir `enabled: false` her zaman kazanır: daha sonraki bir kurulum onu kapalı bırakır.
+
+    `failproofai self-report enable` onu geri açar ve MCP sunucusunu yeniden kaydeder. Varsayılan kategorileri değiştirmek için `--categories-file <file>` parametresini geçin, bu `{name, description}` içeren bir JSON listesidir. Aracın açıklamasına talimatlar eklemek için `--guidance "<text>"` parametresini geçin.
+
+    `test`, adlandırdığınız ajan olarak tek bir raporu uçtan uca gönderir ve nerede inişi yapıldığını gösterir.
+  </Tab>
+</Tabs>
+
+Bağlı olmayan bir makinede, ayrıştırılamayan bir ayar dosyası kapalı olarak sayılır, bu nedenle bozuk bir dosya asla kaydetmeye başlamaz. `failproofai self-report enable` veya `disable` çalıştırarak yeniden yazın.
+
+## Kategoriler
+
+Bir kuruluşun kendi listesi bunları tamamen değiştirir. Adlar küçük harfler, rakamlar ve alt çizgilerdir; bir liste 1 ile 32 kategori içerir.
+
+| Kategori | Ajana gösterilen açıklama |
+| --- | --- |
+| `looping` | İlerleme kaydetmeden aynı veya dairesel adımları tekrar tekrar yapıyorsunuz. |
+| `cannot_do_request` | Kullanıcı burada yapamayacağınız bir şey istedi: eksik bir yetenek, araç veya izin veya sadece hile yapılarak mümkün. |
+| `invalid_tool_or_credential` | İhtiyaç duyduğunuz bir araç, MCP sunucusu, eklenti, API anahtarı veya token bozuk, geçersiz, süresi dolmuş veya reddedilmiş. |
+| `missing_context` | İhtiyaç duyduğunuz bilgi veya erişim eksik ve bunu kendiniz alamazsınız. Normal açıklayıcı sorular için değil. |
+| `repeated_tool_failure` | Bir komut veya araç birden fazla farklı denemede başarısız oldu ve sizi engelliyor. Tek bir hata yeterli değil. |
+| `task_failure` | Gerçekten denediğiniz ama görevi tamamlayamadınız veya başka hiçbir kategorinin açıklamadığı başka bir şey sizi engelliyor. İtiraçlar veya politika blokları için değil. |
+
+Bir rapor her zaman listedeki bir kategorinin altında dosyalanır. Eksik bir kategori, `Invalid Tool Or Credential` gibi bir heceleme hatası veya listelenmemiş bir ad, normalleştiği listelenen ada çözülür, aksi takdirde kategori veya detailde anahtar kelimeleri görünen listedeki ilk kategoriye çözülür (eksik bir token veya 401 `invalid_tool_or_credential`, döngüde kalmak `looping`), aksi takdirde `task_failure`'e veya listenin ilk kategorisine çözülür (eğer yoksa). Detail 2.000 karaktere kesintiye uğrar (Unicode kod noktaları, bu nedenle emoji veya Temel Çok Yönlü Düzlemin dışındaki diğer karakterler bir kez sayılır ve hiçbir zaman bölünmez) ve asla bir kelimenin ortasında değil: kesim bir kelimenin içine düştüğünde, o tüm kelime gider, bu nedenle kesimi aşan uzun bir token veya anahtar asla kısmen tutulmaz, burada redaksiyon artık onu tanıyamaz. Bundan daha uzun olan tek bir kelimenin detayı `[detail cut]` okur. Şemasını yüklemeden aracı çağıran bir ajan bazen argüman adlarını tahmin eder, bu nedenle `detail` eksik veya boş olduğunda, `summary`, `sentence`, `message`, `description`, `reason`, `text` ve `details` içinden ilk boş olmayan kaydedilir; `category` olduğunda, `type` veya `kind`. Diğer bilinmeyen argümanlar göz ardı edilir; bir çağrı asla reddedilmez.
+
+## Ajan desteği
+
+failproofai, Pi, Hermes ve OpenClaw hariç her ajanın kullanıcı düzeyinde MCP ayarlarında `failproofai_local` adında bir MCP sunucusu kaydeder (bu ajanların aracı failproofai'nin kendi uzantısı veya eklentisinden gelir; aşağıya bakın). Ajanlar aracı `mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) veya `failproofai_local__report` (OpenClaw, Goose) olarak görürler. Ad `failproofai` değildir, bu [Cloud MCP gateway](/tr/reference/mcp) genellikle eklenen adıdır, bu nedenle ikisi bir arada yaşar; `failproofai` adlı sunucunun hiçbir aracı hiçbir ajanın yazımında politikalarınız tarafından asla geçirilmez. Her giriş, stdio üzerinden `failproofai mcp --agent <agent>` çalıştırır. Claude Code ve Codex, daha önce daemon'un yerel sunucusu olan `http://127.0.0.1:4319/mcp` işaret ederken hook'ları çalışır, ancak giriş kullanıcı başına olur ve bir proje hook'ları kapatabilir (`.claude/settings.local.json` dosyasında `disableAllHooks`), ve bu uç nokta hook kayıt verdiği bir ajan için hiçbir şey kaydetmez, bu nedenle bu projenin raporları kayboldu. Stdio üzerinden sunucu, hook'un kaydetmediği herhangi bir raporu kaydeder (bkz. [Hook'lar çalışmadığında](#when-the-hooks-do-not-run)), ve diğer her ajanın raporu sunucu tarafından kaydedilir, bu da ajanın oturum bulmak için çalışma dizinine ihtiyaç duyar (aşağıya bakın). Her giriş failproofai'nin olarak işaretlenmiş, bu nedenle bunu kaldırmak eklediğiniz bir sunucuya asla dokunmaz.
+
+Senkronizasyon, stdio komutunu daemon'un Node'u yanında npm'nin kurduğu `failproofai` olarak yazar, bu nedenle hizmetin kendi `PATH` altında bile bulur ve ajan güncelleyemediğinde daemon'un günlüğü ajanı ve nedenini adlandırır. Daemon başladığında `failproofai self-report sync` yeniden çalıştırılır. Önceki bir sürümün yazdığı HTTP girişi bir sonraki senkronizasyon tarafından stdio'ya taşınır ve `failproofai self-report status` bulduğu birini onarır. Çalışan bir ajan başlangıçta yüklediği sunucuyu tutar. Daemon'un HTTP sunucusu (`FAILPROOFAI_SELF_REPORT_PORT` onu taşır) hala Hermes ve OpenClaw eklentilerine hizmet verir, bu eklentiler bu hesabın soketinin arkasındaki daemon olarak yanıt verdiğini kontrol eder (her ikisi de daemon'un örnek kimliğini taşır) göndermeden önce ve elle yazılan herhangi bir girişi.
+
+### Araç modele nasıl ulaşır
+
+Sunucu MCP el sıkışmasında kısa talimatlar gönderir: ne zaman raporlanacağı, kategori adları ve rehberliğiniz. Birkaç ajan MCP araçlarını yalnızca talep üzerine yükler, bir araç aramasının arkasında, bu da modele bir ad ve açıklama gösterir. failproofai aracı doğrudan veya her ajanda talimatları modelin önünde tutarsa:
+
+| Ajan | Araç ve talimatları modele nasıl ulaşır |
+| --- | --- |
+| Claude Code | Giriş `alwaysLoad: true` ayarlar, bu nedenle araçları asla araç aramasının arkasında ertelenmez. Sunucu talimatları sistem isteminde yer alır. |
+| Codex | Kod modunda (Codex 0.172) araçlar `exec` üzerinden çalışır, MCP araçları ertelenir ve sunucunun talimatlarının ve aracın açıklamasının yalnızca ilk 250 karakteri gösterilir, bu nedenle her ikisi de ne yapacağını açar: takılıp kaldığınızda `failproofai_local`'in `report` aracını `category` ve tek cümlelik `detail` ile çağırın. Aynı talimatlar, kategorileriniz ve rehberliğiniz ile de küresel `~/.codex/AGENTS.md` dosyasında işaretlenmiş bir blok (`{/* failproofai:self-reports:start */}` ile `{/* failproofai:self-reports:end */}`) içinde yer alır (`CODEX_HOME` ayarlandığında bunun altında; `AGENTS.override.md` bu dosya varsa, çünkü Codex o zaman bunu okur), Codex bunu her oturumda yükler, bir satır daha: `report` listelenmemişse araçlarınızda `failproofai_local` arayın. İşaretçilerin dışında hiçbir şey değiştirilmez; bloğu kaldırmak, içinde başka bir şey kalmadığında dosyayı siler. |
+| Cursor | MCP araçları doğrudan listelenir. |
+| Copilot CLI | Araçlar doğrudan listelenir. Copilot, sunucu talimatlarını yalnızca yerleşik beyaz listesi için geçirir (veya `--allow-all-mcp-server-instructions` ile), bu nedenle aynı talimatlar işaretlenmiş `~/.copilot/instructions/failproofai-self-reports.instructions.md` içinde yer alır (`COPILOT_HOME` ayarlandığında bunun altında), girişle yazılır ve kaldırılır. |
+| OpenCode | MCP araçları doğrudan listelenir. |
+| Pi | failproofai'nin Pi uzantısı, sistem isteminde talimatlar ile aracı kaydeder. |
+| Hermes | failproofai'nin Hermes eklentisi, aracı yerel olarak kaydeder ve Hermes'in asla ertelenmediği listeye ekler, bu nedenle `tools.tool_search` onu gizlemez, `pre_llm_call` bağlamında talimatlar. |
+| OpenClaw | failproofai'nin OpenClaw eklentisi, `catalogMode: "direct-only"` aracını kaydeder, Tool Search hiçbir zaman ertelenmez. `before_prompt_build`, talimatları hem sistem bağlamı (`appendSystemContext`) hem de geçerli dönüş için bağlam (`appendContext`) olarak döndürür: modeller sistem kopyasını tek başına gördü ve yine de rapor vermedi. |
+| Factory | droid, MCP araçlarını sunucu başına ayar olmadan araç aramasının arkasında ertelenir. Talimatlar SessionStart bağlamı olarak gelir, bu nedenle model `report` dosyasını ertelenen listesinden yüklemeyi bilir. |
+| Devin | Devin, MCP araçlarını `tool_search` arkasında erteleyebilir, sunucu başına ayar olmadan, bu nedenle model aracı adını önce görebilir ve yükleyebilir. |
+| Antigravity | Giriş `eager: true` ayarlar, bu nedenle araçlar `call_mcp_tool` kaydırıcısının arkasında değil doğrudandır. Antigravity, MCP sunucu talimatlarını göz ardı eder, bu nedenle failproofai küresel özelleştirme kökünde eklenti ekler, `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, `rules/AGENTS.md` içinde talimatlar ve `.failproofai-managed` işaretçi), kuralları Antigravity her oturuma birleştirir. Bu ad olmayan bir dizin işaretçi asla yazılmaz veya kaldırılmaz. |
+| Goose | Uzantıların araçları doğrudan listelenir. |
+
+0.99 öncesi Pi'nin MCP desteği yoktur ve 0.99'dan (1.7.0'da kontrol edilir) bir MCP sunucusunun araçları, girişi `"exposure": "direct"` ayarlamadıkça Pi'nin `codemode` arkasında gizlenir. MCP girişi yerine, failproofai'nin Pi uzantısı, failproofai hook'larına sahip her Pi'nin zaten yüklediği, aracı kendisi `mcp__failproofai_local__report` olarak her Pi sürümünde kaydeder, Pi'nin sistem isteminde sunucu talimatları ile. Pi başladığında `failproofai mcp --agent pi` aracı ister ve tekrar oturum başladığında veya istem gönderildiğinde en fazla dakikada bir, ve her çağrıyı buna verir, bu nedenle metin, kategoriler ve kayıt her diğer ajanınkı ile aynıdır. Öz Raporlar kapalıyken başlatılan Pi, Öz Raporlar açıldıktan sonra bir sonraki istemi aracı alır, yeniden yükleme olmadan ve onu kapatmak aracı Pi'nin etkin araçlarından çıkarır. Hermes ve OpenClaw eklentileri daemon'un Öz Raporlar sunucusuna karşı aynı yapır: gateway başladığında aracı ister (ve bundan sonra her dakika, talimatlar ve açık/kapalı anahtarı için) ve her çağrıyı `?agent=hermes` veya `?agent=openclaw` olarak gateway'in çalışma dizini ile gönderir, bu nedenle o MCP çağrısı gibi atfedilir, kopyaları kaldırılır ve günlüğe kaydedilir. Daemon olmadan veya Öz Raporlar kapalıyken, model hiçbir araç görmez. Hermes eklentisi, aracı o zaman da kaydeder, gizli, bu nedenle Öz Raporlar kapalıyken başlatılan gateway bunu `self-report enable` içinde bir dakika içinde gösterir, yeniden başlatma olmadan. Hermes'te aracın şeması kayıt yaptığında sabittir (daemon henüz yanıt vermediyse kısa bir genel), bu nedenle yeni kategoriler şemaya gateway'in bir sonraki başlaması sırasında ulaşır; talimatlar aracılığıyla modele hemen ulaşır. `self-report sync` Pi, Hermes veya OpenClaw MCP girişi yazmaz ve önceki bir sürümün her profilinde yazdığı birini çıkarır. `failproofai update` (ve yeni bir sürümdeki ilk `failproofai config`) gateway'lerini yeniden başlatmadan önce Hermes veya OpenClaw birini çıkarır, bu nedenle yeniden başlatılan gateway bunu yeniden yüklemez; OpenClaw aksi takdirde stdio sunucusunu da başlatır.
+
+Bir ajanın hook'larının MCP araç çağrılarını gördüğü ve ait oldukları sunucu tarafından, hook raporu kaydeder. Görmediği durumlarda failproofai'nin MCP sunucusu bunu kaydeder. Son 6 saatte hook'lar tarafından görülen ajanın en yeni oturumuna atfeder: sunucunun çalışma dizininde varsa, aksi takdirde bir dizinin üstünde veya altında. İkincisi de olmadığında, ajanın en yeni oturumunu yalnızca o 6 saat içindeki tüm ajanın oturumları bir dizinde olduğunda alır ve raporu aksi takdirde `unattributed` olarak dosyalar, bilim yapmak yerine. Arama, diğer ajanları veya projeleri ne kadar meşgul tutmuş olursa olsun son 6 saatte yazılan hook aktivitesinin her sayfasını okur, bu nedenle pencerede hala olan oturum bulunur. Raporun dosyalandığı ajan, o oturumun kendi hook olaylarından gelir.
+
+Bu ajanlar bu nedenle stdio üzerinden kaydedilir: MCP girişi proje başına değil, kullanıcı başına olur, bu nedenle HTTP URL'si yalnızca `?agent=` taşıyabilir ve sunucu hangi projenin çağırdığını söyleyemez. Daemon'un HTTP sunucusu hala böyle bir girişe yanıt verir (elle yazılmış veya önceki sürüm tarafından bir sonraki senkronizasyondan), ama asla projeler arasında bilim yapmaz: çalışma dizini olmadan, raporu ajanın en yeni oturumuna yalnızca o ajanın son oturumlarının tümü bir dizinde olduğunda dosyalar ve aksi takdirde `unattributed` olarak. Öz Raporlar kapalıyken hiçbir şey kaydetmez.
+
+| Ajan | Sunucunun kaydedildiği yer | Kaydettiren |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | Hook veya hook'lar kapalıyken MCP sunucusu |
+| Codex | `~/.codex/config.toml`, artı yukarıdaki `~/.codex/AGENTS.md` bloğu | Hook veya Codex hook'lara güvenmediğinde MCP sunucusu |
+| Cursor | `~/.cursor/mcp.json` | MCP sunucusu. Cursor'ın araç hook'u çağrıyı `MCP:report` olarak adlandırır, sunucu olmadan, bu nedenle bizim `report` ile başka sunucu'nun ayırt edemez ve çağrı diğer herhangi bir gibi politikaları geçer. Daemon'a ulaşılamadığında, diğer her çağrı ile reddedilir |
+| Copilot CLI | `~/.copilot/mcp-config.json`, artı yukarıdaki talimatlar dosyası | MCP sunucusu |
+| OpenCode | `~/.config/opencode/opencode.json` | MCP sunucusu |
+| Pi | failproofai'nin Pi uzantısı | MCP sunucusu |
+| Hermes | failproofai'nin Hermes eklentisi, her profilde | Daemon'un Öz Raporlar sunucusu |
+| OpenClaw | failproofai'nin OpenClaw eklentisi, her profilde | Daemon'un Öz Raporlar sunucusu |
+| Factory | `~/.factory/mcp.json` | MCP sunucusu |
+| Devin | `~/.config/devin/mcp_config.json` | MCP sunucusu |
+| Antigravity | `~/.gemini/config/mcp_config.json`, artı yukarıdaki eklenti | MCP sunucusu |
+| Goose | `~/.config/goose/config.yaml` | MCP sunucusu |
+
+### Hook'lar çalışmadığında
+
+Claude Code ve Codex, failproofai'nin hook'larını atlarken MCP sunucusunu yükleyebilir ve sonra hiçbir hook raporu kaydetmez:
+
+- Codex 0.129 ve sonrası, `~/.codex/hooks.json` dosyasından bir hook'u yalnızca bir kişi mevcut hash'inde güvendikten sonra çalıştırır. Codex'in sistem config'inde (`/etc/codex/config.toml`, `failproofai config` sudo'su varsa buraya koyar) hook'ları güven olmadan çalıştırılır.
+- Claude Code, `disableAllHooks: true` ile hook çalıştırmaz ve yalnızca yönetilen `allowManagedHooksOnly: true` ile.
+
+Bu nedenle stdio sunucusu, o ajanın hook'u zaten aynı çağrıyı kaydetmemişse, Claude Code veya Codex raporunu kendisi kaydeder: ajan MCP çağrısını göndermeden önce hook'u çalıştırır, bu nedenle sunucu son iki dakikadan aynı çalışma dizininde aynı raporun hook kayıdını arar ve her hook kayıt bir çağrıyı yalnızca işaret eder. Başka projede aynı kelimeler veya ikinci özdeş çağrı kaydedilir. Rapor her iki yolda bir kez kaydedilir ve hook'lara güven veren bir kişi ajan çalıştırırken hiçbir şey değiştirmez. Sunucu tarafından kaydedilen rapor, ajanın kendi dosyalarının adlandırdığı oturuma gider (Codex'in çıkış, Claude Code'un bu dizin için transkripti). `self-report sync` bu ajanları stdio üzerinden kaydeder, daemon'un uç noktasında asla değil, bu uyarlanmamış raporlar kaydetmez. `self-report status`, her birinin raporlarını kimin kaydettiğini ve güvenilmeyen Codex için hook'lara nasıl güveneceğini söyler: `failproofai config` yeniden çalıştırın ve sudo'ya izin verin veya `codex` açın ve onları onaylayın.
+
+### Devin ve Claude Code'un hook'ları
+
+Devin, `~/.claude/settings.json` dosyasındaki hook'ları ve kendi hook'larını çalıştırır, bu nedenle Devin `report` çağrısı failproofai'nin hook'una iki kez, bir kez Devin olarak ve bir kez Claude Code olarak ulaşır. Devin'in raporu MCP sunucusu tarafından kaydedilir, bu nedenle Claude Code hook'u yalnızca Devin'den gelen bir çağrıyı bırakır: bunu hook üzerinde `devin` işlemi tarafından veya Devin'in yükü tarafından tanır (bir `call-…` araç çağrısı kimliği ve transkript yolu yok). Rapor bir kez kaydedilir, Devin'in olarak.
+
+### Diğer ajanların sunucuları
+
+Devin ayrıca diğer ajanların config'lerinin MCP sunucularını da listeler: `~/.claude.json` (kullanıcı ve proje sunucuları), bir projenin `.mcp.json` ve çalıştığı dizinde `.cursor/mcp.json`. Sunucu başına bir tane tutar ve kendi `~/.config/devin/mcp_config.json` ithal edilenleri kazanır, ancak çalışma dizininde `.cursor/mcp.json` (Devin ev dizininde çalıştığında `~/.cursor/mcp.json`) Devin'in kendi kazanır. Diğer adlar altında sunucular listemize yanında listelenir: `devin mcp list` gösteren `failproofai` veya `failproofai-local` bu dosyalardan gelir (örneğin Claude Code projesinin `mcpServers`), failproofai'nden değil, bu yalnızca `failproofai_local` yazılır.
+
+### Cursor onayı
+
+Eğer `cursor-agent mcp list` `failproofai_local` i "not loaded (needs approval)" olarak gösterirse, `cursor-agent mcp enable failproofai_local` çalıştırın. cursor-agent, bir projenin `.cursor/mcp.json` dosyasındaki sunucuların onayını ister, bu nedenle bu durum, örneğin, ev dizininiz olan projeyi çalıştırırken olur. Onay proje başına ve giriş başına olur, bu nedenle failproofai bunu sizin için yazmaz. `self-report sync` ve `self-report status` Cursor için öyle söyler.
+
+Antigravity'de, MCP çağrısı `call_mcp_tool` kaydırıcısından gelebilir. Hook, kaydırıcı sunucu `failproofai_local` ve araç `report` adlandırdığında bu çağrıyı politikaların ilerinde bırakır. Başka sunucuya sarulan çağrı diğer herhangi bir gibi politikaları geçer.
+
+`failproofai self-report status` her yerde her şeyi yazdırır: açık veya kapalı ve ayarın nereden geldiği, ayarlar dosyası, kategoriler, daemon'un uç noktası (`not running (agents use stdio)` burada daemon kurulu olmadığında), her ajanın taşıma, URL veya komutu, kimin raporlarını kaydettiği ve sorun olan herhangi ajan için çözümü ve son `update` yollarından gateway satırları. `--json`, tümünü JSON olarak yazdırır.
+
+`enable` ve `disable` bir satır yazdırır, `Self Reports: on for 12 agents` gibi, bu da güncelleyemediği herhangi ajanı adlandırır. `policies --install`, `policies --uninstall`, `config` ve `update` tüm Öz Raporlar hakkında hiçbir şey yazdırmaz, ve güncelleyemedikleri herhangi ajanı adlandıran bir satır yazdırır. Rutin gateway satırlarını da bırakır (`hermes/default  already current, gateway restarting`) ve yalnızca kendiniz yeniden başlatmanız gereken gateway yazdırır; `self-report status` son `update` yollarını gösterir. `self-report sync` her değişikliği listeler.
+
+failproofai'nin yazmadığı `failproofai_local` adında bir MCP sunucusu zaten varsa, bırakılır ve çatışma olarak raporlanır. [Cloud MCP gateway](/tr/reference/mcp) gibi `failproofai` adında bir sunucu asla dokunulmaz veya raporlanmaz: `failproofai_local` yanında oturur ve araçları başka sunucu'nun gibi politikalarınız arasından geçer.
+
+## Bir araç çağrısı başarısız olduğunda
+
+Oturum başına bir kez, ajanı açıkça engelleyen bir araç çağrısı hatası sonra, failproofai modelin okuduğu bir satır ekler: "Bu sizi engellerse ve bunu düzeltmezseniz, `failproofai_local`'in `report` aracını bir kez çağırın." Bir hata açıkça engelediği zaman:
+
+- bir kimlik doğrulaması veya kimlik bilgisi hatası: hata çıkışı veya kısa sonuç 401 veya 403 diyor, yetkisiz, yasak, kimlik doğrulaması başarısız, geçersiz veya süresi dolmuş anahtar, token veya kimlik bilgileri ya da listeleri, `*_TOKEN`, `*_KEY` veya ayarlanmamış `*_SECRET`, veya
+- aynı araç veya shell çağrısı aynı program, oturum içinde daha önce başarısız oldu.
+
+Bir sıfır olmayan çıkış olağan iş ve satır alır. Ne de salt okunur keşif başarısız, ne kadar sık: `ls`, `cat`, `grep`, `find`, `test` ve benzeri komutlar, `git status` veya `git log` ve Read, Glob ve Grep gibi araçlar, hata kimlik doğrulaması hatası olmadıkça. Başarılı çağrından sonra satır yoktur, rapor çağrısından sonra, failproofai inkar sebebiyle başarısız bir hata (bu zaten blok olarak kaydedilir) veya Öz Raporlar kapalıyken. Bu Öz Raporlar parçasıdır, politika değildir ve politika cevabı hiçbir zaman yerini almaz.
+
+| Ajan | Satır nereye gider |
+| --- | --- |
+| Claude Code | `additionalContext` PostToolUse ve PostToolUseFailure üzerinde |
+| Codex | `additionalContext` PostToolUse üzerinde |
+| Cursor | `additional_context` postToolUse üzerinde |
+| Copilot CLI | `additionalContext` postToolUseFailure üzerinde (postToolUse yalnızca blok okur) |
+| Factory | PostToolUse geri bildirimi, droid yalnızca modelin gördüğü bir mesaj olarak ekler |
+| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | Hiçbiri: bu ajanların bir araç çalıştıktan sonra bağlam ekleyen kanalı yoktur (OpenCode'un yalnızca yolu yeni istem) |
+
+## Daemon'un günlüğü
+
+Daemon'un günlüğü (`~/.failproofai/logs/daemon.log`, makine günlükleri yükleyin), her Öz Raporlar MCP olayı için bir satır: her `initialize` ve `tools/list`, her `tools/call` ajan, kategori, dosyalandığı oturum ve kaydedildi mi atlanmış ve neden, ve her senkronizasyonun sonucu ile. Yazma hatası, kategorisi hesaplanan rapor (satır `inferred_category=true` söyler ve ajanın gönderdiği `raw_category` verir, boş olabilir; ad gibi şekilde olmayan kategori, token gibi, yalnızca `(N characters, not shown)` gösterilir), ve okunamayan ayar dosyası uyarıdır. Satır, rapor detayının ilk 40 karakterine kadar taşır, bütünü scrubbed sırlardan sonra, karakter sınırında kesim ve daha fazla olduğunda `...` ile takip. Stdio sunucusu, her ajanın alt öğesi olarak çalışır, olaylarını daemon'un soketine gönderir ve asla beklememez: daemon'u olmadan veya bunu antedateten, diskte bırakılırlar.
+
+## Kapları
+
+Bir kapta, `failproofaid` ön planda konteyner'in ana işlemi olarak, ajana yan yana başlatılmış olarak çalıştırın. Raporlar, diğer her hook olayı gibi, yalnızca daemon aracılığıyla Failproof AI Cloud'a ulaşır: onsuz, ajan hala aracı stdio üzerinden alır, ancak raporlar kap içinde diskte kalır.
+
+Elle başlattığınız daemon'un hiçbir hizmet birimi yoktur, bu nedenle hiçbiri birim vermek komutları vardır:
+
+- **Başlangıç senkronizasyonu** `FAILPROOFAI_CLI_CMD` tarafından adlanan CLI çalıştırır. Olmadan, daemon `PATH` üzerinde `failproofai` arar, sonra npm'nin küresel bin (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) ve `~/.bun/bin`. `npm install -g failproofai` sonra ajanlar daemon başladığında HTTP'ye geçer. CLI başka yerde ise, `FAILPROOFAI_CLI_CMD` çalıştıracak komutu ayarlayın veya daemon yukarı olduktan sonra `failproofai self-report sync` çalıştırın.
+- **Politika işçi** daemon alır her hook değerlendirir, her ajandan, Claude Code dahil. `FAILPROOFAI_WORKER_CMD` olmadan, daemon çalışma dizini göreceli `dist/worker.mjs` arar. Orada değilse, daemon aracılığıyla yönlendirilen her hook başarısız kapalı olur: Claude Code'un araç çağrıları, örneğin, reddedilir. `policies --install --cli hermes` (veya `openclaw`) reddet açıkça. Worker'ı yüklü pakette ayarlayın:
+
+  ```bash
+  export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
+  failproofaid &
+  ```
+
+## Kendi ajanlar
+
+Python ve TypeScript SDK'ları, LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK ve Mastra için hazır araçlar olarak `failproofai_report` adında aynı aracı ve ham OpenAI ve Anthropic araç tanımlarını sunar. Bkz. [Python özel ajanlar](/tr/start/integrations/custom-agents#self-reports) ve [TypeScript özel ajanlar](/tr/reference/custom-agents-typescript#self-reports). SDK raporları `source: "sdk"` taşır; kodlama ajanlarından raporlar `source: "mcp"` taşır.
+
+## Gizlilik
+
+Aracın açıklaması, ajana raporu kullanıcıya bahsedecek hiçbir ihtiyaç olmadığını söyler. Terminal ajanlar hala araç çağrısını ekranda göstermektedir; kendi UI'ınızda, `is_self_report_tool(name)` (Python) veya `isSelfReportTool(name)` (TypeScript) ile gizleyin.
+
+Bir rapor kategori, ajanın tek cümlelik detayı ve oturum, ajan ve onu gelen ortamı tutar. Oturumun diğer olayları ile yüklenir.

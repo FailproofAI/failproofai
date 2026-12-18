@@ -1,0 +1,61 @@
+---
+title: "उत्पाद विश्लेषण"
+description: "Failproof AI Cloud द्वारा भेजी जाने वाली उपयोग टेलीमेट्री, जो कभी एकत्र नहीं की जाती है, और इसे बंद करने का तरीका।"
+icon: "chart-no-axes-column"
+---
+
+Failproof AI Cloud **सॉफ़्टवेयर के बारे में** उपयोग टेलीमेट्री अपने रखरखाव कर्ताओं को भेजता है। इसमें आपके agents का डेटा कभी शामिल नहीं होता है। एक self-hosted install में यह डिफ़ॉल्ट रूप से चालू होता है, और आप इसे बंद कर सकते हैं।
+
+## क्या एकत्र किया जाता है
+
+प्रत्येक इवेंट पाँच dimensions ले जाता है और कुछ भी नहीं जो किसी व्यक्ति की पहचान करे:
+
+| Dimension | उदाहरण | यह क्या है |
+| --- | --- | --- |
+| `product` | `agenteye` | कौन सा उत्पाद इसे भेजा |
+| `component` | `dashboard`, `server`, `cli` | उत्पाद का कौन सा हिस्सा इसे भेजा |
+| `app_version` | `0.0.1-beta.81` | आप जो build चला रहे हैं |
+| `deployment_kind` | `self_hosted` | क्या यह एक ग्राहक install है, हमारा demo है, हमारा QA है, या एक dev machine है |
+| `org_id` | एक UUID | कौन सा organization यह क्रिया हुई, एक opaque identifier के रूप में |
+
+इसके शीर्ष पर, इवेंट **क्या उपयोग किया गया था, कभी नहीं कि इसमें क्या था**: कौन सा पृष्ठ देखा गया (एक route pattern जैसे `/:org/sessions/:id` के रूप में, कभी नहीं असली URL), कितने filters किस प्रकार के लागू किए गए, क्या एक क्रिया सफल हुई, और इसमें कितना समय लगा।
+
+Slack app workspace connects और disconnects, account links, पूछे गए प्रश्न, पोस्ट किए गए charts, approval decisions, और एक fixed category द्वारा failures रिकॉर्ड करता है। इसमें कभी Slack workspace, user, या channel IDs, email, प्रश्न, उत्तर, SQL, या tokens शामिल नहीं होते हैं।
+
+### आपके organization का नाम
+
+Opaque `org_id` के साथ-साथ, हम आपके organization का नाम, URL slug, और dashboard address एक बार रिकॉर्ड करते हैं, एक organization record पर हर इवेंट पर नहीं। यह हमें बताता है कि कौन सा account एक pattern से संबंधित है जब हम adoption को देखते हैं या आपके द्वारा reported किए गए problem की जांच करते हैं। यह एक ही पहचान की जानकारी है जो उत्पाद आपके बारे में भेजता है।
+
+### आपके उपयोग की कुल मात्रा
+
+सर्वर प्रत्येक organization की metered usage totals रिपोर्ट करता है, वही संख्याएँ जो आप Usage page पर देखते हैं। ये केवल counts हैं: events, sessions, agents, environments, evaluation runs, scores, audit runs, saved queries, dashboards, alerts, issues, API keys, और members, साथ ही metering window की तारीखें। इनमें कोई identifiers, names, या query text नहीं होते हैं, और वे आते हैं चाहे कोई signed in हो या नहीं।
+
+## क्या कभी एकत्र नहीं किया जाता है
+
+- **कोई prompts, model responses, या event content नहीं**, text के रूप में नहीं, एक prefix के रूप में नहीं, या एक hash के रूप में नहीं
+- **कोई session, agent, या trace identifiers नहीं**
+- **कोई evaluator score names नहीं**
+- **कोई error messages, exception text, या response bodies नहीं**, केवल एक status code और एक fixed list से एक category
+- **कोई tool arguments, SQL, या query text नहीं**
+- **कोई connected-app details नहीं।** एक MCP client को connect करना या revoke करना सर्वाधिक एक permission count भेजता है, कभी app का नाम या कोई token नहीं
+- **कोई email addresses नहीं**
+- **कोई referrer URLs या query strings नहीं**
+- **कोई screen recording, DOM capture, या click और cursor tracking नहीं**
+
+## एक self-hosted install पर इसे बंद करें
+
+Dashboard और server दोनों पर `DO_NOT_TRACK=1` सेट करें। वे अलग से decide करते हैं, इसलिए इसे केवल एक पर सेट करने से दूसरा reporting छोड़ देता है। परिवर्तन को लागू करने के लिए server को restart करें।
+
+आपके release README में अन्य opt-out settings और telemetry बंद होने की पुष्टि कैसे करें, इसका वर्णन है।
+
+## जब आप opt out करते हैं तो एक ping
+
+यदि आप एक उत्पाद setting के साथ opt out करते हैं `DO_NOT_TRACK` के बजाय, dashboard **एक anonymous ping** भेज सकता है जो यह रिकॉर्ड करता है, 1 in 1000 की संभावना के साथ प्रति process start। यह हमें बताता है कि कितने operators telemetry को बंद करते हैं। इसमें कोई identifiers नहीं होते हैं: कोई organization, user, hostname, URL, या IP नहीं, केवल product, component, version, deployment kind, और reason। एक opted-out server कुछ भी नहीं भेजता है।
+
+जब आप `DO_NOT_TRACK` का उपयोग करते हैं तो यह कभी नहीं भेजा जाता है, जो कि यह setting है जिसका उपयोग करें यदि आपकी policy कोई भी outbound telemetry को forbidden करती है।
+
+## यह कहाँ जाता है
+
+PostHog (`us.i.posthog.com`) को TLS पर port 443 पर। यह एक hostname है, इसलिए आप इसे एक single egress rule से भी block कर सकते हैं।
+
+हम कैसे व्यक्तिगत जानकारी को अधिक व्यापक रूप से संभालते हैं, इसके लिए [privacy policy](https://befailproof.ai/privacy/) देखें।

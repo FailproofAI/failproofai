@@ -1,0 +1,111 @@
+---
+title: "Slack ऐप"
+description: "Slack से failproof agent से पूछें, thread में चार्ट प्राप्त करें, और बटन से परिवर्तनों को मंजूरी दें।"
+icon: "slack"
+---
+
+Slack से [failproof agent](/hi/sessions/assistant) से पूछें। किसी चैनल में ऐप का उल्लेख करें, इसे सीधा संदेश भेजें, या `/failproof <question>` का उपयोग करें। उत्तर **आपकी स्वयं की** Failproof AI अनुमतियों का उपयोग करते हैं, चार्ट thread में आते हैं, और कुछ भी जो कुछ बदलेगा वह पहले आपसे अनुमोदन के लिए कहता है।
+
+एक आधिकारिक ऐप है। यह समान रूप से काम करता है चाहे आपका Failproof AI Cloud होस्ट किया गया हो या स्व-होस्ट किया गया हो।
+
+<Note>
+  उत्तर AI मॉडल द्वारा उत्पन्न होते हैं और गलत हो सकते हैं। कोई भी महत्वपूर्ण बात linked स्रोत डेटा के विरुद्ध जांचें।
+</Note>
+
+## एक workspace को कनेक्ट करें
+
+आपको Failproof AI में `settings:write` अनुमति की आवश्यकता है और Slack में, एक workspace admin या owner होना चाहिए, या ऐप जोड़ने वाला व्यक्ति होना चाहिए।
+
+<Tabs>
+  <Tab title="Failproof AI से">
+    1. **settings → integrations** पर जाएं और **Add to Slack** चुनें।
+    2. Slack में ऐप को मंजूरी दें।
+    3. Failproof AI में वापस, workspace को आपके organization से कनेक्ट करना पुष्टि करें।
+  </Tab>
+  <Tab title="Slack से">
+    1. ऐप जोड़ें, फिर इसका **Home** टैब खोलें।
+    2. **Continue with FailproofAI Cloud** चुनें, या **Use my own URL** और वह पता दर्ज करें जहां आप साइन इन करते हैं।
+    3. continue बटन चुनें, साइन इन करें, organization चुनें, और confirm करें। लिंक एक बार काम करता है और 10 मिनट के बाद expire हो जाता है।
+  </Tab>
+</Tabs>
+
+एक workspace एक organization से कनेक्ट होता है, और एक organization एक workspace से कनेक्ट होता है।
+
+खाता नहीं है? पहले [एक बनाएं](https://app.befailproof.ai/login), फिर कनेक्ट करें।
+
+## आप Slack में कौन हैं
+
+पहली बार जब आप पूछते हैं, तो ऐप यह पता लगाता है कि आप कौन सदस्य हैं:
+
+- **स्वचालित रूप से, ईमेल द्वारा**, जब आप connected workspace के पूर्ण सदस्य हैं, आपका Slack ईमेल confirmed है, और organization के केवल एक सदस्य ने उस ईमेल का उपयोग किया है।
+- **अन्यथा**, आपको एक निजी **Link your account** बटन मिलता है जो Failproof AI खोलता है और आपके Slack user को आपके खाते से लिंक करता है।
+
+## एक सवाल पूछें
+
+| जहां | कैसे |
+| --- | --- |
+| एक चैनल | ऐप का उल्लेख करें। Thread में जारी रखने के लिए उत्तर दें, कोई उल्लेख की आवश्यकता नहीं |
+| एक सीधा संदेश | ऐप को संदेश भेजें |
+| एक समूह सीधा संदेश जिसमें ऐप है | इसका उल्लेख करें, फिर thread में जारी रखने के लिए उत्तर दें |
+| एक Slack Connect चैनल | ऐप का उल्लेख करें |
+| कोई भी conversation जिसमें ऐप है | `/failproof <question>` उत्तर के साथ एक thread शुरू करता है |
+| `/failproof help` | देखें कि ऐप क्या कर सकता है |
+| `/failproof status` | देखें कि कौन सा organization कनेक्ट है और आप किसके रूप में linked हैं |
+| `/failproof link` | देखें कि आप किस Failproof AI खाते से linked हैं |
+
+एक thread एक conversation है। सहकर्मी same thread में ऐप का उल्लेख कर सकते हैं, और यह प्रत्येक को उनकी स्वयं की अनुमतियों के साथ उत्तर देता है। केवल वह व्यक्ति जिसने thread शुरू किया था बिना उल्लेख के इसे जारी रखता है।
+
+जब उत्तर data होता है, तो ऐप एक chart या एक table को एक लिंक के साथ पोस्ट करता है इसे Failproof AI में खोलने के लिए।
+
+## परिवर्तनों को मंजूरी दें
+
+failproof agent द्वारा किया गया हर परिवर्तन पहले **Approve** और **Cancel** बटन दिखाता है, और Slack **Approve** करने से पहले एक बार और पूछता है। केवल वह व्यक्ति जिसने पूछा था उन्हें जवाब दे सकता है, बटन 5 मिनट के बाद expire हो जाते हैं, और परिवर्तन उस व्यक्ति की अनुमतियों के साथ किया जाता है।
+
+Slack से, failproof agent saved queries और dashboards, evaluations, alerts, audits, insights, और policies को बदल सकता है, और code fixes का सुझाव दे सकता है, प्रत्येक यदि आपके पास अनुमति है। यह API keys, users, या settings नहीं बदल सकता।
+
+## Link previews
+
+Failproof AI insight, session, और evaluation links जो Slack में पेस्ट किए जाते हैं hosted Failproof AI Cloud पर cards में unfurl होते हैं। एक card केवल वह दिखाता है जो उस व्यक्ति को दिखाई दे सकता है जिसने इसे trigger किया। एक self-hosted पते के लिए links unfurl नहीं होते हैं, हालांकि failproof agent के अपने उत्तरों में cards अभी भी दिखाई देते हैं।
+
+## Slack Connect चैनलें
+
+दूसरे workspace के लोग ऐप का उपयोग कर सकते हैं यदि वे organization के सदस्य हैं, अपने खाते को link करने के बाद। उत्तर channel में सभी को दिखाई देते हैं, जिनमें ऐसे लोग भी शामिल हैं जो आपके organization के सदस्य नहीं हैं, इसलिए पूछें जहां हर कोई उत्तर देख सकता है।
+
+ऐप केवल एक बार उत्तर देता है जब channel में हर दूसरे workspace का कोई organization से linked हो। तब तक, यह पूछने वाले व्यक्ति को बताता है क्यों।
+
+## ऐप जो अनुमतियां मांगता है
+
+| Slack अनुमति | क्यों |
+| --- | --- |
+| `app_mentions:read` | जानें जब कोई ऐप का उल्लेख करे |
+| `channels:history`, `groups:history`, `im:history`, `mpim:history` | सीधे संदेश और ऐप के threads में उत्तर प्राप्त करें। ऐप अन्य संदेशों को ignore करता है, और यह कभी भी conversation के पिछले संदेशों को नहीं पढ़ता |
+| `channels:read`, `groups:read`, `im:read`, `mpim:read` | जांचें कि यह किस प्रकार की conversation में है, इसलिए यह जानता है कि कौन उत्तर देख सकता है |
+| `chat:write` | उत्तर और approval बटन पोस्ट करें |
+| `commands` | `/failproof` प्रदान करें |
+| `files:write` | चार्ट पोस्ट करें |
+| `links:read`, `links:write` | Failproof AI links के previews दिखाएं जो पेस्ट किए गए हैं |
+| `users:read`, `users:read.email` | आपको अपने Failproof AI खाते से match करें, और नाम दिखाएं |
+
+## डिसकनेक्ट करें
+
+**settings → integrations** पर जाएं और **Disconnect** चुनें, ऐप के **Home** टैब पर **Disconnect** का उपयोग करें, या Slack से ऐप को हटाएं।
+
+इनमें से कोई भी workspace का कनेक्शन, bot token, linked खातों, और thread records को हटाता है। पिछली Slack conversations dashboard में readable रहती हैं। Organization तब किसी भी workspace को straight away कनेक्ट कर सकता है।
+
+## डेटा और गोपनीयता
+
+सवाल और उत्तर आपके organization के dashboard में conversations के रूप में saved होते हैं, उस व्यक्ति के under जिसने thread शुरू किया। Slack डेटा कभी भी AI मॉडल को train करने के लिए उपयोग नहीं किया जाता है। [privacy policy](https://befailproof.ai/privacy/) देखें कि ऐप क्या प्राप्त करता है और कितने समय के लिए इसे रखा जाता है।
+
+## समस्या निवारण
+
+| जो आप देखते हैं | क्या करें |
+| --- | --- |
+| "यह workspace अभी तक FailproofAI Cloud से कनेक्ट नहीं है।" | एक workspace admin ऐप का **Home** टैब खोलता है और एक चुनता है |
+| "यह लिंक expire हो गया या पहले से ही उपयोग किया जा चुका है।" | **Home** टैब पर एक नया लिंक के लिए अपना Cloud फिर से चुनें |
+| "यह org पहले से ही एक Slack workspace से कनेक्ट है।" | पहले settings में इसे disconnect करें |
+| "वह Slack workspace दूसरे org से कनेक्ट है।" | पहले इसे उस organization से disconnect करें |
+| "Assistant का उपयोग करने के लिए अपने खाते को link करें।" | बटन चुनें और Failproof AI में confirm करें |
+| ऐप एक group सीधे संदेश में उत्तर नहीं देता | Slack में ऐप को फिर से जोड़ें इसकी group अनुमतियों को grant करने के लिए। आपका कनेक्शन रखा जाता है |
+| "मैं आपके organization से यहां उत्तर पोस्ट नहीं करूंगा" | उस workspace में कोई जो organization का सदस्य है ऐप का उल्लेख करता है और अपने खाते को link करता है |
+
+अभी भी फंसे हैं? [support@befailproof.ai](mailto:support@befailproof.ai) को ईमेल करें।

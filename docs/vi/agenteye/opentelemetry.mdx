@@ -1,0 +1,135 @@
+---
+title: "OpenTelemetry"
+description: "Gửi telemetry của coding-agent và ứng dụng đến FailproofAI Cloud bằng OTLP."
+icon: "radio"
+---
+
+OpenTelemetry cho phép bạn gửi agent traces, logs và metrics đến FailproofAI Cloud bằng giao thức tiêu chuẩn OTLP/HTTP. Đây là tùy chọn. Các tích hợp FailproofAI hiện có của bạn tiếp tục hoạt động mà không cần bật tính năng này.
+
+## Lấy khóa
+
+OTLP ingest luôn bật cho mọi tổ chức; không có gì cần bật. Sử dụng Cloud API key với quyền `events:add`, quyền tương tự được sử dụng để báo cáo agent.
+
+Trong bảng điều khiển, **home → first-run setup** có thẻ **connect with OpenTelemetry**: **create collector key** tạo khóa `events:add`, hiển thị một lần cùng với các biến exporter và hiển thị trạng thái kết nối. Bạn cũng có thể tạo một khóa dưới **settings → api keys** bằng cách chọn **sending logs only** dưới **new key**.
+
+## Kết nối coding agent
+
+Kết nối máy của bạn bằng `failproofai config`, sau đó chọn agent:
+
+```bash
+failproofai otel enable claude
+failproofai otel enable codex
+failproofai otel enable copilot
+```
+
+Lệnh setup hỗ trợ Claude Code, Codex và Copilot và chọn Cloud hoặc một relay được xác thực cục bộ theo thích hợp. Copilot sử dụng relay cục bộ tự động. Bắt đầu daemon FailproofAI đã được cấu hình của bạn trước khi sử dụng relay.
+
+Nếu FailproofAI đã gửi session transcripts của agent, setup sẽ hỏi có nên chuyển agent đó sang OTEL không. Mặc định là Không. Chấp nhận sẽ dừng uploads transcript cho agent đó; nó không thay đổi enforcement policy hoặc reporting từ các agent khác.
+
+## Kết nối ứng dụng
+
+Sử dụng OpenTelemetry instrumentation của ứng dụng bạn với các biến môi trường này:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
+export OTEL_SERVICE_NAME=my-agent
+```
+
+Endpoint là OTLP base của Cloud, `https://app.befailproof.ai/otel`; exporter của bạn thêm `/v1/traces`, `/v1/logs` hoặc `/v1/metrics` bằng chính nó. Các biến per-signal như `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` được sử dụng như-is, vì vậy chúng cần đường dẫn đầy đủ, ví dụ `https://app.befailproof.ai/otel/v1/logs`.
+
+Thay thế `<key>` bằng API key của bạn. Giữ secret ra khỏi shell history, screen recordings và committed configuration. Đối với máy được cấu hình, `failproofai otel env --service my-agent` in khối với key hiện có của nó. Output của nó chứa một credential.
+
+Cloud chấp nhận OTLP/HTTP exports cho traces, logs và metrics, dưới dạng protobuf hoặc JSON, bao gồm các yêu cầu được nén gzip. Nó không chấp nhận OTLP/gRPC.
+
+Metrics được thừa nhận để tương thích exporter nhưng không được lưu trữ hoặc hiển thị. Agent traces được hỗ trợ và coding-agent logs trở thành sessions; các trường agent không export sẽ vắng mặt.
+
+## Capture prompt text
+
+<Warning>
+Text capture có thể bao gồm prompts, tool arguments và nội dung nhạy cảm khác. `failproofai otel enable` bật nó. Thêm `--no-content` để giữ prompt và tool-detail capture tắt.
+</Warning>
+
+```bash
+failproofai otel enable claude --no-content
+failproofai otel enable codex --no-content
+```
+
+Đối với agent bạn cấu hình thủ công, sử dụng content-capture controls của nó:
+
+<Tabs>
+  <Tab title="Claude Code">
+    Thêm các biến này vào môi trường của agent cùng với khối ứng dụng ở trên:
+
+    ```bash
+    export CLAUDE_CODE_ENABLE_TELEMETRY=1
+    export OTEL_LOGS_EXPORTER=otlp
+    export OTEL_METRICS_EXPORTER=otlp
+    export OTEL_LOG_USER_PROMPTS=1
+    export OTEL_LOG_TOOL_DETAILS=1
+    ```
+
+    Đặt cả hai biến content thành `0` để tránh capturing prompts và tool details.
+  </Tab>
+  <Tab title="Codex">
+    Trong user configuration của Codex, sử dụng OTEL settings của nó:
+
+    ```toml
+    [otel]
+    log_user_prompt = true
+    exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
+    ```
+
+    Codex conversation content nằm trong logs; để internal runtime traces và metrics vô hiệu hóa. Codex sử dụng complete endpoint bạn cung cấp. Đặt `log_user_prompt` thành `false` để bỏ prompts; lệnh setup bảo toàn `false` tường minh.
+  </Tab>
+  <Tab title="Gemini CLI">
+    Sử dụng telemetry settings của Gemini với local relay:
+
+    ```json
+    {
+      "telemetry": {
+        "enabled": true,
+        "target": "local",
+        "otlpEndpoint": "http://127.0.0.1:4318",
+        "otlpProtocol": "http",
+        "useCollector": true,
+        "logPrompts": true
+      }
+    }
+    ```
+
+    Gemini CLI không được hỗ trợ bởi `failproofai otel enable`. Cấu hình thủ công nó với authenticated collector của chính bạn. Đặt `logPrompts` thành `false` để không capture prompt.
+  </Tab>
+  <Tab title="Copilot in VS Code">
+    Sử dụng VS Code user settings này:
+
+    ```json
+    {
+      "github.copilot.chat.otel.enabled": true,
+      "github.copilot.chat.otel.exporterType": "otlp-http",
+      "github.copilot.chat.otel.otlpEndpoint": "http://127.0.0.1:4318",
+      "github.copilot.chat.otel.captureContent": true
+    }
+    ```
+
+    Chạy `failproofai otel enable copilot` để bật authenticated relay. Đặt `captureContent` thành `false` để bỏ content.
+  </Tab>
+</Tabs>
+
+## Kiểm tra hoặc hoàn tác setup
+
+Relay giữ lại telemetry thông qua các sự cố mạng tạm thời và server cũng như thử lại sau recovery. Một rejection `400` vĩnh viễn, bao gồm event quá lớn để lưu trữ, yêu cầu sửa chữa payload. Relay giữ lại batch bị từ chối để kiểm tra thay vì liên tục gửi lại nó.
+
+Sau `401` hoặc `403`, thay thế credential bằng key cấp `events:add` cho cùng một tổ chức. Kết nối lại không tự động gửi lại OTLP exports được giữ lại bị từ chối vì credentials; hãy yêu cầu operator của bạn recover những batches đó. Giữ chúng trong tổ chức ban đầu của chúng.
+
+```bash
+failproofai otel status
+failproofai otel disable all
+```
+
+Status phân biệt settings được quản lý bởi FailproofAI với telemetry bạn cấu hình ở nơi khác. Disable khôi phục previous managed settings và previous transcript-upload choice của agent.
+
+<Card title="OpenTelemetry CLI" href="/vi/reference/otel" icon="terminal">
+  Command options, local relay setup và troubleshooting.
+</Card>

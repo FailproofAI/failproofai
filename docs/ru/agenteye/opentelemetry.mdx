@@ -1,0 +1,135 @@
+---
+title: "OpenTelemetry"
+description: "Отправляйте telemetry кодирующего агента и приложения в FailproofAI Cloud с помощью стандартного протокола OTLP."
+icon: "radio"
+---
+
+OpenTelemetry позволяет отправлять трассы агента, логи и метрики в FailproofAI Cloud, используя стандартный протокол OTLP/HTTP. Это необязательно. Ваши существующие интеграции FailproofAI продолжают работать без его включения.
+
+## Получить ключ
+
+Приём OTLP всегда включен для каждой организации; нет ничего, что нужно активировать. Используйте API ключ Cloud с разрешением `events:add`, то же разрешение, которое используется для отчётности агента.
+
+В dashboard, **home → first-run setup** содержит карточку **connect with OpenTelemetry**: **create collector key** создаёт ключ `events:add`, показывает его один раз с переменными экспортера и отображает статус подключения. Вы также можете создать ключ в разделе **settings → api keys**, выбрав **sending logs only** в пункте **new key**.
+
+## Подключить кодирующий агент
+
+Подключите вашу машину с помощью `failproofai config`, затем выберите агента:
+
+```bash
+failproofai otel enable claude
+failproofai otel enable codex
+failproofai otel enable copilot
+```
+
+Команда установки поддерживает Claude Code, Codex и Copilot и выбирает Cloud или локальный аутентифицированный relay надлежащим образом. Copilot использует локальный relay автоматически. Запустите ваш настроенный FailproofAI daemon перед использованием relay.
+
+Если FailproofAI уже отправляет стенограммы сеанса агента, установка спрашивает, нужно ли переключить этого агента на OTEL. По умолчанию — Нет. Принятие останавливает загрузку стенограмм для этого агента; это не изменяет применение политики или отчётность от других агентов.
+
+## Подключить приложение
+
+Используйте инструментацию OpenTelemetry вашего приложения с этими переменными окружения:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
+export OTEL_SERVICE_NAME=my-agent
+```
+
+Endpoint — это OTLP база Cloud, `https://app.befailproof.ai/otel`; ваш экспортер добавляет `/v1/traces`, `/v1/logs` или `/v1/metrics` самостоятельно. Переменные для отдельных сигналов, такие как `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, используются как есть, поэтому им требуется полный путь, например `https://app.befailproof.ai/otel/v1/logs`.
+
+Замените `<key>` на ваш API ключ. Храните секрет вне истории shell, записей экрана и коммитного конфига. Для настроенной машины `failproofai otel env --service my-agent` выводит блок с его существующим ключом. Его результат содержит учётные данные.
+
+Cloud принимает OTLP/HTTP экспорты для трассировок, логов и метрик, в формате protobuf или JSON, включая сжатые gzip запросы. Он не принимает OTLP/gRPC.
+
+Метрики подтверждаются для совместимости экспортера, но не хранятся и не отображаются. Поддерживаемые трассировки агента и логи кодирующего агента становятся сеансами; поля, которые агент не экспортирует, остаются отсутствующими.
+
+## Захватывать текст приглашения
+
+<Warning>
+Захват текста может включать приглашения, аргументы инструментов и другой чувствительный контент. `failproofai otel enable` включает его. Добавьте `--no-content`, чтобы отключить захват приглашений и деталей инструментов.
+</Warning>
+
+```bash
+failproofai otel enable claude --no-content
+failproofai otel enable codex --no-content
+```
+
+Для агента, который вы настраиваете вручную, используйте его собственные элементы управления захватом контента:
+
+<Tabs>
+  <Tab title="Claude Code">
+    Добавьте эти переменные в окружение вашего агента рядом с блоком приложения выше:
+
+    ```bash
+    export CLAUDE_CODE_ENABLE_TELEMETRY=1
+    export OTEL_LOGS_EXPORTER=otlp
+    export OTEL_METRICS_EXPORTER=otlp
+    export OTEL_LOG_USER_PROMPTS=1
+    export OTEL_LOG_TOOL_DETAILS=1
+    ```
+
+    Установите обе переменные контента на `0`, чтобы избежать захвата приглашений и деталей инструментов.
+  </Tab>
+  <Tab title="Codex">
+    В пользовательской конфигурации Codex используйте его OTEL параметры:
+
+    ```toml
+    [otel]
+    log_user_prompt = true
+    exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
+    ```
+
+    Содержимое беседы Codex находится в логах; оставьте внутренние трассировки и метрики выполнения отключенными. Codex использует полный endpoint, который вы предоставляете. Установите `log_user_prompt` на `false`, чтобы исключить приглашения; команда установки сохраняет явное значение `false`.
+  </Tab>
+  <Tab title="Gemini CLI">
+    Используйте параметры телеметрии Gemini с локальным relay:
+
+    ```json
+    {
+      "telemetry": {
+        "enabled": true,
+        "target": "local",
+        "otlpEndpoint": "http://127.0.0.1:4318",
+        "otlpProtocol": "http",
+        "useCollector": true,
+        "logPrompts": true
+      }
+    }
+    ```
+
+    Gemini CLI не поддерживается `failproofai otel enable`. Настройте его вручную с помощью аутентифицированного коллектора собственного производства. Установите `logPrompts` на `false` для отключения захвата приглашений.
+  </Tab>
+  <Tab title="Copilot в VS Code">
+    Используйте эти параметры пользователя VS Code:
+
+    ```json
+    {
+      "github.copilot.chat.otel.enabled": true,
+      "github.copilot.chat.otel.exporterType": "otlp-http",
+      "github.copilot.chat.otel.otlpEndpoint": "http://127.0.0.1:4318",
+      "github.copilot.chat.otel.captureContent": true
+    }
+    ```
+
+    Выполните `failproofai otel enable copilot` для включения аутентифицированного relay. Установите `captureContent` на `false` для исключения контента.
+  </Tab>
+</Tabs>
+
+## Проверить или отменить установку
+
+Relay сохраняет телеметрию при временных сбоях сети и сервера и повторяет попытку после восстановления. Постоянный отказ `400`, включая событие, которое слишком велико для хранения, требует корректировки полезной нагрузки. Relay сохраняет отклонённый пакет для проверки, а не повторно отправляет его.
+
+После `401` или `403` замените учётные данные на ключ, предоставляющий `events:add` для той же организации. Переподключение не автоматически повторно отправляет сохранённые OTLP экспорты, отклоненные по причине учётных данных; попросите вашего оператора восстановить эти пакеты. Храните их в их первоначальной организации.
+
+```bash
+failproofai otel status
+failproofai otel disable all
+```
+
+Status различает параметры, управляемые FailproofAI, и телеметрию, которую вы настроили в другом месте. Disable восстанавливает предыдущие управляемые параметры и выбор агента для загрузки стенограмм.
+
+<Card title="OpenTelemetry CLI" href="/ru/reference/otel" icon="terminal">
+  Опции команд, локальная установка relay и устранение неполадок.
+</Card>

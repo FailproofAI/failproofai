@@ -40,12 +40,16 @@ vi.mock("../../src/hooks/hook-telemetry", () => ({
 
 /** Captured so a degraded-but-silent failure is distinguishable from a clean run. */
 const warnings: string[] = [];
+const errors: string[] = [];
 vi.mock("../../src/hooks/hook-logger", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/hooks/hook-logger")>();
   return {
     ...actual,
     hookLogWarn: vi.fn((msg: string) => {
       warnings.push(msg);
+    }),
+    hookLogError: vi.fn((msg: string) => {
+      errors.push(msg);
     }),
   };
 });
@@ -83,6 +87,7 @@ let homeDir: string;
 
 beforeEach(() => {
   warnings.length = 0;
+  errors.length = 0;
   projectDir = mkdtempSync(join(tmpdir(), "fpai-fail-closed-"));
   // ISOLATE THE HOME — see the note in `worker-server.test.ts`. This suite drives
   // the real hook path, which persists activity, so without this it appended test
@@ -332,5 +337,55 @@ describe("hooks/handler with a corrupt cloud-managed manifest", () => {
 
     expect(result.exitCode).toBe(0);
     expect(warnings.join("\n")).toMatch(/cloud-managed policies could NOT be loaded/i);
+  });
+});
+
+describe("hooks/handler forceDecision allow-unchecked (daemon.on_unavailable = allow)", () => {
+  it.each(["unreachable", "timeout", "invalid"] as const)(
+    "allows the call, logs at error level, and records allow-unchecked with failureKind=%s",
+    async (failureKind) => {
+      const { getAllHookActivityEntries } = await import("../../src/hooks/hook-activity-store");
+      const reason = `failproofaid unavailable (${failureKind})`;
+      const result = await evaluateHookEvent(
+        "PreToolUse",
+        "claude",
+        stdin({
+          tool_name: "Bash",
+          tool_input: { command: "sudo rm -rf /" },
+        }),
+        {
+          forceDecision: {
+            decision: "allow-unchecked",
+            reason,
+            failureKind,
+          },
+        },
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(permissionDecisionOf(result.stdout)).toBeUndefined();
+      expect(result.evaluation).toMatchObject({
+        decision: "allow-unchecked",
+        failureKind,
+        policyName: "failproofai/daemon-unreachable",
+        reason,
+      });
+      expect(errors.some((e) => e.includes(failureKind) && e.includes('daemon.on_unavailable is "allow"'))).toBe(true);
+
+      const entries = getAllHookActivityEntries();
+      expect(entries[0]).toMatchObject({
+        decision: "allow-unchecked",
+        failureKind,
+        policyName: "failproofai/daemon-unreachable",
+        reason,
+        toolName: "Bash",
+        integration: "claude",
+      });
+    },
+  );
+
+  it("keeps protocol-mismatch on the forced deny branch in bin/failproofai.mjs", () => {
+    const source = readFileSync(join(__dirname, "..", "..", "bin", "failproofai.mjs"), "utf8");
+    expect(source).toContain('attempt.failure !== "protocol-mismatch" && readDaemonOnUnavailable() === "allow"');
   });
 });

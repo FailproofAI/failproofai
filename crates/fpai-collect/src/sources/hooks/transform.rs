@@ -54,8 +54,11 @@ pub struct HookRow {
     pub policy_name: Option<String>,
     #[serde(rename = "matchedPolicies")]
     pub matched_policies: Option<Vec<String>>,
-    /// `allow` | `deny` | `instruct`.
+    /// `allow` | `allow-unchecked` | `deny` | `instruct`.
     pub decision: Option<String>,
+    /// `unreachable` | `timeout` | `invalid` when `decision` is `allow-unchecked`.
+    #[serde(rename = "failureKind")]
+    pub failure_kind: Option<String>,
     pub reason: Option<String>,
     #[serde(rename = "durationMs")]
     pub duration_ms: Option<f64>,
@@ -934,6 +937,9 @@ pub fn to_events(row: &HookRow, offset: u64, environment: &str) -> Vec<Value> {
     end.insert("hook_name".into(), json!(event_name));
     end.insert("hook_id".into(), json!(hook_id));
     end.insert("outcome".into(), json!(row.decision_str()));
+    if let Some(k) = &row.failure_kind {
+        end.insert("failure_kind".into(), json!(k));
+    }
     if let Some(d) = row.duration_ms {
         end.insert("duration_ms".into(), json!(d));
     }

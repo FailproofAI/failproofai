@@ -1796,6 +1796,7 @@ class ProtocolCompatibilityTests(unittest.TestCase):
         self.assertIn("protocol version mismatch", str(result))
         self.assertEqual(len(received), 1)
 
+<<<<<<< HEAD
 self_report_mod = sys.modules[f"{plugin.__name__}.self_report"]
 
 SR_SERVER = {"instanceId": "inst-1", "port": 4319}
@@ -1952,6 +1953,120 @@ class SelfReportToolTests(unittest.TestCase):
         self.assertIs(beat["self_report_tool"], True)
         self.assertIs(beat["self_report_on_at_start"], False)
         self.assertIs(beat["register_ok"], True)
+
+
+class MachineOnUnavailableTests(unittest.TestCase):
+    """Machine-wide daemon.on_unavailable in ~/.failproofai/config.json and
+    per-profile failure_mode override semantics."""
+
+    def test_absent_machine_setting_defaults_to_deny(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fp_home = Path(tmp) / "fp-home"
+            fp_home.mkdir()
+            with patch.dict("os.environ", {"FAILPROOFAI_HOME": str(fp_home)}):
+                ctx = FakeContext(Path(tmp) / "state")
+                plugin.register(ctx)
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    side_effect=client.EvaluationError("socket missing", "unreachable"),
+                ):
+                    result = ctx.hooks["pre_tool_call"](tool_name="terminal", args={"command": "ls"})
+            self.assertIsNotNone(result)
+            self.assertEqual(result["action"], "block")
+
+    def test_machine_on_unavailable_allow_fails_open_and_records_allow_unchecked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fp_home = Path(tmp) / "fp-home"
+            fp_home.mkdir()
+            (fp_home / "config.json").write_text(
+                json.dumps({"daemon": {"configured": True, "on_unavailable": "allow"}}),
+                encoding="utf-8",
+            )
+            with patch.dict("os.environ", {"FAILPROOFAI_HOME": str(fp_home)}):
+                ctx = FakeContext(Path(tmp) / "state")
+                plugin.register(ctx)
+                for kind in ("unreachable", "timeout", "invalid"):
+                    with patch.object(
+                        plugin,
+                        "evaluate_policy",
+                        side_effect=client.EvaluationError(f"daemon {kind}", kind),
+                    ):
+                        result = ctx.hooks["pre_tool_call"](
+                            tool_name="terminal",
+                            args={"command": "echo hi"},
+                            session_id="sess-1",
+                            tool_call_id=f"tc-{kind}",
+                        )
+                    self.assertIsNone(result)
+
+                # Real deny verdict from daemon still blocks when on_unavailable is allow
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    return_value=make_verdict("deny", "Blocked by real policy"),
+                ):
+                    denied = ctx.hooks["pre_tool_call"](tool_name="terminal", args={"command": "sudo ls"})
+                self.assertEqual(denied, {"action": "block", "message": "Blocked by real policy"})
+
+                # Protocol mismatch stays a hard deny even when on_unavailable is allow
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    side_effect=client.EvaluationError("protocol version mismatch", "protocol-mismatch"),
+                ):
+                    mismatch = ctx.hooks["pre_tool_call"](tool_name="terminal", args={"command": "echo hi"})
+                self.assertIsNotNone(mismatch)
+                self.assertEqual(mismatch["action"], "block")
+
+            activity_file = fp_home / "hook-activity" / "current.jsonl"
+            self.assertTrue(activity_file.is_file())
+            rows = [json.loads(line) for line in activity_file.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 3)
+            self.assertEqual([r["decision"] for r in rows], ["allow-unchecked"] * 3)
+            self.assertEqual([r["failureKind"] for r in rows], ["unreachable", "timeout", "invalid"])
+            self.assertEqual([r["integration"] for r in rows], ["hermes"] * 3)
+
+    def test_profile_failure_mode_overrides_machine_on_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fp_home = Path(tmp) / "fp-home"
+            fp_home.mkdir()
+            (fp_home / "config.json").write_text(
+                json.dumps({"daemon": {"configured": True, "on_unavailable": "allow"}}),
+                encoding="utf-8",
+            )
+            with patch.dict("os.environ", {"FAILPROOFAI_HOME": str(fp_home)}):
+                # Profile says deny -> overrides machine allow
+                deny_ctx = FakeContext(Path(tmp) / "state-deny", settings={"failure_mode": "deny"})
+                plugin.register(deny_ctx)
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    side_effect=client.EvaluationError("offline", "unreachable"),
+                ):
+                    blocked = deny_ctx.hooks["pre_tool_call"](tool_name="terminal")
+                self.assertIsNotNone(blocked)
+                self.assertEqual(blocked["action"], "block")
+
+                # Machine says deny, profile says allow -> profile overrides to allow (except protocol-mismatch)
+                (fp_home / "config.json").write_text(
+                    json.dumps({"daemon": {"configured": True, "on_unavailable": "deny"}}),
+                    encoding="utf-8",
+                )
+                allow_ctx = FakeContext(Path(tmp) / "state-allow", settings={"failure_mode": "allow"})
+                plugin.register(allow_ctx)
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    side_effect=client.EvaluationError("offline", "unreachable"),
+                ):
+                    self.assertIsNone(allow_ctx.hooks["pre_tool_call"](tool_name="terminal"))
+                with patch.object(
+                    plugin,
+                    "evaluate_policy",
+                    side_effect=client.EvaluationError("mismatch", "protocol-mismatch"),
+                ):
+                    self.assertIsNotNone(allow_ctx.hooks["pre_tool_call"](tool_name="terminal"))
 
 
 if __name__ == "__main__":

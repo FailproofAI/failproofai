@@ -808,3 +808,47 @@ describe("config --status — Codex trust", () => {
     expect(f.codex).toEqual({ kind: "system", path: "/etc/codex/config.toml" });
   });
 });
+
+describe("config --status — daemon.on_unavailable and allow-unchecked counts", () => {
+  it("shows fallback mode and unchecked allow count when on_unavailable is allow or unchecked allows exist", () => {
+    const allowLines = renderStatusScreen(
+      facts({ daemon: { ...facts().daemon, onUnavailable: "allow", uncheckedAllows: 0 } }),
+      PLAIN,
+    );
+    expect(rowValue(allowLines, "fallback")).toBe(
+      "▲ Allow without policy checks when failproofaid is unavailable",
+    );
+
+    const countedLines = renderStatusScreen(
+      facts({ daemon: { ...facts().daemon, onUnavailable: "allow", uncheckedAllows: 3 } }),
+      PLAIN,
+    );
+    expect(rowValue(countedLines, "fallback")).toBe(
+      "▲ Allow without policy checks when failproofaid is unavailable (3 unchecked allows recorded)",
+    );
+
+    const downAllow = facts({
+      daemon: { ...facts().daemon, configured: true, answering: false, service: "stopped", onUnavailable: "allow" },
+    });
+    expect(pickStatusAttention(downAllow)).toEqual({
+      severity: "caution",
+      text: "failproofaid is not answering, so tool calls are allowed without policy checks.",
+      fix: "failproofai config",
+    });
+  });
+
+  it("gathers onUnavailable and counts allow-unchecked entries from hook-activity", async () => {
+    put("config.json", { daemon: { configured: true, on_unavailable: "allow" } });
+    put(
+      "hook-activity/current.jsonl",
+      [
+        JSON.stringify({ timestamp: NOW, eventType: "PreToolUse", toolName: "Bash", policyName: null, decision: "allow", reason: null, durationMs: 1 }),
+        JSON.stringify({ timestamp: NOW, eventType: "PreToolUse", toolName: "Bash", policyName: "failproofai/daemon-unreachable", decision: "allow-unchecked", failureKind: "unreachable", reason: "down", durationMs: 0 }),
+        JSON.stringify({ timestamp: NOW, eventType: "PreToolUse", toolName: "Read", policyName: "failproofai/daemon-unreachable", decision: "allow-unchecked", failureKind: "timeout", reason: "slow", durationMs: 0 }),
+      ].join("\n") + "\n",
+    );
+    const f = await gatherStatusFacts(seams());
+    expect(f.daemon.onUnavailable).toBe("allow");
+    expect(f.daemon.uncheckedAllows).toBe(2);
+  });
+});

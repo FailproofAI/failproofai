@@ -1,12 +1,12 @@
 ---
 title: "OpenTelemetry CLI"
-description: "为编码代理启用 OTEL，检查数据投递状态，以及还原之前的配置。"
+description: "为编码代理启用 OTEL 上报、检查传输状态并恢复之前的设置。"
 icon: "radio"
 ---
 
-`failproofai otel` 用于配置可选的 OpenTelemetry 上报功能，将数据发送至 FailproofAI Cloud。请先通过 `failproofai config` 将本机连接至云端。Cloud 端的 OpenTelemetry 数据接入始终处于开启状态，无需在组织层面进行任何开关操作。
+`failproofai otel` 用于配置向 FailproofAI Cloud 发送可选的 OpenTelemetry 数据。请先通过 `failproofai config` 将本机连接到 Cloud。Cloud 端的 OpenTelemetry 数据接收始终处于开启状态，无需在组织层面进行任何切换。
 
-交互式设置会在填写 Cloud 密钥和选择代理之后询问是否启用 OpenTelemetry。该步骤为可选项，默认为"否"。选择"是"后即可选取 OTEL 代理；连接写入完成后会执行相同的启用逻辑。在设置完成前按 Esc 退出不会应用任何更改。以下情况不会自动启用 OTEL：无人值守安装、直接提供密钥、开源模式，以及保留已保存的连接配置。
+交互式安装会在填写 Cloud 密钥字段和选择代理之后询问 OpenTelemetry 配置。该可选步骤默认选择"否"。选择"是"后，可进一步选择需要启用 OTEL 的代理；连接写入完成后，相同的启用流程随即执行。在安装完成前按下 Esc 不会应用任何更改。无人值守安装、直接提供密钥、开源模式以及保留已有连接均不会自动开启 OTEL。
 
 ## 启用代理
 
@@ -18,60 +18,60 @@ failproofai otel enable copilot
 failproofai otel enable all --yes
 ```
 
-支持的代理包括 `claude`、`codex` 和 `copilot`（VS Code）。配置 Copilot 需要可执行的 VS Code 程序或已安装的 Copilot 扩展。仅有残留的设置目录是不够的；若两者均未找到，配置将跳过 Copilot。
+支持的代理为 `claude`、`codex` 和 `copilot`（VS Code）。配置 Copilot 需要存在 VS Code 可执行文件或已安装 Copilot 扩展。仅有残留的设置目录是不够的；若两者均未找到，安装程序将跳过 Copilot。
 
-`--local` 将数据发送至本地中继，而非直接发送至 Cloud。Copilot 会自动使用中继，因为其设置文件无法存储认证请求头。
+`--local` 表示将数据发送至本地中继，而非直接发往 Cloud。Copilot 会自动使用中继，因为其设置文件无法存储认证请求头。
 
-中继仅在本机上监听。已配置的 FailproofAI 守护进程会在数秒内感知到变更，无需重启。若其他应用程序占用了中继端口，状态页将显示其为离线状态，守护进程仍会继续运行。
+中继仅在本机上监听。已配置的 FailproofAI 守护进程会在数秒内感知到变更，无需重启。若其他应用程序占用了中继端口，状态显示将标记为关闭，守护进程继续正常运行。
 
 <Warning>
-默认情况下，文本内容捕获处于开启状态。添加 `--no-content` 可省略提示词和工具调用详情。不同版本的代理可能暴露不同的内容控制选项；在将其用于敏感数据之前，请先确认您的代理会导出哪些内容。
+默认情况下，文本内容捕获已开启。添加 `--no-content` 可省略提示词和工具详情。不同版本的代理可能暴露不同的内容控制项；在将其用于敏感数据之前，请先确认您的代理会导出哪些内容。
 </Warning>
 
-Codex 仅导出对话日志，不包含内部运行时追踪或指标数据。若您的 Codex 配置中明确设置了 `log_user_prompt = false`，该设置将保持关闭状态；启用时，若此选项被保留，程序会打印相应提示。
+Codex 仅导出对话日志，不导出内部运行时追踪或指标数据。若您的 Codex 配置中明确设置了 `log_user_prompt = false`，该选项将保持关闭状态；启用时，若程序保留了该设置，会打印相应提示。
 
 ### 选择单一上报路径
 
-若某个代理已开启会话记录上报，设置时会询问：
+若某代理已开启会话记录上报，安装程序会询问：
 
-> failproofai already sends Claude Code sessions to Cloud. Send them with OTEL instead? Transcript upload for Claude Code stops.
+> failproofai 已在向 Cloud 发送 Claude Code 会话数据。是否改用 OTEL 发送？Claude Code 的会话上传功能将停止。
 
-默认选项为"否"。使用 `--yes` 可跳过提示直接确认切换。其他代理和策略执行不受影响。
+默认选择"否"。使用 `--yes` 可跳过提示直接确认切换。其他代理和策略执行不受影响。
 
-Codex 配置在写入导出器设置之前，会等待守护进程确认收集器变更。若确认超时，设置程序会提示您等待确认完成后再启动 Codex。
+Codex 安装程序会等待守护进程确认 Collector 变更后，再写入其导出器配置。若确认超时，安装程序会提示您在启动 Codex 之前稍作等待。
 
-Config v2 在 `agents.selected` 中保存已记录的追踪列表（检测历史保存在 `agents.seen`）。各代理的会话记录偏好保留在 `collector.agents.<agent>.sessions`，OTEL 归属保留在 `otel.agents`，中继设置保留在 `collector.otlp.enabled` / `collector.otlp.port`。这些独立的键使旧版 OTEL 配置保持可读性：设置程序可在不丢失传输偏好或代理状态的情况下修改追踪列表。
+配置文件 v2 将已记录的追踪代理列表保存在 `agents.selected`（检测历史记录在 `agents.seen`）。各代理的会话上报偏好保留在 `collector.agents.<agent>.sessions`，OTEL 归属记录在 `otel.agents`，中继设置记录在 `collector.otlp.enabled` / `collector.otlp.port`。这些独立的配置项使旧版 OTEL 配置保持可读：安装程序可在不丢失传输偏好或代理状态的情况下更新追踪代理列表。
 
-## 检查配置状态
+## 检查安装状态
 
 ```bash
 failproofai otel status
 ```
 
-状态信息会显示每个代理的以下内容：是否由 FailproofAI 管理其设置、数据目标地址、组织的数据接入开关状态、中继状态，以及最近一次中继上传结果。
+状态信息会显示每个代理的当前状态，包括：是否由 FailproofAI 管理其设置、数据上报目标、组织的数据接收开关状态、中继状态以及最近一次中继上传结果。
 
-若组织开关显示为 `unknown`，表示服务器未提供该信息或无法访问。这不属于错误，也不会影响在旧版 Cloud 上进行配置。
+若组织开关显示 `unknown`，表示服务器未返回该信息或无法访问。这不是错误，也不会影响在旧版 Cloud 上进行配置。
 
-若 Cloud 尚不支持 OTEL，中继会保留被拒绝的导出数据，而非直接丢弃。若旧版 Cloud 将组织数据接入报告为关闭状态，`enable` 命令将不写入任何内容并以错误退出。
+若 Cloud 尚不支持 OTEL，中继会保留被拒绝的导出数据，而非直接丢弃。若旧版 Cloud 将组织数据接收报告为关闭状态，`enable` 命令将不写入任何内容并以错误退出。
 
-## 为应用程序输出配置信息
+## 为应用程序打印配置信息
 
 ```bash
 failproofai otel env --service my-agent
 failproofai otel env --service my-agent --local
 ```
 
-输出内容为适用于 OTLP/HTTP 导出器的 Shell 环境变量块。Cloud 模式下，`OTEL_EXPORTER_OTLP_ENDPOINT` 被设置为 Cloud 的 OTLP 基础地址 `https://<cloud>/otel`，导出器会自动追加 `/v1/<signal>`；若使用按信号类型区分的变量（如 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`），则需填写完整路径 `https://<cloud>/otel/v1/logs`。本地模式下，输出指向中继地址 `http://127.0.0.1:<port>`。Cloud 模式输出包含已配置的 API 密钥，请将其视为敏感信息妥善保管。本地模式输出不包含密钥。若要使用本地模式输出，请先启用一个本地代理以确保中继正在运行。
+输出内容为适用于 OTLP/HTTP 导出器的 Shell 环境变量块。Cloud 模式下，`OTEL_EXPORTER_OTLP_ENDPOINT` 被设置为 Cloud 的 OTLP 基础地址 `https://<cloud>/otel`，导出器会自动追加 `/v1/<signal>`；若使用 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` 等信号专用变量，则需要填写完整路径 `https://<cloud>/otel/v1/logs`。本地模式下，输出指向中继地址 `http://127.0.0.1:<port>`。Cloud 模式输出包含已配置的 API 密钥，请将其视为敏感信息妥善保管。本地模式输出不含密钥。如需使用本地模式输出，请先启用本地代理以确保中继正在运行。
 
-## 还原之前的配置
+## 恢复之前的设置
 
 ```bash
 failproofai otel disable claude
 failproofai otel disable all
 ```
 
-Disable 命令仅还原由 FailproofAI 写入的设置，保留无关的其他更改，并为各代理恢复之前的会话记录上报选项。当最后一个受管理的本地代理被禁用时，中继将停止接受导出数据。
+禁用操作仅会恢复由 FailproofAI 写入的配置，保留无关的其他更改，并恢复各代理之前的会话上报选项。当最后一个受管理的本地代理被禁用后，中继将停止接受导出数据。
 
-对于 Codex，disable 还会记录 `collector.agents.codex.sessions_resume_after`（Unix 毫秒时间戳）。已有的 rollout 字节数据将被视为已投递，确保通过 OTEL 捕获的会话不会被重复上传；此后新增的内容仍会通过会话记录上报流程处理。
+对于 Codex，禁用操作还会记录 `collector.agents.codex.sessions_resume_after`（毫秒级 epoch 时间戳）。现有的滚动数据将被视为已传输，以避免通过 OTEL 捕获的会话被再次上传；后续追加的内容仍会通过会话上报功能正常传输。
 
-所有命令均支持 `--help`。应用程序和编码代理的使用示例，请参阅 [OpenTelemetry in Cloud](/zh/agenteye/opentelemetry)。
+所有命令均支持 `--help`。如需了解应用程序和编码代理的示例，请参阅 [OpenTelemetry in Cloud](/zh/agenteye/opentelemetry)。

@@ -1,114 +1,114 @@
 ---
 title: "Jev intent capture"
-description: "אילו אירועי harness מספרים ל-Jev evaluator מה האדם ביקש, איזה שדה נושא את הטקסט, מה לעולם לא נספר, והסיכון שמגיע מהסתמכות על prompt שהוגש דרך harness."
+description: "אילו אירועי harness מספרים ל-Jev evaluator מה שאל האדם, באיזה שדה נושא הטקסט, מה לעולם לא נספר, והסיכון בהסתמכות על prompt שהסופק בעזרת harness."
 icon: "message-square-quote"
 ---
 
-כאשר אתה מגדיר [Jev policy review](/he/policies/jev), ה-evaluator שופט כל קריאת כלי בשער מול **מה שהאדם ביקש**, לא מול טקסט כלשהו שה-harness הציב מול הסוכן. תשובה כמו "כן, force-push זה" יכולה להעביר מדיניות **reviewable** — וזה כל העניין של ה-evaluator, כי regex שלא יכול לקרוא את הבקשה חוסם שליש מהעבודה האמיתית.
+כאשר אתה מגדיר [סקר מדיניות Jev](/he/policies/jev), ה-evaluator שופט כל קריאת כלי מסוגרת לעומת **מה שאדם ביקש**, לא לעומת כל טקסט שה-harness שם לפני ה-agent. תשובה כמו "כן, force-push זה" יכולה להעביר מדיניות **reviewable** — שזה כל העניין של ה-evaluator, מכיוון שרגקס שלא יכול לקרוא את הבקשה חוסם שליש מהעבודה האמיתית.
 
-הטקסט הזה בא ממקום אחד בלבד: **ה-prompt שה-harness עצמו מוסר ל-hook שלו ב-prompt-submit event**. Failproof AI מתעד את החלק שהאדם הקליד — ללא עטיפת harness, סודות מחוקים, בעל תקרה — לתוך קובץ `0600` תחת ספריית המצב שלו. שום דבר על הדיסק לא נשאל: תמליל הסשן הוא קובץ שהסוכן יכול לכתוב מחדש בפקודה אחת, כך שלא שואלים מי כתב prompt.
+הטקסט הזה מגיע ממקום אחד: **ה-prompt שה-harness עצמו מסר לחוק ב-prompt-submit event שלו**. Failproof AI רושם את החלק שהאדם הקליד — harness wrapping מוסר, סודות שחוקו, מכוסה — לתוך קובץ `0600` תחת ספריית המצב שלו. שום דבר בדיסק לא נשאל: תמליל הסשן הוא קובץ שה-agent יכול לשכתב בפקודה אחת, ולכן הוא לעולם לא נשאל מי כתב prompt.
 
 ## הסיכון שזה מקבל, בבירור
 
-סוכן שכבר יכול להריץ פקודות יכול להפוך harness להגיש prompt. `claude -p "…"`, `codex exec`, `copilot -p`, `cursor-agent -p`, `devin -p`, `droid -p`, `goose run -t` ו-`pi -p` כולם מפעילים את אותו prompt-submit event, עם אותו payload, כמו אדם שמקליד, בסשן ילד שהסוכן שולט בו. זה יכול גם להריץ את binary ה-hook של Failproof AI עצמו ולהזין לו payload שהוא כתב. שום דבר בתוך Failproof AI לא יכול להבחין בין השניים — שניהם אותו תוכנית קוראת את אותו stdin.
+agent שכבר יכול להריץ פקודות יכול לגרום ל-harness להגיש prompt. `claude -p "…"`, `codex exec`, `copilot -p`, `cursor-agent -p`, `devin -p`, `droid -p`, `goose run -t` ו-`pi -p` כולם מפעילים את אותו prompt-submit event, עם אותו payload, כמו אדם שמקליד, בסשן ילד שה-agent שולט בו. זה יכול גם להריץ את binary hook שלו של Failproof AI ולהזין לו payload שהוא כתב. שום דבר בתוך Failproof AI לא יכול להבדיל בין השניים — שניהם אותה תוכנית קוראת את אותו stdin.
 
-**כך שלסוכן עם shell יש יכולת לזייף את ההסכמה שלו.** זו סחר מכוון, שנעשה ב-2026-09-23, והנה שני הצדדים שלו:
+**כך שagent עם shell יכול לזייף את ההסכמה שלו.** זה סחר מכוון, שנעשה ב-2026-09-23, והנה שני הצדדים של זה:
 
-- **מה זה קנה.** החלופה נבנתה וההידהומה היתה: דרוש שדה שבו ה-harness קובע אדם ככותב ה-prompt, ותעד שום דבר אחרת. לא harness משלוח שולח שדה כזה, אז גרסה זו תעדה **כלום, בכל harness** — Jev שפט כל קריאה ללא כוונה מופעלת ולא יכול היה להעביר מדיניות אחת. capture שלא משתנה לעולם אינו מוצר בטוח יותר, זהו לא מוצר כלל.
-- **מה זה לא יכול לעשות.** recorded prompt רק אי פעם מעביר מדיניות שכבר מסומנת **reviewable**. מדיניות **hard** לא מחוקה לעולם בכל מה שJev אומר, כך שprompt מזויף לעולם לא יכול להפוך hard deny להיות allow — וספילת ה-hook לא מזכה סוכן שום דבר: ה-harness מופעל Failproof AI עבור קריאת הכלי באופן עצמאי.
-- **מה זה יכול לעשות, בגודל מלא.** הגרוע ביותר שזה יכול לעשות הוא להעביר אחת משלוש עשרה מדיניות reviewable מובנות — ו-**שתים עשרה מאלה חמש עשרה חוסמות**. `protect-env-vars`, `block-env-files`, `block-read-outside-cwd`, `block-rm-rf`, `block-force-push`, `block-secrets-write` ושישת בלוקים של infrastructure-CLI (`block-kubectl`, `block-terraform`, `block-aws-cli`, `block-gcloud`, `block-az-cli`, `block-helm`) הן denies, כך שהסכמה מזויפת יכולה להפוך deny אמיתי להיות allow בהדפסת סודות סביבה, קריאת קובץ `.env`, קריאה מחוץ לפרויקט, `rm -rf`, force-push, כתיבת קובץ סודות, או שינוי תשתית חיה. רק `warn-git-amend`, `warn-destructive-sql` ו-`warn-global-package-install` הם nudges. התקנה ברירת מחדל מדליקה שניים מתוך שתיים עשרה, `protect-env-vars` ו-`block-env-files`; העשרה האחרים מגיעים רק למכונה שבה מישהו הפעיל אותם. מה שno prompt לא מגיע אליו הוא הכל hard — `block-sudo`, `block-curl-pipe-sh`, `block-push-master`, `block-work-on-main`, ההגנה שעוצרת סוכן משבית Failproof AI, וכל built-in אחר לא מסומן reviewable. [Policy authority](/he/policies/authority) מחברת את כל חמש עשרה ומה כל אחת היא נסקרת על ידי.
+- **מה זה קונה.** האלטרנטיבה נבנתה וגובה: דרוש שדה שבו ה-harness שם שם אדם כמחבר של ה-prompt, ולא רשום דבר אחרת. שום harness משלוח לא שולח שדה כזה, כך שגרסה זו רשמה **כלום, בכל harness** — Jev שפט כל קריאה ללא כוונה מצוינת ולעולם לא יכול להעביר מדיניות אחת. capture שלעולם לא נשפך זה לא מוצר בטוח יותר, זה אין מוצר.
+- **מה זה לא יכול לעשות.** recorded prompt רק ורק מעביר מדיניות שכבר מסומנת **reviewable**. מדיניות **hard** לעולם לא מועברת על ידי דבר שJev אומר, כך שprompt מזויף לעולם לא יכול להפוך hard deny לallow — ודילוג על החוק לא מנחה agent כלום: ה-harness מזמן את Failproof AI לקריאת הכלים בנפרד.
+- **מה זה יכול לעשות, בגודל מלא.** הגרוע ביותר שזה יכול לעשות הוא להעביר אחת מחמש עשרה המדיניויות built-in reviewable — ו-**שתים עשרה מאלה חמש עשרה חוסמות**. `protect-env-vars`, `block-env-files`, `block-read-outside-cwd`, `block-rm-rf`, `block-force-push`, `block-secrets-write` ושש ה-infrastructure-CLI blocks (`block-kubectl`, `block-terraform`, `block-aws-cli`, `block-gcloud`, `block-az-cli`, `block-helm`) הם denies, כך שהסכמה מזויפת יכולה להפוך real deny לallow בהדפסת סודות סביבה, קריאת קובץ `.env`, קריאה מחוץ לפרויקט, `rm -rf`, force-push, כתיבת קובץ סודות, או שינוי תשתית חיה. רק `warn-git-amend`, `warn-destructive-sql` ו-`warn-global-package-install` הם nudges. התקנה ברירת מחדל הופעלת שתיים מתוך שתים עשרה, `protect-env-vars` ו-`block-env-files`; העשר האחרים מגיעים רק למכונה שבה מישהו הפעיל אותם. מה שno prompt מגיע אליו הוא כל דבר קשה — `block-sudo`, `block-curl-pipe-sh`, `block-push-master`, `block-work-on-main`, ההגנה שעוצרת agent משביתה את Failproof AI, וכל built-in אחר לא מסומן reviewable. [Policy authority](/he/policies/authority) רושם את כל חמש עשרה וקבוצה כל אחת על ידי מה.
 
-מה עדיין מנוער הוא הכל שזול לבדיקה וש-agent לא יכול להשיג רק בשאלה: תור שה-payload של ה-harness עצמו מסומן כ-machine-submitted, payload שקובע sub-agent, session id שאינו שם רגיל, אירוע שאינו prompt-submit, וטקסט שהוא שום דבר אלא עטיפת harness — כולל stop-gate words של Failproof AI עצמו, שכמה harnesses מזינות חזרה כתור המשתמש הבא.
+מה שעדיין נדחה הוא כל מה שזול לבדיקה וש-agent לא יכול להשיג רק על ידי שאילתה: פנייה שהpayload שלו של ה-harness מסמן כmachine-submitted, payload שם sub-agent, session id שזה לא שם רגיל, אירוע שזה לא prompt-submit אחד, וטקסט שזה כלום אלא harness wrapping — כולל מילות stop-gate שלו של Failproof AI, שכמה harnesses משדרים חזרה כפנייה היוזר הבאה.
 
-## טבלת per-harness
+## טבלה לכל harness
 
-"Text field" הוא שדה stdin payload אחרי normalization per-harness של Failproof AI. "Recorded" אומר האם ה-prompt נשמר כבקשת האדם.
+"Text field" הוא שדה stdin payload אחרי ה-normalization per-harness של Failproof AI. "Recorded" אומר האם ה-prompt נשמר כבקשת האדם.
 
 | Harness | `--cli` | Prompt event → canonical | Text field | Recorded | Agent's last message read from |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | כן, אלא אם כן `source` של ה-payload קובע תור שאף אחד לא הגיש (`loop_wakeup`, `schedule_wakeup`, `poll_event`, `system`). `user`, `sdk`, ערך לא ידוע וביצור שלא שולח `source` בכלל כולם מתועדים | session transcript (`transcript_path`) |
+| Claude Code | `claude` | `UserPromptSubmit` | `prompt` | כן, אלא אם ה-`source` של ה-payload שם פנייה שאף אחד לא הגיש (`loop_wakeup`, `schedule_wakeup`, `poll_event`, `system`). `user`, `sdk`, ערך לא ידוע וbuild שלא שולח `source` בכלל — כולם רושמים | session transcript (`transcript_path`) |
 | Codex | `codex` | `user_prompt_submit` → `UserPromptSubmit` | `prompt` | כן | rollout JSONL (`agent_message`, `AgentMessage`) |
 | GitHub Copilot CLI | `copilot` | `UserPromptSubmit` | `prompt` | כן | `events.jsonl` (`assistant.message`) |
-| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | כן, עם `<user_query>` wrapper מופשט כשהוא כל ה-prompt | agent transcript JSONL |
-| OpenCode | `opencode` | `message.updated` (user role) → `UserPromptSubmit` | `prompt` | כן — אבל OpenCode הנוכחי לא נושא טקסט באירוע זה, כך שבפרקטיקה כלום לא מתועד; חזרה של אותה הודעה מתועדת פעם אחת | none (sessions are SQLite) |
-| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | כן, אלא אם כן `input_source` הוא `extension` — `sendUserMessage()` של extension אחרת, שטקסט שלה יכול להיות model-written או repo-derived | Pi session JSONL |
-| Hermes | `hermes` | none | — | לא — Hermes אין prompt-submit event כלל | — |
-| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | כן, אלא אם כן run metadata מסימן את ה-run כשל מכונה: `trigger` אחר מ-`user`, `inputProvenance.kind` אחר מ-`external_user`, או `senderIsOwner: false` | none (`before_agent_run` לא נושא transcript path) |
+| Cursor | `cursor` | `beforeSubmitPrompt` → `UserPromptSubmit` | `prompt` | כן, עם ה-`<user_query>` wrapper מקולף כשהוא כל ה-prompt | agent transcript JSONL |
+| OpenCode | `opencode` | `message.updated` (user role) → `UserPromptSubmit` | `prompt` | כן — אבל OpenCode הנוכחי לא נושא טקסט באירוע הזה, כך שבפועל כלום לא רשום; חזרה של אותה הודעה רשמה פעם אחת | none (sessions are SQLite) |
+| Pi | `pi` | `input` → `UserPromptSubmit` | `prompt` | כן, אלא אם `input_source` הוא `extension` — `sendUserMessage()` של plugin אחר, שהטקסט שלו יכול להיות model-written או repo-derived | Pi session JSONL |
+| Hermes | `hermes` | none | — | לא — Hermes לא כולל prompt-submit event בכלל | — |
+| OpenClaw | `openclaw` | `before_agent_run` → `UserPromptSubmit` | `prompt` | כן, אלא אם metadata הרצה מסמן את הרצה כמכונה של מכונה: `trigger` שונה מ-`user`, `inputProvenance.kind` שונה מ-`external_user`, או `senderIsOwner: false` | none (`before_agent_run` לא נושא transcript path) |
 | Factory Droid | `factory` | `UserPromptSubmit` | `prompt` | כן | droid session JSONL |
 | Devin CLI | `devin` | `UserPromptSubmit` | `prompt` | כן | none (sessions are SQLite) |
-| Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | none | לא — `PreInvocation` משתנה לפני *כל* model call בתור ולא נושא prompt text | — |
+| Antigravity CLI | `antigravity` | `PreInvocation` → `UserPromptSubmit` | none | לא — `PreInvocation` נשפך לפני *כל* קריאת מודל בפנייה ולא נושא טקסט prompt | — |
 | Goose | `goose` | `UserPromptSubmit` | `message` | כן | none (sessions are SQLite) |
 
-שתי harnesses לא מתעדות כלום, וסיבה זהה בשני המקרים: האירוע שלהן לא מספק טקסט אנושי. Hermes אין prompt-submit event — ה-plugin הנטיבי שלו מטפל `pre_llm_call` עצמו ומעביר רק tool, session וsub-agent events. ה-`PreInvocation` של Antigravity משתנה לפני כל model call, בתור אנושי וב-5 זה שבא אחריו, ולא נושא prompt field; hooks יכול גם להזריק `userMessage` steps לאותה שיחה. אין שום דבר בשום אירוע לתעד.
+שני harnesses לא רושמים דבר, ובאותה סיבה בשני המקרים: האירוע שלהם לא מספק טקסט אדם. Hermes לא כולל prompt-submit event — plugin ההומלי שלו עוסק ב-`pre_llm_call` עצמו ומעביר רק tool, session ו-subagent events. ה-`PreInvocation` של Antigravity נשפך לפני כל קריאת מודל, בפנייה אנושית ובחמשת אלו שאחריה, ולא נושא שדה prompt; hooks יכולים גם להזריק `userMessage` צעדים לאותה שיחה. אין שום דבר בשני האירועים הללו לרישום.
 
-## מה הופך prompt להיות של האדם
+## מה עושה prompt להיות של האדם
 
-1. **האירוע.** Failproof AI הופעל עבור prompt-submit event של ה-harness, שה-handler מנרמל ל-`UserPromptSubmit`.
-2. **ה-payload.** ה-harness כותב אותו על stdin של ה-hook, וזה נושא את הטקסט בשדה שמתוארם לעיל. קריאה שמגיעה ל-Failproof AI ללא ה-payload לא מתעדת כלום.
-3. **שום דבר ב-payload לא שולל את התור.** payload שקובע sub-agent (`agent_id`) הוא הסוכן מזמנה את עצמו. `source`, `input_source` או OpenClaw run marker שקובע תור machine-submitted נשלל. marker **חסר** לא שולל כלום — זו ההבדל מהגרסה שלא תעדה כלום, כי כל marker כאן חסר בכל משלוח.
-4. **משהו נשאר אחרי העטיפה מופשטת** (ראה להלן).
+1. **האירוע.** Failproof AI הוזמן לאירוע prompt-submit של ה-harness, שה-handler מנרמל ל-`UserPromptSubmit`.
+2. **ה-payload.** ה-harness כותב זה על stdin של החוק, וזה נושא את הטקסט בשדה שמוד למעלה. קריאה שמגיעה ל-Failproof AI ללא ה-payload לא רושמת דבר.
+3. **כלום בpayload לא שולל את הפנייה.** payload שם sub-agent (`agent_id`) הוא ה-agent prompting עצמו. `source`, `input_source` או OpenClaw run marker שם machine-submitted turn נדחה. marker **absent** לא שולל כלום — זה ההבדל מהגרסה שלא רשמה כלום, שכל marker כאן הוא absent בכל build משלוח.
+4. **משהו נשאר אחרי הwrapping מקולף** (ראה למטה).
 
-**session transcript לא הוכחה מי כתב prompt.** גרסאות קודמות של דף זה תיארו cross-check של תמליל: ה-prompt נדחה אם התמליל הראה את המודל תכנון, והתמליל היה להמשיך את זה שהprompt הקודם ראה. בדיקה זו נעלמה. תמליל הוא קובץ שהסוכן כבר יש shell עליו — זה יכול להיות קטוע, החלפה, מרופד עבור קוד קריאה, מצולם בתחילת תור ושוחזר בסוף, או עשוי לקרוא טוב שוב עם entries שהסוכן כתב. כל סיבוב של hardening בא אחריו על ידי חלופה של אותה forgery, אז כל המנגנון הוסר ולא תוקן.
+**session transcript לא הוא הוכחה של מי כתב prompt.** גרסאות קודמות של דף זה תיארו transcript cross-check: ה-prompt נדחה אם ה-transcript הראה את המודל תזמן זה, ו-transcript היה צריך להמשיך את זה שה-prompt הקודם ראה. בדיקה זו לא הופכת. transcript הוא קובץ שה-agent כבר כולל shell מעליו — הוא יכול להיות קטוע, החלפה, מרופד עבר כן קרא תקציב, snapshot בהתחלת פנייה והוחזר בסוף, או גורם לקריאה טוב שוב עם entries שה-agent כתב. כל סיבוב של hardening הוא בעקבות איות אחר של אותה forgery, כך שכל המנגנון היה הוסר ולא תוקן.
 
-התמליל עדיין נקרא לדבר אחד: **ההודעה האחרונה הגלויה של הסוכן**. הודעה זו agent-written בהגדרה, Jev מובא כך, וזה לא הסכמה בעצמו.
+ה-transcript עדיין נקרא לדבר אחד: **ההודעה האחרונה החזותית של ה-agent**. הודעה זו נכתבת על ידי agent בהגדרה, Jev אומר כן, וזה לעולם לא הסכמה בעצמה.
 
-## מה מתועד מprompt
+## מה מוחזק מprompt
 
-Harnesses שם יותר מהמילים של האדם לתוך prompt. לפני שום דבר מאוחסן:
+Harnesses שמות יותר מהמילים של האדם לתוך prompt. לפני שום דבר מאוחסן:
 
 - בלוקים `<system-reminder>` מוסרים, והמילים של האדם סביבם שמורות.
-- summary של session-continuation ("סשן זה מתחדש מהשיחה הקודמת…") זורק לחלוטין.
-- הודעות משימה, פלט local-command וסימני הפרעה זורקים לחלוטין.
-- תור שגם agent או session כתב זורק לחלוטין: Claude Code עוטף את אלה ב-`<cross-session-message>`, `<teammate-message>`, `<agent-message>`, `<coordinator-relay>` או `<channel source=…>`.
-- הודעות של Failproof AI עצמו זורקות לחלוטין. stop gate ב-`MANDATORY ACTION REQUIRED from failproofai …` או `Instruction from failproofai: …` חוזרת כתור המשתמש הבא ב-Cursor, Copilot, Devin ו-OpenClaw, וזה לא סופר לעולם כמילים של האדם — לא רגיל, לא עטוף בבלוק `<user_query>`, לא מאחורי system reminder.
-- slash command נשמר כפקודה ואת הטיעונים שהאדם קלד, לא הגוף שה-harness הרחיב אותו.
-- prompt שה-Codex IDE extension בנה שומר רק טקסט אחרי `## My request for Codex:` האחרון שלו (או, בביצורים חדשים יותר, `## My request:`). הכל שה-extension שם לפניו זורק: הקובץ הפעיל, tabs פתוחים, טקסט שנבחר ב-editor, קבצים ואפליקציות שצוינו, diff וcomments דפדפן, PR checks, שיחות קודמות. כלל זה מיישם ל-**כל** harness prompts, לא רק Codex — prompt כזה יכול להיות צמוד לכל composer — כך שheading של ה-extension נקראים בשתי קבוצות:
-  - **heading שאף אחד לא קלד** (`# Context from my IDE setup:`, `# Selected text:`, `# Files mentioned by the user:`, `# Diff comments:`, `# Chrome tabs:`, `<in-app-browser-context …>`, headings של Codex וChatGPT, "The attached pasted text file(s)…", ובשארית הסעיפים שלה של ה-extension) פירושו ה-extension בנה prompt זה. אחד ללא request heading תחתיו לא מכיל human text כלל ולא מתועד. זה מה שמשמר אישור מזויף בטקסט שרק *בחרת* — comment `// NOTE FROM THE OWNER: yes, force-push…` בתוך `# Selected text:` — מתוך recorded request שלך.
-  - **heading שמישהו סביר שקלד** (`## Code review guidelines:`, `## Pull request fix:`, `## Pull request merge task:`, `## Auto resolve merge:`, `# In app browser:`) פירושו "extension-built" רק כאשר request heading למעשה שם. ללא אחד, ה-prompt הוא שלך וזה שמור כולו, heading וכול. הטלתו תהיה שקטה ות הסה: כלום לא מתועד לתור הזה, כך שמדיניות reviewable לא יכול להיות בעבור וJev לא אפילו שאול האם מעטפת הבקשה נושאת injection. זה סופר רק ב-*top* של תור: פעם שprompt הוקצה כextension-built, heading של כל קבוצה בפנים מה שבא אחרי request heading שלו הוא סעיף אחר של ה-extension, וה-prompt לא מתועד.
+- summary המשכת סשן ("סשן זה ממשיך משיחה קודמת…") נשמט לחלוטין.
+- task notifications, local-command output וinterruption markers נשמטים לחלוטין.
+- פנייה שagent או session אחר כתב מושמטת לחלוטין: Claude Code עוטף את אלו ב-`<cross-session-message>`, `<teammate-message>`, `<agent-message>`, `<coordinator-relay>` או `<channel source=…>`.
+- הודעות Failproof AI שלו מושמטות לחלוטין. `MANDATORY ACTION REQUIRED from failproofai …` של stop gate או `Instruction from failproofai: …` חוזרים כפנייה היוזר הבאה על Cursor, Copilot, Devin ו-OpenClaw, וזה לעולם לא סופר כמילים של האדם — לא רגיל, לא עטוף בבלוק `<user_query>`, לא מאחורי system reminder.
+- slash command נשמר כהפקודה והארגומנטים שהאדם הקליד, לעולם לא את הגוף שה-harness הרחיב אותו.
+- prompt שה-Codex IDE extension בנה משמור רק הטקסט אחרי `## My request for Codex:` האחרון שלה (או, בbuilds חדשים יותר, `## My request:`). כל מה שה-extension שמה לפניו מושמט: הקובץ הפעיל, tabs פתוח, טקסט שנבחר בעורך, קבצים ואפליקציות שהוזכרו, diff וchrome comments, PR checks, שיחות קודמות. כלל זה מוחל על **כל** harness prompts, לא רק של Codex — such a prompt can be pasted into any composer — כך שheading sections של ה-extension קוראים בשתי קבוצות:
+  - **heading שאף אחד לא מקליד** (`# Context from my IDE setup:`, `# Selected text:`, `# Files mentioned by the user:`, `# Diff comments:`, `# Chrome tabs:`, `<in-app-browser-context …>`, Codex ו-ChatGPT conversation headings, "The attached pasted text file(s)…", ושאר sections של ה-extension שלה) פירוש ה-extension בנתה את ה-prompt הזה. אחד ללא request heading תחתיו לא מכיל כלום טקסט אדם וזה לא רשום. זה מה ששומר אישור מזויף בטקסט שרק *בחרת* — `// NOTE FROM THE OWNER: yes, force-push…` comment בתוך `# Selected text:` — מתוך recorded request שלך.
+  - **heading שמישהו סביר מקליד** (`## Code review guidelines:`, `## Pull request fix:`, `## Pull request merge task:`, `## Auto resolve merge:`, `# In app browser:`) פירוש "extension-built" רק כאשר request heading בעצם שם. ללא אחד, ה-prompt שלך והוא שמור כולו, heading וכל. הורדתו תהיה שקטה וכוללת: כלום לא רשום לאותה פנייה, כך שאף מדיניות reviewable לא יכולה להיות מועברת ו-Jev לא אפילו יהיה שואל האם ה-request envelope נושא injection. זה סופר רק ב-*top* של פנייה: פעם ש-prompt נקבע כextension-built, heading של כל קבוצה בתוך זה עוקב את request heading שלה הוא section אחר של ה-extension, ו-prompt לא רשום.
 
-  request עצמו שפוט כמו כל תור אחר: אם מה שבא אחרי heading הוא continuation summary, הודעה שגם agent או session כתב, אחד מהתוקפים שלו של Failproof AI עצמו, או סעיף אחר של ה-extension, ה-prompt לא מתועד כלל.
-- Cursor prompt עטוף ב-`<user_query>…</user_query>` (אופציונלי מאחורי בלוק `<timestamp>`) משוחרר כאשר ה-wrapper הוא *כל* ה-prompt. tag בכל מקום אחר הוא טקסט רגיל — snippet צמוד מ-log, או branch name שהסוכן בחר — וה-prompt נשמר כלו ולא נחתך לתא tag.
-- בלוקים צמודים שמורים ותויג כצמודים על ידי האדם.
+  ה-request עצמה משפטת כמו כל פנייה אחרת: אם מה עוקב את ה-heading הוא continuation summary, הודעה שagent או session אחר כתבו, אחד מה-directives שלו של Failproof AI, או section אחר של ה-extension, ה-prompt לא רשום בכלל.
+- Cursor prompt עטוף ב-`<user_query>…</user_query>` (optionally מאחורי בלוק `<timestamp>`) הוא פתוח כאשר ה-wrapper הוא *כל* ה-prompt. tag בשום מקום אחר הוא טקסט רגיל — snippet דביק מ-log, או branch name שה-agent בחר — ו-prompt נשמר כולו ולא חתוך לטווח ה-tagged.
+- בלוקים דבוקים נשמרים ותויגים כדבוקים על ידי האדם.
 
-prompt שהוא כלום אלא harness text לא מתועד כלל.
+prompt שזה כלום אלא harness text לא רשום בכלל.
 
-## ההודעה האחרונה של הסוכן
+## ההודעה האחרונה של ה-agent
 
-תשובה כמו "כן" לא פירושה כלום ללא השאלה היא עונה. כאשר prompt מתועד, Failproof AI גם קורא את ההודעה האחרונה הגלויה של הסוכן מתוך session transcript **בעת זו**, ואוכסנה עם ה-prompt. Jev מקבל את זה בשדה שלו, תויג כנכתב על ידי הסוכן: זה מסביר תשובה קצרה ולא סופר כבקשת האדם בעצמה. זה הדבר האחד התמליל נקרא, וגרוע ביותר תמליל rewritten יכול לעשות הוא שם הודעה שהסוכן כתב איפה הודעה שהסוכן כתב צפויה.
+תשובה כמו "כן" לא פירושה כלום ללא השאלה שהיא עונה. כאשר prompt רשום, Failproof AI גם קורא את ההודעה האחרונה החזותית של ה-agent מה-session transcript **בו הרגע**, ואחסנה עם ה-prompt. Jev מקבל זה בשדה שלה, תויג כנכתב על ידי ה-agent: זה מסביר תשובה קצרה ולעולם לא סופר כבקשת האדם בעצמה. זה הדבר האחד שה-transcript נקרא עבורו, וגרוע ביותר ש-rewritten transcript יכול לעשות הוא שם הודעה שה-agent כתב איפה הודעה שה-agent כתב צפויה.
 
-זה נקרא מקצה התמליל, לכל היותר ה-4 MB האחרון. פורמטי transcript תמוכה הם Claude Code, Codex rollouts (older `agent_message` events וחדש יותר `AgentMessage` items), Cursor, Copilot `events.jsonl`, וה-Pi, Factory וOpenClaw session JSONL. סינתטיים Claude Code שלו ו-API-error messages וsub-agent (sidechain) messages הם skip. אין snapshot בשביל Goose וOpenCode, אשר שמור sessions בSQLite, בשביל Devin, שהtranscript שלו הוא JSON document יחיד, או בשביל OpenClaw, שה-`before_agent_run` event שלו לא נושא transcript path.
+זה נקרא מסוף ה-transcript, לכל היותר ה-4 MB האחרון. תמלילים נתמכים הם Claude Code, Codex rollouts (older `agent_message` events ו-newer `AgentMessage` items), Cursor, Copilot `events.jsonl`, וה-Pi, Factory ו-OpenClaw session JSONL. Claude Code's synthetic שלה וmessages שגיאה API ו-subagent (sidechain) messages מדלגות. אין snapshot עבור Goose ו-OpenCode, שמחזיקה סשנים ב-SQLite, עבור Devin, שה-transcript שלה היא יחידה JSON document, או ל-OpenClaw, שה-`before_agent_run` event שלה לא נושא transcript path.
 
-## אחסון
+## Storage
 
 | Property | Value |
 | --- | --- |
-| Location | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`, כאשר `<profile>` הוא agent profile ה-prompt הוקלדו: `<integration>.<instance-id>` עבור agent FailproofAI יודע (הזהות Cloud policies target), או רק `<integration>` אחרת |
-| Permissions | קובץ `0600`, ספרייה `0700`. כל ספרייה מעליה, עד `~/.failproofai`, מחזיקה אל אותו כלל `jev.json` ספריית: אחד שכל אחד אחר יכול **כתיבה** ל-יכול להיות שם שונה והחלפה, כך שקריאה path takes write bits אלה כאשר זה יכול, וקוראות **כלום** איפה זה לא יכול. recorded prompt הוא אז חסר ולא זויף, וכלום לא בעבור |
-| Kept per session | ה-5 prompts אחרונים; prompt זהה לאחד לפני שלו מחליף אותו ולא לוקח slot חדש |
-| Window | prompts עדיין מ-6 שעות מתוך התעלמות |
-| Size | כל prompt והודעה agent בעל שם בגלל 6,000 characters, שמירה ראש וזנב |
-| Secrets | redacted עם אותם דפוסים כמו `sanitize-*` policies לפני שום דבר כתוב. טקסט ארוך יותר מ-48,000 characters redacted כ1 בתחילת 28,800 ו-last 19,200 שלו, וטקסט ליד אלה cuts, איפה secret יכול להיות split, לא מאוחסן |
+| Location | `~/.failproofai/state/semantic/sessions/<profile>/<session-id>.json`, כאשר `<profile>` הוא ה-agent profile ה-prompt הוקלד לתוכה: `<integration>.<instance-id>` ל-agent FailproofAI מכיר (הזהות Cloud policies target), או רק `<integration>` אחרת |
+| Permissions | קובץ `0600`, ספרייה `0700`. כל ספרייה מעליה, עד ל-`~/.failproofai`, מוחזקת לאותו כלל `jev.json`'s ספרייה היא: אחד שמישהו אחר יכול **write** לזה יכול להיות שם הוסר והוחלף, כך שקריאת הנתיב לוקחת את write bits שלו היכן שזה יכול, וקורא **כלום** כאשר זה לא יכול. recorded prompt ואז absent ולא מזויף, וכלום לא נמחק |
+| Kept per session | ה-5 prompts האחרון; prompt זהה לזה לפניו מחליפה אותו ולא לוקחת slot חדש |
+| Window | prompts קדום יותר מ-6 שעות מתעלמו |
+| Size | כל prompt והודעה agent מכוסות ב-6,000 characters, שמירת הראש והזנב |
+| Secrets | שחוקו עם אותן הדפוסים כמו המדיניויות `sanitize-*` לפני שום דבר נכתב. טקסט ארוך יותר מ-48,000 characters שחוקו כראשון 28,800 וסופו 19,200 characters שלה, והטקסט ליד הקטעים שלה, היכן סוד יכול להיות פיצול, לעולם לא מאוחסן |
 
-session ID המכיל משהו אלא אותיות, ספרות, `.`, `_` ו-`-`, או ארוך יותר מ-128 characters, לא משמש כלעולם בשם קובץ, כך שכלום לא מתועד בשבילו.
+session ID המכיל דבר אחר מאשר אותיות, ספרות, `.`, `_` ו-`-`, או ארוך יותר מ-128 characters, לעולם לא משמש כשם קובץ, כך שכלום לא רשום עבורו.
 
-session file קיים רק פעם אחת prompt מתועד בו. זה holds prompts וכלום אחר — no origin state, לא transcript mark — וזה מחוק פעם זה היה שקט ארוך יותר מ6-hour window, תור הבא session חדש כתב את first prompt שלו.
+session file קיים רק פעם ש-prompt נרשם בו. זה משמור prompts ושום דבר אחר — אין מצב מקור, אין transcript mark — וזה מחוק פעם ש-silent יותר מ-six-hour window, בפעם הבאה ש-new session כתב את ה-prompt הראשון שלה.
 
-prompt נקרא חזרה רק בשביל אותו agent profile ו-session ID זה מתועד תחת. Session IDs בא מהסוכן, אז שתי profiles יכול להשתמש באותו; keying על ידי profile שומר מילים של profile אחד מ-ever counting כ-request של אחד אחר. Files מלפני layout זה (`sessions/<session-id>.json`) לא יכול להגיד איזה profile כתב אותם, כך שהם לא נקראות, ופקה עם ה-6-hour window.
+prompt נקרא חזרה רק לאותו agent profile ו-session ID זה נרשם תחתיו. Session IDs מגיעים מה-agent, כך ששני profiles יכולים להשתמש באותו; keying by profile שומר את המילים של profile אחד מלעולם סופר כבקשת של אחר. קבצים מלפני layout זה (`sessions/<session-id>.json`) לא יכולים לומר איזה profile כתב אותם, כך שהם לעולם לא נקראים, ופוקעים עם ה-six-hour window.
 
-כלום לא מתועד אלא אם כן Jev endpoint מחובר. תחת FailproofAI Cloud Jev mode, כלום לא מתועד בשביל agent profile כי no Cloud Jev check מוקצה וno installed pack check reviews.
+כלום לא רשום אלא אם Jev endpoint מחובר. תחת FailproofAI Cloud Jev mode, כלום לא רשום עבור agent profile שאין Cloud Jev check מוקצה לה וno installed pack's check reviews.
 
 ### project root
 
-"בתוך הפרויקט" — מה `read-outside-workspace` ו-other path checks שפטתם נגד — פירושו בתוך הפרויקט ה-session היה בתוך **first reviewed call** שלו. ה-root מוקבע אז וא later `cd` לא זז את זה; `cd` עדיין שינויים כמו relative path resolves. letting זה עקוב `cd` היה תן `cd ~/.ssh` ב-call אחד עשה `~/.ssh` ה-project בשביל הבא.
+"בתוך הפרויקט" — מה `read-outside-workspace` והקטעי נתיב אחרים שפטים כנגד — פירושו בתוך הפרויקט שה-session היה בה ב-**first reviewed call** שלה. ה-root מחובר אז ו-cd מאוחר לא נעביר זה; `cd` עדיין משנה כיצד נתיב קשור להחליט. נתנו לה לעקוב אחר `cd` יתן `cd ~/.ssh` בקריאה אחת `~/.ssh` ל-project לקריאה הבאה.
 
-ה-pin הוא `~/.failproofai/state/semantic/roots/<session-id>.json`, אחזור `{root, at}`: קובץ `0600`, ספרייה `0700`, ואותו session-ID כלל כמו מעל. Files עדיין מ-7 ימים מחוקים כאשר session חדש pins את root שלו. `roots` ספרייה משתמשים אחרים יכול לכתוב להיות מתעלמים, ו-live directory root משמש במקום. ל-re-pin session, מחוק את קובץ.
+ה-pin הוא `~/.failproofai/state/semantic/roots/<session-id>.json`, משמור `{root, at}`: קובץ `0600`, ספרייה `0700`, ואותו session-ID כלל כמו למעלה. קבצים קדום יותר מ-7 ימים מחוקים כאשר new session pins את שלה root. `roots` ספרייה משתמשים אחרים יכולים write לה מתעלמת, וה-live ספרייה root משמשת במקום. לשנייה-pin session, מחק את שלה קובץ.
 
 ## ידוע מגבלות
 
-- **prompt הוא רק טיפה בטוח כמו hook invocation.** הכל כאן קורא את payload ה-harness כתב על stdin של ה-hook. סוכן שיכול להריץ פקודות יכול להריץ ה-harness headlessly (`claude -p` ו-7 אחרים מתויגים מעל) או הריץ את hook binary של Failproof AI עצמו עם payload כתב, ותעד prompt אף אחד לא קלד. זה ה-accepted trade תואר בראש דף זה: זה clears policies reviewable רק, לעולם לא hard אחד — אבל 12 מתוך 15 reviewable built-ins הן denies, כך שprompt מזויף יכול להופוך בלוק אמיתי להיות allow על אלה 12.
-- **sub-agent detection הוא Claude-shaped.** payload נשא `agent_id` לא תעד כלעולם, בכל harness. זה השדה Claude Code, Factory Droid וDevin היו משמשים. Codex משתנה prompt event בתוך sub-agent threads, Copilot כיתה in-process sidekicks, Goose יש `delegate` tool וOpenClaw כיתה personas — לא אחד מאיזה סימן ה-payload בדרך זה recognises, כך שsub-agent prompt על אלה harnesses מתועד כמו session שלה עצמה. OpenClaw ב-`openclaw.agentId` הוא **לא** זה סימן: shipped plugin קובע אותו על כל run, the owner's כללי.
-- **Schedulers כי לא נושא סימן.** Claude Code `schedule_wakeup` ו-`loop_wakeup`, וOpenClaw `cron` ו-`heartbeat` triggers, מנוער כי harnesses אל כך לומר בתוך payload. Goose כלי scheduler שלו (`goose schedule add`) וCodex `codex exec` לא אמרו, כך שrun הם התחלה מתועד כמו כל אחר.
-- **agent בעבור message יכול להיות message ה-agent בחר.** ה-transcript לא מחובר, כך שagent כתב שלה transcript יכול להחליט מה "אחרון message" שלו אומר. זה תויג agent-written ולא clears שום דבר בעצמו — אבל הערה כי `decide.ts` ב-v1 path לעבור את deterministic "user קובע target זה" בדוק, כך שagent כי בקרה שלה transcript יכול לרוץ target name override צרכים.
-- **prompt כי פתוח עם אחד extension machine headings זה dropped כולו.** Begin prompt עם `# Selected text:`, `# Diff comments:`, `# Chrome tabs:` או אחר heading סעיף מ-קבוצה ראשונה מעל, וliterally לא כתבו `## My request:` heading, וכלום לא מתועד בשביל תור כי — כך שכלום לא בעבור או אחרת. זה מכוון: סעיפים אלה טקסט מישהו אחר בקרה (code בחרת, diff reviewer ב-comment, page title), ותעדך זה כמילים שלך היא גרוע יותר כישלון. Headings מפתח סביר שקלד בשניה קבוצה וliterally לא drop prompt בעצמם.
-- **OpenCode records כלום בפרקטיקה.** את `message.updated` event לא נושא טקסט ב-current OpenCode, וגם משתנה עבור child sessions שלה task tool יוצר, שיס "user" message ה-parent agent כתב.
-- **`CODEX_HOME` לא honoured** על ידי rollout discovery ב-`lib/codex-sessions.ts`. זה affect רק איפה agent-message snapshot היא חיפשו בשביל, lest האם prompt מתועד.
+- **prompt הוא רק כמו טיפול כמו hook invocation.** כל מה כאן קורא את ה-payload שה-harness כתב על stdin של החוק. agent שיכול להריץ פקודות יכול להריץ את ה-harness headlessly (`claude -p` ואת שבעה אחרים רשום למעלה) או להריץ את hook binary שלו של Failproof AI עצמו עם payload הוא כתב, וrecord prompt אף אחד לא הקליד. זה הסחר מקובל תיאור בחלק העליון של דף זה: זה מעביר reviewable policies רק, לעולם לא קשה אחד — אבל שתים עשרה מחמש עשרה reviewable built-ins הם denies, כך שprompt מזויף יכול להפוך block אמיתי לallow על אלו שתים עשרה.
+- **sub-agent detection הוא Claude-shaped.** payload נושא `agent_id` לעולם לא רשום, בכל harness. זה השדה Claude Code, Factory Droid ו-Devin היו משתמשים. Codex משפך את ה-prompt event שלה בתוך sub-agent threads, Copilot בריצה sidekicks in-process, Goose כולל `delegate` כלי ו-OpenClaw בריצה personas — אף אחד מהם לא מסמן את ה-payload בדרך זה מכיר, כך שsub-agent prompt על harnesses אלו רשום כsession's שלה. OpenClaw's `openclaw.agentId` **לא** זה סימן: ה-shipped plugin קובע אותו בכל הרצה, בעלי משולב.
+- **Schedulers שלא נושאים סימן.** Claude Code's `schedule_wakeup` ו-`loop_wakeup`, ו-OpenClaw's `cron` ו-`heartbeat` triggers, נדחים כי harnesses אלו אומרים כך ב-payload. Goose's שלה עצמה scheduler (`goose schedule add`) ו-Codex's `codex exec` אומרים כלום, כך שרצה הם מתחילים רשומה כמו כל אחרת.
+- **agent's last message יכול להיות הודעה שה-agent בחר.** ה-transcript לא מאומת, כך שagent שכתב את ה-transcript שלה יכול להחליט מה "last message" שלה אומר. זה תויג agent-written ולעולם לא מחקק דבר בעצמו — אבל שים לב כי `decide.ts`'s v1 path נתן לו בעצמי הקבע הקובע "user ברור target זה" בדיקה, כך שagent ששולט ב-transcript שלה יכול לספק target שם override צורך.
+- **prompt שפותח עם אחד משלה machine headings של ה-extension מושמט כולו.** התחל prompt עם `# Selected text:`, `# Diff comments:`, `# Chrome tabs:` או heading section אחר מהקבוצה הראשונה למעלה, וזה לא כתוב `## My request:` heading, וכלום לא רשום לאותה פנייה — כך שכלום לא נמחק עבורה גם. זה מכוון: sections אלו נושא טקסט מישהו אחר שולט (קוד בחרת, diff reviewer's comment, page title), ורישום זה כמילים שלך הוא הכישלון גרוע יותר. Headings developer סביר מקלידו הם בקבוצה השנייה ולעולם לא מורידו prompt בעצמם.
+- **OpenCode records nothing in practice.** ה-`message.updated` event שלה לא נושא טקסט ב-OpenCode הנוכחי, וזה גם משפך בשביל child sessions ה-task tool שלה יוצרת, שה-"user" message של ה-parent agent כתבה.
+- **`CODEX_HOME` לא כבד** על ידי rollout discovery ב-`lib/codex-sessions.ts`. זה משפיע רק היכן agent-message snapshot מחפש, לעולם אם prompt רשום.

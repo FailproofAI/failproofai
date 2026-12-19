@@ -513,6 +513,7 @@
                 "group": "Understand every run",
                 "pages": [
                   "ja/sessions/overview",
+                  "ja/sessions/customer-accounts",
                   "ja/sessions/live-events",
                   "ja/sessions/read-a-trace",
                   "ja/sessions/models",
@@ -648,8 +649,7 @@
                 "pages": [
                   "ja/reference/jev",
                   "ja/reference/jev-evaluations",
-                  "ja/reference/jev-providers",
-                  "ja/reference/jev-cloud"
+                  "ja/reference/jev-providers"
                 ]
               },
               {
@@ -787,7 +787,6 @@
               {
                 "group": "Get a policy",
                 "pages": [
-                  "ko/policies/authority",
                   "ko/policies/editor",
                   "ko/policies/packs"
                 ]

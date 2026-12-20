@@ -1,27 +1,27 @@
 ---
-title: "סוכנים מותאמים אישית (TypeScript)"
-description: "תצורה, קטלוג אירועים, scopes ומתאמי framework עבור @failproofai/sdk."
+title: "Custom agents (TypeScript)"
+description: "Configuration, the event catalog, the scopes and the framework adapters for @failproofai/sdk."
 icon: "square-js"
 ---
 
-מה שכל הגדרה, שיטה ושדה עושים ב-SDK של TypeScript. אם אתה מכשיר לראשונה, התחל בהנחיה — עמוד זה מיועד לחיפוש מידע.
+מה שכל הגדרה, שיטה ושדה עושים ל-SDK של TypeScript. אם אתה מכשיר בפעם הראשונה, התחל בהנחיה — הדף הזה הוא להסתכלות חזרה.
 
 <Columns cols={2}>
-  <Card title="מדריך סוכנים מותאמים אישית" icon="code" href="/he/start/integrations/custom-agents">
-    התקנה, כיול, שיטות האירועים, דוגמה מעשית ובעיות נפוצות.
+  <Card title="Custom agents guide" icon="code" href="/he/start/integrations/custom-agents">
+    התקנה, כשור, שיטות האירוע, דוגמה מעבודה, ובעיות נפוצות.
   </Card>
-  <Card title="משתמש ב-Python?" icon="python" href="/he/reference/custom-agents">
-    אותם אירועים, אותה פורמט רשת, אותה spool — מ-Python.
+  <Card title="Using Python?" icon="python" href="/he/reference/custom-agents">
+    אותם אירועים, אותה פורמט חוט, אותה ספול — מ-Python.
   </Card>
 </Columns>
 
-Node 20.9 או חדש יותר. ESM ו-CommonJS. ללא dependencies של runtime.
+Node 20.9 או חדש יותר. ESM ו-CommonJS. ללא תלויות ריצה.
 
 <Note>
-  ה-SDK הזה וזה של Python כותבים **את אותם אירועים לאותה spool**. fleet עם סוכנים Node וסוכנים Python מייצרים סט אחד של sessions, לא שניים, ולא כלום בדשבורד מבדיל ביניהם. בחר לכל שירות, לא לכל חברה.
+  ה-SDK הזה וזה של Python כותבים **את אותם אירועים לאותה ספול**. קבוצה עם agents של Node ו-agents של Python מייצרת סט אחד של sessions, לא שניים, ודבר בלוח המחוונים לא מבחין ביניהם. בחר לכל שירות, לא לכל חברה.
 </Note>
 
-## התקנה
+## Install
 
 ```bash
 npm install @failproofai/sdk
@@ -35,18 +35,18 @@ await failproofai.agent("planner", { goal: question }, async () => {
 });
 ```
 
-מתאמי ה-framework משתלחים בחבילה עצמה. ה-frameworks הם **peer dependencies אופציונליים** — מוצהרים כך שהטווחים הנתמכים גלויים, לא מותקנים בשמך, ומיובאים רק כאשר אתה קורא `instrument()`.
+ה-framework adapters משלחים בחבילה עצמה. הפריימוורקים הם **peer dependencies אופציונליים** — הוכרזו כדי שהטווחים התמוכים יהיו גלויים, לא מותקנים בשמך, ומיובאים רק כשאתה קורא ל`instrument()`.
 
-## חבר את הדיימון של Failproof
+## Connect the Failproof daemon
 
-זהה ל-SDK של Python: צור מפתח `events:add` תחת **settings → api keys**, ואז [חבר את הדיימון](/he/start/setup#connect-a-machine-to-cloud) במכונת הסוכן. ה-SDK כותב לדיסק; הדיימון משתלח.
+זהה ל-SDK של Python: צור מפתח `events:add` תחת **settings → api keys**, לאחר מכן [חבר את ה-daemon](/he/start/setup#connect-a-machine-to-cloud) על מכונת ה-agent. ה-SDK כותב לדיסק; ה-daemon משלח.
 
-## תצורה
+## Configuration
 
 ### OpenTelemetry spans (opt in)
 
 התקן את OpenTelemetry בנפרד עם `npm install @opentelemetry/api @opentelemetry/sdk-trace-base`.
-ואז הוסף את FailproofAI לעיבודי ספק הסימונים שלך:
+לאחר מכן הוסף את FailproofAI ל-processors של ספק:
 
 ```ts
 import * as failproofai from "@failproofai/sdk";
@@ -63,17 +63,17 @@ span.end();
 await provider.forceFlush();
 ```
 
-עבור ספק קיים, שמור על העיבודים האחרים שלו באותה רשימה. ספקים
-שחושפים `addSpanProcessor` יכולים במקום זאת להיות מועברים כ-`{ provider }`. ללא
-אפשרויות, setup רושם ספק חדש רק אם אין ספק רשום כבר.
-`OtelSpanExporter` ניתן גם להשתמש בו ישירות עם המעבד שלך.
+עבור ספק קיים, שמור על ה-processors האחרים שלו באותה רשימה. ספקים
+שחושפים `addSpanProcessor` יכולים במקום זאת להיות מועברים כ`{ provider }`. ללא
+אפשרויות, ההתקנה מרשמת ספק חדש רק אם אין ספק רשום כבר.
+`OtelSpanExporter` יכול גם להיות בשימוש ישיר עם processor שלך.
 
-הייצוא עובר דרך הדיימון של FailproofAI המחובר; ה-SDK לא שולח
-בקשות רשת ולא זקוק למפתח או מאזין מקומי. [OpenTelemetry ingest](/he/agenteye/opentelemetry)
-תמיד פעיל בענן. `instrument()` חשוף לא
-מאפשר את הייצואה הזאת. `uninstrument("otel")` משבית רק את המעבד שלו.
-תכונות span שלך שולטות בתפיסת תוכן; flush את הספק שלך לפני יציאה.
-OpenTelemetry נשאר dependency אופציונלי של יישום, לא dependency קשה של SDK.
+ההצאות עוברות דרך ה-FailproofAI daemon המחובר; ה-SDK לא שולח
+בקשות ברשת ולא צריך מפתח או listener מקומי. [OpenTelemetry ingest](/he/agenteye/opentelemetry)
+תמיד פעול בענן. `instrument()` חסר ארגומנט לא
+מאפשר ל-exporter זה. `uninstrument("otel")` מנטרל רק processor שלו.
+ה-span attributes שלך שולטים בלכידת תוכן; flush את ספק לפני יציאה.
+OpenTelemetry נשאר תלות יישום אופציונלית, לא תלות SDK קשה.
 
 ```ts
 failproofai.configure({
@@ -86,40 +86,40 @@ failproofai.configure({
 
 | אפשרות | מה היא עושה |
 | --- | --- |
-| `environment` | התווית בכל אירוע — `production`, `staging`, `prod-eu`. ברירת מחדל ל-`dev`. |
+| `environment` | התוית על כל אירוע — `production`, `staging`, `prod-eu`. ברירת מחדל ל-`dev`. |
 | `flushInterval` | כמה לעתים קרובות הטיימר כותב לדיסק, בשניות. ברירת מחדל ל-`0.5`. |
-| `baseDir` | לאן לכתוב. ברירת מחדל לספול של הדיימון, שזה מה שאתה רוצה אלא אם אתה יודע אחרת. |
-| `customerField` | שדה של האירועים שלך שקובע את הלקוח שלך, כגון `"tenant_id"` או ה-dotted `"meta.tenant.id"`. אירועים שלהם שדות מחזיקים ערך שם גם נושאים אותו כ-`customer` ([customers](/he/sessions/customer-accounts)). |
+| `baseDir` | לאן לכתוב. ברירת מחדל לספול של ה-daemon, שזה מה שאתה רוצה אלא אם אתה יודע אחרת. |
+| `customerField` | שדה של האירועים שלך שקובע את הלקוח, כגון `"tenant_id"` או `"meta.tenant.id"` בנקודות. אירועים שהשדות שלהם מחזיקים ערך שם גם מעבירים אותו כ`customer` ([customers](/he/sessions/customer-accounts)). |
 
-כלום לא מוחל אלא אם הכל מואמת, כך שקריאה דחויה משאירה את ה-SDK בדיוק כפי שהיה במקום עם `baseDir` חדש והמרווח הישן.
+כלום לא מוחל אלא אם הכל תקף, כך שקריאה דחויה משאירה את ה-SDK בדיוק כמו שהיה בעבר במקום עם `baseDir` חדש והמרווח הישן.
 
-הגדר באמצעות משתנה סביבה בחלופה:
+הגדר באמצעות משתנה סביבה במקום:
 
-| משתנה | מה הוא עושה |
+| משתנה | מה היא עושה |
 | --- | --- |
-| `AGENTEYE_ENVIRONMENT` | קובע `environment` ללא שינוי קוד. אפשרות `configure()` מנצחת עליו. |
-| `FAILPROOFAI_HOME` | מזיז את שורש Failproof AI שמחזיק את ה-spool. |
-| `FAILPROOFAI_CUSTOMER_FIELD` | קובע `customerField` ללא שינוי קוד. אפשרות `configure()` מנצחת עליו. |
+| `AGENTEYE_ENVIRONMENT` | קובע `environment` ללא שינוי קוד. אפשרות `configure()` מנצחת עליה. |
+| `FAILPROOFAI_HOME` | מעביר את שורש Failproof AI שמחזיק את הספול. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | קובע `customerField` ללא שינוי קוד. אפשרות `configure()` מנצחת עליה. |
 | `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`, `info`, `warn` (ברירת מחדל), `error`, `silent`. |
-| `FAILPROOFAI_SDK_STRICT` | `1` גורם לשגיאות כיול להטיל במקום להיות מוקלטות. |
-| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` גורם לבעיית תאימות framework להטיל במקום לשנות ולהמשיך. |
+| `FAILPROOFAI_SDK_STRICT` | `1` גורם לשגיאות כשור לזרוק במקום להיות מנוטרלות. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` גורם לבעיית תאימות פריימוורק לזרוק במקום להזהיר ולהמשיך. |
 
 <Warning>
-  **אין פסיקים ב-`environment`.** Ingest מפצל את השדה הזה בפסיקים כדי לבנות את הסינונים שלו, ודוגרים כל אירוע שהתווית שלו מכילה אחד — כך שריצה שלמה נעלמת בשקט. כתוב `prod-eu`, לא `prod,eu`.
+  **אין פסיקים ב`environment`.** ה-ingest מפצל את השדה הזה על פסיקים לבניית המסננים שלה, וידלג על כל אירוע שהתווית שלו מכילה אחד — כך שריצה שלמה נעלמת בשקט. כתוב `prod-eu`, לא `prod,eu`.
 
-  `configure({ environment: "prod,eu" })` זורק כך שתגלה מייד. `AGENTEYE_ENVIRONMENT` לא יכול להטיל — לא שום אחד קורא לך — כך שהוא מזהיר פעם אחת ונופל בחזרה ל-`dev`.
+  `configure({ environment: "prod,eu" })` זורק כדי שתגלה מיד. `AGENTEYE_ENVIRONMENT` לא יכול לזרוק — שום דבר לא קורא לך — כך שהוא מזהיר פעם אחת ונופל חזרה ל-`dev`.
 </Warning>
 
-נתב את שורות היומן של ה-SDK עצמו לתוך היומן שלך עם `failproofai.setLogger({ debug, info, warn, error })`.
+נתב את שורות היומן שלה עצמה של ה-SDK לתוך ה-logger שלך עם `failproofai.setLogger({ debug, info, warn, error })`.
 
-## כיבוי
+## Shutdown
 
-אירועים בחוצץ flush עם `process.on("exit")`.
+אירועים buffered flush על `process.on("exit")`.
 
-תהליך שנהרג על ידי אות לא מגיע לכך, וברירת המחדל של Node ל-`SIGTERM` היא להסתיים ללא הפעלת כונני יציאה — כך שסוכן בקונטיינר מאבד כל מה שהמרווח האחרון לא כתב.
+תהליך שנהרג על ידי אות לא מגיע לזה, וברירת ברירת המחדל של Node ל`SIGTERM` היא הפסקה ללא ריצת exit handlers — כך שה-agent הממוחזק מאבד כל מה שהמרווח האחרון לא כתב.
 
 <Warning>
-  **ה-SDK הזה לא יתקין כונן אות בשמך.** הרישום של אחד משנה את התנהגות התהליך שלך: מאזין מדכא את ברירת המחדל של Node בהסתיימות, כך שספרייה שהוסיפה אחת תעצור בשקט את Ctrl-C מלעבוד. הוסף שלך:
+  **ה-SDK הזה לא יתקין signal handler בשמך.** הרישום של אחד משנה את התנהגות התהליך שלך: listener מדכא את ברירת ברירת המחדל של Node, כך שספריה שהוספה אחד תשתיק בשקט את Ctrl-C מלעבוד. הוסף את שלך:
 
   ```ts
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -131,11 +131,11 @@ failproofai.configure({
   ```
 </Warning>
 
-סקריפט קצר חיים או כונן שרת ללא סטטוס צריך `await failproofai.flush()` לפני חזרה — המרווח לבד לא מבטיח משלוח.
+סקריפט חיים קצרים או handler serverless צריך `await failproofai.flush()` לפני חזרה — המרווח לבד לא מבטיח משלוח.
 
-## זהות
+## Identity
 
-כל אירוע שייך לסשן וסוכן. **ה-scopes ממלאים את שניהם**, כך שאתה נדיר בעברם:
+כל אירוע שייך לסשן ו-agent. **ה-scopes ממלאים את שניהם**, כך שאתה נדיר מעביר אותם:
 
 ```ts
 await failproofai.session(async () => {
@@ -145,9 +145,9 @@ await failproofai.session(async () => {
 });
 ```
 
-העברת `sessionId` או `agentId` בגלוי עדיין עובדת ומנצחת. ללא איזה שהוא כרוך או מועבר, הקריאה זורקת במקום לפלוט אירוע שענן היה שוקט מדכא.
+העברת `sessionId` או `agentId` בגלוי עדיין עובדת וזוכה. ללא כל אחד מהם bound או מועבר, הקריאה זורקת במקום שחרור אירוע שהענן יידלג בשקט.
 
-כדי לומר איזה מ**הלקוחות שלך** הריצה משרתת, העבר `customer` (מחרוזת ריקה) לסשן: כל אירוע בו נושא `customer`, שענן קורא לפני כל שדה לקוח אחר שהאירוע נושא, ומראה וסינון על ידי ([customers](/he/sessions/customer-accounts)). קריאה שמעבירה את שלה `customer` שומרת עליה. `customerId` מתקבל כשם ישן יותר. סשן סופר תחת הלקוח הראשון שהוא שם. סשן מקונן שקושר לקוח אחר ללא סשן שלו שלו שומר על החיצוני: האירועים שלו נושאים את הלקוח החדש, אבל ענן עדיין משדרג את הסשן בראשון. תן לכל לקוח את המזהה סשן שלו כאשר אתה רוצה לסנן אותם זה מזה.
+כדי לומר איזה מה**לקוחות שלך** את הריצה משרת, העבר `customer` (מחרוזת ריקה לא) לסשן: כל אירוע בו נושא `customer`, שהענן קורא לפני כל שדה לקוח אחר שהאירוע נושא, ומציג ומסנן לפי ([customers](/he/sessions/customer-accounts)). קריאה שעוברת `customer` שלה משלה שומרת עליה. `customerId` מתקבל כשם ישן יותר. סשן ספירה תחת הלקוח הראשון שקרא שמו. סשן מקונן שקושר לקוח אחר ללא session id משלו שומר על החיצוני: האירועים שלו נושאים את הלקוח החדש, אבל הענן עדיין משדרג את הסשן תחת הראשון. תן לכל לקוח session id משלו כשאתה רוצה לסנן אותם זה מזה.
 
 ```ts
 await failproofai.session({ customer: String(customer.id) }, async () => {
@@ -156,38 +156,38 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 ```
 
 <Note>
-  הזהות רוכבת על `AsyncLocalStorage`. היא עוקבת `await`, `.then()`, טיימרים וכל callback שנוצר בתוך ה-scope. זה **לא** עוקב callback המאוחסן במהלך ריצה אחת והופעל במהלך אחרת, או עבודה שהועברה על פני גבול `worker_threads` — עטוף אלה ב-`failproofai.propagate()` או האירועים שלהם נוחתים לא מחובר.
+  הזהות רוכבת על `AsyncLocalStorage`. היא עוקבת `await`, `.then()`, timers וכל callback שנוצר בתוך ה-scope. זה **לא** עוקב callback שנשמר במהלך ריצה אחת והופעל במהלך אחרת, או עבודה שהועברה על פני גבול `worker_threads` — גלול את אלה ב`failproofai.propagate()` או האירועים שלהם נוחתים לא מחוברים.
 </Note>
 
 ### Scopes
 
 | Scope | Emits | Returns |
 | --- | --- | --- |
-| `session(body)` | כלום — זהות בלבד | כל מה שחוזר `body` |
-| `agent(id, options?, body)` | `agent_start`, ואז `agent_end` | כל מה שחוזר `body` |
-| `toolCall(name, options?, body)` | `tool_use`, ואז `tool_result` | כל מה שחוזר `body` |
+| `session(body)` | nothing — identity only | whatever `body` returns |
+| `agent(id, options?, body)` | `agent_start`, then `agent_end` | whatever `body` returns |
+| `toolCall(name, options?, body)` | `tool_use`, then `tool_result` | whatever `body` returns |
 
 גוף סינכרוני נשאר סינכרוני: `agent("x", () => 1)` מחזיר `1`, לא הבטחה.
 
-`toolCall` מתעד את הערך שנפתר של הגוף כ-`output` של הכלי, אלא אם אתה מקצה `call.output` בעצמך.
+`toolCall` רושם את ערך ההתרה של הגוף כ-`output` של הכלי, אלא אם אתה מקצה `call.output` בעצמך.
 
-<Accordion title="סמנטיקה יציאה" icon="arrow-right-from-bracket">
+<Accordion title="Exit semantics" icon="arrow-right-from-bracket">
 
-| מה קרה | אירועים | `outcome` |
+| מה קרה | Events | `outcome` |
 | --- | --- | --- |
-| הגוש חזר | `agent_end` | `"success"`, או שלך `outcome` |
-| הגוש זרק | `error`, ואז `agent_end` | `"failed"` |
-| `AbortError` | `agent_end` בלבד | `"cancelled"` |
+| הבלוק חזר | `agent_end` | `"success"`, or your `outcome` |
+| הבלוק זרק | `error`, then `agent_end` | `"failed"` |
+| an `AbortError` | `agent_end` only | `"cancelled"` |
 
-השגיאה תמיד מושלכת מחדש.
+השגיאה תמיד מושלחת שוב.
 
-כישלון של כלי מתועד על הצמא — `tool_result` עם מחרוזת `error` — ולא פולט **אין** אירוע `error` ברמת הריצה. אחד שלולאת הסוכן תופסת אינו כישלון ריצה, ואחד שמתפשט מדווח בדיוק פעם אחת, על ידי הסוגר `agent()`.
+כישלון כלי מתועד על העלה — `tool_result` עם מחרוזת `error` — ומשדר **לא** לרמה ריצה `error` event. אחד שלולאת ה-agent תופסת לא כשל ריצה, ואחד שמתפשט מדווח בדיוק פעם אחת, על ידי `agent()` המקיף.
 
 </Accordion>
 
-<Accordion title="הטופס `using`" icon="brackets-curly">
+<Accordion title="The `using` form" icon="brackets-curly">
 
-כאשר העבודה אינה פונקציה יחידה — scope נפתח בקונסטרוקטור וסגור בפירוק, או אחד שעובר ממשך זרימת בקרה קיימת:
+כשהעבודה לא פונקציה אחת — scope שנפתחה בבנאי ונסגרה בטירוף, או אחת שעוברת את זרימת הבקרה הקיימת:
 
 ```ts
 {
@@ -197,15 +197,15 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 }  // tool_result, then agent_end
 ```
 
-שתי הטפסים פולטים אירועים זהים בתיאום של בתים. עדיף את הטופס callback: הוא רץ בתוך `AsyncLocalStorage.run()`, כך שאין כלום לפתוח ומעמד שלם של "פתוח כאן, סגור שם" באגים בלתי מושגים.
+שתי הצורות משדרות אירועים בעלי בתים זהים. העדף את צורת ה-callback: היא פועלת בתוך `AsyncLocalStorage.run()`, כך שאין כלום להסרה וכל סוג הבעיה של "נפתח כאן, סגור שם" אינה ניתנת להשגה.
 
-בלוק `using` שתופס את הכישלון שלו מדווח עליו עם `span.fail(error)` — לmoderator אין ערוץ חריגה משלו.
+בלוק `using` שתופס את הכישלון שלו משדר אותו עם `span.fail(error)` — לה-disposer אין ערוץ חריגה משלה.
 
 </Accordion>
 
-## קטלוג אירועים
+## Event catalog
 
-אותם שישה עשר שיטות כמו Python SDK, ב-camelCase. רובן באים ב**זוגות** — אתה קורא לפותח, ואז לסוגר, וה-SDK מחונן הפער.
+אותם שישה עשר שיטות כמו Python SDK, ב-camelCase. רובם באים **בזוגות** — אתה קורא ל-opener, ואז ל-closer, ו-SDK מתמד את הפער.
 
 | | Opens | Closes |
 | --- | --- | --- |
@@ -216,11 +216,11 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 | **Hooks** | `hookTriggered` | `hookCompleted` |
 | **Humans** | `humanWait` | `humanInput` |
 
-ארבעה עומדים לבד: `error`, `humanPause`, `humanInterrupt`, ו-`selfReport` (ראה [דוחות עצמיים](#self-reports)).
+ארבעה עומדים לבד: `error`, `humanPause`, `humanInterrupt`, ו`selfReport` (ראה [Self Reports](#self-reports)).
 
-<Accordion title="כל שדה, לכל שיטה" icon="table">
+<Accordion title="Every field, per method" icon="table">
 
-כל שיטה גם לוקחת `sessionId` ו-`agentId`, שה-scopes ממלאים עבורך. כל מה שהוחמץ משולח כ-JSON `null` ולא שלח.
+כל שיטה גם לוקחת `sessionId` ו`agentId`, שה-scopes ממלאות בשמך. כל דבר שנוציא נפל ולא שלח כ-JSON `null`.
 
 | Method | Required | Optional |
 | --- | --- | --- |
@@ -241,17 +241,17 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 | `humanInterrupt` | — | `reason`, `userId`, `atStep` |
 | `selfReport` | `category` | `detail`, `toolCallId` |
 
-כל מפתח אחר שתוסיף הופך לשדה payload מותאם אישית. Namespace דבר כלשהו specific framework `fw_*`; שם שמתנגש עם שדה מוכרז סירב במקום בשקט להחליף שדה מקדם.
+כל מפתח אחר שתוסיף הופך לשדה עומס מותאם אישית. Namespace כל מה שמסגרת ספציפי `fw_*`; שם שמתנגש עם שדה מוצהר מורחק ולא שקט להחליף עמודה מקודמת.
 
 </Accordion>
 
 <Warning>
-  **`duration_ms` מחושב, לא מתקבל.** ארבע השיטות הסוגרות מחונן את הפער מפותח שלהם ודוגרים `duration_ms` מסופק על ידי זימן — משך זמן דווח הוא unfalsifiable.
+  **`duration_ms` מחושב, לא מקובל.** ארבע השיטות הסוגרות את הפער מה-opener שלהן והורסות `duration_ms` שמתקבל מקורא — משך זמן מדווח לא מזויף.
 
-  זוגות מתאימים על ה**סשן** והתעודה, לא על הסוכן. כלי פתוח תחת `planner` וסגור תחת `worker` עדיין זוג, שזה מה מקנן מולטי-סוכן רצים בעצם לעשות.
+  זוגות מותאמים ב**session** וב-id, לא בעל ה-agent. כלי שנפתח תחת `planner` וסגור תחת `worker` עדיין זוג, שזה מה שריצות מולטי-agent מקוננות בעצם עושות.
 </Warning>
 
-## מתאמי Framework
+## Framework adapters
 
 ```ts
 await failproofai.instrument();              // whatever it can find
@@ -261,37 +261,37 @@ failproofai.uninstrument();                  // put everything back
 
 | Framework | Supported | How it attaches |
 | --- | --- | --- |
-| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, כך שכל `invoke`/`stream`/`batch` מכוסה ללא עברת `callbacks:` בכל מקום — או העבר `langchainHandler()` בעצמך ולא תקן כלום. |
-| **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` באתר קריאה, או `instrument("ai")` לכל התהליך ב-`ai` 7 (ב-4–6 זה opt-in — ראה למטה). |
-| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, מודל הסוכן והחלפת כלי, ומנוע ריצת זרימת עבודה / צעד. |
-| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (חתום) בתוספת `AgentWorkflow.runStream`, לריצות זרימת עבודה ולצעדים שלהם. |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x, LangGraph.js 0.4 – 1.x | `CallbackManager.configure`, כך שכל `invoke`/`stream`/`batch` מכוסה ללא העברת `callbacks:` בכל מקום — או העבר `langchainHandler()` בעצמך ואל תטלא כלום. |
+| **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` באתר קריאה, או `instrument("ai")` לכל התהליך על `ai` 7 (ב-4–6 זה אופציונלי — ראה להלן). |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`, רזולוציית המודל והכלים של ה-agent, והנהל זרימת עבודה / דרגה. |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (מנוי) בתוספת `AgentWorkflow.runStream`, לריצות זרימת עבודה והצעדים שלהם. |
 
-כל טווח נבדק על ידי שחרור framework אמיתי, בשני הקצוות, כמו מודול ES וכמו CommonJS, בכל ריצה CI.
+כל טווח נבדק מול שחרורי framework אמיתיים, בשני קצוות, כמודול ES וכ-CommonJS, בכל ריצת CI.
 
-המיפוי הוא של Python SDK, כך שאותו תוכנית מצייר את אותו עץ בשפה כלשהי. בנייה היא **סוכן** רק אם היא בבעלותה לולאת החלטה LLM — גרף או ריצת שרשרת, קריאת `generateText`/`streamText` של AI SDK, סוכן Mastra, ריצת סוכן LlamaIndex. צומת LangGraph או שלב זרימת עבודה הוא **hook** (`hook_triggered`/`hook_completed`), לא סוכן קן. קריאות מודל הן זוגות `model_request`/`model_response` עם ספירות טוקן; קריאות כלים נושאות קריאת הכלי שלהם של המודל. כישלון מתועד פעם אחת, על האירוע שהוא קרה בו.
+ההמפה היא של Python SDK, כך שאותו תוכנית מצייר את אותה עץ בשתי שפות. קונסטרוקציה היא **agent** רק אם היא בעלת לולאת החלטה LLM — ריצת גרף או שרשרת, קריאה `generateText`/`streamText` של AI SDK, agent Mastra, ריצת agent LlamaIndex. צומת LangGraph או שלב זרימת עבודה הוא **hook** (`hook_triggered`/`hook_completed`), לא agent מקונן. קריאות מודל הן `model_request`/`model_response` בזוגות עם ספירות אסימון; קריאות כלים נושאות את תעודת ה-tool call של המודל. כישלון מתועד פעם אחת, בהאירוע שהוא התרחש.
 
-מתאם שנכשל בהתקנה מוקלט ודלג; האחרים עדיין מתקינים, כי LlamaIndex שבור לא צריך להעלות LangGraph.
+adapter שלא מותקן מנוטרלת ודלג; האחרים עדיין מתקינים, כי LlamaIndex שבור לא צריך לעלות ל-LangGraph.
 
 <Note>
-  `instrument()` ללא ארגומנט מזהה framework אם זה **resolves**, לא אם זה כבר מיובא — Node לא חושף שום שקול של Python `sys.modules` עבור מודולי ES. framework שיש לך התקנה אך לא להשתמש יובא וקבוע. קרא לאחד שאתה רוצה אם זה משנה.
+  `instrument()` ללא ארגומנט מגנה פריימוורק אם היא **resolves**, לא אם היא כבר מיובאת — Node לא חושפת שקול Python של `sys.modules` למודולי ES. פריימוורק שהתקנת אבל לא משתמש ייובא וטלא. שם את זה שאתה רוצה אם זה משנה.
 </Note>
 
 <Note>
-  רוב frameworks אלה משולחים ES-module build ו-CommonJS build, שNode טוען כשני עותקים שאינם קשורים. המתאמים קובעים את העותק שהיישום שלך טוען (וגם העותק של CommonJS אם משהו כבר `require`d אותו), כך ששתי מערכות מודול עובדות. framework **bundled לתוך היציאה שלך** על ידי esbuild או webpack אינו בהישג יד — השתמש בעוזרי אתר קריאה שם: `langchainHandler()`, `telemetry()`, `wrapTool()`.
+  רוב הפריימוורקים האלה משלחים בנייה ES-module ובנייה CommonJS, שNode טוען כשתי עותקים לא קשורים. ה-adapters מטלים את העותק שהיישום שלך טוען (וגם את עותק CommonJS אם משהו כבר `require`d אותו), כך ששתי מערכות המודול עובדות. פריימוורק **bundled לתוך התוצאה שלך** על ידי esbuild או webpack אינו בהישג יד — השתמש בעוזרי אתר קריאה שם: `langchainHandler()`, `telemetry()`, `wrapTool()`.
 </Note>
 
-### LangChain ללא הקבעה
+### LangChain without patching
 
 ```ts
 import { langchainHandler } from "@failproofai/sdk/langchain";
 await graph.invoke(input, { callbacks: [langchainHandler()] });
 ```
 
-המטפל עובד עם או ללא `instrument()` ולא מתעד פעמיים. `instrument("langchain")` לוקח `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` ו-`captureLimit`, כמו המתאם של Python; `metadata: { failproofai_sdk_session_id }` בקריאה בוחר הסשן לאותה הפעלה.
+ה-handler עובד עם או ללא `instrument()` ולא רושם כפול. `instrument("langchain")` לוקח `sessionId`, `captureContent`, `includeChains`, `graphCallbacks` ו`captureLimit`, כמו ה-adapter של Python; `metadata: { failproofai_sdk_session_id }` על קריאה בוחרת את הסשן לאותה הפעלה.
 
 ### Vercel AI SDK
 
-ה-AI SDK ייצוא פונקציות רגילות מ-ES module, וש-ES module namespace הוא immutable לפי מפרט — אין מקום להקבע. זה משתמש בנקודות ההרחבה שה-SDK עצמו מתעד:
+ה-AI SDK משדר פונקציות רגילות מ-ES module, ו-ES module namespace בלתי משנה לפי מפרט — אין שום מקום לטלא. היא משתמשת בנקודות ההרחבה שה-SDK עצמו משדר:
 
 ```ts
 import { telemetry } from "@failproofai/sdk/ai";
@@ -304,26 +304,26 @@ const { text } = await generateText({
 });
 ```
 
-זה אינטגרציה שלמה: span סוכן, זוג בקשת / תגובה מודל לכל צעד עם ספירות טוקן, וכל קריאת כלי. אתר קריאה אחד עובד בכל גדול — `ai` 4–6 קרא את הtracer שהוא נושא, `ai` 7 את אינטגרציית telemetry.
+זוהי האינטגרציה השלמה: span agent, זוג request/response מודל לכל צעד עם ספירות אסימון, וכל קריאה כלי. אתר קריאה אחד עובד על כל ההפץ — `ai` 4–6 קרא ל-tracer שהיא נושאת, `ai` 7 האינטגרציה telemetry.
 
-`instrument("ai")` עושה את אותו תהליך ברחבי הממלכה **ב-`ai` 7**: כל קריאה, דרך רשימת אינטגרציית telemetry הגלובלית של ה-AI SDK, שהיא תוסף ולא לוקחת מאף אחד.
+`instrument("ai")` עושה את אותו דבר בתהליך ברחבו **ב-`ai` 7**: כל קריאה, דרך רשימת ה-integration telemetry הגלובלית של AI SDK, שהיא תוסף ודורסת שום דבר מאיש אחר.
 
-**ב-`ai` 4–6, `instrument("ai")` לא מתעד כלום בעצמו, ורושם אזהרה אחת אומרת כך.** ה-hook ברחבי הממלכה היחידים שיש לאלה גדוליה הם ה-tracer ה-OpenTelemetry הגלובלי — חריץ יחיד OpenTelemetry מסרב להעביר ברגע שנלקח. ההרשמה של שלנו תסרב בשקט את שלך `NodeSDK.start()` מאוחר יותר בהתחלה ותשלח את http / database spans שלך ל-tracer שייצוא כלום. השתמש ב-`telemetry()` באתר קריאה או `wrapModel` שם. אם התהליך לא מפעיל OpenTelemetry משלו, בחרו ב-`instrument("ai", { registerGlobalTracer: true })`: הוא מתעד כל קריאה שמעברת `experimental_telemetry: { isEnabled: true }`, ורק לוקח את החריץ אם הוא עדיין ריק. `registerGlobalTracer: false` שומר על ברירת המחדל וממתיק את האזהרה.
+**ב-`ai` 4–6, `instrument("ai")` לא רושם כלום בעצמו, ורושם אזהרה אחת שאומרת כך.** ה-hook היחיד בתהליך גלובלי שיש לאלה הוא ספק tracer OpenTelemetry הגלובלי — חריץ בודד OpenTelemetry מסרבת להסגיר ברגע שנלקח. הרישום שלנו יידלג בשקט על `NodeSDK.start()` שלך מאוחר יותר בהתחלה ויהיה ל-tracer שלא משדר כלום של הפנטים http/database שלך. השתמש ב`telemetry()` באתר קריאה או `wrapModel` שם. אם התהליך לא מריץ OpenTelemetry משלו, הצע אפשרות עם `instrument("ai", { registerGlobalTracer: true })`: היא אז רושמת כל קריאה שעוברת `experimental_telemetry: { isEnabled: true }`, ולוקח את החריץ רק אם הוא עדיין ריק. `registerGlobalTracer: false` שומר על ברירת ברירת המחדל ומשתיק את האזהרה.
 
-אם היית מעדיף לעטוף את המודל פעם אחת, `wrapModel` רואה רק קריאות מודל, כי קריאות כלים קורות מעל שכבת המודל. מודל עטוף הנקרא עם כלום מסביב מתעד כריצה משלו. קריאה בזרימה סגורה איך הזרם עוצר — `stop_reason: "cancelled"` כאשר הצרכן מבטל אותו, `"error"` עם השגיאה כאשר הוא נכשל באמצע:
+אם היית מעדיף לגלול את המודל פעם אחת, `wrapModel` רואה קריאות מודל בלבד, כי קריאות כלים קורות מעל שכבת המודל. מודל גלול שנקרא עם כלום סביבו מתועד כריצה משלו. קריאה משודרת סוגרת כיצד הזרם עוצר — `stop_reason: "cancelled"` כשהצרכן מבטל אותה, `"error"` עם השגיאה כשהוא נכשל באמצע:
 
 ```ts
 import { wrapModel } from "@failproofai/sdk/ai";
 const model = await wrapModel(openai("gpt-4o"));
 ```
 
-שימוש בשניהם בסדר: ה-middleware מבחין שהקריאה כבר מתועדת ודוחה, כך שכל קריאה מתעדת פעם אחת.
+שימוש בשניהם בסדר: ה-middleware מבחין בין הקריאה כבר מתועדת ודוחה, כך שכל קריאה מתועדת פעם אחת.
 
-`functionId` שמות את ה-span של הסוכן. שמור אותו בקרדינליות נמוכה — הוא נוחת ב-`agent_id`, הפן הדשבורד הראשוני.
+`functionId` שמות את span ה-agent. שמור על ספרה נמוכה — היא נוחתת ב-`agent_id`, הפן לוח המחוונים העיקרי.
 
 ### Next.js
 
-`next build` חבילות Dependencies של השרת שלך כברירת מחדל, וframework חבילה לתוך הבנייה היא עותק `instrument()` לא יכול להגיע. עטוף את התצורה פעם אחת וקרא `instrument()` מה hook startup של Next:
+`next build` חבילות את תלויות השרת שלך כברירת מחדל, וקריאה משדרת בתוך הבנייה היא עותק `instrument()` לא יכול להגיע. גלול את ה-config פעם אחת וקרא ל`instrument()` מה-Next startup hook:
 
 ```ts
 // next.config.ts
@@ -340,27 +340,27 @@ export async function register() {
 }
 ```
 
-`withFailproofai` מוסיף LangChain, Mastra, LlamaIndex והסדר עצמו ל-`serverExternalPackages`, שומר את הרשימה שלך. בלעדיו, `instrument()` מזהיר פעם אחת לכל framework שהוא לא יכול להגיע במקום לכשל בשקט; אם אתה רושם את החבילות בעצמך, קבע `FAILPROOFAI_NEXT_EXTERNALS=1`. ה-Vercel AI SDK ועוזרי אתר הקריאה עובדים בכל מקרה. Edge route מקבל בנייה no-op: ייבוא ה-SDK בטוח ותעד כלום.
+`withFailproofai` מוסיף LangChain, Mastra, LlamaIndex ו-SDK עצמו ל-`serverExternalPackages`, שומרת את הרשימה שלך. ללא זה, `instrument()` מזהיר פעם אחת לכל פריימוורק שהיא לא יכולה להגיע במקום לא כושל; אם אתה רושם את החבילות בעצמך, הגדר את `FAILPROOFAI_NEXT_EXTERNALS=1`. Vercel AI SDK וה-call-site helpers עובדים בשתי הדרכים. Edge route מקבל בנייה no-op: ייבוא ה-SDK בטוח ולא רושם כלום.
 
-### ספירות טוקן בקריאות בזרימה
+### Token counts on streamed calls
 
-API מותאמות ל-OpenAI דווח רק שימוש בזרימה כאשר הלקוח מבקש. LangChain וה-Vercel AI SDK מבקשים; עבור LlamaIndex להעביר `additionalChatOptions: { stream_options: { include_usage: true } }` ל-`OpenAI` LLM, וב-Mastra בנה את המודל עם שימוש מופעל (לדוגמה `createOpenAICompatible({ includeUsage: true })`). אחרת קריאות מודל בזרימה לא נושאות ספירות טוקן.
+API תואמים OpenAI רק דווחו שימוש בזרם כשהלקוח שואל. LangChain ו-Vercel AI SDK שואלים; ל-LlamaIndex העבר `additionalChatOptions: { stream_options: { include_usage: true } }` ל-`OpenAI` LLM שלה, ול-Mastra בנה את המודל עם שימוש מאופשר (לדוגמה `createOpenAICompatible({ includeUsage: true })`). אחרת קריאות מודל משודרות אל תחזיק ספירות אסימון.
 
 ### Runtimes
 
-Node ≥ 20.9, Bun ו-Deno — כל framework, כמו מודול ES וכמו CommonJS, נבדק על כל אחד מול trace של Node. ה-SDK רץ לצד דיימון `failproofaid`, שמשתלח מה הוא כותב.
+Node ≥ 20.9, Bun ודנו — כל פריימוורק, כמודול ES וכ-CommonJS, נבדק על כל אחד מול ה-Node trace. ה-SDK רץ ליד ה`failproofaid` daemon, שמשדר מה היא כותבת.
 
-## הסוכן שלך — ללא framework
+## Your own agent — no framework
 
-לולאת סוכן שכתבת בעצמך, או framework ללא מתאם. אתה פולט את האירועים עם אותו API שמשתמשים בו המתאמים תחת שכבה, כך שה-trace בעל אותו צורה וכיכר.
+לולאת agent שכתבת בעצמך, או פריימוורק ללא adapter. אתה משדר את האירועים עם אותו API שה-adapters משתמשים בתחתונים, כך שה-trace יש את אותה צורה ואיכות.
 
-אתה לא צריך לדעת כיצד הסוכן מארגן. כל סוכן שנבנה בידיים כבר יש לו שלוש מקומות, מה עם שם הפונקציות שלו, ואלה שלושה היא כל אינטגרציה:
+אתה לא צריך לדעת איך ה-agent מורגן. כל agent בנוי בעצם כבר יש לו שלוש מקומות, מה שהפונקציות שלו קוראות, ואלה שלושה הם כל האינטגרציה:
 
 | Where | What to add | Emits |
 | --- | --- | --- |
-| כאשר **ריצה אחת** מתחילה ומסתיימת | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
-| **הפונקציה היחידה שקוראת למודל** | `event.modelRequest` לפני, `event.modelResponse` אחרי — שני החצאים, אפילו בכישלון | זוג אחד לכל סיבוב מודל |
-| **הפונקציה היחידה שמפעילה כלים** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
+| כאן **ריצה אחת** מתחילה ומסתיימת | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
+| **הפונקציה האחת שקוראת למודל** | `event.modelRequest` לפני, `event.modelResponse` לאחר — שתי חצאים, אפילו בכישלון | זוג אחד לכל סיבוב מודל |
+| **הפונקציה האחת שמנהלת כלים** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
 
 ```ts
 async function callModel(messages) {
@@ -397,19 +397,19 @@ await failproofai.agent("inventory", { goal: question }, async () => {
 });
 ```
 
-זהות סביבתית: הכל בתוך `agent()` נוחת בריצת הסשן הזה ללא נטילת תעודה, ולא כלום אחר בתוכנית משתנה — כולל כל מה שהסוכן כבר כותב למסד הנתונים שלו.
+זהות היא סביבה: הכל בתוך `agent()` נוחת על סשן הריצה הזה ללא לקיחת id, וכלום אחר בתוכנית משתנה — כולל כל מה שה-agent כבר כותב לבסיס הנתונים שלו.
 
-- **שירות או עובד:** העביר את הבקשה או מזהה העבודה שלך כ-`sessionId`, כך שסשן בדשבורד והתיעוד בתעודות או בסד הנתונים שלך הם אותה מחרוזת.
-- **תת-סוכנים:** קן קריאות `agent()`. הפנימי מצטרף לסשן עם החיצוני כ-`parent_id`.
-- **פלוט את הזוגות.** `modelRequest` ללא `modelResponse` הוא span הדשבורד מציג כנוסע לנצח — מכאן ה-`catch`.
+- **שירות או עובד:** העבר את request או job id שלך כ`sessionId`, כך שסשן בלוח המחוונים ורשומה בתוך היומנים או בסיס הנתונים שלך הן אותה מחרוזת.
+- **Sub-agents:** קנן את קריאות `agent()`. הפנימי מצטרף לסשן עם החיצוני כ-`parent_id`.
+- **שדר את הזוגות.** `modelRequest` ללא `modelResponse` הוא span לוח המחוונים מראה כו ריץ לנצח — מכאן `catch`.
 
-[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) ב-repository הוא הגרסה השלמה, ניתנת להשמעה: לולאת OpenAI כלי אמיתית מחודשת בדיוק כך, חרוטה ב-CI בכל שינוי כמודול ES וכמו CommonJS.
+[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) במאגר הוא הגרסה השלמה, ניתן לריצה: לולאה כלים אמיתית OpenAI שור בדיוק כמו זה, רץ ב-CI בכל שינוי כמודול ES וכ-CommonJS.
 
-## דוחות עצמיים
+## Self Reports
 
-ציע לסוכן כלי נוסף, `failproofai_report`, כך שהמודל יכול לומר שהוא תקוע. הקריאה מתעד אירוע `self_report` בסשן וסוכן הנוכחיים, עם `source: "sdk"`, ותשובות `Recorded.`. ראה [דוחות עצמיים](/he/self-reports) לקטגוריות.
+הציע לאות agent כלי נוסף אחד, `failproofai_report`, כך שהמודל יכול לומר שהיא תקועה. הקריאה רושמת אירוע `self_report` בסשן ו-agent הנוכחי, עם `source: "sdk"`, ועונה `Recorded.`. ראה [Self Reports](/he/self-reports) לקטגוריות.
 
-עם framework, הוסף את הכלי המוכן מנתיב משנה שלו:
+עם פריימוורק, הוסף את הכלי המוכן מתת-הנתיב שלו:
 
 ```ts
 import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
@@ -419,7 +419,7 @@ import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/cor
 createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
 ```
 
-`@failproofai/sdk/mastra` ו-`@failproofai/sdk/llamaindex` ייצוא את אותו `selfReportTool()`. עם ספק SDK ישירות:
+`@failproofai/sdk/mastra` ו-`@failproofai/sdk/llamaindex` משדרות אותו `selfReportTool()`. עם ספק SDK ישירות:
 
 ```ts
 const tools = [failproofai.openaiTool(), ...yours];   // or openaiResponsesTool(), anthropicTool()
@@ -427,9 +427,9 @@ const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallI
 if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
 ```
 
-`handleToolCall` מחזיר `null` לכל כלי אחר ולא זורק לעולם. `failproofai.selfReport(category, detail)` מתעד דוח מהקוד שלך, `failproofai.selfReportSpec()` מחזיר `{ name, description, inputSchema }` לכל פורמט כלי אחר, ו-`failproofai.isSelfReportTool(name)` מאפשר לך להסתיר את הקריאה בממשק המשתמש שלך. הקטגוריות באות מ-`~/.failproofai/self-report.json`, אחרת ששת ברירות המחדל. בנייות Edge מציעות את אותם כלים, שתשובות `Recorded.` ותעד כלום.
+`handleToolCall` חוזרת `null` לכל כלי אחר ולא זורק לעולם. `failproofai.selfReport(category, detail)` רושמת דוח מקוד משלך, `failproofai.selfReportSpec()` חוזרת `{ name, description, inputSchema }` לתבנית כלי אחרת כלשהי, ו`failproofai.isSelfReportTool(name)` מאפשרת לך להסתיר את הקריאה בממשק המשתמש שלך. הקטגוריות באות מ-`~/.failproofai/self-report.json`, אחרת ששת ברירות ברירות המחדל. בנייה Edge מציעה את אותם כלים, שעונים `Recorded.` ואינם רושמים כלום.
 
-## הערכות
+## Evaluations
 
 ```ts
 import { Evaluator, EvalResult, Score } from "@failproofai/sdk/evaluator";
@@ -451,19 +451,19 @@ FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
   npx failproofai-evaluator ./my-evals.js
 ```
 
-ראה את [הפניה של Evaluator SDK](/he/reference/evaluator-sdk) עבור הפרוטוקול, הגדרות העובד וסוגי התוצאה.
+ראה את [Evaluator SDK reference](/he/reference/evaluator-sdk) לפרוטוקול, הגדרות העובד וסוגי התוצאות.
 
 <Warning>
-  **הערכה חייבת להניב.** פונקציה סינכרונית שלא חוזרת לעולם חוסמת את הخيط היחיד של Node, וללא timeout לא יכול לירות בעודו עושה כן. כתוב הערכות `async`.
+  **הערכה חייבת להניב.** פונקציה סינכרונית שלא חוזרת לעולם חוסמת את החוט האחד של Node, ואף timeout לא יכול אש תוך כדי כך. כתוב הערכות `async`.
 </Warning>
 
-## מה זה לא יעשה לתהליך שלך
+## What it will not do to your process
 
 | | |
 | --- | --- |
-| **חסום את לולאת הסוכן שלך** | אירועים נכנסים לתור בזיכרון; טיימר כותב אותם. הטיימר הוא `unref`'d, כך שייבוא חבילה זו לא מעולם עוצר סקריפט יוצא. |
-| **גדל ללא קשר** | התור מותאם לפי ספירה *וגם* לפי בתים שנמדדו. עבר כל אחד, האירועים הקדומים מושלכים ואזהרה אומרת כך — להפסקת telemetry לא חייב להפוך ל-OOM kill. |
-| **קח את התהליך לפי** | אירוע אחד uncodable משולח לבד, לא הצמה מסביב לו. getter זריקה, התייחסות מעגלית, `BigInt`, surrogate בודד: כל אחד מטופל במקום להיות מפושט. |
-| **השאר חצי כתוב אצלות** | תוכן הוא `fsync`ed לפני שם atomi, הספרייה היא `fsync`ed אחרי, וכתיבה כושלת מנקה את הקובץ הזמני שלה. |
-| **השאר תעודים קרואים** | אצלות הם `0600` בתוך `0700` ספרייה. הם נושאים מטרות, הנחיות, טיעוני כלים ופלט כלי. |
-| **ספן פרסומים** | מפתחות API, טוקנים, JWT, כותרות bearer וקצות שמות סודיות מכחולות לפני הבתים מגיעים לדיסק. הדיימון מכחול שוב לפני העלאה. |
+| **חסום את לולאת ה-agent שלך** | אירועים נכנסים לתור בזכרון; טיימר כותב אותם. הטיימר הוא `unref`'d, כך שייבוא חבילה זו לא עוצר סקריפט ממכה. |
+| **גדול ללא כמות** | התור מוגבל לפי ספירה *וגם* לפי בתים מדודים. בעבר שניהם, האירועים הישנים ביותר מושלכים ואזהרה אומרת כך — הפסקת telemetry חייבת שלא להיות OOM להרוג. |
+| **לקחו את התהליך למטה** | אירוע אחד בלתי מקודד נושמט לבד, לא הקבוצה סביבו. throw getter, הפניה מעגלית, `BigInt`, שרוגד בודד: כל אחד מטופל במקום להופץ. |
+| **השאר חצי-כתוב קבוצה** | תוכן הוא `fsync`ed לפני שם אטומי, התיקייה היא `fsync`ed אחרי, וכתיבה כושלת מנקה את הקובץ הזמני שלה. |
+| **השאר תעודים קריא** | קבוצות הן `0600` בתוך `0700` ספרייה. הם נושאים מטרות, הנחיות, טיעוני כלים ופלט כלי. |
+| **ספן אישורים** | API keys, tokens, JWTs, bearer headers והקצאות בעיצוב סוד מוחקות לפני הבתים להגיע לדיסק. ה-daemon מוחק שוב לפני העלאה. |

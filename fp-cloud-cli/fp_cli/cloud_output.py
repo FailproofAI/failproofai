@@ -306,6 +306,46 @@ def usd(amount: Any) -> Optional[str]:
     return f"${amount:,.2f}" if isinstance(amount, (int, float)) and not isinstance(amount, bool) else None
 
 
+def step_done(text: str) -> None:
+    """One finished step before a question, as apt prints them: ``Checking code X... Done``."""
+    output._stdout.print(Text(f"{text}... Done"))
+
+
+def redeem_summary(checked: dict, billing: Optional[dict], *, org: Optional[str]) -> None:
+    """`fp plan redeem`, before the question: what using the code will do.
+
+    ``checked`` is ``POST /api/billing/code/check`` (``code``, ``words``, ``balance_usd``);
+    ``billing`` is ``GET /api/billing``, or ``None`` when that read failed, and then the plan
+    and the balance before are left out rather than guessed.
+    """
+    name = org or "this organization"
+    adds = checked.get("balance_usd")
+    known = isinstance(billing, dict)
+    subscription = billing.get("subscription") if known else None
+    tier = subscription.get("tier") if isinstance(subscription, dict) else None
+    before = billing.get("balance_usd") if known else None
+    code = Text("  ")
+    code.append(str(checked.get("code") or ""), style=f"bold {theme.ACCENT}")
+    if checked.get("words"):
+        code.append(f"  {checked['words']}", style=theme.LABEL)
+    output._stdout.print(Text("The following code will be redeemed:"))
+    output._stdout.print(code)
+    if isinstance(before, (int, float)) and not isinstance(before, bool):
+        balance = f"{usd(before)} → {usd(before + adds)}"
+    else:
+        balance = f"+{usd(adds)}"
+    kv([("organization", org), ("plan", tier or ("free" if known else None)), ("balance", balance)])
+    after = f"After this operation, {usd(adds)} will be on {name}'s balance"
+    if tier:
+        after += ". It pays the plan's bills, starting with the next one."
+    elif known:
+        after += f". {name} is on Free, so it waits until you upgrade to a paid plan, then pays for it."
+    else:
+        after += ", to pay its plan bills."
+    output._stdout.print(Text(after))
+    output._stdout.print(Text("An organization can use a code once: this cannot be undone."))
+
+
 def code_redeemed(data: dict, billing: Optional[dict], *, upgrade_url: Optional[str]) -> None:
     """`fp plan redeem`: what the code added, and what those dollars pay for next.
 

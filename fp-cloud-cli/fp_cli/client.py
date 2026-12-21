@@ -545,12 +545,25 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
             status=429,
             request_id=request_id,
         )
-    raise ApiError(
+    error = ApiError(
         message or f"Request failed with status {response.status_code}.",
         status=response.status_code,
         request_id=request_id,
         hint=_jev_budget_breakdown(response),
     )
+    error.code = _error_code(response)
+    raise error
+
+
+def _error_code(response: httpx.Response) -> Optional[str]:
+    """The machine code in ``{"error": "code_already_used", ...}``, for a caller that acts on
+    one refusal differently; ``None`` when the body has none or ``error`` is a sentence."""
+    try:
+        data = response.json()
+    except Exception:
+        return None
+    code = data.get("error") if isinstance(data, dict) else None
+    return code if isinstance(code, str) and _MACHINE_CODE.fullmatch(code) else None
 
 
 def _jev_budget_breakdown(response: httpx.Response) -> Optional[str]:
@@ -705,7 +718,7 @@ def _cloud_not_found(exc: FpCliError, path: str, *, body=None, params=None) -> N
             family == "agent" and len(segments) == 2
             or family == "otel" and segments == ["otel", "status"]
             or family == "offers" and segments[1:] in (["me"], ["claim"])
-            or family == "billing" and segments[1:] == ["code", "redeem"]
+            or family == "billing" and segments[1:] in (["code", "check"], ["code", "redeem"])
             or family == "team-trial" and segments == ["team-trial", "me"]
             or family == "integrations" and segments == ["integrations", "slack"]
             or family == "events" and segments in (

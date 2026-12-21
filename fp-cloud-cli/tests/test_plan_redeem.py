@@ -16,11 +16,25 @@ import respx
 
 from fp_cli import client as api
 from fp_cli.app import app
+from fp_cli.commands import _write
 
 BASE = "https://dash.test"
+CHECKED = {"code": "PLUMCAKE", "words": "$100 off your bills", "balance_usd": 100.0}
 REDEEMED = {"code": "PLUMCAKE", "credited_usd": 100.0, "balance_usd": 100.0}
-PAID = {"enabled": True, "balance_usd": 100.0, "subscription": {"tier": "team", "status": "active"}}
-FREE = {"enabled": True, "balance_usd": 100.0, "subscription": None}
+PAID = {"enabled": True, "balance_usd": 99.0, "subscription": {"tier": "team", "status": "active"}}
+FREE = {"enabled": True, "balance_usd": 0.0, "subscription": None}
+QUESTION = "Do you want to continue? [y/N]"
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    """Answer as an interactive terminal would: the CliRunner's stdin is never a TTY, so the
+    question is otherwise skipped. `--yes` and `--json` still skip it, as they do for real."""
+    monkeypatch.setattr(_write, "should_prompt", lambda state, yes: not (yes or state.json))
+
+
+def _check(mock, status=200, body=CHECKED):
+    return mock.post(f"{BASE}/api/billing/code/check").respond(status, json=body)
 
 
 def _redeem(mock, status=200, body=REDEEMED):
@@ -31,48 +45,141 @@ def test_json_sends_the_code_and_returns_the_response_unchanged(logged_in, runne
     with respx.mock as mock:
         route = _redeem(mock)
         result = runner.invoke(app, ["--json", "plan", "redeem", "  PLUMCAKE "])
-        # Under --json nothing but the redeem is sent: the plan read is for the human view.
+        # Under --json nothing but the redeem is sent: the check, the plan read and the
+        # summary are for a person, and a script has already decided.
         assert len(mock.calls) == 1
     assert result.exit_code == 0, result.output
     assert json.loads(route.calls[0].request.content) == {"code": "PLUMCAKE"}
     assert json.loads(result.stdout) == REDEEMED
 
 
-def test_paid_org_is_told_the_balance_pays_its_next_bills(logged_in, runner):
+def test_the_summary_comes_first_and_names_what_will_happen(logged_in, runner):
     with respx.mock as mock:
-        _redeem(mock)
+        check = _check(mock)
+        _redeem(mock, body={**REDEEMED, "balance_usd": 199.0})
         mock.get(f"{BASE}/api/billing").respond(200, json=PAID)
-        result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE"])
+        result = runner.invoke(app, ["--org", "acme", "plan", "redeem", " PLUMCAKE "])
+        order = [call.request.url.path for call in mock.calls]
     assert result.exit_code == 0, result.output
+    assert order == ["/api/billing/code/check", "/api/billing", "/api/billing/code/redeem"]
+    assert json.loads(check.calls[0].request.content) == {"code": "PLUMCAKE"}
     out = result.stdout
-    assert "CODE REDEEMED" in out
-    assert "$100.00" in out
-    assert "team" in out
-    assert "starting with the next one" in out
-    assert "upgrade" not in out
+    summary, _, after = out.partition("CODE REDEEMED")
+    assert "Checking code PLUMCAKE... Done" in summary
+    assert "The following code will be redeemed:" in summary
+    assert "$100 off your bills" in summary
+    assert "acme" in summary and "team" in summary
+    assert "$99.00 → $199.00" in summary
+    assert "starting with the next one" in summary
+    assert "cannot be undone" in summary
+    assert "$199.00" in after
 
 
-def test_free_org_is_sent_to_its_upgrade_page(logged_in, runner):
+def test_free_org_is_told_the_balance_waits_and_sent_to_its_upgrade_page(logged_in, runner):
     with respx.mock as mock:
+        _check(mock)
         route = _redeem(mock)
         mock.get(f"{BASE}/api/billing").respond(200, json=FREE)
         result = runner.invoke(app, ["--org", "acme", "plan", "redeem", "PLUMCAKE"])
     assert result.exit_code == 0, result.output
     assert route.calls[0].request.headers["x-agenteye-org"] == "acme"
-    out = result.stdout
-    assert "free" in out
-    assert "on Free" in out
-    assert f"{BASE}/acme/upgrade" in out
+    summary, _, after = result.stdout.partition("CODE REDEEMED")
+    assert "$0.00 → $100.00" in summary
+    assert "acme is on Free" in summary
+    assert "on Free" in after
+    assert f"{BASE}/acme/upgrade" in after
 
 
-def test_a_failed_plan_read_does_not_turn_a_used_code_into_an_error(logged_in, runner):
+def test_yes_at_the_question_redeems(logged_in, runner, terminal):
     with respx.mock as mock:
+        _check(mock)
+        route = _redeem(mock)
+        mock.get(f"{BASE}/api/billing").respond(200, json=FREE)
+        result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert QUESTION in result.output
+    assert route.called
+    assert "CODE REDEEMED" in result.stdout
+
+
+@pytest.mark.parametrize("answer", ["n\n", "\n"])
+def test_no_or_enter_at_the_question_uses_nothing(logged_in, runner, terminal, answer):
+    with respx.mock as mock:
+        _check(mock)
+        route = _redeem(mock)
+        mock.get(f"{BASE}/api/billing").respond(200, json=FREE)
+        result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE"], input=answer)
+    assert result.exit_code == 1
+    assert "The following code will be redeemed:" in result.stdout
+    assert QUESTION in result.output
+    assert not route.called
+    assert "CODE REDEEMED" not in result.stdout
+
+
+@pytest.mark.parametrize("flag", ["-y", "--yes"])
+def test_yes_flag_shows_the_summary_and_does_not_ask(logged_in, runner, terminal, flag):
+    with respx.mock as mock:
+        _check(mock)
+        route = _redeem(mock)
+        mock.get(f"{BASE}/api/billing").respond(200, json=FREE)
+        result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE", flag])
+    assert result.exit_code == 0, result.output
+    assert "The following code will be redeemed:" in result.stdout
+    assert QUESTION not in result.output
+    assert route.called
+
+
+def test_a_code_the_check_refuses_stops_before_the_question(logged_in, runner, terminal):
+    with respx.mock as mock:
+        _check(mock, 409, {"error": "code_unknown", "message": "that code is not valid"})
+        route = _redeem(mock)
+        result = runner.invoke(app, ["plan", "redeem", "NOPE"], input="y\n")
+    assert result.exit_code == 1
+    assert "that code is not valid (code_unknown)" in result.output
+    assert QUESTION not in result.output
+    assert not route.called
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    # Usually the org has simply used it: redeem says so.
+    (409, {"error": "code_already_used", "message": "this organization has already used that code"},
+     "this organization has already used that code (code_already_used)"),
+    # An earlier redeem took the code and failed at Stripe: redeem pays what is owed.
+    (200, REDEEMED, "CODE REDEEMED"),
+])
+def test_a_code_the_org_holds_goes_to_redeem_without_asking(logged_in, runner, terminal, status, body, expected):
+    with respx.mock as mock:
+        _check(mock, 409, {"error": "code_already_used", "message": "this organization has already used that code"})
+        route = _redeem(mock, status, body)
+        result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE"])
+    assert route.called
+    assert QUESTION not in result.output
+    assert expected in result.output
+    assert result.exit_code == (0 if status == 200 else 1)
+
+
+def test_a_percent_code_is_sent_to_the_upgrade_page_unused(logged_in, runner):
+    with respx.mock as mock:
+        _check(mock, body={"code": "HALF", "words": "50% off for 3 months", "balance_usd": None})
+        route = _redeem(mock)
+        result = runner.invoke(app, ["--org", "acme", "plan", "redeem", "HALF"])
+    assert result.exit_code == 1
+    assert "goes on when you choose a plan" in result.output
+    assert f"{BASE}/acme/upgrade" in result.output
+    assert not route.called
+
+
+def test_a_failed_plan_read_leaves_the_plan_out_and_still_redeems(logged_in, runner):
+    with respx.mock as mock:
+        _check(mock)
         _redeem(mock)
         mock.get(f"{BASE}/api/billing").respond(502, json={"error": "billing_unavailable"})
         result = runner.invoke(app, ["plan", "redeem", "PLUMCAKE"])
     assert result.exit_code == 0, result.output
-    assert "CODE REDEEMED" in result.stdout
-    assert "plan bills" in result.stdout
+    summary, _, after = result.stdout.partition("CODE REDEEMED")
+    assert "Reading the plan" not in summary
+    assert "+$100.00" in summary
+    assert "plan bills" in after
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
@@ -113,11 +220,15 @@ def test_a_refusal_says_why_in_words(logged_in, runner, status, body, expected):
     assert expected in result.output
 
 
-def test_a_cloud_without_the_route_says_so(logged_in, runner):
+@pytest.mark.parametrize("path,args", [
+    ("redeem", ["--json"]),
+    ("check", []),
+])
+def test_a_cloud_without_the_route_says_so(logged_in, runner, path, args):
     with respx.mock as mock:
-        mock.post(f"{BASE}/api/billing/code/redeem").respond(
+        mock.post(f"{BASE}/api/billing/code/{path}").respond(
             404, text="<html>404</html>", headers={"content-type": "text/html"})
-        result = runner.invoke(app, ["--json", "plan", "redeem", "PLUMCAKE"])
+        result = runner.invoke(app, [*args, "plan", "redeem", "PLUMCAKE"])
     assert result.exit_code == 6
     assert "not available on this FailproofAI Cloud yet" in result.output
 
@@ -149,3 +260,12 @@ def test_claim_points_a_coupon_code_at_redeem(logged_in, runner):
 ])
 def test_extract_error_shows_the_sentence_beside_a_machine_code(body, expected):
     assert api._extract_error(httpx.Response(409, json=body)) == expected
+
+
+@pytest.mark.parametrize("body,expected", [
+    ({"error": "code_already_used", "message": "this organization has already used that code"}, "code_already_used"),
+    ({"error": "setting not found"}, None),
+    ({"message": "only a message"}, None),
+])
+def test_error_code_is_the_machine_code_only(body, expected):
+    assert api._error_code(httpx.Response(409, json=body)) == expected

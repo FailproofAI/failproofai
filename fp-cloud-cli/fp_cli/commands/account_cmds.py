@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import typer
 
@@ -113,21 +113,30 @@ def claim(ctx: typer.Context, offer: str = typer.Argument(...)) -> None:
 def redeem(
     ctx: typer.Context,
     code: str = typer.Argument(..., help="The coupon code, as it was sent to you."),
-    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt. The prompt only appears on an interactive terminal: under --json, or with stdin redirected, this command proceeds without asking."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Answer yes: show the summary and redeem without asking. The question only appears on an interactive terminal: under --json, or with stdin redirected, this command proceeds without asking."),
 ) -> None:
     """Use a coupon code: its dollars go on this organization's balance now.
 
-    The balance pays the organization's plan bills until it runs out, starting with the
-    next one. On Free, upgrade to a paid plan in the dashboard and the balance pays for
-    it. An organization can use a code once. Needs billing:manage and a signed-in
-    session (`fp login`); an API key cannot redeem.
+    First it checks the code without using it and shows what will happen: the code and
+    what it gives, the organization, its plan, its balance before and after, and what
+    the balance pays for. Then it asks `Do you want to continue? [y/N]`; `-y` answers
+    yes. The balance pays the
+    organization's plan bills until it runs out, starting with the next one. On Free,
+    upgrade to a paid plan in the dashboard and the balance pays for it. An
+    organization can use a code once. Needs billing:manage and a signed-in session
+    (`fp login`); an API key cannot redeem.
     """
     _cloud.session_only(ctx.obj, "plan redeem")
     typed = code.strip()
     if not typed:
         raise click.UsageError("Code cannot be empty")
     cctx = require_auth(ctx.obj)
-    _write.confirm(ctx.obj, f"Use code {typed} on {cctx.org or 'the active organization'}", assume_yes=yes)
+    upgrade = f"{cctx.base_url.rstrip('/')}/{cctx.org}/upgrade" if cctx.org else None
+    billing = None
+    if not ctx.obj.json:
+        billing, ask = _redeem_summary(cctx, typed)
+        if ask and _write.should_prompt(ctx.obj, yes):
+            typer.confirm("Do you want to continue?", default=False, abort=True, err=True, prompt_suffix=" ")
     try:
         result = api.cloud_request(cctx, "POST", "/api/billing/code/redeem", body={"code": typed})
     except FpCliError:
@@ -137,14 +146,41 @@ def redeem(
     if ctx.obj.json:
         output.emit_json(result)
         return
-    # Read back what plan the org is on, to say what the dollars do next. Best effort: the
-    # code is already used, so a failed read must not turn that into an error.
+    cloud_output.code_redeemed(result, billing, upgrade_url=upgrade)
+
+
+def _redeem_summary(cctx, typed: str) -> Tuple[Optional[dict], bool]:
+    """Check the code without using it, read the plan, and print what redeeming will do.
+
+    Returns the plan read (``GET /api/billing``; ``None`` when that read failed, and the
+    summary then leaves the plan out rather than guess it) and whether to ask before
+    redeeming. A code Cloud refuses stops here, before the question, with nothing used.
+    """
+    try:
+        checked = api.cloud_request(cctx, "POST", "/api/billing/code/check", body={"code": typed})
+    except ApiError as exc:
+        if exc.code != "code_already_used":
+            raise
+        # The org holds this code. Usually that is the end of it, but when an earlier redeem
+        # took the code and then failed at Stripe, redeem pays the dollars still owed, which
+        # the check cannot see. Nothing new is used either way, so redeem without asking:
+        # it answers with the dollars or with "already used".
+        return None, False
+    cloud_output.step_done(f"Checking code {typed}")
+    if not isinstance(checked, dict) or not isinstance(checked.get("balance_usd"), (int, float)):
+        # A percent code made before dollar codes goes on when a plan is bought, not here.
+        raise ApiError(
+            "that code goes on when you choose a plan, on the upgrade page (code_needs_checkout)",
+            hint=f"open {cctx.base_url.rstrip('/')}/{cctx.org}/upgrade" if cctx.org
+            else "open usage & plan in the dashboard and choose upgrade",
+        )
     try:
         billing = api.cloud_request(cctx, "GET", "/api/billing")
+        cloud_output.step_done(f"Reading the plan of {cctx.org or 'your organization'}")
     except FpCliError:
         billing = None
-    upgrade = f"{cctx.base_url.rstrip('/')}/{cctx.org}/upgrade" if cctx.org else None
-    cloud_output.code_redeemed(result, billing, upgrade_url=upgrade)
+    cloud_output.redeem_summary(checked, billing, org=cctx.org)
+    return billing, True
 
 
 def otel_status(ctx: typer.Context) -> None:

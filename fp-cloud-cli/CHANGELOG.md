@@ -6,9 +6,12 @@
 
 - **`fp plan redeem CODE`: use a coupon code.** Its dollars go on the active
   organization's balance and pay its plan bills, starting with the next one; on Free
-  it prints the dashboard's upgrade link, where the balance pays for the plan. Needs
-  `billing:manage` and `fp login` (a key is refused before any request); `--yes`
-  skips the prompt, and `--json` returns Cloud's response unchanged. (#1197)
+  it prints the dashboard's upgrade link, where the balance pays for the plan. Before
+  it uses the code it checks it and shows what will happen (the code, the
+  organization, its plan, the balance before and after), then asks
+  `Do you want to continue? [y/N]`; `-y`/`--yes` answers yes. Needs `billing:manage`
+  and `fp login` (a key is refused before any request); `--json` sends only the
+  redeem and returns Cloud's response unchanged. (#1197)
 
 ### Fixed
 

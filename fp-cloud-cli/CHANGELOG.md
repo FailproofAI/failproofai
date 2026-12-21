@@ -1,6 +1,13 @@
 # Changelog — `fp` CLI
 
-## 0.0.6b0 — 2026-12-15
+## 0.0.6 — 2026-12-21
+
+**Stable release.** `0.0.6b0` shipped the customer rename on 2026-12-15; the `0.0.6b1`
+line the `bump` job opened after it was never merged, so this is cut stable instead:
+`0.0.6` is what `pipx install fp-cloud-cli` resolves without `--pre`.
+
+The entries below are the entire diff from `0.0.5`, and the `bump` job opens `0.0.7b0`
+after the upload.
 
 ### Added
 
@@ -19,6 +26,17 @@
   retired; the error now says so and points at `fp plan redeem <code>`. (#1197)
 - An error Cloud sends as `{"error": "<code>", "message": "<sentence>"}` prints
   the sentence with the code beside it, not the code alone. (#1197)
+
+### Changed
+
+- `fp customers`, `fp sessions --customer` and `fp evals --customer` use Cloud's
+  renamed customer API: `/customers` (was `/accounts`) and the `customer` filter (was
+  `account_id`). With `--json`, a session or evaluation carries `customer` (was
+  `account`), and `fp customers --json` returns `customers` with `totals.customers`,
+  `sessions_with_customer` and `sessions_without_customer`. Needs the Cloud release
+  with the rename (agenteye #2496); 0.0.5 gets 404 from it.
+
+## 0.0.6b0 — 2026-12-15
 
 ### Changed
 

@@ -17,6 +17,7 @@ import respx
 from fp_cli import client as api
 from fp_cli.app import app
 from fp_cli.commands import _write
+from fp_cli.errors import NotFoundError
 
 BASE = "https://dash.test"
 CHECKED = {"code": "PLUMCAKE", "words": "$100 off your bills", "balance_usd": 100.0}
@@ -70,6 +71,10 @@ def test_the_summary_comes_first_and_names_what_will_happen(logged_in, runner):
     assert "$100 off your bills" in summary
     assert "acme" in summary and "team" in summary
     assert "$99.00 → $199.00" in summary
+    # The sentence names the balance the org ends with, the $99 already there included,
+    # not the $100 the code adds.
+    assert "After this operation, acme's balance will be $199.00." in " ".join(summary.split())
+    assert "$100.00 will be on" not in summary
     assert "starting with the next one" in summary
     assert "cannot be undone" in summary
     assert "$199.00" in after
@@ -85,6 +90,7 @@ def test_free_org_is_told_the_balance_waits_and_sent_to_its_upgrade_page(logged_
     assert route.calls[0].request.headers["x-agenteye-org"] == "acme"
     summary, _, after = result.stdout.partition("CODE REDEEMED")
     assert "$0.00 → $100.00" in summary
+    assert "After this operation, acme's balance will be $100.00." in " ".join(summary.split())
     assert "acme is on Free" in summary
     assert "on Free" in after
     assert f"{BASE}/acme/upgrade" in after
@@ -179,6 +185,8 @@ def test_a_failed_plan_read_leaves_the_plan_out_and_still_redeems(logged_in, run
     summary, _, after = result.stdout.partition("CODE REDEEMED")
     assert "Reading the plan" not in summary
     assert "+$100.00" in summary
+    # With the balance before unknown, the sentence says what is added, not a total.
+    assert "After this operation, $100.00 will be added to" in " ".join(summary.split())
     assert "plan bills" in after
 
 
@@ -220,14 +228,19 @@ def test_a_refusal_says_why_in_words(logged_in, runner, status, body, expected):
     assert expected in result.output
 
 
+@pytest.mark.parametrize("reply", [
+    {"text": "<html>404</html>", "headers": {"content-type": "text/html"}},
+    # A Cloud's generic JSON 404, with a code and a sentence: that is the router, not a
+    # handler, so it still reads as a missing route rather than a missing record.
+    {"json": {"error": "not_found", "message": "Not found."}},
+], ids=["html", "json"])
 @pytest.mark.parametrize("path,args", [
     ("redeem", ["--json"]),
     ("check", []),
 ])
-def test_a_cloud_without_the_route_says_so(logged_in, runner, path, args):
+def test_a_cloud_without_the_route_says_so(logged_in, runner, path, args, reply):
     with respx.mock as mock:
-        mock.post(f"{BASE}/api/billing/code/{path}").respond(
-            404, text="<html>404</html>", headers={"content-type": "text/html"})
+        mock.post(f"{BASE}/api/billing/code/{path}").respond(404, **reply)
         result = runner.invoke(app, [*args, "plan", "redeem", "PLUMCAKE"])
     assert result.exit_code == 6
     assert "not available on this FailproofAI Cloud yet" in result.output
@@ -269,3 +282,24 @@ def test_extract_error_shows_the_sentence_beside_a_machine_code(body, expected):
 ])
 def test_error_code_is_the_machine_code_only(body, expected):
     assert api._error_code(httpx.Response(409, json=body)) == expected
+
+
+@pytest.mark.parametrize("path,expected", [
+    # A collection is a capability: a generic 404 there means the route is missing.
+    ("/api/dashboards", "not available on this FailproofAI Cloud yet"),
+    # A record path keeps its "Record not found" reading.
+    ("/api/dashboards/d1", "Record not found at /api/dashboards/d1"),
+])
+def test_a_generic_404_reads_as_it_did_before_codes_got_their_sentence(path, expected):
+    """The sentence beside a machine code is for errors a person reads, not for a 404,
+    whose raw `error` decides route against record. `{"error": "not_found", "message":
+    "Not found."}` must not become the specific `Not found. (not_found)`."""
+    ctx = api.ClientContext(BASE, token="tok")
+    body = {"error": "not_found", "message": "Not found."}
+    assert api._unknown_route_response(httpx.Response(404, json=body)) is None
+    with respx.mock as mock:
+        mock.get(f"{BASE}{path}").respond(404, json=body)
+        with pytest.raises(NotFoundError) as exc:
+            api.cloud_request(ctx, "GET", path)
+    assert exc.value.message == expected
+    assert "(not_found)" not in exc.value.message

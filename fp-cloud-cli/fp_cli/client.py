@@ -364,7 +364,7 @@ def _bool(value: Optional[bool]) -> Optional[str]:
 _MACHINE_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+")
 
 
-def _extract_error(response: httpx.Response) -> Optional[str]:
+def _extract_error(response: httpx.Response, *, with_sentence: bool = True) -> Optional[str]:
     try:
         data = response.json()
     except Exception:
@@ -377,8 +377,12 @@ def _extract_error(response: httpx.Response) -> Optional[str]:
         # machine code and the message is the sentence for a person. Show the sentence and
         # keep the code beside it, rather than the bare code (`fp plan claim` printed only
         # `offers_retired`, dropping the "use the dashboard instead" it came with).
+        # `with_sentence=False` keeps the raw `error`, for a 404: route against record is
+        # read from it, and `{"error": "not_found", "message": "Not found."}` would
+        # otherwise turn the router's generic reply into a handler's specific one.
         message = data.get("message")
-        if message and isinstance(msg, str) and _MACHINE_CODE.fullmatch(msg) and str(message) != msg:
+        if (with_sentence and message and isinstance(msg, str) and _MACHINE_CODE.fullmatch(msg)
+                and str(message) != msg):
             msg = f"{message} ({msg})"
         # Fold in the server's raw `detail` (e.g. the underlying DB error for a failed
         # `query run`) so an agent gets the actionable message, not just "query failed".
@@ -417,7 +421,7 @@ def _unknown_route_response(response: httpx.Response) -> Optional[bool]:
         return True
     if code in ("record_not_found", "resource_not_found", "entity_not_found", "session_not_found", "query_not_found"):
         return False
-    message = _extract_error(response)
+    message = _extract_error(response, with_sentence=False)
     if not message:
         return None
     lower = message.lower().strip().rstrip(".")
@@ -534,7 +538,11 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
                     request_id=request_id,
                     hint="point --base-url at the server itself, e.g. http://localhost:8080",
                 )
-        error = NotFoundError(message or "Not found.", request_id=request_id)
+        # The raw error, not the sentence beside it: `_cloud_not_found` names a generic
+        # reply ("not_found") as "Record not found at <path>" by matching this text.
+        error = NotFoundError(
+            _extract_error(response, with_sentence=False) or "Not found.", request_id=request_id,
+        )
         error.route_unknown = _unknown_route_response(response)
         raise error
     if response.status_code == 429:

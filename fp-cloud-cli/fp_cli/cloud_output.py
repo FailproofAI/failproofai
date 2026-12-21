@@ -332,10 +332,11 @@ def redeem_summary(checked: dict, billing: Optional[dict], *, org: Optional[str]
     output._stdout.print(code)
     if isinstance(before, (int, float)) and not isinstance(before, bool):
         balance = f"{usd(before)} → {usd(before + adds)}"
+        after = f"After this operation, {name}'s balance will be {usd(before + adds)}"
     else:
         balance = f"+{usd(adds)}"
+        after = f"After this operation, {usd(adds)} will be added to {name}'s balance"
     kv([("organization", org), ("plan", tier or ("free" if known else None)), ("balance", balance)])
-    after = f"After this operation, {usd(adds)} will be on {name}'s balance"
     if tier:
         after += ". It pays the plan's bills, starting with the next one."
     elif known:

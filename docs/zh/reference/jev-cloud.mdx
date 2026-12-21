@@ -1,0 +1,146 @@
+---
+title: "通过 FailproofAI Cloud 使用 Jev"
+description: "Cloud 机器密钥、连接状态、限制，以及实时 Jev 策略审查的故障行为。"
+icon: "cloud"
+---
+
+本文是 [Jev 策略](/zh/policies/jev)的 Cloud 路由参考。Jev 是 TypeSafe 的分类器，它根据你实际的请求内容来判断每次工具调用，并在你的策略之外给出答案，而不是取而代之。通过 **FailproofAI Cloud**，已连接的机器使用 Jev 时沿用其原有的连接密钥：无需 TypeSafe 账户、无需第二个密钥、无需配置端点。每次调用均从你所在组织的现有套餐额度中扣费。
+
+Jev 的所有行为与[自带密钥方式](/zh/reference/jev-providers)完全一致：硬性策略始终具有最终效力，可审查策略的拒绝仅在 Jev 被明确询问该具体问题时才会被清除，任何失败都会回退到该次调用的正则匹配结果。
+
+<Note>
+需要 **failproofai 1.0.8-beta.0** 或更高版本。1.0.7 不含 Jev，尽管其版本号排在 1.0.7 beta 版之后。若未配置 Jev，行为不会有任何变化：hooks 仍会像往常一样执行正则策略。
+</Note>
+
+## 开始之前
+
+在运行 Agent 的机器上安装 Failproof AI，并将其 hooks 附加到[受支持的运行环境](/zh/reference/harnesses)。如果从零开始，请按照[快速入门](/zh/start/quickstart)完成 hook 安装。使用 `failproofai --version` 检查已安装的 CLI 版本；如果版本早于 Jev，请更新。你还需要访问所在组织的 **settings → api keys** 页面来创建机器密钥。
+
+Jev 在 `PreToolUse` 或 `PermissionRequest` 检查点审查已命名的工具调用，不会审查会话中的每个事件。若要看到 Jev 清除某条策略的拒绝，你需要安装一条标记为[可审查](/zh/policies/authority)的策略；其他所有策略的拒绝均为最终结果。
+
+## 开启步骤
+
+1. **创建带有 Jev 权限的密钥。** 在 FailproofAI Cloud 控制台中，打开 **settings → api keys**，在 **new key** 表单中选择 **a machine running failproofai**。该密钥会授予机器所需的三项权限：`events:add`（发送活动记录）、`policies:pull`（接收策略）和 `jev:evaluate`（Jev，从组织套餐中扣费）。密钥若没有前两项权限，则无法附带 `jev:evaluate`。
+2. **使用该密钥连接机器。** 在提示符处读取一次性密钥，然后运行完整的设置命令：
+
+   ```bash
+   read -rs FAILPROOFAI_CLOUD_TOKEN && export FAILPROOFAI_CLOUD_TOKEN
+   failproofai config
+   ```
+
+   `failproofai config` 会安装守护进程、为其找到的 Agent CLI 附加 hooks，并连接机器。使用环境变量可以避免密钥出现在命令参数和 shell 历史记录中。如果运行环境是后来安装的，请[手动附加](/zh/start/quickstart)。
+
+   如果你的组织使用自托管的 FailproofAI Cloud 而非托管版，请添加其地址：`--url https://<your dashboard host>`（或导出 `FAILPROOFAI_CLOUD_URL`）。若未指定地址，密钥将被检验到托管服务上，连接会失败。如果该主机的证书来自私有 CA，请将 CA 安装到机器的系统信任存储中（例如使用 `update-ca-certificates`），而不仅仅是 `NODE_EXTRA_CA_CERTS`：发送事件和拉取策略的守护进程读取的是系统信任存储。详见[故障排查](/zh/reference/troubleshooting)。
+
+就这些。连接操作会存储密钥，并且当机器**尚无** Jev 配置时，会为 FailproofAI Cloud 写入一份配置。从机器首次部署起（约 30 秒内），FailproofAI Cloud 会设置模式：在有 Jev 策略部署到该机器时为 `enforce`，否则为 `off`（参见[谁来设置模式](#who-sets-the-mode)）。输出内容会明确说明：
+
+```text
+  Jev       configured through FailproofAI Cloud; waiting for FailproofAI Cloud's Jev mode, which arrives with this machine's first deployment (within ~30 s) and decides.
+```
+
+FailproofAI Cloud 部署的检查在 Cloud 上运行。如需在机器本地添加自定义检查，请安装策略包：
+
+```bash
+failproofai policies add FailproofAI/jev-policies
+```
+
+**使用 `--no-transcripts` 时，连接不会开启 Jev。** Jev 会将每次被检查的工具调用及近期的提示词发送到 FailproofAI Cloud，这超出了仅发送决策的连接所允许的范围。密钥仍会被存储，输出会说明 Jev 可用以及如何开启：
+
+```bash
+failproofai jev setup --provider failproofai
+```
+
+此命令同样会**关闭** FailproofAI Cloud 上的 Jev。按照 `config --disconnect` 的同样规则，通过 FailproofAI Cloud 运行 Jev 的 `jev.json`（由之前开启转录的连接留下）会被删除，输出会说明该机器上 FailproofAI Cloud 的 Jev 保持关闭状态。指向你自己 Jev 端点的 `jev.json` 会原样保留，手动关闭的 FailproofAI Cloud 配置（`--mode off`）同样保留。
+
+<Warning>
+连接操作**绝不会覆盖**已存在的 `~/.failproofai/jev.json`。如果你已经在使用自己的 Jev 端点，它会继续被使用，输出会说明该文件保持原有配置——当该文件使 Jev 处于关闭状态（已拒绝或已手动关闭）时，也会说明原因及修复方法。要将该机器切换到 FailproofAI Cloud，请运行 `failproofai jev setup --provider failproofai`。
+</Warning>
+
+## 谁来设置模式
+
+在已连接到 FailproofAI Cloud 的机器上，**由 FailproofAI Cloud 设置 Jev 模式**，机器本地不参与设置：
+
+- **`enforce`**：当有任意 Jev（或正则 + Jev）策略部署到该机器时：来自这些策略所针对 Agent 的每次被检查工具调用都会发送到 FailproofAI Cloud，后者将其自身的检查与机器上已安装策略包的检查一并处理。来自没有 Cloud Jev 策略针对的 Agent、且没有本地包检查的调用不会被发送。在 `enforce` 模式下，Jev 自身的拒绝检查既可以拦截调用，也可以清除正则结果的拒绝。
+- **`off`**：没有 Jev 策略部署时：无论 `jev.json` 如何配置，均不运行任何 Jev。
+
+如需在策略生效前进行试验，可将其以 **observe** 效果部署：检查仍会运行，其本应产生的结果会以**假设情况**的形式记录在 **fix → activity** 下，但不会拦截或清除任何调用。`failproofai jev setup --mode` 和本地控制台的 **Settings → Jev** 开关会显示模式由 FailproofAI Cloud 管理，但不会做任何更改。`jev.json` 不会用于 Cloud 的检查，即使其中指定了其他提供商。`failproofai config --disconnect` 会将 Jev 控制权交还给机器自身的 `jev.json`。
+
+`failproofai jev status` 会显示 `Jev checks run on FailproofAI Cloud (mode: enforce)`，并列出审查每条 `both` 策略的检查项。Fleet 页面会显示某台机器为何无法发出请求：
+
+- `transcripts_disabled`：该机器以 `--no-transcripts` 方式连接，永远不会开启 Jev。
+- `jev_unconfigured`：该机器的密钥不含 `jev:evaluate`。
+- `jev_rate_limited`：FailproofAI Cloud 因组织 Jev 频率限制拒绝了该机器的部分调用，这些调用仅由正则策略决定。
+- `jev_unavailable`：连续多次调用失败，机器每次会跳过 FailproofAI Cloud 的 Jev 一分钟，之后自动重试。
+
+如果 FailproofAI Cloud 在 5 秒内未响应，正则策略将单独决定结果，与任何 Jev 中断情况相同。连续 3 次失败后，机器每次停止请求一分钟，以避免 Cloud 中断拖慢每次工具调用。
+
+会话暂停（`failproofai config --pause`）不会停止 FailproofAI Cloud 的 Jev 检查，就像它不会停止 Cloud 管理的策略一样。但它会暂停机器上已安装策略包的 Jev 检查。
+
+## 检查运行状态
+
+```bash
+failproofai jev status
+failproofai jev test
+```
+
+`status` 显示提供商为 **FailproofAI Cloud**、机器连接的 Cloud 主机、当前模式，以及密钥来源为 **FailproofAI Cloud connection**（不显示密钥本身）。当 FailproofAI Cloud 的 `jev.json` 已存在但 Jev 无法运行时，会说明原因：
+
+| `status` 显示 | `status --json` | 含义 |
+| --- | --- | --- |
+| **off — no Jev key is stored for this machine's FailproofAI Cloud connection** | `key-lacks-jev` | 机器已连接，但没有为其存储 Jev 密钥：密钥缺少 `jev:evaluate` 权限，或连接时未能确认。请在 `FAILPROOFAI_CLOUD_TOKEN` 中带上密钥重新运行 `failproofai config`；若密钥缺少权限，请使用 **machine** 类型密钥。 |
+| **off — this machine is not connected to FailproofAI Cloud** | `not-connected` | 该机器没有 FailproofAI Cloud 连接，Jev 密钥无从归属。 |
+
+执行 `failproofai config --disconnect` 后，FailproofAI Cloud 的 `jev.json` 将不再存在（除非已手动关闭，该状态会保留），因此 `status` 会直接报告 Jev 为 off。`status --json` 包含相同的信息（`provider: "failproofai"`、`keySource: "cloud"`、`cloudConnected`、`keyCarriesJev`），即使配置不存在或被拒绝时也是如此。`permissions` 始终对应 `jev.json` 的权限；若 `credentials.json` 存在权限问题，会额外输出 `credentialsPermissions`，以及当单条命令能修复时的 `fix` 提示。`test` 会发送一次真实请求并报告延迟及响应的 Jev 版本。当响应在 hook 超时后到达（hooks 会记录 `timeout`）或检查答案错误时，命令退出码为 1，并在标题中说明。
+
+本地控制台的 **Settings → Jev** 面板也会显示 **FailproofAI Cloud connection** 信息：机器所属组织以及密钥是否携带 Jev 权限。这些信息直接从机器本地文件读取，无需网络请求。
+
+## 验证真实调用
+
+在已附加 hook 的 Agent 中启动新会话，让它使用文件读取工具打开 `README.md` 并报告标题。确认会话中包含该工具调用，然后再次运行 `failproofai jev status`：近期已评估调用数量应有所增加。在[本地控制台](/zh/reference/local-dashboard#review-policy-activity)的 **Policies → Activity** 中查看该调用的 Jev 裁定和模式。在 Cloud 的 **fix → activity** 中可以看到已传递活动的 Jev 结果。在 observe 模式下，裁定会以**假设情况**的形式记录，策略结果仍然决定调用的处置方式。只有在可审查策略匹配且 Jev 清除了其命名检查时，才会出现清除记录。
+
+## 策略页面显示的内容
+
+机器已经在向 FailproofAI Cloud 发送 hook 活动（`events:add`）。开启 Jev 后，每次被检查调用的记录还会包含：运行的评估器、Jev 的决定、清除的策略、回退原因（如有）、延迟和响应模型——只含决定、代码和名称，不含命令内容或提示词。在 Cloud 的 **fix → activity** 中：
+
+- 由 Jev 自身裁定的调用（enforce 模式）归因于 **Jev**；若决定性检查来自某个策略包，记录中也会注明该包及其版本；
+- 在 observe 模式下，Jev 的拒绝或警告以**假设情况**的形式显示，紧邻你正在观察的发布情况；
+- Jev 已清除或在 observe 模式下本应清除的策略，按策略统计计数；
+- Jev 参与决定的调用（拦截、警告、清除，或 observe 模式下的假设情况）会列出每项被询问的检查及其结论：裁定、原因（`not-detected`、`exempt`、`fired`、`op-requested` 等）、证据 `p`、`exempt` 答案以及每个探针的答案。针对 observe 策略的检查也会列出，并标记为 watched，永不拦截。Jev 以概率形式作答，不含自由文本原因。纯 allow 结果汇总为计数，不携带上述列表。
+
+## Jev 无法响应时的处理
+
+以下所有情况均会回退到该调用的策略结果，并记录回退原因：
+
+| 原因 | 说明 |
+| --- | --- |
+| `out-of-credits` | 组织已用尽套餐额度。 |
+| `http-401`、`http-403` | 密钥已被吊销，或不含 `jev:evaluate` 权限。请使用具备该权限的密钥重新连接。 |
+| `http-429` | FailproofAI Cloud 正在对你的组织实施 Jev 频率限制。在其要求的等待时间（`Retry-After`，最长 60 秒）结束前，机器不会发送任何请求，所有调用直接回退。这类调用记录为 `http-429`，若机器自身的频率限制先触发，则记录为 `rate-limited`。 |
+| `http-429`（每日限制） | 组织已用尽当日 Jev 调用额度：**每 UTC 日 10,000 次**，除非 FailproofAI Cloud 运营方设置了其他限制。每次调用均回退，直到每日计数在 00:00 UTC 重置；机器每分钟最多重试一次，因此会在重置后一分钟内检测到。`failproofai jev test` 会显示"Daily Jev limit for this org reached; resets at 00:00 UTC。" |
+| `http-422` | Jev 拒绝了此次调用的请求，通常是因为工具调用包含超过 Jev token 预算的密集文本（base64、十六进制、压缩代码等）。该调用每次都会回退，不属于中断事件。 |
+| `http-502` | Jev 当前不可用。 |
+| `http-503` | 该 Cloud 实例无法为你的组织提供 Jev 服务：没有模型网关、组织尚未预配，或网关已宕机。请联系管理员；hooks 每分钟最多重试一次。 |
+| `http-404` | 该 FailproofAI Cloud 实例尚未提供 Jev 服务。 |
+| `timeout` | 在 `timeoutMs`（默认 3000）毫秒内未收到响应。当 FailproofAI Cloud 管理机器的 Jev 模式时，等待时间为 5000 毫秒，`jev.json` 中的 `timeoutMs` 不生效。 |
+| `model-mismatch` | 响应的 Jev 版本不是 1.13。 |
+
+## 密钥的存储位置与流转
+
+- 密钥统一存储在 `~/.failproofai/credentials.json` 中（权限 `0600`，位于仅限所有者访问的目录下），与其他 FailproofAI Cloud 凭证并列存放。`jev.json` 不为此路由存储任何密钥；若在其中写入密钥，配置将变为无效。
+- 若 `credentials.json` 对**除你以外的任何人**（群组或其他用户）具有任何权限（读或写），或其所在目录可被**除你以外的任何人写入**，该文件将被**拒绝读取**，Jev 也将保持关闭，直到你修复权限：对文件执行 `chmod 600`，对目录执行 `chmod 700`（或重新连接，连接操作会以 `0600` 权限重写文件并将目录设为仅限所有者访问）。目录对他人仅可读是允许的；可写则意味着他人可以替换文件。
+- 密钥仅在其所属连接仍在机器上时有效：同一 FailproofAI Cloud 实例的策略或上报凭证**使用相同密钥**，存在同一文件中。若遗留的 Jev 密钥没有对应连接，该密钥将被忽略，Jev 保持关闭。这种情况发生在：旧版 failproofai 的 `config --disconnect` 未清除 Jev 密钥（它不知道需要清除），或旧版 failproofai 的 `config --token` 使用另一个密钥连接（该密钥在 FailproofAI Cloud 上可能属于另一个组织）。要重新开启 Jev，请使用 **machine** 类型密钥重新连接。
+- 密钥仅会被发送到其验证时所对应的 Cloud 源。指向其他地址的 `jev.json` 将被拒绝。
+- **机器上的 Agent 可以读取该密钥。** `credentials.json` 是仅限所有者访问的，而 Agent 以该所有者身份运行。读取 failproofai 自身的文件是被允许的（只有修改操作被 `block-failproofai-commands` 拦截），因此 Agent 与该文件之间唯一的屏障是 `block-read-outside-cwd`——一条*可审查*策略——而对于在 home 目录下启动的会话，甚至连这道屏障也不存在。带有 `jev:evaluate` 权限的密钥会从使用它的任何地方消耗组织的 Jev 额度（不超过每日上限），因此请像对待其他支出凭证一样对待机器密钥：若 Agent 可能已读取到它，请在 **settings → api keys** 中撤销该密钥并使用新密钥重新连接。
+- 仅你的全局文件决定此行为。代码仓库无法开启 Cloud Jev、指向其他地址或提供密钥，`FAILPROOFAI_JEV_API_KEY` 在此路由中也会被忽略。
+- 对于每次 Jev 评估的调用，会向 FailproofAI Cloud 发送一次请求，携带[自带密钥页面](/zh/reference/jev-providers#what-leaves-the-machine)所列内容（已脱敏处理敏感信息）。FailproofAI Cloud 将其转发给 TypeSafe，不做日志记录或留存。
+
+## 关闭 Jev
+
+在已连接的机器上，当 FailproofAI Cloud 未向其部署任何 Jev 策略时，Jev 即为关闭状态：在 Cloud 中移除或归档相关 Jev 策略即可。
+
+| 操作 | 结果 |
+| --- | --- |
+| 在 FailproofAI Cloud 中移除该机器的 Jev 策略 | 下次轮询时（约 30 秒），Cloud 的模式变为 `off`：无论 `jev.json` 如何配置，均不运行任何 Jev。 |
+| `failproofai config --disconnect` | 断开机器连接：密钥被移除，若 `jev.json` 指向 FailproofAI Cloud 且未被手动关闭，该文件也会一并删除。指向你自己端点的 `jev.json` 保持不变。 |
+
+从下次工具调用起，hooks 将完全按照之前的方式执行正则策略。

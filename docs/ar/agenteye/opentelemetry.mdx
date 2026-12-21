@@ -1,0 +1,135 @@
+---
+title: "OpenTelemetry"
+description: "أرسل تلسلم التعليمات البرمجية والتطبيقات إلى FailproofAI Cloud باستخدام OTLP."
+icon: "radio"
+---
+
+يتيح لك OpenTelemetry إرسال تتبعات الوكيل والسجلات والقياسات إلى FailproofAI Cloud باستخدام بروتوكول OTLP/HTTP القياسي. إنها اختيارية. تستمر عمليات تكامل FailproofAI الموجودة لديك في العمل بدون تفعيلها.
+
+## احصل على مفتاح
+
+إدخال OTLP مفعّل دائماً لكل منظمة؛ لا توجد حاجة لتفعيل أي شيء. استخدم مفتاح Cloud API مع صلاحية `events:add`، وهي نفس الصلاحية المستخدمة في الإبلاغ عن الوكيل.
+
+في لوحة التحكم، **الصفحة الرئيسية → إعداد البداية** تحتوي على بطاقة **الاتصال باستخدام OpenTelemetry**: **إنشاء مفتاح جامع** ينشئ مفتاح `events:add`، ويعرضه مرة واحدة مع متغيرات المُصدِّر، ويظهر حالة الاتصال. يمكنك أيضاً إنشاء واحد ضمن **الإعدادات → مفاتيح API** من خلال اختيار **إرسال السجلات فقط** ضمن **مفتاح جديد**.
+
+## توصيل وكيل الترميز
+
+وصّل جهازك باستخدام `failproofai config`، ثم اختر وكيلاً:
+
+```bash
+failproofai otel enable claude
+failproofai otel enable codex
+failproofai otel enable copilot
+```
+
+يدعم أمر الإعداد Claude Code و Codex و Copilot ويختار Cloud أو ترحيل محلي مصرح به حسب الحاجة. يستخدم Copilot الترحيل المحلي تلقائياً. ابدأ خادم FailproofAI المُعدّ لديك قبل استخدام الترحيل.
+
+إذا كان FailproofAI يرسل بالفعل نسخ جلسات وكيل ما، يسأل الإعداد ما إذا كنت تريد تبديل هذا الوكيل إلى OTEL. الإجابة الافتراضية هي لا. قبول هذا يوقف تحميلات النسخ لذلك الوكيل؛ ولا يغير إنفاذ السياسة أو الإبلاغ من وكلاء آخرين.
+
+## توصيل تطبيق
+
+استخدم أداة OpenTelemetry الخاصة بتطبيقك مع متغيرات البيئة هذه:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://app.befailproof.ai/otel
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
+export OTEL_SERVICE_NAME=my-agent
+```
+
+نقطة النهاية هي قاعدة OTLP لـ Cloud، `https://app.befailproof.ai/otel`؛ المُصدِّر الخاص بك يلحق `/v1/traces` أو `/v1/logs` أو `/v1/metrics` بنفسه. يتم استخدام متغيرات لكل إشارة مثل `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` كما هي، لذا تحتاج المسار الكامل، على سبيل المثال `https://app.befailproof.ai/otel/v1/logs`.
+
+استبدل `<key>` بمفتاح API الخاص بك. احفظ السر بعيداً عن سجل shell والتسجيلات الشاشة والإعدادات المُرتكبة. بالنسبة للجهاز المُعدّ، `failproofai otel env --service my-agent` يطبع الكتلة مع مفتاحها الموجود. يحتوي الإخراج الخاص به على بيانات اعتماد.
+
+يقبل Cloud تصدير OTLP/HTTP للتتبعات والسجلات والقياسات، كـ protobuf أو JSON، بما في ذلك الطلبات المضغوطة بـ gzip. لا يقبل OTLP/gRPC.
+
+يتم الاعتراف بالقياسات لتوافق المُصدِّر لكن لا يتم تخزينها أو عرضها. تصبح التتبعات المدعومة للوكيل والسجلات المدعومة للترميز جلسات؛ الحقول التي لا يصدّرها الوكيل تبقى غائبة.
+
+## التقط نص الحث
+
+<Warning>
+قد يتضمن التقاط النص الحثث ووسائط الأداة والمحتوى الحساس الآخر. `failproofai otel enable` يفعّله. أضف `--no-content` لإبقاء التقاط الحثث والتفاصيل الأداة معطّلة.
+</Warning>
+
+```bash
+failproofai otel enable claude --no-content
+failproofai otel enable codex --no-content
+```
+
+بالنسبة للوكيل الذي تُعدّه يدويّاً، استخدم عناصر التحكم بالتقاط المحتوى الخاصة به:
+
+<Tabs>
+  <Tab title="Claude Code">
+    أضف هذه المتغيرات إلى بيئة وكيلك بجانب كتلة التطبيق أعلاه:
+
+    ```bash
+    export CLAUDE_CODE_ENABLE_TELEMETRY=1
+    export OTEL_LOGS_EXPORTER=otlp
+    export OTEL_METRICS_EXPORTER=otlp
+    export OTEL_LOG_USER_PROMPTS=1
+    export OTEL_LOG_TOOL_DETAILS=1
+    ```
+
+    عيّن كلا متغيري المحتوى إلى `0` لتجنب التقاط الحثث وتفاصيل الأداة.
+  </Tab>
+  <Tab title="Codex">
+    في إعدادات مستخدم Codex، استخدم إعدادات OTEL الخاصة بها:
+
+    ```toml
+    [otel]
+    log_user_prompt = true
+    exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
+    ```
+
+    محتوى محادثة Codex موجود في السجلات؛ اترك التتبعات وقياسات وقت التشغيل الداخلية معطّلة. يستخدم Codex نقطة النهاية الكاملة التي توفرها. عيّن `log_user_prompt` إلى `false` لحذف الحثث؛ أمر الإعداد يحافظ على `false` صريح.
+  </Tab>
+  <Tab title="Gemini CLI">
+    استخدم إعدادات القياس عن بعد في Gemini مع الترحيل المحلي:
+
+    ```json
+    {
+      "telemetry": {
+        "enabled": true,
+        "target": "local",
+        "otlpEndpoint": "http://127.0.0.1:4318",
+        "otlpProtocol": "http",
+        "useCollector": true,
+        "logPrompts": true
+      }
+    }
+    ```
+
+    Gemini CLI غير مدعوم بـ `failproofai otel enable`. عدّله يدويّاً باستخدام جامع مصرح به من عندك. عيّن `logPrompts` إلى `false` لعدم التقاط الحثث.
+  </Tab>
+  <Tab title="Copilot في VS Code">
+    استخدم إعدادات مستخدم VS Code هذه:
+
+    ```json
+    {
+      "github.copilot.chat.otel.enabled": true,
+      "github.copilot.chat.otel.exporterType": "otlp-http",
+      "github.copilot.chat.otel.otlpEndpoint": "http://127.0.0.1:4318",
+      "github.copilot.chat.otel.captureContent": true
+    }
+    ```
+
+    شغّل `failproofai otel enable copilot` لتفعيل الترحيل المصرح به. عيّن `captureContent` إلى `false` لحذف المحتوى.
+  </Tab>
+</Tabs>
+
+## تحقق من الإعداد أو تراجع عنه
+
+يحتفظ الترحيل بالقياس عن بعد خلال فشل الشبكة والخادم المؤقتة ويعيد المحاولة بعد التعافي. رفض دائم `400`، بما في ذلك حدث كبير جداً للتخزين، يتطلب تصحيح الحمل. يحتفظ الترحيل بالدفعة المرفوضة للفحص بدلاً من إرسالها بشكل متكرر.
+
+بعد `401` أو `403`، استبدل بيانات الاعتماد بمفتاح يمنح `events:add` للمنظمة نفسها. إعادة الاتصال لا ترسل تلقائياً صادرات OTLP المحتفظ بها المرفوضة للبيانات الاعتماد؛ اطلب من المشغل الخاص بك استرجاع تلك الدفعات. احفظها في منظمتك الأصلية.
+
+```bash
+failproofai otel status
+failproofai otel disable all
+```
+
+الحالة تميز الإعدادات التي يديرها FailproofAI عن القياس عن بعد الذي عدّلته في مكان آخر. يستعيد التعطيل الإعدادات المدارة السابقة واختيار تحميل النسخ السابق للوكيل.
+
+<Card title="OpenTelemetry CLI" href="/ar/reference/otel" icon="terminal">
+  خيارات الأوامر وإعداد الترحيل المحلي واستكشاف الأخطاء.
+</Card>

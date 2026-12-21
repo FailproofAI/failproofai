@@ -1,0 +1,63 @@
+---
+title: "Jev का उपयोग करें"
+description: "समाप्त सत्रों के लिए Jev मूल्यांकन सेट करें या लाइव टूल-कॉल समीक्षा के लिए Jev नीतियां।"
+icon: "sparkles"
+---
+
+Jev एक एजेंट रन के दो बिंदुओं पर मदद करता है: एक समाप्त सत्र को ज्ञात उत्तरों के विरुद्ध स्कोर करें, या एक टूल कॉल की समीक्षा करें जो आपने एजेंट से करने के लिए कहा था उसके संदर्भ में।
+
+<Tabs>
+  <Tab title="Jev evals">
+    Jev eval का उपयोग तब करें जब एक समाप्त सत्र को कुछ ज्ञात उत्तरों वाले प्रश्न के विरुद्ध स्कोर किया जा सकता है, जैसे "क्या ग्राहक ने रिफंड के लिए कहा? हां या नहीं का उत्तर दें।" यह आपको सत्रों के पार पैटर्न खोजने में मदद करता है।
+
+    ## एक eval बनाएं
+
+    Cloud डैशबोर्ड में, **analyse → checks → new check** (या **new evaluation**) खोलें। एक निर्धारित उत्तर वाले प्रश्न का वर्णन करें, जो ड्राफ्ट वह तैयार करता है उसकी समीक्षा करें, और जांचें कि **how it checks** **decision model** है — वह Jev है। इसे [real sessions पर test करें](/hi/evaluations/test), फिर इसे चालू करें।
+
+    ![साझा eval authoring फॉर्म जहां आप एक प्रश्न का वर्णन करते हैं, ड्राफ्ट की समीक्षा करते हैं, और इसे deploy करते हैं। यह स्क्रीनशॉट एक कोड ड्राफ्ट दिखाता है; Jev के लिए निर्धारित उत्तर वाले प्रश्न का उपयोग करें।](/images/dashboard/eval-authoring-draft.png)
+
+    ## स्कोर पढ़ें
+
+    एक नए सत्र के पूरा होने के बाद, **analyse → checks → evals** खोलें और evaluation को चुनें, या Cloud CLI का उपयोग करें:
+
+    ```bash
+    fp evals --since 7d
+    fp evals --aggregate --since 7d
+    ```
+
+    CLI स्कोर पढ़ता है; Jev eval बनाना वर्तमान में डैशबोर्ड का उपयोग करता है। प्रश्न प्रकार और उदाहरणों के लिए [Jev evaluations](/hi/evaluations/jev) देखें।
+  </Tab>
+  <Tab title="Jev policies">
+    Jev policy review का उपयोग तब करें जब एक string-matching नीति को यह तय करने के लिए आपके अनुरोध के संदर्भ की आवश्यकता होती है कि टूल कॉल सुरक्षित है या नहीं। **observe** मोड में शुरू करें ताकि आप Jev के उत्तरों का निरीक्षण कर सकें जबकि आपकी स्थापित नीतियां अभी भी प्रत्येक कॉल को निर्णय देती हैं।
+
+    Jev की जांचें एक पैक से आती हैं; Failproof AI कोई नहीं भेजता है। जब तक आप उन्हें स्थापित नहीं करते, Jev कुछ भी नहीं पूछता है, भले ही यह कॉन्फ़िगर किया गया हो:
+
+    ```bash
+    failproofai policies add FailproofAI/jev-policies
+    ```
+
+    ## Cloud Jev सेट अप करें
+
+    Cloud डैशबोर्ड में, **settings → api keys** खोलें और **new key** के तहत, **a machine running failproofai** चुनें। इसे `failproofai config` के साथ उपयोग करें जैसा कि [quickstart](/hi/start/quickstart) में दिखाया गया है। एक मशीन पर जिसमें मौजूदा Jev कॉन्फ़िगरेशन नहीं है, यह Cloud Jev को observe मोड में सक्षम करता है। इस कनेक्शन को जांचें:
+
+    ```bash
+    failproofai jev status
+    failproofai jev test
+    ```
+
+    ## अपना स्वयं का endpoint उपयोग करें
+
+    स्थानीय डैशबोर्ड में, **Settings → Jev** खोलें। प्रदाता चुनें, इसका token पेस्ट करें, **observe** चुनें, और Jev को चालू करें।
+
+    ![स्थानीय Jev सेटिंग्स पैनल जिसमें एक प्रदाता, token फील्ड, और observe मोड चयनित है।](/images/dashboard/jev-settings.png)
+
+    या एक टर्मिनल से अपने endpoint को कॉन्फ़िगर और टेस्ट करें:
+
+    ```bash
+    failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key
+    failproofai jev test
+    ```
+
+    एक hooked एजेंट से कहें कि वह `README.md` पर अपनी फ़ाइल-पढ़ने वाली टूल का उपयोग करे। पुष्टि करें कि टूल कॉल सत्र में दिखाई देता है, फिर इसका निरीक्षण स्थानीय डैशबोर्ड में **Policies → Activity** के तहत करें। एक बार observe परिणाम सही दिखें, [Jev policies](/hi/policies/jev) बताता है कि कब लागू करना है। प्रदाता विवरण और कॉन्फ़िगरेशन के लिए, [integration reference](/hi/reference/jev) देखें।
+  </Tab>
+</Tabs>

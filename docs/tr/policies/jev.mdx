@@ -1,0 +1,45 @@
+---
+title: "Jev policies"
+description: "Jev'in canlı incelemesini kapılı araç çağrılarına ekleyin, ardından kararlarını uygulamadan önce inceleyin."
+icon: "shield-check"
+---
+
+Jev, bir araç çağrısını kişinin aracıya yapmasını istediği işe karşı değerlendirir. Dize eşleştirme politikası geçerli işi engellediğinde veya bağlam gerektiren riskli bir işlemi kaçırdığında kullanın. `PreToolUse` veya `PermissionRequest` kapısında politikalarınızla birlikte yanıt verir. Bir oturum bittikten **sonra** puan için [Jev değerlendirmelerini](/tr/evaluations/jev) kullanın.
+
+## Gözlem modunda başlayın
+
+Failproof AI'ı yükleyin ve kancaları [desteklenen bir sisteme](/tr/reference/harnesses) ekleyin. Failproof AI 1.0.8-beta.0 veya sonraki bir sürümü kullanın.
+
+Failproof AI hiç Jev kontrolü ile gelmez. Bunları bir paket olarak yükleyin, yoksa Jev'in sorması için bir şeyi olmaz ve asla çağrılmaz:
+
+```bash
+failproofai policies add FailproofAI/jev-policies
+```
+
+Ardından isteklerin Jev'e nasıl ulaşacağını seçin:
+
+| Rota | İlk adım |
+| --- | --- |
+| FailproofAI Cloud | `jev:evaluate` taşıyan bir **machine** anahtarıyla bağlanın. Jev yapılandırması olmayan bir makinede, `failproofai config` Jev'i gözlem modunda açar. |
+| Kendi sağlayıcınız | Yerel panoda **Settings → Jev** seçeneğini açın, sağlayıcıyı seçin, belirtecini yapıştırın ve **observe** seçeneğini seçin. Veya `failproofai jev --url https://api.typesafe.ai/v1 --mode observe --key-stdin < ~/typesafe.key` komutunu çalıştırın. |
+
+![Yerel panonun Jev ayarları: sağlayıcı, uç nokta, belirteç ve Jev'i açmadan önce gözlem modu.](/images/dashboard/jev-settings.png)
+
+```bash
+failproofai jev status
+failproofai jev test
+```
+
+`test` uç noktayı kontrol eder. Kanca yolunu kontrol etmek için, kancalı bir aracıdan `README.md` dosyasını okuma aracını kullanmasını isteyin. Bu araç çağrısının oturumda göründüğünü doğrulayın, ardından [yerel panoda](/tr/reference/local-dashboard#review-policy-activity) **Policies → Activity** seçeneğini inceleyin. `status` içindeki Jev sayısı artmalıdır. Gözlem modu, Jev'in ne karar vereceğini kaydederken mevcut politika sonucunuz yine de uygulanır.
+
+## Ne zaman uygulanacağına karar verin
+
+**Hard** politikası her zaman son söze sahiptir. Jev, bir reddi yalnızca açıkça **reviewable** olarak işaretlenen bir politikadan temizleyebilir ve yalnızca bu politikanın adlandırılmış endişesini kontrol ettiğinde. Bir izne güvenmeden önce [policy authority](/tr/policies/authority) bölümüne bakın. Jev kendi başına uyarı veya reddetme de yapabilir. Yanıt veremezse, politika sonucu bu çağrıya karar verir.
+
+Gözlem sonuçları doğru göründüğünde, **Settings → Jev** seçeneğinde enforce moduna geçin veya şu komutu çalıştırın:
+
+```bash
+failproofai jev setup --mode enforce
+```
+
+Sağlayıcı URL'leri, Cloud anahtarları, yapılandırma, geri dönüşler ve her istekle gönderilen veriler için [Jev entegrasyon referansına](/tr/reference/jev) bakın.

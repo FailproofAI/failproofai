@@ -1,0 +1,95 @@
+---
+title: "לקוחות"
+description: "ראה אילו לקוחות שלך כל סשן שימש, ומי נתקל בבעיות."
+icon: "building"
+---
+
+צוותים רבים מפעילים צי אחד של agents עבור לקוחות רבים משלהם. כאשר האירועים שלך מציינים לאיזה לקוח הריצה הייתה, Failproof AI ממפה כל סשן ללקוח זה ומנוהל אותו בכל מקום שהסשן עובר: רשימת הסשנים, הערכות, התראות, בעיות ממצאי ביקורת. ביקורת קוראת אז "5 לקוחות הושפעו", לא "12 סשנים".
+
+## שלח את הלקוח עם האירועים שלך
+
+שים את מזהה הלקוח שלך בחלק מהאירועים שהטוען שלך שולח: בכל אירוע, או לפחות ב-`agent_start`. כל מחרוזת או מספר עובד; הוא מקוצץ ונשמור עד 128 תווים.
+
+עם ה-SDK, קשור אותו פעם אחת לכל הריצה וכל אירוע בה מנוהל אותו כ-`customer`. ה-SDK לוקח מחרוזת שאינה ריקה, כך שתמיר מזהה מספרי:
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+אירוע יכול גם להנוהל ישירות, ברמה העליונה: `{"type": "agent_start", "customer_id": "66843", ...}`. כך שילוב HTTP גולמי שולח אותו. ראה [באיזה שדה מנצח](#which-field-wins) כאשר אירוע מנוהל יותר מאחד.
+
+## מחרנס
+
+Claude Code, Codex והארנסים התמוכים האחרים [](/he/reference/harnesses) לא יודעים כלום על הלקוחות שלך, אז אמור למכונה במקום זאת. כל אירוע מהרנס ההוא, או מאחד מה-agents שלו, מנוהל אז את הלקוח:
+
+```bash
+failproofai harness set-customer claude acme                              # everything from Claude Code on this machine
+failproofai harness set-customer codex globex --agent codex-billing-api   # one agent, as Cloud names it
+failproofai harness list                                                  # what is set
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+הלקוח של agent מנצח את הרנס שלו. הדיימון קוטף שינוי תוך כמה שניות, ורק אירועים חדשים מנוהלים אותו; כדי לשלוח מחדש את השבוע האחרון עם אותו, הפעל `failproofai backfill --since 7d`. Goose, OpenCode ו-Devin שומרים מסד נתונים אחד לכל אחד, כך שחזרה אחורה שלהם משלחת מחדש את כל ההיסטוריה שלהם ולא את החלון; פרופילי Hermes לא משלחים מחדש. בקונטיינר, `FAILPROOFAI_<HARNESS>_CUSTOMER` (לדוגמה `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) עושה את אותו הדבר כמו `set-customer` לכל הרנס.
+
+## כבר קובעים שם את הלקוח תחת שדה משלך?
+
+אם האירועים שלך מנוהלים את הלקוח תחת שדה משלך, כגון `user_id`, אמור ל-SDK פעם אחת במקום לשנות כל קריאה. כל אירוע שלו שדות אחזיקו ערך שם גם מנוהל אותו כ-`customer`; השדה עצמו נשלח ללא שינוי. שם מנוקד מגיע לשדה מקונן, כגון `meta.tenant.id`.
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # carries customer "acme"
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` עושה את אותו הדבר ללא שינוי קוד. השדה בא לפני `session(customer=...)`.
+
+## באיזה שדה מנצח
+
+כאשר אירוע מנוהל יותר מאחד, Failproof AI לוקח את הראשון מאלה שמחזיק ערך:
+
+1. **`customer`**: מה שהגדרת. ה-SDK כותב אותו מ-`session(customer=...)` או `customer_field`, והדיימון מ-`failproofai harness set-customer`. הוא תמיד בא ראשון, אז מה שקבעת מנצח כל דבר אחר שהאירוע מנוהל.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+ה-`customer_id`, `tenant_id` ו-`account_id` של האירוע שלך לא משתנים אף פעם; `customer` מתווסף לצדם. ללא ה-SDK, שים את הלקוח בכל אחד מארבעת השדות הללו. הגדרת הארגון `customers.keys` (`fp settings set`) מחליפה שלבים 2 עד 4 בשדות משלך, וקוראת מחדש את 30 הימים האחרונים כאשר זה משתנה.
+
+## איפה לקוחות מופיעים
+
+| איפה | מה אתה רואה |
+| --- | --- |
+| **סשנים** | עמודת לקוח ומסנן לקוח, כולל "no customer". דף הסשן מציג את הלקוח ליד הסביבה; כל לקוח שתלחץ עליו פותח את הסשנים שלו. ללקוחות אין עמוד משלהם. |
+| **הערכות** | מסנן לקוח ותרשים ציון מפוצל לפי לקוח לעסוקים ביותר. |
+| **התראות** | התראה לכל אירוע יכולה לצפות ללקוח אחד. ההודעה שלה אומרת כמה לקוחות היא פגעה. |
+| **בעיות** | הלקוחות שסשני הבעיה שימשו, כתגים וכמסנן. |
+| **ביקורות** | כל ממצא וכל דוח ריצה אומרים כמה לקוחות הושפעו, מדוד מהסשנים מאחוריו. |
+| **Assistant וCLI** | שאל "מה קרה ללקוח 66843"; או הפעל `fp customers` ו-`fp sessions --customer 66843`. |
+
+סשן שמעניק יותר מלקוח אחד נספר כהראשון שהוא העניק, בכל מקום, גם כאשר סשן SDK מקונן מאוחר יותר קושר לקוח אחר תחת אותו מזהה סשן. תן לכל לקוח את מזהה הסשן שלו אם אתה צריך לסנן אותם זה מזה. סשן נספר בחלון זמן כאשר הוא היה פעיל בו, אז ריצה שקבעה את הלקוח שלה ימים אחורה וממשיכה לפעול נמצאת במספרי היום.
+
+## בCLI
+
+```bash
+fp customers --sort sessions          # your busiest customers this month
+fp customers show 66843               # one customer and the agents that served it
+fp customers status                   # which fields are read, and coverage
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+ראה את [ה-Cloud CLI reference](/he/reference/cloud-cli) לכל אפשרות.

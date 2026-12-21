@@ -1,0 +1,466 @@
+---
+title: "وكلاء مخصصون (TypeScript)"
+description: "الإعدادات والمجموعة الكاملة للأحداث والنطاقات ومحولات الإطارات العمل الخاصة بـ @failproofai/sdk."
+icon: "square-js"
+---
+
+شرح لكل إعداد وطريقة وحقل في SDK الخاص بـ TypeScript. إذا كنت تقوم بالتجهيز للمرة الأولى، ابدأ بالدليل — هذه الصفحة مخصصة للبحث عن المعلومات.
+
+<Columns cols={2}>
+  <Card title="دليل الوكلاء المخصصين" icon="code" href="/ar/start/integrations/custom-agents">
+    التثبيت والتجهيز وطرق الأحداث ومثال عملي والمشاكل الشائعة.
+  </Card>
+  <Card title="هل تستخدم Python؟" icon="python" href="/ar/reference/custom-agents">
+    نفس الأحداث وصيغة السلك وملف الذاكرة المؤقتة — من Python.
+  </Card>
+</Columns>
+
+Node 20.9 أو أحدث. ESM و CommonJS. بدون تبعيات وقت التشغيل.
+
+<Note>
+  هذا SDK و Python SDK يكتبان **نفس الأحداث في نفس ملف الذاكرة المؤقتة**. الأسطول الذي يحتوي على وكلاء Node و Python ينتج مجموعة واحدة من الجلسات وليس اثنتين، ولا شيء في لوحة المعلومات يميز بينهما. اختر لكل خدمة وليس لكل شركة.
+</Note>
+
+## التثبيت
+
+```bash
+npm install @failproofai/sdk
+```
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+
+await failproofai.agent("planner", { goal: question }, async () => {
+  const hits = await failproofai.toolCall("web_search", { input: { q } }, () => search(q));
+});
+```
+
+محولات الإطار العمل تأتي في الحزمة بحد ذاتها. الأطر هي **تبعيات نظير اختيارية** — يتم التصريح بها حتى تكون النطاقات المدعومة مرئية وليست مثبتة نيابة عنك، ولا يتم استيرادها إلا عند استدعاء `instrument()`.
+
+## الاتصال بـ Failproof daemon
+
+متطابق مع Python SDK: أنشئ مفتاح `events:add` ضمن **الإعدادات → مفاتيح API**، ثم [اتصل بـ daemon](/ar/start/setup#connect-a-machine-to-cloud) على جهاز الوكيل. SDK يكتب إلى القرص؛ daemon يشحن.
+
+## الإعدادات
+
+### OpenTelemetry spans (اختياري)
+
+ثبت OpenTelemetry بشكل منفصل باستخدام `npm install @opentelemetry/api @opentelemetry/sdk-trace-base`.
+ثم أضف FailproofAI إلى معالجات مزود الخدمة:
+
+```ts
+import * as failproofai from "@failproofai/sdk";
+import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+
+const spanProcessors: SpanProcessor[] = [];
+await failproofai.instrument("otel", { spanProcessors });
+const provider = new BasicTracerProvider({ spanProcessors });
+const span = provider.getTracer("my-agent").startSpan("agent", {
+  attributes: { "gen_ai.operation.name": "invoke_agent" },
+});
+span.end();
+await provider.forceFlush();
+```
+
+بالنسبة لمزود خدمة موجود، احتفظ بمعالجاته الأخرى في نفس القائمة. المزودون الذين يعرضون `addSpanProcessor` يمكن بدلاً من ذلك أن يتم تمريرهم كـ `{ provider }`. بدون خيارات، يقوم الإعداد بتسجيل مزود جديد فقط إذا لم يكن هناك مزود مسجل بالفعل.
+يمكن أيضًا استخدام `OtelSpanExporter` مباشرة مع معالجك الخاص.
+
+تتم الصادرات عبر FailproofAI daemon المتصل؛ SDK لا يرسل طلبات شبكة وليس بحاجة إلى مفتاح أو مستمع محلي. [OpenTelemetry ingest](/ar/agenteye/opentelemetry)
+مفعل دائمًا في Cloud. استدعاء `instrument()` بدون حجة لا يفعل
+تمكن هذا المُصدِّر. `uninstrument("otel")` يعطّل معالجه فقط.
+سمات span الخاصة بك تتحكم في التقاط المحتوى؛ قم بتفريغ مزود الخدمة قبل الخروج.
+OpenTelemetry يبقى تبعية تطبيق اختيارية وليس تبعية SDK صعبة.
+
+```ts
+failproofai.configure({
+  environment: "production",
+  flushInterval: 0.5,
+  baseDir: undefined,
+  customerField: undefined,
+});
+```
+
+| الخيار | ما يفعله |
+| --- | --- |
+| `environment` | التسمية على كل حدث — `production`، `staging`، `prod-eu`. الافتراضي هو `dev`. |
+| `flushInterval` | عدد مرات كتابة المؤقت إلى القرص بالثواني. الافتراضي هو `0.5`. |
+| `baseDir` | حيث يتم الكتابة. الافتراضي هو ملف ذاكرة daemon المؤقتة، وهو ما تريده ما لم تعرف خلاف ذلك. |
+| `customerField` | حقل من أحداثك الخاصة يسمي عميلك، مثل `"tenant_id"` أو النقطة `"meta.tenant.id"`. الأحداث التي تحتوي على حقولها قيمة هناك تحملها أيضًا كـ `customer` ([العملاء](/ar/sessions/customer-accounts)). |
+
+لا يتم تطبيق شيء ما لم يتم التحقق من صحة كل شيء، لذا فإن الاستدعاء المرفوض يترك SDK تمامًا كما كان بدلاً من استدعاء جديد `baseDir` والفاصل الزمني القديم.
+
+عيّن من خلال متغير البيئة بدلاً من ذلك:
+
+| المتغير | ما يفعله |
+| --- | --- |
+| `AGENTEYE_ENVIRONMENT` | يعيّن `environment` بدون تغيير الكود. خيار `configure()` يفوز عليه. |
+| `FAILPROOFAI_HOME` | ينقل جذر Failproof AI الذي يحتوي على ملف الذاكرة المؤقتة. |
+| `FAILPROOFAI_CUSTOMER_FIELD` | يعيّن `customerField` بدون تغيير الكود. خيار `configure()` يفوز عليه. |
+| `FAILPROOFAI_SDK_LOG_LEVEL` | `debug`، `info`، `warn` (الافتراضي)، `error`، `silent`. |
+| `FAILPROOFAI_SDK_STRICT` | `1` يجعل أخطاء التجهيز تُرمى بدلاً من تسجيلها. |
+| `FAILPROOFAI_SDK_STRICT_INTEGRATIONS` | `1` يجعل مشكلة توافق الإطار العمل تُرمى بدلاً من التحذير والمتابعة. |
+
+<Warning>
+  **بدون فواصل في `environment`.** يقسم Ingest هذا الحقل على الفواصل لبناء المرشحات، ويتخطى أي حدث تسمية يحتوي على أحدها — لذا يختفي التشغيل بالكامل بصمت. اكتب `prod-eu`، وليس `prod,eu`.
+
+  `configure({ environment: "prod,eu" })` يرمي لذا تكتشف فورًا. `AGENTEYE_ENVIRONMENT` لا يمكنه الرمي — لا أحد يستدعيك — لذا يحذر مرة واحدة ويعود إلى `dev`.
+</Warning>
+
+وجّه خطوط السجل الخاصة بـ SDK إلى مسجل الأحداث الخاص بك باستخدام `failproofai.setLogger({ debug, info, warn, error })`.
+
+## الإغلاق
+
+يتم تفريغ الأحداث المخزنة مؤقتًا عند `process.on("exit")`.
+
+عملية مقتولة بإشارة لن تصل أبدًا إلى ذلك، والافتراضي في Node لـ `SIGTERM` هو الإنهاء بدون تشغيل معالجات الخروج — لذا يفقد وكيل محاوي كل ما لم تكن الفترة الأخيرة قد كتبته.
+
+<Warning>
+  **هذا SDK لن يثبت معالج إشارة لك.** يؤدي تسجيل واحد إلى تغيير سلوك العملية: يقمع المستمع الافتراضي في Node، لذا فإن المكتبة التي أضافت واحدة ستتوقف بصمت عن Ctrl-C من العمل. أضف الخاص بك:
+
+  ```ts
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      failproofai.flushSync();
+      process.exit(0);
+    });
+  }
+  ```
+</Warning>
+
+البرنامج قصير العمر أو معالج serverless يجب أن `await failproofai.flush()` قبل الإرجاع — الفاصل الزمني وحده لا يضمن التسليم.
+
+## الهوية
+
+كل حدث ينتمي إلى جلسة ووكيل. **النطاقات تملأ كليهما**، لذا نادرًا ما تمريرهما:
+
+```ts
+await failproofai.session(async () => {
+  await failproofai.agent("planner", async () => {
+    failproofai.event.toolUse({ toolName: "search", toolCallId: "c1" });
+  });
+});
+```
+
+تمرير `sessionId` أو `agentId` بشكل صريح لا يزال يعمل ويفوز. بدون ربط ولا تمرير، يرمي الاستدعاء بدلاً من إصدار حدث Cloud سيتجاهله بصمت.
+
+لقول أي من **عملاء الخاص بك** التشغيل يخدم، مرّر `customer` (سلسلة غير فارغة) إلى الجلسة: كل حدث فيها يحمل `customer`، والذي يقرأه Cloud قبل أي حقل عميل آخر يحمله الحدث، ويعرضه ويصفيه حسبه ([العملاء](/ar/sessions/customer-accounts)). الاستدعاء الذي يمرر `customer` الخاص به يحتفظ به. يتم قبول `customerId` كاسم أقدم. تحتسب الجلسة بموجب العميل الأول الذي سماه. جلسة متداخلة ترتبط بعميل آخر بدون معرّف جلستها الخاص تحتفظ بالخارجي: أحداثها تحمل العميل الجديد، لكن Cloud لا يزال يحفظ الجلسة تحت الأول. أعط كل عميل معرّف جلسته الخاص عندما تريد تصفيتهم بشكل منفصل.
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  // ...
+});
+```
+
+<Note>
+  الهوية تعتمد على `AsyncLocalStorage`. يتابع `await` و `.then()` والمؤقتات وأي callback تم إنشاؤه داخل النطاق. لا يتابع callback تم تخزينه أثناء تشغيل واحد وتم استدعاؤه أثناء آخر، أو العمل الذي تم نقله عبر حدود `worker_threads` — لفّ تلك في `failproofai.propagate()` أو أحداثها ستهبط بدون ربط.
+</Note>
+
+### النطاقات
+
+| النطاق | يصدر | يعيد |
+| --- | --- | --- |
+| `session(body)` | لا شيء — الهوية فقط | مهما `body` يعيد |
+| `agent(id, options?, body)` | `agent_start`، ثم `agent_end` | مهما `body` يعيد |
+| `toolCall(name, options?, body)` | `tool_use`، ثم `tool_result` | مهما `body` يعيد |
+
+الجسم المتزامن يبقى متزامنًا: `agent("x", () => 1)` يعيد `1` وليس وعد.
+
+`toolCall` يسجل القيمة المحلولة للجسم كـ `output` للأداة، ما لم تعيّن `call.output` بنفسك.
+
+<Accordion title="دلالات الخروج" icon="arrow-right-from-bracket">
+
+| ما حدث | الأحداث | `outcome` |
+| --- | --- | --- |
+| أرجع الكتلة | `agent_end` | `"success"`، أو `outcome` الخاص بك |
+| رمت الكتلة | `error`، ثم `agent_end` | `"failed"` |
+| `AbortError` | `agent_end` فقط | `"cancelled"` |
+
+يتم دائمًا إعادة رفع الخطأ.
+
+يتم تسجيل فشل الأداة على الورقة — `tool_result` مع سلسلة `error` — ولا يصدر **أي** حدث `error` على مستوى التشغيل. واحد يلتقطه حلقة الوكيل ليس فشل تشغيل، وواحد ينتشر يتم الإبلاغ عنه بالضبط مرة واحدة، بواسطة `agent()` المرفقة.
+
+</Accordion>
+
+<Accordion title="نموذج `using`" icon="brackets-curly">
+
+عندما لا تكون العملية دالة واحدة — نطاق مفتوح في مُنشئ ومغلق في هدم، أو واحد يمتد عبر تدفق تحكم موجود:
+
+```ts
+{
+  using span = failproofai.agent.open("planner", { goal });
+  using call = failproofai.toolCall.open("search", { input: { q } });
+  call.call.output = await search(q);
+}  // tool_result، ثم agent_end
+```
+
+كلا النموذجين يصدران أحداثًا بنفس البايت. افضل النموذج callback: يعمل داخل `AsyncLocalStorage.run()`، لذا لا يوجد شيء لفكه وفئة كاملة من أخطاء من نوع فتح هنا مغلق هناك غير قابل للوصول.
+
+كتلة `using` التي تلتقط فشلها الخاص تبلغ عن ذلك مع `span.fail(error)` — المُتخلص من السلطة ليس له قناة استثناء خاصة به.
+
+</Accordion>
+
+## مجموعة الأحداث
+
+نفس ستة عشر طريقة مثل Python SDK، في camelCase. معظمها يأتي بـ **أزواج** — تستدعي المفتاح ثم المُغلق، و SDK يوقت الفجوة.
+
+| | يفتح | يغلق |
+| --- | --- | --- |
+| **الوكلاء** | `agentStart` | `agentEnd` |
+| | `agentPause` | `agentResume` |
+| **النماذج** | `modelRequest` | `modelResponse` |
+| **الأدوات** | `toolUse` | `toolResult` |
+| **الخطافات** | `hookTriggered` | `hookCompleted` |
+| **البشر** | `humanWait` | `humanInput` |
+
+أربعة تقف بمفردها: `error`، `humanPause`، `humanInterrupt`، و `selfReport` (انظر [التقارير الذاتية](#self-reports)).
+
+<Accordion title="كل حقل لكل طريقة" icon="table">
+
+كل طريقة تأخذ أيضًا `sessionId` و `agentId`، وهي النطاقات التي تملأها لك. أي شيء حذف يتم إسقاطه بدلاً من إرساله كـ JSON `null`.
+
+| الطريقة | مطلوب | اختياري |
+| --- | --- | --- |
+| `agentStart` | — | `goal`، `parentId` |
+| `agentEnd` | — | `outcome`، `summary` |
+| `agentPause` | `pauseId` | `reason`، `userId` |
+| `agentResume` | `pauseId` | `reason`، `userId` |
+| `modelRequest` | — | `model`، `messages`، `system`، `tools`، `requestId` |
+| `modelResponse` | — | `model`، `stopReason`، `inputTokens`، `outputTokens`، `content`، `role`، `requestId` |
+| `toolUse` | `toolName`، `toolCallId` | `input` |
+| `toolResult` | `toolName`، `toolCallId` | `output`، `error` |
+| `hookTriggered` | `hookName`، `hookId` | `triggerEvent`، `input` |
+| `hookCompleted` | `hookName`، `hookId` | `outcome`، `output`، `error` |
+| `error` | `errorType`، `message` | `traceback` |
+| `humanWait` | `inputId` | `prompt`، `options`، `reason` |
+| `humanInput` | `inputId` | `response` |
+| `humanPause` | — | `reason`، `userId` |
+| `humanInterrupt` | — | `reason`، `userId`، `atStep` |
+| `selfReport` | `category` | `detail`، `toolCallId` |
+
+أي مفتاح آخر تضيفه يصبح حقل حمولة مخصص. أي شيء خاص بالإطار العمل في مساحة `fw_*`؛ اسم يتعارض مع حقل معلن يتم رفضه بدلاً من الكتابة الصامتة فوق عمود مرفوع.
+
+</Accordion>
+
+<Warning>
+  **`duration_ms` يتم حسابه وليس قبوله.** الطرق الأربع المغلقة توقت الفجوة من فتاحها وترفض `duration_ms` الذي يوفره المتصل — المدة المُبلغ عنها لا يمكن التلاعب بها.
+
+  يتم مطابقة الأزواج على **الجلسة** والمعرّف، وليس أبدًا على الوكيل. الأداة المفتوحة تحت `planner` والمغلقة تحت `worker` لا تزال تتطابق، وهو ما تقوم به عمليات الوكلاء المتعددة المتداخلة بالفعل.
+</Warning>
+
+## محولات الإطار العمل
+
+```ts
+await failproofai.instrument();              // مهما تجد
+await failproofai.instrument("langchain");   // بالضبط واحد
+failproofai.uninstrument();                  // ضع كل شيء مرة أخرى
+```
+
+| الإطار | مدعوم | كيف يرتبط |
+| --- | --- | --- |
+| **LangChain.js / LangGraph.js** | `@langchain/core` 0.3 – 1.x، LangGraph.js 0.4 – 1.x | `CallbackManager.configure`، لذا كل `invoke`/`stream`/`batch` مغطى بدون تمرير `callbacks:` في أي مكان — أو مرّر `langchainHandler()` بنفسك وعدم التصحيح. |
+| **Vercel AI SDK** | `ai` 4 – 7 | `telemetry()` في موقع الاستدعاء، أو `instrument("ai")` للعملية بأكملها على `ai` 7 (على 4–6 أن هذا اختياري — انظر أدناه). |
+| **Mastra** | `@mastra/core` 0.20 – 1.x | `Agent.generate`/`.stream`، نموذج الوكيل وحل الأداة، وتشغيل سير العمل/محرك الخطوة. |
+| **LlamaIndex.TS** | `llamaindex` 0.11.4 – 0.x | `Settings.callbackManager` (مشترك) بالإضافة إلى `AgentWorkflow.runStream`، لتشغيل سير العمل وخطواته. |
+
+كل نطاق يتم اختباره مقابل إصدارات الإطار الحقيقية، في كلا الطرفين، كمجموعة ES وكـ CommonJS، في كل تشغيل CI.
+
+التعيين هو Python SDK، لذا نفس البرنامج يرسم نفس الشجرة بأي لغة. بناء هو **وكيل** فقط إذا كان يملك حلقة قرار LLM — تشغيل رسم بياني أو سلسلة، استدعاء Vercel AI SDK `generateText`/`streamText`، وكيل Mastra، تشغيل وكيل LlamaIndex. عقدة LangGraph أو خطوة سير عمل هي **خطاف** (`hook_triggered`/`hook_completed`)، أبدًا وكيل متداخل. استدعاءات النموذج هي `model_request`/`model_response` أزواج مع عدد الرموز؛ استدعاءات الأداة تحمل معرّف استدعاء الأداة الخاص بـ النموذج. يتم تسجيل الفشل مرة واحدة، على الحدث الذي حدث فيه.
+
+محول فشل التثبيت يتم تسجيله وتخطيه؛ الآخرون لا يزالون يثبتون، لأن LlamaIndex المكسورة يجب ألا تكلفك LangGraph.
+
+<Note>
+  `instrument()` بدون حجة يكتشف إطار العمل بما إذا كان **يتحل**، وليس بما إذا كان مستوردًا بالفعل — Node لا يعرض ما يعادل Python في `sys.modules` لوحدات ES. إطار العمل الذي لديك مثبت لكن لا تستخدمه سيتم استيراده وتصحيحه. سمّ الذي تريده إذا كان ذلك مهمًا.
+</Note>
+
+<Note>
+  معظم هذه الأطر توفر بناء وحدة ES وبناء CommonJS، والذي يحمل Node كنسختين غير ذات صلة. المحولات تصحح النسخة التي يحملها تطبيقك (ونسخة CommonJS أيضًا إذا كان شيء ما بالفعل `require`د)، لذا كلا نظامي الوحدات يعملان. إطار العمل **المُجمع في إخراجك الخاص** بواسطة esbuild أو webpack بعيد عن متناول — استخدم معاونات موقع الاستدعاء هناك: `langchainHandler()`، `telemetry()`، `wrapTool()`.
+</Note>
+
+### LangChain بدون تصحيح
+
+```ts
+import { langchainHandler } from "@failproofai/sdk/langchain";
+await graph.invoke(input, { callbacks: [langchainHandler()] });
+```
+
+المعالج يعمل مع أو بدون `instrument()` وأبدًا لا يسجل مرتين. `instrument("langchain")` يأخذ `sessionId`، `captureContent`، `includeChains`، `graphCallbacks` و `captureLimit`، كما يفعل محول Python؛ `metadata: { failproofai_sdk_session_id }` على استدعاء يلتقط الجلسة لذلك الاستدعاء.
+
+### Vercel AI SDK
+
+يصدر AI SDK دوال عادية من وحدة ES، ووحدة ES في المواصفات لا يمكن تصحيحها — لا يوجد مكان للتصحيح. يستخدم نقاط الامتداد التي توثقها SDK نفسها:
+
+```ts
+import { telemetry } from "@failproofai/sdk/ai";
+
+const { text } = await generateText({
+  model,
+  prompt,
+  experimental_telemetry: telemetry({ functionId: "answer-question" }),
+  // على ai 7، `telemetry: telemetry({ … })` — نفس الكائن، الاسم الجديد
+});
+```
+
+هذا هو التكامل الكامل: امتداد وكيل، زوج طلب/استجابة نموذج لكل خطوة مع عدد الرموز، وكل استدعاء أداة. موقع استدعاء واحد يعمل على كل رئيسي — `ai` 4–6 تقرأ المتتبع الذي تحمله، `ai` 7 تكامل telemetry.
+
+`instrument("ai")` يفعل نفس الشيء على مستوى العملية **على `ai` 7**: كل استدعاء، عبر قائمة تكامل telemetry العالمية الخاصة بـ AI SDK، الذي هو إضافي ولا يأخذ من أي شخص آخر.
+
+**على `ai` 4–6، `instrument("ai")` لا يسجل شيء بحد ذاته، ويسجل تحذير واحد يقول ذلك.** الخطاف على مستوى العملية الوحيد الذي تملكه تلك الإصدارات الكبيرة هو مزود المتتبع العام OpenTelemetry — فتحة واحدة OpenTelemetry يرفض تسليمها مرة واحدة. التسجيل لدينا سيرفض بصمت `NodeSDK.start()` الخاص بك لاحقًا في البدء وسرسل أسباني http/database الخاص بك إلى متتبع لا يصدر شيء. استخدم `telemetry()` في موقع الاستدعاء أو `wrapModel` هناك. إذا لم تقم العملية بأي OpenTelemetry الخاص بها، تقبل المشاركة مع `instrument("ai", { registerGlobalTracer: true })`: فإنها تسجل بعد ذلك كل استدعاء يمرر `experimental_telemetry: { isEnabled: true }`، وفقط تأخذ الفتحة إذا كانت لا تزال فارغة. `registerGlobalTracer: false` يحتفظ بالافتراضي والصمت عن التحذير.
+
+إذا كنت تفضل لف النموذج مرة واحدة، `wrapModel` ترى استدعاءات النموذج فقط، لأن استدعاءات الأداة تحدث فوق طبقة النموذج. نموذج ملفوف يُستدعى بدون شيء حوله يتم تسجيله كتشغيل خاص به. استدعاء مرسل يغلق كيفما يتوقف الدفق — `stop_reason: "cancelled"` عندما يلغي المستهلك، `"error"` مع الخطأ عندما يفشل في منتصف الطريق:
+
+```ts
+import { wrapModel } from "@failproofai/sdk/ai";
+const model = await wrapModel(openai("gpt-4o"));
+```
+
+استخدام كلاهما بخير: تلاحظ البرمجيات الوسيطة الاستدعاء يتم تسجيله بالفعل والتأجيل، لذا يتم تسجيل كل استدعاء مرة واحدة.
+
+`functionId` يسمي امتداد الوكيل. احتفظ به منخفض الحد الأساسي — يهبط في `agent_id`، الجزء الأساسي من لوحة المعلومات.
+
+### Next.js
+
+`next build` يجمع تبعيات الخادم بشكل افتراضي، وإطار العمل المُجمع في البناء هو نسخة `instrument()` لا يمكنها الوصول. لفّ الإعدادات مرة واحدة واستدعى `instrument()` من خطاف بدء تشغيل Next:
+
+```ts
+// next.config.ts
+import { withFailproofai } from "@failproofai/sdk/next";
+export default withFailproofai({ /* إعداداتك */ });
+```
+
+```ts
+// instrumentation.ts
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const failproofai = await import("@failproofai/sdk");
+  await failproofai.instrument();
+}
+```
+
+`withFailproofai` يضيف LangChain، Mastra، LlamaIndex و SDK نفسها إلى `serverExternalPackages`، الاحتفاظ بقائمتك الخاصة. بدونه، `instrument()` يحذر مرة واحدة لكل إطار لا يمكنه الوصول بدلاً من الفشل بصمت؛ إذا قمت بإدراج الحزم بنفسك، اضبط `FAILPROOFAI_NEXT_EXTERNALS=1`. Vercel AI SDK ومعاونات موقع الاستدعاء تعمل بأي طريقة. بناء Edge يحصل على لا عملية: استيراد SDK آمن ولا يسجل شيء.
+
+### عدد الرموز على استدعاءات مرسلة
+
+تقرير واجهات برمجية التطبيقات المتوافقة مع OpenAI فقط الاستخدام على التدفق عندما يطلب العميل. LangChain و Vercel AI SDK يطلبان؛ بالنسبة لـ LlamaIndex مرّر `additionalChatOptions: { stream_options: { include_usage: true } }` إلى OpenAI LLM، وبالنسبة إلى Mastra بناء النموذج مع تفعيل الاستخدام (على سبيل المثال `createOpenAICompatible({ includeUsage: true })`). خلاف ذلك استدعاءات نموذج مرسلة لا تحمل عدد رموز.
+
+### أوقات التشغيل
+
+Node ≥ 20.9، Bun و Deno — كل إطار، كوحدة ES وكـ CommonJS، يتم اختباره على كل ضد تتبع Node. يعمل SDK بجانب `failproofaid` daemon، الذي يشحن ما يكتبه.
+
+## الوكيل الخاص بك — بدون إطار عمل
+
+لحلقة وكيل كتبتها بنفسك، أو إطار عمل بدون محول. تصدر الأحداث باستخدام نفس API التي يستخدمها المحولات تحت الغطاء، لذا يكون للتتبع نفس الشكل والجودة.
+
+لا تحتاج إلى معرفة كيف يتم تنظيم الوكيل. كل وكيل مبني يدويًا بالفعل لديه ثلاثة أماكن، مهما كانت وظائفه تُسمى، وتلك الثلاثة هي التكامل بالكامل:
+
+| حيث | ما يجب إضافته | يصدر |
+| --- | --- | --- |
+| حيث **تشغيل واحد** يبدأ وينتهي | `failproofai.agent("name", { goal }, async () => …)` | `agent_start` / `agent_end` |
+| **الدالة الوحيدة التي تستدعي النموذج** | `event.modelRequest` قبل، `event.modelResponse` بعد — كلا النصفين، حتى عند الفشل | زوج واحد لكل دور نموذج |
+| **الدالة الوحيدة التي تشغل الأدوات** | `failproofai.toolCall(name, { toolCallId, input }, () => run())` | `tool_use` / `tool_result` |
+
+```ts
+async function callModel(messages) {
+  const requestId = randomUUID();
+  const started = Date.now();
+  failproofai.event.modelRequest({ model: MODEL, requestId, messages });
+  try {
+    const reply = await client.chat.completions.create({ model: MODEL, messages, tools });
+    failproofai.event.modelResponse({
+      model: reply.model, requestId, stopReason: reply.choices[0].finish_reason,
+      inputTokens: reply.usage?.prompt_tokens, outputTokens: reply.usage?.completion_tokens,
+      duration_ms: Date.now() - started,
+    });
+    return reply.choices[0].message;
+  } catch (error) {
+    failproofai.event.modelResponse({ model: MODEL, requestId, stopReason: "error",
+      error: String(error), duration_ms: Date.now() - started });
+    throw error;
+  }
+}
+
+async function dispatch(call) {
+  const input = JSON.parse(call.function.arguments);
+  return failproofai.toolCall(call.function.name, { toolCallId: call.id, input },
+    () => runTool(call.function.name, input));
+}
+
+await failproofai.agent("inventory", { goal: question }, async () => {
+  for (;;) {
+    const message = await callModel(messages);
+    if (!message.tool_calls?.length) return message.content;
+    for (const call of message.tool_calls) await dispatch(call);
+  }
+});
+```
+
+الهوية محيطة: كل شيء داخل `agent()` يهبط على جلسة ذاك التشغيل بدون أخذ معرّف، ولا شيء آخر في البرنامج يتغير — بما في ذلك كل ما يكتبه الوكيل بالفعل إلى قاعدة البيانات الخاصة به.
+
+- **خدمة أو عامل:** مرّر معرّف الطلب أو الوظيفة الخاص بك كـ `sessionId`، لذا جلسة على لوحة المعلومات والسجل في السجلات الخاصة بك أو قاعدة البيانات هي نفس السلسلة.
+- **الوكلاء الفرعيون:** الأداء المتداخل `agent()` يستدعي. الداخل ينضم إلى الجلسة مع الخارج كـ `parent_id`.
+- **أصدر الأزواج.** `modelRequest` بدون `modelResponse` هي امتداد الشاشة تعرضها لوحة المعلومات كتشغيل إلى الأبد — ومن ثم `catch`.
+
+[`sdk/typescript/examples/research-agent.ts`](https://github.com/FailproofAI/failproofai/blob/main/sdk/typescript/examples/research-agent.ts) في المستودع هي الإصدار الكامل القابل للتشغيل: حلقة أداة OpenAI حقيقية مجهزة بالضبط مثل هذا، تشغيل في CI في كل تغيير كوحدة ES وكـ CommonJS.
+
+## التقارير الذاتية
+
+وفّر لوكيلك أداة أخرى، `failproofai_report`، حتى يتمكن النموذج من القول أنه عالق. الاستدعاء يسجل حدث `self_report` في الجلسة والوكيل الحاليين، مع `source: "sdk"`، والإجابة `Recorded.`. انظر [التقارير الذاتية](/ar/self-reports) للفئات.
+
+مع إطار عمل، أضف الأداة الجاهزة من المسار الفرعي الخاص به:
+
+```ts
+import { selfReportTool } from "@failproofai/sdk/ai";          // Vercel AI SDK
+await generateText({ model, prompt, tools: { failproofai_report: selfReportTool(), ...tools } });
+
+import { selfReportTool } from "@failproofai/sdk/langchain";   // @langchain/core
+createReactAgent({ llm, tools: [selfReportTool<StructuredToolInterface>(), ...tools] });
+```
+
+`@failproofai/sdk/mastra` و `@failproofai/sdk/llamaindex` تصدران نفس `selfReportTool()`. مع SDK مزود الخدمة مباشرة:
+
+```ts
+const tools = [failproofai.openaiTool(), ...yours];   // أو openaiResponsesTool()، anthropicTool()
+const answer = failproofai.handleToolCall(call.name, call.arguments, { toolCallId: call.id });
+if (answer !== null) toolResults.push({ id: call.id, content: answer });   // "Recorded."
+```
+
+`handleToolCall` يعيد `null` لأي أداة أخرى وأبدًا لا يرمي. `failproofai.selfReport(category, detail)` يسجل تقرير من الكود الخاص بك، `failproofai.selfReportSpec()` يعيد `{ name, description, inputSchema }` لأي تنسيق أداة آخر، و `failproofai.isSelfReportTool(name)` يسمح لك بإخفاء الاستدعاء في واجهة المستخدم الخاصة بك. تأتي الفئات من `~/.failproofai/self-report.json`، وإلا الستة الافتراضية. تقدم البناء Edge نفس الأدوات، الذي يجيب `Recorded.` ولا يسجل شيء.
+
+## التقييمات
+
+```ts
+import { Evaluator, EvalResult, Score } from "@failproofai/sdk/evaluator";
+
+export const app = new Evaluator({ name: "my-evals", version: "1" });
+
+app.eval("tool_success_rate", { version: "1" }, (session) => {
+  const results = session.eventsOfType("tool_result");
+  const failures = results.filter((event) => event.payload.error != null).length;
+  return new EvalResult({
+    score: new Score(results.length === 0 ? 1 : 1 - failures / results.length),
+    reasoning: `${failures} of ${results.length} tool calls failed`,
+  });
+});
+```
+
+```bash
+FAILPROOFAI_EVALUATOR_URL=… FAILPROOFAI_EVALUATOR_TOKEN=… \
+  npx failproofai-evaluator ./my-evals.js
+```
+
+انظر [مرجع Evaluator SDK](/ar/reference/evaluator-sdk) للبروتوكول وإعدادات العامل وأنواع النتائج.
+
+<Warning>
+  **يجب أن يسفر التقييم.** دالة متزامنة لا تعود أبدًا تحجب الخيط الوحيد الذي يملكه Node، وليس timeout يمكن له أن ينطلق بينما يفعل. اكتب تقييمات `async`.
+</Warning>
+
+## ما لن تفعله للعملية الخاصة بك
+
+| | |
+| --- | --- |
+| **حجب حلقة الوكيل الخاصة بك** | الأحداث تدخل في قائمة الانتظار في الذاكرة؛ المؤقت يكتبها. المؤقت هو `unref`'د، لذا استيراد هذه الحزمة أبدًا لا يوقف البرنامج من الخروج. |
+| **النمو بدون حد** | قائمة الانتظار مقيدة بالعدد **و** بالبايتات المقاسة. بعد كلاهما، يتم تجاهل الأحداث الأقدم وتحذير يقول ذلك — انقطاع telemetry يجب ألا يصبح OOM قتل. |
+| **خذ العملية لأسفل** | حدث واحد غير قابل للترميز يسقط وحده، وليس الدفعة حوله. عامل ريان، مرجع دائري، `BigInt`، محارب وحيد: يتم التعامل مع كل بدلاً من انتشاره. |
+| **ترك دفعة مكتوبة بشكل نصفي** | يتم `fsync` المحتوى قبل إعادة تسمية ذرية، والدليل هو `fsync` بعد، والكتابة الفاشلة تنظف ملف مؤقتي. |
+| **اترك النسخ قابلة للقراءة** | الدفعات هي `0600` داخل دليل `0700`. يحملون أهداف وفد وحجج الأداة ومخرجات الأداة. |
+| **شحن بيانات الاعتماد** | مفاتيح API والرموز و JWTs ورؤوس Bearer والتعيينات ذات الشكل السري يتم تنقيتها قبل وصول البايتات إلى القرص. يقوم daemon بإعادة التنقية قبل التحميل. |

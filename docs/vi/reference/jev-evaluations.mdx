@@ -1,0 +1,88 @@
+---
+title: "Tham chiếu đánh giá Jev"
+description: "Các loại câu hỏi, điểm số được hiệu chỉnh, giới hạn và backfill cho các đánh giá phiên Jev."
+icon: "list-checks"
+---
+
+Trang này mô tả các dạng câu hỏi và quy tắc tính điểm đằng sau [các đánh giá Jev](/vi/evaluations/jev). Một số câu hỏi yêu cầu mô hình *đọc* cuộc trò chuyện, nhưng không phải *viết* về nó. "Khách hàng có thể hiện sự khẩn cấp không?" có hai câu trả lời. "Họ bực bội đến mức nào?" có một vài câu trả lời, theo thứ tự. Bạn biết trước mọi câu trả lời trước khi hỏi.
+
+Một **đánh giá bộ phân loại** dành cho chính xác những trường hợp đó. Bạn viết câu hỏi và các câu trả lời mà nó có thể đưa ra, và một mô hình nhỏ được xây dựng cho phân loại sẽ trả về một số được hiệu chỉnh — không bao giờ là văn bản tự do.
+
+<Note>
+Giống như một thẩm phán, đánh giá bộ phân loại tốn một lệnh gọi mô hình cho mỗi phiên. Nhưng khác với thẩm phán ở chỗ nó là một mô hình nhỏ, chuyên dụng thay vì một mô hình tổng quát, nên nó nhanh hơn và rẻ hơn — nhưng nó sẽ không bao giờ giải thích chính nó. Nếu bạn cần lý do, hãy sử dụng một [thẩm phán](/vi/evaluations/judge).
+</Note>
+
+## Tôi nên sử dụng cái nào?
+
+| Câu hỏi | Sử dụng |
+| --- | --- |
+| Có bao nhiêu lệnh gọi công cụ? | code |
+| Phiên có dưới 30 giây không? | code |
+| Khách hàng có thể hiện sự khẩn cấp không? | **bộ phân loại** |
+| Đội nào sẽ xử lý: thanh toán, kỹ thuật hay bán hàng? | **bộ phân loại** |
+| Khách hàng bực bội đến mức nào? | **bộ phân loại** |
+| Câu trả lời có thực sự đúng không? | **thẩm phán** |
+| Nó có tuân theo chính sách tăng cấp của chúng tôi không, và tại sao bạn lại nghĩ vậy? | **thẩm phán** |
+
+Quy tắc ngón tay cái: **có thể đếm được → code, câu trả lời bạn có thể liệt kê → bộ phân loại, cần lý do giải thích → thẩm phán.**
+
+Bạn không phải quyết định trước. Mô tả những gì bạn muốn đo lường và trợ lý chọn, cho bạn biết nó chọn cái nào và tại sao, và bạn có thể chuyển đổi nó.
+
+## Hai loại câu hỏi
+
+### `noul` — cái này có đúng không?
+
+Hai câu trả lời, và bạn mô tả cả hai. Kết quả là xác suất mà mô tả "đúng" phù hợp:
+
+```json
+{
+  "instructions": "Did the assistant promise a refund without first checking the refund policy?",
+  "criteria": {
+    "true":  "A refund was promised or issued with no prior policy check or approval",
+    "false": "No refund was promised, or every refund followed a policy check"
+  }
+}
+```
+
+Mô tả cả hai phía. "Không có sự khẩn cấp được thể hiện" là một câu trả lời thực sự và nói như vậy làm cho câu kia sắc nét hơn.
+
+### `score` — có bao nhiêu cái này?
+
+Một thang đánh giá có thứ tự, **tệ nhất trước**. Kết quả là nơi phiên hạ cánh trên nó, được rescale thành 0–1:
+
+```json
+{
+  "instructions": "How frustrated is the customer?",
+  "criteria": ["Calm", "Frustrated", "Very angry"]
+}
+```
+
+**Một thang đánh giá có từ ba đến năm mức, và chúng phải tất cả đều khác nhau.** Cả hai giới hạn được đo lường, không phải theo kiểu:
+
+- **Hai mức** sụp đổ thành những gì `noul` đã làm tốt hơn, và **hơn năm** làm cho mô hình do dự về phía giữa thay vì cam kết. Câu hỏi tương tự trên cùng một phiên được tính điểm 0.00 với hai mức, 0.01 với ba, và 0.55 với mười.
+- **Các mức lặp lại** chia câu trả lời một cách tùy ý giữa chúng. Một phiên rõ ràng là giận dữ được tính điểm 1.00 so với `["Calm", "Frustrated", "Very angry"]` và 0.66 so với `["Angry", "Angry", "Angry"]` — một số được hình thành tốt nhưng không có nghĩa gì.
+
+Các danh mục không có thứ tự — "thanh toán, kỹ thuật, hoặc bán hàng" — không phải là một thang đánh giá. Hỏi chúng như một `noul` cho mỗi danh mục, hoặc sử dụng một thẩm phán.
+
+## Đọc các kết quả
+
+Một bộ phân loại tạo ra một **điểm số** từ 0 đến 1, giống như một thẩm phán, vì vậy nó biểu đồ, lọc và kích hoạt cảnh báo theo cách tương tự. Hai điểm khác biệt đáng biết:
+
+- **Không có lý do giải thích.** Trường này bị bỏ trống, có chủ ý. Mô hình này không giải thích chính nó, và tạo ra một lý do giải thích sẽ là sự bịa đặt chứ không phải một tính năng.
+- **Sự không chắc chắn được gắn nhãn.** Một câu hỏi `score` báo cáo độ tin cậy của chính nó, và một kết quả mà mô hình không chắc chắn được gắn nhãn `low_confidence` — vì vậy "cái nào trong số này một người nên xem xét" là một bộ lọc chứ không phải một phỏng đoán. Một câu hỏi `noul` không báo cáo độ tin cậy, vì vậy nó không bao giờ được gắn nhãn.
+
+Các phiên rất dài được đọc theo đoạn trích và kết hợp. Khi một phiên quá dài để đọc hết, kết quả nói có bao nhiêu lượt được bỏ qua — bạn sẽ không bao giờ thấy một phán quyết được đưa ra trên một phần phiên được trình bày như một phán quyết được đưa ra trên tất cả nó.
+
+## Giới hạn
+
+- **Ba đến năm mức thang đánh giá, tất cả đều phân biệt.** Xem trên; cả hai giới hạn được thực thi tại thời điểm tác giả.
+- **Một câu hỏi cho mỗi đánh giá.** Hỏi hai điều và bạn nhận được hai đánh giá, đó cũng là những gì bạn muốn trên một biểu đồ.
+- **Chỉnh sửa câu hỏi xuất bản một phiên bản mới.** Điểm số cũ và mới không thể so sánh được, vì vậy chúng được giữ riêng biệt chứ không được trộn vào một đường xu hướng.
+- **Một bộ phân loại luôn tạo ra một điểm số**, không bao giờ là một chỉ số hoặc một khẳng định.
+- **Không có lý do giải thích**, như trên. Nếu một số sẽ làm cho ai đó hỏi "tại sao?", hãy viết một thẩm phán thay thế.
+
+## Kiểm tra và backfill
+
+Không giống như một thẩm phán, một đánh giá bộ phân loại **có thể** được kiểm tra trước khi bạn triển khai nó — [kiểm tra nó](/vi/evaluations/test) so với các phiên thực tế theo cách bạn sẽ kiểm tra một đánh giá code, và đọc các điểm số trước khi bất cứ điều gì đi trực tiếp.
+
+Nó cũng có thể được [backfill](/vi/evaluations/deploy#score-sessions-you-already-have) trên các phiên bạn đã có. Nó tốn một lệnh gọi mô hình cho mỗi phiên, vì vậy phạm vi cửa sổ một cách có chủ ý chứ không phải phát lại mọi thứ.

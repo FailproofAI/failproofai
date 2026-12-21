@@ -1,0 +1,95 @@
+---
+title: "客户"
+description: "查看每个会话服务的客户，以及哪些客户遇到了问题。"
+icon: "building"
+---
+
+许多团队为自己的多个客户运行同一套 Agent。当你的事件中包含某次运行所服务的客户信息时，Failproof AI 会将每个会话映射到对应的**客户**，并在该会话出现的所有地方携带这一信息：会话列表、评估、告警、问题以及审计发现。审计报告会显示"影响了 5 个客户"，而非"12 个会话"。
+
+## 在事件中发送客户信息
+
+在 Agent 发送的事件中附上你自己的客户 ID：可以在每个事件上，或至少在 `agent_start` 上。任何字符串或数字均可；会自动去除首尾空格并截取至 128 个字符。
+
+使用 SDK 时，只需为整个运行绑定一次，其中的每个事件都会以 `customer` 字段携带该信息。SDK 接受非空字符串，因此需要将数字 ID 转换为字符串：
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+事件也可以在顶层直接携带客户信息：`{"type": "agent_start", "customer_id": "66843", ...}`。这是原始 HTTP 集成的发送方式。当事件携带多个字段时，请参阅[哪个字段优先](#which-field-wins)。
+
+## 通过 harness 设置
+
+Claude Code、Codex 以及其他[支持的 harness](/zh/reference/harnesses) 对你的客户信息一无所知，因此需要在机器层面进行配置。之后，该 harness 或其下任意 Agent 发出的每个事件都会携带对应的客户信息：
+
+```bash
+failproofai harness set-customer claude acme                              # 此机器上 Claude Code 的所有事件
+failproofai harness set-customer codex globex --agent codex-billing-api   # 单个 Agent，按 Cloud 中的名称指定
+failproofai harness list                                                  # 查看当前配置
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+Agent 的客户配置优先于其 harness 的配置。守护进程会在几秒内拉取变更，且只有新事件才会携带该信息；若要对过去一周的数据进行回填，请运行 `failproofai backfill --since 7d`。Goose、OpenCode 和 Devin 各自维护独立数据库，因此回填会重新发送它们的全部历史记录，而非仅限于指定时间窗口；Hermes 的 profile 不会被重新发送。在容器中，`FAILPROOFAI_<HARNESS>_CUSTOMER`（例如 `FAILPROOFAI_CLAUDE_CUSTOMER=acme`）与针对整个 harness 执行 `set-customer` 的效果相同。
+
+## 已在自定义字段中命名客户？
+
+如果你的事件已通过自定义字段（例如 `user_id`）携带客户信息，只需配置 SDK 一次，无需修改每处调用。自身字段中包含该值的每个事件也会以 `customer` 字段携带它；原始字段保持不变原样发送。使用点号路径可访问嵌套字段，例如 `meta.tenant.id`。
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # 携带 customer "acme"
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` 无需修改代码即可实现相同效果。该字段的优先级低于 `session(customer=...)`。
+
+## 哪个字段优先
+
+当事件携带多个相关字段时，Failproof AI 按以下顺序取第一个有值的字段：
+
+1. **`customer`**：你所配置的值。SDK 通过 `session(customer=...)` 或 `customer_field` 写入，守护进程通过 `failproofai harness set-customer` 写入。它始终排在首位，因此你设置的值优先于事件中携带的其他内容。
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+事件自身的 `customer_id`、`tenant_id` 和 `account_id` 不会被修改；`customer` 字段会被追加在它们旁边。不使用 SDK 时，可将客户信息放在上述四个字段中的任意一个。组织设置 `customers.keys`（通过 `fp settings set` 配置）可将第 2 至第 4 步替换为自定义字段，并在变更时重新读取最近 30 天的数据。
+
+## 客户信息的展示位置
+
+| 位置 | 显示内容 |
+| --- | --- |
+| **会话** | 客户列和客户筛选器，包含"无客户"选项。会话页面在环境信息旁边显示客户；点击任意客户可打开其会话列表。客户没有独立的详情页面。 |
+| **评估** | 客户筛选器，以及按客户拆分的最活跃客户得分图表。 |
+| **告警** | 单事件告警可监控特定客户。通知中会显示命中的客户数量。 |
+| **问题** | 某个问题的会话所服务的客户，以标签形式展示，同时支持筛选。 |
+| **审计** | 每条发现和每份运行报告均显示受影响的客户数量，基于其背后的会话计算得出。 |
+| **助手与 CLI** | 可询问"客户 66843 发生了什么"；或运行 `fp customers` 和 `fp sessions --customer 66843`。 |
+
+如果一个会话命名了多个客户，在所有地方均以第一个命名的客户为准，即使嵌套的 SDK 会话后来在相同会话 ID 下绑定了另一个客户也是如此。如需分开筛选不同客户，请为每个客户分配独立的会话 ID。会话在某个时间窗口内处于活跃状态时，即计入该窗口的统计数据——因此，一次数天前已命名客户且仍在运行的任务，也会出现在今天的数据中。
+
+## 在 CLI 中使用
+
+```bash
+fp customers --sort sessions          # 本月最活跃的客户
+fp customers show 66843               # 单个客户及服务它的 Agent
+fp customers status                   # 读取的字段及覆盖情况
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+完整选项请参阅 [Cloud CLI 参考文档](/zh/reference/cloud-cli)。

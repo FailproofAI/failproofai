@@ -1,0 +1,77 @@
+---
+title: "OpenTelemetry CLI"
+description: "Aktiviere OTEL für Coding-Agents, prüfe die Übermittlung und stelle frühere Einstellungen wieder her."
+icon: "radio"
+---
+
+`failproofai otel` konfiguriert optionales OpenTelemetry-Reporting an Failproof AI Cloud. Verbinde zunächst dein Gerät mit `failproofai config`. Die OpenTelemetry-Aufnahme ist in Cloud immer aktiv – es gibt keinen organisationsweiten Schalter zum Einschalten.
+
+Das interaktive Setup fragt nach OpenTelemetry, nachdem der Cloud-Schlüssel und die Agent-Auswahl abgefragt wurden. Der optionale Schritt ist standardmäßig auf „Nein" gesetzt. Wähle „Ja", um OTEL-Agents auszuwählen – derselbe Aktivierungscode wird nach dem Speichern der Verbindung ausgeführt. Ein Abbruch mit Esc vor dem Setup ändert nichts. Unbeaufsichtigtes Setup, ein direkt übergebener Schlüssel, der Open-Source-Modus und das Beibehalten einer gespeicherten Verbindung aktivieren OTEL nicht automatisch.
+
+## Einen Agent aktivieren
+
+```bash
+failproofai otel enable claude
+failproofai otel enable codex --local
+failproofai otel enable codex --no-content
+failproofai otel enable copilot
+failproofai otel enable all --yes
+```
+
+Die unterstützten Agents sind `claude`, `codex` und `copilot` (VS Code). Für das Copilot-Setup ist eine VS Code-Ausführungsdatei oder eine installierte Copilot-Erweiterung erforderlich. Ein verwaistes Einstellungsverzeichnis allein genügt nicht – Setup überspringt Copilot, wenn keines von beidem gefunden wird.
+
+`--local` sendet Daten an den lokalen Relay statt direkt an Cloud. Copilot verwendet den Relay automatisch, da dessen Einstellungen keinen Authentifizierungsheader speichern können.
+
+Der Relay lauscht ausschließlich auf deinem Gerät. Dein konfigurierter Failproof AI-Daemon übernimmt die Änderung innerhalb von Sekunden – ein Neustart ist nicht erforderlich. Wenn eine andere Anwendung den Relay-Port belegt, meldet der Status ihn als inaktiv, und der Daemon läuft weiter.
+
+<Warning>
+Texterfassung ist standardmäßig aktiviert. Füge `--no-content` hinzu, um Prompts und Tool-Details wegzulassen. Verschiedene Agent-Versionen können unterschiedliche Inhaltskontrollen bereitstellen – prüfe, was dein Agent exportiert, bevor du ihn mit sensiblen Daten verwendest.
+</Warning>
+
+Codex exportiert ausschließlich Gesprächsprotokolle, keine internen Laufzeit-Traces oder Metriken. Ein explizites `log_user_prompt = false` in deiner Codex-Konfiguration bleibt deaktiviert – beim Aktivieren erscheint ein Hinweis, wenn diese Einstellung beibehalten wird.
+
+### Einen Übermittlungsweg wählen
+
+Wenn Transcript-Reporting für einen Agent aktiv ist, fragt das Setup:
+
+> failproofai sendet Claude Code-Sitzungen bereits an Cloud. Stattdessen per OTEL senden? Der Transcript-Upload für Claude Code wird dann beendet.
+
+Der Standardwert ist „Nein". Mit `--yes` wird der Wechsel ohne Nachfrage akzeptiert. Andere Agents und die Richtliniendurchsetzung sind davon nicht betroffen.
+
+Das Codex-Setup wartet auf die Bestätigung der Collector-Änderung durch den Daemon, bevor die Exporter-Einstellungen geschrieben werden. Wenn die Bestätigung das Timeout überschreitet, warnt das Setup davor, Codex zu früh zu starten.
+
+Config v2 speichert die gemerkten Tracing-Agents unter `agents.selected` (und den Erkennungsverlauf unter `agents.seen`). Die agentspezifische Transcript-Einstellung verbleibt unter `collector.agents.<agent>.sessions`, der OTEL-Besitz unter `otel.agents` und die Relay-Einstellungen unter `collector.otlp.enabled` / `collector.otlp.port`. Diese getrennten Keys ermöglichen die Lesbarkeit älterer OTEL-Konfigurationen: Das Setup kann die Tracing-Liste ändern, ohne die Transport-Einstellung oder den für die Wiederherstellung benötigten Zustand zu verlieren.
+
+## Setup prüfen
+
+```bash
+failproofai otel status
+```
+
+Status zeigt jeden Agent, ob seine Einstellungen von Failproof AI verwaltet werden, das Ziel, den organisations­weiten Ingest-Schalter, den Relay-Zustand und das letzte Relay-Upload-Ergebnis.
+
+`unknown` beim Organisations-Schalter bedeutet, dass der Server diesen nicht übermittelt hat oder nicht erreichbar war. Das ist kein Fehler und hindert nicht an der Konfiguration bei einer älteren Cloud-Version.
+
+Wenn Cloud OTEL noch nicht unterstützt, behält der Relay abgelehnte Exporte anstatt sie zu verwerfen. Wenn eine ältere Cloud-Version den organisations­weiten Ingest als deaktiviert meldet, schreibt `enable` nichts und beendet sich mit einem Fehler.
+
+## Konfiguration für eine Anwendung ausgeben
+
+```bash
+failproofai otel env --service my-agent
+failproofai otel env --service my-agent --local
+```
+
+Die Ausgabe ist ein Shell-Umgebungsblock für einen OTLP/HTTP-Exporter. Die Cloud-Ausgabe setzt `OTEL_EXPORTER_OTLP_ENDPOINT` auf die OTLP-Basisadresse von Cloud, `https://<cloud>/otel`, und der Exporter hängt `/v1/<signal>` an – eine signalspezifische Variable wie `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` benötigt die vollständige URL `https://<cloud>/otel/v1/logs`. Die lokale Ausgabe verweist auf den Relay: `http://127.0.0.1:<port>`. Die Cloud-Ausgabe enthält den konfigurierten API-Schlüssel – behandle ihn als Geheimnis. Die lokale Ausgabe lässt den Schlüssel weg. Um die lokale Ausgabe zu verwenden, aktiviere zunächst einen lokalen Agent, damit der Relay läuft.
+
+## Frühere Einstellungen wiederherstellen
+
+```bash
+failproofai otel disable claude
+failproofai otel disable all
+```
+
+Disable stellt ausschließlich die von Failproof AI geschriebenen Einstellungen wieder her, lässt unabhängige Änderungen unangetastet und stellt die frühere Transcript-Reporting-Einstellung jedes Agents wieder her. Wenn der letzte verwaltete lokale Agent deaktiviert wird, stellt der Relay die Annahme von Exporten ein.
+
+Für Codex schreibt disable zusätzlich `collector.agents.codex.sessions_resume_after` (Epoch-Millisekunden). Vorhandene Rollout-Bytes gelten als zugestellt, sodass mit OTEL erfasste Sitzungen nicht erneut hochgeladen werden – spätere Ergänzungen fließen weiterhin durch das Transcript-Reporting.
+
+Jeder Befehl unterstützt `--help`. Siehe [OpenTelemetry in Cloud](/de/agenteye/opentelemetry) für Anwendungs- und Coding-Agent-Beispiele.

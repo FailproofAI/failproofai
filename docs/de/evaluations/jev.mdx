@@ -1,0 +1,28 @@
+---
+title: "Jev-Auswertungen"
+description: "Verwende Jev, um eine abgeschlossene Sitzung anhand einer Frage mit bekannten Antworten zu bewerten."
+icon: "list-checks"
+---
+
+Eine Jev-Auswertung liest eine **abgeschlossene Sitzung** und gibt eine Punktzahl von 0 bis 1 zurück. Verwende sie, wenn die Antwort im Voraus bekannt ist, zum Beispiel: „Hat der Kunde Dringlichkeit geäußert?" oder „Wie frustriert war der Kunde?" Sie hilft dabei, Muster über mehrere Durchläufe hinweg zu erkennen; sie stoppt jedoch keinen Tool-Aufruf. Für Entscheidungen, die **vor** dem Ausführen eines Tools getroffen werden, verwende [Jev-Richtlinien](/de/policies/jev).
+
+## Eine Auswertung im Dashboard erstellen
+
+1. Öffne **Analyse → Checks → Neue Auswertung** und wähle unter **Wie soll bewertet werden?** das **Entscheidungsmodell** aus.
+2. Beschreibe eine Frage und ihre möglichen Antworten. Zum Beispiel: „Hat der Agent eine Rückerstattung versprochen, bevor er die Rückerstattungsrichtlinie geprüft hat? Antworte mit Ja oder Nein." Prüfe beim **Review** die **Frage** sowie was **Ja bedeutet** und was **Nein bedeutet**; ein Entscheidungsmodell gibt immer eine Punktzahl zurück.
+3. [Teste es](/de/evaluations/test) an aktuellen Sitzungen und [deploye es](/de/evaluations/deploy) anschließend. Neu abgeschlossene Sitzungen werden bewertet; nutze [Backfill](/de/evaluations/deploy#score-sessions-you-already-have), wenn du auch historische Daten benötigst.
+
+![Das gemeinsame Formular zur Auswertungserstellung, in dem eine Frage mit festen Antworten beschrieben, der Entwurf geprüft und nach dem Testen deployt wird. Das gezeigte Beispiel ist eine Code-Auswertung; eine Jev-Frage verwendet denselben Erstellungsablauf.](/images/dashboard/eval-authoring-draft.png)
+
+Beim Erstellen eines Entwurfs kann failproofai zwischen **Code**, einem **Entscheidungsmodell** (Jev) und einem [**LLM als Richter**](/de/evaluations/judge) wählen. Prüfe die getroffene Wahl vor dem Deployen. Jev liefert eine Punktzahl ohne ausführliche Begründung; wähle einen Richter, wenn du eine Erklärung benötigst. Siehe die [Jev-Auswertungsreferenz](/de/reference/jev-evaluations) für Fragetypen und Punktzahlgrenzen.
+
+## Die Punktzahlen lesen
+
+Öffne **Analyse → Checks → Auswertungen** und wähle die Auswertung aus, um das Ergebnis nach Agent und Zeit darzustellen. Über ein Terminal kann das Cloud-CLI dieselben Ergebnisse abrufen:
+
+```bash
+fp evals --since 7d
+fp evals --aggregate --since 7d
+```
+
+Im Terminal erstellt und deployt `fp evaluators` Jev-Auswertungen, während `fp evals` deren Ergebnisse ausliest. Siehe die [Cloud-CLI-Referenz](/de/reference/cloud-cli#evaluations) für beide Befehle.

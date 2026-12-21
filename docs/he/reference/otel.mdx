@@ -1,0 +1,77 @@
+---
+title: "OpenTelemetry CLI"
+description: "הצטרפות ל-OTEL עבור סוכני קידוד, בדיקת המסירה, והחזרת ההגדרות הקודמות שלך."
+icon: "radio"
+---
+
+`failproofai otel` מגדיר דיווח OpenTelemetry אופציונלי ל-FailproofAI Cloud. קודם כל חבר את המכונה שלך עם `failproofai config`. ספיגת OpenTelemetry פועלת תמיד בـ Cloud, כך שאין מתג ארגון להפעלה.
+
+ההגדרה האינטראקטיבית שואלת על OpenTelemetry לאחר שדה מפתח Cloud וברמז הסוכן. השלב האופציונלי מתחדש לכיוון No. בחר Yes כדי לבחור סוכני OTEL; אותו קוד הפעלה פועל לאחר שהחיבור נכתב. Esc לפני ההגדרה לא מחיל שינויים. הגדרה ללא השתתפות, מפתח מסופק, מצב קוד פתוח, ושמירת חיבור שמור לא מצטרפים אותך.
+
+## הפעל סוכן
+
+```bash
+failproofai otel enable claude
+failproofai otel enable codex --local
+failproofai otel enable codex --no-content
+failproofai otel enable copilot
+failproofai otel enable all --yes
+```
+
+הסוכנים הנתמכים הם `claude`, `codex`, ו-`copilot` (VS Code). הגדרת Copilot דורשת קובץ הפעלה של VS Code או הרחבת Copilot מותקנת. ספרייה של הגדרות מיושנת בלבד אינה מספקת; ההגדרה דלגה על Copilot כאשר לא נמצא אף אחד מהם.
+
+`--local` שולח להעברה מקומית במקום ישירות ל-Cloud. Copilot משתמש בהעברה באופן אוטומטי מכיוון שההגדרות שלו לא יכולות לאחסן את כותרת ההזדהות.
+
+ההעברה מאזינה רק על המכונה שלך. ה-daemon של FailproofAI המוגדר שלך אוסף את השינוי תוך שניות; אתה לא צריך להפעיל אותו מחדש. אם יישום אחר בעל יד בפורט ההעברה, דיווח הסטטוס שלו כ-off ו-daemon ממשיך לפעול.
+
+<Warning>
+לכידת טקסט פועלת כברירת מחדל. הוסף `--no-content` כדי להשמיט הנחיות ופרטי כלים. גרסאות סוכן יכולות לחשוף בקרות תוכן שונות; בדוק מה הסוכן שלך מייצא לפני השימוש בו עם נתונים רגישים.
+</Warning>
+
+Codex מייצא רישומי שיחה בלבד, לא עקבות או מדדים של זמן הריצה הפנימי. `log_user_prompt = false` מפורש בתצורת Codex שלך נשאר off; enable הדפסות הערה כאשר היא משמרת בחירה זו.
+
+### בחר נתיב דיווח אחד
+
+אם דיווח תמלול פעיל עבור סוכן, ההגדרה שואלת:
+
+> failproofai כבר שולח Claude Code סשנים ל-Cloud. לשלוח אותם עם OTEL במקום? העלאת תמלול עבור Claude Code עוצרת.
+
+ברירת המחדל היא No. `--yes` מקבל את המתג ללא הנחיה. סוכנים אחרים והאכיפה של מדיניות לא מושפעים.
+
+הגדרת Codex מחכה ל-daemon כדי לאשר את שינוי האספן לפני כתיבת הגדרות ה-exporter שלו. אם האישור פוג, ההגדרה מזהירה אותך להמתין לפני תחילת Codex.
+
+Config v2 שומר על רשימת הtracing הזכורה ב-`agents.selected` (והיסטוריית גילוי ב-`agents.seen`). ההעדפה של תמלול לסוכן נשמרת ב-`collector.agents.<agent>.sessions`, ב-OTEL ownership ב-`otel.agents`, והגדרות העברה ב-`collector.otlp.enabled` / `collector.otlp.port`. מפתחות נפרדים אלה משמרים קונפיגורציות OTEL ישנות קריאה: ההגדרה יכולה לשנות את רשימת ה-tracing ללא אובדן העדפת התחבורה או המצב הדרוש לשחזור הגדרות הסוכן שלך.
+
+## בדוק הגדרה
+
+```bash
+failproofai otel status
+```
+
+הסטטוס מציג כל סוכן, האם ההגדרות שלו מנוהלות על ידי FailproofAI, היעד שלו, מתג הספיגה של הארגון, מצב הרלה, ותוצאת ההעלאה האחרונה של ההעברה.
+
+`unknown` עבור מתג הארגון פירושו שהשרת לא סיפק אותו או לא הצליח להיות מושג. זה לא שגיאה ואינו מונע תצורה בגרסת Cloud ישנה יותר.
+
+אם Cloud עדיין לא תומך ב-OTEL, ההעברה שומרת ייצוא מדחה במקום להשליך אותם. אם גרסת Cloud ישנה יותר מדווחת על ספיגת ארגון כ-off, `enable` לא כותב שום דבר ויוצא עם שגיאה.
+
+## הדפס תצורה עבור יישום
+
+```bash
+failproofai otel env --service my-agent
+failproofai otel env --service my-agent --local
+```
+
+הפלט הוא בלוק סביבה של shell עבור exporter OTLP/HTTP. פלט Cloud קובע `OTEL_EXPORTER_OTLP_ENDPOINT` לבסיס OTLP של Cloud, `https://<cloud>/otel`, וה-exporter מוסיף `/v1/<signal>`; משתנה לאות סימן כמו `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` צריך את ה-`https://<cloud>/otel/v1/logs` המלא. פלט מקומי מצביע על ההעברה, `http://127.0.0.1:<port>`. פלט Cloud כולל את מפתח ה-API המוגדר; התייחס אליו כסוד. פלט מקומי משמיט את המפתח. כדי להשתמש בפלט מקומי, קודם כל הפעל סוכן מקומי כך שההעברה פועלת.
+
+## שחזר הגדרות קודמות
+
+```bash
+failproofai otel disable claude
+failproofai otel disable all
+```
+
+Disable משחזר רק את ההגדרות שFailproofAI כתב, שומר על שינויים לא קשורים, ומשחזר את בחירת דיווח התמלול הקודמת של כל סוכן. כאשר הסוכן המקומי המנוהל האחרון מושבת, ההעברה מפסיקה לקבל ייצוא.
+
+עבור Codex, disable גם מתעד `collector.agents.codex.sessions_resume_after` (epoch milliseconds). בתים קיימים של rollout מטופלים כמו שהועברו כך שסשנים שתפסו עם OTEL אינם מועלים שוב; הוספות מאוחרות עדיין זורמות דרך דיווח תמלול.
+
+כל פקודה תומכת ב-`--help`. ראה [OpenTelemetry in Cloud](/he/agenteye/opentelemetry) עבור דוגמאות יישום וסוכן קידוד.

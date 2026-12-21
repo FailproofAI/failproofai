@@ -547,7 +547,7 @@ _TOP_LEVEL_GROUPS = [
         ("issues", "Triage and resolve issues.", "list count facets show ack assign resolve close archive unarchive clear comment-* subscribe subscribers unsubscribe open"),
         ("settings", "View and change org settings.", "list schema set context-windows"),
         ("roles", "Manage permission sets.", "list show create update delete"),
-        ("plan", "Inspect offers and team trial.", "claim"),
+        ("plan", "Redeem coupon codes; inspect offers and team trial.", "redeem claim"),
         ("otel", "Control Cloud OTEL ingestion.", "status"),
         ("slack", "Manage Slack integration.", "status disconnect"),
     ]),

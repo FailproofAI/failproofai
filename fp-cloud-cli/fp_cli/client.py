@@ -361,7 +361,10 @@ def _bool(value: Optional[bool]) -> Optional[str]:
     return "true" if value else "false"
 
 
-def _extract_error(response: httpx.Response) -> Optional[str]:
+_MACHINE_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+")
+
+
+def _extract_error(response: httpx.Response, *, with_sentence: bool = True) -> Optional[str]:
     try:
         data = response.json()
     except Exception:
@@ -370,6 +373,17 @@ def _extract_error(response: httpx.Response) -> Optional[str]:
         msg = data.get("error") or data.get("message")
         if not msg:
             return None
+        # `{"error": "code_unknown", "message": "that code is not valid"}`: the error is a
+        # machine code and the message is the sentence for a person. Show the sentence and
+        # keep the code beside it, rather than the bare code (`fp plan claim` printed only
+        # `offers_retired`, dropping the "use the dashboard instead" it came with).
+        # `with_sentence=False` keeps the raw `error`, for a 404: route against record is
+        # read from it, and `{"error": "not_found", "message": "Not found."}` would
+        # otherwise turn the router's generic reply into a handler's specific one.
+        message = data.get("message")
+        if (with_sentence and message and isinstance(msg, str) and _MACHINE_CODE.fullmatch(msg)
+                and str(message) != msg):
+            msg = f"{message} ({msg})"
         # Fold in the server's raw `detail` (e.g. the underlying DB error for a failed
         # `query run`) so an agent gets the actionable message, not just "query failed".
         detail = data.get("detail")
@@ -407,7 +421,7 @@ def _unknown_route_response(response: httpx.Response) -> Optional[bool]:
         return True
     if code in ("record_not_found", "resource_not_found", "entity_not_found", "session_not_found", "query_not_found"):
         return False
-    message = _extract_error(response)
+    message = _extract_error(response, with_sentence=False)
     if not message:
         return None
     lower = message.lower().strip().rstrip(".")
@@ -524,7 +538,11 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
                     request_id=request_id,
                     hint="point --base-url at the server itself, e.g. http://localhost:8080",
                 )
-        error = NotFoundError(message or "Not found.", request_id=request_id)
+        # The raw error, not the sentence beside it: `_cloud_not_found` names a generic
+        # reply ("not_found") as "Record not found at <path>" by matching this text.
+        error = NotFoundError(
+            _extract_error(response, with_sentence=False) or "Not found.", request_id=request_id,
+        )
         error.route_unknown = _unknown_route_response(response)
         raise error
     if response.status_code == 429:
@@ -535,12 +553,25 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
             status=429,
             request_id=request_id,
         )
-    raise ApiError(
+    error = ApiError(
         message or f"Request failed with status {response.status_code}.",
         status=response.status_code,
         request_id=request_id,
         hint=_jev_budget_breakdown(response),
     )
+    error.code = _error_code(response)
+    raise error
+
+
+def _error_code(response: httpx.Response) -> Optional[str]:
+    """The machine code in ``{"error": "code_already_used", ...}``, for a caller that acts on
+    one refusal differently; ``None`` when the body has none or ``error`` is a sentence."""
+    try:
+        data = response.json()
+    except Exception:
+        return None
+    code = data.get("error") if isinstance(data, dict) else None
+    return code if isinstance(code, str) and _MACHINE_CODE.fullmatch(code) else None
 
 
 def _jev_budget_breakdown(response: httpx.Response) -> Optional[str]:
@@ -695,6 +726,7 @@ def _cloud_not_found(exc: FpCliError, path: str, *, body=None, params=None) -> N
             family == "agent" and len(segments) == 2
             or family == "otel" and segments == ["otel", "status"]
             or family == "offers" and segments[1:] in (["me"], ["claim"])
+            or family == "billing" and segments[1:] in (["code", "check"], ["code", "redeem"])
             or family == "team-trial" and segments == ["team-trial", "me"]
             or family == "integrations" and segments == ["integrations", "slack"]
             or family == "events" and segments in (

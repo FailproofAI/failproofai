@@ -2,6 +2,10 @@
 
 ## 1.0.23 — 2026-12-15
 
+### Features
+
+- `fp plan redeem CODE` uses a coupon code from the CLI: it first shows what will happen (the organization, its plan, the balance before and after) and asks `Do you want to continue? [y/N]` (`-y` answers yes), then its dollars go on the organization's balance and pay its plan bills; on Free it prints the upgrade link. `fp plan claim` (offers are retired) points at it, and `fp` errors from Cloud print the server's sentence beside its code, e.g. "that code is not valid (code_unknown)". It ships as `fp-cloud-cli` 0.0.6, a stable release, so `pipx install fp-cloud-cli` gets it (#1197)
+
 ### Fixes
 
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)

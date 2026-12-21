@@ -2,6 +2,21 @@
 
 ## 0.0.6b0 — 2026-12-15
 
+### Added
+
+- **`fp plan redeem CODE`: use a coupon code.** Its dollars go on the active
+  organization's balance and pay its plan bills, starting with the next one; on Free
+  it prints the dashboard's upgrade link, where the balance pays for the plan. Needs
+  `billing:manage` and `fp login` (a key is refused before any request); `--yes`
+  skips the prompt, and `--json` returns Cloud's response unchanged. (#1197)
+
+### Fixed
+
+- `fp plan claim` answered a coupon code with a bare `offers_retired`. Offers are
+  retired; the error now says so and points at `fp plan redeem <code>`. (#1197)
+- An error Cloud sends as `{"error": "<code>", "message": "<sentence>"}` prints
+  the sentence with the code beside it, not the code alone. (#1197)
+
 ### Changed
 
 - `fp customers`, `fp sessions --customer` and `fp evals --customer` use Cloud's

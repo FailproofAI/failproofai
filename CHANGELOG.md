@@ -4,7 +4,7 @@
 
 ### Features
 
-- A PostToolUse deny can replace the tool output on Claude Code: a policy's `updatedToolOutput` is sent as `hookSpecificOutput.updatedToolOutput`, so the model reads it instead of the original output
+- A PostToolUse deny can replace the tool output on Claude Code: a policy's `updatedToolOutput` is sent as `hookSpecificOutput.updatedToolOutput`, so the model reads it instead of the original output (#1196)
 
 ### Fixes
 

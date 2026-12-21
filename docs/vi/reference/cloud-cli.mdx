@@ -1,12 +1,14 @@
 ---
 title: "Failproof Cloud CLI"
-description: "Tham chiếu đầy đủ cho việc truy vấn và quản lý Failproof AI Cloud bằng fp."
+description: "Tham chiếu hoàn chỉnh để truy vấn và quản trị Failproof AI Cloud bằng fp."
 icon: "cloud-cog"
 ---
 
-Sử dụng `fp` để kiểm tra dữ liệu telemetry Cloud, quản lý enforcement được quản lý bởi cloud (policies, fleet deployments, guardrail decisions), và quản lý audits, findings, issues, alerts, keys, users, queries, và settings. Sử dụng [`failproofai`](/vi/reference/failproof-cli) cho local hooks, policies, capture, và machine enrollment.
+Sử dụng `fp` để kiểm tra telemetry của Cloud, quản lý enforcement được quản lý bởi cloud (policies, fleet deployments, guardrail decisions), và quản lý audits, findings, issues, alerts, keys, users, queries, và settings. Sử dụng [`failproofai`](/vi/reference/failproof-cli) cho local hooks, policies, capture, và machine enrollment.
 
-Cài đặt Cloud CLI được phát hành dưới dạng công cụ độc lập:
+Bạn cũng có thể tạo và triển khai hosted code, LLM-judge và Jev evaluators, quản lý dashboards, kiểm tra sentiment, và sử dụng failproof agent từ terminal.
+
+Cài đặt Cloud CLI đã phát hành như một công cụ độc lập:
 
 ```bash
 uv tool install fp-cloud-cli
@@ -26,30 +28,144 @@ fp whoami
 fp [GLOBAL_OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-Global options phải đứng trước lệnh:
+Các tùy chọn global phải đứng trước command:
 
 ```bash
 fp --json sessions --since 24h
 ```
 
-Chạy `fp COMMAND --help` hoặc `fp COMMAND SUBCOMMAND --help` để xem trợ giúp trong terminal.
+Chạy `fp COMMAND --help` hoặc `fp COMMAND SUBCOMMAND --help` để xem trợ giúp trên terminal.
 
-## Lệnh CLI
+## CLI commands
 
-### Authentication
+### Tạo một evaluator
 
-| Command | Mục đích | Options |
-| --- | --- | --- |
-| `fp login` | Đăng nhập bằng mã một lần được gửi qua email và chọn một tổ chức. | `--email`, `-e`; `--org`; `--force` |
-| `fp logout` | Thu hồi và xóa phiên người dùng đã lưu. | — |
-| `fp whoami` | Hiển thị danh tính hiện tại, chế độ xác thực, tổ chức, và quyền hạn. | — |
-| `fp version` | Hiển thị phiên bản CLI được cài đặt. | — |
-| `fp help` | Hiển thị trợ giúp lệnh cấp cao nhất. | — |
+`fp evaluators` tạo định nghĩa; `fp evals` đọc kết quả. Cần một managed instance được bật (`fp evaluators instances`). Tạo cần `evaluations:trigger`; session dry-runs và schema profiling cũng cần `events:read`.
+
+Code là một biểu thức Python bị giới hạn. Lưu cái này dưới dạng `error_free.py`:
+
+```python
+EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
+```
 
 ```bash
-fp login --email you@example.com --org reliability-team
+fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
+fp --json evaluators dry-run --code error_free.py --session run-001
+fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
+fp --json evaluators list --key error_free --all
+```
+
+LLM judge:
+
+```bash
+fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
+fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
+fp --json sessions re-evaluate run-001
+fp --json sessions history run-001
+```
+
+Jev binary và graded rubric:
+
+```bash
+fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
+fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
+fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
+```
+
+<Warning>
+Việc tạo sẽ bật evaluator. Deploy tạo một phiên bản bất biến mới, sau đó vô hiệu hóa các phiên bản được bật cũ hơn. Một lần follow-up thất bại để lại phiên bản mới được phát hành: kiểm tra `evaluators list --all` trước khi thử lại.
+Judge dry-runs bị từ chối bởi Cloud. Jev dry-runs tiêu thụ model budget.
+Backfill bao gồm code, judge và Jev evaluators và chấp nhận tối đa 90 ngày; nó chỉ xếp hàng các sessions mà một evaluator chưa chấm điểm. Judge và Jev backfills tiêu thụ model budget, vì vậy chạy `fp evaluators backfill --dry-run` trước.
+Human output hiển thị kết quả dry-run per-session trước khi tạo/triển khai.
+Failed previews dừng write trừ khi bạn rõ ràng truyền `--force` sau khi review.
+</Warning>
+
+AI drafting yêu cầu `fp login` và viết một spec được chấp nhận bởi create/deploy:
+
+```bash
+fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
+# Review the draft's key, source and condition before enabling it.
+fp --json evaluators create --file evaluator.json --dry-run-on run-001
+fp --json evaluators dry-run --file evaluator.json
+```
+
+| Command | Options / behavior |
+| --- | --- |
+| `fp evaluators list` | `--key`, `--all` |
+| `fp evaluators show KEY[@VERSION]` | Full source/envelope |
+| `fp evaluators create` | `--key`, `--name`, `--version`, repeated `--label`, `--condition EXPR\|@file`, one source, repeated `--dry-run-on`, `--disabled`, explicit `--force` for failed previews |
+| `fp evaluators deploy KEY` | Same source flags; `--version`, `--backfill 7d` (any kind, 1–90 days), `--force`; numeric versions auto-increment; KEY supplies a missing spec-file `eval_key` |
+| `fp evaluators draft "intent"` | Session; `--kind code\|judge\|jev`, `--out` |
+| `fp evaluators dry-run` | Source flags or `--file`, repeated `--session` (maximum 10); none = compile only |
+| `fp evaluators enable\|disable KEY[@VERSION]` | Toggle |
+| `fp evaluators label KEY[@VERSION]` | Repeated `--add`, `--remove` |
+| `fp evaluators instances\|schema\|jobs` | Inspect managed fleet/schema/jobs |
+| `fp evaluators backfill` | `--from`, `--to`, `--key`, `--dry-run`; code, judge and Jev |
+
+Code flags là `--code FILE|-`, `--result-kind score|metric|assertion`,
+`--timeout S`. Judge flags là `--judge --criteria TEXT`, repeated `--step` và
+`--threshold`. Jev flags là `--jev noul --instructions --true --false` hoặc
+`--jev score --instructions` với 3–5 distinct `--level` values, worst first.
+Judge/Jev yêu cầu một score; thresholds là 0–1. Binary judge steps bị từ chối.
+
+Spec files chứa chính xác `eval_key`, `display_name`, `eval_version`,
+`result_kind`, `labels`, `condition_source`, `evaluator_source`, `timeout_seconds`.
+Judge/Jev `evaluator_source` là một JSON envelope string. Không bao gồm row ids,
+enabled state, hoặc AI reasoning metadata. `--file` và discrete spec flags là exclusive; deploy có thể ghi đè version của file. Output files không bao giờ được overwrite.
+
+### Kiểm soát dashboard mới
+
+Tất cả các commands chấp nhận global `--json`. Unknown-route 404s exit 6 với "not available on this FailproofAI Cloud yet". Missing-record 404s cũng exit 6 nhưng báo cáo rằng record không được tìm thấy. Session-only commands deny key mode trước HTTP (exit 2).
+
+Human commands sử dụng summaries và tables. Để raw JSON exports, truyền global `--json` hoặc lưu với `--out FILE`; ngoài ra session và JSON query exports hiển thị một readable view. CSV exports vẫn là plain CSV để pipe.
+
+| Commands | Options / notes |
+| --- | --- |
+| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | Create `--name`, `--description`, `--file` definition; update preserves unmentioned fields |
+| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | Add `--query ID --chart TYPE --title`; config/geometry hoặc layout via `--file` |
+| `fp sessions show\|export\|history\|re-evaluate ID` | Export `--out`; history là evaluation history |
+| `fp sessions import FILE...` | Claude Code transcripts, Codex rollouts hoặc event JSONL (`.gz` ok); `--format auto\|failproofai\|claude\|codex`, `--env`, `--dry-run`; cần `events:add` |
+| `fp events latency` | `--since` |
+| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`; list `--limit`; messages `--session-id` |
+| `fp query compose "question"` | Session; `--run` |
+| `fp query export [ID]` | Hoặc `--sql`; `--format csv\|json`, `--out` |
+| `fp alerts recipients` / `fp alerts issues ID` | Issues có thể `--create --title --summary` hoặc `--create --file` |
+| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`, `--body TEXT\|@file`, `--file` JSON; update `--enabled/--disabled` |
+| `fp policies author "intent" [--kind regex\|jev\|both]` | Session; drafts a policy từ organization events của bạn, không bao giờ publishes |
+| `fp policies backtest [FILE_OR_ID]` | Session; regex replays the module; `jev`/`both` (published, hoặc `--semantic checks.json`) estimate miễn phí, `--run [--sample N]` tiêu thụ Jev allowance; `--kind`, `--hours`, `--agent-id`, `--env` |
+| `fp policies candidacy --issue ID` | Session; could a policy prevent issue này |
+| `fp issues facets` | Values các inbox filters có thể lấy, với counts |
+| `fp agent brief` | Session; `--range 24h\|7d` |
+| `fp orgs create --name N [--slug S]` | Session; derives omitted slug, không switch org |
+| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | Permission sets; create `--name --permission`; update replace `--permission` hoặc merge `--add/--remove`; `--description`, `--file` |
+| `fp users delete ID` / `fp users defaults` | Deletion by id |
+| `fp usage windows` / `fp plan` / `fp plan redeem CODE` / `fp plan claim OFFER` | `usage windows` cần một API key; plan (offers và trial), redeem và claim yêu cầu một signed-in session. `plan redeem` đặt dollars của coupon code lên balance của organization, nơi chúng thanh toán plan bills của nó; trên Free nó in link để upgrade. Nó trước tiên hiển thị điều gì sẽ xảy ra (code, organization của bạn, its plan, balance trước và sau) và hỏi trước khi sử dụng code; `-y` trả lời yes. Cần permission billing. Offers đã được retired, vì vậy sử dụng `plan redeem` cho code |
+| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 tokens |
+| `fp otel status` | Cloud OpenTelemetry ingest status, không phải local capture. Ingest luôn bật trong Cloud |
+| `fp slack status\|disconnect` | Session |
+
+`fp agent ask` renders artifact SQL dưới dạng tables/stats thông qua `queries:run`.
+Write approvals hiển thị proposed change và prompt trên terminal. Scripts và
+`--json` decline trừ khi `--approve` rõ ràng. Existing JSON shapes vẫn
+unchanged khi không có artifact được trả về.
+
+### Xác thực
+
+| Command | Purpose | Options |
+| --- | --- | --- |
+| `fp login` | Đăng nhập từ link bạn mở trong browser, và chọn organization. | `--org`; `--force` |
+| `fp logout` | Revoke và xóa saved user session. | — |
+| `fp whoami` | Hiển thị current identity, authentication mode, organization, và permissions. | — |
+| `fp version` | Hiển thị installed CLI version. | — |
+| `fp help` | Hiển thị top-level command help. | — |
+
+```bash
+fp login
+fp login --org reliability-team
 fp whoami
 ```
+
+`fp login` cho bạn một link, để đăng nhập với browser hoặc SSO, và mở nó (over SSH hoặc không có display nó chỉ hiển thị, và nó hoạt động từ bất kỳ thiết bị nào); authorize nó và terminal hoàn thành trên chính nó. Terminal đó nhận access của bạn trong tất cả organizations cho đến khi session hết hạn, vì vậy chỉ authorize link bạn vừa yêu cầu. Nếu login bắt đầu trên một network khác, bạn nhận được email một khi session tồn tại, và page cảnh báo bạn nơi deployment có thể cho biết. Mà không có terminal, hoặc với `--json`, link đi đến stderr và command chờ bạn, lên đến 10 phút. Nơi không ai có thể mở link, như trong CI, sử dụng API key thay thế (`--api-key`). A self-hosted deployment quá cũ để có login links phải được nâng cấp trước.
 
 ### Events
 
@@ -57,24 +173,24 @@ fp whoami
 fp events [OPTIONS]
 ```
 
-Liệt kê các sự kiện agent riêng lẻ. Bộ feed nhẹ mặc định loại trừ các payload thô; chỉ sử dụng `--full` cho một cuộc điều tra có giới hạn.
+Liệt kê individual agent events. Light feed mặc định loại trừ raw payloads; sử dụng `--full` chỉ cho bounded investigation.
 
-| Option | Mô tả |
+| Option | Description |
 | --- | --- |
-| `--limit`, `-n <n>` | Tối đa hàng. Mặc định: `50`. |
+| `--limit`, `-n <n>` | Maximum total rows. Default: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, hoặc `7d`. |
-| `--from <timestamp>` / `--to <timestamp>` | Khoảng UTC ISO 8601; ghi đè `--since`. |
-| `--env <value>` | Bộ lọc Environment; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--event-type <value>` | Bộ lọc event-type; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--agent-id <value>` | Bộ lọc agent; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--session-id <value>` | Bộ lọc session; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--search <text>` | Tìm kiếm văn bản payload; có thể lặp lại, khớp bất kỳ thuật ngữ nào. |
-| `--order asc\|desc` | Thứ tự thời gian. Mặc định: mới nhất trước. |
-| `--all` | Tự động phân trang lên tới `--limit`. |
-| `--cursor <token>` | Tiếp tục từ con trỏ không rõ. |
-| `--page-size <n>` | Hàng mỗi yêu cầu với `--all`; tối đa `200`. |
-| `--full` | Bao gồm các payload thô qua endpoint event nặng hơn. |
-| `--fields <csv>` | Trả về chỉ các trường được chọn; yêu cầu `payload` kích hoạt chế độ đầy đủ. |
+| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC range; overrides `--since`. |
+| `--env <value>` | Environment filter; repeat hoặc comma-separate values. |
+| `--event-type <value>` | Event-type filter; repeat hoặc comma-separate values. |
+| `--agent-id <value>` | Agent filter; repeat hoặc comma-separate values. |
+| `--session-id <value>` | Session filter; repeat hoặc comma-separate values. |
+| `--search <text>` | Payload text search; repeatable, với bất kỳ term nào matching. |
+| `--order asc\|desc` | Time order. Default: newest first. |
+| `--all` | Auto-paginate lên đến `--limit`. |
+| `--cursor <token>` | Resume từ một opaque cursor. |
+| `--page-size <n>` | Rows per request với `--all`; maximum `200`. |
+| `--full` | Bao gồm raw payloads thông qua heavier event endpoint. |
+| `--fields <csv>` | Return chỉ selected fields; requesting `payload` enables full mode. |
 
 ```bash
 fp events --session-id <session-id> --order asc --all --limit 10000
@@ -82,7 +198,7 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 ```
 
 <Note>
-  `--all` phân trang **lên tới `--limit`**, mặc định là **50** — vì vậy `--all` riêng lẻ dừng ở 50 hàng. Khi nó dừng sớm, phản hồi sẽ có `next_cursor` để tiếp tục từ đó; `"next_cursor": null` có nghĩa là feed thực sự đã hết.
+  `--all` paginates **lên đến `--limit`**, mặc định là **50** — vì vậy `--all` riêng dừng lại ở 50 rows. Khi nó dừng sớm response mang một `next_cursor` để resume từ; `"next_cursor": null` có nghĩa feed thực sự đã bị cạn kiệt.
 </Note>
 
 ### Sessions
@@ -91,21 +207,22 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 fp sessions [OPTIONS]
 ```
 
-| Option | Mô tả |
+| Option | Description |
 | --- | --- |
-| `--limit`, `-n <n>` | Tối đa hàng. Mặc định: `50`. |
+| `--limit`, `-n <n>` | Maximum total rows. Default: `50`. |
 | `--since <window>` | `all`, `15m`, `1h`, `6h`, `24h`, hoặc `7d`. |
-| `--from <timestamp>` / `--to <timestamp>` | Khoảng UTC ISO 8601; ghi đè `--since`. |
-| `--env <value>` | Bộ lọc environment; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--status <value>` | `done`, `error`, hoặc `timeout`; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--agent-id <value>` | Khớp các phiên liên quan đến bất kỳ agent được chọn nào. |
-| `--session-id <value>` | Bộ lọc session; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--all` | Tự động phân trang lên tới `--limit`. |
-| `--cursor <token>` | Tiếp tục từ con trỏ không rõ. |
-| `--page-size <n>` | Hàng mỗi yêu cầu với `--all`; tối đa `200`. |
-| `--fields <csv>` | Trả về chỉ các trường được chọn. |
-| `--full-ids` | Không rút ngắn session ID trong đầu ra terminal. |
-| `--agents` | Mở rộng danh sách agent cho các phiên multi-agent. |
+| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC range; overrides `--since`. |
+| `--env <value>` | Environment filter; repeat hoặc comma-separate values. |
+| `--status <value>` | `done`, `error`, hoặc `timeout`; repeat hoặc comma-separate values. |
+| `--agent-id <value>` | Match sessions liên quan bất kỳ selected agent nào. |
+| `--session-id <value>` | Session filter; repeat hoặc comma-separate values. |
+| `--customer <value>` | Sessions phục vụ một [customer](/vi/sessions/customer-accounts); repeat hoặc comma-separate values. `__none__` giữ sessions đó không named none. |
+| `--all` | Auto-paginate lên đến `--limit`. |
+| `--cursor <token>` | Resume từ một opaque cursor. |
+| `--page-size <n>` | Rows per request với `--all`; maximum `200`. |
+| `--fields <csv>` | Return chỉ selected fields. |
+| `--full-ids` | Không shorten session IDs trong terminal output. |
+| `--agents` | Expand agent roster cho multi-agent sessions. |
 
 ### Evaluations
 
@@ -113,17 +230,38 @@ fp sessions [OPTIONS]
 fp evals [OPTIONS]
 ```
 
-| Option | Mô tả |
+| Option | Description |
 | --- | --- |
-| `--aggregate` | Hiển thị tổng số và thống kê theo điểm thay vì các đánh giá riêng lẻ. |
-| `--limit`, `-n <n>` | Tối đa hàng danh sách. Mặc định: `50`. |
-| `--since`, `--from`, `--to` | Chọn khoảng thời gian. |
-| `--env`, `--status`, `--agent-id`, `--session-id` | Thu hẹp thành một giá trị chính xác mỗi bộ lọc. |
-| `--score KEY:MIN..MAX` | Khoảng điểm; có thể lặp lại và tất cả các khoảng phải khớp. |
-| `--all`, `--cursor`, `--page-size` | Kiểm soát phân trang danh sách. |
-| `--fields <csv>` | Trả về chỉ các trường được chọn. |
-| `--full-ids` | Hiển thị session ID đầy đủ. |
-| `--scores-full` | Hiển thị mỗi điểm trong đầu ra terminal. |
+| `--aggregate` | Hiển thị totals và per-score statistics thay vì individual evaluations. |
+| `--limit`, `-n <n>` | Maximum list rows. Default: `50`. |
+| `--since`, `--from`, `--to` | Select time range. |
+| `--env`, `--status`, `--agent-id`, `--session-id` | Narrow đến one exact value per filter. |
+| `--customer <value>` | Runs của sessions phục vụ một customer; `__none__` cho none. |
+| `--score KEY:MIN..MAX` | Score range; repeatable và tất cả ranges phải match. |
+| `--all`, `--cursor`, `--page-size` | Control list pagination. |
+| `--fields <csv>` | Return chỉ selected fields. |
+| `--full-ids` | Hiển thị complete session IDs. |
+| `--scores-full` | Hiển thị mọi score trong terminal output. |
+
+### Customers
+
+```text
+fp customers [OPTIONS]
+fp customers show <customer-id> [OPTIONS]
+fp customers status
+```
+
+Customers của riêng bạn, khi sessions của bạn đặt tên chúng ([customers](/vi/sessions/customer-accounts)). Cần `events:read` hoặc `evaluations:read`.
+
+| Option | Description |
+| --- | --- |
+| `--since`, `--from`, `--to` | Select time range. Default: 30 ngày trước. |
+| `--search <text>` | Match customer id hoặc name bạn đã đặt cho nó. |
+| `--sort <order>` | `recent` (last seen first, default) hoặc `sessions` (busiest first). |
+| `--limit`, `-n <n>` | Maximum customers. Default: `100`. |
+| `--env`, `--agent-id` | Chỉ sessions trong các environments này hoặc của agents này. |
+
+`show` in one customer's sessions, sessions với errors, open issues và agents phục vụ nó. `status` in payload fields nào được đọc, 7 ngày cuối cùng' coverage và history re-read.
 
 ### Errors
 
@@ -131,120 +269,123 @@ fp evals [OPTIONS]
 fp errors [OPTIONS]
 ```
 
-| Option | Mô tả |
+| Option | Description |
 | --- | --- |
-| `--aggregate` | Tóm tắt lỗi phù hợp thay vì liệt kê hàng. |
-| `--limit`, `-n <n>` | Tối đa hàng danh sách. Mặc định: `50`. |
-| `--since`, `--from`, `--to` | Chọn khoảng thời gian. |
-| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | Thu hẹp quần thể lỗi. |
-| `--search <text>` | Tìm kiếm văn bản payload; có thể lặp lại. |
-| `--order asc\|desc` | Thứ tự thời gian. |
-| `--all`, `--cursor`, `--page-size` | Kiểm soát phân trang danh sách. |
-| `--fields <csv>` | Trả về chỉ các trường được chọn. |
-| `--full-ids` | Hiển thị session ID đầy đủ. |
+| `--aggregate` | Summarize matching errors thay vì listing rows. |
+| `--limit`, `-n <n>` | Maximum list rows. Default: `50`. |
+| `--since`, `--from`, `--to` | Select time range. |
+| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | Narrow error population. |
+| `--search <text>` | Payload text search; repeatable. |
+| `--order asc\|desc` | Time order. |
+| `--all`, `--cursor`, `--page-size` | Control list pagination. |
+| `--fields <csv>` | Return chỉ selected fields. |
+| `--full-ids` | Hiển thị complete session IDs. |
 
-### Usage and filter values
+### Usage và filter values
 
-| Command | Mục đích |
+| Command | Purpose |
 | --- | --- |
-| `fp usage` | Hiển thị sử dụng cho cửa sổ đo lường hiện tại. |
-| `fp list envs` | Liệt kê các environment được quan sát. |
-| `fp list agents` | Liệt kê các agent ID được quan sát. |
-| `fp list event_types` | Liệt kê các event type. |
-| `fp list score_filters` | Liệt kê các khóa điểm đánh giá. |
-| `fp list models` | Liệt kê các tên mô hình. |
-| `fp list hooks` | Liệt kê các tên hook. |
-| `fp list tools` | Liệt kê các tên tool. |
-| `fp list error_types` | Liệt kê các loại lỗi. |
+| `fp usage` | Hiển thị usage cho current metering window. |
+| `fp list envs` | Liệt kê observed environments. |
+| `fp list agents` | Liệt kê observed agent IDs. |
+| `fp list event_types` | Liệt kê event types. |
+| `fp list score_filters` | Liệt kê evaluation score keys. |
+| `fp list models` | Liệt kê model names. |
+| `fp list hooks` | Liệt kê hook names. |
+| `fp list tools` | Liệt kê tool names. |
+| `fp list error_types` | Liệt kê error types. |
+| `fp list trigger_events` | Liệt kê hook trigger events. |
+| `fp list eval_envs` | Liệt kê environments với evaluation results. |
+| `fp list metric_keys` | Liệt kê evaluation metric keys. |
 
 ### Organizations
 
-| Command | Mục đích |
+| Command | Purpose |
 | --- | --- |
-| `fp orgs list` | Liệt kê các tổ chức có thể truy cập. |
-| `fp orgs switch [SLUG]` | Lưu một tổ chức hoạt động; nhắc khi bị bỏ qua. |
-| `fp orgs current` | Hiển thị tổ chức hoạt động. |
-| `fp orgs perms` | Hiển thị quyền hạn của bạn trong tổ chức hoạt động. |
+| `fp orgs list` | Liệt kê accessible organizations. |
+| `fp orgs switch [SLUG]` | Lưu active organization; prompts khi omitted. |
+| `fp orgs current` | Hiển thị active organization. |
+| `fp orgs perms` | Hiển thị permissions của bạn trong active organization. |
 
 ### API keys
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp keys list` | Liệt kê các kóa tổ chức. | `--show-id`; `--fields <csv>` |
-| `fp keys show NAME` | Hiển thị một kóa và các grant của nó. | — |
-| `fp keys create NAME` | Tạo một kóa và tiết lộ bí mật của nó một lần. | `--permission-set`; `--add`; `--remove` |
-| `fp keys update NAME` | Thay thế bộ quyền hoặc điều chỉnh grant. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp keys regenerate NAME` | Xoay bí mật và tiết lộ sự thay thế một lần. | `--yes`, `-y` |
-| `fp keys disable NAME` | Vĩnh viễn thu hồi một kóa. | `--yes`, `-y` |
+| `fp keys list` | Liệt kê organization keys. | `--show-id`; `--fields <csv>` |
+| `fp keys show NAME` | Hiển thị một key và its grants. | — |
+| `fp keys create NAME` | Tạo key và reveal its secret một lần. | `--permission-set`; `--add`; `--remove` |
+| `fp keys update NAME` | Replace permission set hoặc adjust grants. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp keys regenerate NAME` | Rotate secret và reveal replacement một lần. | `--yes`, `-y` |
+| `fp keys disable NAME` | Vĩnh viễn revoke một key. | `--yes`, `-y` |
 
-Token quyền sử dụng `resource:action`, chẳng hạn như `events:add`. Lặp lại `--add`, phân tách bằng dấu phẩy, hoặc sử dụng các hành động có dấu chấm như `events:read.add`.
+Permission tokens sử dụng `resource:action`, như `events:add`. Repeat `--add`, comma-separate tokens, hoặc sử dụng dotted actions như `events:read.add`.
 
 ### Queries
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp query list` | Liệt kê các truy vấn đã lưu. | `--show-id`; `--fields <csv>` |
-| `fp query show NAME` | Hiển thị một truy vấn. | — |
-| `fp query create NAME` | Lưu một truy vấn. | `--sql <text\|@file>`; `--description` |
-| `fp query update NAME` | Cập nhật hoặc đổi tên một truy vấn. | `--name`; `--sql`; `--description`; `--yes`, `-y` |
-| `fp query delete NAME` | Xóa một truy vấn đã lưu. | `--yes`, `-y` |
-| `fp query run [NAME]` | Chạy một truy vấn đã lưu hoặc SQL ad-hoc. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
-| `fp query schema [TABLE]` | Liệt kê các bảng có thể truy vấn hoặc kiểm tra một bảng. | — |
+| `fp query list` | Liệt kê saved queries. | `--show-id`; `--fields <csv>` |
+| `fp query show NAME` | Hiển thị một query. | — |
+| `fp query create NAME` | Lưu một query. | `--sql <text\|@file>`; `--description` |
+| `fp query update NAME` | Update hoặc rename một query. | `--name`; `--sql`; `--description`; `--yes`, `-y` |
+| `fp query delete NAME` | Xóa một saved query. | `--yes`, `-y` |
+| `fp query run [NAME]` | Chạy saved query hoặc ad-hoc SQL. | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
+| `fp query schema [TABLE]` | Liệt kê queryable tables hoặc inspect one table. | — |
 
 ### Users
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp users list` | Liệt kê các thành viên tổ chức. | `--active-only`; `--show-id` |
-| `fp users show EMAIL` | Hiển thị một thành viên và các grant của họ. | — |
-| `fp users create EMAIL` | Thêm một thành viên. | `--permission-set`; `--add`; `--remove` |
-| `fp users update EMAIL` | Thay đổi các grant của thành viên. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | Vô hiệu hóa đăng nhập. | `--yes`, `-y` |
-| `fp users enable EMAIL` | Kích hoạt lại đăng nhập. | `--yes`, `-y` |
+| `fp users list` | Liệt kê organization members. | `--active-only`; `--show-id` |
+| `fp users show EMAIL` | Hiển thị một member và their grants. | — |
+| `fp users create EMAIL` | Thêm một member. | `--permission-set`; `--add`; `--remove` |
+| `fp users update EMAIL` | Thay đổi member's grants. | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
+| `fp users disable EMAIL` | Xóa member từ organization này. Account và other organizations của họ không được touch; invite lại để đưa họ trở lại. | `--yes`, `-y` |
+| `fp users enable EMAIL` | Retired: Cloud bây giờ trả lời rằng removing một member không còn disable account, và để invite lại với `fp users create`. | `--yes`, `-y` |
 
 ### Settings
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp settings list` | Liệt kê các cài đặt tổ chức và giá trị hiện tại. | — |
-| `fp settings schema` | Hiển thị các giá trị và mô tả được chấp nhận. | — |
-| `fp settings set KEY` | Thay đổi cài đặt hiện có. | chính xác một trong `--value`, `--json-value`, `--file`; tùy chọn `--yes`, `-y` |
+| `fp settings list` | Liệt kê organization settings và current values. | — |
+| `fp settings schema` | Hiển thị accepted values và descriptions. | — |
+| `fp settings set KEY` | Thay đổi existing setting. | chính xác một trong `--value`, `--json-value`, `--file`; optional `--yes`, `-y` |
 
 ### Alerts
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp alerts list` | Liệt kê các quy tắc cảnh báo. | `--show-id` |
-| `fp alerts show NAME` | Hiển thị một cảnh báo. | — |
-| `fp alerts create NAME` | Tạo một cảnh báo. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
-| `fp alerts update NAME` | Cập nhật hoặc đổi tên một cảnh báo. | create options cộng với `--name`; `--yes`, `-y` |
-| `fp alerts delete NAME` | Xóa một cảnh báo. | `--yes`, `-y` |
-| `fp alerts test NAME` | Gửi thông báo kiểm tra. | `--channels`; `--yes`, `-y` |
+| `fp alerts list` | Liệt kê alert rules. | `--show-id` |
+| `fp alerts show NAME` | Hiển thị một alert. | — |
+| `fp alerts create NAME` | Tạo một alert. | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
+| `fp alerts update NAME` | Update hoặc rename một alert. | create options cộng `--name`; `--yes`, `-y` |
+| `fp alerts delete NAME` | Xóa một alert. | `--yes`, `-y` |
+| `fp alerts test NAME` | Gửi test notification. | `--channels`; `--yes`, `-y` |
 
-Độ nghiêm trọng cảnh báo là `info`, `warning`, và `critical`. Loại trigger là `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound`, và `per_event`. Khoảng thời gian đánh giá phải nằm trong khoảng 30 và 86.400 giây.
+Alert severities là `info`, `warning`, và `critical`. Trigger kinds là `metric_threshold`, `custom_sql`, `evaluation_score`, `eval_compound`, và `per_event`. Evaluation intervals phải nằm giữa 30 và 86,400 seconds.
 
 ### Audits
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
 | `fp audits list` | Liệt kê audits. | `--enabled-only`; `--show-id` |
-| `fp audits show NAME` | Hiển thị định nghĩa và trạng thái audit. | — |
-| `fp audits create NAME` | Tạo một audit và ngay lập tức xếp hàng lần chạy đầu tiên của nó. | Xem [create options](#audit-create-options). |
-| `fp audits edit NAME` | Thay thế cài đặt audit trong khi giữ lại các giá trị không được chỉ định. | create definition options; `--name`; `--yes`, `-y` |
-| `fp audits delete NAME` | Xóa một audit, findings của nó, và run history. | `--yes`, `-y` |
-| `fp audits run NAME` | Xếp hàng một lần chạy thủ công. | — |
+| `fp audits show NAME` | Hiển thị một audit definition và state. | — |
+| `fp audits create NAME` | Tạo một audit và immediately queue its first run. | Xem [create options](#audit-create-options). |
+| `fp audits edit NAME` | Replace audit settings trong khi retaining unspecified values. | create definition options; `--name`; `--yes`, `-y` |
+| `fp audits delete NAME` | Xóa một audit, its findings, và run history. | `--yes`, `-y` |
+| `fp audits run NAME` | Queue một manual run. | — |
 | `fp audits runs NAME` | Liệt kê run history. | `--limit`, `-n`; `--show-id` |
-| `fp audits context-show NAME` | Hiển thị brief và trạng thái tìm nạp URL tham chiếu. | — |
-| `fp audits context-set NAME` | Thay đổi brief hoặc URL tham chiếu. | `--text`; `--text-file`; `--url`; `--clear-urls` |
-| `fp audits context-refresh NAME` | Tái tìm nạp URL tham chiếu. | — |
+| `fp audits context-show NAME` | Hiển thị brief và reference URL fetch state. | — |
+| `fp audits context-set NAME` | Thay đổi brief hoặc reference URLs. | `--text`; `--text-file`; `--url`; `--clear-urls` |
+| `fp audits context-refresh NAME` | Re-fetch reference URLs. | — |
 | `fp audits findings` | Liệt kê findings. | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
-| `fp audits finding FINDING_ID` | Hiển thị một finding và bằng chứng của nó. | — |
-| `fp audits ack FINDING_ID` | Xác nhận một finding. | `--reason` |
-| `fp audits mute FINDING_ID` | Chặn một mẫu tái diễn. | `--reason`; `--yes`, `-y` |
-| `fp audits dismiss FINDING_ID` | Đánh dấu một mẫu không hành động được và chặn nó. | `--reason`; `--yes`, `-y` |
-| `fp audits resolve FINDING_ID` | Đánh dấu một finding đã sửa mà không có sự chặn trong tương lai. | `--yes`, `-y` |
-| `fp audits reopen FINDING_ID` | Trả một finding về hàng đợi trực tiếp và xóa sự chặn. | — |
-| `fp audits assign FINDING_ID` | Đặt chủ sở hữu finding. | required `--to <email>` |
+| `fp audits finding FINDING_ID` | Hiển thị một finding và its evidence. | — |
+| `fp audits ack FINDING_ID` | Acknowledge một finding. | `--reason` |
+| `fp audits mute FINDING_ID` | Suppress một recurring pattern. | `--reason`; `--yes`, `-y` |
+| `fp audits dismiss FINDING_ID` | Mark một pattern không actionable và suppress nó. | `--reason`; `--yes`, `-y` |
+| `fp audits resolve FINDING_ID` | Mark một finding fixed mà không future suppression. | `--yes`, `-y` |
+| `fp audits reopen FINDING_ID` | Return một finding đến live queue và clear suppression. | — |
+| `fp audits assign FINDING_ID` | Set finding owner. | required `--to <email>` |
 
 #### Audit create options
 
@@ -259,122 +400,126 @@ fp audits create checkout-reliability \
   --url https://runbooks.example.com/checkout
 ```
 
-| Option | Mô tả |
+| Option | Description |
 | --- | --- |
-| `--file <path>` | Dựa định nghĩa trên JSON, hoặc sử dụng `-` cho stdin. Cờ rõ ràng ghi đè các giá trị tệp. |
-| `--description <text>` | Nêu rõ câu hỏi lỗi hoặc mục đích. |
-| `--enabled` / `--disabled` | Bắt đầu lên lịch bật hoặc tắt. Mặc định: enabled. |
-| `--schedule-interval-secs <n>` | `3600`–`604800`. Mặc định: `86400`. |
-| `--schedule-anchor <timestamp>` | Giai đoạn UTC cố định ở dạng ISO 8601. Mặc định: 09:00 UTC tiếp theo. |
-| `--window-mode since_last\|fixed` | Tiếp tục sau cửa sổ được phân tích đầy đủ cuối cùng hoặc lặp lại kiểm tra một cửa sổ lăn. Mặc định: `since_last`. |
-| `--lookback-window-secs <n>` | `3600`–`7776000`. Mặc định: `604800`. |
-| `--scope '<json>'` | Lọc theo `environments`, `agent_ids`, hoặc các trường phạm vi được hỗ trợ khác. |
-| `--ignore-error-type <type>` | Loại trừ các loại lỗi; lặp lại hoặc phân tách bằng dấu phẩy. |
-| `--llm` / `--no-llm` | Bật hoặc tắt phân tích agentic. Mặc định: enabled. |
-| `--top-k <n>` | Giữ `1`–`500` findings. Mặc định: `50`. |
-| `--sensitivity low\|medium\|high` | Đặt độ nhạy báo cáo. Mặc định: `medium`. |
-| `--channels '<json>'` | Mảng kênh thông báo. |
-| `--text <brief>` | Brief nội tuyến, tối đa 8.192 ký tự. |
-| `--text-file <path>` | Đọc brief từ một tệp; loại trừ lẫn nhau với `--text`. |
-| `--url <https-url>` | Thêm tham chiếu HTTPS công khai; lặp lại lên tới năm lần. |
+| `--file <path>` | Base definition trên JSON, hoặc sử dụng `-` cho stdin. Explicit flags override file values. |
+| `--description <text>` | State failure question hoặc purpose. |
+| `--enabled` / `--disabled` | Start scheduling on hoặc off. Default: enabled. |
+| `--schedule-interval-secs <n>` | `3600`–`604800`. Default: `86400`. |
+| `--schedule-anchor <timestamp>` | Fixed UTC phase trong ISO 8601 form. Default: next 09:00 UTC. |
+| `--window-mode since_last\|fixed` | Continue sau last fully analyzed window hoặc repeatedly inspect rolling window. Default: `since_last`. |
+| `--lookback-window-secs <n>` | `3600`–`7776000`. Default: `604800`. |
+| `--scope '<json>'` | Filter bởi `environments`, `agent_ids`, hoặc other supported scope fields. |
+| `--ignore-error-type <type>` | Exclude error types; repeat hoặc comma-separate. |
+| `--llm` / `--no-llm` | Enable hoặc disable agentic analysis. Default: enabled. |
+| `--top-k <n>` | Retain `1`–`500` findings. Default: `50`. |
+| `--sensitivity low\|medium\|high` | Set reporting sensitivity. Default: `medium`. |
+| `--channels '<json>'` | Notification channel array. |
+| `--text <brief>` | Inline brief, maximum 8,192 characters. |
+| `--text-file <path>` | Read brief từ một file; mutually exclusive với `--text`. |
+| `--url <https-url>` | Add public HTTPS reference; repeat lên đến năm times. |
 
-Bao gồm context trong quá trình tạo khi lần chạy đầu tiên cần nó. Tạo commits định nghĩa và context cùng nhau trước khi lần chạy được xếp hàng bắt đầu.
+Bao gồm context trong creation khi first run cần nó. Creation commits definition và context cùng nhau trước khi queued run bắt đầu.
 
 <Note>
-  `fp audits run` là không đồng bộ. Poll `fp audits runs NAME` cho đến khi lần chạy mới nhất thành công hoặc thất bại trước khi đọc findings của nó.
+  `fp audits run` là asynchronous. Poll `fp audits runs NAME` cho đến khi latest run succeeds hoặc fails trước khi reading its findings.
 </Note>
 
 ### Issues
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp issues list` | Liệt kê issues. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
-| `fp issues count` | Đếm các trạng thái issue mở hoặc được chọn. | `--state` |
-| `fp issues show INCIDENT_ID` | Hiển thị chi tiết issue, nhận xét, người đăng ký, và hoạt động. | — |
-| `fp issues open` | Mở một issue thủ công hoặc liên kết cảnh báo. | required `--summary`; optional `--title`, `--alert-id`, `--severity` |
-| `fp issues ack INCIDENT_ID` | Xác nhận một issue. | — |
-| `fp issues assign INCIDENT_ID` | Thay thế những người được giao; bỏ qua tùy chọn để xóa. | repeatable `--assignee` |
-| `fp issues resolve INCIDENT_ID` | Giải quyết một issue. | `--yes`, `-y` |
-| `fp issues comment-list INCIDENT_ID` | Liệt kê nhận xét. | — |
-| `fp issues comment-add INCIDENT_ID` | Thêm một nhận xét. | chính xác một trong `--body`, `--file` |
-| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | Xóa một nhận xét. | `--yes`, `-y` |
-| `fp issues subscribers INCIDENT_ID` | Liệt kê người đăng ký. | — |
-| `fp issues subscribe INCIDENT_ID` | Đăng ký chính mình hoặc một người điều hành khác. | `--email` |
-| `fp issues unsubscribe INCIDENT_ID` | Loại bỏ một đăng ký. | `--email` |
+| `fp issues list` | Liệt kê issues. Archived issues ẩn trừ khi `--archived only` hoặc `all`. | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id`; filters `--agent-id`, `--env`, `--machine`, `--source`, `--audit-id`, `--assignee` (email, `me`, `unassigned`), `--archived`, `--search`, `--since` |
+| `fp issues count` | Count open hoặc selected issue states. | `--state`; `--alert-id`; same filters như `list` |
+| `fp issues show INCIDENT_ID` | Hiển thị issue details, comments, subscribers, và activity. | — |
+| `fp issues open` | Mở một manual hoặc alert-linked issue. | required `--summary`; optional `--title`, `--alert-id`, `--severity` |
+| `fp issues ack INCIDENT_ID` | Acknowledge một issue. | — |
+| `fp issues assign INCIDENT_ID` | Replace assignees; omit option để clear chúng. | repeatable `--assignee` |
+| `fp issues resolve INCIDENT_ID` | Resolve một issue: vấn đề được fixed. A recurring audit finding reopens nó. | `--yes`, `-y` |
+| `fp issues close INCIDENT_ID` | Close một issue: bạn hoàn tất nó, fixed hoặc không. A recurrence không reopen nó. | `--yes`, `-y` |
+| `fp issues archive INCIDENT_ID` | Take một issue off board mà không changing cách nó ended. | — |
+| `fp issues unarchive INCIDENT_ID` | Put một archived issue trở lại board. | — |
+| `fp issues clear` | Close và archive một audit's open issues và resolve findings đằng sau chúng. Các cleared issues vẫn closed; một pattern recurs mở một new issue. Command lấy exactly một trong `--audit`, `--all-audits` hoặc `--everything`, nhưng FailproofAI Cloud bây giờ chỉ chấp nhận `--audit` và trả lời hai wider scopes với `422`. | `--audit` (hoặc `--all-audits`, `--everything`); `--dry-run`; `--yes`, `-y` |
+| `fp issues comment-list INCIDENT_ID` | Liệt kê comments. | — |
+| `fp issues comment-add INCIDENT_ID` | Thêm một comment. | chính xác một trong `--body`, `--file` |
+| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | Xóa một comment. | `--yes`, `-y` |
+| `fp issues subscribers INCIDENT_ID` | Liệt kê subscribers. | — |
+| `fp issues subscribe INCIDENT_ID` | Subscribe chính bạn hoặc một operator khác. | `--email` |
+| `fp issues unsubscribe INCIDENT_ID` | Xóa một subscription. | `--email` |
 
-Trạng thái issue hợp lệ là `firing`, `acknowledged`, và `resolved`. Độ nghiêm trọng issue độc lập là `info`, `warning`, và `critical`.
+Issues được gọi là **insights** trong Cloud dashboard (**analyse → insights**). Valid issue states là `firing`, `acknowledged`, `resolved`, và `closed`. Standalone issue severities là `info`, `warning`, và `critical`.
 
-### Cloud assistant
+### Failproof agent
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp agent health` | Kiểm tra tính khả dụng và cấu hình của assistant. | — |
-| `fp agent models` | Liệt kê các mô hình assistant có sẵn. | — |
-| `fp agent chats` | Liệt kê các trò chuyện đã lưu. | — |
-| `fp agent ask [MESSAGE]` | Bắt đầu hoặc tiếp tục một trò chuyện; đọc stdin khi tin nhắn bị bỏ qua. | `--chat`; `--model`; `--page-context` |
-| `fp agent show CHAT_ID` | Hiển thị một cuộc trò chuyện đã lưu. | — |
-| `fp agent rename CHAT_ID` | Đổi tên một cuộc trò chuyện. | required `--title` |
-| `fp agent delete CHAT_ID` | Xóa một cuộc trò chuyện. | `--yes`, `-y` |
+| `fp agent health` | Check failproof agent's availability và configuration. | — |
+| `fp agent models` | Liệt kê available models cho failproof agent. | — |
+| `fp agent chats` | Liệt kê saved chats. | — |
+| `fp agent ask [MESSAGE]` | Start hoặc continue một chat; reads stdin khi message omitted. | `--chat`; `--model`; `--page-context`; `--approve` |
+| `fp agent show CHAT_ID` | Hiển thị một saved conversation. | — |
+| `fp agent rename CHAT_ID` | Rename một conversation. | required `--title` |
+| `fp agent delete CHAT_ID` | Xóa một conversation. | `--yes`, `-y` |
 
 ### Policies
 
-Phiên bản policy được quản lý bởi cloud. **Session-only** — mỗi lệnh ở đây thoát với mã `2` dưới một API key, trước bất kỳ yêu cầu nào, vì đây là các tuyến ghi root-only được cố ý loại bỏ khỏi `/v1`.
+Cloud-managed policy versions. **Session-only** — mọi command ở đây exit `2` dưới một API key, trước bất kỳ request nào, bởi vì đây là root-only write routes cố ý absent từ `/v1`.
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp policies list` | Liệt kê các phiên bản policy. | `--json` |
-| `fp policies show POLICY_ID` | Hiển thị một policy, với mã nguồn của nó. | — |
-| `fp policies publish NAME PATH` | Tạo một phiên bản từ `.mjs` cục bộ. | `--description`; `--no-verify` |
-| `fp policies enable POLICY_ID` | Thêm nó trở lại mỗi deployment nó được loại bỏ, tạo ra một thế hệ mới trên mỗi cái. | `--yes`, `-y` |
-| `fp policies disable POLICY_ID` | Loại bỏ nó khỏi mỗi deployment mang nó, tạo ra một thế hệ mới trên mỗi cái. | `--yes`, `-y` |
-| `fp policies delete POLICY_ID` | Xóa một phiên bản policy. | `--yes`, `-y` |
-| `fp policies test PATH` | Chạy một policy cục bộ chống lại bối cảnh tổng hợp. Áp dụng bộ lọc `match` của mỗi policy, vì vậy bộ không bao gồm sự kiện/tool được cung cấp sẽ được báo cáo `skipped` thay vì được chạy. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | Dự thảo một policy với assistant. Cần `policies:write`. | — |
+| `fp policies list` | Liệt kê policy versions, với mỗi một's kind (`regex`, `jev`, `both`) và Jev check names. | `--json` |
+| `fp policies show POLICY_ID` | Hiển thị một policy, với its source và its Jev checks. | — |
+| `fp policies publish NAME [PATH]` | Mint một version: JavaScript (`regex`, default), Jev checks từ một JSON file của declarations (`jev`), hoặc both, nơi JavaScript reviewable bởi its own checks. | `--kind`; `--source`; `--semantic`; `--description`; `--no-verify` |
+| `fp policies enable POLICY_ID` | Add nó trở lại mọi deployment nó được removed từ, minting một new generation trên mỗi. | `--yes`, `-y` |
+| `fp policies disable POLICY_ID` | Remove nó từ mọi deployment carrying nó, minting một new generation trên mỗi. | `--yes`, `-y` |
+| `fp policies delete POLICY_ID` | Xóa một policy version. | `--yes`, `-y` |
+| `fp policies test PATH` | Run một policy locally lại một synthetic context. Applies mỗi policy's `match` filter, vì vậy một không cover given event/tool được reported `skipped` thay vì run. | `--event`; `--tool`; `--command`; `--file`; `--expect` |
+| `fp policies compose PROMPT` | Draft một policy với failproof agent; theo default nó chỉ in draft. Cần `policies:write`. | `--out`; `--publish POLICY_ID` |
 
 ### Fleet
 
-Những máy nào chạy những policy nào. **Session-only**, lý do tương tự như trên.
+Machines nào chạy policies nào. **Session-only**, same reason như trên.
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp fleet list` | Liệt kê các máy đã đăng ký và thế hệ deployment của chúng. | — |
-| `fp fleet show MACHINE_ID` | Bộ policy mà một máy hiện đang chạy. | — |
-| `fp fleet deploy MACHINE_ID` | **Thay thế toàn bộ bộ policy của máy.** In kế hoạch và chỉ hỏi trên terminal tương tác không có `--json`. | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
-| `fp fleet diff MACHINE_ID` | So sánh một máy chống lại một deployment khác. | — |
-| `fp fleet history MACHINE_ID` | Deployments trong quá khứ cho một máy. | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | Phục hồi bộ policy của một thế hệ trong quá khứ, là một thế hệ mới. | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID` | Đặt cho một máy một tên có thể đọc được. | required `--name` |
+| `fp fleet list` | Liệt kê enrolled machines và their deployment generation. | — |
+| `fp fleet show MACHINE_ID` | Policy set một machine hiện chạy, Jev mode FailproofAI Cloud derived từ nó, và policy errors nó reported. | — |
+| `fp fleet deploy MACHINE_ID` | **Replaces toàn bộ machine's policy set.** In plan và ask chỉ trên interactive terminal mà không có `--json`. Jev on cho một machine trong khi một `jev` hoặc `both` policy deployed đến nó; trial một với `:observe`. | `--add`; `--remove`; `--set`; `--target POLICY=INTEGRATION[/agt_ID]` (scope một assignment đến một integration hoặc một agent; repeat để OR); `--all-agents POLICY` (clear scope đó); `--create`; `--yes`, `-y` |
+| `fp fleet diff MACHINE_ID` | Compare một machine lại một khác deployment. | — |
+| `fp fleet history MACHINE_ID` | Quá khứ deployments cho một machine, với Jev mode mỗi một had. | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | Reinstate một quá khứ generation's policy set như một new generation. | `--yes`, `-y` |
+| `fp fleet rename MACHINE_ID LABEL` | Cho một machine một readable name. Cần `policies:write`. | — |
 
 ### Guardrails
 
-Enforcement thực sự làm gì. **Session-only**, lý do tương tự như trên.
+Enforcement thực tế did. **Session-only**, same reason như trên.
 
-| Command | Mục đích | Options |
+| Command | Purpose | Options |
 | --- | --- | --- |
-| `fp guardrails summary` | Phạm vi bao phủ, tổng số bị chặn/được đánh giá, một sparkline từ chối, và bảng mỗi policy. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
-| `fp guardrails timeline` | Quyết định xếp thành nhóm trên cửa sổ, tổng hợp trên mọi nguồn policy. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails summary` | Coverage, blocked/evaluated totals, một deny sparkline, và per-policy table. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
+| `fp guardrails timeline` | Decisions bucketed qua window, summed across mọi policy source. | `--since` (`1h`, `6h`, `24h`, `7d`); `--machine` |
 
 ## Global flags
 
-| Flag | Mô tả |
+| Flag | Description |
 | --- | --- |
-| `--json` | Phát ra JSON có thể đọc được bởi máy. |
-| `--base-url <url>` | Sử dụng một dashboard tự lưu trữ hoặc phát triển. |
-| `--org <slug>` | Chọn một tổ chức cho lần gọi này. |
-| `--token <token>` | Ghi đè token phiên người dùng đã lưu. |
-| `--api-key <key>` | Xác thực tự động bằng API key; không bao giờ lưu. |
-| `--timeout <seconds>` | HTTP timeout; phải là dương. Mặc định: `30`. |
-| `--quiet`, `-q` | Chặn đầu ra trạng thái trên stderr. |
-| `--no-color` | Vô hiệu hóa đầu ra có màu. |
-| `--insecure` / `--secure` | Vô hiệu hóa hoặc khôi phục xác minh chứng chỉ TLS. |
-| `--version` | In phiên bản và thoát. |
-| `--help`, `-h` | Hiển thị trợ giúp. |
+| `--json` | Emit machine-readable JSON. Errors bao gồm failed request's `request_id`. |
+| `--base-url <url>` | Sử dụng self-hosted hoặc development dashboard. Nó phải là `https://`; plain `http://` chỉ accepted cho `localhost` và loopback addresses. |
+| `--org <slug>` | Select một organization cho invocation này. |
+| `--token <token>` | Override saved user-session token. |
+| `--api-key <key>` | Authenticate automation với một API key; không bao giờ saved. |
+| `--timeout <seconds>` | HTTP timeout; phải positive. Default: `30`. |
+| `--quiet`, `-q` | Suppress status output trên stderr. |
+| `--no-color` | Disable colored output. |
+| `--insecure` / `--secure` | Disable hoặc restore TLS certificate verification. |
+| `--version` | In unboxed version và exit. |
+| `--help`, `-h` | Hiển thị help. |
 
-`--api-key` dành cho tự động hóa. Đăng nhập, chuyển đổi tổ chức, và lệnh assistant yêu cầu một phiên người dùng.
+`--api-key` được dùng cho automation. Login, organization switching, và failproof agent commands yêu cầu user session.
 
 ## Environment variables
 
-| Variable | Tương đương hoặc mục đích |
+| Variable | Equivalent or purpose |
 | --- | --- |
 | `FP_DASHBOARD_URL` | `--base-url` |
 | `FP_ORG` | `--org` |
@@ -382,18 +527,18 @@ Enforcement thực sự làm gì. **Session-only**, lý do tương tự như tr�
 | `FP_API_KEY` | `--api-key` |
 | `FP_JSON` | `--json` |
 | `FP_INSECURE` | `--insecure` |
-| `FP_HOME` | Chuyển vị trí thư mục cấu hình CLI (mặc định `~/.failproofai/fpcli`). |
-| `FP_ANALYTICS_DISABLED` hoặc `DO_NOT_TRACK` | Vô hiệu hóa phân tích CLI ẩn danh. |
-| `NO_COLOR` | Vô hiệu hóa đầu ra có màu. |
+| `FP_HOME` | Relocate CLI configuration directory (default `~/.failproofai/fpcli`). |
+| `FP_ANALYTICS_DISABLED` hoặc `DO_NOT_TRACK` | Disable anonymous CLI analytics. |
+| `NO_COLOR` | Disable colored output. |
 
-Cờ rõ ràng ghi đè các biến môi trường, ghi đè cấu hình đã lưu. Ở chế độ API-key, chọn tenant rõ ràng với `--org` hoặc `FP_ORG`.
+Explicit flags override environment variables, nào override saved configuration. Trong API-key mode, select tenant rõ ràng với `--org` hoặc `FP_ORG`.
 
 <Warning>
-  Các cách viết `AGENTEYE_*` của các biến này **không được `fp` đọc** và không bao giờ được — CLI khai báo `FP_*` (`fp_cli/app.py`), và một biến không xác định không phải là lỗi. Đặt `AGENTEYE_DASHBOARD_URL` không chuyển hướng CLI; nó được bỏ qua và lệnh im lặng chạy chống lại dashboard đã lưu.
+  `AGENTEYE_*` spellings của những cái này là **không được đọc bởi `fp`** và không bao giờ được — CLI khai báo `FP_*` (`fp_cli/app.py`), và một unknown variable không phải là error. Setting `AGENTEYE_DASHBOARD_URL` không retarget CLI; nó bị ignored và command im lặng chạy lại saved dashboard thay thế.
 
   `AGENTEYE_HOME` và `AGENTEYE_ENVIRONMENT` vẫn tồn tại, nhưng chúng thuộc về **collector và telemetry SDK**, không phải CLI này.
 </Warning>
 
 <Warning>
-  Các lệnh xóa, thu hồi, chặn, giải quyết, hoặc thay thế cấu hình sẽ nhắc theo mặc định. Chỉ sử dụng `--yes` sau khi xác minh tổ chức hoạt động và mục tiêu.
+  Commands delete, revoke, suppress, resolve, hoặc replace configuration prompt theo mặc định. Sử dụng `--yes` chỉ sau khi verifying active organization và target.
 </Warning>

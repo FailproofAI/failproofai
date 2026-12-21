@@ -1,26 +1,26 @@
 ---
 title: "דוחות עצמיים"
-description: "תן לסוכנים שלך לספר לך מתי הם תקועים: לולאה, אישורים שבורים, הקשר חסר, או בקשה שהם לא יכולים לבצע."
+description: "תן לסוכנים שלך לספר לך מתי הם תקועים: לולאה, הרשאה שבורה, הקשר חסר, או בקשה שהם לא יכולים לעשות."
 icon: "flag"
 ---
 
-Self Reports נותן לכל סוכן כלי נוסף אחד, `report`. סוכן שחסום ולא יכול להתקדם בכוחות עצמיו קורא לו עם קטגוריה וجملה עובדתית אחת. Failproof AI מתעד את הקריאה כאירוע `self_report` בהפעלה של הסוכן, והכלי משיב `Recorded.`.
+Self Reports נותן לכל סוכן כלי נוסף אחד, `report`. סוכן שחסום ולא יכול להתקדם בעצמו קורא לו עם קטגוריה וجملה עובדתית אחת. Failproof AI מתעד את הקול כאירוע `self_report` בהפעלה של הסוכן, והכלי משיב `Recorded.`.
 
-דוח לעולם לא משחרר את הסוכן ולעולם לא משנה החלטה. אחר כך הסוכן עובד סביב הבעיה או מספר למשתמש מה חוסם אותו. אף מדיניות לא יכולה לחסום או לכתוב מחדש דוח: hook של failproofai מאפשר את הקריאה לפני כל מדיניות, השהיית הפעלה, או ביקורת Jev.
+דוח לעולם לא משחרר את הסוכן ולעולם לא משנה החלטה. לאחר מכן הסוכן עובד סביב הבעיה או מספר למשתמש מה חוסם אותו. לא ניתן לחסום דוח או לשכתב אותו: hook של failproofai מאפשר את הקול לפני כל מדיניות, השהייה של הפעלה, או בדיקת Jev.
 
-## היכן מופיעים הדוחות
+## היכן מופיעים דוחות
 
-דוחות הם פנימיים לארגון שלך. בענן Failproof AI, דוח מופיע בציר הזמן של הפעלה של הסוכן, בנקודה שבה הסוכן עשה זאת, וב-event `self_report` עצמו. סוכן הביקורת בענן תמיד רואה דוחות כשהוא קורא את תמליל ההפעלה. אין עמוד Self Reports נפרד: מה שהענן משמר עבור Self Reports היא הקטגוריות שלו, ההנחיות, והעיתוי.
+דוחות הם פנימיים לארגון שלך. ב-Failproof AI Cloud, דוח מופיע בציר הזמן של הפעלה של הסוכן, בנקודה בה ביצע אותו הסוכן, ובאירוע `self_report` עצמו. סוכן ביקורת ענן Failproof AI תמיד רואה דוחות כאשר הוא קורא תמליל של הפעלה. אין עמוד Self Reports נפרד: מה שהענן שומר על Self Reports הוא הקטגוריות, ההנחיות והתראות שלו.
 
-## פעיל כברירת מחדל
+## מופעל כברירת מחדל
 
-Self Reports פעיל ברגע שמתקינים את failproofai. `failproofai policies --install` ו-`failproofai config` רושמים את שרת ה-MCP `failproofai_local` בכל סוכן שהם מתקינים hooks עבורו, וכותבים `~/.failproofai/self-report.json` עם הקטגוריות הברירת מחדל כך שכל קורא רואה את אותן הגדרות.
+Self Reports מופעל ברגע שmailproofai מותקן. `failproofai policies --install` ו-`failproofai config` רושמים את שרת `failproofai_local` MCP בכל סוכן שהם מתקינים hooks עבורו, וכותבים `~/.failproofai/self-report.json` עם הקטגוריות ברירת המחדל כך שכל קורא רואה את אותן הגדרות.
 
 <Tabs>
   <Tab title="Failproof AI Cloud">
-    במחשב המחובר ל-Failproof AI Cloud, Self Reports תמיד פעיל ולא ניתן להשבית. `failproofai self-report enable` ו-`disable` מסרבים שם, ומחשב שהשבית זאת הוא פעיל שוב ברגע שהוא מתחבר.
+    במכונה המחוברת ל-Failproof AI Cloud, Self Reports תמיד מופעל ולא ניתן לכבות אותו. `failproofai self-report enable` ו-`disable` מסרבים שם, ומכונה שכיבתה אותה מופעלת שוב ברגע שהיא מתחברת.
 
-    הקטגוריות וההנחיות מגיעות מהארגון שלך. `failproofaid` כותב אותן ל-`~/.failproofai/self-report.json` בהקפה על המדיניות שלו ומוסיף את שרת ה-MCP `failproofai_local` לכל סוכן שיש לו failproofai hooks. עד להקפה הראשונה אחרי התחברות, הקטגוריות של ברירת המחדל חלות. הקובץ קשור לרישום שההקפה שלו כתבה אותו: אחרי שהמחשב עובר לארגון אחר, או מתחבר מחדש עם token חדש, הערכים של ברירת המחדל חלים עד שהערכים שלהם הם כתובים.
+    הקטגוריות וההנחיות מגיעות מהארגון שלך. `failproofaid` כותב אותם ל-`~/.failproofai/self-report.json` בסקר המדיניות שלו ומוסיף את שרת `failproofai_local` MCP לכל סוכן שיש לו failproofai hooks. עד לבדיקה הראשונה לאחר התחברות, הקטגוריות ברירת המחדל חלות. הקובץ קשור לרישום שהסקר שלו כתב אותו: לאחר שהמכונה עוברת לארגון אחר, או מתחברת מחדש עם אסימון חדש, הערכים ברירת המחדל חלים עד שנכתבים שלהם של הרישום החדש.
   </Tab>
   <Tab title="Local (open source)">
     ```bash
@@ -30,138 +30,138 @@ Self Reports פעיל ברגע שמתקינים את failproofai. `failproofai p
     failproofai self-report test --agent claude
     ```
 
-    ללא קובץ הגדרות וללא בלוק `selfReport` ב-`~/.failproofai/config.json`, Self Reports פעיל עם הקטגוריות של ברירת המחדל.
+    ללא קובץ הגדרות וללא בלוק `selfReport` ב-`~/.failproofai/config.json`, Self Reports מופעל עם הקטגוריות ברירת המחדל.
 
-    `failproofai self-report disable` משבית זאת. זה כותב `enabled: false` לבלוק `selfReport` של `~/.failproofai/config.json` וב-`~/.failproofai/self-report.json`, והוא מסיר את הערכים של MCP מכל סוכן. הקטגוריות שלך מחוזקות לפעם הבאה. סוכן שכבר פועל שומר את הכלי שהוא טען, אבל מאז קריאות שלו מורשות ולא מוקלטות. `enabled: false` מפורש תמיד ניצח: התקנה מאוחרת יותר משאירה זאת כבוי.
+    `failproofai self-report disable` כובה אותה. זה כותב `enabled: false` לבלוק `selfReport` של `~/.failproofai/config.json` ול-`~/.failproofai/self-report.json`, והוא מסיר את ערכי MCP מכל סוכן. הקטגוריות שלך נשמרות לפעם הבאה. סוכן שכבר פועל שומר על הכלי שהוא טען, אך מאותה נקודה והלאה קריאות שלו מורשות ולא מתועדות. `enabled: false` מפורש תמיד ינצח: התקנה מאוחרת יותר משאירה אותה כבויה.
 
-    `failproofai self-report enable` משבית זאת בחזרה ורשם את שרת ה-MCP שוב. כדי להחליף את הקטגוריות של ברירת המחדל, העבר `--categories-file <file>`, רשימת JSON של `{name, description}`. כדי להוסיף הוראות לתיאור הכלי, העבר `--guidance "<text>"`.
+    `failproofai self-report enable` כובה אותה בחזרה ורושמת את שרת MCP שוב. כדי להחליף את הקטגוריות ברירת המחדל, העבר `--categories-file <file>`, רשימת JSON של `{name, description}`. כדי להוסיף הוראות לתיאור הכלי, העבר `--guidance "<text>"`.
 
-    `test` שולח דוח אחד מקצה לקצה כסוכן שאתה מנהל ומציג היכן הוא נחת.
+    `test` שולח דוח אחד מקצה לקצה כסוכן בשם ומראה היכן הוא הגיע.
   </Tab>
 </Tabs>
 
-במחשב שאינו מחובר, קובץ הגדרות שלא ניתן להנתח נחשב כבוי, כך שקובץ שבור לעולם לא מתחיל הקלטה. הרץ `failproofai self-report enable` או `disable` כדי לכתוב אותו שוב.
+במכונה שלא מחוברת, קובץ הגדרות שלא ניתן לנתח נחשב כנכבוי, כך שקובץ שבור לעולם לא מתחיל הקלטה. הרץ `failproofai self-report enable` או `disable` כדי לכתוב אותו שוב.
 
 ## קטגוריות
 
-רשימה משלה של ארגון מחליפה את אלה לחלוטין. שמות הם אותיות קטנות, ספרות וקווים תחתונים; רשימה מחזיקה 1 עד 32 קטגוריות.
+רשימה משלך של ארגון מחליפה את אלה לחלוטין. שמות הם אותיות קטנות, ספרות וקווים תחתונים; רשימה מחזיקה 1 עד 32 קטגוריות.
 
-| Category | התיאור המוצג לסוכן |
+| קטגוריה | תיאור המוצג לסוכן |
 | --- | --- |
-| `looping` | אתה ממשיך לחזור על אותם או שלבים מעגליים מבלי להתקדם. |
+| `looping` | אתה ממשיך חוזר על אותם או שלבים מעגליים ללא התקדמות. |
 | `cannot_do_request` | המשתמש ביקש משהו שאתה לא יכול לעשות כאן: יכולת חסרה, כלי או הרשאה, או זה אפשרי רק על ידי הונאה. |
-| `invalid_tool_or_credential` | כלי, שרת MCP, תוסף, מפתח API או token שאתה צריך שבור, לא חוקי, פג תוקף או נדחה. |
-| `missing_context` | מידע או גישה שאתה צריך חסרה ואתה לא יכול לקבל זאת בעצמך. לא לשאלות הבהרה רגילות. |
-| `repeated_tool_failure` | כלי או command נכשל בכמה ניסיונות ברורים ומחסום אותך. טעות אחת לא מספיקה. |
-| `task_failure` | אתה באמת ניסית ולא הצלחת להשלים את המשימה, או משהו אחר חוסם אותך שלא קטגוריה אחרת מתארת. לא עבור סירובים או בלוקי מדיניות. |
+| `invalid_tool_or_credential` | כלי, שרת MCP, תוסף, מפתח API או אסימון שאתה צריך שבור, לא חוקי, פג תוקף או נדחה. |
+| `missing_context` | מידע או גישה שאתה צריך חסרים ואתה לא יכול להשיג אותם בעצמך. לא לשאלות הבהרה רגילות. |
+| `repeated_tool_failure` | פקודה או כלי נכשל בכמה ניסיונות ברורים שונים וחוסם אותך. שגיאה בודדת אינה מספיקה. |
+| `task_failure` | באמת ניסית ולא הצלחת להשלים את המשימה, או משהו אחר חוסם אותך שלא תיאור קטגוריה אחרת. לא לסירובים או בלוקים של מדיניות. |
 
-דוח תמיד מוגש תחת קטגוריה ברשימה. קטגוריה חסרה, איות שגוי קרוב כמו `Invalid Tool Or Credential`, או שם שאינו ברשימה מתואם לשם המופיע שהוא מתקבל, אחרת לקטגוריה הראשונה ברשימה שמילות המפתח שלה מופיעות בקטגוריה או בפירוט (token חסר או 401 הוא `invalid_tool_or_credential`, הולך בעיגול הוא `looping`), אחרת ל-`task_failure`, או לקטגוריה הראשונה של רשימה ללא זה. הפירוט מנותק ל-2,000 תווים (נקודות קוד Unicode, כך שאימוג'י או תו אחר מחוץ ל-Basic Multilingual Plane נספר פעם אחת ולעולם לא מתפצל), ולעולם לא באמצע מילה: כשהחתך נוחת בתוך אחד, המילה כולה הולכת, כך שtoken ארוך או מפתח הפועל מעבר לחתך לעולם לא נשמר בחלקו, שבו ביטול הקניון כבר לא יכול להכיר בו. פירוט שהוא מילה אחת יותר מזה קורא `[detail cut]`. סוכן הקורא לכלי ללא טעינת סכימה שלו לפעמים מנחש את שמות הטיעונים, כך שכאשר `detail` חסר או ריק, ה-first non-empty של `summary`, `sentence`, `message`, `description`, `reason`, `text` ו-`details` מוקלט במקום, וכאשר `category` הוא, `type` או `kind`. טיעונים לא ידועים אחרים מתעלמים; קריאה לעולם לא נדחית.
+דוח תמיד מתועד תחת קטגוריה ברשימה. קטגוריה חסרה, כמעט קצה כמו `Invalid Tool Or Credential`, או שם שלא רשום מתייחסים לשם ברשימה שהוא מנרמל אליו, אחרת לקטגוריה הראשונה ברשימה שמילות המפתח שלה מופיעות בקטגוריה או בפירוט (חסר אסימון או 401 הוא `invalid_tool_or_credential`, הולך בעיגולים הוא `looping`), אחרת ל-`task_failure`, או לקטגוריה הראשונה של רשימה ללא אלו. הפירוט מחובר ל-2,000 תווים (נקודות קוד Unicode, כך שEmoji או דמות אחרת מחוץ למישור הרב-לשוני הבסיסי נספרת פעם אחת ולעולם לא מתפצלת), ולעולם לא באמצע מילה: כאשר החיתוך נוחת בתוך אחד, המילה כולה הולכת, כך שאסימון ארוך או מפתח הפועל מעבר לחיתוך לעולם לא נשמר בחלק, שם ניתוק קול כבר לא יכול להכיר אותו. פירוט שהוא מילה בודדת יותר מזה קורא `[detail cut]`. סוכן שקורא לכלי ללא טעינת הסכימה שלו לפעמים מנחש את שמות הטיעונים, כך שכאשר `detail` חסר או ריק, ראשון שאינו ריק של `summary`, `sentence`, `message`, `description`, `reason`, `text` ו-`details` מתועד במקום זה, וכאשר `category` הוא, `type` או `kind`. ארגומנטים לא ידועים אחרים מתעלמים; קול לעולם לא נדחה.
 
-## תמיכה סוכן
+## תמיכת סוכן
 
-failproofai רושם שרת MCP אחד, בשם `failproofai_local`, בהגדרות MCP ברמת המשתמש של כל סוכן, למעט Pi, Hermes ו-OpenClaw, שהכלי שלו מגיע מהרחבה משלו של failproofai או תוסף (ראה למטה). סוכנים רואים את הכלי כ-`mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) או `failproofai_local__report` (OpenClaw, Goose). השם אינו `failproofai`, שהוא שם שה[שער Cloud MCP](/he/reference/mcp) בדרך כלל מתווסף תחתיו, כך ששניים קיימים; אף כלי של שרת בשם `failproofai` אינו עובר דרך המדיניויות שלך, בעלות הכלל של כל סוכן. כל ערך מריץ `failproofai mcp --agent <agent>` על stdio. Claude Code ו-Codex השתמשו להצביע על שרת הדיימון המקומי, `http://127.0.0.1:4319/mcp`, בעוד ש-hooks שלהם היו רצים, אך הערך לכל משתמש ופרויקט יכול להשבית את ה-hooks (`disableAllHooks` ב-`.claude/settings.local.json`), וזה endpoint לא מתעד דבר עבור סוכן שהחוק שלו מתעד, כך שדוחות של פרויקט כזה הועלמו. על stdio שרת מתעד כל דוח שהחוק לא עשה (ראה [כאשר ה-hooks לא פועלים](#when-the-hooks-do-not-run)), וכל דוח של סוכן אחר מתעד על ידי השרת, שצריך את ספרית העבודה של הסוכן כדי למצוא את ההפעלה (ראה למטה). כל ערך מסומן כשל failproofai, כך הסרתו לעולם לא נוגעת בשרת שהוספת.
+failproofai רושם שרת MCP אחד, בשם `failproofai_local`, בהגדרות MCP ברמת המשתמש של כל סוכן, למעט Pi, Hermes ו-OpenClaw, שהכלי שלהם מגיע מהתוסף או התוסף שלfailproofai (ראה למטה). סוכנים רואים את הכלי כ-`mcp__failproofai_local__report` (Claude Code, Codex, Factory, Devin, Pi), `failproofai_local_report` (OpenCode), `mcp_failproofai_local_report` (Hermes, Antigravity) או `failproofai_local__report` (OpenClaw, Goose). השם אינו `failproofai`, שהוא השם שהשער MCP של ענן בדרך כלל מתווסף תחתיו, כך שהשניים קיימים לצד זה; לא כלי של שרת בשם `failproofai` עובר לעולם דרך מדיניות שלך, בעל כלי כלשהו של סוכן. כל ערך מריץ `failproofai mcp --agent <agent>` על stdio. Claude Code ו-Codex השתמשו בעבר בנקודה בשרת המקומי של daemon, `http://127.0.0.1:4319/mcp`, בעוד שה-hooks שלהם היו יפעלו, אך הערך הוא לכל משתמש ופרויקט יכול לכבות את ה-hooks (`disableAllHooks` ב-`.claude/settings.local.json`), וקצה זה לא מתעד דבר לסוכן שהחטיבה שלו מתעדת, כך שדוחות בפרויקט כזה הואבדו. על stdio השרת מתעד כל דוח שהחטיבה לא עשתה (ראה [כאשר ה-hooks לא פועלים](#when-the-hooks-do-not-run)), וכל דוח של סוכן אחר מתועד על ידי השרת, הדורש את ספריית העבודה של הסוכן כדי למצוא את ההפעלה (ראה למטה). כל ערך מסומן כשל failproofai, כך שהסרתו לעולם לא נוגעת בשרת שהוספת.
 
-ה-sync כותב את פקודת stdio כ-`failproofai` שמותקנת ב-npm ליד הדיימון של Node, כך שהוא מוצא אותו גם תחת `PATH` משלו של השירות, וכאשר זה לא יכול לעדכן סוכן, יומן הדיימון מנהל את השם של הסוכן והסיבה. כאשר הדיימון מתחיל, זה מריץ מחדש `failproofai self-report sync`. ערך HTTP שגרסה קודמת כתבה מועבר ל-stdio על ידי ה-sync הבא, ו-`failproofai self-report status` מתקן אחד שהוא מוצא. סוכן הפועל שומר את השרת שהוא טען בעת ההפעלה. שרת ה-HTTP של הדיימון (`FAILPROOFAI_SELF_REPORT_PORT` מעביר אותו) עדיין משרת את התוספים של Hermes ו-OpenClaw, הבודקים שהוא משיב כדיימון מאחורי socket של חשבון זה (שניהם נושאים את זהות המופע של הדיימון) לפני שהם שולחים לו משהו, וכל ערך שנכתב בעבודה.
+הסנכרון כותב את פקודת stdio כ-`failproofai` שnpm התקין לצד ה-daemon's Node, כך שהוא מוצא אותה גם תחת `PATH` של השירות שלו, וכאשר הוא לא יכול לעדכן סוכן יומן daemon שם את הסוכן והסיבה. כאשר daemon מתחיל, הוא מריץ `failproofai self-report sync` שוב. ערך HTTP שגרסה מוקדמת כתבה מועבר ל-stdio על ידי הסנכרון הבא, ו-`failproofai self-report status` מתקן אחד שהוא מוצא. סוכן פועל שומר על שרת שטען בעת ההפעלה. שרת HTTP של daemon (`FAILPROOFAI_SELF_REPORT_PORT` מעביר אותו) עדיין משרת את התוספים Hermes ו-OpenClaw, המוודאים שהוא עונה כ-daemon מאחורי הסוקט של חשבון זה (שניהם נושאים את זהות המופע של daemon) לפני שהם שולחים לו דבר כלשהו, וכל ערך שנכתב ביד.
 
-### כיצד הכלי מגיע לדגם
+### כיצד הכלי מגיע למודל
 
-השרת שולח הוראות קצרות ב-MCP handshake: מתי לדווח, שמות הקטגוריות וההנחיות שלך. כמה סוכנים טוענים כלים של MCP רק לפי דרישה, מאחורי חיפוש כלים, המציג את הדגם בשם ללא תיאור. failproofai שומר את הכלי ישירה, או ההוראות מול הדגם, בכל סוכן:
+השרת שולח הוראות קצרות בחישוקי MCP: מתי לדווח, שמות הקטגוריות וההנחיות שלך. כמה סוכנים טוענים כלים MCP רק לפי דרישה, מאחורי חיפוש כלים, המראה למודל שם ללא תיאור. failproofai שומר על הכלי ישיר, או ההוראות מול המודל, בכל סוכן:
 
-| Agent | כיצד הכלי וההוראות שלו מגיעות לדגם |
+| סוכן | כיצד הכלי וההוראות שלו מגיעים למודל |
 | --- | --- |
-| Claude Code | הערך מגדיר `alwaysLoad: true`, כך שהכלים שלו לעולם לא עוכבו מאחורי חיפוש כלים. הוראות שרת הולכות בהנחיה המערכת. |
-| Codex | במצב קוד (Codex 0.172) הכלים פועלים דרך `exec`, כלים של MCP עוכבים, ורק על 250 תווים ראשונים בערך של ההוראות של השרת ותיאור הכלי מוצגות, כך ששניהם פתוחים עם מה לעשות: כשתקוע, קרא ל-`failproofai_local`'s `report` tool עם `category` ו-`detail` של משפט אחד. אותן הוראות, עם הקטגוריות וההנחיות שלך, גם הולכות בבלוק מסומן (`{/* failproofai:self-reports:start */}` ל-`{/* failproofai:self-reports:end */}`) ב-`~/.codex/AGENTS.md` הגלובלי (תחת `CODEX_HOME` כשהוא מוגדר; `AGENTS.override.md` כשהקובץ ההוא קיים, מכיוון שקודקס קורא אותו במקום), שקודקס טוען בכל הפעלה, עם שורה אחת נוספת: חפש את הכלים שלך עבור `failproofai_local` אם `report` לא ברשימה. שום דבר מחוץ לסמנים לא משתנה; הסרת הבלוק מוחקת את הקובץ רק כשלא נותר דבר אחר בו. |
-| Cursor | כלים של MCP מופיעים ישירות. |
-| Copilot CLI | כלים מופיעים ישירות. Copilot מעביר הוראות שרת רק עבור allowlist המובנה שלו (או עם `--allow-all-mcp-server-instructions`), כך שאותן הוראות הולכות בבלוק מסומן `~/.copilot/instructions/failproofai-self-reports.instructions.md` (תחת `COPILOT_HOME` כשהוא מוגדר), כתוב והוסרו עם הערך. |
-| OpenCode | כלים של MCP מופיעים ישירות. |
-| Pi | הרחבת Pi של failproofai רושמת את הכלי, עם ההוראות בהנחיה המערכת. |
-| Hermes | תוסף Hermes של failproofai רושם את הכלי בצורה מקורית ומוסיף אותו לרשימה of Hermes' never-deferred, כך ש-`tools.tool_search` לא מסתיר זאת, עם ההוראות בהקשר `pre_llm_call`. |
-| OpenClaw | תוסף OpenClaw של failproofai רושם כלי `catalogMode: "direct-only"`, שחיפוש כלים לעולם לא מעכב. `before_prompt_build` מחזיר את ההוראות גם כהקשר המערכת (`appendSystemContext`) וגם כהקשר לתור הנוכחי (`appendContext`): דגמים ראו את העותק של המערכת בלבד ועדיין לא דיווחו. |
-| Factory | droid מעכב כלים של MCP מאחורי חיפוש הכלים שלו, ללא הגדרה לכל שרת. ההוראות מגיעות כהקשר SessionStart, כך שהדגם יודע לטעון `report` מהרשימה העוכבת. |
-| Devin | Devin יכול להעכב כלים של MCP מאחורי ה-`tool_search` שלו, ללא הגדרה לכל שרת, כך שהדגם עלול לראות את שם הכלי קודם ולטעון אותו. |
-| Antigravity | הערך מגדיר `eager: true`, כך שהכלים ישירה ולא מאחורי עטיפת ה-`call_mcp_tool`. Antigravity מתעלמת מהוראות שרת MCP, כך failproofai מוסיף תוסף בשורש ההתאמה הגלובלית שלו, `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, ההוראות ב-`rules/AGENTS.md`, וסמן `.failproofai-managed`), שהכללים שלו Antigravity מתמזגים בכל הפעלה. ספרייה של שם זה ללא הסמן לעולם לא כתובה אליה או מוסרה. |
+| Claude Code | הערך קובע `alwaysLoad: true`, כך שכלים שלו לעולם לא נדחו מאחורי חיפוש כלים. הוראות שרת הולכות בתוך ההנחיה של המערכת. |
+| Codex | במצב קוד (Codex 0.172) כלים פועלים דרך `exec`, כלים MCP נדחו, וחוקי 250 תווים בלבד של הוראות השרת וגם של תיאור הכלי מוצגים, כך שחוקי מה לעשות: כשתקוע, קרא לכלי `failproofai_local`'s `report` עם `category` ו-`detail` של משפט אחד. אותן הוראות, עם הקטגוריות וההנחיות שלך, גם הולכות בבלוק מסומן (`{/* failproofai:self-reports:start */}` ל-`{/* failproofai:self-reports:end */}`) בגלובלי `~/.codex/AGENTS.md` (תחת `CODEX_HOME` כשהוגדר; `AGENTS.override.md` כשקובץ זה קיים, מאז Codex קורא אותו במקום), שCodex טוען בכל הפעלה, עם שורה אחת נוספת: חפש בכלים שלך `failproofai_local` אם `report` לא מופיע ברשימה. כלום מחוץ לסימנים לא שונה; הסרת הבלוק מוחקת את הקובץ רק כשלא נותר דבר אחר בו. |
+| Cursor | כלים MCP מופיעים ישירות. |
+| Copilot CLI | כלים מופיעים ישירות. Copilot מעביר הוראות שרת רק לרשימת ההחזקה הבנויה שלו (או עם `--allow-all-mcp-server-instructions`), כך שאותן הוראות הולכות בבלוק מסומן `~/.copilot/instructions/failproofai-self-reports.instructions.md` (תחת `COPILOT_HOME` כשהוגדר), שנכתב והוסר עם הערך. |
+| OpenCode | כלים MCP מופיעים ישירות. |
+| Pi | הרחבת failproofai's Pi רושמת את הכלי, עם הוראות בהנחיית המערכת. |
+| Hermes | תוסף failproofai's Hermes רושם את הכלי בעצם ומוסיף אותו לרשימת לעולם לא נדחות של Hermes, כך ש-`tools.tool_search` לא מסתיר אותו, עם הוראות בהקשר `pre_llm_call`. |
+| OpenClaw | תוסף failproofai's OpenClaw רושם כלי `catalogMode: "direct-only"`, שחיפוש כלים לעולם לא דוחה. `before_prompt_build` מחזיר את ההוראות גם בהקשר מערכת (`appendSystemContext`) וגם בהקשר לתור הנוכחי (`appendContext`): מודלים ראו את העותק של המערכת בלבד ועדיין לא דיווחו. |
+| Factory | droid דוחה כלים MCP מאחורי חיפוש הכלים שלו, ללא הגדרה לכל שרת. ההוראות מגיעות כהקשר SessionStart, כך שהמודל יודע לטעון את `report` מהרשימה שנדחתה. |
+| Devin | Devin יכול לדחות כלים MCP מאחורי ה-`tool_search` שלו, ללא הגדרה לכל שרת, כך שהמודל עלול לראות תחילה את שם הכלי וטעון אותו. |
+| Antigravity | הערך קובע `eager: true`, כך שהכלים ישירים ולא מאחורי עטיפת `call_mcp_tool`. Antigravity מתעלם מהוראות שרת MCP, כך שfailproofai מוסיף תוסף בשורש התאמה גלובלי שלו, `~/.gemini/config/plugins/failproofai-self-reports/` (`plugin.json`, ההוראות ב-`rules/AGENTS.md`, וסימן `.failproofai-managed`), שהכללים שלו Antigravity מתמזג לכל הפעלה. ספריה בשם זה ללא הסימן לעולם לא נכתבת או הוסרה. |
 | Goose | כלים של הרחבות מופיעים ישירות. |
 
-Pi לפני 0.99 אין תמיכה MCP, ומ-0.99 (בדוק ב-1.7.0) הכלים של שרת MCP מוסתרים מאחורי `codemode` של Pi אלא אם הערך שלו מגדיר `"exposure": "direct"`. במקום ערך MCP, הרחבת Pi של failproofai, שכל Pi עם failproofai hooks כבר טוען, רושמת את הכלי עצמו בשם `mcp__failproofai_local__report` בכל גרסה של Pi, עם הוראות השרת בהנחיה המערכת של Pi. זה שואל `failproofai mcp --agent pi` עבור הכלי כאשר Pi מתחיל, ושוב לכל היותר פעם בדקה כאשר הפעלה מתחילה או הנחיה נשלחת, וידיים כל קריאה לה, כך שהטקסט, הקטגוריות וההקלטה זהות לכל סוכן אחר. Pi שהתחיל בעוד Self Reports היה כבוי מקבל את הכלי מההנחיה הבאה שלו לאחר שהדוחות העצמיים הופעלו, ללא טעינה מחדש, וכיבוי זה מוציא את הכלי מהכלים הפעילים של Pi. התוספים של Hermes ו-OpenClaw עושים את אותו הדבר כנגד שרת Self Reports של הדיימון: הם שואלים לחקיקה כאשר השער מתחיל (וכל דקה אחרי זה, עבור ההוראות וה-on/off switch) ושולחים כל קריאה לה כ-`?agent=hermes` או `?agent=openclaw` עם ספרייה עובדת של השער, כך שהוא מיוחס, מחוסל וגם מנוהל כמו קריאה MCP. ללא דיימון, או בעוד Self Reports כבוי, הדגם לא רואה כלי. התוסף של Hermes רושם את הכלי גם אז, מוסתר, כך ששער שהתחיל בעוד Self Reports היה כבוי מציג אותו תוך דקה של `self-report enable`, ללא התחלה מחדש. בהרמס סכימת הכלי קבועה כאשר היא רושמת (אחד קצר וגנרי כאשר הדיימון עדיין לא ענה), כך שקטגוריות חדשות מגיעות לסכימה בהתחלת השער הבא; הם מגיעים לדגם בבת אחת דרך ההוראות. `self-report sync` לא כותב קובץ MCP Pi, Hermes או OpenClaw ומוציא אחד שגרסה קודמת כתבה, בכל פרופיל. `failproofai update` (והראשון `failproofai config` בגרסה חדשה) מוציא אחד של Hermes או OpenClaw לפני שהוא מאתחל מחדש את השערים שלהם, כך ששער משוחזר לא טוען אותו שוב; OpenClaw היה גם מתחיל את שרת stdio עבורו.
+Pi לפני 0.99 אין תמיכה MCP, ומ-0.99 (בדוק ב-1.7.0) כלים של שרת MCP מוסתרים מאחורי `codemode` של Pi אלא אם כערכו קבוע `"exposure": "direct"`. במקום ערך MCP, הרחבת failproofai's Pi, שכל Pi עם failproofai hooks כבר טוען, רושמת את הכלי עצמה כ-`mcp__failproofai_local__report` בכל גרסת Pi, עם הוראות השרת בהנחיית המערכת של Pi. זה שואל `failproofai mcp --agent pi` לכלי כאשר Pi מתחיל, ושוב לכל היותר פעם בדקה כאשר הפעלה מתחילה או בקשה נשלחת, והקצה כל קול לה, כך שהטקסט, הקטגוריות וההקלטה זהות לכל סוכן אחר. Pi שהתחיל בעוד Self Reports היה כבוי מקבל את הכלי מהבקשה הבאה שלו לאחר הפעלת Self Reports, ללא טעינה מחדש, וכיבוי זה מוציא את הכלי מכלים פעילים של Pi. התוספים Hermes ו-OpenClaw עושים את אותו הדבר כנגד שרת Self Reports של daemon: הם שואלים אותו לכלי כאשר השער מתחיל (וכל דקה לאחר מכן, להוראות ולמתג ההדלקה/כיבוי) ושולחים כל קול לה כ-`?agent=hermes` או `?agent=openclaw` עם ספריית העבודה של השער, כך שזה מיוחס, מדודדק ורשום כמו קול MCP. ללא daemon, או בעוד Self Reports כבוי, המודל לא רואה כלי. התוסף Hermes רושם את הכלי גם אחרי הקלעתה, מוסתר, כך ששער שהתחיל בעוד Self Reports היה כבוי מציג אותו תוך דקה של `self-report enable`, ללא התחלה מחדש. ב-Hermes סכימת הכלי קבועה כאשר היא מתרשמת (אחד קצר כללי כאשר daemon לא הצליח עדיין), ולכן קטגוריות חדשות מגיעות לסכימה בהתחלה הבאה של השער; הם מגיעים למודל בבת אחת דרך ההוראות. `self-report sync` לא כותב ערך MCP Pi, Hermes או OpenClaw ומוציא אחד שגרסה קודמת כתבה, בכל פרופיל. `failproofai update` (וה-`failproofai config` הראשון בגרסה חדשה) מוציא אחד Hermes או OpenClaw לפני שהוא מכבה מחדש את השערים שלהם, כך ששער כבוי מחדש לא טוען אותו שוב; OpenClaw היה גם אחרת מתחיל את שרת stdio עבורו.
 
-כאשר קטעי hook של סוכן רואים קריאות כלים של MCP והשרת שהם שייכים אליו, ה-hook מתעד את הדוח. כאשר הם לא, שרת ה-MCP של failproofai מתעד אותו. זה מייחס את הדוח להפעלה החדשה ביותר של אותו סוכן שנראתה על ידי ה-hooks ב-6 השעות האחרונות: בספרייה עובדת של השרת אם יש אחת, אחרת בספרייה מעל או מתחתיו. ללא שום אחד, זה לוקח את ההפעלה החדשה ביותר של הסוכן רק כאשר כל הפעלות של הסוכן בחלון אלה נמצאות בספרייה אחת, וקבצים את הדוח כ-`unattributed` אחרת, ולא להנחש בין פרויקטים. חיפוש ה-lookup קורא כל עמוד של פעילות hook שנכתבה ב-6 שעות, עד כמה עסוקה שלושים סוכנים אחרים או פרויקטים שמרו את ה-hooks, כך שהפעלה שעדיין בחלון נמצאת. הסוכן שהדוח מוגש תחתיו מגיע מאירועי hook של ההפעלה עצמה.
+כאשר hooks של סוכן רואים קריאות כלים MCP והשרת שהם שייכים אליו, ה-hook מתעד את הדוח. כאשר הם לא, שרת MCP של failproofai מתעד אותו. זה מייחס את הדוח לפעלה החדשה ביותר של אותו סוכן שנראתה על ידי ה-hooks ב-6 שעות האחרונות: בספריית העבודה של השרת אם יש אחת, אחרת בספריה מעל או מתחתיה. ללא שום דבר, זה לוקח את הפעלה החדשה ביותר של הסוכן רק כאשר כל הפעלות של הסוכן בחלון זה נמצאות בספריה אחת, ומשדרגת את הדוח כ-`unattributed` אחרת, במקום לנחש בין פרויקטים. חיפוש Lookup קורא כל עמוד של פעילות hook שנכתבה ב-6 שעות, כמה עסוקה שהשאירה hooks סוכנים או פרויקטים אחרים, כך שהפעלה שעדיין בחלון נמצאת. הסוכן שהדוח מתועד תחתיו מגיע מאירועי hook של ההפעלה עצמה.
 
-סוכנים אלה רשומים על stdio לאותה סיבה: הערך של MCP הוא לכל משתמש, לא לכל פרויקט, כך ש-URL של HTTP יכול לשאת רק `?agent=`, והשרת לא יכול להגיד איזה פרויקט קרא. שרת ה-HTTP של הדיימון עדיין משיב לערך כזה (אחד שנכתב בעבודה, או על ידי גרסה קודמת עד ה-sync הבא), אך זה לעולם לא מנחש בין פרויקטים: ללא ספרייה עובדת, זה קובץ את הדוח תחת ההפעלה החדשה ביותר של אותו סוכן רק כאשר כל הפעלות האחרונות של הסוכן נמצאות בספרייה אחת, וכמו `unattributed` אחרת. זה לא מתעד דבר בעוד Self Reports כבוי.
+סוכנים אלה נרשמו על stdio מסיבה זו: הערך MCP הוא לכל משתמש, לא לכל פרויקט, כך שכתובת HTTP יכולה לשאת רק `?agent=`, ולא היה בשרת להבדיל בין אילו פרויקט קרא. שרת HTTP של daemon עדיין עונה לערך כמו זה (אחד שנכתב ביד, או על ידי גרסה קודמת עד הסנכרון הבא), אך הוא לעולם לא מנחש על פני פרויקטים: ללא ספריית עבודה, זה משדרגת את הדוח תחת הפעלה החדשה ביותר של אותו סוכן רק כאשר כל ההפעלות האחרונות של הסוכן נמצאות בספריה אחת, וכ-`unattributed` אחרת. זה לא מתעד דבר בעוד Self Reports כבוי.
 
-| Agent | היכן רשום השרת | מוקלט על ידי |
+| סוכן | היכן רשום השרת | מתועד על ידי |
 | --- | --- | --- |
 | Claude Code | `~/.claude.json` | Hook, או שרת MCP בעוד ה-hooks כבויים |
-| Codex | `~/.codex/config.toml`, בנוסף לבלוק ב-`~/.codex/AGENTS.md` למעלה | Hook, או שרת MCP בעוד Codex לא האמין ל-hooks |
-| Cursor | `~/.cursor/mcp.json` | שרת MCP. מדפיס ה-tool hook של Cursor את הקריאה `MCP:report`, ללא השרת, כך שהוא לא יכול להגיד את `report` שלנו מ`report` של שרת אחר, והקריאה עוברת דרך המדיניויות כמו כל קריאה אחרת. כאשר הדיימון לא ניתן להגיע, זה נדחה עם כל קריאה אחרת |
-| Copilot CLI | `~/.copilot/mcp-config.json`, בנוסף לקובץ ההוראות למעלה | שרת MCP |
+| Codex | `~/.codex/config.toml`, בתוספת הבלוק ב-`~/.codex/AGENTS.md` למעלה | Hook, או שרת MCP בעוד Codex לא האמין ל-hooks |
+| Cursor | `~/.cursor/mcp.json` | שרת MCP. hook כלי Cursor שם את הקול `MCP:report`, ללא השרת, כך שהוא לא יכול להבדיל את `report` שלנו מזה של שרת אחר, וקול עובר דרך המדיניות כמו כלי אחר. כאשר daemon לא ניתן להגיע אליו, זה נדחה עם כל קול אחר |
+| Copilot CLI | `~/.copilot/mcp-config.json`, בתוספת קובץ ההוראות למעלה | שרת MCP |
 | OpenCode | `~/.config/opencode/opencode.json` | שרת MCP |
-| Pi | הרחבת Pi של failproofai | שרת MCP |
-| Hermes | תוסף Hermes של failproofai, בכל פרופיל | שרת Self Reports של הדיימון |
-| OpenClaw | תוסף OpenClaw של failproofai, בכל פרופיל | שרת Self Reports של הדיימון |
+| Pi | הרחבת failproofai's Pi | שרת MCP |
+| Hermes | תוסף failproofai's Hermes, בכל פרופיל | שרת Self Reports של daemon |
+| OpenClaw | תוסף failproofai's OpenClaw, בכל פרופיל | שרת Self Reports של daemon |
 | Factory | `~/.factory/mcp.json` | שרת MCP |
 | Devin | `~/.config/devin/mcp_config.json` | שרת MCP |
-| Antigravity | `~/.gemini/config/mcp_config.json`, בנוסף לתוסף למעלה | שרת MCP |
+| Antigravity | `~/.gemini/config/mcp_config.json`, בתוספת התוסף למעלה | שרת MCP |
 | Goose | `~/.config/goose/config.yaml` | שרת MCP |
 
 ### כאשר ה-hooks לא פועלים
 
-Claude Code ו-Codex יכולים לטעון את שרת ה-MCP בעוד דילוג על ה-hooks של failproofai, ואז אף hook לא מתעד דוח:
+Claude Code ו-Codex יכולים לטעון את שרת MCP בעוד דלג על ה-hooks של failproofai, וואז לא hook מתעד דוח:
 
-- Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק פעם אחת שאדם האמין בו, בחשיש הנוכחי שלו. Hooks בתצורה המערכת של Codex (`/etc/codex/config.toml`, היכן `failproofai config` שם אותם כשיש לו sudo) רצים ללא אמון.
-- Claude Code לא מריץ hooks עם `disableAllHooks: true`, ורק managed אלה עם managed `allowManagedHooksOnly: true`.
+- Codex 0.129 ומאוחר יותר מריץ hook מ-`~/.codex/hooks.json` רק לאחר שאדם האמין בו, ב-hash הנוכחי שלו. Hooks בתצורת המערכת של Codex (`/etc/codex/config.toml`, היכן `failproofai config` שם אותם כשיש לו sudo) פועלים ללא אמון.
+- Claude Code לא מריץ hooks עם `disableAllHooks: true`, ורק מנוהלים עם `allowManagedHooksOnly: true` מנוהל.
 
-אז שרת stdio מתעד דוח Claude Code או Codex עצמו אלא אם hook של סוכן זה כבר מתעד את אותה קריאה: הסוכן מריץ את hook שלו לפני שהוא שולח את קריאת ה-MCP, כך השרת חיפושים עבור רשומת hook של אותו דוח, מהשתיים דקות האחרונות וביחידה עובדת, וכל רשומת hook מעידה על קריאה אחת בלבד. אותן מילים בפרויקט אחר, או קריאה זהה שנייה, מתועדות. דוח מתעד פעם אחת בכל מקרה, וגבר שמאמין ב-hooks בעוד הסוכן רץ לא משנה דבר. דוח ששרת מתעד הולך בהפעלה שקבצי הסוכן משלו שמים שם (rollout של Codex, תמליל של Claude Code לאותה ספרייה). `self-report sync` רושם סוכנים אלה על stdio, לעולם לא על endpoint של הדיימון, שמתעד דבר בשבילם. `self-report status` אומר מי מתעד דוחות של כל אחד ו, עבור Codex לא מהימן, איך להאמין ל-hooks: הרץ מחדש `failproofai config` וכן sudo, או פתח `codex` פעם אחת ואשר אותם.
+אז שרת stdio מתעד דוח Claude Code או Codex עצמו אלא אם hooks של הסוכן ההוא כבר מתעדות אותה קול: הסוכן מריץ hook לפני שהוא שולח את קול MCP, כך השרת מחפש תיעוד hook של אותו דוח, מהשתיים דקות האחרונות ובאותה ספריית עבודה, וכל תיעוד hook מונה עבור קול אחד בלבד. אותם מילים בפרויקט אחר, או קול זהה שני, מתועדות. דוח מתועד פעם אחת בכל דרך, ואדם שמאמין ל-hooks בעוד הסוכן פועל משנה כלום. דוח ששרת מתעד הולך בהפעלה שהקבצים של הסוכן שם (rollout של Codex, תמליל Claude Code לספריה זו). `self-report sync` רושם סוכנים אלה על stdio, לעולם לא על קצה daemon, שלא מתעד דבר בהם. `self-report status` אומר מי מתעד דוחות שלכל אחד וגם, עבור Codex לא מהימן, כיצד לאמת את ה-hooks: הרץ `failproofai config` שוב והתר sudo, או פתח `codex` פעם אחת ואשר אותם.
 
-### Devin וקטעי Claude Code
+### Devin וClause Code hooks
 
-Devin מריץ את ה-hooks ב-`~/.claude/settings.json` וכן שלו, כך קריאה של Devin ל-`report` מגיעה ל-hook של failproofai פעמיים, פעם אחת בתור Devin ופעם אחת בתור Claude Code. דוח של Devin מתעד על ידי שרת ה-MCP שלו, כך hook של Claude Code משאיר קריאה שבאה מ-Devin בלבד: הוא מכיר אחד על ידי תהליך `devin` מעל ה-hook, או על ידי payload של Devin (זהות כלי `call-…` וללא נתיב תמליל). הדוח מתעד פעם אחת, בתור Devin.
+Devin מריץ את ה-hooks ב-`~/.claude/settings.json` וגם שלו, כך קול Devin ל-`report` מגיע ל-hook של failproofai פעמיים, פעם כ-Devin ופעם כ-Claude Code. דוח של Devin מתועד על ידי שרת MCP שלו, כך hook Claude Code משאיר קול שבא מ-Devin בלבד: הוא מכיר אחד על ידי תהליך `devin` מעל ה-hook, או על ידי payload של Devin (זיהוי קול כלי `call-…` וללא נתיב תמליל). הדוח מתועד פעם אחת, כ-Devin.
 
 ### שרתים אחרים של סוכנים
 
-Devin גם מופיע שרתים של MCP של קונפיגים של סוכנים אחרים: `~/.claude.json` (משתמש ושרתים לכל פרויקט), `.mcp.json` של פרויקט, ו-`.cursor/mcp.json` בספרייה היא פועלת בה. זה משמר שרת אחד לכל שם, וה-`~/.config/devin/mcp_config.json` משלו ניצח על אלה המיובאים, אלא ש-`.cursor/mcp.json` בספרייה עובדת (כך `~/.cursor/mcp.json` כאשר Devin רץ בספרייה הבית שלך) ניצח על Devin משלו. שרתים תחת שמות אחרים מופיעים ליד שלנו: `failproofai` או `failproofai-local` ש-`devin mcp list` מציג מגיע מאחד מהקבצים הללו (לדוגמה `.mcpServers` של פרויקט Claude Code), לא מ-failproofai, שרק כתב `failproofai_local`.
+Devin גם מופעי שרתי MCP של תצורות של סוכנים אחרים: `~/.claude.json` (שרתי משתמש ולכל פרויקט), `~/.claude.json` של פרויקט, `.mcp.json`, וג`.cursor/mcp.json` בספריה שבה הוא פועל. זה שומר על שרת אחד לכל שם, ו-`~/.config/devin/mcp_config.json` שלו ניצח על הייבואים, למעט זה `.cursor/mcp.json` בספריית עבודה (כך `~/.cursor/mcp.json` כאשר Devin פועל בספריית הבית שלך) ניצח על Devin's שלו. שרתים תחת שמות אחרים רשומים לצד שלנו: `failproofai` או `failproofai-local` ש-`devin mcp list` מציג מגיע מאחד מקבצים אלה (לדוגמה, `mcpServers` של פרויקט Claude Code), לא מ-failproofai, שרק כתוב אי פעם `failproofai_local`.
 
 ### אישור Cursor
 
-אם `cursor-agent mcp list` מציג `failproofai_local` כ-"not loaded (needs approval)", הרץ `cursor-agent mcp enable failproofai_local`. cursor-agent שואל עבור אישור של שרתים ב-`.cursor/mcp.json` של פרויקט, כך זה קורה, לדוגמה, כאשר זה רץ עם ספרייה הבית שלך כפרויקט. האישור הוא לכל פרויקט ולכל ערך, כך failproofai לא כותב זאת בשבילך. `self-report sync` ו-`self-report status` אומרים כך עבור Cursor.
+אם `cursor-agent mcp list` מציג `failproofai_local` כ"לא טעון (צריך אישור)", הרץ `cursor-agent mcp enable failproofai_local`. cursor-agent שואל לאישור של שרתים ב-`.cursor/mcp.json` של פרויקט, כך זה קורה, לדוגמה, כאשר הוא פועל עם ספריית הבית שלך כפרויקט. האישור הוא לכל פרויקט ולכל ערך, כך failproofai לא כותב אותו עבורך. `self-report sync` ו-`self-report status` אומרים כך עבור Cursor.
 
-ב-Antigravity, קריאה של MCP יכולה לבוא דרך עטיפת ה-`call_mcp_tool` שלה. ה-hook מאפשר לקריאה זו לעבור קדימה של המדיניויות רק כאשר העטיפה שם שרת `failproofai_local` וכלי `report`. קריאה של עטוף לכל שרת אחר עוברת דרך המדיניויות כרגיל.
+ב-Antigravity, קול MCP יכול לבוא דרך עטיפת `call_mcp_tool` שלו. ה-hook משחרר את הקול דרך המדיניות רק כאשר העטיפה שם לשרת `failproofai_local` וכלי `report`. קול עטופה לשרת אחר עובר דרך המדיניות כרגיל.
 
-`failproofai self-report status` מדפיס הכל במקום אחד: פעיל או כבוי וכן היכן ההגדרה מגיע, קובץ ההגדרות, הקטגוריות, endpoint של הדיימון (`not running (agents use stdio)` כאשר אף daemon לא מוגדר כאן), תחבורה, URL או command של כל סוכן, מי מתעד את הדוחות שלו ותיקון לכל סוכן עם בעיה, ושורות שער מה-`update` האחרון. `--json` מדפיס את כל זה בתור JSON.
+`failproofai self-report status` מדפיס הכל במקום אחד: פעול/כבוי ומאיפה ההגדרה מגיעה, קובץ ההגדרות, הקטגוריות, קצה daemon (`not running (agents use stdio)` כאשר אין daemon מוגדר כאן), תחבורה של כל סוכן, כתובת URL או פקודה, מי מתעד דוחות שלו ותיקייה עבור כל סוכן עם בעיה, ושורות שער מהאחרון `update`. `--json` מדפיס את כל זה כ-JSON.
 
-`enable` ו-`disable` מדפיסים שורה אחת, כמו `Self Reports: on for 12 agents`, שגם שם כל סוכן שהם לא יכלו לעדכן. `policies --install`, `policies --uninstall`, `config` ו-`update` מדפיסים דבר על Self Reports כאשר הכל עבד, ושורה אחת שם את הסוכנים שהם לא יכלו לעדכן כאשר זה לא עשה. הם גם משאירים שורות שער שגרתיות (`hermes/default  already current, gateway restarting`) וספר רק שער שעליך להתחיל מחדש בעצמך; `self-report status` מציג את השורות מה-`update` האחרון. `self-report sync` קובעי כל שינוי.
+`enable` ו-`disable` מדפיסים שורה אחת, כמו `Self Reports: on for 12 agents`, שגם שם כל סוכן שהם לא יכלו לעדכן. `policies --install`, `policies --uninstall`, `config` ו-`update` מדפיסים כלום על Self Reports כאשר הכל עבד, ו-שורה אחת שמות הסוכנים שהם לא יכלו לעדכן כשהוא לא עשה. הם גם משאירים שורות routine gateway (`hermes/default  already current, gateway restarting`) ומדפיסים רק שער שאתה צריך להתחיל מחדש את עצמך; `self-report status` מציג שורות מהעדכון האחרון. `self-report sync` מפרט כל שינוי.
 
-אם שרת MCP בשם `failproofai_local` שfailproofai לא כתב כבר יש, זה משאיר לבד ודווח כנגד עימות. שרת בשם `failproofai`, כמו [שער Cloud MCP](/he/reference/mcp), לעולם לא נגע או דווח: זה יושב ליד `failproofai_local`, וכלים שלו עוברים דרך מדיניויות שלך כמו כל שרת אחר.
+אם שרת MCP בשם `failproofai_local` ש-failproofai לא כתב כבר יש, הוא נשמר לבד והדווח כסכסוך. שרת בשם `failproofai`, כמו [שער MCP ענן](/he/reference/mcp), לעולם לא נגע או דיווח: זה יושב לצד `failproofai_local`, וכלים שלו עוברים דרך מדיניות שלך כמו שרת אחר.
 
-## כאשר קריאה כלים נכשלת
+## כאשר קול כלי נכשל
 
-פעם אחת בהפעלה, לאחר כשל כלי קריאה שבברור חוסם את הסוכן, failproofai מוסיף שורה אחת שהדגם קורא: "אם זה חוסם אותך ואתה לא יכול לתקן את זה, קרא ל-`failproofai_local`'s `report` tool פעם אחת." כשל בברור חוסם כאשר:
+פעם אחת בהפעלה, לאחר כשל קול כלי שבברור חוסם את הסוכן, failproofai מוסיף שורה אחת המודל קורא: "אם זה חוסם אותך ואתה לא יכול לתקן את זה, קרא לכלי `report` של failproofai_local פעם אחת." כשל בברור חוסם כאשר:
 
-- זה auth או שגיאה credentials: הפלט או תוצאה קצרה שלו אומרת 401 או 403, unauthorized, forbidden, authentication failed, מפתח, token או credentials לא חוקי או פג תוקף, או שם `*_TOKEN`, `*_KEY` או `*_SECRET` שאינו מוגדר, או
-- אותו כלי, או לקריאה shell אותו program, כבר נכשל קודם לכן בהפעלה.
+- זה שגיאת auth או הרשאה: פלט הטעות שלו או תוצאה קצרה אומר 401 או 403, לא מורשה, אסור, הצלחת הצלחה נכשלה, מפתח לא חוקי או אסימון או הרשאה פג תוקף, או שם `*_TOKEN`, `*_KEY` או `*_SECRET` שלא הוגדר, או
+- אותו כלי, או לקול קול אותו תוכנית, כבר כשל קודם לכן בהפעלה.
 
-יציאה של ערך nonzero אחד היא עבודה רגילה ולא מקבלת שורה. לא גם exploration של קריאה רק קריאה, עם כמה פעמים שלה: `ls`, `cat`, `grep`, `find`, `test` וכלים דומים, `git status` או `git log`, וכלים כמו Read, Glob ו-Grep, אלא אם הכשל הוא auth error. אין שורה לאחר קריאה מוצלחת, לאחר קריאת report עצמה, לאחר כשל deny failproofai גרם (שכבר מתעד כחוסם), או בעוד Self Reports כבוי. זה חלק מ-Self Reports, לא מדיניות, וזה לעולם לא מחליף תשובה של מדיניות.
+יציאה לא אפס היא עבודה רגילה ומקבלת שורה. לא כן-קריאה בחקירה בלבד נכשלת, חוקי כל כך: `ls`, `cat`, `grep`, `find`, `test` ודומה פקודות, `git status` או `git log`, וכלים כמו Read, Glob ו-Grep, אלא אם כשל הוא שגיאת auth. אין שורה לאחר קול בהצלחה, לאחר קול דוח עצמו, לאחר כשל failproofai deny גרמה (שזה כבר מתועד כבלוק), או בעוד Self Reports כבוי. זה חלק מ-Self Reports, לא מדיניות, וזה לעולם לא מחליף תשובה של מדיניות.
 
-| Agent | היכן הקו הולך |
+| סוכן | היכן השורה הולכת |
 | --- | --- |
-| Claude Code | `additionalContext` ב-PostToolUse ו-PostToolUseFailure |
+| Claude Code | `additionalContext` ב-PostToolUse וגם PostToolUseFailure |
 | Codex | `additionalContext` ב-PostToolUse |
 | Cursor | `additional_context` ב-postToolUse |
-| Copilot CLI | `additionalContext` ב-postToolUseFailure (ה-postToolUse שלה קורא בלוק בלבד) |
-| Factory | PostToolUse feedback, שdroid מוסיף כהודעה רק הדגם רואה |
-| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | None: סוכנים אלה אין לה ערוץ שמוסיף הקשר לאחר כלי פועל (הנתיב היחיד של OpenCode הוא נשאל חדש) |
+| Copilot CLI | `additionalContext` ב-postToolUseFailure (postToolUse שלו קורא רק בלוק) |
+| Factory | PostToolUse משוב, שdroid מוסיף כהודעה רק המודל רואה |
+| OpenCode, Pi, Hermes, OpenClaw, Devin, Antigravity, Goose | כלום: לסוכנים אלה אין ערוץ שמוסיף הקשר לאחר כלי פועל (רוטה היחידה של OpenCode היא בקשה חדשה) |
 
-## יומן הדיימון
+## יומן Daemon
 
-יומן הדיימון (`~/.failproofai/logs/daemon.log`, שמכונות יומנים מעלים), יש שורה לכל אירוע MCP של Self Reports: כל `initialize` ו-`tools/list`, כל `tools/call` עם הסוכן, הקטגוריה, ההפעלה שזה הוגש תחתיו, וגם זה מוקלט או דלג וגם למה, וכל תוצאה של sync. כשל כתיבה, דוח שהקטגוריה שלו הוסקה (השורה אומרת `inferred_category=true` ונותן את `raw_category` שהסוכן שלח, שעלול להיות ריק; קטגוריה לא מעוצבת כמו שם, כמו token, מוצגת רק כ-`(N characters, not shown)`), וקובץ הגדרות לא קריא הם אזהרות. שורה נושא לכל היותר את 40 התווים הראשונים של detail של הדוח, לאחר סודות מנוקים מכל זה, חתוך על גבול תו ואחריו `...` כאשר היה עוד. שרת stdio, שרץ בתור ילד של כל סוכן, שולח את האירועים שלו לדיימון על socket שלו ולעולם לא מחכה: ללא דיימון, או גרסה שקדמה לזה, הם מושלכים.
+יומן daemon (`~/.failproofai/logs/daemon.log`, שמכונות טעונות להעלות) יש שורה לכל אירוע MCP Self Reports: כל `initialize` ו-`tools/list`, כל `tools/call` עם סוכן, קטגוריה, ההפעלה שהוגדרה תחתיה, ואם היא מתועדת או דלג על הסיבה, וכל תוצאה של סנכרון. כשל כתיבה, דוח שקטגוריה שלו הוסקה (השורה אומרת `inferred_category=true` ונתן את `raw_category` ש-agent שלח, שעשוי להיות ריק; קטגוריה לא בצורת שם, כמו אסימון, מוצגת רק כ-`(N characters, not shown)`), וקובץ הגדרות לא קריא הם אזהרות. שורה נושאת לכל היותר את 40 התווים הראשונים של פירוט הדוח, לאחר סודות שורטו מכל זה, חתוך בגבול התו ובעקבות `...` כשהיה יותר. שרת stdio, שפועל כילד של כל סוכן, שולח אירועים שלו ל-daemon על הסוקט שלו ולעולם לא מחכה אליו: ללא daemon, או גרסה שקדמה לזה, הם נשמטים.
 
-## Containers
+## קונטיינרים
 
-בקונטיינר, הרץ `failproofaid` בחזית בתור תהליך הקונטיינר הראשי, עם סוכן שהתחיל ליד זה. דוחות, כמו כל אירוע hook אחר, מגיעים ל-Failproof AI Cloud רק דרך הדיימון: ללא זה, הסוכן עדיין מקבל את הכלי על stdio, אבל דוחות נשארים בדיסק בקונטיינר.
+בקונטיינר, הרץ `failproofaid` בחזית כתהליך הקונטיינר, עם הסוכן התחיל לצידו. דוחות, כמו כל אירוע hook אחר, מגיעים ל-Failproof AI Cloud רק דרך daemon: ללא זה, הסוכן עדיין מקבל את הכלי על stdio, אך דוחות נשארים בדיסק בקונטיינר.
 
-דיימון שאתה מתחיל בעבודה אין יחידת שירות, כך אין לו שום אחד מהפקודות היחידה היתה נתנה לה:
+daemon שאתה מתחיל ביד אין יחידת שירות, כך שאין לו שום פקודות היחידה היתה נתנה לו:
 
-- **ה-startup sync** מריץ את ה-CLI ש-`FAILPROOFAI_CLI_CMD` שם. ללא זה, הדיימון מחפש `failproofai` על `PATH`, ואז בhttps בן npm הגלובלי (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) ו-`~/.bun/bin`. לאחר `npm install -g failproofai`, סוכנים כך יעברו ל-HTTP כאשר הדיימון מתחיל. אם ה-CLI נמצא אחרת, קבע `FAILPROOFAI_CLI_CMD` לפקודה שמריצה אותה, או הרץ `failproofai self-report sync` ברגע שהדיימון למעלה.
-- **עובד המדיניות** מעריך כל hook שהדיימון מקבל, מכל סוכן, Claude Code כלול. ללא `FAILPROOFAI_WORKER_CMD`, הדיימון מחפש `dist/worker.mjs` יחסי לספרייה עובדת שלו. אם זה לא שם, כל hook מנותב דרך הדיימון נכשל סגור: קריאות כלים של Claude Code, למשל, מורות. `policies --install --cli hermes` (או `openclaw`) מסרבת בגלוי. קבע אותה לעובד בחבילה המותקנת:
+- **הסנכרון בעת ההפעלה** מריץ את CLI בשם על ידי `FAILPROOFAI_CLI_CMD`. ללא זה, daemon מחפש `failproofai` על `PATH`, אחר כך ב-npm's global bin (`$NPM_CONFIG_PREFIX/bin`, `~/.npm-global/bin`, `/usr/local/bin`) ו-`~/.bun/bin`. לאחר `npm install -g failproofai`, סוכנים עוברים לHTTP בעוד daemon מתחיל. אם CLI איפשהו אחרת, הגדר `FAILPROOFAI_CLI_CMD` לפקודה שמריצה אותה, או הרץ `failproofai self-report sync` ברגע ש-daemon למעלה.
+- **עובד המדיניות** מעריך כל hook daemon מקבל, מכל סוכן, Claude Code כולל. ללא `FAILPROOFAI_WORKER_CMD`, daemon מחפש `dist/worker.mjs` יחסית לספריית העבודה שלו. אם זה לא שם, כל hook שהנתיב דרך daemon נכשל סגור: קריאות כלי Claude Code, לדוגמה, נדחו. `policies --install --cli hermes` (או `openclaw`) מסרב ישר. הגדר אותו לעובד בחבילה המותקנת:
 
   ```bash
   export FAILPROOFAI_WORKER_CMD="node $(npm root -g)/failproofai/dist/worker.mjs"
@@ -170,10 +170,10 @@ Devin גם מופיע שרתים של MCP של קונפיגים של סוכני�
 
 ## סוכנים משלך
 
-ה-Python ו-TypeScript SDKs מציעים את אותו כלי, בשם `failproofai_report`, ככלים משום כנים עבור LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK ו-Mastra, וכהגדרות כלים של OpenAI ו-Anthropic גולמיות. ראה [סוכנים מותאמים Python](/he/start/integrations/custom-agents#self-reports) ו-[סוכנים מותאמים TypeScript](/he/reference/custom-agents-typescript#self-reports). דוחות SDK נושאים `source: "sdk"`; דוחות מסוכנים קידוד נושאים `source: "mcp"`.
+ה-Python וTypeScript SDKs מציעים את אותו כלי, בשם `failproofai_report`, כלים מוכנים לـ LangChain, LangGraph, CrewAI, LlamaIndex, Pydantic AI, Vercel AI SDK ו-Mastra, וכהגדרות כלים גולמיות OpenAI ו-Anthropic. ראה [סוכנים מותאמים Python](/he/start/integrations/custom-agents#self-reports) ו-[סוכנים מותאמים TypeScript](/he/reference/custom-agents-typescript#self-reports). דוחות SDK נוגעים `source: "sdk"`; דוחות מסוכנים קידוד נוגעים `source: "mcp"`.
 
 ## פרטיות
 
-תיאור הכלי אומר לסוכן אין צורך להזכיר את הדוח למשתמש. סוכנים סופניים עדיין מציגים את קריאת הכלי על המסך; בממשק שלך, הסתר זאת עם `is_self_report_tool(name)` (Python) או `isSelfReportTool(name)` (TypeScript).
+תיאור הכלי אומר לסוכן אין צורך להזכיר את הדוח למשתמש. סוכנים סופניים עדיין מציגים את קול הכלי על המסך; בממשק שלך, הסתר אותו עם `is_self_report_tool(name)` (Python) או `isSelfReportTool(name)` (TypeScript).
 
-דוח מחזיק את הקטגוריה, detail של משפט אחד של הסוכן, ואת ההפעלה, סוכן, וסביבה שהוא בא מהם. זה מועלה עם האירועים האחרים של ההפעלה.
+דוח מחזיק הקטגוריה, פירוט משפט אחד של הסוכן, וההפעלה, סוכן, וסביבה שהוא בא מ. הוא מועלה עם אירועים אחרים של ההפעלה.

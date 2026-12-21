@@ -1,16 +1,16 @@
 ---
 title: "Khách hàng"
-description: "Xem khách hàng của bạn mà mỗi phiên bản phục vụ, và ai gặp vấn đề."
+description: "Xem khách hàng của bạn mà mỗi phiên làm việc phục vụ, và ai gặp vấn đề."
 icon: "building"
 ---
 
-Nhiều nhóm chạy một fleet agent cho nhiều khách hàng của chính họ. Khi sự kiện của bạn cho biết khách hàng nào mà một lần chạy được thực hiện, Failproof AI ánh xạ mỗi phiên bản tới **khách hàng** đó và mang nó mọi nơi phiên bản đi: danh sách phiên bản, đánh giá, cảnh báo, vấn đề và phát hiện kiểm toán. Một bản kiểm toán sau đó đọc "5 khách hàng bị ảnh hưởng", chứ không phải "12 phiên bản".
+Nhiều nhóm chạy một fleet agent cho nhiều khách hàng của chính họ. Khi sự kiện của bạn cho biết khách hàng nào mà một lần chạy được thực hiện, Failproof AI sẽ ánh xạ mỗi phiên làm việc tới **khách hàng** đó và mang nó đi khắp nơi phiên đó đi: danh sách phiên, đánh giá, cảnh báo, vấn đề và phát hiện kiểm toán. Một báo cáo kiểm toán khi đó sẽ nói "5 khách hàng bị ảnh hưởng", chứ không phải "12 phiên".
 
 ## Gửi khách hàng với sự kiện của bạn
 
-Đặt id khách hàng của riêng bạn trên các sự kiện mà agent gửi: trên mỗi sự kiện, hoặc ít nhất trên `agent_start`. Bất kỳ chuỗi hoặc số nào cũng hoạt động; nó được cắt bớt và giữ ở mức 128 ký tự.
+Đặt id khách hàng của riêng bạn trên các sự kiện mà agent gửi: trên mỗi sự kiện, hoặc ít nhất là trên `agent_start`. Bất kỳ chuỗi hoặc số nào cũng được; nó được cắt bỏ khoảng trắng và giữ ở 128 ký tự.
 
-Với SDK, hãy ràng buộc nó một lần cho toàn bộ lần chạy và mỗi sự kiện trong nó mang nó dưới dạng `customer`. SDK lấy một chuỗi không rỗng, vì vậy hãy chuyển đổi một id số:
+Với SDK, hãy ràng buộc nó một lần cho toàn bộ lần chạy và mỗi sự kiện trong nó sẽ mang nó dưới dạng `customer`. SDK lấy một chuỗi không rỗng, vì vậy hãy chuyển đổi một id số:
 
 ```python
 import failproofai_sdk
@@ -32,7 +32,7 @@ Một sự kiện cũng có thể mang nó trực tiếp, ở cấp cao nhất: 
 
 ## Từ một harness
 
-Claude Code, Codex và các [harness được hỗ trợ khác](/vi/reference/harnesses) không biết gì về khách hàng của bạn, vì vậy hãy cho máy biết thay thế. Mỗi sự kiện từ harness đó, hoặc từ một trong các agent của nó, sau đó mang khách hàng:
+Claude Code, Codex và những [harness được hỗ trợ khác](/vi/reference/harnesses) không biết gì về khách hàng của bạn, vì vậy hãy cho biết máy thay thế. Mỗi sự kiện từ harness đó, hoặc từ một trong các agent của nó, sẽ mang khách hàng:
 
 ```bash
 failproofai harness set-customer claude acme                              # everything from Claude Code on this machine
@@ -41,11 +41,11 @@ failproofai harness list                                                  # what
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-Khách hàng của một agent vượt qua harness của nó. Daemon nhận một thay đổi trong vòng vài giây, và chỉ các sự kiện mới mang nó; để gửi lại tuần trước với nó, hãy chạy `failproofai backfill --since 7d`. Goose, OpenCode và Devin mỗi cái giữ một cơ sở dữ liệu, vì vậy một backfill gửi lại toàn bộ lịch sử của chúng thay vì cửa sổ; hồ sơ Hermes không được gửi lại. Trong một vùng chứa, `FAILPROOFAI_<HARNESS>_CUSTOMER` (ví dụ `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) làm tương tự như `set-customer` cho toàn bộ harness.
+Khách hàng của một agent vượt trội hơn khách hàng harness của nó. Daemon nhận một thay đổi trong vòng vài giây, và chỉ các sự kiện mới mới mang nó; để gửi lại tuần trước với nó, chạy `failproofai backfill --since 7d`. Goose, OpenCode và Devin mỗi cái giữ một cơ sở dữ liệu, vì vậy một backfill sẽ gửi lại toàn bộ lịch sử của chúng thay vì cửa sổ; hồ sơ Hermes không được gửi lại. Trong một container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (ví dụ `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) làm giống như `set-customer` cho toàn bộ harness.
 
 ## Đã đặt tên khách hàng dưới trường riêng của bạn chưa?
 
-Nếu sự kiện của bạn mang khách hàng dưới một trường của riêng bạn, chẳng hạn như `user_id`, hãy cho SDK biết một lần thay vì thay đổi mọi lệnh gọi. Mỗi sự kiện có trường riêng của chúng giữ một giá trị ở đó cũng mang nó dưới dạng `customer`; trường tự nó được gửi không thay đổi. Một tên được phân tách bằng dấu chấm đạt tới một trường lồng nhau, chẳng hạn như `meta.tenant.id`.
+Nếu sự kiện của bạn mang khách hàng dưới một trường của riêng bạn, chẳng hạn như `user_id`, hãy cho biết SDK một lần thay vì thay đổi mỗi lệnh gọi. Mỗi sự kiện có trường riêng của nó giữ một giá trị ở đó cũng mang nó dưới dạng `customer`; trường chính nó được gửi không thay đổi. Một tên được phân cách bằng dấu chấm đạt tới một trường lồng nhau, chẳng hạn như `meta.tenant.id`.
 
 ```python
 failproofai_sdk.configure(customer_field="user_id")
@@ -56,31 +56,31 @@ failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="a
 failproofai.configure({ customerField: "user_id" });
 ```
 
-`FAILPROOFAI_CUSTOMER_FIELD=user_id` làm tương tự mà không cần thay đổi mã. Trường xuất hiện trước `session(customer=...)`.
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` làm giống vậy mà không cần thay đổi mã. Trường xuất hiện trước `session(customer=...)`.
 
 ## Trường nào thắng
 
-Khi một sự kiện mang nhiều hơn một, Failproof AI lấy trường đầu tiên trong số các trường này có giá trị:
+Khi một sự kiện mang nhiều hơn một, Failproof AI lấy trường đầu tiên trong số này có giá trị:
 
-1. **`customer`**: những gì bạn đã cấu hình. SDK ghi nó từ `session(customer=...)` hoặc `customer_field`, và daemon từ `failproofai harness set-customer`. Nó luôn đến trước, vì vậy những gì bạn đặt vượt qua bất kỳ điều gì khác mà sự kiện mang.
+1. **`customer`**: những gì bạn đã cấu hình. SDK ghi nó từ `session(customer=...)` hoặc `customer_field`, và daemon từ `failproofai harness set-customer`. Nó luôn đứng trước, vì vậy những gì bạn đặt vượt trội hơn bất cứ thứ gì khác sự kiện mang.
 2. **`customer_id`**
 3. **`tenant_id`**
 4. **`account_id`**
 
-`customer_id`, `tenant_id` và `account_id` riêng của sự kiện của bạn không bao giờ bị thay đổi; `customer` được thêm bên cạnh chúng. Nếu không có SDK, hãy đặt khách hàng vào bất kỳ trường nào trong bốn trường này. Cài đặt org `customers.keys` (`fp settings set`) thay thế các bước 2 đến 4 bằng các trường của riêng bạn, và đọc lại 30 ngày cuối cùng khi nó thay đổi.
+`customer_id`, `tenant_id` và `account_id` riêng của sự kiện của bạn không bao giờ bị thay đổi; `customer` được thêm bên cạnh chúng. Nếu không có SDK, hãy đặt khách hàng trong bất kỳ trường nào trong bốn trường này. Cài đặt tổ chức `customers.keys` (`fp settings set`) thay thế các bước 2 đến 4 bằng các trường của riêng bạn, và đọc lại 30 ngày trước khi nó thay đổi.
 
 ## Nơi khách hàng xuất hiện
 
 | Nơi | Những gì bạn thấy |
 | --- | --- |
-| **Phiên bản** | Một cột khách hàng và một bộ lọc khách hàng, bao gồm "không có khách hàng". Trang phiên bản hiển thị khách hàng bên cạnh môi trường; bất kỳ khách hàng nào bạn nhấp chuột đều mở phiên bản của nó. Khách hàng không có trang riêng của chính họ. |
-| **Đánh giá** | Một bộ lọc khách hàng, và một biểu đồ điểm được chia theo khách hàng cho những cái bận rộn nhất. |
-| **Cảnh báo** | Một cảnh báo theo sự kiện có thể xem một khách hàng. Thông báo của nó nói bao nhiêu khách hàng bị ảnh hưởng. |
-| **Vấn đề** | Các khách hàng mà các phiên của vấn đề phục vụ, dưới dạng thẻ và dưới dạng bộ lọc. |
-| **Kiểm toán** | Mỗi phát hiện và mỗi báo cáo chạy nói bao nhiêu khách hàng bị ảnh hưởng, được đo từ các phiên bản phía sau nó. |
+| **Phiên** | Một cột khách hàng và một bộ lọc khách hàng, bao gồm "không có khách hàng". Trang phiên hiển thị khách hàng bên cạnh môi trường; bất kỳ khách hàng nào bạn nhấp vào sẽ mở các phiên của nó. Khách hàng không có trang riêng. |
+| **Đánh giá** | Một bộ lọc khách hàng, và một biểu đồ điểm được chia theo khách hàng cho các khách hàng bận rộn nhất. |
+| **Cảnh báo** | Một cảnh báo cho mỗi sự kiện có thể theo dõi một khách hàng. Thông báo của nó nói có bao nhiêu khách hàng bị ảnh hưởng. |
+| **Vấn đề** | Các khách hàng mà các phiên của vấn đề phục vụ, dưới dạng thẻ và bộ lọc. |
+| **Kiểm toán** | Mỗi phát hiện và mỗi báo cáo chạy cho biết có bao nhiêu khách hàng bị ảnh hưởng, được đo từ các phiên đằng sau nó. |
 | **Trợ lý và CLI** | Hỏi "điều gì đã xảy ra cho khách hàng 66843"; hoặc chạy `fp customers` và `fp sessions --customer 66843`. |
 
-Một phiên bản đặt tên nhiều hơn một khách hàng được tính là khách hàng đầu tiên mà nó đặt tên, ở mọi nơi, ngay cả khi một phiên SDK lồng nhau sau đó ràng buộc một khách hàng khác dưới cùng id phiên. Cung cấp cho mỗi khách hàng id phiên riêng của chính họ nếu bạn cần lọc chúng riêng biệt. Một phiên bản được tính trong một cửa sổ thời gian khi nó hoạt động trong nó, vì vậy một lần chạy đặt tên khách hàng của nó ngày hôm trước và vẫn đang chạy nằm trong số lượng hôm nay.
+Một phiên đặt tên cho nhiều hơn một khách hàng được tính là khách hàng đầu tiên mà nó đặt tên, ở mọi nơi, thậm chí khi một phiên SDK lồng nhau sau này ràng buộc một khách hàng khác dưới cùng id phiên. Hãy cung cấp cho mỗi khách hàng id phiên riêng của nó nếu bạn cần lọc chúng riêng biệt. Một phiên được tính trong cửa sổ thời gian khi nó hoạt động trong nó, vì vậy một lần chạy đặt tên khách hàng của nó cách đây vài ngày và vẫn đang chạy được tính trong số ngày hôm nay.
 
 ## Trong CLI
 
@@ -92,4 +92,4 @@ fp sessions --customer 66843 --since 7d
 fp evals --customer 66843 --aggregate
 ```
 
-Xem [tham chiếu Cloud CLI](/vi/reference/cloud-cli) để biết mọi tùy chọn.
+Xem [tham chiếu Cloud CLI](/vi/reference/cloud-cli) cho mọi tùy chọn.

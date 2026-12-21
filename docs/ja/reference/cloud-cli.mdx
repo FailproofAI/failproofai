@@ -4,9 +4,11 @@ description: "fp を使用した Failproof AI Cloud のクエリと管理の完�
 icon: "cloud-cog"
 ---
 
-`fp` を使用して、Cloudのテレメトリの検査、クラウド管理の適用（ポリシー、フリートデプロイメント、ガードレール決定）の管理、および監査、所見、課題、アラート、キー、ユーザー、クエリ、設定の管理を行います。ローカルフック、ポリシー、キャプチャ、マシン登録には [`failproofai`](/ja/reference/failproof-cli) を使用してください。
+`fp` を使用して、Cloud テレメトリの検査、クラウド管理型エンフォースメント（ポリシー、フリートデプロイメント、ガードレール決定）の管理、監査・ファインディング・イシュー・アラート・キー・ユーザー・クエリ・設定の管理を行います。ローカルフック、ポリシー、キャプチャ、マシン登録には [`failproofai`](/ja/reference/failproof-cli) を使用してください。
 
-リリース済みの Cloud CLI を独立したツールとしてインストールします：
+ホスト型コードや LLM ジャッジ・Jev エバリュエーターの作成とデプロイ、ダッシュボードの管理、センチメントの検査、ターミナルからの failproof エージェントの利用も可能です。
+
+リリース済みの Cloud CLI をスタンドアロンツールとしてインストールします：
 
 ```bash
 uv tool install fp-cloud-cli
@@ -26,30 +28,137 @@ fp whoami
 fp [GLOBAL_OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-グローバルオプションはコマンドの前に指定する必要があります：
+グローバルオプションはコマンドの前に指定します：
 
 ```bash
 fp --json sessions --since 24h
 ```
 
-ターミナルヘルプを表示するには `fp COMMAND --help` または `fp COMMAND SUBCOMMAND --help` を実行してください。
+ターミナルヘルプを表示するには `fp COMMAND --help` または `fp COMMAND SUBCOMMAND --help` を実行します。
 
-## CLIコマンド
+## CLI コマンド
+
+### エバリュエーターの作成
+
+`fp evaluators` は定義を作成し、`fp evals` は結果を読み取ります。有効化されたマネージドインスタンスが必要です（`fp evaluators instances`）。作成には `evaluations:trigger` が必要で、セッションのドライランおよびスキーマプロファイリングには `events:read` も必要です。
+
+コードは制限された Python 式で記述します。次の内容を `error_free.py` として保存してください：
+
+```python
+EvalResult(score=Score(1.0 if session.count("error") == 0 else 0.0), reasoning="Error-free session")
+```
+
+```bash
+fp --json evaluators create --key error_free --name "Error free" --code error_free.py --dry-run-on run-001
+fp --json evaluators dry-run --code error_free.py --session run-001
+fp --json evaluators deploy error_free --code error_free.py --version 2 --dry-run-on run-001
+fp --json evaluators list --key error_free --all
+```
+
+LLM ジャッジ：
+
+```bash
+fp --json evaluators create --key relevance --name Relevance --judge --criteria "Grade relevance to the request" --threshold 0.7
+fp --json evaluators deploy relevance --version 2 --judge --criteria "Grade relevance and completeness" --threshold 0.8
+fp --json sessions re-evaluate run-001
+fp --json sessions history run-001
+```
+
+Jev バイナリおよびグレード付きルーブリック：
+
+```bash
+fp --json evaluators create --key resolution --name Resolution --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved"
+fp --json evaluators dry-run --jev noul --instructions "Was the request resolved?" --true "Resolved" --false "Unresolved" --session run-001
+fp --json evaluators deploy resolution --version 2 --jev score --instructions "Grade resolution quality" --level "Unresolved" --level "Partly resolved" --level "Fully resolved"
+```
+
+<Warning>
+作成するとエバリュエーターが有効化されます。デプロイすると新しいイミュータブルバージョンが作成され、それ以前の有効化されたバージョンが無効化されます。後続の処理が失敗した場合、新しいバージョンは公開されたままになります。再試行前に `evaluators list --all` で状態を確認してください。
+Cloud はジャッジのドライランを拒否します。Jev のドライランはモデルの予算を消費します。
+バックフィルはコード・ジャッジ・Jev エバリュエーターに対応し、最大 90 日分を受け付けます。エバリュエーターがまだスコアリングしていないセッションのみをキューに追加します。ジャッジと Jev のバックフィルはモデルの予算を消費するため、まず `fp evaluators backfill --dry-run` を実行してください。
+人間向け出力では、作成・デプロイ前にセッションごとのドライラン結果が表示されます。
+プレビューが失敗した場合、明示的に `--force` を渡さない限り書き込みは停止されます。
+</Warning>
+
+AI 下書き機能には `fp login` が必要で、create/deploy で使用できるスペックファイルを出力します：
+
+```bash
+fp --json evaluators draft "Measure error-free sessions with code" --kind code --out evaluator.json
+# Review the draft's key, source and condition before enabling it.
+fp --json evaluators create --file evaluator.json --dry-run-on run-001
+fp --json evaluators dry-run --file evaluator.json
+```
+
+| コマンド | オプション / 動作 |
+| --- | --- |
+| `fp evaluators list` | `--key`、`--all` |
+| `fp evaluators show KEY[@VERSION]` | ソース/エンベロープの完全表示 |
+| `fp evaluators create` | `--key`、`--name`、`--version`、繰り返し指定可能な `--label`、`--condition EXPR\|@file`、ソース指定（1つ）、繰り返し指定可能な `--dry-run-on`、`--disabled`、プレビュー失敗時の明示的な `--force` |
+| `fp evaluators deploy KEY` | 同じソースフラグ、`--version`、`--backfill 7d`（任意の種類、1〜90 日）、`--force`。数値バージョンは自動インクリメント。KEY はスペックファイルの `eval_key` が欠落している場合に補完 |
+| `fp evaluators draft "intent"` | セッション、`--kind code\|judge\|jev`、`--out` |
+| `fp evaluators dry-run` | ソースフラグまたは `--file`、繰り返し指定可能な `--session`（最大 10）。指定なしはコンパイルのみ |
+| `fp evaluators enable\|disable KEY[@VERSION]` | トグル切り替え |
+| `fp evaluators label KEY[@VERSION]` | 繰り返し指定可能な `--add`、`--remove` |
+| `fp evaluators instances\|schema\|jobs` | マネージドフリート/スキーマ/ジョブの検査 |
+| `fp evaluators backfill` | `--from`、`--to`、`--key`、`--dry-run`。コード・ジャッジ・Jev 対応 |
+
+コードフラグは `--code FILE|-`、`--result-kind score|metric|assertion`、`--timeout S` です。ジャッジフラグは `--judge --criteria TEXT`、繰り返し指定可能な `--step`、`--threshold` です。Jev フラグは `--jev noul --instructions --true --false` または `--jev score --instructions` と 3〜5 個の異なる `--level` 値（最悪のものを先頭に）です。
+ジャッジ/Jev にはスコアが必要で、しきい値は 0〜1 です。バイナリジャッジのステップは拒否されます。
+
+スペックファイルには `eval_key`、`display_name`、`eval_version`、`result_kind`、`labels`、`condition_source`、`evaluator_source`、`timeout_seconds` のみを含めます。
+ジャッジ/Jev の `evaluator_source` は JSON エンベロープ文字列です。行 ID、有効化状態、AI 推論メタデータは含めないでください。`--file` と個別のスペックフラグは排他的です。deploy はファイルのバージョンを上書きできます。出力ファイルは上書きされません。
+
+### 新しいダッシュボードコントロール
+
+すべてのコマンドはグローバル `--json` を受け付けます。存在しないルートへの 404 はエラーコード 6 で終了し、「このバージョンの FailproofAI Cloud では利用できません」と表示されます。レコードが見つからない場合の 404 もエラーコード 6 で終了しますが、レコードが見つからなかった旨を報告します。セッション専用コマンドは HTTP 通信前にキーモードを拒否します（終了コード 2）。
+
+人間向けコマンドはサマリーとテーブルを使用します。生の JSON エクスポートにはグローバル `--json` を使用するか、`--out FILE` で保存してください。それ以外の場合、セッションおよび JSON クエリエクスポートは読みやすい形式で表示されます。CSV エクスポートはパイプ処理用にプレーン CSV のままです。
+
+| コマンド | オプション / 備考 |
+| --- | --- |
+| `fp dashboards list\|show ID\|create\|update ID\|delete ID` | 作成時は `--name`、`--description`、`--file` による定義。更新時は未指定フィールドを保持 |
+| `fp dashboards tiles ID list\|add\|update TILE\|remove TILE\|layout` | 追加時は `--query ID --chart TYPE --title`、設定/ジオメトリまたはレイアウトは `--file` で指定 |
+| `fp sessions show\|export\|history\|re-evaluate ID` | エクスポートは `--out`。history は評価履歴 |
+| `fp sessions import FILE...` | Claude Code トランスクリプト、Codex ロールアウト、またはイベント JSONL（`.gz` 可）。`--format auto\|failproofai\|claude\|codex`、`--env`、`--dry-run`。`events:add` が必要 |
+| `fp events latency` | `--since` |
+| `fp sentiment summary\|messages\|sessions\|session ID` | `--since`。リストは `--limit`。メッセージは `--session-id` |
+| `fp query compose "question"` | セッション。`--run` |
+| `fp query export [ID]` | または `--sql`。`--format csv\|json`、`--out` |
+| `fp alerts recipients` / `fp alerts issues ID` | イシューは `--create --title --summary` または `--create --file` で作成可能 |
+| `fp audits contracts list\|show ID\|create\|update ID` | `--agent-id`、`--body TEXT\|@file`、`--file` JSON。更新は `--enabled/--disabled` |
+| `fp policies author "intent" [--kind regex\|jev\|both]` | セッション。組織のイベントからポリシーを下書きし、公開は行わない |
+| `fp policies backtest [FILE_OR_ID]` | セッション。regex はモジュールを再生。`jev`/`both`（公開済み、または `--semantic checks.json`）は無料で推定。`--run [--sample N]` は Jev の予算を消費。`--kind`、`--hours`、`--agent-id`、`--env` |
+| `fp policies candidacy --issue ID` | セッション。ポリシーによってこのイシューを防げたか検討 |
+| `fp issues facets` | インボックスフィルターが取り得る値とその件数 |
+| `fp agent brief` | セッション。`--range 24h\|7d` |
+| `fp orgs create --name N [--slug S]` | セッション。省略されたスラッグを導出し、組織の切り替えは行わない |
+| `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | 権限セット。作成は `--name --permission`。更新は `--permission` で置換または `--add/--remove` でマージ。`--description`、`--file` |
+| `fp users delete ID` / `fp users defaults` | ID による削除 |
+| `fp usage windows` / `fp plan` / `fp plan redeem CODE` / `fp plan claim OFFER` | `usage windows` には API キーが必要。plan（オファーとトライアル）、redeem、claim にはサインイン済みセッションが必要。`plan redeem` はクーポンコードの金額を組織の残高に追加し、プランの請求に充当します。Free プランの場合はアップグレードリンクを表示します。まず内容（コード、組織、プラン、変更前後の残高）を表示して確認を求めます。`-y` で確認をスキップします。billing 権限が必要です。オファーは廃止されたため、コードには `plan redeem` を使用してください |
+| `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0〜1,000,000 トークン |
+| `fp otel status` | Cloud の OpenTelemetry インジェストステータス（ローカルキャプチャではない）。Cloud ではインジェストは常時オン |
+| `fp slack status\|disconnect` | セッション |
+
+`fp agent ask` は `queries:run` を通じてアーティファクト SQL をテーブル/統計として表示します。
+書き込み承認では、提案された変更内容がターミナルに表示されて確認を求めます。スクリプトおよび `--json` は `--approve` が明示されない限り拒否されます。アーティファクトが返されない場合、既存の JSON の形状は変更されません。
 
 ### 認証
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp login` | メールで送信されたワンタイムコードでサインインし、組織を選択します。 | `--email`, `-e`; `--org`; `--force` |
-| `fp logout` | 保存されたユーザーセッションを無効化して削除します。 | — |
-| `fp whoami` | 現在のID、認証モード、組織、および権限を表示します。 | — |
-| `fp version` | インストールされているCLIバージョンを表示します。 | — |
+| `fp login` | ブラウザで開くリンクからサインインし、組織を選択します。 | `--org`、`--force` |
+| `fp logout` | 保存されたユーザーセッションを取り消して削除します。 | — |
+| `fp whoami` | 現在のアイデンティティ、認証モード、組織、権限を表示します。 | — |
+| `fp version` | インストール済みの CLI バージョンを表示します。 | — |
 | `fp help` | トップレベルのコマンドヘルプを表示します。 | — |
 
 ```bash
-fp login --email you@example.com --org reliability-team
+fp login
+fp login --org reliability-team
 fp whoami
 ```
+
+`fp login` はリンクを提供します。ブラウザまたは SSO でサインインするためのリンクが表示され、自動的に開かれます（SSH 経由またはディスプレイがない環境ではリンクのみ表示されます。任意のデバイスから利用可能です）。承認するとターミナルが自動的に完了します。そのターミナルはセッションが期限切れになるまですべての組織でアクセス権を持ちます。そのため、直前に要求したリンクのみ承認してください。ログインが異なるネットワークから開始された場合、セッション作成後にメールが届き、デプロイメントが確認できる場合はページにも警告が表示されます。ターミナルがない場合や `--json` を使用した場合、リンクは stderr に出力され、コマンドは最大 10 分間待機します。CI などリンクを開けない環境では、API キー（`--api-key`）を使用してください。ログインリンク機能を持たない古いセルフホストデプロイメントは、先にアップグレードが必要です。
 
 ### イベント
 
@@ -57,24 +166,24 @@ fp whoami
 fp events [OPTIONS]
 ```
 
-個々のエージェントイベントを一覧表示します。デフォルトのライトフィードは生のペイロードを除外します。`--full` は範囲を限定した調査にのみ使用してください。
+個別のエージェントイベントを一覧表示します。デフォルトのライトフィードは生ペイロードを除外します。`--full` は範囲を限定した調査にのみ使用してください。
 
 | オプション | 説明 |
 | --- | --- |
-| `--limit`, `-n <n>` | 最大合計行数。デフォルト：`50`。 |
-| `--since <window>` | `all`、`15m`、`1h`、`6h`、`24h`、または `7d`。 |
-| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC範囲。`--since` より優先されます。 |
-| `--env <value>` | 環境フィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--event-type <value>` | イベントタイプフィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--agent-id <value>` | エージェントフィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--session-id <value>` | セッションフィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--search <text>` | ペイロードテキスト検索。繰り返し指定可能で、いずれかの語句が一致します。 |
-| `--order asc\|desc` | 時間順。デフォルト：新しい順。 |
-| `--all` | `--limit` まで自動ページネーションします。 |
-| `--cursor <token>` | 不透明なカーソルから再開します。 |
-| `--page-size <n>` | `--all` 使用時のリクエストごとの行数。最大 `200`。 |
-| `--full` | より重いイベントエンドポイントを通じて生のペイロードを含めます。 |
-| `--fields <csv>` | 選択したフィールドのみを返します。`payload` を指定するとフルモードが有効になります。 |
+| `--limit`, `-n <n>` | 最大合計行数。デフォルト: `50`。 |
+| `--since <window>` | `all`、`15m`、`1h`、`6h`、`24h`、`7d` のいずれか。 |
+| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC 範囲。`--since` を上書きします。 |
+| `--env <value>` | 環境フィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--event-type <value>` | イベントタイプフィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--agent-id <value>` | エージェントフィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--session-id <value>` | セッションフィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--search <text>` | ペイロードのテキスト検索。繰り返し指定可能で、いずれかの語句に一致します。 |
+| `--order asc\|desc` | 時間順。デフォルト: 新しい順。 |
+| `--all` | `--limit` までの範囲で自動ページネーション。 |
+| `--cursor <token>` | 不透明なカーソルから再開。 |
+| `--page-size <n>` | `--all` 使用時のリクエストあたりの行数。最大 `200`。 |
+| `--full` | 重いイベントエンドポイントを通じて生ペイロードを含める。 |
+| `--fields <csv>` | 選択したフィールドのみを返す。`payload` を指定するとフルモードが有効になります。 |
 
 ```bash
 fp events --session-id <session-id> --order asc --all --limit 10000
@@ -82,7 +191,7 @@ fp --json events --full --session-id <session-id> --all --limit 10000
 ```
 
 <Note>
-  `--all` は **`--limit` まで**ページネーションします。デフォルトは **50** です。つまり、`--all` を単独で使用すると50行で停止します。早期に停止した場合、レスポンスには再開用の `next_cursor` が含まれます。`"next_cursor": null` はフィードが実際に終了したことを意味します。
+  `--all` は **`--limit` まで** ページネーションします。デフォルトは **50** です。つまり `--all` 単独では 50 行で停止します。早期に停止した場合、レスポンスには再開用の `next_cursor` が含まれます。`"next_cursor": null` の場合はフィードが実際に終端に達したことを意味します。
 </Note>
 
 ### セッション
@@ -93,19 +202,20 @@ fp sessions [OPTIONS]
 
 | オプション | 説明 |
 | --- | --- |
-| `--limit`, `-n <n>` | 最大合計行数。デフォルト：`50`。 |
-| `--since <window>` | `all`、`15m`、`1h`、`6h`、`24h`、または `7d`。 |
-| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC範囲。`--since` より優先されます。 |
-| `--env <value>` | 環境フィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--status <value>` | `done`、`error`、または `timeout`。値を繰り返すかカンマ区切りで指定します。 |
-| `--agent-id <value>` | 選択したエージェントが関与するセッションに一致します。 |
-| `--session-id <value>` | セッションフィルター。値を繰り返すかカンマ区切りで指定します。 |
-| `--all` | `--limit` まで自動ページネーションします。 |
-| `--cursor <token>` | 不透明なカーソルから再開します。 |
-| `--page-size <n>` | `--all` 使用時のリクエストごとの行数。最大 `200`。 |
-| `--fields <csv>` | 選択したフィールドのみを返します。 |
-| `--full-ids` | ターミナル出力でセッションIDを短縮しません。 |
-| `--agents` | マルチエージェントセッションのエージェントリストを展開します。 |
+| `--limit`, `-n <n>` | 最大合計行数。デフォルト: `50`。 |
+| `--since <window>` | `all`、`15m`、`1h`、`6h`、`24h`、`7d` のいずれか。 |
+| `--from <timestamp>` / `--to <timestamp>` | ISO 8601 UTC 範囲。`--since` を上書きします。 |
+| `--env <value>` | 環境フィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--status <value>` | `done`、`error`、`timeout` のいずれか。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--agent-id <value>` | 選択したエージェントが関与するセッションに一致。 |
+| `--session-id <value>` | セッションフィルター。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--customer <value>` | [カスタマー](/ja/sessions/customer-accounts)にサービスを提供したセッション。繰り返し指定またはカンマ区切りで複数指定可能。`__none__` はカスタマーを指定していないセッションを保持。 |
+| `--all` | `--limit` までの範囲で自動ページネーション。 |
+| `--cursor <token>` | 不透明なカーソルから再開。 |
+| `--page-size <n>` | `--all` 使用時のリクエストあたりの行数。最大 `200`。 |
+| `--fields <csv>` | 選択したフィールドのみを返す。 |
+| `--full-ids` | ターミナル出力でセッション ID を短縮しない。 |
+| `--agents` | マルチエージェントセッションのエージェント一覧を展開。 |
 
 ### 評価
 
@@ -115,15 +225,36 @@ fp evals [OPTIONS]
 
 | オプション | 説明 |
 | --- | --- |
-| `--aggregate` | 個々の評価の代わりに合計とスコアごとの統計を表示します。 |
-| `--limit`, `-n <n>` | 最大リスト行数。デフォルト：`50`。 |
-| `--since`, `--from`, `--to` | 時間範囲を選択します。 |
-| `--env`, `--status`, `--agent-id`, `--session-id` | フィルターごとに1つの正確な値に絞り込みます。 |
-| `--score KEY:MIN..MAX` | スコア範囲。繰り返し指定可能で、すべての範囲が一致する必要があります。 |
-| `--all`, `--cursor`, `--page-size` | リストのページネーションを制御します。 |
-| `--fields <csv>` | 選択したフィールドのみを返します。 |
-| `--full-ids` | 完全なセッションIDを表示します。 |
-| `--scores-full` | ターミナル出力にすべてのスコアを表示します。 |
+| `--aggregate` | 個別の評価の代わりに合計値とスコアごとの統計を表示。 |
+| `--limit`, `-n <n>` | 最大リスト行数。デフォルト: `50`。 |
+| `--since`, `--from`, `--to` | 時間範囲の選択。 |
+| `--env`, `--status`, `--agent-id`, `--session-id` | 各フィルターを 1 つの値に絞り込む。 |
+| `--customer <value>` | 1 人のカスタマーにサービスを提供したセッションの実行。`__none__` はなしの場合。 |
+| `--score KEY:MIN..MAX` | スコア範囲。繰り返し指定可能で、すべての範囲に一致する必要があります。 |
+| `--all`, `--cursor`, `--page-size` | リストのページネーション制御。 |
+| `--fields <csv>` | 選択したフィールドのみを返す。 |
+| `--full-ids` | 完全なセッション ID を表示。 |
+| `--scores-full` | ターミナル出力にすべてのスコアを表示。 |
+
+### カスタマー
+
+```text
+fp customers [OPTIONS]
+fp customers show <customer-id> [OPTIONS]
+fp customers status
+```
+
+セッションが参照する自組織のカスタマー（[カスタマー](/ja/sessions/customer-accounts)）。`events:read` または `evaluations:read` が必要です。
+
+| オプション | 説明 |
+| --- | --- |
+| `--since`, `--from`, `--to` | 時間範囲の選択。デフォルト: 過去 30 日間。 |
+| `--search <text>` | カスタマー ID または設定した名前で検索。 |
+| `--sort <order>` | `recent`（最終確認日順、デフォルト）または `sessions`（アクティブ順）。 |
+| `--limit`, `-n <n>` | 最大カスタマー数。デフォルト: `100`。 |
+| `--env`, `--agent-id` | 指定した環境またはエージェントのセッションのみ。 |
+
+`show` は 1 人のカスタマーのセッション、エラーのあるセッション、オープンなイシュー、担当エージェントを表示します。`status` はどのペイロードフィールドが読み取られているか、過去 7 日間のカバレッジ、履歴の再読み込み状況を表示します。
 
 ### エラー
 
@@ -133,120 +264,123 @@ fp errors [OPTIONS]
 
 | オプション | 説明 |
 | --- | --- |
-| `--aggregate` | 行の一覧表示の代わりに一致するエラーを集計します。 |
-| `--limit`, `-n <n>` | 最大リスト行数。デフォルト：`50`。 |
-| `--since`, `--from`, `--to` | 時間範囲を選択します。 |
-| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | エラーの対象を絞り込みます。 |
-| `--search <text>` | ペイロードテキストを検索します。繰り返し指定可能。 |
+| `--aggregate` | 一覧表示の代わりに一致するエラーを集計。 |
+| `--limit`, `-n <n>` | 最大リスト行数。デフォルト: `50`。 |
+| `--since`, `--from`, `--to` | 時間範囲の選択。 |
+| `--env`, `--error-type`, `--event-type`, `--agent-id`, `--session-id` | エラーの対象範囲を絞り込む。 |
+| `--search <text>` | ペイロードのテキスト検索。繰り返し指定可能。 |
 | `--order asc\|desc` | 時間順。 |
-| `--all`, `--cursor`, `--page-size` | リストのページネーションを制御します。 |
-| `--fields <csv>` | 選択したフィールドのみを返します。 |
-| `--full-ids` | 完全なセッションIDを表示します。 |
+| `--all`, `--cursor`, `--page-size` | リストのページネーション制御。 |
+| `--fields <csv>` | 選択したフィールドのみを返す。 |
+| `--full-ids` | 完全なセッション ID を表示。 |
 
 ### 使用状況とフィルター値
 
 | コマンド | 目的 |
 | --- | --- |
-| `fp usage` | 現在のメータリングウィンドウの使用状況を表示します。 |
-| `fp list envs` | 観測された環境を一覧表示します。 |
-| `fp list agents` | 観測されたエージェントIDを一覧表示します。 |
-| `fp list event_types` | イベントタイプを一覧表示します。 |
-| `fp list score_filters` | 評価スコアキーを一覧表示します。 |
-| `fp list models` | モデル名を一覧表示します。 |
-| `fp list hooks` | フック名を一覧表示します。 |
-| `fp list tools` | ツール名を一覧表示します。 |
-| `fp list error_types` | エラータイプを一覧表示します。 |
+| `fp usage` | 現在の計測ウィンドウの使用状況を表示。 |
+| `fp list envs` | 観測された環境を一覧表示。 |
+| `fp list agents` | 観測されたエージェント ID を一覧表示。 |
+| `fp list event_types` | イベントタイプを一覧表示。 |
+| `fp list score_filters` | 評価スコアキーを一覧表示。 |
+| `fp list models` | モデル名を一覧表示。 |
+| `fp list hooks` | フック名を一覧表示。 |
+| `fp list tools` | ツール名を一覧表示。 |
+| `fp list error_types` | エラータイプを一覧表示。 |
+| `fp list trigger_events` | フックトリガーイベントを一覧表示。 |
+| `fp list eval_envs` | 評価結果を持つ環境を一覧表示。 |
+| `fp list metric_keys` | 評価メトリックキーを一覧表示。 |
 
 ### 組織
 
 | コマンド | 目的 |
 | --- | --- |
-| `fp orgs list` | アクセス可能な組織を一覧表示します。 |
-| `fp orgs switch [SLUG]` | アクティブな組織を保存します。省略した場合はプロンプトが表示されます。 |
-| `fp orgs current` | アクティブな組織を表示します。 |
-| `fp orgs perms` | アクティブな組織での権限を表示します。 |
+| `fp orgs list` | アクセス可能な組織を一覧表示。 |
+| `fp orgs switch [SLUG]` | アクティブな組織を保存。省略時はプロンプトを表示。 |
+| `fp orgs current` | アクティブな組織を表示。 |
+| `fp orgs perms` | アクティブな組織での権限を表示。 |
 
-### APIキー
+### API キー
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp keys list` | 組織のキーを一覧表示します。 | `--show-id`; `--fields <csv>` |
-| `fp keys show NAME` | 1つのキーとそのグラントを表示します。 | — |
-| `fp keys create NAME` | キーを作成し、シークレットを1回だけ表示します。 | `--permission-set`; `--add`; `--remove` |
-| `fp keys update NAME` | 権限セットを置き換えるか、グラントを調整します。 | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp keys regenerate NAME` | シークレットをローテーションし、置き換えを1回だけ表示します。 | `--yes`, `-y` |
-| `fp keys disable NAME` | キーを恒久的に無効化します。 | `--yes`, `-y` |
+| `fp keys list` | 組織のキーを一覧表示。 | `--show-id`、`--fields <csv>` |
+| `fp keys show NAME` | 1 つのキーとそのグラントを表示。 | — |
+| `fp keys create NAME` | キーを作成し、シークレットを一度だけ表示。 | `--permission-set`、`--add`、`--remove` |
+| `fp keys update NAME` | 権限セットを置換またはグラントを調整。 | `--permission-set`、`--add`、`--remove`、`--yes`、`-y` |
+| `fp keys regenerate NAME` | シークレットをローテーションし、新しいシークレットを一度だけ表示。 | `--yes`、`-y` |
+| `fp keys disable NAME` | キーを永久に失効させる。 | `--yes`、`-y` |
 
-権限トークンは `events:add` のように `resource:action` の形式を使用します。`--add` を繰り返すか、トークンをカンマ区切りにするか、`events:read.add` のようなドット記法のアクションを使用してください。
+権限トークンは `resource:action` の形式（例: `events:add`）で指定します。`--add` を繰り返し指定するか、カンマ区切りでトークンを指定するか、`events:read.add` のようなドット区切りのアクションを使用します。
 
 ### クエリ
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp query list` | 保存済みクエリを一覧表示します。 | `--show-id`; `--fields <csv>` |
-| `fp query show NAME` | 1つのクエリを表示します。 | — |
-| `fp query create NAME` | クエリを保存します。 | `--sql <text\|@file>`; `--description` |
-| `fp query update NAME` | クエリを更新または名前変更します。 | `--name`; `--sql`; `--description`; `--yes`, `-y` |
-| `fp query delete NAME` | 保存済みクエリを削除します。 | `--yes`, `-y` |
-| `fp query run [NAME]` | 保存済みクエリまたはアドホックSQLを実行します。 | `--sql`; `--limit`; `--all`; `--arg`, `--param` |
-| `fp query schema [TABLE]` | クエリ可能なテーブルを一覧表示するか、1つのテーブルを検査します。 | — |
+| `fp query list` | 保存済みクエリを一覧表示。 | `--show-id`、`--fields <csv>` |
+| `fp query show NAME` | 1 つのクエリを表示。 | — |
+| `fp query create NAME` | クエリを保存。 | `--sql <text\|@file>`、`--description` |
+| `fp query update NAME` | クエリを更新または名前変更。 | `--name`、`--sql`、`--description`、`--yes`、`-y` |
+| `fp query delete NAME` | 保存済みクエリを削除。 | `--yes`、`-y` |
+| `fp query run [NAME]` | 保存済みクエリまたはアドホック SQL を実行。 | `--sql`、`--limit`、`--all`、`--arg`、`--param` |
+| `fp query schema [TABLE]` | クエリ可能なテーブルを一覧表示またはテーブルを検査。 | — |
 
 ### ユーザー
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp users list` | 組織メンバーを一覧表示します。 | `--active-only`; `--show-id` |
-| `fp users show EMAIL` | メンバーとそのグラントを表示します。 | — |
-| `fp users create EMAIL` | メンバーを追加します。 | `--permission-set`; `--add`; `--remove` |
-| `fp users update EMAIL` | メンバーのグラントを変更します。 | `--permission-set`; `--add`; `--remove`; `--yes`, `-y` |
-| `fp users disable EMAIL` | サインインを無効にします。 | `--yes`, `-y` |
-| `fp users enable EMAIL` | サインインを再度有効にします。 | `--yes`, `-y` |
+| `fp users list` | 組織メンバーを一覧表示。 | `--active-only`、`--show-id` |
+| `fp users show EMAIL` | メンバーとそのグラントを表示。 | — |
+| `fp users create EMAIL` | メンバーを追加。 | `--permission-set`、`--add`、`--remove` |
+| `fp users update EMAIL` | メンバーのグラントを変更。 | `--permission-set`、`--add`、`--remove`、`--yes`、`-y` |
+| `fp users disable EMAIL` | 組織からメンバーを削除。アカウントと他の組織は影響を受けません。再度招待することで元に戻せます。 | `--yes`、`-y` |
+| `fp users enable EMAIL` | 廃止: Cloud では、メンバーの削除はアカウントを無効化しなくなったため、`fp users create` で再招待するよう案内します。 | `--yes`、`-y` |
 
 ### 設定
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp settings list` | 組織の設定と現在の値を一覧表示します。 | — |
-| `fp settings schema` | 許容値と説明を表示します。 | — |
-| `fp settings set KEY` | 既存の設定を変更します。 | `--value`、`--json-value`、`--file` のいずれか1つ（必須）。オプションで `--yes`, `-y`。 |
+| `fp settings list` | 組織の設定と現在の値を一覧表示。 | — |
+| `fp settings schema` | 許容値と説明を表示。 | — |
+| `fp settings set KEY` | 既存の設定を変更。 | `--value`、`--json-value`、`--file` のいずれか 1 つ。任意で `--yes`、`-y` |
 
 ### アラート
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp alerts list` | アラートルールを一覧表示します。 | `--show-id` |
-| `fp alerts show NAME` | 1つのアラートを表示します。 | — |
-| `fp alerts create NAME` | アラートを作成します。 | `--file`; `--description`; `--severity`; `--trigger-kind`; `--trigger-spec`; `--channels`; `--eval-interval-secs`; `--min-breaches`; `--eval-window` |
-| `fp alerts update NAME` | アラートを更新または名前変更します。 | createオプションに加えて `--name`; `--yes`, `-y` |
-| `fp alerts delete NAME` | アラートを削除します。 | `--yes`, `-y` |
-| `fp alerts test NAME` | テスト通知を送信します。 | `--channels`; `--yes`, `-y` |
+| `fp alerts list` | アラートルールを一覧表示。 | `--show-id` |
+| `fp alerts show NAME` | 1 つのアラートを表示。 | — |
+| `fp alerts create NAME` | アラートを作成。 | `--file`、`--description`、`--severity`、`--trigger-kind`、`--trigger-spec`、`--channels`、`--eval-interval-secs`、`--min-breaches`、`--eval-window` |
+| `fp alerts update NAME` | アラートを更新または名前変更。 | 作成時のオプションに加えて `--name`、`--yes`、`-y` |
+| `fp alerts delete NAME` | アラートを削除。 | `--yes`、`-y` |
+| `fp alerts test NAME` | テスト通知を送信。 | `--channels`、`--yes`、`-y` |
 
-アラートの重大度は `info`、`warning`、`critical` です。トリガーの種類は `metric_threshold`、`custom_sql`、`evaluation_score`、`eval_compound`、`per_event` です。評価間隔は30〜86,400秒の間でなければなりません。
+アラートの重要度は `info`、`warning`、`critical` です。トリガーの種類は `metric_threshold`、`custom_sql`、`evaluation_score`、`eval_compound`、`per_event` です。評価インターバルは 30〜86,400 秒の間に設定する必要があります。
 
 ### 監査
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp audits list` | 監査を一覧表示します。 | `--enabled-only`; `--show-id` |
-| `fp audits show NAME` | 1つの監査定義と状態を表示します。 | — |
-| `fp audits create NAME` | 監査を作成し、最初の実行を即座にキューに入れます。 | [作成オプション](#監査の作成オプション)を参照。 |
-| `fp audits edit NAME` | 指定されていない値を保持しながら監査設定を置き換えます。 | create定義オプション; `--name`; `--yes`, `-y` |
-| `fp audits delete NAME` | 監査、その所見、および実行履歴を削除します。 | `--yes`, `-y` |
-| `fp audits run NAME` | 手動実行をキューに入れます。 | — |
-| `fp audits runs NAME` | 実行履歴を一覧表示します。 | `--limit`, `-n`; `--show-id` |
-| `fp audits context-show NAME` | ブリーフとリファレンスURLのフェッチ状態を表示します。 | — |
-| `fp audits context-set NAME` | ブリーフまたはリファレンスURLを変更します。 | `--text`; `--text-file`; `--url`; `--clear-urls` |
-| `fp audits context-refresh NAME` | リファレンスURLを再フェッチします。 | — |
-| `fp audits findings` | 所見を一覧表示します。 | `--audit`; `--run-id`; `--status`; `--limit`, `-n`; `--offset`; `--show-id` |
-| `fp audits finding FINDING_ID` | 1つの所見とその証拠を表示します。 | — |
-| `fp audits ack FINDING_ID` | 所見を確認します。 | `--reason` |
-| `fp audits mute FINDING_ID` | 繰り返し発生するパターンを抑制します。 | `--reason`; `--yes`, `-y` |
-| `fp audits dismiss FINDING_ID` | パターンを対応不要としてマークし、抑制します。 | `--reason`; `--yes`, `-y` |
-| `fp audits resolve FINDING_ID` | 将来の抑制なしに所見を修正済みとしてマークします。 | `--yes`, `-y` |
-| `fp audits reopen FINDING_ID` | 所見をライブキューに戻し、抑制をクリアします。 | — |
-| `fp audits assign FINDING_ID` | 所見のオーナーを設定します。 | 必須 `--to <email>` |
+| `fp audits list` | 監査を一覧表示。 | `--enabled-only`、`--show-id` |
+| `fp audits show NAME` | 1 つの監査定義と状態を表示。 | — |
+| `fp audits create NAME` | 監査を作成し、即座に最初の実行をキューに追加。 | [作成オプション](#audit-create-options) を参照。 |
+| `fp audits edit NAME` | 未指定の値を保持しながら監査設定を置換。 | 定義の作成オプション、`--name`、`--yes`、`-y` |
+| `fp audits delete NAME` | 監査、そのファインディング、実行履歴を削除。 | `--yes`、`-y` |
+| `fp audits run NAME` | 手動実行をキューに追加。 | — |
+| `fp audits runs NAME` | 実行履歴を一覧表示。 | `--limit`、`-n`、`--show-id` |
+| `fp audits context-show NAME` | ブリーフとリファレンス URL のフェッチ状態を表示。 | — |
+| `fp audits context-set NAME` | ブリーフまたはリファレンス URL を変更。 | `--text`、`--text-file`、`--url`、`--clear-urls` |
+| `fp audits context-refresh NAME` | リファレンス URL を再フェッチ。 | — |
+| `fp audits findings` | ファインディングを一覧表示。 | `--audit`、`--run-id`、`--status`、`--limit`、`-n`、`--offset`、`--show-id` |
+| `fp audits finding FINDING_ID` | 1 つのファインディングとその証拠を表示。 | — |
+| `fp audits ack FINDING_ID` | ファインディングを確認。 | `--reason` |
+| `fp audits mute FINDING_ID` | 繰り返し発生するパターンを抑制。 | `--reason`、`--yes`、`-y` |
+| `fp audits dismiss FINDING_ID` | パターンを対応不要としてマークし抑制。 | `--reason`、`--yes`、`-y` |
+| `fp audits resolve FINDING_ID` | 将来の抑制なしでファインディングを修正済みとしてマーク。 | `--yes`、`-y` |
+| `fp audits reopen FINDING_ID` | ファインディングをライブキューに戻し、抑制をクリア。 | — |
+| `fp audits assign FINDING_ID` | ファインディングのオーナーを設定。 | 必須 `--to <email>` |
 
-#### 監査の作成オプション
+#### 監査作成オプション
 
 ```bash
 fp audits create checkout-reliability \
@@ -261,120 +395,124 @@ fp audits create checkout-reliability \
 
 | オプション | 説明 |
 | --- | --- |
-| `--file <path>` | JSONに基づいて定義を作成します。stdin の場合は `-` を使用します。明示的なフラグがファイルの値を上書きします。 |
-| `--description <text>` | 失敗の質問または目的を記述します。 |
-| `--enabled` / `--disabled` | スケジューリングをオンまたはオフで開始します。デフォルト：有効。 |
-| `--schedule-interval-secs <n>` | `3600`〜`604800`。デフォルト：`86400`。 |
-| `--schedule-anchor <timestamp>` | ISO 8601形式の固定UTCフェーズ。デフォルト：次の09:00 UTC。 |
-| `--window-mode since_last\|fixed` | 最後に完全に分析されたウィンドウの後に続けるか、ローリングウィンドウを繰り返し検査します。デフォルト：`since_last`。 |
-| `--lookback-window-secs <n>` | `3600`〜`7776000`。デフォルト：`604800`。 |
-| `--scope '<json>'` | `environments`、`agent_ids`、またはその他のサポートされているスコープフィールドでフィルタリングします。 |
-| `--ignore-error-type <type>` | エラータイプを除外します。繰り返しまたはカンマ区切りで指定します。 |
-| `--llm` / `--no-llm` | エージェンティック分析を有効または無効にします。デフォルト：有効。 |
-| `--top-k <n>` | `1`〜`500` の所見を保持します。デフォルト：`50`。 |
-| `--sensitivity low\|medium\|high` | レポートの感度を設定します。デフォルト：`medium`。 |
+| `--file <path>` | JSON に基づいて定義を作成。`-` で stdin から読み込み。明示的なフラグはファイルの値を上書きします。 |
+| `--description <text>` | 障害の質問または目的を記述。 |
+| `--enabled` / `--disabled` | スケジューリングのオン/オフ。デフォルト: 有効。 |
+| `--schedule-interval-secs <n>` | `3600`〜`604800`。デフォルト: `86400`。 |
+| `--schedule-anchor <timestamp>` | ISO 8601 形式の固定 UTC フェーズ。デフォルト: 次の 09:00 UTC。 |
+| `--window-mode since_last\|fixed` | 最後に完全解析したウィンドウの後から継続するか、ローリングウィンドウを繰り返し検査するか。デフォルト: `since_last`。 |
+| `--lookback-window-secs <n>` | `3600`〜`7776000`。デフォルト: `604800`。 |
+| `--scope '<json>'` | `environments`、`agent_ids`、またはその他のサポートされているスコープフィールドでフィルタリング。 |
+| `--ignore-error-type <type>` | エラータイプを除外。繰り返し指定またはカンマ区切りで複数指定可能。 |
+| `--llm` / `--no-llm` | エージェンティック分析の有効/無効。デフォルト: 有効。 |
+| `--top-k <n>` | `1`〜`500` 件のファインディングを保持。デフォルト: `50`。 |
+| `--sensitivity low\|medium\|high` | レポートの感度を設定。デフォルト: `medium`。 |
 | `--channels '<json>'` | 通知チャンネルの配列。 |
-| `--text <brief>` | インラインブリーフ。最大8,192文字。 |
-| `--text-file <path>` | ファイルからブリーフを読み込みます。`--text` とは相互排他的。 |
-| `--url <https-url>` | 公開HTTPSリファレンスを追加します。最大5回繰り返し可能。 |
+| `--text <brief>` | インラインブリーフ。最大 8,192 文字。 |
+| `--text-file <path>` | ファイルからブリーフを読み込み。`--text` と相互排他。 |
+| `--url <https-url>` | 公開 HTTPS リファレンスを追加。最大 5 回繰り返し可能。 |
 
-最初の実行でコンテキストが必要な場合は、作成時に含めてください。作成はキューに入れられた実行が開始される前に、定義とコンテキストを一緒にコミットします。
+最初の実行にコンテキストが必要な場合は、作成時に含めてください。作成によって定義とコンテキストがキューに入れられた実行の開始前に一括でコミットされます。
 
 <Note>
-  `fp audits run` は非同期です。所見を読む前に `fp audits runs NAME` をポーリングし、最新の実行が成功または失敗するまで待機してください。
+  `fp audits run` は非同期です。ファインディングを読み取る前に、`fp audits runs NAME` をポーリングして最新の実行が成功または失敗するまで待機してください。
 </Note>
 
-### 課題
+### イシュー
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp issues list` | 課題を一覧表示します。 | `--state`; `--alert-id`; `--limit`, `-n`; `--show-id` |
-| `fp issues count` | オープンまたは選択した課題の状態をカウントします。 | `--state` |
-| `fp issues show INCIDENT_ID` | 課題の詳細、コメント、サブスクライバー、およびアクティビティを表示します。 | — |
-| `fp issues open` | 手動またはアラートにリンクされた課題を開きます。 | 必須 `--summary`; オプション `--title`、`--alert-id`、`--severity` |
-| `fp issues ack INCIDENT_ID` | 課題を確認します。 | — |
-| `fp issues assign INCIDENT_ID` | 担当者を置き換えます。オプションを省略するとクリアされます。 | 繰り返し可能な `--assignee` |
-| `fp issues resolve INCIDENT_ID` | 課題を解決します。 | `--yes`, `-y` |
-| `fp issues comment-list INCIDENT_ID` | コメントを一覧表示します。 | — |
-| `fp issues comment-add INCIDENT_ID` | コメントを追加します。 | `--body`、`--file` のいずれか1つ（必須） |
-| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | コメントを削除します。 | `--yes`, `-y` |
-| `fp issues subscribers INCIDENT_ID` | サブスクライバーを一覧表示します。 | — |
-| `fp issues subscribe INCIDENT_ID` | 自分自身または別のオペレーターをサブスクライブします。 | `--email` |
-| `fp issues unsubscribe INCIDENT_ID` | サブスクリプションを削除します。 | `--email` |
+| `fp issues list` | イシューを一覧表示。`--archived only` または `all` を指定しない限りアーカイブ済みイシューは非表示。 | `--state`、`--alert-id`、`--limit`、`-n`、`--show-id`。フィルター: `--agent-id`、`--env`、`--machine`、`--source`、`--audit-id`、`--assignee`（メールアドレス、`me`、`unassigned`）、`--archived`、`--search`、`--since` |
+| `fp issues count` | オープンまたは選択したイシューの状態をカウント。 | `--state`、`--alert-id`。`list` と同じフィルター |
+| `fp issues show INCIDENT_ID` | イシューの詳細、コメント、サブスクライバー、アクティビティを表示。 | — |
+| `fp issues open` | 手動またはアラートにリンクされたイシューを開く。 | 必須 `--summary`。任意 `--title`、`--alert-id`、`--severity` |
+| `fp issues ack INCIDENT_ID` | イシューを確認。 | — |
+| `fp issues assign INCIDENT_ID` | 担当者を置換。オプションを省略するとクリア。 | 繰り返し指定可能な `--assignee` |
+| `fp issues resolve INCIDENT_ID` | イシューを解決済みとしてマーク（問題が修正された状態）。繰り返し発生する監査ファインディングによって再開されることがあります。 | `--yes`、`-y` |
+| `fp issues close INCIDENT_ID` | イシューをクローズ（修正の有無に関わらず対応完了）。再発しても再開されません。 | `--yes`、`-y` |
+| `fp issues archive INCIDENT_ID` | 結末を変えずにイシューをボードから取り除く。 | — |
+| `fp issues unarchive INCIDENT_ID` | アーカイブ済みイシューをボードに戻す。 | — |
+| `fp issues clear` | 1 つの監査のオープンなイシューをクローズ・アーカイブし、背後にあるファインディングを解決します。クリアされたイシューはクローズされたままになります。再発するパターンは新しいイシューを開きます。コマンドは `--audit`、`--all-audits`、`--everything` のいずれか 1 つを必要としますが、FailproofAI Cloud は `--audit` のみを受け付け、より広いスコープの 2 つには `422` を返します。 | `--audit`（または `--all-audits`、`--everything`）、`--dry-run`、`--yes`、`-y` |
+| `fp issues comment-list INCIDENT_ID` | コメントを一覧表示。 | — |
+| `fp issues comment-add INCIDENT_ID` | コメントを追加。 | `--body`、`--file` のいずれか 1 つ |
+| `fp issues comment-delete INCIDENT_ID COMMENT_ID` | コメントを削除。 | `--yes`、`-y` |
+| `fp issues subscribers INCIDENT_ID` | サブスクライバーを一覧表示。 | — |
+| `fp issues subscribe INCIDENT_ID` | 自分または他のオペレーターをサブスクライブ。 | `--email` |
+| `fp issues unsubscribe INCIDENT_ID` | サブスクリプションを削除。 | `--email` |
 
-有効な課題の状態は `firing`、`acknowledged`、`resolved` です。スタンドアロン課題の重大度は `info`、`warning`、`critical` です。
+イシューは Cloud ダッシュボードでは **インサイト**（**analyze → insights**）と呼ばれます。有効なイシュー状態は `firing`、`acknowledged`、`resolved`、`closed` です。スタンドアロンイシューの重要度は `info`、`warning`、`critical` です。
 
-### クラウドアシスタント
+### Failproof エージェント
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp agent health` | アシスタントの可用性と設定を確認します。 | — |
-| `fp agent models` | 利用可能なアシスタントモデルを一覧表示します。 | — |
-| `fp agent chats` | 保存済みチャットを一覧表示します。 | — |
-| `fp agent ask [MESSAGE]` | チャットを開始または継続します。メッセージが省略された場合は stdin を読み取ります。 | `--chat`; `--model`; `--page-context` |
-| `fp agent show CHAT_ID` | 保存済みの会話を表示します。 | — |
-| `fp agent rename CHAT_ID` | 会話の名前を変更します。 | 必須 `--title` |
-| `fp agent delete CHAT_ID` | 会話を削除します。 | `--yes`, `-y` |
+| `fp agent health` | failproof エージェントの可用性と設定を確認。 | — |
+| `fp agent models` | failproof エージェントで利用可能なモデルを一覧表示。 | — |
+| `fp agent chats` | 保存済みチャットを一覧表示。 | — |
+| `fp agent ask [MESSAGE]` | チャットを開始または継続。メッセージを省略すると stdin から読み取り。 | `--chat`、`--model`、`--page-context`、`--approve` |
+| `fp agent show CHAT_ID` | 保存済み会話を表示。 | — |
+| `fp agent rename CHAT_ID` | 会話の名前を変更。 | 必須 `--title` |
+| `fp agent delete CHAT_ID` | 会話を削除。 | `--yes`、`-y` |
 
 ### ポリシー
 
-クラウド管理のポリシーバージョン。**セッション限定** — APIキーを使用した場合、リクエストの前にすべてのコマンドが終了コード `2` で終了します。これらは `/v1` に意図的に存在しないルート限定の書き込みルートだからです。
+クラウド管理型ポリシーバージョン。**セッション専用** — ここに記載されているすべてのコマンドは API キーでは `/v1` に意図的に存在しないルート書き込みルートであるため、リクエスト前にコード `2` で終了します。
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp policies list` | ポリシーバージョンを一覧表示します。 | `--json` |
-| `fp policies show POLICY_ID` | ソースを含む1つのポリシーを表示します。 | — |
-| `fp policies publish NAME PATH` | ローカルの `.mjs` からバージョンを作成します。 | `--description`; `--no-verify` |
-| `fp policies enable POLICY_ID` | 削除されたすべてのデプロイメントに再追加し、各デプロイメントで新しいジェネレーションを作成します。 | `--yes`, `-y` |
-| `fp policies disable POLICY_ID` | それを含むすべてのデプロイメントから削除し、各デプロイメントで新しいジェネレーションを作成します。 | `--yes`, `-y` |
-| `fp policies delete POLICY_ID` | ポリシーバージョンを削除します。 | `--yes`, `-y` |
-| `fp policies test PATH` | 合成コンテキストに対してポリシーをローカルで実行します。各ポリシーの `match` フィルターを適用するため、指定されたイベント/ツールをカバーしないポリシーは実行されずに `skipped` と報告されます。 | `--event`; `--tool`; `--command`; `--file`; `--expect` |
-| `fp policies compose PROMPT` | アシスタントでポリシーを下書きします。`policies:write` が必要です。 | — |
+| `fp policies list` | ポリシーバージョンを一覧表示。各バージョンの種類（`regex`、`jev`、`both`）と Jev チェック名を含む。 | `--json` |
+| `fp policies show POLICY_ID` | 1 つのポリシーをソースと Jev チェックとともに表示。 | — |
+| `fp policies publish NAME [PATH]` | バージョンを作成。JavaScript（`regex`、デフォルト）、JSON ファイルの宣言から Jev チェック（`jev`）、または両方（`both`、JavaScript は自身のチェックでレビュー可能）。 | `--kind`、`--source`、`--semantic`、`--description`、`--no-verify` |
+| `fp policies enable POLICY_ID` | 削除されたすべてのデプロイメントに再追加し、それぞれに新しいジェネレーションを作成。 | `--yes`、`-y` |
+| `fp policies disable POLICY_ID` | ポリシーを含むすべてのデプロイメントから削除し、それぞれに新しいジェネレーションを作成。 | `--yes`、`-y` |
+| `fp policies delete POLICY_ID` | ポリシーバージョンを削除。 | `--yes`、`-y` |
+| `fp policies test PATH` | 合成コンテキストに対してポリシーをローカルで実行。各ポリシーの `match` フィルターを適用するため、指定したイベント/ツールをカバーしないものは実行されずに `skipped` として報告されます。 | `--event`、`--tool`、`--command`、`--file`、`--expect` |
+| `fp policies compose PROMPT` | failproof エージェントでポリシーを下書き。デフォルトでは下書きを印刷するのみ。`policies:write` が必要。 | `--out`、`--publish POLICY_ID` |
 
 ### フリート
 
-どのマシンがどのポリシーを実行するか。上記と同じ理由で**セッション限定**。
+どのマシンがどのポリシーを実行するか。上記と同じ理由で **セッション専用**。
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp fleet list` | 登録済みマシンとそのデプロイメントジェネレーションを一覧表示します。 | — |
-| `fp fleet show MACHINE_ID` | マシンが現在実行しているポリシーセットを表示します。 | — |
-| `fp fleet deploy MACHINE_ID` | **マシンのポリシーセット全体を置き換えます。** プランを表示し、`--json` なしのインタラクティブターミナルでのみ確認を求めます。 | `--add`; `--remove`; `--set`; `--create`; `--yes`, `-y` |
-| `fp fleet diff MACHINE_ID` | マシンを別のデプロイメントと比較します。 | — |
-| `fp fleet history MACHINE_ID` | マシンの過去のデプロイメントを表示します。 | — |
-| `fp fleet rollback MACHINE_ID GENERATION` | 過去のジェネレーションのポリシーセットを新しいジェネレーションとして復元します。 | `--yes`, `-y` |
-| `fp fleet rename MACHINE_ID` | マシンに読みやすい名前を付けます。 | 必須 `--name` |
+| `fp fleet list` | 登録済みマシンとそのデプロイメントジェネレーションを一覧表示。 | — |
+| `fp fleet show MACHINE_ID` | マシンが現在実行しているポリシーセット、FailproofAI Cloud が導出した Jev モード、報告されたポリシーエラーを表示。 | — |
+| `fp fleet deploy MACHINE_ID` | **マシンのポリシーセット全体を置換。** プランを表示し、`--json` なしのインタラクティブターミナルでのみ確認を求めます。`jev` または `both` ポリシーがデプロイされている間は Jev がオンになります。`:observe` でトライアル。 | `--add`、`--remove`、`--set`、`--target POLICY=INTEGRATION[/agt_ID]`（1 つのインテグレーションまたはエージェントへの割り当てをスコープ。OR 条件に繰り返し指定可能）、`--all-agents POLICY`（スコープをクリア）、`--create`、`--yes`、`-y` |
+| `fp fleet diff MACHINE_ID` | マシンを別のデプロイメントと比較。 | — |
+| `fp fleet history MACHINE_ID` | マシンの過去のデプロイメント履歴と各 Jev モードを表示。 | — |
+| `fp fleet rollback MACHINE_ID GENERATION` | 過去のジェネレーションのポリシーセットを新しいジェネレーションとして復元。 | `--yes`、`-y` |
+| `fp fleet rename MACHINE_ID LABEL` | マシンに読みやすい名前を付ける。`policies:write` が必要。 | — |
 
 ### ガードレール
 
-実際に適用が行ったこと。上記と同じ理由で**セッション限定**。
+エンフォースメントが実際に実行した内容。上記と同じ理由で **セッション専用**。
 
 | コマンド | 目的 | オプション |
 | --- | --- | --- |
-| `fp guardrails summary` | カバレッジ、ブロック/評価の合計、拒否スパークライン、およびポリシーごとのテーブル。 | `--since`（`1h`、`6h`、`24h`、`7d`）; `--machine` |
-| `fp guardrails timeline` | ウィンドウ全体でバケット化され、すべてのポリシーソース全体で合計された決定。 | `--since`（`1h`、`6h`、`24h`、`7d`）; `--machine` |
+| `fp guardrails summary` | カバレッジ、ブロック/評価の合計、拒否のスパークライン、ポリシーごとのテーブル。 | `--since`（`1h`、`6h`、`24h`、`7d`）、`--machine` |
+| `fp guardrails timeline` | ウィンドウ内でバケット化された決定、すべてのポリシーソースにわたって集計。 | `--since`（`1h`、`6h`、`24h`、`7d`）、`--machine` |
 
 ## グローバルフラグ
 
 | フラグ | 説明 |
 | --- | --- |
-| `--json` | マシン可読JSONを出力します。 |
-| `--base-url <url>` | セルフホストまたは開発ダッシュボードを使用します。 |
-| `--org <slug>` | この呼び出しの組織を選択します。 |
-| `--token <token>` | 保存されたユーザーセッショントークンを上書きします。 |
-| `--api-key <key>` | APIキーで自動化を認証します。保存されません。 |
-| `--timeout <seconds>` | HTTPタイムアウト。正の値でなければなりません。デフォルト：`30`。 |
-| `--quiet`, `-q` | stderrのステータス出力を抑制します。 |
-| `--no-color` | 色付き出力を無効にします。 |
-| `--insecure` / `--secure` | TLS証明書の検証を無効化または復元します。 |
-| `--version` | バージョンを表示して終了します。 |
-| `--help`, `-h` | ヘルプを表示します。 |
+| `--json` | 機械可読 JSON を出力。エラーには失敗したリクエストの `request_id` が含まれます。 |
+| `--base-url <url>` | セルフホストまたは開発用ダッシュボードを使用。`https://` である必要があります。`http://` は localhost とループバックアドレスのみ許可されます。 |
+| `--org <slug>` | この呼び出し用の組織を選択。 |
+| `--token <token>` | 保存されたユーザーセッショントークンを上書き。 |
+| `--api-key <key>` | API キーで自動化を認証。保存されません。 |
+| `--timeout <seconds>` | HTTP タイムアウト。正の値である必要があります。デフォルト: `30`。 |
+| `--quiet`, `-q` | stderr へのステータス出力を抑制。 |
+| `--no-color` | カラー出力を無効化。 |
+| `--insecure` / `--secure` | TLS 証明書検証を無効化または復元。 |
+| `--version` | バージョンを表示して終了。 |
+| `--help`, `-h` | ヘルプを表示。 |
 
-`--api-key` は自動化を目的としています。ログイン、組織の切り替え、アシスタントコマンドにはユーザーセッションが必要です。
+`--api-key` は自動化用途を想定しています。ログイン、組織の切り替え、failproof エージェントコマンドにはユーザーセッションが必要です。
 
 ## 環境変数
 
-| 変数 | 同等またはその目的 |
+| 変数 | 対応するフラグまたは目的 |
 | --- | --- |
 | `FP_DASHBOARD_URL` | `--base-url` |
 | `FP_ORG` | `--org` |
@@ -382,18 +520,18 @@ fp audits create checkout-reliability \
 | `FP_API_KEY` | `--api-key` |
 | `FP_JSON` | `--json` |
 | `FP_INSECURE` | `--insecure` |
-| `FP_HOME` | CLI設定ディレクトリの場所を変更します（デフォルト `~/.failproofai/fpcli`）。 |
-| `FP_ANALYTICS_DISABLED` または `DO_NOT_TRACK` | 匿名CLIアナリティクスを無効にします。 |
-| `NO_COLOR` | 色付き出力を無効にします。 |
+| `FP_HOME` | CLI 設定ディレクトリの場所を変更（デフォルト: `~/.failproofai/fpcli`）。 |
+| `FP_ANALYTICS_DISABLED` または `DO_NOT_TRACK` | 匿名 CLI アナリティクスを無効化。 |
+| `NO_COLOR` | カラー出力を無効化。 |
 
-明示的なフラグが環境変数を上書きし、環境変数が保存された設定を上書きします。APIキーモードでは、`--org` または `FP_ORG` でテナントを明示的に選択してください。
+明示的なフラグは環境変数を上書きし、環境変数は保存された設定を上書きします。API キーモードでは、`--org` または `FP_ORG` でテナントを明示的に選択してください。
 
 <Warning>
-  これらの変数の `AGENTEYE_*` 形式は **`fp` では読み込まれず**、これまでも読み込まれたことはありません。CLIは `FP_*` を宣言しており（`fp_cli/app.py`）、未知の変数はエラーになりません。`AGENTEYE_DASHBOARD_URL` を設定してもCLIの向き先は変わりません。無視され、コマンドは保存済みダッシュボードに対してサイレントに実行されます。
+  これらの変数の `AGENTEYE_*` 形式は **`fp` では読み取られず**、過去も読み取られたことはありません。CLI は `FP_*` を宣言しており（`fp_cli/app.py`）、未知の変数はエラーになりません。`AGENTEYE_DASHBOARD_URL` を設定しても CLI の向き先は変わりません。無視され、コマンドは保存済みのダッシュボードに対してサイレントに実行されます。
 
-  `AGENTEYE_HOME` と `AGENTEYE_ENVIRONMENT` は引き続き存在しますが、これらは**コレクターとテレメトリSDK**に属するものであり、このCLIには属しません。
+  `AGENTEYE_HOME` と `AGENTEYE_ENVIRONMENT` は依然として存在しますが、これらはこの CLI ではなく**コレクターとテレメトリ SDK** に属するものです。
 </Warning>
 
 <Warning>
-  削除、無効化、抑制、解決、または設定の置き換えを行うコマンドは、デフォルトで確認プロンプトが表示されます。アクティブな組織とターゲットを確認した後にのみ `--yes` を使用してください。
+  削除、失効、抑制、解決、または設定の置換を行うコマンドは、デフォルトで確認を求めます。アクティブな組織とターゲットを確認した後にのみ `--yes` を使用してください。
 </Warning>

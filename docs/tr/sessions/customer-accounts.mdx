@@ -1,16 +1,16 @@
 ---
 title: "Müşteriler"
-description: "Her oturumun hangi müşterinizi hizmet ettiğini ve kim sorun yaşadığını görün."
+description: "Her oturumun hangi müşterinizi hizmet ettiğini ve kimler sorun yaşadığını görün."
 icon: "building"
 ---
 
-Birçok takım, kendi müşterilerinin birçoğu için bir aracı filosu çalıştırır. Etkinlikleriniz bir çalıştırmanın hangi müşteri için olduğunu söylediğinde, Failproof AI her oturumu o **müşteriye** eşler ve oturumun gittiği her yere taşır: oturumlar listesi, değerlendirmeler, uyarılar, sorunlar ve denetim bulguları. Böylece bir denetim "12 oturum" değil, "5 müşteri etkilendi" şeklinde okunur.
+Birçok takım, kendi müşterilerinin birçoğu için bir aracı filosu çalıştırır. Etkinlikleriniz bir çalıştırmanın hangi müşteri için olduğunu söylediğinde, Failproof AI her oturumu o **müşteriye** eşler ve oturumun gittiği her yerde taşır: oturumlar listesi, değerlendirmeler, uyarılar, sorunlar ve denetim bulguları. Bir denetim daha sonra "12 oturum" değil "5 müşteri etkilendi" şeklinde okunur.
 
-## Etkinliklerinizle müşteri gönderin
+## Müşterinizi etkinliklerinizle gönderin
 
-Aracınızın gönderdiği etkinliklere kendi müşteri kimliğinizi koyun: her etkinlikte veya en azından `agent_start` üzerinde. Herhangi bir string veya sayı çalışır; kırpılır ve 128 karakterle sınırlıdır.
+Aracınızın gönderdiği etkinliklere kendi müşteri kimliğinizi koyun: her etkinlikte veya en azından `agent_start` üzerinde. Herhangi bir dize veya sayı işe yarar; kırpılır ve 128 karakterle sınırlı tutulur.
 
-SDK ile, bunu tüm çalıştırma için bir kez bağlayın ve içindeki her etkinlik bunu `customer` olarak taşır. SDK boş olmayan bir string alır, bu nedenle sayısal bir kimliği dönüştürün:
+SDK ile, bunu tüm çalıştırma için bir kez bağlayın ve içindeki her etkinlik bunu `customer` olarak taşır. SDK boş olmayan bir dize alır, bu nedenle sayısal bir kimliği dönüştürün:
 
 ```python
 import failproofai_sdk
@@ -28,68 +28,68 @@ await failproofai.session({ customer: String(customer.id) }, async () => {
 });
 ```
 
-Bir etkinlik bunu doğrudan da taşıyabilir, üst düzeyde: `{"type": "agent_start", "customer_id": "66843", ...}`. Bu, ham bir HTTP entegrasyonunun nasıl gönderdiğidir. Bir etkinlik birden fazla olanı taşıdığında [hangi alan kazanır](#which-field-wins) konusuna bakın.
+Bir etkinlik bunu doğrudan, en üst seviyede de taşıyabilir: `{"type": "agent_start", "customer_id": "66843", ...}`. Budur ham HTTP entegrasyonunun bunu göndermesi. Bir etkinlik birden fazla taşıdığında [hangi alan kazanır](#which-field-wins) konusuna bakın.
 
-## Bir araçtan
+## Bir koşumdan
 
-Claude Code, Codex ve diğer [desteklenen araçlar](/tr/reference/harnesses) müşterileriniz hakkında hiçbir şey bilmez, bu nedenle bunu makineye söyleyin. O araçtan veya aracılarından gelen her etkinlik, müşteri taşır:
+Claude Code, Codex ve diğer [desteklenen koşular](/tr/reference/harnesses) müşterileriniz hakkında hiçbir şey bilmez, bu nedenle bunun yerine makineye söyleyin. Bu koşudan veya onun aracılarından gelen her etkinlik, müşteriyi taşır:
 
 ```bash
-failproofai harness set-customer claude acme                              # bu makinede Claude Code'dan her şey
+failproofai harness set-customer claude acme                              # bu makinedeki Claude Code'dan her şey
 failproofai harness set-customer codex globex --agent codex-billing-api   # bir aracı, Cloud'un adlandırdığı gibi
 failproofai harness list                                                  # neyin ayarlandığını göster
 failproofai harness clear-customer codex --agent codex-billing-api
 ```
 
-Bir aracının müşterisi, aracının müşterisini yener. Daemon birkaç saniye içinde değişikliği alır ve yalnızca yeni etkinlikler bunu taşır; son haftayı bununla yeniden göndermek için `failproofai backfill --since 7d` çalıştırın. Goose, OpenCode ve Devin her biri bir veritabanı tuttuğundan, bir geri doldurma pencerenin yerine tüm geçmişlerini yeniden gönderir; Hermes profilleri yeniden gönderilmez. Bir kapsayıcıda, `FAILPROOFAI_<HARNESS>_CUSTOMER` (örneğin `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) bütün bir araç için `set-customer` ile aynı şeyi yapar.
+Bir aracının müşterisi, koşusunun müşterisini yener. Daemon, bir değişikliği birkaç saniye içinde alır ve yalnızca yeni etkinlikler bunu taşır; son haftayı bununla yeniden göndermek için `failproofai backfill --since 7d` çalıştırın. Goose, OpenCode ve Devin her biri bir veritabanı tutarlar, bu nedenle bir geri dolum pencerenin yerine tüm geçmişlerini yeniden gönderir; Hermes profilleri yeniden gönderilmez. Bir kapsayıcıda, `FAILPROOFAI_<HARNESS>_CUSTOMER` (örneğin `FAILPROOFAI_CLAUDE_CUSTOMER=acme`), tüm koşu için `set-customer` ile aynı şeyi yapar.
 
-## Müşteri zaten kendi bir alanınız altında adlandırılmış mı?
+## Müşterinizi kendi alanınız altında zaten adlandırıyor musunuz?
 
-Etkinlikleriniz müşteri adını `user_id` gibi kendi bir alanı altında taşıyorsa, her çağrıyı değiştirmek yerine SDK'yı bir kez söyleyin. Kendi alanları orada bir değer tutan her etkinlik bunu da `customer` olarak taşır; alanın kendisi değiştirilmeden gönderilir. Noktalı bir ad, `meta.tenant.id` gibi iç içe bir alana ulaşır.
+Etkinlikleriniz müşterinizi `user_id` gibi kendi alanınız altında taşıyorsa, her çağrıyı değiştirmek yerine SDK'yı bir kez söyleyin. Kendi alanları orada bir değer tutan her etkinlik, bunu `customer` olarak da taşır; alan kendisi değiştirilmeden gönderilir. Noktalı bir ad, `meta.tenant.id` gibi iç içe bir alana ulaşır.
 
 ```python
 failproofai_sdk.configure(customer_field="user_id")
-failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # müşteri "acme" taşır
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # müşteriniz "acme" taşır
 ```
 
 ```ts
 failproofai.configure({ customerField: "user_id" });
 ```
 
-`FAILPROOFAI_CUSTOMER_FIELD=user_id` kod değişikliği olmadan aynı şeyi yapar. Alan, `session(customer=...)` öncesinde gelir.
+`FAILPROOFAI_CUSTOMER_FIELD=user_id`, kod değişikliği olmadan aynı şeyi yapar. Alan `session(customer=...)` öncesinde gelir.
 
 ## Hangi alan kazanır
 
-Bir etkinlik birden fazla taşıdığında, Failproof AI bunların ilkini alır ve bir değer tutar:
+Bir etkinlik birden fazla taşıdığında, Failproof AI bunlardan değer tutan ilkini alır:
 
-1. **`customer`**: Sizin yapılandırdığınız. SDK bunu `session(customer=...)` veya `customer_field` öğesinden yazar ve daemon `failproofai harness set-customer` öğesinden. Her zaman önce gelir, bu nedenle ayarladığınız şey etkinliğin taşıdığı başka şeyi yener.
+1. **`customer`**: ne ayarladığınız. SDK bunu `session(customer=...)` veya `customer_field` öğesinden yazar ve daemon `failproofai harness set-customer` öğesinden yazar. Her zaman ilk gelir, bu nedenle ayarladığınız şey etkinliğin taşıdığı başka şeyi yener.
 2. **`customer_id`**
 3. **`tenant_id`**
 4. **`account_id`**
 
-Etkinliğinizin kendi `customer_id`, `tenant_id` ve `account_id` hiçbir zaman değiştirilmez; `customer` onların yanında eklenir. SDK olmadan, müşteri adını bu dört alandan herhangi birine koyun. Org ayarı `customers.keys` (`fp settings set`) adımları 2 ile 4'ü kendi alanlarınızla değiştirir ve değiştiğinde son 30 günü yeniden okur.
+Etkinliğinizin kendi `customer_id`, `tenant_id` ve `account_id` hiçbir zaman değiştirilmez; `customer` onların yanına eklenir. SDK olmadan, müşterinizi bu dört alandan herhangi birine koyun. Org ayarı `customers.keys` (`fp settings set`), 2 ila 4 adımlarını kendi alanlarınızla değiştirir ve değiştiğinde son 30 günü yeniden okur.
 
 ## Müşterilerin göründüğü yerler
 
-| Yer | Gördüğünüz |
+| Yer | Ne görürsünüz |
 | --- | --- |
-| **Oturumlar** | Müşteri sütunu ve müşteri filtresi, "müşteri yok" dahil. Oturum sayfası müşteri adını ortamın yanında gösterir; tıkladığınız herhangi bir müşteri kendi oturumlarını açar. Müşterilerin kendilerine ait sayfası yoktur. |
+| **Oturumlar** | Müşteri sütunu ve müşteri filtresi, "müşteri yok" dahil. Oturum sayfası müşterinizi ortamın yanında gösterir; tıklamış olduğunuz herhangi bir müşteri onun oturumlarını açar. Müşterilerin kendi sayfaları yoktur. |
 | **Değerlendirmeler** | Müşteri filtresi ve en meşgul olanlar için müşteriye göre bölünmüş bir puan tablosu. |
-| **Uyarılar** | Olay başına bir uyarı bir müşteri izleyebilir. Bildirimi kaç müşteri etkilendiğini söyler. |
+| **Uyarılar** | Olay başına bir uyarı, bir müşteri izleyebilir. Bildirimi kaç müşterinizi vurduğunu söyler. |
 | **Sorunlar** | Bir sorunun oturumlarının hizmet ettiği müşteriler, etiketler ve filtre olarak. |
-| **Denetimler** | Her bulgu ve her çalıştırma raporu etkilenen müşteri sayısını söyler, arkasındaki oturumlardan ölçülür. |
-| **Asistan ve CLI** | "Müşteri 66843 için ne oldu" sorun; veya `fp customers` ve `fp sessions --customer 66843` çalıştırın. |
+| **Denetimler** | Her bulgu ve her çalıştırma raporu kaç müşterinin etkilendiğini söyler, onun arkasındaki oturumlardan ölçülür. |
+| **Asistan ve CLI** | Müşteri 66843 için ne oldu diye sorun; veya `fp customers` ve `fp sessions --customer 66843` çalıştırın. |
 
-Birden fazla müşteri adı veren bir oturum, adlandırdığı ilk oturum olarak sayılır, her yerde, hatta iç içe bir SDK oturumu daha sonra aynı oturum kimliği altında başka bir müşteri bağlasa bile. Her müşteri için ayrı bir oturum kimliği kullanın, bunları filtreleyin. Bir oturum, içinde etkin olduğu zaman penceresinde sayılır, bu nedenle müşterisi gün önce adlandırılıp hala çalışan bir çalıştırma bugünün sayılarında yer alır.
+Birden fazla müşteri adlandıran bir oturum, adlandırdığı ilk olarak her yerde sayılır; hatta iç içe SDK oturumu daha sonra aynı oturum kimliği altında başka bir müşteri bağlasa bile. Bunları ayrı filtrelemesi gerekiyorsa, her müşteriye kendi oturum kimliğini verin. Bir oturum, içinde etkin olduğu bir zaman penceresinde sayılır, bu nedenle müşterisini günler önce adlandıran ve hala çalışan bir çalıştırma bugünün sayılarında yer alır.
 
 ## CLI'da
 
 ```bash
 fp customers --sort sessions          # bu ay en meşgul müşterileriniz
 fp customers show 66843               # bir müşteri ve onu hizmet eden aracılar
-fp customers status                   # hangi alanlar okunuyor ve kapsam
+fp customers status                   # hangi alanlar okunur ve kapsam
 fp sessions --customer 66843 --since 7d
 fp evals --customer 66843 --aggregate
 ```
 
-Her seçenek için [Cloud CLI referansına](/tr/reference/cloud-cli) bakın.
+Her seçenek için [Cloud CLI referansı](/tr/reference/cloud-cli) bölümüne bakın.

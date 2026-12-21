@@ -149,7 +149,7 @@ a readable view. CSV exports remain plain CSV for piping.
 | `fp orgs create --name N [--slug S]` | Session; derives omitted slug, does not switch org |
 | `fp roles list\|show NAME\|create\|update NAME\|delete NAME` | Permission sets; create `--name --permission`; update replace `--permission` or merge `--add/--remove`; `--description`, `--file` |
 | `fp users delete ID` / `fp users defaults` | Deletion by id |
-| `fp usage windows` / `fp plan` / `fp plan claim OFFER` | `usage windows` needs an API key; plan (offers and trial) and claim require a signed-in session |
+| `fp usage windows` / `fp plan` / `fp plan redeem CODE` / `fp plan claim OFFER` | `usage windows` needs an API key; plan (offers and trial), redeem and claim require a signed-in session. `plan redeem` puts a coupon code's dollars on your organization's balance, where they pay its plan bills; on Free it prints the link to upgrade. It first shows what will happen (the code, your organization, its plan, the balance before and after) and asks before using the code; `-y` answers yes. Needs the billing permission. Offers are retired, so use `plan redeem` for a code |
 | `fp settings context-windows list\|set MODEL TOKENS\|delete MODEL` | 0–1000000 tokens |
 | `fp otel status` | Cloud OpenTelemetry ingest status, not local capture. Ingest is always on in Cloud |
 | `fp slack status\|disconnect` | Session |

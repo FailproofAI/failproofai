@@ -1,6 +1,6 @@
 ---
 title: "OpenTelemetry"
-description: "FailproofAI Cloud'a OTLP kullanarak kodlama aracı ve uygulama telemetrisini gönderin."
+description: "FailproofAI Cloud'a OTLP kullanarak kodlama aracı ve uygulama telemetrisi gönderin."
 icon: "radio"
 ---
 
@@ -8,13 +8,13 @@ OpenTelemetry, standart OTLP/HTTP protokolünü kullanarak aracı izlerini, gün
 
 ## Anahtar alın
 
-OTLP alımı her kuruluş için her zaman açıktır; etkinleştirilecek bir şey yoktur. `events:add` izni olan bir Cloud API anahtarı kullanın, bu izin ajan raporlaması için de kullanılır.
+OTLP alımı her kuruluş için her zaman açıktır; etkinleştirilecek bir şey yoktur. `events:add` izni olan bir Cloud API anahtarı kullanın; bu, aracı raporlaması için kullanılan izinle aynıdır.
 
-Panoda, **home → first-run setup** bölümünde **connect with OpenTelemetry** kartı bulunur: **create collector key** bir `events:add` anahtarı oluşturur, bunu bir kez gösterir ve dışa aktarıcı değişkenlerini gösterir ve bağlantı durumunu gösterir. **settings → api keys** altında **new key** seçeneğinde **sending logs only** seçeneğini seçerek de bir anahtar oluşturabilirsiniz.
+Panoda **home → first-run setup** bölümünde **connect with OpenTelemetry** kartı bulunur: **create collector key**, `events:add` anahtarı oluşturur, onu bir kez exporter değişkenleriyle gösterir ve bağlantı durumunu gösterir. Ayrıca **settings → api keys** altında **new key** seçerek ve **sending logs only** seçeneğini belirleyerek de bir anahtar oluşturabilirsiniz.
 
 ## Kodlama aracını bağlayın
 
-Makinenizi `failproofai config` ile bağlayın, ardından bir ajan seçin:
+`failproofai config` ile makinenizi bağlayın, ardından bir aracı seçin:
 
 ```bash
 failproofai otel enable claude
@@ -22,9 +22,9 @@ failproofai otel enable codex
 failproofai otel enable copilot
 ```
 
-Kurulum komutu Claude Code, Codex ve Copilot'u destekler ve uygun şekilde Cloud veya yerel kimliği doğrulanmış aktarıcı seçer. Copilot yerel aktarıcıyı otomatik olarak kullanır. Aktarıcıyı kullanmadan önce yapılandırılmış FailproofAI daemon'unuzu başlatın.
+Setup komutu Claude Code, Codex ve Copilot'u destekler ve uygun şekilde Cloud veya yerel bir kimlik doğrulamalı relay seçer. Copilot, yerel relay'i otomatik olarak kullanır. Relay'i kullanmadan önce yapılandırılmış FailproofAI daemon'ınızı başlatın.
 
-FailproofAI zaten bir ajanın oturum yazılı kayıtlarını gönderiyorsa, kurulum bu ajanı OTEL'e değiştirip değiştirmeyeceğini sorar. Varsayılan değer Hayır'dır. Kabul etmek, o ajan için yazılı kayıt yüklemelerini durdurur; bu, ilke uygulaması veya diğer ajanlardan raporlamayı değiştirmez.
+FailproofAI zaten bir aracının oturum transkripsiyonlarını gönderiyorsa, setup bu aracıyı OTEL'e geçirip geçirmeyeceğinizi sorar. Varsayılan, Hayır'dır. Kabul etmek, o aracı için transkript yüklemeyi durdurur; bu, ilke uygulamasını veya diğer aracılardan raporlamayı değiştirmez.
 
 ## Bir uygulamayı bağlayın
 
@@ -37,18 +37,18 @@ export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20<key>'
 export OTEL_SERVICE_NAME=my-agent
 ```
 
-Uç nokta Cloud'un OTLP tabanıdır, `https://app.befailproof.ai/otel`; dışa aktarıcınız `/v1/traces`, `/v1/logs` veya `/v1/metrics` ekler. `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` gibi sinyal başına değişkenler olduğu gibi kullanılır, bu nedenle tam yol gerekir, örneğin `https://app.befailproof.ai/otel/v1/logs`.
+Uç nokta, Cloud'ın OTLP tabanıdır: `https://app.befailproof.ai/otel`; exporter'ınız `/v1/traces`, `/v1/logs` veya `/v1/metrics` ekler. `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` gibi sinyal başına değişkenler olduğu gibi kullanılır, bu nedenle tam yol gerekir, örneğin `https://app.befailproof.ai/otel/v1/logs`.
 
-`<key>` yerine API anahtarınızı yazın. Gizli anahtarı kabuk geçmişinden, ekran kayıtlarından ve taahhütlü yapılandırmadan uzak tutun. Yapılandırılmış bir makine için, `failproofai otel env --service my-agent` bloğu mevcut anahtarıyla yazdırır. Çıktısı bir kimlik bilgisi içerir.
+`<key>` yerine API anahtarınızı yazın. Sırrı shell geçmişinden, ekran kayıtlarından ve taahhüt edilen konfigürasyondan uzak tutun. Yapılandırılmış bir makine için, `failproofai otel env --service my-agent` bloğu mevcut anahtarıyla yazdırır. Çıktısı bir kimlik bilgisi içerir.
 
-Cloud, protobuf veya JSON olarak, gzip sıkıştırılmış istekleri dahil olmak üzere, izler, günlükler ve metrikler için OTLP/HTTP dışa aktarımlarını kabul eder. OTLP/gRPC'yi kabul etmez.
+Cloud, protobuf veya JSON olarak, gzip sıkıştırılmış istekler de dahil olmak üzere, izler, günlükler ve metrikler için OTLP/HTTP dışa aktarımlarını kabul eder. OTLP/gRPC'yi kabul etmez.
 
-Metrikler dışa aktarıcı uyumluluğu için onaylanır ancak depolanmaz veya görüntülenmez. Desteklenen ajan izleri ve kodlama aracı günlükleri oturumlara dönüşür; ajanın dışa aktarmadığı alanlar mevcut değildir.
+Metrikler exporter uyumluluğu için onaylanır, ancak depolanmaz veya görüntülenmez. Desteklenen aracı izleri ve kodlama aracı günlükleri oturum olur; aracının dışa aktarmadığı alanlar mevcut değildir.
 
 ## İstem metnini yakala
 
 <Warning>
-Metin yakalama, istemler, araç argümanları ve diğer hassas içerikleri içerebilir. `failproofai otel enable` bunu açar. İstem ve araç ayrıntısı yakalamayı kapalı tutmak için `--no-content` ekleyin.
+Metin yakalaması, istemleri, araç argümanlarını ve diğer hassas içeriği içerebilir. `failproofai otel enable` bunu açar. İstem ve araç ayrıntısı yakalamasını kapalı tutmak için `--no-content` ekleyin.
 </Warning>
 
 ```bash
@@ -56,11 +56,11 @@ failproofai otel enable claude --no-content
 failproofai otel enable codex --no-content
 ```
 
-Manuel olarak yapılandırdığınız bir ajan için, ajanın kendi içerik yakalama denetimlerini kullanın:
+Manuel olarak yapılandırdığınız bir aracı için, kendi içerik yakalama denetimlerini kullanın:
 
 <Tabs>
   <Tab title="Claude Code">
-    Bu değişkenleri, ajanın ortamına yukarıdaki uygulama bloğu ile birlikte ekleyin:
+    Bu değişkenleri aracının ortamına yukarıdaki uygulama bloğunun yanında ekleyin:
 
     ```bash
     export CLAUDE_CODE_ENABLE_TELEMETRY=1
@@ -70,10 +70,10 @@ Manuel olarak yapılandırdığınız bir ajan için, ajanın kendi içerik yaka
     export OTEL_LOG_TOOL_DETAILS=1
     ```
 
-    İstemler ve araç ayrıntılarının yakalanmasını önlemek için her iki içerik değişkenini `0` olarak ayarlayın.
+    İstemler ve araç ayrıntılarını yakalamaktan kaçınmak için her iki içerik değişkenini `0` olarak ayarlayın.
   </Tab>
   <Tab title="Codex">
-    Codex'in kullanıcı yapılandırmasında, OTEL ayarlarını kullanın:
+    Codex'in kullanıcı yapılandırmasında OTEL ayarlarını kullanın:
 
     ```toml
     [otel]
@@ -81,10 +81,10 @@ Manuel olarak yapılandırdığınız bir ajan için, ajanın kendi içerik yaka
     exporter = { otlp-http = { endpoint = "https://app.befailproof.ai/otel/v1/logs", protocol = "json", headers = { Authorization = "Bearer <key>" } } }
     ```
 
-    Codex konuşması içeriği günlüklerdedir; dahili çalışma zamanı izlerini ve metriklerini devre dışı bırakın. Codex, sağladığınız tam uç noktayı kullanır. İstemleri hariç tutmak için `log_user_prompt` öğesini `false` olarak ayarlayın; kurulum komutu açık bir `false` değerini korur.
+    Codex konuşma içeriği günlüklerdedir; dahili çalışma zamanı izleri ve metriklerini devre dışı bırakın. Codex, sağladığınız tam uç noktayı kullanır. İstemler olmadan bırakmak için `log_user_prompt` değerini `false` olarak ayarlayın; setup komutu açık bir `false` değerini korur.
   </Tab>
   <Tab title="Gemini CLI">
-    Yerel aktarıcı ile Gemini'nin telemetri ayarlarını kullanın:
+    Gemini'nin telemetri ayarlarını yerel relay ile kullanın:
 
     ```json
     {
@@ -99,7 +99,7 @@ Manuel olarak yapılandırdığınız bir ajan için, ajanın kendi içerik yaka
     }
     ```
 
-    Gemini CLI, `failproofai otel enable` tarafından desteklenmez. Kendi kimliği doğrulanmış toplayıcınızla manuel olarak yapılandırın. İstem yakalamayı istemiyorsanız `logPrompts` öğesini `false` olarak ayarlayın.
+    Gemini CLI, `failproofai otel enable` tarafından desteklenmez. Kendi kimlik doğrulamalı toplayıcınızla manuel olarak yapılandırın. İstem yakalaması olmadığında `logPrompts` değerini `false` olarak ayarlayın.
   </Tab>
   <Tab title="Copilot in VS Code">
     Bu VS Code kullanıcı ayarlarını kullanın:
@@ -113,23 +113,23 @@ Manuel olarak yapılandırdığınız bir ajan için, ajanın kendi içerik yaka
     }
     ```
 
-    Kimliği doğrulanmış aktarıcıyı etkinleştirmek için `failproofai otel enable copilot` öğesini çalıştırın. İçerikleri hariç tutmak için `captureContent` öğesini `false` olarak ayarlayın.
+    Kimlik doğrulamalı relay'i etkinleştirmek için `failproofai otel enable copilot` komutunu çalıştırın. İçeriği hariç tutmak için `captureContent` değerini `false` olarak ayarlayın.
   </Tab>
 </Tabs>
 
 ## Kurulumu kontrol edin veya geri alın
 
-Aktarıcı, telemetriyi geçici ağ ve sunucu arızaları boyunca tutar ve kurtarma sonrasında yeniden dener. Kalıcı bir `400` reddi, depolamak için çok büyük olan bir olay dahil olmak üzere, yükü düzeltme gerektirir. Aktarıcı, reddedilen toplu işlemi tekrar tekrar göndermek yerine inceleme için tutar.
+Relay, geçici ağ ve sunucu arızaları boyunca telemetriyi tutar ve kurtarma sonrasında yeniden dener. Depolama için çok büyük olan bir olay da dahil olmak üzere kalıcı bir `400` reddi, yükü düzeltmeyi gerektirir. Relay, reddedilen topluişlemi tekrar tekrar göndermek yerine inceleme için tutar.
 
-`401` veya `403` sonrasında, kimlik bilgisini aynı kuruluş için `events:add` izni veren bir anahtarla değiştirin. Yeniden bağlanmak, kimlik bilgileri nedeniyle reddedilen tutulan OTLP dışa aktarımlarını otomatik olarak yeniden göndermez; bu toplu işleri kurtarmak için operatörünüzden isteyin. Bunları orijinal kuruluşlarında tutun.
+`401` veya `403` sonrasında, kimlik bilgisini aynı kuruluş için `events:add` izni veren bir anahtarla değiştirin. Yeniden bağlanmak, kimlik bilgileri nedeniyle reddedilen korunan OTLP dışa aktarımlarını otomatik olarak yeniden göndermez; bu topluişlemleri kurtarmak için operatörünüzden isteyin. Bunları orijinal kuruluşlarında tutun.
 
 ```bash
 failproofai otel status
 failproofai otel disable all
 ```
 
-Durum, FailproofAI tarafından yönetilen ayarları başka yerlerde yapılandırdığınız telemetriden ayırt eder. Devre dışı bırakma, önceki yönetilen ayarları ve ajanın önceki yazılı kayıt yükleme seçimini geri yükler.
+Durum, FailproofAI tarafından yönetilen ayarları, başka yerde yapılandırdığınız telemetri ayarlarından ayırır. Devre dışı bırak, önceki yönetilen ayarları ve aracının önceki transkript yükleme seçimini geri yükler.
 
 <Card title="OpenTelemetry CLI" href="/tr/reference/otel" icon="terminal">
-  Komut seçenekleri, yerel aktarıcı kurulumu ve sorun giderme.
+  Komut seçenekleri, yerel relay kurulumu ve sorun giderme.
 </Card>

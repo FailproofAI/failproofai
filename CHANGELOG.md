@@ -2,6 +2,10 @@
 
 ## 1.0.23 — 2026-12-15
 
+### Features
+
+- A PostToolUse deny can replace the tool output on Claude Code: a policy's `updatedToolOutput` is sent as `hookSpecificOutput.updatedToolOutput`, so the model reads it instead of the original output
+
 ### Fixes
 
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)

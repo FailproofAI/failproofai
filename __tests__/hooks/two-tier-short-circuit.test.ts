@@ -153,3 +153,47 @@ describe("a deny Jev decided names Jev, with clean punctuation", () => {
     );
   });
 });
+
+describe("two-tier: a PostToolUse deny keeps its output rewrite", () => {
+  const SCRUB = { stdout: "[REDACTED: JWT]", stderr: "" };
+  const registerScrub = () =>
+    registerPolicy("custom/scrub", "d", () => ({ decision: "deny", reason: "JWT found", updatedToolOutput: SCRUB }), {
+      events: ["PostToolUse"],
+    });
+  const rewriteOf = (stdout: string) => JSON.parse(stdout).hookSpecificOutput.updatedToolOutput;
+
+  it.each([
+    ["a local review", {}],
+    ["a Cloud review", { cloud: true }],
+  ])("a hard deny under %s", async (_label, extra) => {
+    registerScrub();
+    const twoTier: TwoTierReview = { ...hangingReview([]), ...extra };
+    const result = await evaluatePolicies("PostToolUse", BASH, { cli: "claude" }, undefined, twoTier);
+    expect(result.decision).toBe("deny");
+    expect(rewriteOf(result.stdout)).toEqual(SCRUB);
+  });
+
+  it("a reviewable deny Jev asked nothing about", async () => {
+    registerScrub();
+    const twoTier: TwoTierReview = {
+      ...hangingReview([], { "custom/scrub": ["secret-exposure"] }),
+      review: Promise.resolve({
+        kind: "answered",
+        decision: "allow",
+        reason: null,
+        policyName: "semantic/secret-exposure",
+        asked: [],
+        notDenied: [],
+        injectionAsked: false,
+        injected: false,
+        truncated: false,
+        requestCut: false,
+        latencyMs: 1,
+        model: "jev-1.13.0",
+      }),
+    };
+    const result = await evaluatePolicies("PostToolUse", BASH, { cli: "claude" }, undefined, twoTier);
+    expect(result.decision).toBe("deny");
+    expect(rewriteOf(result.stdout)).toEqual(SCRUB);
+  });
+});

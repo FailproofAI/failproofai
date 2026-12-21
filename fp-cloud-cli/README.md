@@ -313,7 +313,8 @@ fp users delete <id>
 fp users defaults
 fp usage windows
 fp plan                                           # session
-fp plan claim <offer>                             # session
+fp plan redeem <code> [--yes]                     # session
+fp plan claim <offer>                             # session (retired: 410)
 fp settings context-windows list|set <model> <tokens>|delete <model>
 fp otel status
 fp slack status|disconnect                          # session
@@ -329,8 +330,13 @@ All new commands accept the global `--json` before the command. Session-only
 commands fail before HTTP in API-key mode, with exit 2 and a `fp login` hint.
 Unknown-route 404s exit 6 with “not available on this FailproofAI Cloud yet”.
 Missing-record 404s also exit 6 but report that the record was not found.
-`plan` and `plan claim` require a signed-in person and deny API-key mode before
-HTTP with the standard `fp login` message.
+`plan`, `plan redeem` and `plan claim` require a signed-in person and deny API-key
+mode before HTTP with the standard `fp login` message. `plan redeem CODE` uses a
+coupon code: its dollars go on the organization's balance and pay its plan bills,
+starting with the next one. It needs `billing:manage`, and an organization can use a
+code once. On Free it prints the dashboard's upgrade link; the balance pays for the
+plan chosen there. Campaign offers are retired, so `plan claim` gets a 410 that
+points at `plan redeem`.
 Human screens use rounded panels, the purple `◆ fp` mark and full ids, which wrap
 rather than being cut; existing JSON shapes are unchanged.
 

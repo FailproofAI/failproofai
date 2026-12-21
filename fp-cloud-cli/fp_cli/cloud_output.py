@@ -302,6 +302,32 @@ def plan(data: dict) -> None:
         line("no active team trial")
 
 
+def usd(amount: Any) -> Optional[str]:
+    return f"${amount:,.2f}" if isinstance(amount, (int, float)) and not isinstance(amount, bool) else None
+
+
+def code_redeemed(data: dict, billing: Optional[dict], *, upgrade_url: Optional[str]) -> None:
+    """`fp plan redeem`: what the code added, and what those dollars pay for next.
+
+    ``billing`` is ``GET /api/billing`` read after the redeem, or ``None`` when that read
+    failed; with no subscription in it the organization is on Free.
+    """
+    begin("Code redeemed")
+    subscription = billing.get("subscription") if isinstance(billing, dict) else None
+    tier = subscription.get("tier") if isinstance(subscription, dict) else None
+    kv([("code", data.get("code")), ("added", usd(data.get("credited_usd"))),
+        ("balance", usd(data.get("balance_usd"))),
+        ("plan", tier or ("free" if isinstance(billing, dict) else None))])
+    if tier:
+        line("The balance pays this organization's plan bills, starting with the next one.")
+        return
+    if isinstance(billing, dict):
+        line("This organization is on Free. Upgrade to a paid plan and the balance pays for it:")
+    else:
+        line("The balance pays this organization's plan bills. On Free, upgrade and it pays for that:")
+    next_command(upgrade_url or "open usage & plan in the dashboard and choose upgrade")
+
+
 def brief(data: dict) -> None:
     begin("Home brief")
     for key in ("greeting", "summary"):

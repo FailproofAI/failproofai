@@ -6,8 +6,9 @@ from typing import List, Optional
 
 import typer
 
-from .. import _click_compat as click, client as api, permissions
+from .. import _click_compat as click, client as api, cloud_output, output, permissions
 from .._context import GLOBALS_EPILOG, require_auth
+from ..errors import ApiError, FpCliError
 from . import _cloud, _write
 
 
@@ -96,9 +97,54 @@ def plan(ctx: typer.Context) -> None:
 
 
 def claim(ctx: typer.Context, offer: str = typer.Argument(...)) -> None:
-    """Claim a named offer."""
+    """Claim a named offer. Offers are retired; for a coupon code, use `fp plan redeem`."""
     _cloud.session_only(ctx.obj, "plan claim")
-    request(ctx, "POST", "/api/offers/claim", {"offer_key": offer})
+    try:
+        request(ctx, "POST", "/api/offers/claim", {"offer_key": offer})
+    except ApiError as exc:
+        # Cloud answers 410 here since offers became coupons, and people type a coupon code
+        # into this command because it is the one that says "claim".
+        if exc.status != 410:
+            raise
+        raise ApiError(exc.message, status=410, request_id=exc.request_id,
+                       hint="to use a coupon code, run `fp plan redeem <code>`") from None
+
+
+def redeem(
+    ctx: typer.Context,
+    code: str = typer.Argument(..., help="The coupon code, as it was sent to you."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt. The prompt only appears on an interactive terminal: under --json, or with stdin redirected, this command proceeds without asking."),
+) -> None:
+    """Use a coupon code: its dollars go on this organization's balance now.
+
+    The balance pays the organization's plan bills until it runs out, starting with the
+    next one. On Free, upgrade to a paid plan in the dashboard and the balance pays for
+    it. An organization can use a code once. Needs billing:manage and a signed-in
+    session (`fp login`); an API key cannot redeem.
+    """
+    _cloud.session_only(ctx.obj, "plan redeem")
+    typed = code.strip()
+    if not typed:
+        raise click.UsageError("Code cannot be empty")
+    cctx = require_auth(ctx.obj)
+    _write.confirm(ctx.obj, f"Use code {typed} on {cctx.org or 'the active organization'}", assume_yes=yes)
+    try:
+        result = api.cloud_request(cctx, "POST", "/api/billing/code/redeem", body={"code": typed})
+    except FpCliError:
+        _write.record_action("cloud_resource_changed", resource="billing", success=False, destructive=False)
+        raise
+    _write.record_action("cloud_resource_changed", resource="billing", success=True, destructive=False)
+    if ctx.obj.json:
+        output.emit_json(result)
+        return
+    # Read back what plan the org is on, to say what the dollars do next. Best effort: the
+    # code is already used, so a failed read must not turn that into an error.
+    try:
+        billing = api.cloud_request(cctx, "GET", "/api/billing")
+    except FpCliError:
+        billing = None
+    upgrade = f"{cctx.base_url.rstrip('/')}/{cctx.org}/upgrade" if cctx.org else None
+    cloud_output.code_redeemed(result, billing, upgrade_url=upgrade)
 
 
 def otel_status(ctx: typer.Context) -> None:
@@ -157,5 +203,6 @@ def register(app):
         app.add_typer(group, name=name)
     group = typer.Typer(invoke_without_command=True, context_settings={"help_option_names": ["-h", "--help"]})
     group.callback(epilog=GLOBALS_EPILOG)(plan)
+    group.command("redeem", epilog=GLOBALS_EPILOG)(redeem)
     group.command("claim", epilog=GLOBALS_EPILOG)(claim)
     app.add_typer(group, name="plan")

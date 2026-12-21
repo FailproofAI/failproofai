@@ -361,6 +361,9 @@ def _bool(value: Optional[bool]) -> Optional[str]:
     return "true" if value else "false"
 
 
+_MACHINE_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+")
+
+
 def _extract_error(response: httpx.Response) -> Optional[str]:
     try:
         data = response.json()
@@ -370,6 +373,13 @@ def _extract_error(response: httpx.Response) -> Optional[str]:
         msg = data.get("error") or data.get("message")
         if not msg:
             return None
+        # `{"error": "code_unknown", "message": "that code is not valid"}`: the error is a
+        # machine code and the message is the sentence for a person. Show the sentence and
+        # keep the code beside it, rather than the bare code (`fp plan claim` printed only
+        # `offers_retired`, dropping the "use the dashboard instead" it came with).
+        message = data.get("message")
+        if message and isinstance(msg, str) and _MACHINE_CODE.fullmatch(msg) and str(message) != msg:
+            msg = f"{message} ({msg})"
         # Fold in the server's raw `detail` (e.g. the underlying DB error for a failed
         # `query run`) so an agent gets the actionable message, not just "query failed".
         detail = data.get("detail")
@@ -695,6 +705,7 @@ def _cloud_not_found(exc: FpCliError, path: str, *, body=None, params=None) -> N
             family == "agent" and len(segments) == 2
             or family == "otel" and segments == ["otel", "status"]
             or family == "offers" and segments[1:] in (["me"], ["claim"])
+            or family == "billing" and segments[1:] == ["code", "redeem"]
             or family == "team-trial" and segments == ["team-trial", "me"]
             or family == "integrations" and segments == ["integrations", "slack"]
             or family == "events" and segments in (

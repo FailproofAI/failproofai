@@ -59,3 +59,18 @@ reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-
 id = "PYSEC-2026-4406"
 ignoreUntil = 2027-01-31
 reason = "orjson: no fixed release; dev/test lock only, via langsmith/langgraph-sdk. Re-review by 2027-01-31."
+
+# ---------------------------------------------------------------------------
+# pillow 13.0.0 — published 2026-12-22 with no fixed version (OSV lists
+# `last_affected = 13.0.0`, the latest release), so there is nothing to bump to.
+#
+# A crafted TIFF can crash a program that divides it with `ImageMath`. Nothing in
+# this repo imports Pillow. It appears only in sdk/python/uv.lock, the dev/test
+# lockfile, transitive via llama-index-core and crewai's pdfplumber; the SDK has
+# no unconditional dependencies, so `pip install` of it never brings Pillow.
+# Id-scoped, so any other Pillow advisory still blocks.
+# Re-review by 2027-01-21, or as soon as Pillow ships a patched release.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-21
+reason = "pillow: no fixed release; dev/test lock only, via llama-index-core/pdfplumber; not imported here. Re-review by 2027-01-21."

@@ -16,7 +16,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -333,8 +333,9 @@ describe("E2E: Pi integration — install/uninstall", () => {
   it("policies --install --cli pi --scope project writes .pi/settings.json with packages array", () => {
     const env = createPiEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const settingsPath = resolve(env.cwd, ".pi", "settings.json");
@@ -361,8 +362,9 @@ describe("E2E: Pi integration — install/uninstall", () => {
   it("policies --install --cli pi --scope user writes ~/.pi/agent/settings.json", () => {
     const env = createPiEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope user`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "user"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const settingsPath = resolve(env.home, ".pi", "agent", "settings.json");
@@ -380,15 +382,17 @@ describe("E2E: Pi integration — install/uninstall", () => {
     const env = createPiEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settingsPath = resolve(env.cwd, ".pi", "settings.json");
       expect(existsSync(settingsPath)).toBe(true);
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(settingsPath, "utf-8")) as Record<string, unknown>;
@@ -403,12 +407,14 @@ describe("E2E: Pi integration — install/uninstall", () => {
     const env = createPiEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(
@@ -432,8 +438,9 @@ describe("E2E: Pi integration — install/uninstall", () => {
         JSON.stringify({ packages: ["npm:@user/other-extension"] }, null, 2),
       );
 
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
 
@@ -461,8 +468,9 @@ describePi("E2E: Pi integration — live `pi list` roundtrip (real binary)", () 
   it("after policies --install, `pi list` shows the failproofai entry", () => {
     const env = createPiEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       // Run `pi list` under the fixture HOME so it doesn't pick up the
@@ -485,12 +493,14 @@ describePi("E2E: Pi integration — live `pi list` roundtrip (real binary)", () 
     const env = createPiEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli pi --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "pi", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       // PI_LIST_ARGS: on pi ≥0.80 `pi list` needs `--approve` to read the

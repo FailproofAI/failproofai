@@ -602,8 +602,10 @@ app.eval("tool_success_rate", { version: "1" }, (session) => {
 ```bash
 FAILPROOFAI_EVALUATOR_URL=https://… \
 FAILPROOFAI_EVALUATOR_TOKEN=… \
-npx failproofai-evaluator ./my-evals.js
+npx -p @failproofai/sdk failproofai-evaluator ./my-evals.js
 ```
+
+Keep `-p @failproofai/sdk` in the command. It makes `npx` run the evaluator from our SDK; the separate npm package named `failproofai-evaluator` is not published by FailproofAI.
 
 The worker claims assignments, runs each definition's condition, submits a plan,
 runs the planned evaluations under a heartbeat, and submits each result.

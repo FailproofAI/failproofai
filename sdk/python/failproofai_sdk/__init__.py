@@ -28,6 +28,7 @@ from failproofai_sdk._scopes import agent, session, tool_call
 from failproofai_sdk._environment import _reject_comma
 from failproofai_sdk._writer import _validated_interval
 from failproofai_sdk import _runtime
+from failproofai_sdk import _customer_field
 from failproofai_sdk._self_report import (
     anthropic_tool,
     handle_tool_call,
@@ -69,6 +70,7 @@ def configure(
     base_dir=None,
     flush_interval: float = 0.5,
     environment: str | None = None,
+    customer_field: str | None = None,
 ) -> None:
     """Configure the SDK. Call once at startup before any event.* calls.
 
@@ -95,9 +97,18 @@ def configure(
         environment: Deployment environment label (e.g. "production", "staging").
                      Can also be set via the AGENTEYE_ENVIRONMENT env var.
                      Defaults to "dev" when neither is set.
+        customer_field: The field of your own events that names which of YOUR
+                     customers an event is for, e.g. "tenant_id" or the dotted
+                     "meta.tenant.id". Every event whose fields hold a value
+                     there also carries it as `customer`, which Cloud reads
+                     before the event's own `customer_id`, `tenant_id` and
+                     `account_id`. An event that passes `customer=` keeps it;
+                     this comes before `session(customer=...)`. Can also
+                     be set with FAILPROOFAI_CUSTOMER_FIELD. None maps nothing.
 
     Raises:
-        ValueError: if `flush_interval` is not a finite number greater than zero.
+        ValueError: if `flush_interval` is not a finite number greater than zero,
+            or `customer_field` is not a field name (or dotted names).
             Checked here, before anything is applied, so a rejected call leaves
             the SDK exactly as it was rather than with a new base_dir and the old
             interval.
@@ -112,9 +123,11 @@ def configure(
     flush_interval = _validated_interval(flush_interval)
     if environment:
         _reject_comma(environment, "configure(environment=...)")
+    _customer_field.validate(customer_field)
     set_base_dir(base_dir)
     _runtime.writer.set_flush_interval(flush_interval)
     set_environment(environment)
+    _customer_field.set_customer_field(customer_field)
 
 
 def instrument(framework: str | None = None, **options: Any):

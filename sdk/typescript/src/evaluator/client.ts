@@ -163,7 +163,12 @@ export class EvaluatorClient {
     const maxRetries = options.maxRetries ?? 3;
     if (maxRetries < 0) throw new Error("maxRetries must not be negative");
 
-    this.baseUrl = `${options.baseUrl.replace(/\/+$/, "")}/`;
+    // Trimmed by hand, not with `/\/+$/`: a backtracking engine retries that
+    // pattern from every `/` in a run that does not end the string, which is
+    // quadratic in a caller-supplied value.
+    let end = options.baseUrl.length;
+    while (end > 0 && options.baseUrl[end - 1] === "/") end--;
+    this.baseUrl = `${options.baseUrl.slice(0, end)}/`;
     this.origin = parsed.origin;
     this.credential = options.credential;
     this.timeoutMs = timeoutSeconds * 1000;

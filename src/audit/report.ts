@@ -235,8 +235,25 @@ function escapeTableCell(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 }
 
-function escapeBackticks(s: string): string {
-  return s.replace(/`/g, "\\`");
+/** Escape text OUTSIDE a code span, where a backslash or a backtick would start
+ *  an escape or a span. The backslash has to go too: escaping only the backtick
+ *  turned a title's `\`` into `\\``, a literal backslash and a live backtick. */
+function escapeInlineText(s: string): string {
+  return s.replace(/[\\`]/g, "\\$&");
+}
+
+/**
+ * `s` as an inline code span. Backslash escapes do not work INSIDE a code span
+ * (CommonMark 6.1), so escaping could never protect an example like
+ * `echo \`id\``: its first backtick closed the span. The fence is made one
+ * backtick longer than the longest run in `s` instead, padded with a space the
+ * renderer strips so a backtick at either end cannot merge into the fence.
+ */
+function codeSpan(s: string): string {
+  const longest = Math.max(0, ...(s.match(/`+/g) ?? []).map((run) => run.length));
+  if (longest === 0) return `\`${s}\``;
+  const fence = "`".repeat(longest + 1);
+  return `${fence} ${s} ${fence}`;
 }
 
 export function formatMarkdown(result: AuditResult): string {
@@ -327,14 +344,14 @@ export function formatMarkdown(result: AuditResult): string {
     out.push("## Examples");
     out.push("");
     for (const r of rowsWithExamples) {
-      out.push(`### ${escapeBackticks(r.displayTitle)} (\`${escapeBackticks(shortName(r.name))}\`)`);
+      out.push(`### ${escapeInlineText(r.displayTitle)} (${codeSpan(shortName(r.name))})`);
       out.push("");
       if (r.impact) {
         out.push(`> ${r.impact}`);
         out.push("");
       }
       for (const e of r.examples) {
-        out.push(`- \`${escapeBackticks(e.example)}\` _(${e.cwd || "?"}, ${formatTimeAgo(e.timestamp)})_`);
+        out.push(`- ${codeSpan(e.example)} _(${e.cwd || "?"}, ${formatTimeAgo(e.timestamp)})_`);
       }
       out.push("");
     }

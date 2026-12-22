@@ -173,6 +173,24 @@ describe("parsePackSpec", () => {
     expect(() => parsePackSpec("https://github.com/../evil/x/releases/tag/v1")).toThrow(/unsafe owner/);
   });
 
+  it("refuses a tag whose dot segments would walk the URL into another repository", () => {
+    // Starts with an alphanumeric, so the character class alone accepted it —
+    // and `fetch` resolves the `..` segments, so the request went to acme/evil
+    // while the spec still said FailproofAI/policies.
+    const traversal = "v1/../../../../../acme/evil/releases/download/v1";
+    expect(() => parsePackSpec(`FailproofAI/policies@${traversal}`)).toThrow(/unsafe tag/);
+    expect(() => parsePackSpec(`https://github.com/FailproofAI/policies/releases/tag/${traversal}`))
+      .toThrow(/unsafe tag/);
+    expect(() => parsePackSpec("acme/finance@v1/./x")).toThrow(/unsafe tag/);
+    expect(() => parsePackSpec("acme/finance@release//2.1")).toThrow(/unsafe tag/);
+    expect(() => parsePackSpec("acme/finance@release/2.1/")).toThrow(/unsafe tag/);
+    // The tag a pinned fetch is handed directly never passes through the parser.
+    expect(() => packAssetUrl({ owner: "FailproofAI", repo: "policies", tag: traversal }, "SHA256SUMS"))
+      .toThrow(/unsafe tag/);
+    // Dots inside a component are still a normal tag.
+    expect(parsePackSpec("acme/finance@release/2.1.0-rc.1").tag).toBe("release/2.1.0-rc.1");
+  });
+
   it("builds the asset URL by construction, never discovery", () => {
     const spec = parsePackSpec("github:acme/finance@v1.2.0") as { owner: string; repo: string; tag: string };
     expect(packAssetUrl(spec, "SHA256SUMS")).toBe(

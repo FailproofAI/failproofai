@@ -313,7 +313,7 @@ export interface FpConfig {
      * file is byte-identical to what this version wrote before the field
      * existed.
      */
-    sources?: Record<string, { extraPaths: string[] }>;
+    sources?: Record<string, SourceConfig>;
   };
   telemetry: {
     /**
@@ -444,6 +444,26 @@ export const DEFAULT_CONFIG: FpConfig = {
 };
 
 /**
+ * One `collector.sources.<harness>` table.
+ *
+ * `customer` and `agentCustomers` say which of the operator's own customers
+ * this harness (or one agent id of it) works for; the daemon stamps
+ * `customer` on their events (`crates/fpai-collect/src/customers.rs`), which
+ * Cloud reads before the event's own `customer_id`, `tenant_id` and
+ * `account_id`.
+ */
+export interface SourceConfig {
+  extraPaths: string[];
+  customer?: string;
+  agentCustomers?: Record<string, string>;
+}
+
+/** A table worth writing: it configures at least one thing. */
+export function sourceConfigured(s: SourceConfig | undefined): boolean {
+  return !!s && (s.extraPaths.length > 0 || !!s.customer || Object.keys(s.agentCustomers ?? {}).length > 0);
+}
+
+/**
  * `[collector.sources.*]` → the in-memory shape, dropping anything unusable.
  *
  * Entries are kept as written rather than normalised. The daemon parses them
@@ -458,13 +478,23 @@ export const DEFAULT_CONFIG: FpConfig = {
  */
 function readSources(raw: unknown): FpConfig["collector"]["sources"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: Record<string, { extraPaths: string[] }> = {};
+  const out: Record<string, SourceConfig> = {};
   for (const [name, table] of Object.entries(raw as Record<string, unknown>)) {
     if (!table || typeof table !== "object" || Array.isArray(table)) continue;
-    const entries = (table as Record<string, unknown>).extra_paths;
-    if (!Array.isArray(entries)) continue;
+    const t = table as Record<string, unknown>;
+    const entries = Array.isArray(t.extra_paths) ? t.extra_paths : [];
     const paths = entries.filter((e): e is string => typeof e === "string" && e.trim() !== "");
-    if (paths.length > 0) out[name] = { extraPaths: paths };
+    const source: SourceConfig = { extraPaths: paths };
+    if (typeof t.customer === "string" && t.customer.trim() !== "") source.customer = t.customer;
+    if (t.agent_customers && typeof t.agent_customers === "object" && !Array.isArray(t.agent_customers)) {
+      const agents = Object.fromEntries(
+        Object.entries(t.agent_customers as Record<string, unknown>).filter(
+          (e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "" && e[0].trim() !== "",
+        ),
+      );
+      if (Object.keys(agents).length > 0) source.agentCustomers = agents;
+    }
+    if (sourceConfigured(source)) out[name] = source;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -662,6 +692,8 @@ const OWNED_CONFIG_KEYS: readonly (readonly string[])[] = [
   ["collector", "environment"],
   ["collector", "machine_id"],
   ["collector", "sources", "*", "extra_paths"],
+  ["collector", "sources", "*", "customer"],
+  ["collector", "sources", "*", "agent_customers"],
   ["collector", "agents", "*", "sessions"],
   ["collector", "otlp", "enabled"],
   ["collector", "otlp", "port"],
@@ -702,10 +734,22 @@ function deleteOwnedPath(node: Record<string, unknown>, path: readonly string[])
   }
 }
 
-/** Deep-merge `patch` onto `base`, recursing only where both sides are objects. */
+/**
+ * Deep-merge `patch` onto `base`, recursing only where both sides are objects.
+ *
+ * Keys reaching here are not all ours: `collector.sources` and
+ * `agent_customers` are maps keyed by whatever the parsed file said. A
+ * `__proto__` key from `JSON.parse` is an ordinary own property of `patch`, but
+ * `base["__proto__"]` is `Object.prototype` — a plain object by `isPlainObject`
+ * — so the recursion would have written that entry's keys onto every object in
+ * the process. Those keys are skipped, and only `base`'s OWN value is merged into.
+ */
+const UNSAFE_MERGE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function mergeOnto(base: Record<string, unknown>, patch: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(patch)) {
-    const existing = base[key];
+    if (UNSAFE_MERGE_KEYS.has(key)) continue;
+    const existing = Object.hasOwn(base, key) ? base[key] : undefined;
     if (isPlainObject(existing) && isPlainObject(value)) {
       mergeOnto(existing, value);
     } else {
@@ -751,12 +795,20 @@ export function writeConfig(config: FpConfig, raw?: Record<string, unknown>): vo
       // `[collector]`, or the scalars after it read as belonging to the
       // sub-table. JSON has no such ordering hazard, which is one of the things
       // the format change buys.)
-      ...(Object.entries(c.sources ?? {}).some(([, s]) => s.extraPaths?.length)
+      // Each key of a table only when set, for the same reason.
+      ...(Object.values(c.sources ?? {}).some(sourceConfigured)
         ? {
             sources: Object.fromEntries(
               Object.entries(c.sources ?? {})
-                .filter(([, s]) => s.extraPaths?.length)
-                .map(([name, s]) => [name, { extra_paths: s.extraPaths }]),
+                .filter(([, s]) => sourceConfigured(s))
+                .map(([name, s]) => [
+                  name,
+                  {
+                    ...(s.extraPaths.length ? { extra_paths: s.extraPaths } : {}),
+                    ...(s.customer ? { customer: s.customer } : {}),
+                    ...(Object.keys(s.agentCustomers ?? {}).length ? { agent_customers: s.agentCustomers } : {}),
+                  },
+                ]),
             ),
           }
         : {}),

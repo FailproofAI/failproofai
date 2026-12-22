@@ -948,6 +948,7 @@ finish. If any job fails, **stop and fix it before continuing**. Never leave a r
 | test-e2e | `bun run test:e2e` |
 | docs | docs build/validation |
 | failproofai-ts-sdk | `sdk/typescript`, across four Node majors: `npm run typecheck` + `npm run lint` + `npm run build` + `vitest run`, then `npm pack` and a smoke test of the TARBALL — installed with `--omit=peer`, loaded from both ESM and CommonJS, events read back off disk, and the evaluator sandbox resolved through the package's own `./sandbox-worker` export. That last one cannot be exercised from inside the repo and is the difference between managed evaluations working and being refused. |
+| CI gate | needs every job above and passes only when each one succeeded (or was skipped). It is the one status check the `main` ruleset requires, by name, so a new job must go in its `needs` (`__tests__/ci/ci-gate.test.ts` fails otherwise) and it must never get a condition: a skipped required check counts as passed |
 
 A separate `.github/workflows/build-daemon.yml` ("Build failproofaid") cross-compiles the
 4 real `failproofaid` release binaries (linux-x64/arm64, darwin-x64/arm64), gzips each one
@@ -1154,6 +1155,13 @@ environment, the npm upgrade and the prerequisite check in agreement. What will 
 - **`id-token: write` is job-wide.** Every step in a publishing job can mint a publish token,
   so third-party code belongs in jobs without it. The TS SDK workflow publishes a tarball
   built elsewhere; `publish.yml`'s `publish` job still runs `bun run build` itself.
+- **Who may publish is set outside the files.** Each publishing environment requires an
+  approval from the `engineers` team by someone other than whoever started the run, with
+  no admin bypass, so every publish, `next` builds included, takes two people. Stable tags
+  (`v1.2.3`, no `-`) are admin-only through the tag ruleset `failproofai-release-tags`:
+  a stable release is cut on the Releases page, and a dispatch can only re-run one that
+  exists (`publish.yml` refuses in preflight otherwise). Prerelease tags stay open, since
+  a branch build creates its own.
 
 ### Always add unit tests for new behaviour
 When you add or change logic, add a corresponding test in `__tests__/`. Never modify
@@ -1476,7 +1484,9 @@ request instead, as a warning, and the release still succeeds. The pull request 
 approval like any other change. Until it merges, `main` still carries the version that was
 just released, so the next release from `main` is refused as already published. Merge the
 bump first. A pull request opened by the job's token starts no workflow runs (GitHub drops
-events that token causes), so the bump's checks run on `main` once it merges.
+events that token causes), and `CI gate` is a required check, so such a pull request waits
+until a person closes and reopens it. With "Allow GitHub Actions to create and approve pull
+requests" off, as it is, a person opens it from the printed link and CI runs as usual.
 
 Why not a direct push:
 - `failproofai-rules` rejects the job's `GITHUB_TOKEN` on `main` (GH013), and that token

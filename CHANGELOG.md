@@ -1,12 +1,60 @@
 # Changelog
 
-## 1.0.21 — 2026-12-04
+## 1.0.23 — 2026-12-15
+
+### Features
+
+- `fp plan redeem CODE` uses a coupon code from the CLI: it first shows what will happen (the organization, its plan, the balance before and after) and asks `Do you want to continue? [y/N]` (`-y` answers yes), then its dollars go on the organization's balance and pay its plan bills; on Free it prints the upgrade link. `fp plan claim` (offers are retired) points at it, and `fp` errors from Cloud print the server's sentence beside its code, e.g. "that code is not valid (code_unknown)". It ships as `fp-cloud-cli` 0.0.6, a stable release, so `pipx install fp-cloud-cli` gets it (#1197)
+
+### Fixes
+
+- The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
+- `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
+- A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
+- `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
+- `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
 
 ### Docs
 
+- Run a TypeScript evaluator with `npx -p @failproofai/sdk failproofai-evaluator`: without `-p`, `npx` outside a project that has the SDK installs the npm package named `failproofai-evaluator`, which is not ours (#1158)
 - Clarify how `fp login` signs in, and update the security checklist (#1158)
 
+### Dependencies
+
+- vite 8.1.6 → 8.1.7 (root override) and 8.3.5 → 8.4.4 (`@failproofai/sdk` dev dependency) for GHSA-p4f5-76q4-ffq7 (#1184)
+- Locked semver 6.3.1 → 6.3.2 and 7.8.1/7.8.5 → 7.8.6 in the root package, and 7.8.5 → 7.8.6 in the TypeScript SDK, for GHSA-rfgr-cjwv-66j6, so the Supply Chain OSV-Scanner gate passes again (#1184)
+
+### Chores
+
+- `ci.yml`, `publish.yml`, `translate-docs.yml` and `build-daemon.yml` default to a read-only token (`permissions: contents: read`); the jobs that write keep their own grants. The e2e install/uninstall tests run the CLI with `execFileSync` and an argument list instead of a shell string (#1184)
+
+## 1.0.22 — 2026-12-15
+
+### Breaking
+
+- Customers are called `customer` everywhere, and what you configure wins. The daemon's `failproofai harness set-customer` now stamps `customer` (was `customer_id`), which FailproofAI Cloud reads before the event's own `customer_id`, `tenant_id` and `account_id`, so the harness's customer beats any customer field an event already carries. Those fields are left as they are. An event that carries its own `customer` keeps it. Needs the Cloud release that reads `customer` (agenteye #2496).
+
+### Docs
+
+- Customers: a "Which field wins" section (`customer`, then `customer_id`, `tenant_id`, `account_id`); the SDK references use `session(customer=...)` / `session({ customer })`.
+
+## 1.0.21 — 2026-12-04
+
+### Features
+
+- Customers: `failproofai_sdk.session(customer_id=...)` and `failproofai.session({ customerId })` stamp `customer_id` on every event in the run, following `propagate()` into threads and workers; a call that names its own customer (`customer_id` or `account_id`) keeps it (#1159)
+- `failproofai harness set-customer <agent> <customer> [--agent <agent id>]` (and `clear-customer`) names the customer a harness, or one of its agents, works for; the daemon stamps `customer_id` on its events unless an event names its own. `FAILPROOFAI_<HARNESS>_CUSTOMER` does the same per harness (#1159)
+- SDK `configure(customer_field=...)` / `configure({ customerField })`, or `FAILPROOFAI_CUSTOMER_FIELD`: a field of your own events (dotted for nested) that names your customer; events holding a value there also carry it as `customer_id`. An event's own `customer_id`/`account_id` wins; the field comes before the session's customer (#1159)
+- `fp customers` (with `show` and `status`) lists your customers with their sessions, errored sessions and open issues; `fp sessions --customer` and `fp evals --customer` filter by one, `__none__` for sessions that named none, and every session and evaluation in `--json` carries its `account` (#1159)
+
+### Docs
+
+- Release notes for failproofai-sdk 0.0.1b9, @failproofai/sdk 0.0.1-beta.4 and fp-cloud-cli 0.0.5 in each package's changelog, and their versions moved off the ones already published (#1176)
+- New page: Customers (send the customer, from a harness, choose the payload field, name customers, where they show up); the harness, Cloud CLI and SDK references gain `harness set-customer`, `fp customers`, `--customer` and the session `customer_id` (#1159)
+
 ### Fixes
+
+- CI: a `CI gate` job passes only when every CI job passed, so the `main` ruleset can require one check that survives job renames; a stable `publish.yml` dispatch fails in preflight unless its release already exists, since stable `v*` tags become admin-only; the publishing environments' notes say required reviewers are required (#1157)
 
 - A PostToolUse deny on Claude Code and OpenCode now tells the model the output was flagged, not that the call was blocked: the tool had already run and its output had already reached the model (#882)
 - Dashboard: one malformed line in a session log (a `null` row, a timestamp that cannot be read, a broken content block or id) no longer hides the whole session with "Failed to read session log."; that line is skipped and the rest of the session shows, for all 11 agents' transcripts (#1107)
@@ -16,6 +64,7 @@
 ### Dependencies
 
 - Pin cross-spawn 7.1.2 for GHSA-w3gc-668g-rf8f and minimatch 11.0.10 for GHSA-3924-r96c-gp9w, in the root package and the TypeScript SDK, and update the Python SDK's locked filelock to 4.3.3 for the 30 advisories fixed by 4.3.0, so the Supply Chain OSV-Scanner gate passes again (#1134)
+- Bump dev dependencies `jsdom` to 31.2.0, `lucide-react` to 1.90.0, `posthog-node` to 6.9.0, `@tanstack/react-virtual` to 3.14.34 and `@anthropic-ai/sdk` to 1.20.0, and the `fp` CLI's locked `posthog` to 8.16.1, taking Dependabot's #1162, #1163, #1164, #1166, #1169 and #1171 in one change (#1175)
 
 ## 1.0.20 — 2026-12-03
 

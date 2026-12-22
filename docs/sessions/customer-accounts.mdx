@@ -1,0 +1,95 @@
+---
+title: "Customers"
+description: "See which of your own customers each session served, and who had trouble."
+icon: "building"
+---
+
+Many teams run one fleet of agents for many customers of their own. When your events say which customer a run was for, Failproof AI maps every session to that **customer** and carries it everywhere the session goes: the sessions list, evaluations, alerts, issues and audit findings. An audit then reads "5 customers affected", not "12 sessions".
+
+## Send the customer with your events
+
+Put your own customer id on the events your agent sends: on every event, or at least on `agent_start`. Any string or number works; it is trimmed and kept to 128 characters.
+
+With the SDK, bind it once for the whole run and every event in it carries it as `customer`. The SDK takes a non-empty string, so convert a numeric id:
+
+```python
+import failproofai_sdk
+
+with failproofai_sdk.session(customer=str(customer.id)):
+    with failproofai_sdk.agent("support-bot"):
+        ...
+```
+
+```ts
+await failproofai.session({ customer: String(customer.id) }, async () => {
+  await failproofai.agent("support-bot", async () => {
+    // ...
+  });
+});
+```
+
+An event can also carry it directly, at the top level: `{"type": "agent_start", "customer_id": "66843", ...}`. That is how a raw HTTP integration sends it. See [which field wins](#which-field-wins) when an event carries more than one.
+
+## From a harness
+
+Claude Code, Codex and the other [supported harnesses](/reference/harnesses) know nothing about your customers, so tell the machine instead. Every event from that harness, or from one of its agents, then carries the customer:
+
+```bash
+failproofai harness set-customer claude acme                              # everything from Claude Code on this machine
+failproofai harness set-customer codex globex --agent codex-billing-api   # one agent, as Cloud names it
+failproofai harness list                                                  # what is set
+failproofai harness clear-customer codex --agent codex-billing-api
+```
+
+An agent's customer beats its harness's. The daemon picks up a change within a few seconds, and only new events carry it; to re-send the last week with it, run `failproofai backfill --since 7d`. Goose, OpenCode and Devin keep one database each, so a backfill re-sends their whole history rather than the window; Hermes profiles are not re-sent. In a container, `FAILPROOFAI_<HARNESS>_CUSTOMER` (for example `FAILPROOFAI_CLAUDE_CUSTOMER=acme`) does the same as `set-customer` for a whole harness.
+
+## Already name the customer under your own field?
+
+If your events carry the customer under a field of your own, such as `user_id`, tell the SDK once instead of changing every call. Every event whose own fields hold a value there also carries it as `customer`; the field itself is sent unchanged. A dotted name reaches a nested field, such as `meta.tenant.id`.
+
+```python
+failproofai_sdk.configure(customer_field="user_id")
+failproofai_sdk.event.tool_use(tool_name="search", tool_call_id="c1", user_id="acme")  # carries customer "acme"
+```
+
+```ts
+failproofai.configure({ customerField: "user_id" });
+```
+
+`FAILPROOFAI_CUSTOMER_FIELD=user_id` does the same without a code change. The field comes before `session(customer=...)`.
+
+## Which field wins
+
+When an event carries more than one, Failproof AI takes the first of these that holds a value:
+
+1. **`customer`**: what you configured. The SDK writes it from `session(customer=...)` or `customer_field`, and the daemon from `failproofai harness set-customer`. It always comes first, so what you set beats whatever else the event carries.
+2. **`customer_id`**
+3. **`tenant_id`**
+4. **`account_id`**
+
+Your event's own `customer_id`, `tenant_id` and `account_id` are never changed; `customer` is added beside them. Without the SDK, put the customer in any of these four fields. The org setting `customers.keys` (`fp settings set`) replaces steps 2 to 4 with fields of your own, and re-reads the last 30 days when it changes.
+
+## Where customers show up
+
+| Where | What you see |
+| --- | --- |
+| **Sessions** | A customer column and a customer filter, including "no customer". The session page shows the customer beside the environment; any customer you click opens its sessions. Customers have no page of their own. |
+| **Evaluations** | A customer filter, and a score chart split by customer for the busiest ones. |
+| **Alerts** | A per-event alert can watch one customer. Its notification says how many customers it hit. |
+| **Issues** | The customers an issue's sessions served, as tags and as a filter. |
+| **Audits** | Each finding and each run report says how many customers were affected, measured from the sessions behind it. |
+| **Assistant and CLI** | Ask "what happened for customer 66843"; or run `fp customers` and `fp sessions --customer 66843`. |
+
+A session that names more than one customer counts as the first one it named, everywhere, even when a nested SDK session later binds another customer under the same session id. Give each customer its own session id if you need to filter them apart. A session counts in a time window when it was active in it, so a run that named its customer days ago and is still running is in today's numbers.
+
+## In the CLI
+
+```bash
+fp customers --sort sessions          # your busiest customers this month
+fp customers show 66843               # one customer and the agents that served it
+fp customers status                   # which fields are read, and coverage
+fp sessions --customer 66843 --since 7d
+fp evals --customer 66843 --aggregate
+```
+
+See the [Cloud CLI reference](/reference/cloud-cli) for every option.

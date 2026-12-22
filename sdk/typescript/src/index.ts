@@ -40,6 +40,7 @@
  */
 
 import { setEnvironment, rejectComma } from "./environment.js";
+import { setCustomerField, validateCustomerField } from "./customerField.js";
 import type { EventNamespace } from "./events.js";
 import { setBaseDir } from "./resolver.js";
 import { runtime } from "./runtime.js";
@@ -138,13 +139,24 @@ export interface ConfigureOptions {
    * set with `AGENTEYE_ENVIRONMENT`. Defaults to "dev" when neither is set.
    */
   environment?: string | null;
+  /**
+   * The field of your own events that names which of YOUR customers an event
+   * is for, e.g. `"tenant_id"` or the dotted `"meta.tenant.id"`. Every event
+   * whose fields hold a value there also carries it as `customer`, which
+   * Cloud reads before the event's own `customer_id`, `tenant_id` and
+   * `account_id`. An event that passes `customer` keeps it; this comes before
+   * `session({ customer })`. Can also be set with
+   * `FAILPROOFAI_CUSTOMER_FIELD`. Omitted or null, nothing is mapped.
+   */
+  customerField?: string | null;
 }
 
 /**
  * Configure the SDK. Call once at startup, before any `event.*` call.
  *
- * Throws if `flushInterval` is not a finite number greater than zero, or if
- * `environment` contains a comma.
+ * Throws if `flushInterval` is not a finite number greater than zero, if
+ * `environment` contains a comma, or if `customerField` is not a field name
+ * (or dotted names).
  *
  * BOTH validations run before ANY of it is applied, so a rejected call leaves
  * the SDK exactly as it was rather than with a new `baseDir` and the old
@@ -157,9 +169,11 @@ export interface ConfigureOptions {
 export function configure(options: ConfigureOptions = {}): void {
   const flushInterval = validatedInterval(options.flushInterval ?? 0.5);
   if (options.environment) rejectComma(options.environment, "configure({ environment })");
+  validateCustomerField(options.customerField);
   setBaseDir(options.baseDir ?? null);
   runtime.writer.setFlushInterval(flushInterval);
   setEnvironment(options.environment ?? null);
+  setCustomerField(options.customerField ?? null);
 }
 
 /**

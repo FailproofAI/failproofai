@@ -1,5 +1,60 @@
 # Changelog — `fp` CLI
 
+## 0.0.6 — 2026-12-21
+
+**Stable release.** `0.0.6b0` shipped the customer rename on 2026-12-15; the `0.0.6b1`
+line the `bump` job opened after it was never merged, so this is cut stable instead:
+`0.0.6` is what `pipx install fp-cloud-cli` resolves without `--pre`.
+
+The entries below are the entire diff from `0.0.5`, and the `bump` job opens `0.0.7b0`
+after the upload.
+
+### Added
+
+- **`fp plan redeem CODE`: use a coupon code.** Its dollars go on the active
+  organization's balance and pay its plan bills, starting with the next one; on Free
+  it prints the dashboard's upgrade link, where the balance pays for the plan. Before
+  it uses the code it checks it and shows what will happen (the code, the
+  organization, its plan, the balance before and after), then asks
+  `Do you want to continue? [y/N]`; `-y`/`--yes` answers yes. Needs `billing:manage`
+  and `fp login` (a key is refused before any request); `--json` sends only the
+  redeem and returns Cloud's response unchanged. (#1197)
+
+### Fixed
+
+- `fp plan claim` answered a coupon code with a bare `offers_retired`. Offers are
+  retired; the error now says so and points at `fp plan redeem <code>`. (#1197)
+- An error Cloud sends as `{"error": "<code>", "message": "<sentence>"}` prints
+  the sentence with the code beside it, not the code alone. (#1197)
+
+### Changed
+
+- `fp customers`, `fp sessions --customer` and `fp evals --customer` use Cloud's
+  renamed customer API: `/customers` (was `/accounts`) and the `customer` filter (was
+  `account_id`). With `--json`, a session or evaluation carries `customer` (was
+  `account`), and `fp customers --json` returns `customers` with `totals.customers`,
+  `sessions_with_customer` and `sessions_without_customer`. Needs the Cloud release
+  with the rename (agenteye #2496); 0.0.5 gets 404 from it.
+
+## 0.0.6b0 — 2026-12-15
+
+### Changed
+
+- `fp customers`, `fp sessions --customer` and `fp evals --customer` use Cloud's
+  renamed customer API: `/customers` (was `/accounts`) and the `customer` filter (was
+  `account_id`). With `--json`, a session or evaluation carries `customer` (was
+  `account`), and `fp customers --json` returns `customers` with `totals.customers`,
+  `sessions_with_customer` and `sessions_without_customer`. Needs the Cloud release
+  with the rename (agenteye #2496); 0.0.5 gets 404 from it.
+
+## 0.0.5 — 2026-12-15
+
+### Added
+
+- **`fp customers`: your own customers, as your sessions name them.** `fp customers --sort sessions` lists them busiest first, in the same panels as `fp sessions`, with errors in red and open issues in amber. `fp customers show <id>` shows one customer and the agents that served it, and `fp customers status` which fields Cloud reads and how many sessions named a customer. (#1159)
+- **`--customer` on `fp sessions` and `fp evals`** keeps one customer's sessions or evaluations; `fp sessions --customer __none__` lists the sessions that named no customer. In `--json`, every session and evaluation carries its `account`. (#1159)
+- **Read the customer from a field of your own.** If your agents send the customer under another name and you can't change them, `fp settings set customer_accounts.keys --json-value '["account_id","customer_id","tenant_id"]'` tells Cloud which fields to read. Cloud re-reads the last 30 days with the new fields in the background; `fp customers status` shows the progress. (#1159)
+
 ## 0.0.4 — 2026-12-02
 
 ### Removed

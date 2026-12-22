@@ -22,6 +22,7 @@ import json as _json
 import re
 import uuid
 from dataclasses import dataclass
+from urllib.parse import quote
 from enum import Enum
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
@@ -132,6 +133,9 @@ _API_PREFIX = "/api/"
 _V1_MECHANICAL_FAMILIES = frozenset(
     {
         "access-granters",
+        # Customers (the org's own customers each session served):
+        # /customers/* is registered in `versioned_routes`, so it is on /v1.
+        "customers",
         "alerts",
         "audits",
         "evaluations",
@@ -357,7 +361,10 @@ def _bool(value: Optional[bool]) -> Optional[str]:
     return "true" if value else "false"
 
 
-def _extract_error(response: httpx.Response) -> Optional[str]:
+_MACHINE_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+")
+
+
+def _extract_error(response: httpx.Response, *, with_sentence: bool = True) -> Optional[str]:
     try:
         data = response.json()
     except Exception:
@@ -366,6 +373,17 @@ def _extract_error(response: httpx.Response) -> Optional[str]:
         msg = data.get("error") or data.get("message")
         if not msg:
             return None
+        # `{"error": "code_unknown", "message": "that code is not valid"}`: the error is a
+        # machine code and the message is the sentence for a person. Show the sentence and
+        # keep the code beside it, rather than the bare code (`fp plan claim` printed only
+        # `offers_retired`, dropping the "use the dashboard instead" it came with).
+        # `with_sentence=False` keeps the raw `error`, for a 404: route against record is
+        # read from it, and `{"error": "not_found", "message": "Not found."}` would
+        # otherwise turn the router's generic reply into a handler's specific one.
+        message = data.get("message")
+        if (with_sentence and message and isinstance(msg, str) and _MACHINE_CODE.fullmatch(msg)
+                and str(message) != msg):
+            msg = f"{message} ({msg})"
         # Fold in the server's raw `detail` (e.g. the underlying DB error for a failed
         # `query run`) so an agent gets the actionable message, not just "query failed".
         detail = data.get("detail")
@@ -403,7 +421,7 @@ def _unknown_route_response(response: httpx.Response) -> Optional[bool]:
         return True
     if code in ("record_not_found", "resource_not_found", "entity_not_found", "session_not_found", "query_not_found"):
         return False
-    message = _extract_error(response)
+    message = _extract_error(response, with_sentence=False)
     if not message:
         return None
     lower = message.lower().strip().rstrip(".")
@@ -520,7 +538,11 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
                     request_id=request_id,
                     hint="point --base-url at the server itself, e.g. http://localhost:8080",
                 )
-        error = NotFoundError(message or "Not found.", request_id=request_id)
+        # The raw error, not the sentence beside it: `_cloud_not_found` names a generic
+        # reply ("not_found") as "Record not found at <path>" by matching this text.
+        error = NotFoundError(
+            _extract_error(response, with_sentence=False) or "Not found.", request_id=request_id,
+        )
         error.route_unknown = _unknown_route_response(response)
         raise error
     if response.status_code == 429:
@@ -531,12 +553,25 @@ def _raise_for_status(response: httpx.Response, ctx: ClientContext) -> None:
             status=429,
             request_id=request_id,
         )
-    raise ApiError(
+    error = ApiError(
         message or f"Request failed with status {response.status_code}.",
         status=response.status_code,
         request_id=request_id,
         hint=_jev_budget_breakdown(response),
     )
+    error.code = _error_code(response)
+    raise error
+
+
+def _error_code(response: httpx.Response) -> Optional[str]:
+    """The machine code in ``{"error": "code_already_used", ...}``, for a caller that acts on
+    one refusal differently; ``None`` when the body has none or ``error`` is a sentence."""
+    try:
+        data = response.json()
+    except Exception:
+        return None
+    code = data.get("error") if isinstance(data, dict) else None
+    return code if isinstance(code, str) and _MACHINE_CODE.fullmatch(code) else None
 
 
 def _jev_budget_breakdown(response: httpx.Response) -> Optional[str]:
@@ -691,6 +726,7 @@ def _cloud_not_found(exc: FpCliError, path: str, *, body=None, params=None) -> N
             family == "agent" and len(segments) == 2
             or family == "otel" and segments == ["otel", "status"]
             or family == "offers" and segments[1:] in (["me"], ["claim"])
+            or family == "billing" and segments[1:] in (["code", "check"], ["code", "redeem"])
             or family == "team-trial" and segments == ["team-trial", "me"]
             or family == "integrations" and segments == ["integrations", "slack"]
             or family == "events" and segments in (
@@ -1027,6 +1063,7 @@ def list_evaluations(
     ts_to: Optional[str] = None,
     cursor: Optional[int] = None,
     limit: Optional[int] = None,
+    customer: Optional[Union[str, Sequence[str]]] = None,
 ) -> Page[Evaluation]:
     data = _get_json(
         ctx,
@@ -1035,6 +1072,7 @@ def list_evaluations(
             "session_id": session_id,
             "agent_id": agent_id,
             "environment": _csv(environment),
+            "customer": _csv(customer),
             "status": status,
             "score_filters": score_filters,
             "latest_per_session": _bool(latest_per_session),
@@ -1060,6 +1098,7 @@ def list_sessions(
     ts_to: Optional[str] = None,
     cursor: Optional[str] = None,
     limit: Optional[int] = None,
+    customer: Optional[Union[str, Sequence[str]]] = None,
 ) -> Page[Session]:
     """GET /api/sessions — one row per agent run (the endpoint the dashboard's sessions page
     uses). Every filter is CSV multi-value on the wire → server ``IN(...)`` (UNION within a
@@ -1073,6 +1112,7 @@ def list_sessions(
             "agent_id": _csv(agent_id),
             "environment": _csv(environment),
             "status": _csv(status),
+            "customer": _csv(customer),
             "score_filters": score_filters,
             "ts_from": ts_from,
             "ts_to": ts_to,
@@ -1096,6 +1136,7 @@ def evaluation_aggregate(
     featured_keys: Optional[Union[str, Sequence[str]]] = None,
     ts_from: Optional[str] = None,
     ts_to: Optional[str] = None,
+    customer: Optional[Union[str, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """GET /api/evaluations/aggregate — rolled-up status/score stats + timeline."""
     data = _get_json(
@@ -1111,8 +1152,65 @@ def evaluation_aggregate(
             "featured_keys": _csv(featured_keys),
             "ts_from": ts_from,
             "ts_to": ts_to,
+            "customer": _csv(customer),
         },
     )
+    return data if isinstance(data, dict) else {}
+
+
+# --- Customers ------------------------------------------------------
+# The org's OWN customers each session served (a payload field such as
+# `customer`, chosen by the org's `customers.keys` setting).
+
+
+def list_customers(
+    ctx: ClientContext,
+    *,
+    ts_from: Optional[str] = None,
+    ts_to: Optional[str] = None,
+    q: Optional[str] = None,
+    sort: Optional[str] = None,
+    limit: Optional[int] = None,
+    environment: Optional[Union[str, Sequence[str]]] = None,
+    agent_id: Optional[Union[str, Sequence[str]]] = None,
+) -> Dict[str, Any]:
+    """GET /api/customers — {customers: [{id, name, sessions, errored_sessions,
+    open_issues, first_seen, last_seen}], totals, from, to}."""
+    data = _get_json(
+        ctx,
+        "/api/customers",
+        {
+            "from": ts_from,
+            "to": ts_to,
+            "q": q,
+            "sort": sort,
+            "limit": limit,
+            "environment": _csv(environment),
+            "agent_id": _csv(agent_id),
+        },
+    )
+    return data if isinstance(data, dict) else {}
+
+
+def get_customer(
+    ctx: ClientContext,
+    customer: str,
+    *,
+    ts_from: Optional[str] = None,
+    ts_to: Optional[str] = None,
+) -> Dict[str, Any]:
+    """GET /api/customers/{id} — one customer and the agents/environments that served it."""
+    data = _get_json(
+        ctx,
+        f"/api/customers/{quote(customer, safe='')}",
+        {"from": ts_from, "to": ts_to},
+    )
+    return data if isinstance(data, dict) else {}
+
+
+def customers_status(ctx: ClientContext) -> Dict[str, Any]:
+    """GET /api/customers/status — keys in force, 7-day coverage, history re-read."""
+    data = _get_json(ctx, "/api/customers/status")
     return data if isinstance(data, dict) else {}
 
 

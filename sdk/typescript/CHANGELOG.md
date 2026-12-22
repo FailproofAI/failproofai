@@ -8,12 +8,40 @@ Headings are `## <version> — <YYYY-MM-DD>`, and the section matching the versi
 in `src/version.ts` becomes that release's GitHub Release body. A release whose
 section is missing or empty is refused before anything is built.
 
-## 0.0.1-beta.4 — 2026-12-02
+## 0.0.1-beta.5 — 2026-12-15
+
+### Breaking
+
+- The customer is written as `customer` (was `customer_id`), and what you configure
+  wins. `session({ customer })` names it (`customerId` is still accepted as an older
+  name); `configure({ customerField })` copies a field of your own into it. Both now
+  apply to every event, even one that carries its own `customer_id`, `tenant_id` or
+  `account_id`: those are left as they are, and FailproofAI Cloud reads `customer`
+  before them. Only a `customer` a call passes itself is kept as it is; a run left
+  open at exit closes under the customer its start carried. Needs the Cloud release
+  that reads `customer`.
+
+## 0.0.1-beta.4 — 2026-12-15
 
 `0.0.1-beta.3` was never published; its changes are here.
 
 ### Features
 
+- **Customers: name the customer a run served.**
+  `failproofai.session({ customerId: String(customer.id) }, fn)` puts
+  `customer_id` on every event in the session, across `await`s and into callbacks
+  you wrap with `propagate()`. Failproof AI Cloud shows the customer on the
+  session, filters sessions, evaluations and insights by it, and counts how many
+  customers an alert or audit finding affected. (#1159)
+- **Customers: or point at a field you already send.**
+  `failproofai.configure({ customerField: "tenant_id" })` (or a dotted path, such
+  as `"meta.tenant.id"`) copies that field's value onto every event that holds one,
+  as `customer_id`; the field itself is sent unchanged.
+  `FAILPROOFAI_CUSTOMER_FIELD=tenant_id` does the same without a code change. The
+  order is the same as in the Python SDK: the event's own `customer_id` or
+  `account_id`, then `customerField`, then the session's customer. Events that
+  already carry `account_id` or `customer_id` need no setup: Cloud reads those by
+  default. (#1159)
 - **Self Reports.** A `self_report` event (`event.selfReport` / `selfReport()`,
   `source: "sdk"`) and the `failproofai_report` tool an agent calls when it is
   stuck: `selfReportSpec()`, `openaiTool()`, `anthropicTool()`, `handleToolCall()`
@@ -51,6 +79,10 @@ section is missing or empty is refused before anything is built.
   `FailproofAICompatError` naming the version found and the upgrade. The peer
   range stays `>=0.3.0 <2`: the tracer records the same trace on 0.3.0, 0.3.43
   and 0.3.44. A `module` passed in is not version-checked.
+
+### Dependencies
+
+- cross-spawn 7.1.2 and minimatch 11.0.10, for published advisories. (#1134)
 
 ## 0.0.1-beta.2 — 2026-10-16
 

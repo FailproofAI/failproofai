@@ -20,7 +20,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -66,7 +66,7 @@ function writeConfig(home: string, cwd: string, enabledPolicies: string[]): void
  * pointing at the fixture so we don't write to the real ~/.config/.
  */
 function installInto(env: { home: string; cwd: string }, scope: "project" | "user", extraArgs: string[] = []): void {
-  execSync(`bun ${BINARY_PATH} policies --install --cli opencode --scope ${scope} ${extraArgs.join(" ")}`, {
+  execFileSync("bun", [BINARY_PATH, "policies", "--install", "--cli", "opencode", "--scope", scope, ...extraArgs], {
     cwd: env.cwd,
     env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH },
     stdio: "pipe",
@@ -74,7 +74,7 @@ function installInto(env: { home: string; cwd: string }, scope: "project" | "use
 }
 
 function uninstallFrom(env: { home: string; cwd: string }, scope: "project" | "user"): void {
-  execSync(`bun ${BINARY_PATH} policies --uninstall --cli opencode --scope ${scope}`, {
+  execFileSync("bun", [BINARY_PATH, "policies", "--uninstall", "--cli", "opencode", "--scope", scope], {
     cwd: env.cwd,
     env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH },
     stdio: "pipe",

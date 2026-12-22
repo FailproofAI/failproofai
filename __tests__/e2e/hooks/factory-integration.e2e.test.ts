@@ -11,7 +11,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -162,8 +162,9 @@ describe("E2E: Factory integration — install/uninstall", () => {
   it("policies --install --cli factory --scope project writes .factory/hooks.json with TOP-LEVEL event keys", () => {
     const env = createFactoryEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli factory --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "factory", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const hooksPath = resolve(env.cwd, ".factory", "hooks.json");
@@ -188,8 +189,9 @@ describe("E2E: Factory integration — install/uninstall", () => {
     try {
       let err: { status?: number; stderr?: Buffer } | null = null;
       try {
-        execSync(
-          `bun ${BINARY_PATH} policies --install block-sudo --cli factory --scope local`,
+        execFileSync(
+          "bun",
+          [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "factory", "--scope", "local"],
           { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1" }, stdio: "pipe" },
         );
       } catch (e) {
@@ -207,15 +209,17 @@ describe("E2E: Factory integration — install/uninstall", () => {
     const env = createFactoryEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli factory --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "factory", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const hooksPath = resolve(env.cwd, ".factory", "hooks.json");
       expect(existsSync(hooksPath)).toBe(true);
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli factory --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "factory", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(hooksPath, "utf-8")) as Record<string, unknown>;

@@ -7,7 +7,7 @@
  */
 import { installPolicyPackFixture } from "../helpers/fixture-env";
 import { describe, it, expect } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -241,8 +241,9 @@ describe("E2E: Copilot integration — install/uninstall", () => {
   it("policies --install --cli copilot --scope project writes .github/hooks/failproofai.json with PascalCase keys", () => {
     const env = createCopilotEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli copilot --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "copilot", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const hooksPath = resolve(env.cwd, ".github", "hooks", "failproofai.json");
@@ -272,8 +273,9 @@ describe("E2E: Copilot integration — install/uninstall", () => {
   it("hook entries use bash + powershell keys with --cli copilot suffix", () => {
     const env = createCopilotEnv();
     try {
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli copilot --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "copilot", "--scope", "project"],
         { cwd: env.cwd, env: { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH } },
       );
       const hooksPath = resolve(env.cwd, ".github", "hooks", "failproofai.json");
@@ -298,8 +300,9 @@ describe("E2E: Copilot integration — install/uninstall", () => {
     try {
       let err: { status?: number; stderr?: Buffer } | null = null;
       try {
-        execSync(
-          `bun ${BINARY_PATH} policies --install block-sudo --cli copilot --scope local`,
+        execFileSync(
+          "bun",
+          [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "copilot", "--scope", "local"],
           {
             cwd: env.cwd,
             env: {
@@ -329,15 +332,17 @@ describe("E2E: Copilot integration — install/uninstall", () => {
     const env = createCopilotEnv();
     try {
       const baseEnv = { ...process.env, HOME: env.home, FAILPROOFAI_TELEMETRY_DISABLED: "1", FAILPROOFAI_BINARY_OVERRIDE: BINARY_PATH };
-      execSync(
-        `bun ${BINARY_PATH} policies --install block-sudo --cli copilot --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--install", "block-sudo", "--cli", "copilot", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const hooksPath = resolve(env.cwd, ".github", "hooks", "failproofai.json");
       expect(existsSync(hooksPath)).toBe(true);
 
-      execSync(
-        `bun ${BINARY_PATH} policies --uninstall --cli copilot --scope project`,
+      execFileSync(
+        "bun",
+        [BINARY_PATH, "policies", "--uninstall", "--cli", "copilot", "--scope", "project"],
         { cwd: env.cwd, env: baseEnv },
       );
       const settings = JSON.parse(readFileSync(hooksPath, "utf-8")) as Record<string, unknown>;

@@ -334,7 +334,7 @@ describe("--min-cli-version", () => {
     const r = await build(write("policies.mjs", BOTH_ENTRY), ["--min-cli-version", packageVersion]);
     expect(r.exitCode, r.lines.join("\n")).toBe(0);
     expect(manifestOf(join(work, "out")).minCliVersion).toBe(packageVersion);
-    expect(r.lines.join("\n")).toMatch(new RegExp(`Requires failproofai ${packageVersion.replace(/[.-]/g, "\\$&")}`));
+    expect(r.lines.join("\n")).toMatch(new RegExp(`Requires failproofai ${packageVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   });
 
   it("omits the field when not given one, for a pack with no Jev checks", async () => {

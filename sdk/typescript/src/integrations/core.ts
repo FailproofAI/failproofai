@@ -27,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_AGENT_ID, current as currentIdentity } from "../context.js";
 import type { Identity } from "../context.js";
 import { nowMicros } from "../clock.js";
+import { customerFor } from "../customerField.js";
 import { fatalSuffix, onProcessExit, type OpenItem } from "../exit.js";
 import { logException, logger } from "../logger.js";
 import { runtime } from "../runtime.js";
@@ -867,6 +868,8 @@ interface Run {
   joined?: boolean;
   /** When it opened, in the event clock's microseconds: the exit path's ordering. */
   opened?: number;
+  /** The customer account bound when it opened (`exit.ts`'s `OpenItem`). */
+  account?: string | null;
 }
 
 export type EventMethod =
@@ -1111,7 +1114,11 @@ export class RunTracker {
     };
     this.runs.delete(key);
     this.evict(this.runs);
-    this.runs.set(key, { identity, parentKey, opened: nowMicros() });
+    // The customer its agent_start carries: a `customer` the adapter passed
+    // (the customer field, or the bound one); its exit closers name the same.
+    // (emitNow drops a null field, so it is left out here too.)
+    const sent = Object.fromEntries(Object.entries({ goal, ...fields }).filter(([, v]) => v !== null && v !== undefined));
+    this.runs.set(key, { identity, parentKey, opened: nowMicros(), account: customerFor(sent) });
     this.link(key, parentKey);
     this.emitWith("agentStart", identity, {
       goal: goal === undefined ? undefined : truncate(goal, this.fieldLimit),
@@ -1206,6 +1213,7 @@ export class RunTracker {
       if ((this.pauses.get(key) ?? 0) > 0 || run.joined === true) continue;
       items.push({
         opened: run.opened ?? 0,
+        account: run.account ?? null,
         close: (exitCode) => {
           const current = this.runs.get(key);
           if (current === undefined) return; // ended normally in the meantime

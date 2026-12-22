@@ -44,6 +44,56 @@ def test_session_binds_agent_id_without_emitting(events):
     assert entry["agent_id"] == "worker"
 
 
+def test_session_customer_rides_on_every_event_in_scope(events):
+    with failproofai_sdk.session("s-1", agent_id="worker", customer="cust-42"):
+        _runtime.event.agent_start()
+        _runtime.event.error(error_type="Boom", message="x")
+        # The event's own customer fields stay as they are, and `customer`,
+        # which Cloud reads first, still names the session's customer.
+        _runtime.event.agent_end(account_id="theirs", customer_id="theirs-too")
+        _runtime.event.agent_end(customer="explicit")
+    _runtime.event.agent_start(session_id="s-2", agent_id="other")
+    entries = events.entries
+    assert [e.get("customer") for e in entries] == ["cust-42", "cust-42", "cust-42", "explicit", None]
+    assert entries[2]["account_id"] == "theirs" and entries[2]["customer_id"] == "theirs-too"
+    assert "customer_id" not in entries[0]
+
+
+def test_session_customer_id_is_an_older_name_for_customer(events):
+    with failproofai_sdk.session("s-1", agent_id="w", customer_id="cust-9"):
+        _runtime.event.agent_start()
+    assert only(events.entries, "agent_start")["customer"] == "cust-9"
+    with pytest.raises(ValueError):
+        failproofai_sdk.session("s-1", customer="a", customer_id="b")
+
+
+def test_session_customer_nests_and_unwinds(events):
+    with failproofai_sdk.session("s-1", customer="outer"):
+        with failproofai_sdk.session(customer="inner"):
+            _runtime.event.agent_start(agent_id="a")
+        _runtime.event.agent_start(agent_id="b")
+    assert [e["customer"] for e in events.entries] == ["inner", "outer"]
+    assert _context.account_id() is None
+
+
+def test_session_customer_follows_propagate_into_threads(events):
+    import threading
+
+    with failproofai_sdk.session("s-1", agent_id="w", customer="cust-7"):
+        t = threading.Thread(target=failproofai_sdk.propagate(lambda: _runtime.event.agent_start()))
+        t.start()
+        t.join()
+    assert only(events.entries, "agent_start")["customer"] == "cust-7"
+
+
+def test_session_customer_must_be_a_non_empty_string():
+    for bad in ["", "  ", 42]:
+        with pytest.raises(ValueError):
+            failproofai_sdk.session("s-1", customer=bad)
+        with pytest.raises(ValueError):
+            failproofai_sdk.session("s-1", customer_id=bad)
+
+
 # ---------------------------------------------------------------------------
 # agent() — happy path
 # ---------------------------------------------------------------------------

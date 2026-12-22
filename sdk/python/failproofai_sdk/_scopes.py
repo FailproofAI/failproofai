@@ -82,30 +82,62 @@ class session:
     `session_id=None` reuses an already-bound session if there is one, and
     otherwise generates `uuid4().hex`. That inheritance is what lets a nested
     scope stay inside one run instead of splitting it into two sessions.
+
+    `customer=` names which of YOUR customers the run serves. Every event in
+    the scope carries it as `customer` (unless the call passes a `customer=` of
+    its own, or `configure(customer_field=...)` finds one in the event).
+    FailproofAI Cloud reads `customer` before anything else the event carries,
+    and shows and filters sessions, evaluations, issues and audit findings by
+    it. `customer_id=` is accepted as an older name for it:
+
+        with failproofai_sdk.session(customer=str(customer.id)):
+            ...
     """
 
     __slots__ = (
         "_requested",
         "_agent_id",
+        "_account_id",
         "id",
         "_sid_token",
         "_agent_token",
+        "_account_token",
         "_entry_session_id",
+        "_entry_account_id",
     )
 
-    def __init__(self, session_id: str | None = None, *, agent_id: str | None = None) -> None:
+    def __init__(
+        self,
+        session_id: str | None = None,
+        *,
+        agent_id: str | None = None,
+        customer: str | None = None,
+        customer_id: str | None = None,
+    ) -> None:
+        if customer is not None and customer_id is not None and customer != customer_id:
+            raise ValueError("pass customer= or its older name customer_id=, not both")
+        if customer is None:
+            customer = customer_id
+        if customer is not None and not (isinstance(customer, str) and customer.strip()):
+            raise ValueError("customer must be a non-empty string")
         self._requested = session_id
         self._agent_id = agent_id
+        self._account_id = customer
         self.id: str | None = None
         self._sid_token: "contextvars.Token | None" = None
         self._agent_token: "contextvars.Token | None" = None
+        self._account_token: "contextvars.Token | None" = None
         self._entry_session_id: str | None = None
+        self._entry_account_id: str | None = None
 
     def _enter(self) -> str:
         sid = self._requested or _context.session_id() or uuid.uuid4().hex
         self.id = sid
         self._entry_session_id = _context.session_id()
         self._sid_token = _context.bind_session(sid)
+        if self._account_id is not None:
+            self._entry_account_id = _context.account_id()
+            self._account_token = _context.bind_account(self._account_id)
         if self._agent_id is not None:
             self._agent_token = _context.push_agent(self._agent_id)
         return sid
@@ -117,9 +149,12 @@ class session:
         # to ordinary code.
         if not _context.reset(self._agent_token) and self._agent_id is not None:
             _context.discard_agent(self._agent_id)
+        if self._account_token is not None and not _context.reset(self._account_token):
+            _context.restore_account(self._entry_account_id)
         if not _context.reset(self._sid_token):
             _context.restore_session(self._entry_session_id)
         self._agent_token = None
+        self._account_token = None
         self._sid_token = None
 
     def __enter__(self) -> str:

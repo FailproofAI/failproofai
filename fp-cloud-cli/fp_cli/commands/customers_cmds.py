@@ -1,0 +1,118 @@
+"""customers — the org's OWN customers, as its sessions name them.
+
+Many teams run one fleet of agents for many customers of their own and put the
+customer in each event (`customer`, `customer_id`, or a field the org picks in
+settings > customers). FailproofAI Cloud maps every session to that
+customer; these commands read the map. Filter sessions and evaluations by one
+with `fp sessions --customer <id>` and `fp evals --customer <id>`.
+"""
+
+from __future__ import annotations
+
+from typing import List, Optional
+
+import typer
+
+from .. import client as api
+from .. import dates, output
+from .._context import GLOBALS_EPILOG, AppState, collect_multi, require_auth, resolve_dates, validate_choice, validate_limit
+
+
+def customers(
+    ctx: typer.Context,
+    since: Optional[str] = typer.Option(None, "--since", help=f"Relative window from now: {', '.join(dates.SINCE_CHOICES)}. Omitted: the last 30 days."),
+    ts_from: Optional[str] = typer.Option(None, "--from", help="Custom-range start, ISO-8601 UTC. Overrides --since."),
+    ts_to: Optional[str] = typer.Option(None, "--to", help="Custom-range end, ISO-8601 UTC. Overrides --since."),
+    search: Optional[str] = typer.Option(None, "--search", help="Match a customer id or the name you gave it."),
+    sort: str = typer.Option("recent", "--sort", help="`recent` (last seen first) or `sessions` (busiest first)."),
+    limit: int = typer.Option(100, "--limit", "-n", help="Max customers (at most 1000)."),
+    environment: Optional[List[str]] = typer.Option(None, "--env", help="Only sessions in these environments (repeat or comma-separate)."),
+    agent_id: Optional[List[str]] = typer.Option(None, "--agent-id", help="Only sessions of these agents (repeat or comma-separate)."),
+) -> None:
+    """List your **customers**: who your agents served, and who had trouble.
+
+    One row per customer active in the window: its sessions, the sessions that
+    ended with an error, its open issues, and when it was last seen. The footer says how
+    many sessions named no customer at all.
+
+    Needs `events:read` or `evaluations:read`. With `--json`: `{"customers": [...], "totals":
+    {...}, "from", "to"}` — each customer `{id, name, sessions, errored_sessions,
+    open_issues, first_seen, last_seen}`.
+
+    Examples:
+
+    * `fp customers --sort sessions` — your busiest customers this month
+    * `fp customers --search acme` — find a customer by name or id
+    * `fp sessions --customer 66843` — that customer's sessions
+    """
+    if ctx.invoked_subcommand:
+        return
+    state: AppState = ctx.obj
+    cctx = require_auth(state)
+    validate_choice(sort, ("recent", "sessions"), flag="--sort")
+    validate_limit(limit)
+    frm, to = resolve_dates(since, ts_from, ts_to)
+    data = api.list_customers(
+        cctx,
+        ts_from=frm,
+        ts_to=to,
+        q=search,
+        sort=sort,
+        limit=limit,
+        environment=collect_multi(environment),
+        agent_id=collect_multi(agent_id),
+    )
+    if state.json:
+        output.emit_json(data)
+        return
+    customers = data.get("customers", [])
+    output.render_customers(customers, sort=sort)
+    output.customers_footer(len(customers), data.get("totals"))
+
+
+#: Literal routes under /api/customers/ that win over /api/customers/{id} on the
+#: server: `show status` would print the coverage report as a customer.
+RESERVED_IDS = frozenset({"status", "directory", "backfill"})
+
+
+def customers_show(
+    ctx: typer.Context,
+    customer: str = typer.Argument(..., help="The customer id."),
+    since: Optional[str] = typer.Option(None, "--since", help=f"Relative window from now: {', '.join(dates.SINCE_CHOICES)}. Omitted: the last 30 days."),
+    ts_from: Optional[str] = typer.Option(None, "--from", help="Custom-range start, ISO-8601 UTC. Overrides --since."),
+    ts_to: Optional[str] = typer.Option(None, "--to", help="Custom-range end, ISO-8601 UTC. Overrides --since."),
+) -> None:
+    """Show one customer: its sessions, errors, open issues, and the agents that served it."""
+    if customer in RESERVED_IDS:
+        raise typer.BadParameter(
+            f"'{customer}' is an API route, not a customer: it cannot be shown by id. "
+            f"Find it with `fp customers --search {customer}`.",
+            param_hint="CUSTOMER_ID",
+        )
+    state: AppState = ctx.obj
+    cctx = require_auth(state)
+    frm, to = resolve_dates(since, ts_from, ts_to)
+    data = api.get_customer(cctx, customer, ts_from=frm, ts_to=to)
+    if state.json:
+        output.emit_json(data)
+        return
+    output.render_customer_show(data)
+
+
+def customers_status(ctx: typer.Context) -> None:
+    """Which payload keys name a customer, how many recent sessions named one, and the history re-read."""
+    state: AppState = ctx.obj
+    cctx = require_auth(state)
+    data = api.customers_status(cctx)
+    if state.json:
+        output.emit_json(data)
+        return
+    output.render_customers_status(data)
+
+
+def register(app: typer.Typer) -> None:
+    group = typer.Typer(invoke_without_command=True, rich_markup_mode="markdown", context_settings={"help_option_names": ["-h", "--help"]})
+    group.callback(epilog=GLOBALS_EPILOG)(customers)
+    group.command("show", epilog=GLOBALS_EPILOG)(customers_show)
+    group.command("status", epilog=GLOBALS_EPILOG)(customers_status)
+    app.add_typer(group, name="customers")

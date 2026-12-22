@@ -33,6 +33,11 @@ on:
 concurrency:
   group: translate-docs
 
+# Read-only by default; only `consolidate`, which pushes the branch and opens
+# the pull request, declares write access for itself.
+permissions:
+  contents: read
+
 jobs:
   prepare:
     runs-on: ubuntu-latest

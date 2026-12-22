@@ -1145,6 +1145,15 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
         return Vec::new();
     }
 
+    // The customers `collector.sources.<harness>.customer` and
+    // `.agent_customers` name, stamped by every writer this cycle builds. A
+    // changed config cycles the collector, which re-installs them here.
+    let customers = fpai_collect::customers::Customers::from_settings(&cfg.settings, HARNESS_KEYS);
+    for line in customers.describe() {
+        tracing::info!("{line}");
+    }
+    fpai_collect::customers::install(customers);
+
     // Use the exact configuration the tasks below are built from. A CLI edit
     // between the manager's prepare and this read must not pair a new key with
     // a queue the manager prepared for the previous boundary.

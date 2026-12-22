@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from failproofai_sdk import _context
+from failproofai_sdk import _context, _customer_field
 
 from failproofai_sdk._schema import (
     AgentEndEvent,
@@ -486,6 +486,19 @@ class EventNamespace:
         ]
         return found[0] if len(found) == 1 else None
 
+    def _emit(self, entry: dict) -> None:
+        """Submit a built event, after naming its customer from the WHOLE payload.
+
+        A call that passes its own `customer=` keeps it. Otherwise the field set
+        with `configure(customer_field=...)` names it, read against the complete
+        event, so a path such as `input.tenant.id` reaches the named fields too,
+        then the customer bound by `session(customer=...)`. Written as
+        `customer`, which Cloud reads before the event's own `customer_id`,
+        `tenant_id` and `account_id`; those are left as they are.
+        """
+        _customer_field.stamp(entry, _context.account_id())
+        self._writer.submit(entry)
+
     def _validate_fields(self, fields: dict) -> None:
         bad = _RESERVED & fields.keys()
         if bad:
@@ -533,7 +546,7 @@ class EventNamespace:
         ts = self._now()
         self._track_pending(_tool_key(session_id, tool_call_id), ts)
         self._track_open_tool(_tool_key(session_id, tool_call_id), (session_id, agent_id, tool_name, tool_call_id))
-        self._writer.submit(
+        self._emit(
             ToolUseEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -564,7 +577,7 @@ class EventNamespace:
         start_ts = self._pending.pop(_tool_key(session_id, tool_call_id), None)
         self._open_tools.pop(_tool_key(session_id, tool_call_id), None)
         duration_ms = _measured_duration_ms(start_ts, ts)
-        self._writer.submit(
+        self._emit(
             ToolResultEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -593,7 +606,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             ModelRequestEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -629,7 +642,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             ModelResponseEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -657,7 +670,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             AgentStartEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -680,7 +693,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             AgentEndEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -705,7 +718,7 @@ class EventNamespace:
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
         self._track_pending(f"pause:{session_id}:{pause_id}", ts)
-        self._writer.submit(
+        self._emit(
             AgentPauseEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -734,7 +747,7 @@ class EventNamespace:
         ts = self._now()
         start_ts = self._pending.pop(f"pause:{session_id}:{pause_id}", None)
         duration_ms = _measured_duration_ms(start_ts, ts)
-        self._writer.submit(
+        self._emit(
             AgentResumeEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -762,7 +775,7 @@ class EventNamespace:
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
         self._track_pending(_hook_key(session_id, hook_id), ts)
-        self._writer.submit(
+        self._emit(
             HookTriggeredEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -794,7 +807,7 @@ class EventNamespace:
         ts = self._now()
         start_ts = self._pending.pop(_hook_key(session_id, hook_id), None)
         duration_ms = _measured_duration_ms(start_ts, ts)
-        self._writer.submit(
+        self._emit(
             HookCompletedEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -822,7 +835,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             ErrorEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -849,7 +862,7 @@ class EventNamespace:
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
         self._track_pending(f"human:{session_id}:{input_id}", ts)
-        self._writer.submit(
+        self._emit(
             HumanWaitEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -878,7 +891,7 @@ class EventNamespace:
         ts = self._now()
         start_ts = self._pending.pop(f"human:{session_id}:{input_id}", None)
         duration_ms = _measured_duration_ms(start_ts, ts)
-        self._writer.submit(
+        self._emit(
             HumanInputEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -902,7 +915,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             HumanPauseEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -926,7 +939,7 @@ class EventNamespace:
         self._validate_fields(fields)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             HumanInterruptEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,
@@ -992,7 +1005,7 @@ class EventNamespace:
             tool_call_id = self._open_report_call_id(session_id, agent_id)
         session_id, agent_id = _resolve_identity(session_id, agent_id)
         ts = self._now()
-        self._writer.submit(
+        self._emit(
             SelfReportEvent(
                 timestamp=self._fmt_ts(ts),
                 session_id=session_id,

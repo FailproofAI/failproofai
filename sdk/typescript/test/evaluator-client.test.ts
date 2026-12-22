@@ -66,6 +66,33 @@ describe("construction", () => {
       /absolute http\(s\) URL/,
     );
   });
+
+  it("sends to the same URL whatever trailing slashes the base url carries", async () => {
+    const urls: string[] = [];
+    for (const baseUrl of ["https://api.example.test", "https://api.example.test///"]) {
+      const { client, fetchImpl } = makeClient({ baseUrl });
+      await client.register({
+        workerId: "w1",
+        sdkVersion: "0",
+        catalogRevision: "sha256:0",
+        maxConcurrency: 1,
+        definitions: [],
+      });
+      const [url] = fetchImpl.mock.calls[0] as unknown as [string | URL, RequestInit];
+      urls.push(String(url));
+    }
+    expect(urls[0]).toBe("https://api.example.test/v1/evaluator/workers/register");
+    expect(urls[1]).toBe(urls[0]);
+  });
+
+  it("trims a long run of slashes in linear time", () => {
+    // `/\/+$/` retried from every slash in this run: quadratic, and seconds of
+    // CPU at this length.
+    const baseUrl = `https://api.example.test/${"/".repeat(100_000)}x`;
+    const started = performance.now();
+    new EvaluatorClient({ baseUrl, credential: "t" });
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 });
 
 describe("requests", () => {

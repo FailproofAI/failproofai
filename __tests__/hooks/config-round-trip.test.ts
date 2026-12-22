@@ -108,6 +108,31 @@ describe("config.json preserves keys this build does not own", () => {
     expect(after.collector.sources.goose.future_knob).toBe(3);
   });
 
+  it("never merges a __proto__ key into Object.prototype", () => {
+    // `collector.sources` survives the owned-key strip here (goose keeps an
+    // unknown sibling), so the projection is MERGED into it rather than
+    // assigned — the path where `base["__proto__"]` used to be Object.prototype.
+    seedConfig({
+      mode: { kind: "cloud" },
+      collector: { sources: { goose: { extra_paths: ["alt=/mnt/goose"], future_knob: 3 } } },
+      audit: { auto: false, interval_days: 7 },
+    });
+    const { raw, config } = readConfigRaw();
+    // A map built by JSON.parse carries `__proto__` as an ordinary own key.
+    const hostile = JSON.parse('{"__proto__": {"extraPaths": ["polluted=/x"]}}');
+    try {
+      writeConfig(
+        { ...config, collector: { ...config.collector, sources: { ...config.collector.sources, ...hostile } } },
+        raw,
+      );
+      expect(({} as Record<string, unknown>).extra_paths).toBeUndefined();
+      const after = readFile(configFile());
+      expect(after.collector.sources.goose).toEqual({ extra_paths: ["alt=/mnt/goose"], future_knob: 3 });
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).extra_paths;
+    }
+  });
+
   it("preserves through a bare writeConfig that was given no raw object", () => {
     // The safe default: a caller who forgets to thread `raw` still preserves,
     // because `writeConfig` re-reads the file itself. The alternative default

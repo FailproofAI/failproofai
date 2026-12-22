@@ -39,6 +39,7 @@ from .commands import (
     sentiment_cmds,
     settings_cmds,
     usage_cmds,
+    customers_cmds,
     users_cmds,
 )
 
@@ -464,6 +465,7 @@ dashboards_cmds.register(app)
 sentiment_cmds.register(app)
 errors_cmds.register(app)
 usage_cmds.register(app)
+customers_cmds.register(app)
 list_cmds.register(app)
 keys_cmds.register(app)
 queries_cmds.register(app)

@@ -9,6 +9,44 @@ in `failproofai_sdk/_version.py` becomes that release's GitHub Release body. A
 release whose section is missing or empty is refused before anything is built —
 see `scripts/changelog-section.py`.
 
+## 0.0.1b10 — 2026-12-15
+
+### Breaking
+
+- The customer is written as `customer` (was `customer_id`), and what you configure
+  wins. `session(customer=...)` names it (`customer_id=` is still accepted as an older
+  name); `configure(customer_field=...)` copies a field of your own into it. Both now
+  apply to every event, even one that carries its own `customer_id`, `tenant_id` or
+  `account_id`: those are left as they are, and FailproofAI Cloud reads `customer`
+  before them. Only a `customer=` a call passes itself is kept as it is. Needs the
+  Cloud release that reads `customer`.
+
+## 0.0.1b9 — 2026-12-15
+
+### Features
+
+- **Customers: name the customer a run served.**
+  `failproofai_sdk.session(customer_id=str(customer.id))` puts `customer_id` on
+  every event in the session, including events from threads you hand off to with
+  `propagate()`. `customer_id` must be a non-empty string, so convert a numeric
+  id. Failproof AI Cloud shows the customer on the session, filters sessions,
+  evaluations and insights by it, and counts how many customers an alert or audit
+  finding affected. (#1159)
+- **Customers: or point at a field you already send.**
+  `failproofai_sdk.configure(customer_field="tenant_id")` (or a dotted path, such
+  as `"meta.tenant.id"`) copies that field's value onto every event that holds one,
+  as `customer_id`; the field itself is sent unchanged.
+  `FAILPROOFAI_CUSTOMER_FIELD=tenant_id` does the same without a code change. When
+  more than one names the customer, the first of these wins: `customer_id` or
+  `account_id` passed on the event itself, then `customer_field`, then the
+  customer of the `session` the event is in. Events that already carry
+  `account_id` or `customer_id` need no setup: Cloud reads those by default. (#1159)
+
+### Dependencies
+
+- filelock 4.3.3 in the locked development dependencies, for published
+  advisories. (#1134)
+
 ## 0.0.1b8 — 2026-12-02
 
 ### Fixes

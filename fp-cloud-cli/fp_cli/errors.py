@@ -105,6 +105,8 @@ class ApiError(FpCliError):
     ) -> None:
         super().__init__(message, hint=hint, request_id=request_id)
         self.status = status
+        # Cloud's machine code (`code_already_used`), when the body named one.
+        self.code: Optional[str] = None
 
     def format_message(self) -> str:
         parts = [self.message]

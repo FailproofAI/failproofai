@@ -77,7 +77,7 @@ Throughout this skill, `fp` means "whichever form you resolved."
   a saved session (Click treats an empty env var as unset, so it falls to rung 4).
 
 - **Some commands need a signed-in user.** `login`, `logout`, `orgs *`, the whole
-  `agent` group, `agent brief`, `orgs create`, `evaluators draft`, `query compose`, `slack *`, `plan`, `plan claim`, `keys update`, every
+  `agent` group, `agent brief`, `orgs create`, `evaluators draft`, `query compose`, `slack *`, `plan`, `plan redeem`, `plan claim`, `keys update`, every
   `policies` subcommand except `test` (it runs locally and calls nothing), and all of `fleet *` /
   `guardrails *` refuse a key with a usage error (**exit 2**) and make **no
   network call at all** — there is no user to sign in, no saved active org to
@@ -171,7 +171,7 @@ State-changing commands: `keys create/update/disable/regenerate`,
 (`ack/mute/dismiss/resolve/reopen/assign`),
 `query create/update/delete`, `dashboards create/update/delete` and `dashboards tiles add/update/remove/layout`,
 `roles create/update/delete`, `users delete`, `settings context-windows set/delete`,
-`slack disconnect`, `orgs create`, `plan claim`, `sessions re-evaluate` and `sessions import`,
+`slack disconnect`, `orgs create`, `plan redeem` (uses the code: an org can use each code once), `plan claim`, `sessions re-evaluate` and `sessions import`,
 `evaluators create/deploy/enable/disable/label/backfill` (an enabled evaluator scores every
 new session; judge/Jev evaluators and Jev dry-runs spend model budget),
 `policies backtest --run` (spends Jev allowance), `agent ask --approve`,
@@ -406,7 +406,7 @@ pairs not scored yet; judge/Jev backfills spend model budget, so run
 
 Human mode displays dry-run outcomes before creation/deployment. Failed runs
 stop the write unless `--force` is explicitly authorized; do not add it merely
-to get past a failed check. Plan offers and claims require `fp login`, not a key.
+to get past a failed check. Plan offers, claims and `plan redeem` require `fp login`, not a key. A coupon code goes to `plan redeem CODE`; offers are retired, so `plan claim` only answers 410.
 
 AI drafting needs a signed-in session (`fp login`); evaluator API operations can
 use a scoped key. Unknown-route 404s exit 6 with “not available on this

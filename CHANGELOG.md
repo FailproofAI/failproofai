@@ -14,8 +14,14 @@
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
 - `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
 
+### Docs
+
+- Run a TypeScript evaluator with `npx -p @failproofai/sdk failproofai-evaluator`: without `-p`, `npx` outside a project that has the SDK installs the npm package named `failproofai-evaluator`, which is not ours (#1158)
+- Clarify how `fp login` signs in, and update the security checklist (#1158)
+
 ### Dependencies
 
+- OSV-Scanner: accept GHSA-rr9w-vmjp-9cg9 in `pillow` 13.0.0 until 2027-01-21. No fixed release exists; it is only in the Python SDK's dev/test lockfile and nothing here imports it (#1158)
 - vite 8.1.6 → 8.1.7 (root override) and 8.3.5 → 8.4.4 (`@failproofai/sdk` dev dependency) for GHSA-p4f5-76q4-ffq7 (#1184)
 - Locked semver 6.3.1 → 6.3.2 and 7.8.1/7.8.5 → 7.8.6 in the root package, and 7.8.5 → 7.8.6 in the TypeScript SDK, for GHSA-rfgr-cjwv-66j6, so the Supply Chain OSV-Scanner gate passes again (#1184)
 

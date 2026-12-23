@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { join } from "path";
 
 // Mock os module before importing paths
 vi.mock("os", () => ({
@@ -58,11 +59,36 @@ describe("decodeFolderName", () => {
 });
 
 describe("getDefaultClaudeProjectsPath", () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.CLAUDE_CONFIG_DIR;
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
   it("returns {homedir}/.claude/projects", () => {
     const result = getDefaultClaudeProjectsPath();
     expect(result).toContain(".claude");
     expect(result).toContain("projects");
     expect(result).toContain("/mock/home");
+  });
+
+  it("uses CLAUDE_CONFIG_DIR/projects when CLAUDE_CONFIG_DIR is set", () => {
+    process.env.CLAUDE_CONFIG_DIR = "/mock/home/.claude-work";
+    expect(getDefaultClaudeProjectsPath()).toBe(
+      join("/mock/home/.claude-work", "projects"),
+    );
+  });
+
+  it("ignores a blank CLAUDE_CONFIG_DIR", () => {
+    process.env.CLAUDE_CONFIG_DIR = "   ";
+    expect(getDefaultClaudeProjectsPath()).toBe(
+      join("/mock/home", ".claude", "projects"),
+    );
   });
 });
 
@@ -79,6 +105,12 @@ describe("getClaudeProjectsPath", () => {
 
   it("returns CLAUDE_PROJECTS_PATH when set", () => {
     process.env.CLAUDE_PROJECTS_PATH = "/custom/path";
+    expect(getClaudeProjectsPath()).toBe("/custom/path");
+  });
+
+  it("prefers CLAUDE_PROJECTS_PATH over CLAUDE_CONFIG_DIR", () => {
+    process.env.CLAUDE_PROJECTS_PATH = "/custom/path";
+    process.env.CLAUDE_CONFIG_DIR = "/mock/home/.claude-work";
     expect(getClaudeProjectsPath()).toBe("/custom/path");
   });
 

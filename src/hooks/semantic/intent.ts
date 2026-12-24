@@ -934,6 +934,14 @@ export interface CaptureEvent {
   /** The stdin payload after `normalizeCliPayload`: the handler's `parsed`. */
   payload: Record<string, unknown>;
   /**
+   * A harness pack's prompt: its manifest already put the text in the
+   * canonical `prompt` field, whatever protocol (`cli`) it answers in. Read
+   * from there, not from the tier-1 channel of `cli`, which may name another
+   * field (Goose's `message`) or none at all (Antigravity). `cli` still names
+   * the slot it is stored under, the one the review reads.
+   */
+  canonicalPrompt?: boolean;
+  /**
    * The agent profile the prompt was typed into. The hook path always sets it
    * (the agent null when the profile has no rostered identity), and the prompt
    * is then readable only under that same profile. Absent is the flat layout
@@ -953,6 +961,12 @@ function isKnownCli(cli: string): cli is IntegrationType {
  * says.
  */
 function humanPromptText(ev: CaptureEvent): string | null {
+  if (ev.canonicalPrompt === true) {
+    const payload = obj(ev.payload);
+    // Same sub-agent rule as below; a pack's own machine marks are not known.
+    if (!payload || payload.agent_id !== undefined) return null;
+    return typeof payload.prompt === "string" ? payload.prompt : null;
+  }
   // A harness we do not know.
   if (!isKnownCli(ev.cli)) return null;
   const { field, machineTurn } = PROMPT_CHANNELS[ev.cli];

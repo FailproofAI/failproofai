@@ -39,7 +39,7 @@ import {
   antigravityPathGuard,
   antigravityPathGuardActive,
 } from "./antigravity-path-guard";
-import { evaluatePolicies } from "./policy-evaluator";
+import { evaluatePolicies, formatGuardVerdict } from "./policy-evaluator";
 // Types only: the semantic (Jev) modules are loaded with a dynamic import, and
 // only once a Jev config exists, so an unconfigured machine never loads them.
 import type { TwoTierReview } from "./semantic/combine";
@@ -110,6 +110,30 @@ import { noteUntracedAgent } from "./untraced-note";
 import { isHealthProbe } from "./health-probe";
 import { readRuntimeAgentIdentity, runtimeAgentSettingsPath } from "./agent-roster";
 import type { AgentIdentity } from "./agent-targets";
+import type { HarnessId } from "./types";
+import { RESPOND_AS_IDS, isTier1Id, type HarnessAdapter } from "./harness-pack/manifest";
+import { callLacksPath, normalizeHarnessCall } from "./harness-pack/normalize";
+import { resolveHarness, type ResolvedHarness } from "./harness-pack/runtime";
+import {
+  HARNESS_UNAVAILABLE_GUARD_NAME,
+  brokenHarnessEvent,
+  encodeWithAdapter,
+  harnessUnavailableReason,
+  unavailableDecision,
+  registerHarnessPathGuard,
+  registerHarnessUnavailableGuard,
+} from "./harness-pack/guards";
+
+/** The payload key the CLI carries a harness hook's `--release` in through the daemon. */
+export const HARNESS_RELEASE_KEY = "__failproofai_harness_release";
+
+/** The release a harness hook named, from the option or the payload key, which is removed. */
+function takeHarnessRelease(parsed: Record<string, unknown>, fromOpts: string | undefined): string | undefined {
+  const carried = parsed[HARNESS_RELEASE_KEY];
+  delete parsed[HARNESS_RELEASE_KEY];
+  const value = fromOpts ?? (typeof carried === "string" ? carried : undefined);
+  return value && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) ? value : undefined;
+}
 
 /** Set once the "enabled but not enforced" warning has been logged in this process. */
 let legacyUnenforcedWarned = false;
@@ -230,6 +254,8 @@ export interface EvaluateHookEventOptions {
    * like protection but is silently inert for at least one CLI.
    */
   forceDecision?: { decision: "deny"; reason: string };
+  /** For a harness pack: the `--release` its hook command named (the one-shot path; the daemon path carries it in the payload). */
+  harnessRelease?: string;
   /**
    * Used only when the stdin payload itself carries no `cwd` (and, for
    * Cursor, no `workspace_roots`) — see `resolveCwd`. Callers running
@@ -564,7 +590,12 @@ async function startTwoTier(
       cwd: session.cwd,
       permissionMode: session.permissionMode,
       sessionId: session.sessionId,
+      // The protocol it answers in: also the slot its prompts were captured
+      // under, so the intent lookup must use it too.
       cli,
+      // A harness pack's own id selects the semantic packs scoped to it
+      // (--cli <harness>), as it does for regex packs.
+      ...(session.harness ? { policyCli: session.harness } : {}),
       // The profile the intent store is read under: the one capture used.
       agent,
       ...(loaded.cloud ? { cloud: loaded.cloud } : {}),
@@ -678,6 +709,8 @@ async function captureJevIntent(
       payload: parsed,
       prompt: parsed.prompt,
       profile: { cli, agent },
+      // A harness pack's prompt is canonical already, whatever its respondAs.
+      ...(session.harness ? { canonicalPrompt: true } : {}),
     };
     captureIntent(event);
   } catch (err) {
@@ -857,10 +890,24 @@ async function selfReportRegistrationIsOurs(
  */
 export async function evaluateHookEvent(
   eventType: string,
-  cli: IntegrationType = "claude",
+  cliArg: HarnessId = "claude",
   stdinPayload: string,
   opts?: EvaluateHookEventOptions,
 ): Promise<HookEventOutcome> {
+  // A tier-1 CLI answers as itself. A harness pack (tier 2) answers in the
+  // protocol of the tier-1 CLI it names (`respondAs`), so everything below that
+  // formats a verdict keeps working on a known protocol; `agentId` is who the
+  // call is attributed to.
+  const harness: ResolvedHarness | null = isTier1Id(cliArg) ? null : await resolveHarness(cliArg);
+  // `let`: a call a pending update maps through an older release is answered
+  // in THAT release's protocol, which may differ (see below).
+  let cli: IntegrationType = harness === null
+    ? (cliArg as IntegrationType)
+    : harness.kind === "ok"
+      ? harness.manifest.respondAs
+      // A broken pack answers each event in the protocol of the release that maps it.
+      : (harness.protocols?.[eventType] ?? harness.respondAs);
+  const agentId: HarnessId = cliArg;
   const startTime = performance.now();
   // Wall clock at arrival, for the activity row's `startedAt`. Taken here, not
   // derived from `durationMs`, which is measured before the work after it.
@@ -881,7 +928,7 @@ export async function evaluateHookEvent(
         hookLogWarn(`payload parse failed for ${eventType} (${stdinPayload.length} bytes)`);
         void trackHookEvent(getInstanceId(), "hook_payload_parse_error", {
           event_type: eventType,
-          cli,
+          cli: agentId,
           payload_size: stdinPayload.length,
         });
       }
@@ -908,15 +955,117 @@ export async function evaluateHookEvent(
       };
     }
 
-    normalizeCliPayload(cli, parsed);
+    // A harness pack's maps (and adapter) take the place of every tier-1
+    // canonicalization step below. A pack that cannot be loaded, or whose
+    // adapter throws, leaves `harnessProblem` set: its tool calls are denied
+    // further down (`registerHarnessUnavailableGuard`), never let through.
+    let harnessProblem: string | null = harness?.kind === "broken" ? harness.reason : null;
+    let harnessEvent: HookEventType | null = null;
+    // The adapter whose `encode` answers this call: the release that mapped it.
+    let encodeAdapter: HarnessAdapter | null = harness?.kind === "ok" ? harness.adapter : null;
+    // Whether the harness guards apply (see where it is set). True unless a
+    // pause lifts them; read before policies load for the encode fallback too.
+    let harnessGuardsOn = true;
+    // The release whose manifest wrote the hook that fired (`--release` on the
+    // hook command, carried here by the CLI). Taken off the payload so no
+    // policy sees it.
+    const harnessRelease = harness === null ? undefined : takeHarnessRelease(parsed, opts?.harnessRelease);
+    if (harness?.kind === "broken" && harnessRelease && harness.releases?.[harnessRelease]) {
+      // A broken pack answers in the protocol of the release that wrote the hook.
+      cli = harness.releases[harnessRelease].respondAs;
+    }
+    if (harness?.kind === "ok") {
+      try {
+        // A hook names its release: read it with exactly that release's maps,
+        // adapter and protocol. A site the update has not reached is then read
+        // the way it was written, never by guessing from the current release.
+        const named = harnessRelease && harnessRelease !== harness.record.version
+          ? harness.previous.find((p) => p.version === harnessRelease)
+          : undefined;
+        if (harnessRelease && harnessRelease !== harness.record.version && !named) {
+          // A hook naming a release this machine no longer has: never read
+          // with a manifest that did not write it. Denied until the agent is
+          // restarted and loads its current hooks, in THAT release's protocol
+          // when the history still remembers it.
+          const remembered = harness.record.releaseHistory?.[harnessRelease]?.respondAs;
+          if (remembered && (RESPOND_AS_IDS as readonly string[]).includes(remembered)) cli = remembered as IntegrationType;
+          throw new Error(`the hook names release ${harnessRelease}, which is no longer installed; restart the agent to load its current hooks`);
+        }
+        let call;
+        if (named) {
+          // The protocol first: an adapter that cannot load, or throws while
+          // normalizing, is denied in the protocol of the release it belongs to.
+          cli = named.manifest.respondAs;
+          if (named.adapterProblem) throw new Error(named.adapterProblem);
+          call = normalizeHarnessCall(named.manifest, named.adapter, eventType, parsed);
+          encodeAdapter = named.adapter;
+        } else {
+          call = normalizeHarnessCall(harness.manifest, harness.adapter, eventType, parsed);
+        }
+        // A hook with no release named (or one no longer recorded): while an
+        // update is pending, fall back to inferring from the older releases.
+        // A dropped event maps through the release that still maps it, and a
+        // call whose tool the current release leaves raw through one that
+        // names it. With an adapter that cannot load, it is denied in that
+        // release's protocol.
+        const inferring = !named && !harnessRelease && harness.record.pending === true;
+        const currentTools = new Set(Object.values(harness.manifest.tools));
+        const currentTool = call.payload.tool_name;
+        const leftRaw = (older: (typeof harness.previous)[number]) =>
+          typeof currentTool === "string" &&
+          !currentTools.has(currentTool) &&
+          (Object.prototype.hasOwnProperty.call(older.manifest.tools, currentTool) || Boolean(older.adapter || older.adapterProblem));
+        for (const older of inferring ? harness.previous : []) {
+          const mapsIt = Object.prototype.hasOwnProperty.call(older.manifest.events, eventType);
+          if (call.event !== null && !(mapsIt && leftRaw(older))) continue;
+          if (call.event === null && !mapsIt && !older.adapter) continue;
+          if (older.adapterProblem) {
+            if (mapsIt) cli = older.manifest.respondAs;
+            throw new Error(older.adapterProblem);
+          }
+          // Set before normalizing, for the same reason as above; put back if
+          // this release does not end up deciding the call.
+          const before = cli;
+          if (mapsIt) cli = older.manifest.respondAs;
+          const viaOlder = normalizeHarnessCall(older.manifest, older.adapter, eventType, parsed);
+          if (viaOlder.event !== null && (call.event === null || viaOlder.payload.tool_name !== currentTool)) {
+            call = viaOlder;
+            cli = older.manifest.respondAs;
+            encodeAdapter = older.adapter;
+            break;
+          }
+          cli = before;
+        }
+        parsed = call.payload;
+        harnessEvent = call.event;
+      } catch (err) {
+        // Never an empty string: `null` is what means "normalized fine".
+        harnessProblem = (err instanceof Error ? err.message : String(err)) || `harness ${agentId}: adapter normalize() failed`;
+      }
+      // Not under a forced decision: when the daemon could not be reached the
+      // call is denied whatever the pack maps.
+      if (harnessProblem === null && harnessEvent === null && !opts?.forceDecision) {
+        // An event the pack does not map is one it never asked to have
+        // checked. An empty answer is an allow in every protocol a pack can
+        // answer in (formatVerdict's no-policy result).
+        hookLogInfo(`harness ${agentId}: event ${eventType} is not mapped, answering allow`);
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+    }
+    if (harness === null) normalizeCliPayload(cli, parsed);
 
     // The agent's config-locating environment, as its hook CLI carried it
     // (agent-env.ts). Read once and kept out of everything downstream.
     const carriedAgentEnv = agentEnvOf(parsed);
     delete parsed[AGENT_ENV_KEY];
 
-    // Canonicalize event name (Codex sends snake_case; internals expect PascalCase)
-    const canonicalEventType = canonicalizeEventType(eventType, cli);
+    // Canonicalize event name (Codex sends snake_case; internals expect PascalCase).
+    // A broken harness pack's event is read off its manifest when that much
+    // survived, else taken as a tool call so the deny below has a shape.
+    const canonicalEventType: HookEventType =
+      harness === null
+        ? canonicalizeEventType(eventType, cli)
+        : (harnessEvent ?? brokenHarnessEvent(harness, eventType, harnessRelease));
 
     // Canonicalize tool name in place so both the policy-registry tool-name
     // filter and policy bodies (`ctx.toolName === "Bash"`) see the canonical
@@ -932,14 +1081,14 @@ export async function evaluateHookEvent(
     // when that name is one of our qualified spellings, and never reaches the
     // short-circuit below. Otherwise another server's tool could be named
     // `mcp__failproofai_local__report` and skip every policy.
-    const cursorSelfReport = cli === "cursor" && isSelfReportCursorCall(parsed);
+    const cursorSelfReport = harness === null && cli === "cursor" && isSelfReportCursorCall(parsed);
     if (cursorSelfReport) {
       parsed.tool_name = SELF_REPORT_MCP_TOOL_NAME;
     }
     // Antigravity's lazy MCP path wraps the call in `call_mcp_tool`; unwrap it
     // only when the wrapper names server `failproofai_local` and tool `report`.
     let antigravityWrappedSelfReport = false;
-    if (cli === "antigravity") {
+    if (harness === null && cli === "antigravity") {
       const wrapped = selfReportAntigravityWrappedArgs(parsed.tool_name, parsed.tool_input);
       if (wrapped) {
         parsed.tool_name = SELF_REPORT_MCP_TOOL_NAME;
@@ -952,8 +1101,12 @@ export async function evaluateHookEvent(
     // names our server outright): another agent's spelling is, here, some
     // other server's tool. `canonicalizeToolName` maps only that spelling.
     const serverNamedSelfReport = cursorSelfReport || antigravityWrappedSelfReport;
-    const ownSpellingSelfReport = !serverNamedSelfReport && isSelfReportToolName(rawToolName, cli);
-    const canonicalToolName = serverNamedSelfReport ? SELF_REPORT_MCP_TOOL_NAME : canonicalizeToolName(rawToolName, cli);
+    // Self Reports are not offered through harness packs: the report tool is
+    // registered per tier-1 agent, so for a pack no spelling is ours.
+    const ownSpellingSelfReport = harness === null && !serverNamedSelfReport && isSelfReportToolName(rawToolName, cli);
+    const canonicalToolName = serverNamedSelfReport
+      ? SELF_REPORT_MCP_TOOL_NAME
+      : harness === null ? canonicalizeToolName(rawToolName, cli) : rawToolName;
     if (canonicalToolName !== rawToolName) {
       parsed.tool_name = canonicalToolName;
     }
@@ -964,7 +1117,7 @@ export async function evaluateHookEvent(
     // passes are idempotent because the camelCase keys won't match a
     // snake_case input.
     const rawInput = parsed.tool_input;
-    const canonicalInput = canonicalizeToolInput(canonicalToolName, rawInput, cli);
+    const canonicalInput = harness === null ? canonicalizeToolInput(canonicalToolName, rawInput, cli) : rawInput;
     if (canonicalInput !== rawInput) {
       parsed.tool_input = canonicalInput;
     }
@@ -972,7 +1125,8 @@ export async function evaluateHookEvent(
     const sessionId = parsed.session_id as string | undefined;
     // An agent setup does not trace still gets its calls evaluated — only
     // noted, once per session. See untraced-note.ts for why never "allow".
-    noteUntracedAgent(cli, sessionId);
+    // Tracing is configured per tier-1 agent, so a pack has nothing to note.
+    if (harness === null) noteUntracedAgent(cli, sessionId);
     const session: SessionMetadata = {
       sessionId,
       transcriptPath: resolveTranscriptPath(cli, parsed, sessionId),
@@ -985,6 +1139,7 @@ export async function evaluateHookEvent(
       // hook_event_name.
       rawHookEventName: eventType,
       cli,
+      ...(harness !== null ? { harness: agentId } : {}),
     };
 
     // Self Reports: the agent telling FailproofAI it is stuck. Answered HERE,
@@ -1022,7 +1177,9 @@ export async function evaluateHookEvent(
       return eventType === "beforeMCPExecution" ? { ...outcome, stdout: JSON.stringify({ permission: "allow" }) } : outcome;
     }
 
-    const agentSettingsPath = opts?.agentSettingsPath ?? runtimeAgentSettingsPath(cli, session.cwd);
+    // A pack's config is not an agent profile the roster knows, and resolving
+    // its `respondAs` CLI's path here would attribute the call to that CLI.
+    const agentSettingsPath = harness !== null ? null : opts?.agentSettingsPath ?? runtimeAgentSettingsPath(cli, session.cwd);
     // The always-on guard protects this file too: when CLAUDE_CONFIG_DIR or
     // CODEX_HOME moved it, no directory name the guard knows describes it.
     if (agentSettingsPath) session.agentSettingsPath = agentSettingsPath;
@@ -1073,7 +1230,7 @@ export async function evaluateHookEvent(
     } else {
       // Load enabled policies (merge across project/local/global scopes)
       config = readMergedHooksConfig(session.cwd);
-      clearPolicies(cli, runtimeAgent);
+      clearPolicies(agentId, runtimeAgent);
 
       // A session pause suspends LOCAL policy only, for a bounded time. Cloud
       // assignments are exempt below for the same reason `disabledCustomPolicies`
@@ -1137,8 +1294,24 @@ export async function evaluateHookEvent(
         );
         void trackHookEvent(getInstanceId(), "cloud_managed_load_error", {
           event_type: eventType,
-          cli,
+          cli: agentId,
         });
+      }
+      // A harness pack's two guards, on the same terms as Antigravity's path
+      // guard below: outside the enabled set, and lifted by a pause only while
+      // no enforcing Cloud policy is deployed.
+      // A pause lifts them only while nothing from Cloud enforces: no
+      // enforcing JS policy, and no enforcing Cloud Jev mode either (a
+      // deployment can carry the mode with no JS artifact at all).
+      harnessGuardsOn =
+        antigravityPathGuardActive(Boolean(activePause), cloudManagedPolicies) || readCloudJevMode() === "enforce";
+      if (harness !== null && harnessGuardsOn) {
+        if (harnessProblem !== null) {
+          registerHarnessUnavailableGuard(agentId, harnessProblem, canonicalEventType);
+          hookLogWarn(`harness ${agentId} could not be loaded: ${harnessProblem}`);
+        } else if (callLacksPath(canonicalEventType, parsed)) {
+          registerHarnessPathGuard(agentId);
+        }
       }
       // Outside the enabled set, because the policies it protects may be the
       // ones that cannot see the path. After the Cloud read, because a pause
@@ -1232,7 +1405,7 @@ export async function evaluateHookEvent(
         // pack is installed, and this is where it takes effect. `clis: null`
         // means every agent, which is what an install with no narrowing writes
         // and what every pack installed before this field existed reads as.
-        if (pack?.clis && !pack.clis.includes(cli)) continue;
+        if (pack?.clis && !pack.clis.includes(agentId)) continue;
         // A pack's artifact registers everything it contains; the user may have
         // taken only some of it. `enabled: null` means the whole pack, which is
         // what `policies add` writes when no selection was made.
@@ -1306,7 +1479,7 @@ export async function evaluateHookEvent(
               hook_name: hookName,
               error_type: isTimeout ? "timeout" : "exception",
               event_type: eventType,
-              cli,
+              cli: agentId,
               is_convention_policy: isConvention,
               convention_scope: conventionScope ?? null,
             });
@@ -1388,7 +1561,7 @@ export async function evaluateHookEvent(
           registered: registeredByPack,
           failed: loadResult.packFailures,
           disabled: disabledCustomPolicies,
-          cli,
+          cli: agentId,
         });
         if (guards.length > 0) {
           const reason = packFailureReason(guards);
@@ -1430,7 +1603,7 @@ export async function evaluateHookEvent(
       // Fire telemetry once per invocation for custom hook loads
       if (customHooksList.length > 0) {
         void trackHookEvent(getInstanceId(), "custom_hooks_loaded", {
-          cli,
+          cli: agentId,
           custom_hooks_count: customHooksList.length,
           custom_hook_names: customHooksList.map((h) => h.name),
           event_types_covered: [...new Set(customHooksList.flatMap((h) => h.match?.events ?? []))],
@@ -1441,7 +1614,7 @@ export async function evaluateHookEvent(
       if (loadResult.conventionSources.length > 0) {
         void trackHookEvent(getInstanceId(), "convention_policies_loaded", {
           event_type: canonicalEventType,
-          cli,
+          cli: agentId,
           project_file_count: loadResult.conventionSources.filter((s) => s.scope === "project").length,
           user_file_count: loadResult.conventionSources.filter((s) => s.scope === "user").length,
           convention_hook_count: conventionHookNames.size,
@@ -1450,7 +1623,7 @@ export async function evaluateHookEvent(
       }
 
       hookLogInfo(
-        `event=${canonicalEventType} cli=${cli} policies=${config.enabledPolicies.length} custom=${customHooksList.length} convention=${conventionHookNames.size}`,
+        `event=${canonicalEventType} cli=${agentId} policies=${config.enabledPolicies.length} custom=${customHooksList.length} convention=${conventionHookNames.size}`,
       );
     }
 
@@ -1469,12 +1642,39 @@ export async function evaluateHookEvent(
       : null;
 
     // Evaluate policies (use canonical PascalCase event type)
-    const result = twoTier
+    let result = twoTier
       ? await evaluatePolicies(canonicalEventType, parsed, session, config, {
           ...twoTier,
           releaseRegistry: opts?.releaseRegistry,
         })
       : await evaluatePolicies(canonicalEventType, parsed, session, config);
+    // A pack's adapter may reshape the wire answer; it is handed the answer
+    // already produced in its `respondAs` protocol. Done here, before the
+    // activity row, so the row records what the harness was actually told.
+    // Not under a forced decision: that deny is failproofai's, not the policies'.
+    if (harness?.kind === "ok" && encodeAdapter?.encode && harnessProblem === null && !opts?.forceDecision) {
+      const encoded = encodeWithAdapter(encodeAdapter, { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, {
+        event: canonicalEventType,
+        nativeEvent: eventType,
+        decision: result.decision,
+        reason: result.reason,
+        policyNames: result.policyNames ?? (result.policyName ? [result.policyName] : []),
+      }, agentId);
+      result = { ...result, ...encoded.answer };
+      // A deny already says no in the protocol's own words. Anything else from
+      // an adapter that could not answer becomes the unavailable guard's
+      // verdict, so a broken encode never lets a call through.
+      // Lifted by a pause on the same terms as the guards themselves.
+      const fallback =
+        encoded.failed !== null && result.decision !== "deny" && harnessGuardsOn ? unavailableDecision(canonicalEventType) : null;
+      if (fallback) {
+        const reason = harnessUnavailableReason(agentId, encoded.failed!);
+        result = {
+          ...formatGuardVerdict(canonicalEventType, session, parsed.tool_name as string | undefined, fallback, HARNESS_UNAVAILABLE_GUARD_NAME, reason),
+          policyNames: [HARNESS_UNAVAILABLE_GUARD_NAME],
+        };
+      }
+    }
     // Jev's observe mode: what Jev WOULD have done, filed where observe-mode policies
     // file theirs, so the "would have" view counts it with no second channel.
     // `semantic/<check>` cannot be mistaken for a cloud policy — cloud ids
@@ -1526,7 +1726,7 @@ export async function evaluateHookEvent(
       // transcript records the call under (see `toolCallIdOf`).
       ...(toolCallId ? { toolCallId } : {}),
       eventType: canonicalEventType,
-      integration: cli,
+      integration: agentId,
       toolName: (parsed.tool_name as string) ?? null,
       policyName: result.policyName,
       policyNames: result.policyNames,
@@ -1611,7 +1811,7 @@ export async function evaluateHookEvent(
         const distinctId = getInstanceId();
         const trackPromise = trackHookEvent(distinctId, "hook_policy_triggered", {
           event_type: canonicalEventType,
-          cli,
+          cli: agentId,
           tool_name: (parsed.tool_name as string) ?? null,
           policy_name: result.policyName,
           decision: result.decision,
@@ -1646,15 +1846,19 @@ export async function evaluateHookEvent(
     // where every policy allowed with nothing to say, so it never replaces a
     // policy's answer.
     const hint =
-      result.decision === "allow" && result.exitCode === 0 && !result.stdout
+      harness === null && result.decision === "allow" && result.exitCode === 0 && !result.stdout
         ? (selfReportFailureHint({ cli, eventType: canonicalEventType, payload: parsed, sessionId: session.sessionId, toolCallId }) ??
           selfReportSessionStartContext(cli, canonicalEventType))
         : null;
 
-    return {
+    const answer = {
       exitCode: hint?.exitCode ?? result.exitCode,
       stdout: hint?.stdout ?? result.stdout,
       stderr: hint ? [result.stderr, hint.stderr].filter(Boolean).join("\n") : result.stderr,
+    };
+
+    return {
+      ...answer,
       evaluation: {
         decision: result.decision,
         policyName: result.policyName,
@@ -1688,16 +1892,21 @@ export async function evaluateHookEvent(
  */
 export async function handleHookEvent(
   eventType: string,
-  cli: IntegrationType = "claude",
+  cliArg: HarnessId = "claude",
   agentSettingsPath?: string,
+  harnessRelease?: string,
 ): Promise<number> {
+  // A harness pack is attributed by its own id; the tier-1-only steps below
+  // (report-call marks, the SessionStart delivery notice) are for tier 1.
+  const tier1 = isTier1Id(cliArg);
+  const cli: IntegrationType = tier1 ? cliArg : "claude";
   const MAX_STDIN_BYTES = 1_048_576; // 1 MB
   const stdinRead = await readStdinPayload(MAX_STDIN_BYTES);
   if (stdinRead.readError) {
     hookLogWarn(`stdin read failed for ${eventType}`);
     void trackHookEvent(getInstanceId(), "hook_stdin_error", {
       event_type: eventType,
-      cli,
+      cli: cliArg,
       error_type: "unknown",
     });
   }
@@ -1705,7 +1914,7 @@ export async function handleHookEvent(
     hookLogWarn(`stdin payload exceeds 1 MB for ${eventType}, discarding`);
     void trackHookEvent(getInstanceId(), "hook_stdin_error", {
       event_type: eventType,
-      cli,
+      cli: cliArg,
       error_type: "oversized",
     });
   }
@@ -1717,7 +1926,7 @@ export async function handleHookEvent(
     hookLogWarn(`stdin never closed for ${eventType}; evaluated nothing`);
     void trackHookEvent(getInstanceId(), "hook_stdin_error", {
       event_type: eventType,
-      cli,
+      cli: cliArg,
       error_type: "timeout",
     });
   }
@@ -1725,8 +1934,12 @@ export async function handleHookEvent(
   // The agent process above this hook, for a Claude Code / Codex report call
   // (self-report-ancestry.ts); the daemon path adds it in the hook CLI.
   const result = await evaluateHookEvent(
-    eventType, cli, markAgentEnv(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)),
-    agentSettingsPath === undefined ? undefined : { agentSettingsPath },
+    eventType,
+    cliArg,
+    tier1 ? markAgentEnv(selfReportMarkAgentPid(cli, canonicalizeEventType(eventType, cli), stdinRead.payload)) : stdinRead.payload,
+    agentSettingsPath === undefined && harnessRelease === undefined
+      ? undefined
+      : { ...(agentSettingsPath !== undefined ? { agentSettingsPath } : {}), ...(harnessRelease ? { harnessRelease } : {}) },
   );
 
   // Say it out loud, once a session, when the collector is holding batches the
@@ -1746,7 +1959,7 @@ export async function handleHookEvent(
   // verdict goes to stderr (SessionStart is `observe` everywhere — a stderr
   // write there cannot block a session), and `result.exitCode` is untouched.
   try {
-    if (canonicalizeEventType(eventType, cli) === "SessionStart") {
+    if (tier1 && canonicalizeEventType(eventType, cli) === "SessionStart") {
       const rejection = deliveryHealthLine(deliveryHealth());
       if (rejection) hookLogWarn(rejection);
     }

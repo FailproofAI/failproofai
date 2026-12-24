@@ -1,0 +1,44 @@
+{
+  "apiVersion": 1,
+  "id": "adal",
+  "displayName": "AdaL",
+  "maintainer": { "name": "FailproofAI (seeking a maintainer)", "github": "FailproofAI", "tier": "community" },
+  "homepage": "https://docs.sylph.ai",
+  "binary": "adal",
+  "respondAs": "claude",
+  "install": {
+    "scopes": { "user": "~/.adal/settings.json", "project": "{cwd}/.adal/settings.json" },
+    "schema": "claude-nested",
+    "timeout": 60
+  },
+  "events": {
+    "PreToolUse": "PreToolUse",
+    "UserPromptSubmit": "UserPromptSubmit",
+    "PostToolUse": "PostToolUse",
+    "PostToolUseFailure": "PostToolUseFailure",
+    "PermissionRequest": "PermissionRequest",
+    "Stop": "Stop"
+  },
+  "tools": {
+    "bash": "Bash",
+    "read_file": "Read",
+    "read_image": "Read",
+    "write_file": "Write",
+    "create_file": "Write",
+    "rewrite_file": "Write",
+    "replace_by_string": "Edit",
+    "delete_lines": "Edit",
+    "grep": "Grep",
+    "glob": "Glob",
+    "fetch_url": "WebFetch",
+    "web_search": "WebSearch"
+  },
+  "toolInputs": {
+    "Write": { "new_string": "content" }
+  },
+  "capabilities": {
+    "PreToolUse": { "effect": "block", "evidence": "Reported in FailproofAI/failproofai#614; not yet live-probed" },
+    "UserPromptSubmit": { "effect": "block", "evidence": "Reported in FailproofAI/failproofai#614; not yet live-probed" },
+    "PostToolUse": { "effect": "observe", "evidence": "Fires after the tool ran (FailproofAI/failproofai#614)" }
+  }
+}

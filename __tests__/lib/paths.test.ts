@@ -64,6 +64,7 @@ describe("getDefaultClaudeProjectsPath", () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.FAILPROOFAI_LAUNCH_CWD;
   });
 
   afterEach(() => {
@@ -81,6 +82,14 @@ describe("getDefaultClaudeProjectsPath", () => {
     process.env.CLAUDE_CONFIG_DIR = "/mock/home/.claude-work";
     expect(getDefaultClaudeProjectsPath()).toBe(
       join("/mock/home/.claude-work", "projects"),
+    );
+  });
+
+  it("resolves a relative CLAUDE_CONFIG_DIR from the launch directory", () => {
+    process.env.FAILPROOFAI_LAUNCH_CWD = "/mock/home/work";
+    process.env.CLAUDE_CONFIG_DIR = ".claude-work";
+    expect(getDefaultClaudeProjectsPath()).toBe(
+      join("/mock/home/work", ".claude-work", "projects"),
     );
   });
 

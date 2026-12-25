@@ -372,7 +372,7 @@ wheels = [
 
 [[package]]
 name = "posthog"
-version = "8.16.1"
+version = "8.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distro" },
@@ -380,9 +380,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/04/db/b2d99ce18be032352df2864f9a1524aeb199b6cab6b7dc39b7abf85be0ac/posthog-8.16.1.tar.gz", hash = "sha256:fb5123808ecfe8063f9dc2df85d2a8d747f02264862a1555acf298057ef4c105", size = 597428, upload-time = "2026-12-11T06:40:52.583Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/03/42dd45887dbb2f03dfe1f7bee0c68b6395faefdf6894a4b1e88c518755c5/posthog-8.19.0.tar.gz", hash = "sha256:baeb63a3464ac9473aa7d0b06aa7ecfac30294067b9384c4925625cd89c654b6", size = 609385, upload-time = "2026-12-18T19:28:28.672Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/61/6e971b0c8a0ef74c25311f05247dd8528e4b86f087143671b3c5a662073f/posthog-8.16.1-py3-none-any.whl", hash = "sha256:1c7baaccc0e58e76d184429c8979d15962c87444031e882895ce0440a449fbb3", size = 679844, upload-time = "2026-12-11T06:40:50.182Z" },
+    { url = "https://files.pythonhosted.org/packages/06/b8/0a2c3c091d46400883618ec0d6ab3e1408f85571a616f3284dbc29b363ac/posthog-8.19.0-py3-none-any.whl", hash = "sha256:6e6467bea4a7246b6a47e0cd54f648c010ccef93bd29a65a70be0ed3d83e3529", size = 693675, upload-time = "2026-12-18T19:28:27.306Z" },
 ]
 
 [[package]]

@@ -17,6 +17,7 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -908,7 +909,15 @@ export const cursor: Integration = {
 // Verified live against opencode v1.14.31 — see the Live findings section
 // of the implementation plan for the full event surface and SDK shape.
 //
+// OpenCode v2 replaced that plugin API, so the install writes a second shim for
+// it at `plugins/failproofai/index.js`. The two cannot share one file: v2 skips a
+// configured path that is not a directory, and v1 before 1.18.29 only accepts a
+// function as the default export. Each version loads exactly one of them: v1
+// takes the `plugin` entry and does not look inside plugin subdirectories, v2
+// discovers the directory by itself. Verified live against 1.19.6 and 2.6.7.
+//
 // Ref: https://opencode.ai/docs/plugins/
+// Ref: https://opencode.ai/docs/build/plugins/migrate-v1
 
 interface OpenCodeSettingsFile {
   /** OpenCode plugin registration array — npm spec OR file:// URL OR relative path OR [spec, options] tuple. */
@@ -924,14 +933,20 @@ function opencodePluginFilePath(settingsPath: string): string {
   return resolve(dirname(settingsPath), "plugins", "failproofai.mjs");
 }
 
+/** Returns the directory OpenCode v2 discovers our plugin in, given the opencode.json settings path. */
+function opencodeV2PluginDir(settingsPath: string): string {
+  return resolve(dirname(settingsPath), "plugins", "failproofai");
+}
+
 /**
  * Generate the plugin shim source. Embeds a binary command so the shim is
  * self-contained — it doesn't need to resolve `failproofai` at runtime.
  *   • project scope: spawn `npx -y failproofai` (portable across machines)
  *   • user scope: spawn the absolute binary path (avoids npm round-trip on
  *     every tool call — failproofai's hooks are hot-path)
+ * `api` picks the plugin API the default export is written for.
  */
-function buildOpenCodePluginShim(binaryPath: string, scope: HookScope): string {
+function buildOpenCodePluginShim(binaryPath: string, scope: HookScope, api: "v1" | "v2"): string {
   const useNpx = scope === "project";
   // For project scope, do NOT embed the installer's absolute binary path —
   // it's machine-specific (changes between dev boxes / CI / production
@@ -1056,7 +1071,11 @@ async function applyDecision(result, ctx, eventName) {
   }
 }
 
-export default async function failproofaiPlugin({ client, directory }) {
+${api === "v1" ? OPENCODE_V1_ENTRY : OPENCODE_V2_ENTRY}`;
+}
+
+/** Default export of the OpenCode v1 shim. */
+const OPENCODE_V1_ENTRY = `export default async function failproofaiPlugin({ client, directory }) {
   return {
     // Generic bus events: session lifecycle + user-prompt detection.
     event: async ({ event }) => {
@@ -1145,7 +1164,121 @@ export default async function failproofaiPlugin({ client, directory }) {
   };
 }
 `;
+
+/** Default export of the OpenCode v2 shim. */
+const OPENCODE_V2_ENTRY = `// v2 renamed some built-in tools and the file tools' path key. Translate them
+// to the v1 names the maps above are keyed by.
+const V2_TOOL_IDS = { shell: "bash", patch: "apply_patch" };
+function canonicalizeCall(tool, input) {
+  const name = canonicalizeTool(V2_TOOL_IDS[tool] || tool);
+  if (TOOL_INPUT_MAP[name] && input && typeof input === "object" && "path" in input) {
+    const { path, ...rest } = input;
+    input = { filePath: path, ...rest };
+  }
+  return { tool_name: name, tool_input: canonicalizeToolInput(name, input) };
 }
+
+function resultText(result) {
+  const content = result.content != null ? result.content : result.output;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return JSON.stringify(content);
+  return content.filter((c) => c && typeof c.text === "string").map((c) => c.text).join("\\n");
+}
+
+export default {
+  id: "failproofai",
+  async setup(ctx) {
+    const directory = ctx.location.directory;
+    // Sessions this plugin instance serves. One server can host several
+    // directories and the event stream is shared between their instances.
+    const sessions = new Set();
+    // Calls in flight, so a permission check can report the tool input it is for.
+    const inFlight = new Map();
+
+    // applyDecision sends additionalContext through the v1 client. Here it goes
+    // in as a synthetic message, which does not run the prompt hook again.
+    const client = {
+      session: {
+        prompt: ({ path, body }) => ctx.session.synthetic({ sessionID: path.id, text: body.parts[0].text }),
+      },
+    };
+
+    async function run(eventName, sessionID, fields, target = client) {
+      const r = runFailproofai(eventName, {
+        session_id: sessionID, cwd: directory, hook_event_name: eventName, ...fields,
+      }, directory);
+      await applyDecision(r, { client: target, sessionID }, eventName);
+    }
+
+    // Lifecycle events only observe: a deny has nothing left to block.
+    async function observe(eventName, sessionID) {
+      try { await run(eventName, sessionID); } catch { /* nothing to block */ }
+    }
+
+    async function startSession(sessionID) {
+      if (sessions.has(sessionID)) return;
+      sessions.add(sessionID);
+      await observe("SessionStart", sessionID);
+    }
+
+    await ctx.tool.hook("execute.before", async (event) => {
+      const call = canonicalizeCall(event.tool, event.input);
+      await run("PreToolUse", event.sessionID, call);
+      inFlight.set(event.id, call);
+    });
+
+    await ctx.tool.hook("execute.after", async (event) => {
+      inFlight.delete(event.id);
+      if (event.status !== "completed") return;
+      await run("PostToolUse", event.sessionID, {
+        ...canonicalizeCall(event.tool, event.input),
+        tool_response: { output: resultText(event.result), metadata: event.result.metadata },
+      });
+    });
+
+    await ctx.permission.hook("evaluate", async (event) => {
+      // Rules that already allow or deny do not prompt, as with v1's permission.ask.
+      if (event.effect !== "ask") return;
+      const call = (event.source && inFlight.get(event.source.id))
+        || { ...canonicalizeCall(event.action), tool_input: { resources: event.resources } };
+      try {
+        await run("PermissionRequest", event.sessionID, call);
+      } catch (err) {
+        event.effect = "deny";
+        event.message = err.message;
+      }
+    });
+
+    await ctx.session.hook("prompt", async (event) => {
+      // \`opencode run\` creates the session before plugins load, so
+      // session.created alone would miss it.
+      await startSession(event.sessionID);
+      // The prompt is not admitted yet, so extra context goes into its text.
+      const target = {
+        session: {
+          prompt: async ({ body }) => { event.prompt.text += "\\n\\n" + body.parts[0].text; },
+        },
+      };
+      await run("UserPromptSubmit", event.sessionID, { prompt: event.prompt.text }, target);
+    });
+
+    const controller = new AbortController();
+    (async () => {
+      const types = ["session.created", "session.deleted", "session.execution.succeeded"];
+      for await (const event of ctx.event.subscribe({ types, signal: controller.signal })) {
+        const { sessionID, location } = event.data;
+        if (event.type === "session.created") {
+          if (location && location.directory === directory) await startSession(sessionID);
+        } else if (sessions.has(sessionID)) {
+          if (event.type === "session.deleted") sessions.delete(sessionID);
+          await observe(event.type === "session.deleted" ? "SessionEnd" : "Stop", sessionID);
+        }
+      }
+    })().catch(() => { /* the stream ends when the plugin unloads */ });
+    return () => controller.abort();
+  },
+};
+`;
 
 export const opencode: Integration = {
   id: "opencode",
@@ -1196,9 +1329,10 @@ export const opencode: Integration = {
   },
 
   /**
-   * Atomically install: (a) write the plugin shim file (overwrite is OK —
+   * Atomically install: (a) write the plugin shim files (overwrite is OK —
    * marker keeps user files safe in removeHooksFromFile); (b) merge our
-   * plugin entry into opencode.json's `plugin` array.
+   * plugin entry into opencode.json's `plugin` array. Only v1 needs the entry;
+   * v2 discovers its shim's directory.
    */
   writeHookEntries(settings, binaryPath, scope) {
     const s = settings as OpenCodeSettingsFile;
@@ -1215,10 +1349,18 @@ export const opencode: Integration = {
       : resolve(process.cwd(), ".opencode", "opencode.json");
     const pluginPath = opencodePluginFilePath(settingsPath);
 
-    // (a) Write the shim file. mkdirSync is recursive so the plugins/ dir
+    // (a) Write the shim files. mkdirSync is recursive so the plugins/ dir
     // is created on first install.
     mkdirSync(dirname(pluginPath), { recursive: true });
-    writeConfigFileAtomic(pluginPath, buildOpenCodePluginShim(binaryPath, effectiveScope), { symlinks: "replace" });
+    writeConfigFileAtomic(pluginPath, buildOpenCodePluginShim(binaryPath, effectiveScope, "v1"), { symlinks: "replace" });
+    const v2Dir = opencodeV2PluginDir(settingsPath);
+    mkdirSync(v2Dir, { recursive: true });
+    writeConfigFileAtomic(resolve(v2Dir, "index.js"), buildOpenCodePluginShim(binaryPath, effectiveScope, "v2"), { symlinks: "replace" });
+    writeConfigFileAtomic(
+      resolve(v2Dir, "package.json"),
+      `${JSON.stringify({ type: "module", [FAILPROOFAI_HOOK_MARKER]: true }, null, 2)}\n`,
+      { symlinks: "replace" },
+    );
 
     // (b) Merge our entry into the plugin array idempotently. Replace any
     // existing failproofai-marked entry; otherwise append.
@@ -1234,7 +1376,7 @@ export const opencode: Integration = {
 
   /**
    * Uninstall: (a) remove our plugin entry from the array; if the array is
-   * empty, delete the key. (b) Delete the plugin file ONLY if it has the
+   * empty, delete the key. (b) Delete the plugin files ONLY if they have the
    * failproofai marker — never delete a hand-written plugin file at the
    * same path.
    */
@@ -1249,17 +1391,23 @@ export const opencode: Integration = {
     }
     this.writeSettings(settingsPath, settings as Record<string, unknown>);
 
-    const pluginPath = opencodePluginFilePath(settingsPath);
-    if (existsSync(pluginPath)) {
+    const v2Dir = opencodeV2PluginDir(settingsPath);
+    for (const file of [opencodePluginFilePath(settingsPath), resolve(v2Dir, "index.js"), resolve(v2Dir, "package.json")]) {
+      if (!existsSync(file)) continue;
       try {
-        const content = readFileSync(pluginPath, "utf8");
+        const content = readFileSync(file, "utf8");
         if (content.includes(FAILPROOFAI_HOOK_MARKER)) {
-          unlinkSync(pluginPath);
+          unlinkSync(file);
           if (removed === 0) removed = 1; // file existed; treat as removed even if array was clean
         }
       } catch {
         // Best-effort cleanup; ignore read/unlink failures.
       }
+    }
+    try {
+      rmdirSync(v2Dir);
+    } catch {
+      // Missing, or the user keeps other files in it.
     }
     return removed;
   },

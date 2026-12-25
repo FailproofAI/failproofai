@@ -8,6 +8,7 @@
 
 ### Fixes
 
+- `failproofai policies --install --cli opencode` also writes a plugin for OpenCode v2 (`plugins/failproofai/`). v2 does not load the v1 plugin file, so no policy ran there; re-run the install to get it (#1161)
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
 - `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)

@@ -2,7 +2,7 @@
  * Codex (OpenAI) session transcript discovery + JSONL parser.
  *
  * Codex stores transcripts at:
- *   ~/.codex/sessions/<YYYY>/<MM>/<DD>/<file containing sessionId>.jsonl
+ *   $CODEX_HOME/sessions/<YYYY>/<MM>/<DD>/<file containing sessionId>.jsonl
  *
  * The schema is uniform `{ timestamp, type, payload }` records:
  *   - type: session_meta   — metadata (cwd, model, base instructions)
@@ -18,9 +18,8 @@
  * Codex sessions without any UI-side branching.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { homedir } from "node:os";
-import { runtimeCache } from "./runtime-cache";
+import { join, resolve, sep } from "node:path";
+import { cacheByCodexHome, codexSessionsRoot } from "./codex-home";
 import { writeJsonAtomically } from "./atomic-write";
 import {
   baseEntry,
@@ -86,11 +85,13 @@ function dirSearch(dir: string, sessionId: string): string | null {
  * Synchronous so the hook hot path can call it without awaits.
  */
 export function findCodexTranscript(sessionId: string): string | null {
+  const root = codexSessionsRoot();
   const cache = readCache();
   const cached = cache[sessionId];
-  if (cached && existsSync(cached)) return cached;
-
-  const root = join(homedir(), ".codex", "sessions");
+  // The persistent path cache is shared across Codex profiles and processes.
+  if (typeof cached === "string" && resolve(cached).startsWith(root + sep) && existsSync(cached)) {
+    return cached;
+  }
 
   const today = new Date();
   const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
@@ -496,11 +497,7 @@ export async function getCodexSessionLog(sessionId: string): Promise<CodexSessio
   return { entries, rawLines, cwd, filePath };
 }
 
-export const getCachedCodexSessionLog = runtimeCache(
-  (sessionId: string) => getCodexSessionLog(sessionId),
-  60,
-  { maxSize: 50 },
-);
+export const getCachedCodexSessionLog = cacheByCodexHome(getCodexSessionLog, 60, 50);
 
 // ── Test helpers ──
 

@@ -8,6 +8,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { getClaudeProjectsPath } from "./paths";
+import { cacheByCodexHome } from "./codex-home";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { logWarn, logError } from "./logger";
@@ -320,7 +321,7 @@ export async function getSessionFiles(projectPath: string): Promise<SessionFile[
   }
 }
 
-export const getCachedProjectFolders = runtimeCache(getProjectFolders, 30);
+export const getCachedProjectFolders = cacheByCodexHome(getProjectFolders, 30);
 
 export const getCachedSessionFiles = runtimeCache(
   (projectPath: string) => getSessionFiles(projectPath),

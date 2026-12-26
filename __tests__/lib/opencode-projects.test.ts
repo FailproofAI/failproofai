@@ -66,19 +66,24 @@ function mockDb(rowsBySql: Array<unknown[]>) {
     rows.length > 0 && typeof rows[0] === "object" && rows[0] !== null && "worktree" in rows[0];
   const projects = rowsBySql.find(isProjectRows) ?? [];
   const sessions = rowsBySql.find((r) => r !== projects && !isProjectRows(r)) ?? [];
-  const rowsFor = (sql: string): unknown[] =>
-    /\bFROM\s+project\b/i.test(sql) ? projects : sessions;
+  const rowsFor = (sql: string, params: unknown[]): unknown[] => {
+    if (/\bFROM\s+project\b/i.test(sql)) return projects;
+    // Session selection now happens in SQLite, before the rows reach JS.
+    const column = /\bWHERE (directory|project_id) = \?/.exec(sql)?.[1];
+    if (!column) return sessions;
+    return sessions.filter((row) => (row as Record<string, unknown>)[column] === params[0]);
+  };
   const db: SqliteReader = {
     query: <T,>(sql: string, params: unknown[] = []) => {
       executed.push({ sql, params });
-      return rowsFor(sql) as T[];
+      return rowsFor(sql, params) as T[];
     },
     close: () => {},
   };
   mockWith.mockImplementation(async (fn: (d: SqliteReader) => unknown) => fn(db) as never);
   mockQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
     executed.push({ sql, params });
-    return rowsFor(sql) as never;
+    return rowsFor(sql, params) as never;
   });
 }
 
@@ -187,6 +192,7 @@ describe("getOpenCodeProjects", () => {
     expect(sessions[0].cli).toBe("opencode");
     expect(sessions[0].name).toBe("A"); // title preferred over slug
     expect(sessions[0].path).toBe("opencode://ses_A");
+    expect(executed).toContainEqual({ sql: expect.stringContaining("WHERE directory = ?"), params: ["/repo"] });
   });
 
   it("returns [] when no sessions live under that cwd", async () => {
@@ -225,6 +231,7 @@ describe("getOpenCodeSessionsByEncodedName", () => {
     expect(result.cwd).toBe("/home/u/repo");
     expect(result.sessions).toHaveLength(1);
     expect(result.sessions[0].sessionId).toBe("ses_A");
+    expect(executed).toContainEqual({ sql: expect.stringContaining("WHERE project_id = ?"), params: ["p1"] });
   });
 
   it("returns {cwd:null, sessions:[]} when no project matches the encoded name", async () => {

@@ -17,12 +17,12 @@
  * So the assertion is EQUIVALENCE, against the same transcript scanned in one
  * go, rather than any hand-written expectation.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, writeFileSync, appendFileSync, rmSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAudit } from "../../src/audit";
-import { resetReplay } from "../../src/audit/replay";
+import * as replay from "../../src/audit/replay";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const CWD = "/tmp/myproj";
@@ -71,10 +71,11 @@ beforeEach(() => {
   transcript = join(projectDir, `${SESSION}.jsonl`);
   process.env.CLAUDE_PROJECTS_PATH = projects;
   process.env.FAILPROOFAI_HOME = home;
-  resetReplay();
+  replay.resetReplay();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   delete process.env.CLAUDE_PROJECTS_PATH;
   delete process.env.FAILPROOFAI_HOME;
   rmSync(root, { recursive: true, force: true });
@@ -90,7 +91,52 @@ function shape(r: Awaited<ReturnType<typeof runAudit>>) {
   };
 }
 
+function toolResult(id: string, content: string): string {
+  return JSON.stringify({
+    type: "user", timestamp: "2026-05-22T00:00:00Z", cwd: CWD,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] },
+  }) + "\n";
+}
+
 describe("a transcript that grew between audits", () => {
+  it.each(["between lines", "mid-result"])("replays a result when the scan stops %s", async (cut) => {
+    // This Read precedes the Edit. Replaying the prefix with the old
+    // detector state would incorrectly flag it as a read *after* the Edit.
+    const path = `${CWD}/foo.ts`;
+    writeFileSync(transcript, lines(0, [
+      ["Read", { file_path: path }],
+      ["Edit", { file_path: path, old_string: "a", new_string: "b" }],
+    ]));
+    // This placeholder triggers a PostToolUse finding in the local fixture pack.
+    const result = toolResult("tu-1", "Authorization: Bearer test-only-placeholder-value");
+    const split = cut === "mid-result" ? Math.floor(result.length / 2) : 0;
+    if (split) appendFileSync(transcript, result.slice(0, split));
+    await runAudit({ clis: ["claude"] });
+
+    appendFileSync(transcript, result.slice(split));
+    const resumed = await runAudit({ clis: ["claude"] });
+    expect(resumed.results.find((r) => r.name === "failproofai/sanitize-bearer-tokens")?.hits).toBe(1);
+    expect(shape(resumed)).toEqual(shape(await runAudit({ clis: ["claude"], noCache: true })));
+    expect(shape(await runAudit({ clis: ["claude"] }))).toEqual(shape(resumed));
+
+    // The repair must leave a usable checkpoint, not disable future resumes.
+    const observe = vi.spyOn(replay, "replayEvent");
+    appendFileSync(transcript, lines(2, [["Read", { file_path: path }]]));
+    const next = await runAudit({ clis: ["claude"] });
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect(next.results.find((r) => r.name === "reread-after-edit")?.hits).toBe(1);
+  });
+
+  it("still reads only the tail when the appended call and result are together", async () => {
+    writeFileSync(transcript, lines(0, FIRST));
+    await runAudit({ clis: ["claude"] });
+    appendFileSync(transcript, lines(2, [["Read", { file_path: "notes.txt" }]]) + toolResult("tu-2", "Notes"));
+    const observe = vi.spyOn(replay, "replayEvent");
+    const resumed = await runAudit({ clis: ["claude"] });
+    expect(resumed.eventsScanned).toBe(3);
+    expect(observe.mock.calls.map(([event]) => event.toolResultText)).toEqual(["Notes"]);
+  });
+
   it("gives the same answer as scanning the whole thing at once", async () => {
     // Whole file, one pass, no cache to resume from.
     writeFileSync(transcript, lines(0, [...FIRST, ...SECOND]));

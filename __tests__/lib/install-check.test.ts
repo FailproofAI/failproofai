@@ -89,6 +89,8 @@ describe("maybeReportInstall", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    // Keep the default ~/.claude path even when the shell sets CLAUDE_CONFIG_DIR.
+    vi.stubEnv("CLAUDE_CONFIG_DIR", "");
   });
 
   afterEach(() => {

@@ -12,6 +12,7 @@
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
 - `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
+- On a machine without the daemon, a telemetry endpoint that accepts a connection and never answers no longer adds five seconds to every tool call: a hook waits at most one second for its telemetry (#1217)
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
 - `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
 

@@ -93,6 +93,7 @@ describe("maybeReportInstall", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   describe("brand-new install (nothing recorded)", () => {
@@ -251,6 +252,30 @@ describe("maybeReportInstall", () => {
       expect(trackInstallEvent).toHaveBeenCalledWith(
         "package_installed",
         expect.objectContaining({ hooks_configured: true, hooks_registered: false }),
+        expect.anything(),
+      );
+    });
+
+    it("finds the hooks in CLAUDE_CONFIG_DIR when it is set", async () => {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", "/fake/home/.claude-work");
+      const profileSettings = resolve("/fake/home/.claude-work", "settings.json");
+      const { existsSync, readFileSync } = await import("node:fs");
+      vi.mocked(existsSync).mockImplementation(
+        (p) => p === HOOKS_CONFIG || p === profileSettings,
+      );
+      vi.mocked(readFileSync).mockImplementation(((p: string) => {
+        if (p === HOOKS_CONFIG) return CONFIG_WITH_TWO_POLICIES;
+        if (p === profileSettings) return SETTINGS_WITH_MARKED_HOOK;
+        throw new Error(`unexpected read: ${p}`);
+      }) as never);
+      const { trackInstallEvent } = await import("../../scripts/install-telemetry.mjs");
+      const { maybeReportInstall } = await import("../../lib/install-check");
+
+      await maybeReportInstall("1.0.0");
+
+      expect(trackInstallEvent).toHaveBeenCalledWith(
+        "package_installed",
+        expect.objectContaining({ hooks_configured: true, hooks_registered: true }),
         expect.anything(),
       );
     });

@@ -3,6 +3,7 @@ import { join } from "path";
 import { getClaudeProjectsPath } from "./paths";
 import { resolveProjectPath } from "./projects";
 import { resolveSubagentPath } from "./resolve-subagent-path";
+import { isSubagentCall, isSubagentTool } from "./subagent";
 import { runtimeCache } from "./runtime-cache";
 import { batchAll } from "./concurrency";
 import { formatDate } from "./format-date";
@@ -312,7 +313,7 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
               name: block.name,
               input: input ?? {},
             };
-            if (tool.name === "Task") {
+            if (isSubagentTool(tool.name)) {
               if (typeof input?.subagent_type === "string") tool.subagentType = input.subagent_type;
               if (typeof input?.description === "string") tool.subagentDescription = input.description;
             }
@@ -399,7 +400,6 @@ export async function parseLogContent(fileContent: string, source: LogSource = "
 
 /**
  * Extracts subagent type and description from parsed entries for a given agentId.
- * Scans assistant entries for Task tool_use blocks matching the agentId.
  */
 export function extractSubagentMeta(
   entries: LogEntry[],
@@ -408,7 +408,7 @@ export function extractSubagentMeta(
   for (const entry of entries) {
     if (entry.type !== "assistant") continue;
     for (const block of entry.message.content) {
-      if (block.type === "tool_use" && block.name === "Task" && block.subagentId === agentId) {
+      if (block.type === "tool_use" && isSubagentCall(block) && block.subagentId === agentId) {
         return { type: block.subagentType, description: block.subagentDescription };
       }
     }

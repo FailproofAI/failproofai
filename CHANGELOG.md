@@ -10,6 +10,7 @@
 
 - The dashboard's Claude Code projects, session logs and audits read transcripts from `CLAUDE_CONFIG_DIR/projects` when `CLAUDE_CONFIG_DIR` is set, instead of always `~/.claude/projects` (#1213)
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
+- Two local policy files that declare the same policy name both run: the later one registers as `name#2`, with a warning, instead of silently replacing the first (#1216)
 - `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)

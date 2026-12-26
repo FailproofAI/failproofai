@@ -5,7 +5,7 @@
  * fetch body here guarantees `product: failproofai-oss` is stamped on all of them.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { trackHookEvent, flushHookTelemetry } from "../../src/hooks/hook-telemetry";
+import { trackHookEvent, flushHookTelemetry, TELEMETRY_FLUSH_BUDGET_MS } from "../../src/hooks/hook-telemetry";
 
 describe("hook-telemetry trackHookEvent", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
@@ -104,5 +104,46 @@ describe("flushHookTelemetry", () => {
     await Promise.resolve();
 
     await expect(flushHookTelemetry()).resolves.toBeUndefined();
+  });
+
+  it("gives up after its budget when the endpoint never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const release: Array<() => void> = [];
+      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => {
+        release.push(() => res(new Response("{}", { status: 200 })));
+      })));
+      void trackHookEvent("inst-id", "custom_hooks_loaded");
+      void trackHookEvent("inst-id", "hook_policy_triggered");
+
+      let flushed = false;
+      void flushHookTelemetry().then(() => { flushed = true; });
+
+      // One budget for all pending sends together, not one each.
+      await vi.advanceTimersByTimeAsync(TELEMETRY_FLUSH_BUDGET_MS - 1);
+      expect(flushed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(flushed).toBe(true);
+
+      // Settle the abandoned sends so they are not pending in later tests.
+      release.forEach((settle) => settle());
+      await flushHookTelemetry();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves no timer behind when sends finish early", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200 })));
+      void trackHookEvent("inst-id", "custom_hooks_loaded");
+
+      await flushHookTelemetry();
+
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

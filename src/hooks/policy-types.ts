@@ -20,6 +20,12 @@ export interface PolicyResult {
   decision: PolicyDecision;
   reason?: string;
   message?: string;
+  /**
+   * PostToolUse deny only: the tool output the model reads instead, on CLIs
+   * that can replace it (Claude Code). Must keep the shape of `tool_response`,
+   * or Claude Code passes the original output through.
+   */
+  updatedToolOutput?: unknown;
 }
 
 export type PolicyFunction = (ctx: PolicyContext) => PolicyResult | Promise<PolicyResult>;

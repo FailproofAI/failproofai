@@ -123,6 +123,39 @@ describe("hooks/policy-evaluator", () => {
     ).toBe("Flagged Read output by failproofai because: JWT found, as per the policy configured by the user");
   });
 
+  it("PostToolUse deny with updatedToolOutput replaces the output on claude", async () => {
+    registerPolicy("jwt-scrub", "desc", () => ({
+      decision: "deny",
+      reason: "JWT found",
+      updatedToolOutput: { stdout: "[REDACTED: JWT]", stderr: "", interrupted: false, isImage: false },
+    }), { events: ["PostToolUse"] });
+
+    const result = await evaluatePolicies("PostToolUse", { tool_name: "Bash" }, { cli: "claude" });
+    expect(result.exitCode).toBe(0);
+    const out = JSON.parse(result.stdout).hookSpecificOutput;
+    expect(out.updatedToolOutput).toEqual({ stdout: "[REDACTED: JWT]", stderr: "", interrupted: false, isImage: false });
+    expect(out.additionalContext).toBe(
+      "Redacted Bash output by failproofai because: JWT found, as per the policy configured by the user",
+    );
+  });
+
+  it("PostToolUse deny with updatedToolOutput only flags the output on opencode", async () => {
+    // The opencode shim reads additionalContext and nothing else, so the
+    // output reaches the model unchanged and the note must not say otherwise.
+    registerPolicy("jwt-scrub", "desc", () => ({
+      decision: "deny",
+      reason: "JWT found",
+      updatedToolOutput: { stdout: "[REDACTED: JWT]", stderr: "" },
+    }), { events: ["PostToolUse"] });
+
+    const result = await evaluatePolicies("PostToolUse", { tool_name: "Bash" }, { cli: "opencode" });
+    const out = JSON.parse(result.stdout).hookSpecificOutput;
+    expect(out.updatedToolOutput).toBeUndefined();
+    expect(out.additionalContext).toBe(
+      "Flagged Bash output by failproofai because: JWT found, as per the policy configured by the user",
+    );
+  });
+
   it("other event types use exit 2 for deny", async () => {
     registerPolicy("blocker", "desc", () => ({ decision: "deny", reason: "nope" }), {
       events: ["SessionStart"],

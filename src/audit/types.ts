@@ -39,6 +39,8 @@ export interface TranscriptMetadata {
   cli: IntegrationType;
   /** Encoded project folder name (e.g. "-home-user-project"). */
   projectName: string;
+  /** Exact project path when the adapter enumerates sessions by cwd. */
+  projectCwd?: string;
   sessionId: string;
   transcriptPath: string;
   /** mtime of the transcript file. Used for cache invalidation + --since filtering. */

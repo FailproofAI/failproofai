@@ -450,6 +450,14 @@ export function conventionPolicyId(scope: "project" | "user", file: string, name
   return `convention:${scope}:${file}:${name}`;
 }
 
+/** `scope` is where the file was loaded from; two scopes may declare the same hook name. */
+function tagConventionHook(hook: CustomHook, scope: "project" | "user", file: string): void {
+  const tagged = hook as CustomHook & { __policyId?: string; __sourceFile?: string; __conventionScope?: string };
+  tagged.__policyId = conventionPolicyId(scope, basename(file), hook.name);
+  tagged.__conventionScope = scope;
+  tagged.__sourceFile = file;
+}
+
 /**
  * Load ALL custom hooks: explicit customPoliciesPath + convention-discovered files.
  *
@@ -776,6 +784,7 @@ export async function loadAllCustomHooks(
         for (const hook of getCustomHooks().slice(hooksBefore)) {
           const tagged = hook as CustomHook & {
             __policyId?: string;
+            __sourceFile?: string;
             __cloudManaged?: CloudManagedPolicyArtifact;
             __pack?: ResolvedPack;
           };
@@ -787,6 +796,7 @@ export async function loadAllCustomHooks(
             tagged.__policyId = `pack:${pack.id}@${pack.version}:${hook.name}`;
           } else {
             tagged.__policyId = customPolicyId(absPath, hook.name);
+            tagged.__sourceFile = absPath;
           }
         }
         reconcilePackManifest(pack, getCustomHooks().slice(hooksBefore));
@@ -854,7 +864,7 @@ export async function loadAllCustomHooks(
     await loadSingleFile(file, { conventionScope: projectScope, outsidePack: true });
     const newHooks = getCustomHooks().slice(hooksBefore);
     for (const hook of newHooks) {
-      (hook as CustomHook & { __policyId?: string }).__policyId = conventionPolicyId(projectScope, basename(file), hook.name);
+      tagConventionHook(hook, projectScope, file);
     }
     if (newHooks.length > 0) {
       conventionSources.push({
@@ -894,7 +904,7 @@ export async function loadAllCustomHooks(
     await loadSingleFile(file, { conventionScope: "user", outsidePack: true });
     const newHooks = getCustomHooks().slice(hooksBefore);
     for (const hook of newHooks) {
-      (hook as CustomHook & { __policyId?: string }).__policyId = conventionPolicyId("user", basename(file), hook.name);
+      tagConventionHook(hook, "user", file);
     }
     if (newHooks.length > 0) {
       conventionSources.push({
@@ -920,26 +930,6 @@ export async function loadAllCustomHooks(
     hookLogInfo(
       `convention policies: ${projectFiles.length} project file(s), ${userFiles.length} user file(s), ${conventionCount} hook(s)`,
     );
-  }
-
-  // Tag convention hooks with their scope so the handler can build scoped prefixes.
-  // Build a name→scope map from conventionSources, then tag by object reference
-  // to avoid mis-tagging an explicit custom hook that shares the same name.
-  const hookNameToScope = new Map<string, string>();
-  for (const source of conventionSources) {
-    for (const name of source.hookNames) {
-      hookNameToScope.set(name, source.scope);
-    }
-  }
-  const conventionHookRefs = new Set<CustomHook>();
-  for (const hook of allHooks.slice(hooksBeforeConvention)) {
-    conventionHookRefs.add(hook);
-  }
-  for (const hook of allHooks) {
-    if (conventionHookRefs.has(hook)) {
-      (hook as CustomHook & { __conventionScope?: string }).__conventionScope =
-        hookNameToScope.get(hook.name) ?? "project";
-    }
   }
 
   const packAliases = new Map<string, string[]>();

@@ -119,6 +119,9 @@ export function resetLegacyUnenforcedWarningForTest(): void {
   legacyUnenforcedWarned = false;
 }
 
+/** Duplicate policy name warnings already logged by this process. */
+const duplicateNamesWarned = new Set<string>();
+
 /**
  * The agent's own id for the tool call a hook payload is about: Claude, Devin,
  * Factory and Pi (via its shim) send `tool_use_id`, Devin also
@@ -1212,9 +1215,12 @@ export async function evaluateHookEvent(
       const disabledCustomPolicies = new Set(config.disabledCustomPolicies ?? []);
       conventionHookNames = new Set(loadResult.conventionSources.flatMap((s) => s.hookNames));
 
+      /** Registered name of each local policy → the files that declare that name. */
+      const localPolicyFiles = new Map<string, string[]>();
       for (const hook of customHooksList) {
         const taggedHook = hook as CustomHook & {
           __policyId?: string;
+          __sourceFile?: string;
           __cloudManaged?: CloudManagedPolicyArtifact;
           __pack?: ResolvedPack;
         };
@@ -1313,7 +1319,21 @@ export async function evaluateHookEvent(
             return { decision: "allow" };
           }
         };
-        const registeredName = `${prefix}/${hookName}`;
+        // The registry replaces an entry of the same name, so a local policy whose
+        // name is taken registers as `<name>#2`, `#3`, … and both run.
+        const declaredName = `${prefix}/${hookName}`;
+        let registeredName = declaredName;
+        if (!cloudManaged && !pack) {
+          for (let n = 2; localPolicyFiles.has(registeredName); n++) registeredName = `${declaredName}#${n}`;
+          const file = taggedHook.__sourceFile ?? "unknown file";
+          localPolicyFiles.set(registeredName, [file]);
+          if (registeredName !== declaredName) localPolicyFiles.get(declaredName)!.push(file);
+          // Params set for the declared name reach every policy declared under it.
+          const inherited = config.policyParams?.[declaredName];
+          if (inherited && !config.policyParams?.[registeredName]) {
+            config = { ...config, policyParams: { ...config.policyParams, [registeredName]: inherited } };
+          }
+        }
         // Record where this policy came from as structured data, keyed by the
         // exact name the evaluator will report back. The display name already
         // encodes it ("cloud/org-guard@7/…"), but only as a string — so the one
@@ -1356,6 +1376,16 @@ export async function evaluateHookEvent(
           pack?.policies.find((p) => p.name === hook.name)?.params,
           authority,
         );
+      }
+
+      for (const [name, files] of localPolicyFiles) {
+        if (files.length < 2) continue;
+        const message =
+          `${files.length} policies are named "${name}" (${[...new Set(files)].join(", ")}). All of them run, ` +
+          `the later ones as "${name}#2" and up. Give each its own name to tell them apart.`;
+        if (duplicateNamesWarned.has(message)) continue;
+        duplicateNamesWarned.add(message);
+        hookLogWarn(message);
       }
 
       // What this machine could not load from its FailproofAI Cloud deployment,

@@ -14,8 +14,10 @@ import { createConnection } from "node:net";
 import type { IntegrationType } from "./types";
 import { existsSync } from "node:fs";
 import { daemonSocket as daemonSocketPath } from "./fp-home";
-import { readConfig } from "./fp-config";
+import { readConfig, readDaemonOnUnavailable, type DaemonOnUnavailable } from "./fp-config";
 import { cloudDeploymentMayTargetAgents } from "./cloud-managed-policies";
+
+export { readDaemonOnUnavailable, type DaemonOnUnavailable };
 
 const PROTOCOL_VERSION = 2;
 /** Oldest daemon version this client falls back to (crates/fpai-ipc MIN_PROTOCOL_VERSION). */
@@ -94,7 +96,7 @@ export interface DaemonHookResponse {
  * fallback without revisiting that decision — the comment outliving the code is
  * exactly how it would come back by accident.
  */
-export type DaemonFailure = "unreachable" | "protocol-mismatch";
+export type DaemonFailure = "unreachable" | "timeout" | "invalid" | "protocol-mismatch";
 
 export type DaemonAttempt =
   | { ok: true; response: DaemonHookResponse }
@@ -285,10 +287,11 @@ async function attemptDaemonRequestAt(
 
   return new Promise<DaemonWireAttempt>((resolvePromise) => {
     let settled = false;
+    let connected = false;
     let timer: ReturnType<typeof setTimeout>;
-    const arm = (ms: number) => {
+    const arm = (ms: number, onTimeout: DaemonFailure) => {
       clearTimeout(timer);
-      timer = setTimeout(() => fail("unreachable"), ms);
+      timer = setTimeout(() => fail(onTimeout), ms);
       // Don't let this timer alone keep the process alive if everything else
       // has already finished — it's always cleared on the success/failure
       // paths below, this just avoids it being the sole reason a --hook
@@ -306,7 +309,7 @@ async function attemptDaemonRequestAt(
     const fail = (failure: DaemonFailure) => finish({ ok: false, failure });
 
     const socket = createConnection({ path: socketPath() });
-    arm(DAEMON_CONNECT_TIMEOUT_MS);
+    arm(DAEMON_CONNECT_TIMEOUT_MS, "unreachable");
 
     let recvBuf = Buffer.alloc(0);
     let declaredLen: number | null = null;
@@ -314,7 +317,8 @@ async function attemptDaemonRequestAt(
     socket.on("connect", () => {
       // Connected: the daemon is demonstrably reachable, so the question is
       // no longer "is it there" but "how long does this evaluation take".
-      arm(responseBudget);
+      connected = true;
+      arm(responseBudget, "timeout");
       socket.write(encodeFrame(request));
     });
 
@@ -325,7 +329,7 @@ async function attemptDaemonRequestAt(
         if (recvBuf.length < 4) return;
         declaredLen = recvBuf.readUInt32BE(0);
         if (declaredLen > MAX_FRAME_LEN) {
-          fail("unreachable");
+          fail("invalid");
           return;
         }
         recvBuf = recvBuf.subarray(4);
@@ -338,11 +342,11 @@ async function attemptDaemonRequestAt(
       try {
         parsed = JSON.parse(body.toString("utf8"));
       } catch {
-        fail("unreachable");
+        fail("invalid");
         return;
       }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        fail("unreachable");
+        fail("invalid");
         return;
       }
       const message = parsed as Record<string, unknown>;
@@ -358,7 +362,7 @@ async function attemptDaemonRequestAt(
     });
 
     socket.on("error", () => fail("unreachable"));
-    socket.on("close", () => fail("unreachable"));
+    socket.on("close", () => fail(connected && recvBuf.length > 0 ? "invalid" : "unreachable"));
   });
 }
 
@@ -405,7 +409,10 @@ export async function attemptDaemonHook(
   // An explicit matching-version error, pong, or malformed hook result is not
   // an evaluation. Never grant partial trust to a daemon that answered the
   // connection but not the request we sent.
-  return { ok: false, failure: "unreachable" };
+  if (message.type === "error") {
+    return { ok: false, failure: "unreachable" };
+  }
+  return { ok: false, failure: "invalid" };
 }
 
 function isStringArray(value: unknown): value is string[] {

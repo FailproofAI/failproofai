@@ -82,7 +82,12 @@ export interface HookActivityEntry {
    * "nothing ran".
    */
   matchedPolicies?: string[];
-  decision: "allow" | "deny" | "instruct";
+  decision: "allow" | "allow-unchecked" | "deny" | "instruct";
+  /**
+   * Why `failproofaid` returned no usable verdict when `decision` is
+   * `"allow-unchecked"` (`"unreachable"`, `"timeout"`, or `"invalid"`).
+   */
+  failureKind?: "unreachable" | "timeout" | "invalid";
   reason: string | null;
   /**
    * The Jev (two-tier) fields. Present only when a Jev config (BYOK) exists and
@@ -202,7 +207,7 @@ export interface HookActivityEntry {
 }
 
 export interface HookActivityFilters {
-  decision?: "allow" | "deny" | "instruct";
+  decision?: "allow" | "allow-unchecked" | "deny" | "instruct";
   eventType?: string;
   policyName?: string;
   sessionId?: string;

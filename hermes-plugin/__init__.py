@@ -133,6 +133,93 @@ def _string(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _failproofai_home() -> Path:
+    root = os.environ.get("FAILPROOFAI_HOME", "").strip()
+    return Path(root).expanduser() if root else Path.home() / ".failproofai"
+
+
+def _read_machine_on_unavailable() -> str:
+    """Read machine-wide daemon.on_unavailable from ~/.failproofai/config.json.
+
+    Absent, unreadable, or unrecognised values always return "deny".
+    """
+    try:
+        raw = (_failproofai_home() / "config.json").read_text(encoding="utf-8")
+        parsed = json.loads(raw)
+        if isinstance(parsed, Mapping):
+            daemon = parsed.get("daemon")
+            if isinstance(daemon, Mapping) and daemon.get("on_unavailable") == "allow":
+                return "allow"
+    except Exception:
+        pass
+    return "deny"
+
+
+def _record_unchecked_allow(
+    payload: Mapping[str, Any], failure_kind: str, reason: str
+) -> None:
+    """Record an allow-unchecked decision in ~/.failproofai/hook-activity/."""
+    try:
+        directory = _failproofai_home() / "hook-activity"
+        directory.mkdir(parents=True, exist_ok=True)
+        now_ms = int(time.time() * 1000)
+        hermes_meta = payload.get("hermes")
+        tool_call_id = (
+            _string(hermes_meta.get("tool_call_id"))
+            if isinstance(hermes_meta, Mapping)
+            else ""
+        )
+        session_id = _string(payload.get("session_id"))
+        cwd = _string(payload.get("cwd"))
+        tool_name = _string(payload.get("tool_name")) or None
+        normalized_kind = (
+            failure_kind
+            if failure_kind in ("unreachable", "timeout", "invalid")
+            else "invalid"
+        )
+        policy_name = "failproofai/daemon-unreachable"
+        entry: dict[str, Any] = {
+            "timestamp": now_ms,
+            "startedAt": now_ms,
+            **({"toolCallId": tool_call_id} if tool_call_id else {}),
+            "eventType": "PreToolUse",
+            "integration": "hermes",
+            "toolName": tool_name,
+            "policyName": policy_name,
+            "policyNames": [policy_name],
+            "matchedPolicies": [policy_name],
+            "decision": "allow-unchecked",
+            "failureKind": normalized_kind,
+            "reason": reason,
+            "durationMs": 0,
+            **({"sessionId": session_id} if session_id else {}),
+            **({"cwd": cwd} if cwd else {}),
+            "hookEventName": _string(payload.get("hook_event_name")) or "pre_tool_call",
+        }
+        current_path = directory / "current.jsonl"
+        count_path = directory / "current.count"
+        try:
+            line_count = int(count_path.read_text(encoding="utf-8").strip())
+        except Exception:
+            line_count = 0
+        if line_count >= 25 and current_path.exists():
+            try:
+                archive_name = f"page-{now_ms}-{os.getpid()}.jsonl"
+                os.replace(current_path, directory / archive_name)
+                line_count = 0
+            except Exception:
+                pass
+        with current_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        try:
+            count_path.write_text(str(line_count + 1), encoding="utf-8")
+        except Exception:
+            pass
+    except Exception:
+        # Best-effort activity recording — never fail the Hermes hook
+        pass
+
+
 # Hermes added `ctx.get_config` and `ctx.state` in 0.20.1. On 0.20.0 the plugin
 # must still load: a register() that raises leaves every tool call unchecked.
 # The helpers below reproduce what those two members return, so a later Hermes
@@ -634,7 +721,14 @@ class FailproofAIPlugin:
                 logger.warning("FailproofAI setting %s unreadable; using %r: %s", key, default, exc)
                 return default
 
-        self.failure_mode = str(setting("failure_mode", "deny")).strip().lower()
+        raw_failure_mode = setting("failure_mode", None)
+        if raw_failure_mode is not None and str(raw_failure_mode).strip() != "":
+            self._profile_failure_mode: str | None = str(raw_failure_mode).strip().lower()
+            self.failure_mode = self._profile_failure_mode
+        else:
+            self._profile_failure_mode = None
+            self.failure_mode = _read_machine_on_unavailable()
+        self._initial_failure_mode = self.failure_mode
         self.connect_timeout_ms = _bounded_int(
             setting("connect_timeout_ms", 250), 250, 25, 5_000
         )
@@ -670,9 +764,23 @@ class FailproofAIPlugin:
         # instructions then ride pre_llm_call with the protocol hint.
         self.self_report: SelfReportTool | None = None
 
-    def _fallback(self, error: Exception) -> dict[str, str] | None:
-        logger.error("FailproofAI evaluator unavailable: %s", error)
-        if self.failure_mode == "allow":
+    def _effective_failure_mode(self) -> str:
+        if self.failure_mode != self._initial_failure_mode:
+            return self.failure_mode
+        if self._profile_failure_mode is not None:
+            return self._profile_failure_mode
+        mode = _read_machine_on_unavailable()
+        self.failure_mode = mode
+        self._initial_failure_mode = mode
+        return mode
+
+    def _fallback(
+        self, error: Exception, payload: Mapping[str, Any] | None = None
+    ) -> dict[str, str] | None:
+        failure_kind = getattr(error, "failure_kind", "unreachable")
+        logger.error("FailproofAI evaluator unavailable (%s): %s", failure_kind, error)
+        if failure_kind != "protocol-mismatch" and self._effective_failure_mode() == "allow":
+            _record_unchecked_allow(payload or {}, failure_kind, str(error))
             return None
         return {
             "action": "block",
@@ -724,7 +832,7 @@ class FailproofAIPlugin:
         try:
             verdict = self._evaluate("pre_tool_call", payload)
         except Exception as exc:
-            return self._fallback(exc)
+            return self._fallback(exc, payload)
 
         if verdict.decision in ("allow", "deny"):
             # An identical earlier call that never reached its frame (another

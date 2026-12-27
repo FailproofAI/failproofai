@@ -44,6 +44,7 @@ import type { SourceConfig } from "./fp-config";
 import { configFile } from "./fp-home";
 import { getIntegration } from "./integrations";
 import { optsFor, screenKit } from "./tui";
+import { harnessPackListLines } from "./harness-pack/cli";
 import type { IntegrationType } from "./types";
 
 /**
@@ -495,8 +496,11 @@ export function runHarnessCommand(argv: string[]): HarnessResult {
         return fail([kitFor().fail("remove-path needs an agent and a path or label."), `  Usage:  ${kitFor().cmd("failproofai harness remove-path <agent> <path | label>")}`]);
       }
       return removePath(rest[0], rest.slice(1).join(" "));
-    case "list":
-      return listPaths(rest[0]);
+    case "list": {
+      const listed = listPaths(rest[0]);
+      // Installed harness packs follow the extra paths, on the unfiltered list.
+      return rest[0] ? listed : { ...listed, lines: [...listed.lines, ...harnessPackListLines()] };
+    }
     case "set-customer": {
       const { agent, args, bad } = agentFlag(rest);
       if (bad || args.length < 2) {
@@ -516,6 +520,8 @@ export function runHarnessCommand(argv: string[]): HarnessResult {
       return fail([
         kit.fail(sub ? `Unknown subcommand: ${sub}.` : "A subcommand is required."),
         `  ${kit.cmd("failproofai harness list [agent]")}`,
+        `  ${kit.cmd("failproofai harness add <harness>")}`,
+        `  ${kit.cmd("failproofai harness remove <harness>")}`,
         `  ${kit.cmd("failproofai harness add-path <agent> [label=]<path>")}`,
         `  ${kit.cmd("failproofai harness remove-path <agent> <path | label>")}`,
         `  ${kit.cmd("failproofai harness set-customer <agent> <customer> [--agent <agent id>]")}`,

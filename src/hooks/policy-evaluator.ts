@@ -395,6 +395,25 @@ async function collectVerdicts(
   return { verdicts, hardDenied: false };
 }
 
+/**
+ * A deny or instruct from one of failproofai's own guards, formatted for the
+ * session's protocol exactly as a policy's would be. For a harness pack whose
+ * adapter failed AFTER the policies decided (its `encode` threw), when there
+ * is no policy left to register.
+ */
+export function formatGuardVerdict(
+  eventType: HookEventType,
+  session: SessionMetadata | undefined,
+  toolName: string | undefined,
+  decision: "deny" | "instruct",
+  policyName: string,
+  reason: string,
+): EvaluationResult {
+  return decision === "deny"
+    ? formatDeny(eventType, session, toolName, policyName, reason)
+    : formatInstruct(eventType, session, [{ policyName, reason }]);
+}
+
 /** A verdict → the calling CLI's response. Which engine decided only changes whom a deny credits. */
 function formatVerdict(
   eventType: HookEventType,

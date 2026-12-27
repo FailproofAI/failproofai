@@ -212,6 +212,23 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
     corePackOk = false;
   }
 
+  // Harness packs (tier 2) are refreshed on every update (decision D4): a fix
+  // their maintainer merged reaches the machine without a failproofai release.
+  // Only machines with a harness pack installed touch the network here.
+  let harnessesOk = true;
+  try {
+    const { refreshHarnessPacks } = await import("./harness-pack/cli");
+    const refreshed = await refreshHarnessPacks();
+    if (refreshed.lines.length > 0) {
+      lines.push("", ...refreshed.lines);
+      changed = changed || refreshed.changed;
+    }
+    harnessesOk = refreshed.ok;
+  } catch (err) {
+    lines.push("", `✕ Could not refresh harness packs: ${err instanceof Error ? err.message : String(err)}`);
+    harnessesOk = false;
+  }
+
   if (restartsGateways) {
     try {
       const restart = await import("./gateway-restart");
@@ -232,7 +249,7 @@ export async function runUpdateSteps(opts: UpdateStepsOptions): Promise<UpdateSt
 
   return {
     lines,
-    ok: daemonOk && !migrationFailed && hermesOk && codexOk && corePackOk,
+    ok: daemonOk && !migrationFailed && hermesOk && codexOk && corePackOk && harnessesOk,
     migrationsRan,
     migrationFailed,
     hermesOk,

@@ -11,7 +11,7 @@
  * fail-closed response for daemon-configured machines.
  */
 import { createConnection } from "node:net";
-import type { IntegrationType } from "./types";
+import type { HarnessId, IntegrationType } from "./types";
 import { existsSync } from "node:fs";
 import { daemonSocket as daemonSocketPath } from "./fp-home";
 import { readConfig } from "./fp-config";
@@ -52,7 +52,7 @@ const MAX_FRAME_LEN = 16 * 1024 * 1024;
 
 export interface DaemonHookRequest {
   hookEvent: string;
-  cli: IntegrationType;
+  cli: HarnessId;
   stdin: string;
   /**
    * Best-effort cwd of the *originating* CLI process (parsed from the

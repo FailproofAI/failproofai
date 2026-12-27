@@ -5,6 +5,7 @@
  * `pack-manifest.ts` (what may load) and `pack-store.ts` (what may install).
  * This layer decides nothing; it formats.
  */
+import { readInstalledHarnesses } from "./harness-pack/store";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -217,7 +218,8 @@ export function packAddSource(rest: string[]): string | undefined {
  * the copy in `bin/failproofai.mjs` is already a second hand-maintained one and
  * a third would be the one that drifts.
  */
-function parseCliList(rest: string[]): { clis?: string[] } | { error: string[] } {
+/** Exported for tests. */
+export function parseCliList(rest: string[]): { clis?: string[] } | { error: string[] } {
   // Every `--cli`, not just the first: a repeat adds agents. One that names
   // none still refuses the whole selection, below.
   const values: string[] = [];
@@ -256,7 +258,9 @@ function parseCliList(rest: string[]): { clis?: string[] } | { error: string[] }
     };
   }
 
-  const known = new Set<string>(INTEGRATION_TYPES);
+  // Installed harness packs (tier 2) are agents too: a pack scoped to one
+  // takes effect through its id on the hook path.
+  const known = new Set<string>([...INTEGRATION_TYPES, ...installedHarnessIds()]);
   const unknown = names.filter((n) => !known.has(n));
   if (unknown.length > 0) {
     // Thrown, not warned. A pack scoped to an agent that does not exist is
@@ -273,6 +277,11 @@ function parseCliList(rest: string[]): { clis?: string[] } | { error: string[] }
     };
   }
   return { clis: names };
+}
+
+function installedHarnessIds(): string[] {
+  const installed = readInstalledHarnesses();
+  return installed.state === "ok" ? Object.keys(installed.records) : [];
 }
 
 /** Names taken by our own policies, so a selection can be checked before install. */

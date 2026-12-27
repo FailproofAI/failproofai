@@ -25,7 +25,7 @@
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { existsSync, unlinkSync } from "node:fs";
 import { evaluateHookEvent } from "./handler";
-import type { IntegrationType } from "./types";
+import type { HarnessId } from "./types";
 import { hookLogWarn } from "./hook-logger";
 
 const MAX_FRAME_LEN = 16 * 1024 * 1024;
@@ -33,7 +33,7 @@ const MAX_FRAME_LEN = 16 * 1024 * 1024;
 interface WorkerHookRequest {
   type: "hook";
   hookEvent: string;
-  cli: IntegrationType;
+  cli: HarnessId;
   stdin: string;
   cwd?: string;
   agentSettingsPath?: string;

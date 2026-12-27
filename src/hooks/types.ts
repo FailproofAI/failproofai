@@ -22,6 +22,14 @@ export type HookScope = (typeof HOOK_SCOPES)[number];
 export const INTEGRATION_TYPES = ["claude", "codex", "copilot", "cursor", "opencode", "pi", "hermes", "openclaw", "factory", "devin", "antigravity", "goose"] as const;
 export type IntegrationType = (typeof INTEGRATION_TYPES)[number];
 
+/**
+ * Any agent failproofai can answer for: one of the tier-1 CLIs above, or the id
+ * of an installed harness pack (tier 2, `src/hooks/harness-pack/`). Tier-1
+ * code keeps `IntegrationType`; only the edges that also see packs (the hook
+ * entry, activity rows, telemetry) take this.
+ */
+export type HarnessId = IntegrationType | (string & {});
+
 export const CODEX_HOOK_SCOPES = ["user", "project"] as const;
 export type CodexHookScope = (typeof CODEX_HOOK_SCOPES)[number];
 
@@ -1133,8 +1141,14 @@ export interface SessionMetadata {
    *  Use this for round-tripping the agent-side event name in response shapes
    *  when stdin doesn't include `hook_event_name`. */
   rawHookEventName?: string;
-  /** Which agent CLI fired this hook (claude | codex | copilot | cursor | opencode | pi | hermes | openclaw | factory | devin | antigravity | goose). Set by handler.ts from --cli. */
+  /**
+   * The wire protocol this hook answers in: the tier-1 CLI that fired it, or,
+   * for a harness pack, the tier-1 CLI the pack answers as (`respondAs`).
+   * Set by handler.ts from --cli.
+   */
   cli?: IntegrationType;
+  /** For a harness pack (tier 2): the harness's own id. `cli` is then its `respondAs`. */
+  harness?: string;
   /**
    * The settings file this hook was installed in, as the hook process resolved
    * it from the agent's own environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,

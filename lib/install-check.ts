@@ -135,7 +135,13 @@ export function checkHooks(): HooksState {
   }
 
   const policyCount = config.enabledPolicies.length;
-  const settingsPath = resolve(homedir(), ".claude", "settings.json");
+  // `failproofai policies --install` writes user-scope hooks into
+  // CLAUDE_CONFIG_DIR when it is set (`claudeConfigDir()` in
+  // src/hooks/integrations.ts), so look for them there too.
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  const settingsPath = claudeDir
+    ? resolve(claudeDir, "settings.json")
+    : resolve(homedir(), ".claude", "settings.json");
   if (!existsSync(settingsPath)) return { configured: true, registered: false, policyCount };
 
   let settings;

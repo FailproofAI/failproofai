@@ -2,9 +2,9 @@
 /**
  * Run an evaluator declared as `module#export`.
  *
- *     npx failproofai-evaluator ./my-evals.js
- *     npx failproofai-evaluator ./my-evals.js#app
- *     FAILPROOFAI_EVALUATOR_MODULE=./my-evals.js npx failproofai-evaluator
+ *     npx -p @failproofai/sdk failproofai-evaluator ./my-evals.js
+ *     npx -p @failproofai/sdk failproofai-evaluator ./my-evals.js#app
+ *     FAILPROOFAI_EVALUATOR_MODULE=./my-evals.js npx -p @failproofai/sdk failproofai-evaluator
  *
  * `#` rather than `:` as the separator, because a module specifier on Windows
  * routinely contains a colon (`C:\evals\index.js`) and a `file:` URL always

@@ -8,14 +8,21 @@
 
 ### Fixes
 
+- The dashboard's Claude Code projects, session logs and audits read transcripts from `CLAUDE_CONFIG_DIR/projects` when `CLAUDE_CONFIG_DIR` is set, instead of always `~/.claude/projects` (#1213)
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)
 - `pack add` and the dashboard's pack preview refuse a tag with an empty component or one starting with `.`: `FailproofAI/policies@v1/../../../../../<owner>/<repo>/releases/download/v1` fetched another repository's release while recording it, and passing the reserved-namespace check, as FailproofAI's own (#1184)
 - A `__proto__` key in `config.json` (for example under `collector.sources`) no longer reaches `Object.prototype` when the CLI rewrites the file (#1184)
 - `failproofai audit` Markdown reports keep an example that contains backticks inside its code span, and escape backslashes in headings (#1184)
 - `@failproofai/sdk`: `EvaluatorClient` trims a `baseUrl`'s trailing slashes in linear time; the old pattern was quadratic in the URL's length (#1184)
 
+### Docs
+
+- Run a TypeScript evaluator with `npx -p @failproofai/sdk failproofai-evaluator`: without `-p`, `npx` outside a project that has the SDK installs the npm package named `failproofai-evaluator`, which is not ours (#1158)
+- Clarify how `fp login` signs in, and update the security checklist (#1158)
+
 ### Dependencies
 
+- OSV-Scanner: accept GHSA-rr9w-vmjp-9cg9 in `pillow` 13.0.0 until 2027-01-21. No fixed release exists; it is only in the Python SDK's dev/test lockfile and nothing here imports it (#1158)
 - vite 8.1.6 → 8.1.7 (root override) and 8.3.5 → 8.4.4 (`@failproofai/sdk` dev dependency) for GHSA-p4f5-76q4-ffq7 (#1184)
 - Locked semver 6.3.1 → 6.3.2 and 7.8.1/7.8.5 → 7.8.6 in the root package, and 7.8.5 → 7.8.6 in the TypeScript SDK, for GHSA-rfgr-cjwv-66j6, so the Supply Chain OSV-Scanner gate passes again (#1184)
 

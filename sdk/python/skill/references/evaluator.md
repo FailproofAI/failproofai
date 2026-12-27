@@ -33,7 +33,7 @@ evaluates sessions, and sessions exist only through those two events (`SKILL.md`
 |---|---|---|
 | Install | `pip install failproofai-sdk` | `npm install @failproofai/sdk` |
 | Import | `failproofai_sdk.evaluator` | `@failproofai/sdk/evaluator` |
-| Run | `python evaluator.py` (with `app.run_from_env()`) or `python -m failproofai_sdk.evaluator evaluator:app` | `npx failproofai-evaluator ./evals.js` (export named `app`; `./evals.js#other` for another) or `app.runFromEnv()` |
+| Run | `python evaluator.py` (with `app.run_from_env()`) or `python -m failproofai_sdk.evaluator evaluator:app` | `npx -p @failproofai/sdk failproofai-evaluator ./evals.js` (keep the `-p`: the npm package named `failproofai-evaluator` is not ours; export named `app`; `./evals.js#other` for another) or `app.runFromEnv()` |
 
 Importing the tracing SDK does not load the evaluator. In TypeScript the reverse
 holds too; in Python, importing `failproofai_sdk.evaluator` also imports the tracing
@@ -186,7 +186,7 @@ Local smoke run against Cloud:
 ```bash
 export FAILPROOFAI_EVALUATOR_URL=https://app.befailproof.ai
 export FAILPROOFAI_EVALUATOR_TOKEN="$(your-secret-store read failproofai/evaluator)"
-python evaluator.py              # or: npx failproofai-evaluator ./evals.js
+python evaluator.py              # or: npx -p @failproofai/sdk failproofai-evaluator ./evals.js
 ```
 
 Then finish a session from an instrumented agent and watch for a **customer**
@@ -222,7 +222,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY dist/ ./dist/
-CMD ["npx", "failproofai-evaluator", "./dist/evals.js"]
+CMD ["npx", "-p", "@failproofai/sdk", "failproofai-evaluator", "./dist/evals.js"]
 ```
 
 - **Secrets:**

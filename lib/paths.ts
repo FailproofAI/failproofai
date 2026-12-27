@@ -2,12 +2,22 @@
  * OS-aware path resolution for the `.claude/projects` directory.
  *
  * Supports an optional `CLAUDE_PROJECTS_PATH` environment variable
- * override; otherwise defaults to `~/.claude/projects` on all platforms.
+ * override; otherwise defaults to `$CLAUDE_CONFIG_DIR/projects` when
+ * `CLAUDE_CONFIG_DIR` is set, else `~/.claude/projects`, on all platforms.
  */
 import { homedir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
 
 export function getDefaultClaudeProjectsPath(): string {
+  // Claude Code keeps transcripts under CLAUDE_CONFIG_DIR when it is set
+  // (`~/.claude-work`), the same folder the hooks are installed into.
+  // A relative value is relative to where the user launched failproofai: the
+  // dashboard server runs from its own package folder (scripts/launch.ts).
+  const configDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  if (configDir) {
+    const launchCwd = process.env.FAILPROOFAI_LAUNCH_CWD || process.cwd();
+    return join(resolve(launchCwd, configDir), "projects");
+  }
   // ~/.claude/projects on all platforms (including Windows)
   return join(homedir(), ".claude", "projects");
 }

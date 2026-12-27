@@ -14,7 +14,7 @@ import { INTEGRATION_TYPES,
   type HookScope,
   type IntegrationType,
 } from "./types";
-import { claudeCode, codexSystemHookEntries, getIntegration, settingsPathsFor, type Integration } from "./integrations";
+import { claudeCode, claudeConfigDir, codexSystemHookEntries, getIntegration, settingsPathsFor, type Integration } from "./integrations";
 import {
   CODEX_UNTRUSTED_NOTICE,
   codexHookTrust,
@@ -58,7 +58,11 @@ export function getSettingsPath(scope: HookScope, cwd?: string): string {
 function scopeLabel(scope: HookScope): string {
   switch (scope) {
     case "user":
-      return `~/.claude/settings.json`;
+      // Name the file the hooks are actually in: CLAUDE_CONFIG_DIR replaces
+      // ~/.claude when it is set (see claudeConfigDir).
+      return process.env.CLAUDE_CONFIG_DIR?.trim()
+        ? resolve(claudeConfigDir(), "settings.json")
+        : `~/.claude/settings.json`;
     case "project":
       return `{cwd}/.claude/settings.json`;
     case "local":

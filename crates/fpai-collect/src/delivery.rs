@@ -96,6 +96,9 @@ pub struct Delivery {
     uploader: Arc<Uploader>,
     permits: Arc<Semaphore>,
     in_flight: Arc<Mutex<HashSet<PathBuf>>>,
+    /// One file of a released session at a time, first come first served: the
+    /// watcher and a flush both send them, and the last must not overtake.
+    released: tokio::sync::Mutex<()>,
     replay_gate: Arc<Semaphore>,
     replay_ready: std::sync::atomic::AtomicBool,
     /// A delivery failed since the last one the server accepted. Starts true,
@@ -143,6 +146,7 @@ impl Delivery {
             uploader,
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT_UPLOADS)),
             in_flight: Arc::new(Mutex::new(HashSet::new())),
+            released: tokio::sync::Mutex::new(()),
             replay_gate: Arc::new(Semaphore::new(1)),
             replay_ready: std::sync::atomic::AtomicBool::new(false),
             failing: std::sync::atomic::AtomicBool::new(true),
@@ -194,12 +198,17 @@ impl Delivery {
         let Some(_guard) = self.claim(&path) else {
             return;
         };
+        let _turn = match held::is_released(&path) {
+            true => Some(self.released.lock().await),
+            false => None,
+        };
         let Ok(_permit) = self.permits.clone().acquire_owned().await else {
             return; // semaphore closed — shutting down
         };
 
         let delivered = self.uploader.upload_file(&path).await;
         drop(_permit);
+        drop(_turn);
         drop(_guard);
         match delivered {
             // Every event of it waits over the plan limit: no answer from Cloud.

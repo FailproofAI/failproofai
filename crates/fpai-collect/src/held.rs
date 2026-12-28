@@ -520,13 +520,39 @@ fn load(dir: &Path) -> io::Result<Option<(String, Session)>> {
     Ok(Some((id, session)))
 }
 
+/// A file [`move_out`] put in the spool.
+pub(crate) fn is_released(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with(RELEASED))
+}
+
+const RELEASED: &str = "held-";
+
 /// Publish every file of a held session into the spool, where the watcher and
 /// the sweeper deliver it. Stopped half way, the rest is still held and the next
 /// probe finishes it.
+///
+/// Dated so that the first is the newest: the sweeper goes newest first, and
+/// Cloud scores a session on what it has when the session's end arrives.
 fn move_out(dir: &Path, spool: &Path) -> io::Result<()> {
     fs::create_dir_all(spool)?;
-    for file in segments(dir)? {
-        fs::rename(file, spool.join(format!("held-{}.jsonl", new_request_id())))?;
+    let files = segments(dir)?;
+    let newest = files
+        .last()
+        .and_then(|f| fs::metadata(f).ok()?.modified().ok());
+    for (file, back) in files.iter().zip(0..) {
+        if let Some(date) = newest.and_then(|t| t.checked_sub(Duration::from_secs(back))) {
+            // Only the order depends on it.
+            let _ = File::options()
+                .append(true)
+                .open(file)
+                .and_then(|f| f.set_modified(date));
+        }
+        fs::rename(
+            file,
+            spool.join(format!("{RELEASED}{}.jsonl", new_request_id())),
+        )?;
     }
     fs::remove_dir(dir)
 }

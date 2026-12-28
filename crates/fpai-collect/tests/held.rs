@@ -273,6 +273,60 @@ async fn when_there_is_room_every_held_event_arrives_and_only_as_many_sessions_a
     assert_eq!(machine.files("failed"), [""; 0]);
 }
 
+/// Cloud scores a session on what it has when its end arrives, so a session held
+/// in several files goes in order, whoever sends them: the watcher or a flush.
+#[tokio::test]
+async fn a_released_session_arrives_in_the_order_it_was_written() {
+    let cloud = Cloud::with_room(1);
+    let answer = cloud.clone();
+    let slow = move |r: &Request| answer.respond(r).set_delay(Duration::from_millis(40));
+    let machine = Machine::new(slow).await;
+    let dir = machine
+        .state
+        .join(format!("held/4070908800-{}", "a".repeat(32)));
+    fs::create_dir_all(&dir).unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+    for n in 1..=6 {
+        let path = dir.join(format!("{n:06}.jsonl"));
+        fs::write(&path, event("long", n)).unwrap();
+        let file = fs::File::options().append(true).open(&path).unwrap();
+        file.set_modified(old + Duration::from_secs(60 * u64::from(n)))
+            .unwrap();
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let delivery = Arc::new(Delivery::new(Arc::new(machine.uploader())));
+    let spool = vec![machine.state.join("spool")];
+    let watcher = tokio::spawn(delivery::watch(
+        delivery.clone(),
+        spool.clone(),
+        Shutdown::for_test(stop.clone()),
+    ));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sweeper = tokio::spawn(delivery::sweep(
+        delivery,
+        spool,
+        machine.state.join("failed"),
+        Shutdown::for_test(stop.clone()),
+        Arc::new(AtomicBool::new(true)),
+    ));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while cloud.stored().len() < 6 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    stop.store(true, Ordering::SeqCst);
+    watcher.await.unwrap().unwrap();
+    sweeper.await.unwrap().unwrap();
+
+    let mut arrived = cloud.set(|org| org.stored.clone());
+    // The question that let it in was its first event, which then comes again.
+    arrived.dedup();
+    let written: Vec<String> = (1..=6)
+        .map(|n| event("long", n).trim_end().into())
+        .collect();
+    assert_eq!(arrived, written);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expired_session_is_deleted_here_and_never_sent_again() {
     let cloud = Cloud::with_room(0);

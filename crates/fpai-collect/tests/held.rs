@@ -233,7 +233,7 @@ async fn a_refused_session_waits_here_and_the_rest_of_its_batch_is_delivered() {
     assert!(cloud.stored().contains(event("ok", 3).trim_end()));
 
     // Still no room: one question, one event, and it goes on waiting.
-    assert!(!up.probe_held().await);
+    assert!(!up.probe_held().await.unwrap());
     let asked = machine.server.received_requests().await.unwrap();
     assert_eq!(asked.last().unwrap().body, event("a", 1).as_bytes());
     assert_eq!(machine.held(), 1);
@@ -284,8 +284,8 @@ async fn an_expired_session_is_deleted_here_and_never_sent_again() {
 
     // "a" ran out of time. The probe learns it, then asks about "b".
     cloud.set(|org| org.expired.insert("a".into()));
-    assert!(up.probe_held().await);
-    assert!(!up.probe_held().await);
+    assert!(up.probe_held().await.unwrap());
+    assert!(!up.probe_held().await.unwrap());
     assert_eq!(machine.held(), 1);
 
     // An upgrade does not bring it back, nor does a restart.
@@ -378,7 +378,7 @@ async fn a_probe_with_no_verdict_changes_nothing() {
         ResponseTemplate::new(429).set_body_json(json!({ "error": "ingest_busy" })),
     ] {
         machine.answer(answer).await;
-        assert!(!up.probe_held().await);
+        assert!(up.probe_held().await.is_err());
         assert_eq!((machine.held(), machine.files("spool").len()), (1, 0));
     }
 }
@@ -409,7 +409,7 @@ async fn a_batch_retried_through_an_outage_holds_its_lines_once() {
 
     cloud.set(|org| org.room = 1);
     machine.answer(cloud.clone()).await;
-    assert!(up.probe_held().await);
+    assert!(up.probe_held().await.unwrap());
     let sent = fs::read_to_string(machine.state.join("spool").join(&machine.files("spool")[0]));
     assert_eq!(
         sent.unwrap(),

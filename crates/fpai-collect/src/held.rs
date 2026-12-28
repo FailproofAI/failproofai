@@ -8,8 +8,9 @@
 //! requests that all get the same answer.
 //!
 //! - New events of a held session join it here without being sent.
-//! - One event of the session closest to expiry goes out as a probe
-//!   ([`crate::Uploader::probe_held`]). Let in, its files move to the spool and
+//! - Once an hour, one event of the session closest to expiry goes out as a
+//!   probe ([`crate::Uploader::probe_held`]). A probe that gets no answer goes
+//!   again after five minutes. Let in, its files move to the spool and
 //!   are delivered like any other batch.
 //! - **Cloud owns the clock.** Only its `expired` answer ends a session, so a
 //!   laptop that slept for a week, or whose clock is wrong, still gets one last
@@ -30,10 +31,19 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Deserialize;
 
 use crate::uploader::new_request_id;
+
+/// Between two questions to Cloud about what waits here, once it has answered.
+/// One small request each, but every machine of an organization over its limit
+/// asks, and nearly every answer is no.
+pub(crate) const ASK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// The same, when the last question got no answer: an outage, a proxy or a bad
+/// key must not cost these sessions another whole hour.
+pub(crate) const ASK_AGAIN_AFTER_FAILURE: Duration = Duration::from_secs(5 * 60);
 
 /// The `error` code that tells this 429 from a busy server's.
 const PLAN_LIMIT_ERROR: &str = "plan_session_limit";

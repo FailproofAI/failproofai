@@ -235,7 +235,7 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
 
   lines.push(before === 0 ? "Nothing spooled." : `${before} batch${before === 1 ? "" : "es"} spooled. Requested delivery.`);
   if (parked) lines.push(parkedLine(parked, home));
-  // Asked about now rather than within five minutes: whoever just upgraded
+  // Asked about now rather than within the hour: whoever just upgraded
   // runs this to see their sessions arrive.
   if (held) lines.push(heldLine(held));
   if (otlpRequests) lines.push(heldLine(otlpRequests, "OpenTelemetry request"));

@@ -13,6 +13,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -87,13 +88,21 @@ enum Outcome {
     /// transport failure says nothing about the batch, so it never counts
     /// toward poison — and the loop backs off before trying again.
     Unreachable,
-    /// It waits in `held`: Cloud refused a session in it over the plan limit,
-    /// or it was there and got no answer.
+    /// It waits in `held`: Cloud refused a session in it over the plan limit.
     Held,
+    /// It was in `held` and got no answer about the limit, so it stays there.
+    Unanswered,
 }
 
-/// Between two passes over requests held over the plan limit.
-const HELD_RETRY_INTERVAL: Duration = Duration::from_secs(300);
+impl Outcome {
+    /// After a pass over `held` that ended like this, how long until the next.
+    fn next_held_pass(&self) -> Duration {
+        match self {
+            Outcome::Settled | Outcome::Held => held::ASK_EVERY,
+            Outcome::Unreachable | Outcome::Unanswered => held::ASK_AGAIN_AFTER_FAILURE,
+        }
+    }
+}
 
 /// Loop pause after an unreachable endpoint; doubles up to the cap.
 const OFFLINE_BACKOFF_START: Duration = Duration::from_secs(5);
@@ -247,7 +256,7 @@ impl Relay {
                         // A bad key or a server in trouble says nothing about
                         // this request, and the next would get the same.
                         self.report(None, Some(format!("{code}; held")));
-                        return Outcome::Held;
+                        return Outcome::Unanswered;
                     }
                     self.report(None, Some(format!("{code} parked")));
                     if !retryable_status(code) {
@@ -561,7 +570,11 @@ async fn listen(relay: Arc<Relay>, port: u16, sd: Shutdown) -> Result<(), TaskEr
     result.map_err(|e| TaskError(e.to_string()))
 }
 
-async fn deliver_loop(relay: Arc<Relay>, sd: Shutdown) -> Result<(), TaskError> {
+async fn deliver_loop(
+    relay: Arc<Relay>,
+    sd: Shutdown,
+    flush_now: Arc<AtomicBool>,
+) -> Result<(), TaskError> {
     let mut last_failed = tokio::time::Instant::now();
     let mut next_held = tokio::time::Instant::now();
     let mut offline: Option<Duration> = None;
@@ -600,9 +613,13 @@ async fn deliver_loop(relay: Arc<Relay>, sd: Shutdown) -> Result<(), TaskError> 
                 }
             }
         }
+        if flush_now.swap(false, Ordering::SeqCst) {
+            next_held = tokio::time::Instant::now();
+        }
         if !unreachable && tokio::time::Instant::now() >= next_held {
-            unreachable = relay.drain_held(&sd).await == Outcome::Unreachable;
-            next_held = tokio::time::Instant::now() + HELD_RETRY_INTERVAL;
+            let outcome = relay.drain_held(&sd).await;
+            unreachable = outcome == Outcome::Unreachable;
+            next_held = tokio::time::Instant::now() + outcome.next_held_pass();
         }
         offline = unreachable
             .then(|| offline.map_or(OFFLINE_BACKOFF_START, |d| (d * 2).min(OFFLINE_BACKOFF_MAX)));
@@ -614,7 +631,13 @@ async fn deliver_loop(relay: Arc<Relay>, sd: Shutdown) -> Result<(), TaskError> 
     Ok(())
 }
 
-pub fn tasks(home: PathBuf, ingest: Ingest, settings: &OtlpSettings) -> Vec<TaskSpec> {
+/// `flush_now` asks about held requests at once: `failproofai flush`.
+pub fn tasks(
+    home: PathBuf,
+    ingest: Ingest,
+    settings: &OtlpSettings,
+    flush_now: Arc<AtomicBool>,
+) -> Vec<TaskSpec> {
     let relay = match Relay::new(&home, &ingest) {
         Ok(relay) => Arc::new(relay),
         Err(err) => {
@@ -627,7 +650,7 @@ pub fn tasks(home: PathBuf, ingest: Ingest, settings: &OtlpSettings) -> Vec<Task
     // SDK exporters opt in by publishing raw OTLP batches. Delivery needs no
     // TCP listener; an untouched machine has no batches and sends nothing.
     let mut tasks = vec![TaskSpec::new("otlp-delivery", move |sd| {
-        deliver_loop(delivery.clone(), sd)
+        deliver_loop(delivery.clone(), sd, flush_now.clone())
     })];
     if settings.enabled {
         tasks.push(TaskSpec::new("otlp-relay", move |sd| {
@@ -640,7 +663,6 @@ pub fn tasks(home: PathBuf, ingest: Ingest, settings: &OtlpSettings) -> Vec<Task
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{header, method, path},
@@ -1119,7 +1141,8 @@ mod tests {
             tasks(
                 home.clone(),
                 ingest("http://ingest.example"),
-                &OtlpSettings::default()
+                &OtlpSettings::default(),
+                Arc::default(),
             )
             .is_empty()
         );
@@ -1157,7 +1180,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         // One request, though two are waiting.
-        assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Held);
+        let refused = relay.drain_held(&shutdown()).await;
+        assert_eq!(refused, Outcome::Held);
+        assert_eq!(refused.next_held_pass(), held::ASK_EVERY);
         server.verify().await;
         assert!(!relay.failed.exists(), "nothing failed");
 
@@ -1169,7 +1194,9 @@ mod tests {
                 .expect(1)
                 .mount(&server)
                 .await;
-            assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Held);
+            let unanswered = relay.drain_held(&shutdown()).await;
+            assert_eq!(unanswered, Outcome::Unanswered);
+            assert_eq!(unanswered.next_held_pass(), held::ASK_AGAIN_AFTER_FAILURE);
             assert_eq!(relay.held_oldest_first().len(), 2);
             server.verify().await;
         }
@@ -1192,6 +1219,49 @@ mod tests {
         assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Settled);
         assert!(relay.held_oldest_first().is_empty());
         server.verify().await;
+
+        // Refused again, then an upgrade: a flush does not wait out the hour.
+        server.reset().await;
+        let room = Arc::new(AtomicBool::new(false));
+        let answer = room.clone();
+        Mock::given(method("POST"))
+            .respond_with(move |_: &wiremock::Request| {
+                if answer.load(Ordering::SeqCst) {
+                    return ResponseTemplate::new(200);
+                }
+                ResponseTemplate::new(429).set_body_json(serde_json::json!({
+                    "error": "plan_session_limit",
+                    "refused": [{ "session_id": "s", "expires_at": "2099-01-01T00:00:00Z" }],
+                }))
+            })
+            .mount(&server)
+            .await;
+        batch(&relay, b"again");
+        let relay = Arc::new(relay);
+        let stop = Arc::new(AtomicBool::new(false));
+        let flush_now = Arc::new(AtomicBool::new(false));
+        let looping = tokio::spawn(deliver_loop(
+            relay.clone(),
+            Shutdown::for_test(stop.clone()),
+            flush_now.clone(),
+        ));
+        let until = async |held: usize| {
+            for _ in 0..200 {
+                if relay.held_oldest_first().len() == held {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("never {held} held");
+        };
+        until(1).await;
+        room.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(relay.held_oldest_first().len(), 1, "it asks once an hour");
+        flush_now.store(true, Ordering::SeqCst);
+        until(0).await;
+        stop.store(true, Ordering::SeqCst);
+        looping.await.unwrap().unwrap();
         fs::remove_dir_all(home).unwrap();
     }
 }

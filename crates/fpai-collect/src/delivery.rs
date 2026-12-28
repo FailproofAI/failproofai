@@ -35,6 +35,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::Semaphore;
 
+use crate::held;
 use crate::spool::is_batch_file;
 use crate::supervisor::{Shutdown, TaskError};
 use crate::uploader::{ParkedName, Uploader, batch_id, is_credential_status};
@@ -83,10 +84,6 @@ const RECOVERY_BACKLOG_GAP: Duration = Duration::from_secs(10);
 /// and sweeper return to fresh work instead of draining a credential backlog.
 const REFUSED_REDRIVE_MAX_FILES: usize = 1;
 const REFUSED_REDRIVE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Between two questions to Cloud about sessions held over the plan limit. One
-/// event each, but every machine of an organization over its limit asks.
-const HELD_PROBE_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Bound on the filesystem-event channel. Overflow is survivable precisely
 /// because the sweeper is the guarantee — a dropped event costs latency, not
@@ -231,8 +228,19 @@ impl Delivery {
     }
 
     /// Ask about sessions held over the plan limit until one is refused again.
-    async fn probe_held(&self, sd: &Shutdown) {
-        while !sd.is_set() && self.uploader.probe_held().await {}
+    /// Returns how long to wait before asking again.
+    async fn probe_held(&self, sd: &Shutdown) -> Duration {
+        while !sd.is_set() {
+            match self.uploader.probe_held().await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(err) => {
+                    tracing::warn!(%err, "could not ask about a session held over the plan limit; asking again soon");
+                    return held::ASK_AGAIN_AFTER_FAILURE;
+                }
+            }
+        }
+        held::ASK_EVERY
     }
 
     /// One globally gated task, tracked by its supervisor-owned caller's
@@ -479,7 +487,7 @@ pub async fn sweep(
                 //
                 // Held sessions first: any let in are in the spool by the time
                 // it is read. Somebody who has just upgraded is who runs this.
-                delivery.probe_held(&sd).await;
+                next_held_probe = SystemTime::now() + delivery.probe_held(&sd).await;
                 for dir in &dirs {
                     for path in stale_batches(dir, Duration::ZERO, usize::MAX).await {
                         if sd.is_set() {
@@ -495,8 +503,7 @@ pub async fn sweep(
                 break;
             }
             if SystemTime::now() >= next_held_probe {
-                delivery.probe_held(&sd).await;
-                next_held_probe = SystemTime::now() + HELD_PROBE_INTERVAL;
+                next_held_probe = SystemTime::now() + delivery.probe_held(&sd).await;
             }
             // The server accepted a batch after an outage: retry what the
             // outage parked now, not at the next hourly pass, with no minimum
@@ -658,6 +665,50 @@ async fn poll_shutdown(sd: &Shutdown) {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[tokio::test]
+    async fn held_sessions_are_asked_about_hourly_and_sooner_after_a_failure() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let refusal = ResponseTemplate::new(429).set_body_json(serde_json::json!({
+            "error": "plan_session_limit", "accepted": 0, "skipped": 0,
+            "refused": [{"session_id": "s", "expires_at": "2099-01-01T00:00:00Z"}],
+        }));
+        let room = ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({"accepted": 1, "skipped": 0}));
+        let dir = tmpdir("held-pace");
+        let batch = dir.join("s.jsonl");
+        std::fs::write(&batch, "{\"session_id\":\"s\"}\n").unwrap();
+        let delivery = Delivery::new(Arc::new(
+            Uploader::new(server.uri(), "key".into(), dir.clone()).unwrap(),
+        ));
+        let sd = Shutdown::for_test(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        // Nothing waits here: nothing is asked.
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        let answer = async |response: ResponseTemplate| {
+            server.reset().await;
+            Mock::given(method("POST"))
+                .respond_with(response)
+                .mount(&server)
+                .await;
+        };
+        answer(refusal).await;
+        delivery.uploader.upload_file(&batch).await.unwrap();
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        for code in [401, 404, 429, 503] {
+            answer(ResponseTemplate::new(code)).await;
+            let wait = delivery.probe_held(&sd).await;
+            assert_eq!(wait, held::ASK_AGAIN_AFTER_FAILURE, "after a {code}");
+        }
+        // It lost nothing on the way: the session still goes once there is room.
+        answer(room).await;
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn a_flush_redrives_retryable_batches_and_an_accepted_key_resends_refusals() {

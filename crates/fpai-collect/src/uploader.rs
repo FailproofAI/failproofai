@@ -478,18 +478,9 @@ impl Uploader {
     /// Ask Cloud whether there is room again, with ONE event of the held session
     /// closest to expiry. True when that session left the pool, let in or
     /// expired, so the next one is worth asking about. Every session counts the
-    /// same against the limit, so one refusal answers for all of them.
-    pub async fn probe_held(&self) -> bool {
-        match self.probe_held_inner().await {
-            Ok(left) => left,
-            Err(err) => {
-                tracing::warn!(%err, "could not ask about a session held over the plan limit");
-                false
-            }
-        }
-    }
-
-    async fn probe_held_inner(&self) -> Result<bool, UploadError> {
+    /// same against the limit, so one refusal answers for all of them. An error
+    /// is no answer at all: nothing has moved.
+    pub async fn probe_held(&self) -> Result<bool, UploadError> {
         let Some((id, event)) = self.in_pool(|held| held.oldest()).await? else {
             return Ok(false);
         };

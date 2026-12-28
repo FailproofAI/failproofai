@@ -65,7 +65,7 @@ struct Relay {
     failed: PathBuf,
     /// Requests holding a session refused over the plan limit, kept whole.
     held: PathBuf,
-    /// Shared with the sessions in [`crate::held`].
+    /// Half of `collector.held_max_mb`; the sessions in [`crate::held`] get the rest.
     held_max_bytes: u64,
     health_file: PathBuf,
     health: Mutex<RelayHealth>,
@@ -87,8 +87,9 @@ enum Outcome {
     /// transport failure says nothing about the batch, so it never counts
     /// toward poison — and the loop backs off before trying again.
     Unreachable,
-    /// Cloud refused a session in it over the plan limit; it is in `held`.
-    OverLimit,
+    /// It waits in `held`: Cloud refused a session in it over the plan limit,
+    /// or it was there and got no answer.
+    Held,
 }
 
 /// Between two passes over requests held over the plan limit.
@@ -119,7 +120,7 @@ impl Relay {
             held: held::otlp_dir(&home.join("state")),
             held_max_bytes: crate::config::load(home)
                 .map_or(DEFAULT_HELD_MAX_MB, |cfg| cfg.settings.held_max_mb)
-                .saturating_mul(1024 * 1024),
+                .saturating_mul(1024 * 1024 / 2),
             health_file,
             health: Mutex::new(health),
             client: reqwest::Client::builder()
@@ -173,7 +174,9 @@ impl Relay {
         // The outcome of the LAST attempt decides: a 503 followed by a dropped
         // connection is still an unreachable endpoint, not a server verdict.
         let mut status = None;
-        for attempt in 0..5 {
+        let waiting = path.parent() == Some(self.held.as_path());
+        let attempts = if waiting { 1 } else { 5 };
+        for attempt in 0..attempts {
             if sd.is_set() {
                 return Outcome::Settled;
             }
@@ -182,6 +185,8 @@ impl Relay {
                 .post(format!("{}{}", self.cloud_base, metadata.path))
                 .bearer_auth(&self.key)
                 .header("Content-Type", &metadata.content_type)
+                // Tells Cloud that this sender holds what it refuses.
+                .header("X-Failproofai-Collector-Version", env!("CARGO_PKG_VERSION"))
                 .body(body.to_vec());
             if let Some(encoding) = &metadata.encoding {
                 request = request.header("Content-Encoding", encoding);
@@ -236,7 +241,13 @@ impl Relay {
                         if let Err(err) = self.hold(path) {
                             tracing::warn!(%err, "could not hold an OTLP request; it stays queued");
                         }
-                        return Outcome::OverLimit;
+                        return Outcome::Held;
+                    }
+                    if waiting && !matches!(code, 400 | 413 | 415 | 422) {
+                        // A bad key or a server in trouble says nothing about
+                        // this request, and the next would get the same.
+                        self.report(None, Some(format!("{code}; held")));
+                        return Outcome::Held;
                     }
                     self.report(None, Some(format!("{code} parked")));
                     if !retryable_status(code) {
@@ -248,7 +259,7 @@ impl Relay {
                     self.report(None, Some("network error; retained".to_string()));
                 }
             }
-            if attempt < 4 && !sd.sleep(delay).await {
+            if attempt + 1 < attempts && !sd.sleep(delay).await {
                 return Outcome::Settled;
             }
         }
@@ -272,8 +283,7 @@ impl Relay {
         fs::create_dir_all(&self.held)?;
         fs::rename(path, self.held.join(name))?;
         File::open(&self.held)?.sync_all()?;
-        let pool = self.held.parent().unwrap_or(&self.held);
-        let mut total = held::tree_bytes(pool);
+        let mut total = held::tree_bytes(&self.held);
         for (size, oldest) in self.held_oldest_first() {
             if total <= self.held_max_bytes {
                 break;
@@ -305,7 +315,7 @@ impl Relay {
             .collect()
     }
 
-    /// Send held requests, oldest first, until one is refused again.
+    /// Send held requests, oldest first, until one has to go on waiting.
     async fn drain_held(&self, sd: &Shutdown) -> Outcome {
         for (_, path) in self.held_oldest_first() {
             if sd.is_set() {
@@ -1142,14 +1152,27 @@ mod tests {
         .unwrap();
         for body in [b"first", b"other"] {
             let file = batch(&relay, body);
-            assert_eq!(relay.deliver(&file, &shutdown()).await, Outcome::OverLimit);
+            assert_eq!(relay.deliver(&file, &shutdown()).await, Outcome::Held);
             assert!(!file.exists());
             std::thread::sleep(Duration::from_millis(20));
         }
         // One request, though two are waiting.
-        assert_eq!(relay.drain_held(&shutdown()).await, Outcome::OverLimit);
+        assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Held);
         server.verify().await;
         assert!(!relay.failed.exists(), "nothing failed");
+
+        // A revoked key or a server in trouble leaves them where they are.
+        for code in [401, 404, 503] {
+            server.reset().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(code))
+                .expect(1)
+                .mount(&server)
+                .await;
+            assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Held);
+            assert_eq!(relay.held_oldest_first().len(), 2);
+            server.verify().await;
+        }
 
         // A third request does not fit: the oldest makes way for it.
         let held = relay.held_oldest_first();

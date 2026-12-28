@@ -154,7 +154,7 @@ export interface StatusFacts {
     queued: number;
     oldestQueuedMs?: number;
     /** Sessions waiting here over the plan's session limit; see `heldSessions`. */
-    held?: { count: number; firstExpiresAt?: number };
+    held?: { count: number; firstExpiresAt?: number; otlpRequests?: number };
   };
   /** notTraced: found on this machine and left out of the selection. */
   agents: { traced: number; notTraced?: number; notInstalled: number };
@@ -629,6 +629,9 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
       const days = Math.floor(leftMs / 86_400_000);
       const left = days > 0 ? many(days, "day") : formatDuration(Math.max(0, leftMs));
       return kit.caution(`Session limit reached, ${many(held.count, "session")} waiting here, first deleted in ${left}`);
+    }
+    if (held?.otlpRequests) {
+      return kit.caution(`Session limit reached, ${many(held.otlpRequests, "OpenTelemetry request")} waiting here`);
     }
     const lastEvent = health.lastEventAt !== undefined ? `last event ${ago(health.lastEventAt)}` : "no events since failproofaid started";
     return `${kit.on} Healthy, ${lastEvent}, ${backlog}`;

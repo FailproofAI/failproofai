@@ -22,7 +22,7 @@
 //! `held/expired`, one hash per line. As with parked batches the names are the
 //! only metadata: the session id is read back from the first event. Raw OTLP
 //! requests wait in `held/otlp/`, which `otlp.rs` owns; they are opaque, so they
-//! cannot be split by session, but they count toward the same size limit.
+//! cannot be split by session. They get up to half of the same size limit.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -103,6 +103,16 @@ impl State {
             .iter()
             .min_by_key(|(id, s)| (s.expires_at, *id))
             .map(|(id, _)| id.clone())
+    }
+
+    /// Every session, closest to expiry first.
+    fn by_expiry(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self.sessions.keys().cloned().collect();
+        ids.sort_by(|a, b| {
+            let at = |id: &String| self.sessions[id].expires_at;
+            at(a).cmp(&at(b)).then_with(|| a.cmp(b))
+        });
+        ids
     }
 }
 
@@ -201,14 +211,24 @@ impl HeldPool {
         ids.iter().try_for_each(|id| self.end(&mut state, id))
     }
 
-    /// The session closest to expiry, with one of its events.
+    /// The session closest to expiry, with one of its events. One that cannot be
+    /// read never keeps the others from being asked about.
     pub fn oldest(&self) -> io::Result<Option<(String, Vec<u8>)>> {
-        let state = self.lock();
-        let Some(id) = state.oldest() else {
-            return Ok(None);
-        };
-        let line = first_line(&state.sessions[&id].dir)?;
-        Ok(line.map(|line| (id, line)))
+        let mut state = self.lock();
+        self.enforce_limit(&mut state);
+        for id in state.by_expiry() {
+            match first_line(&state.sessions[&id].dir) {
+                Ok(Some(line)) => return Ok(Some((id, line))),
+                Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                    tracing::warn!(session = %id, %err, "could not read a held session");
+                }
+                _ => {
+                    tracing::warn!(session = %id, "a held session's files are gone from this machine");
+                    state.sessions.remove(&id);
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Cloud let this session in: hand its files to the spool.
@@ -320,10 +340,13 @@ impl HeldPool {
     /// Over the size limit, drop whole sessions, closest to expiry first. Whole,
     /// because a session that lost its first events never shows up in Cloud, so
     /// the rest of it would be space spent on nothing.
+    ///
+    /// Raw OTLP requests get at most half (`otlp.rs` sees to it), so neither can
+    /// push the other out.
     fn enforce_limit(&self, state: &mut State) {
         let max = self.max_bytes.load(Ordering::Relaxed);
-        let otlp = tree_bytes(&self.otlp);
-        while total(state).saturating_add(otlp) > max {
+        let max = max - tree_bytes(&self.otlp).min(max / 2);
+        while total(state) > max {
             let Some(id) = state.oldest() else { return };
             let bytes = state.sessions[&id].bytes;
             if let Err(err) = self.end(state, &id) {
@@ -661,6 +684,42 @@ mod tests {
         assert_eq!(total(&pool.lock()), size * 2);
         // Gone for good, as if it had expired.
         assert!(pool.divert(line("b", 3).as_bytes()).unwrap().is_empty());
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    /// OTLP requests share the disk but cannot push the sessions out of it.
+    #[test]
+    fn otlp_requests_take_half_of_the_pool_at_most() {
+        let state = state_dir();
+        let pool = open(&state);
+        let limit = refusal(&[("a", "2026-12-01T00:00:00Z")], &[]);
+        pool.absorb(line("a", 1).as_bytes(), &limit).unwrap();
+        fs::create_dir_all(otlp_dir(&state)).unwrap();
+        fs::write(otlp_dir(&state).join("otlp-1.jsonl"), vec![b'x'; 4096]).unwrap();
+        pool.set_max_bytes(line("a", 1).len() as u64 * 4);
+        pool.divert(line("a", 2).as_bytes()).unwrap();
+        assert_eq!(pool.oldest().unwrap().unwrap().0, "a");
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    /// Someone freed disk by hand: the next session is asked about, not this one.
+    #[test]
+    fn a_session_whose_files_are_gone_does_not_block_the_others() {
+        let state = state_dir();
+        let pool = open(&state);
+        let limit = refusal(
+            &[("a", "2026-12-01T00:00:00Z"), ("b", "2026-12-02T00:00:00Z")],
+            &[],
+        );
+        let batch = [line("a", 1), line("b", 1)].concat();
+        pool.absorb(batch.as_bytes(), &limit).unwrap();
+        fs::remove_dir_all(&pool.lock().sessions["a"].dir).unwrap();
+        assert_eq!(pool.oldest().unwrap().unwrap().0, "b");
+        // Its next events go the normal way, and Cloud answers for them.
+        assert_eq!(
+            pool.divert(line("a", 2).as_bytes()).unwrap(),
+            line("a", 2).as_bytes()
+        );
         fs::remove_dir_all(state).unwrap();
     }
 

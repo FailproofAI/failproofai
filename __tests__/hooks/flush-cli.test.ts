@@ -234,4 +234,12 @@ describe("sessions waiting over the plan's session limit", () => {
     expect(r.lines).toEqual(["Nothing spooled.", expect.stringContaining("1 session is waiting here")]);
     expect(existsSync(flushRequestPath(home))).toBe(true);
   });
+
+  it("never calls held OpenTelemetry requests delivered", async () => {
+    hold("otlp");
+    writeFileSync(join(home, ".failproofai", "state", "held", "otlp", "otlp-1.jsonl"), "{}\n");
+    expect(heldSessions(home)).toEqual({ count: 0, otlpRequests: 1 });
+    const r = await runFlushCommand({ home, wait: true, sleep: async () => {} });
+    expect(r.lines).toEqual(["Nothing spooled.", expect.stringContaining("1 OpenTelemetry request is waiting here")]);
+  });
 });

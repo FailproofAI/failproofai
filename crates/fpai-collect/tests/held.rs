@@ -221,7 +221,10 @@ async fn a_refused_session_waits_here_and_the_rest_of_its_batch_is_delivered() {
 
     // Its next events join it without a request; others are sent as ever.
     let alone = machine.spool("claude-2.jsonl", &[event("a", 2)]);
-    up.upload_file(&alone).await.unwrap();
+    assert!(
+        !up.upload_file(&alone).await.unwrap(),
+        "Cloud said nothing about this key"
+    );
     assert!(!alone.exists());
     assert_eq!(cloud.requests(), 1);
     let mixed = machine.spool("claude-3.jsonl", &[event("a", 3), event("ok", 3)]);
@@ -369,6 +372,8 @@ async fn a_probe_with_no_verdict_changes_nothing() {
         ResponseTemplate::new(200).set_body_string("<html>"),
         ResponseTemplate::new(307).insert_header("Location", "/login"),
         ResponseTemplate::new(401),
+        // A proxy while Cloud is being deployed.
+        ResponseTemplate::new(404),
         ResponseTemplate::new(503),
         ResponseTemplate::new(429).set_body_json(json!({ "error": "ingest_busy" })),
     ] {
@@ -376,4 +381,38 @@ async fn a_probe_with_no_verdict_changes_nothing() {
         assert!(!up.probe_held().await);
         assert_eq!((machine.held(), machine.files("spool").len()), (1, 0));
     }
+}
+
+/// Held lines leave the batch they came in, so an outage's retries of it do not
+/// hold them again. What is left keeps its bytes and its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_retried_through_an_outage_holds_its_lines_once() {
+    let cloud = Cloud::with_room(1);
+    let machine = Machine::new(cloud.clone()).await;
+    let up = machine.uploader();
+    up.upload_file(&machine.spool("s-1.jsonl", &[event("ok", 1), event("a", 1)]))
+        .await
+        .unwrap();
+
+    machine.answer(ResponseTemplate::new(503)).await;
+    let secret = "{\"session_id\":\"ok\",\"type\":\"x\",\"env\":\"API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwx\"}\n";
+    let batch = machine.spool("s-2.jsonl", &[event("a", 2), secret.into(), event("a", 3)]);
+    let written = fs::metadata(&batch).unwrap().modified().unwrap();
+    assert!(up.upload_file(&batch).await.is_err());
+    let parked = machine
+        .state
+        .join("failed")
+        .join(&machine.files("failed")[0]);
+    assert_eq!(fs::read_to_string(&parked).unwrap(), secret);
+    assert_eq!(fs::metadata(&parked).unwrap().modified().unwrap(), written);
+    assert!(up.upload_file(&parked).await.is_err());
+
+    cloud.set(|org| org.room = 1);
+    machine.answer(cloud.clone()).await;
+    assert!(up.probe_held().await);
+    let sent = fs::read_to_string(machine.state.join("spool").join(&machine.files("spool")[0]));
+    assert_eq!(
+        sent.unwrap(),
+        [event("a", 1), event("a", 2), event("a", 3)].concat()
+    );
 }

@@ -205,7 +205,9 @@ impl Delivery {
         drop(_permit);
         drop(_guard);
         match delivered {
-            Ok(()) => {
+            // Every event of it waits over the plan limit: no answer from Cloud.
+            Ok(false) => {}
+            Ok(true) => {
                 tracing::debug!(file = %path.display(), "uploaded");
                 // The owning watcher/sweeper schedules replay separately.
                 // Never await background retries on the fresh-delivery path.
@@ -331,7 +333,7 @@ impl Delivery {
                 return;
             };
             match self.uploader.upload_file(&path).await {
-                Ok(()) => {
+                Ok(_) => {
                     tracing::info!(file = %path.display(), "re-sent a batch an earlier key had refused")
                 }
                 Err(err) => {

@@ -337,6 +337,9 @@ describe("config --status — delivery", () => {
       "▲ Session limit reached, 1 session waiting here, first deleted in 3h",
     );
     expect(deliveryRow(held(1, -60_000))).toContain("first deleted in 0s");
+    expect(deliveryRow({ held: { count: 0, otlpRequests: 2 } })).toBe(
+      "▲ Session limit reached, 2 OpenTelemetry requests waiting here",
+    );
     expect(deliveryRow({ held: { count: 0 } })).toBe("● Healthy, last event 12s ago, nothing queued");
   });
 

@@ -415,7 +415,10 @@ impl Uploader {
     /// The delete happens only after all chunks succeed, so a crash part-way
     /// leaves the original intact and the worst case is re-sending chunks the
     /// server already has — byte-identical, so it dedups them.
-    pub async fn upload_file(&self, path: &Path) -> Result<(), UploadError> {
+    ///
+    /// True when Cloud took a request of it. False when there was nothing to
+    /// send, which says nothing about the key or the connection.
+    pub async fn upload_file(&self, path: &Path) -> Result<bool, UploadError> {
         self.upload_file_with(path, OnCredentialRefusal::Park).await
     }
 
@@ -424,20 +427,33 @@ impl Uploader {
         &self,
         path: &Path,
         _on_refusal: OnCredentialRefusal,
-    ) -> Result<(), UploadError> {
+    ) -> Result<bool, UploadError> {
         let bytes = match tokio::fs::read(path).await {
             Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(UploadError::Io(e)),
         };
 
         // SDK batches bypass SpoolWriter. Filter them at delivery as well,
         // preserving the exact retained bytes for server-side deduplication.
-        let bytes = filter_boundary(&bytes, self.since_ms, crate::org_boundary::mtime_ms(path));
-        let mut bytes = redact_batch(&bytes, self.redact);
+        let kept = filter_boundary(&bytes, self.since_ms, crate::org_boundary::mtime_ms(path));
+        let mut bytes = redact_batch(&kept, self.redact);
         // After redaction, so what is held is what would have been sent.
         if !self.held.is_idle() {
+            let redacted = bytes.clone();
             bytes = self.in_pool(move |held| held.divert(&bytes)).await?;
+            if bytes.is_empty() {
+                // All of it waits here, or is over: nothing to ask Cloud.
+                return remove_batch(path).await.map(|()| false);
+            }
+            // The lines now held leave the file too, or every retry of it
+            // would hold them again.
+            let left = lines_left(&kept, &redacted, &bytes);
+            if left.len() < kept.len()
+                && let Err(err) = replace_batch(path, &left).await
+            {
+                tracing::warn!(file = %path.display(), %err, "could not take held events out of a batch");
+            }
         }
         // A file holding one event parks itself on a 413, exactly as before;
         // in any other file only the refused event is set aside.
@@ -445,12 +461,7 @@ impl Uploader {
         for chunk in split_lines(&bytes, self.max_upload_bytes) {
             self.post_splitting(path, chunk, sole_event).await?;
         }
-
-        match tokio::fs::remove_file(path).await {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(UploadError::Io(e)),
-        }
+        remove_batch(path).await.map(|()| true)
     }
 
     /// Run `work` on the held pool, off the async runtime: it writes and syncs.
@@ -482,6 +493,8 @@ impl Uploader {
         let Some((id, event)) = self.in_pool(|held| held.oldest()).await? else {
             return Ok(false);
         };
+        // As the spool's path will send it, so the two are one event in Cloud.
+        let event = redact_batch(&event, self.redact);
         let resp = match self.request(event, &new_request_id(), "held").send().await {
             Ok(resp) => resp,
             Err(err) => {
@@ -510,12 +523,14 @@ impl Uploader {
                 status: code,
                 attempts: 1,
             });
-        } else if is_credential_status(code) || status.is_redirection() {
-            return Err(UploadError::Client { status: code });
-        } else {
+        } else if matches!(code, 400 | 413 | 422) {
             // Refused for what it is, not for the limit: the spool's own path
             // splits it, sets it aside or parks it.
             Vec::new()
+        } else {
+            // A bad key, or a proxy's 404 during a deploy: no answer about this
+            // session, and every other one would get the same.
+            return Err(UploadError::Client { status: code });
         };
         if expired.contains(&id) {
             tracing::warn!(
@@ -992,6 +1007,39 @@ impl Uploader {
             "parking an undelivered batch"
         );
         move_file(path, &dest).await
+    }
+}
+
+/// The lines of `raw` whose redacted form is still in `rest`, which is what is
+/// left of `redacted` with some sessions' lines taken out, in order.
+fn lines_left(raw: &[u8], redacted: &[u8], rest: &[u8]) -> Vec<u8> {
+    let mut rest = rest.split_inclusive(|b| *b == b'\n').peekable();
+    raw.split_inclusive(|b| *b == b'\n')
+        .zip(redacted.split_inclusive(|b| *b == b'\n'))
+        .filter(|(_, sent)| rest.next_if_eq(sent).is_some())
+        .flat_map(|(line, _)| line)
+        .copied()
+        .collect()
+}
+
+/// Replace a batch's bytes in one step, keeping its time: the sweeper goes by
+/// it, and an event with no time of its own is dated by it.
+async fn replace_batch(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let written = tokio::fs::metadata(path).await?.modified()?;
+    let tmp = path.with_extension("jsonl.tmp");
+    let mut file = tokio::fs::File::create(&tmp).await?;
+    tokio::io::AsyncWriteExt::write_all(&mut file, bytes).await?;
+    file.sync_all().await?;
+    file.into_std().await.set_modified(written)?;
+    tokio::fs::rename(&tmp, path).await
+}
+
+/// Delete a delivered batch. Already gone is fine: another task handled it.
+async fn remove_batch(path: &Path) -> Result<(), UploadError> {
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(UploadError::Io(e)),
     }
 }
 

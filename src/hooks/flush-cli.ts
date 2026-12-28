@@ -87,9 +87,10 @@ function parkedLine(n: number, home?: string): string {
 /**
  * Sessions waiting on this machine because the organization is over its plan's
  * session limit, and when the first of them is deleted if there is still no room.
- * The daemon names each `<expires, unix seconds>-<hash>` (`held.rs`).
+ * The daemon names each `<expires, unix seconds>-<hash>` (`held.rs`). Raw OTLP
+ * requests wait beside them, one file each, and say nothing about their sessions.
  */
-export function heldSessions(home?: string): { count: number; firstExpiresAt?: number } {
+export function heldSessions(home?: string): { count: number; firstExpiresAt?: number; otlpRequests?: number } {
   let names: string[];
   try {
     names = readdirSync(heldDir(home));
@@ -100,12 +101,21 @@ export function heldSessions(home?: string): { count: number; firstExpiresAt?: n
     const at = /^(\d+)-[0-9a-f]{32}$/.exec(name)?.[1];
     return at === undefined ? [] : [Number(at) * 1000];
   });
-  if (expiries.length === 0) return { count: 0 };
-  return { count: expiries.length, firstExpiresAt: expiries.reduce((a, b) => Math.min(a, b)) };
+  let otlpRequests = 0;
+  try {
+    otlpRequests = readdirSync(join(heldDir(home), "otlp")).length;
+  } catch {
+    // None held yet.
+  }
+  return {
+    count: expiries.length,
+    ...(expiries.length ? { firstExpiresAt: expiries.reduce((a, b) => Math.min(a, b)) } : {}),
+    ...(otlpRequests ? { otlpRequests } : {}),
+  };
 }
 
-function heldLine(n: number): string {
-  return `${n} session${n === 1 ? " is" : "s are"} waiting here because your organization reached its plan's session limit. The daemon sends ${n === 1 ? "it" : "them"} when there is room.`;
+function heldLine(n: number, what = "session"): string {
+  return `${n} ${what}${n === 1 ? " is" : "s are"} waiting here because your organization reached its plan's session limit. The daemon sends ${n === 1 ? "it" : "them"} when there is room.`;
 }
 
 /** Batches awaiting delivery. `.tmp` files are half-written and not counted. */
@@ -209,8 +219,8 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
 
   const before = pendingBatches(home);
   const parked = parkedBatches(home);
-  const held = heldSessions(home).count;
-  if (before === 0 && held === 0) {
+  const { count: held, otlpRequests = 0 } = heldSessions(home);
+  if (before === 0 && held === 0 && otlpRequests === 0) {
     const nothing = parked
       ? ["Nothing spooled.", parkedLine(parked, home)]
       : ["Nothing spooled — everything already delivered."];
@@ -228,6 +238,7 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
   // Asked about now rather than within five minutes: whoever just upgraded
   // runs this to see their sessions arrive.
   if (held) lines.push(heldLine(held));
+  if (otlpRequests) lines.push(heldLine(otlpRequests, "OpenTelemetry request"));
   if (before === 0) return { exitCode: 0, pending: 0, lines };
 
   if (!wait) {

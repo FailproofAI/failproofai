@@ -84,6 +84,10 @@ const RECOVERY_BACKLOG_GAP: Duration = Duration::from_secs(10);
 const REFUSED_REDRIVE_MAX_FILES: usize = 1;
 const REFUSED_REDRIVE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Between two questions to Cloud about sessions held over the plan limit. One
+/// event each, but every machine of an organization over its limit asks.
+const HELD_PROBE_INTERVAL: Duration = Duration::from_secs(300);
+
 /// Bound on the filesystem-event channel. Overflow is survivable precisely
 /// because the sweeper is the guarantee — a dropped event costs latency, not
 /// data.
@@ -222,6 +226,11 @@ impl Delivery {
                 )
             }
         }
+    }
+
+    /// Ask about sessions held over the plan limit until one is refused again.
+    async fn probe_held(&self, sd: &Shutdown) {
+        while !sd.is_set() && self.uploader.probe_held().await {}
     }
 
     /// One globally gated task, tracked by its supervisor-owned caller's
@@ -432,6 +441,7 @@ pub async fn sweep(
     let mut next_failed_pass = SystemTime::now();
     let mut next_recovery_pass = SystemTime::now();
     let mut next_probe = SystemTime::now();
+    let mut next_held_probe = SystemTime::now();
     let mut backlog = false;
     let mut replays = tokio::task::JoinSet::new();
 
@@ -464,6 +474,10 @@ pub async fn sweep(
                 // A flush pass: no minimum age, no per-pass cap. This is the
                 // one caller that has explicitly asked to trade the backlog
                 // pacing for latency.
+                //
+                // Held sessions first: any let in are in the spool by the time
+                // it is read. Somebody who has just upgraded is who runs this.
+                delivery.probe_held(&sd).await;
                 for dir in &dirs {
                     for path in stale_batches(dir, Duration::ZERO, usize::MAX).await {
                         if sd.is_set() {
@@ -477,6 +491,10 @@ pub async fn sweep(
                 retry_parked(&delivery, &failed_dir, &sd, Duration::ZERO).await;
                 delivery.schedule_refused(&mut replays, &sd);
                 break;
+            }
+            if SystemTime::now() >= next_held_probe {
+                delivery.probe_held(&sd).await;
+                next_held_probe = SystemTime::now() + HELD_PROBE_INTERVAL;
             }
             // The server accepted a batch after an outage: retry what the
             // outage parked now, not at the next hourly pass, with no minimum

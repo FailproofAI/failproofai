@@ -406,6 +406,8 @@ export const stateDir = (home?: string) => atHome(home, "state");
 export const shimsDir = (home?: string) => resolve(stateDir(home), "shims");
 export const spoolDir = (home?: string) => resolve(stateDir(home), "spool");
 export const failedDir = (home?: string) => resolve(stateDir(home), "failed");
+/** Sessions Cloud refused over the plan's session limit, waiting for room (`held.rs`). */
+export const heldDir = (home?: string) => resolve(stateDir(home), "held");
 export const collectorHealthFile = (home?: string) => resolve(stateDir(home), "collector-health.json");
 /** Per-session enforcement pauses, keyed by a hash of the session id. */
 export const sessionPauseDir = () => resolve(stateDir(), "sessions");
@@ -623,6 +625,7 @@ export const HOME_CLASSES: readonly { path: (home?: string) => string; class: Da
   { path: spoolDir, class: "undelivered" },
   { path: otlpSpoolDir, class: "undelivered" },
   { path: failedDir, class: "undelivered" },
+  { path: heldDir, class: "undelivered" },
   // The SDK spool (`events/` + `failed/`), same argument.
   { path: customAgentsDir, class: "undelivered" },
   // The decision log the dashboard's activity tab reads. Neither derived nor

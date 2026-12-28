@@ -24,6 +24,10 @@
 //! with the attempt count encoded in the filename. Temporary failures never
 //! exhaust into `.poison`; rejected batches are retained, never deleted.
 //!
+//! **Over the plan limit is not a failure.** Ingest then answers
+//! `429 plan_session_limit`, naming the sessions it refused; the rest of the
+//! batch is stored. The refused sessions wait in [`crate::held`], not here.
+//!
 //! **Every attempt says who it is.** Three headers go with each POST so a
 //! failure can be found in the server's logs: `x-request-id` (new per attempt,
 //! so the one that 503'd is distinguishable from the one that landed),
@@ -45,6 +49,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Redact;
+use crate::held::{HeldPool, PlanLimit};
 
 /// Suffix marking a batch that exhausted its retry budget. Deliberately NOT
 /// `.jsonl`, so every directory scan and the watcher skip it for free rather
@@ -172,6 +177,10 @@ struct IngestAck {
     accepted: u64,
     #[serde(default)]
     skipped: u64,
+    /// Sessions refused over the plan limit whose time to wait is up. Their
+    /// events were not stored and never will be.
+    #[serde(default)]
+    expired: Vec<String>,
 }
 
 /// Delivery counters. Live on the long-lived `Uploader` so a supervised task
@@ -199,6 +208,7 @@ pub struct Uploader {
     redact: Redact,
     machine_id: String,
     metrics: Arc<UploadMetrics>,
+    held: Arc<HeldPool>,
     since_ms: Option<u64>,
     /// Set when `failed/` may hold batches refused for a credential (401/403):
     /// at construction (a new collector is a new or reconfigured key, and the
@@ -279,6 +289,9 @@ fn host_is_loopback(url: &reqwest::Url) -> bool {
 }
 
 impl Uploader {
+    ///
+    /// Sessions held over the plan limit live beside `failed_dir`, in `held/`,
+    /// and go back to `spool/` there once Cloud lets them in.
     pub fn new(url: String, key: String, failed_dir: PathBuf) -> Result<Self, String> {
         if let Some(reason) = cleartext_refusal(&url) {
             return Err(reason);
@@ -302,6 +315,8 @@ impl Uploader {
             .build()
             .map_err(|e| format!("could not build the HTTP client: {}", error_chain(&e)))?;
 
+        let held = HeldPool::open(failed_dir.parent().unwrap_or(&failed_dir));
+
         Ok(Uploader {
             client,
             url,
@@ -314,6 +329,7 @@ impl Uploader {
             redact: Redact::default(),
             machine_id: UNKNOWN_MACHINE_ID.to_string(),
             metrics: Arc::new(UploadMetrics::default()),
+            held: Arc::new(held),
             since_ms: None,
             credential_refusals: std::sync::atomic::AtomicBool::new(true),
             key_source: None,
@@ -349,6 +365,12 @@ impl Uploader {
     /// to put in a header (see `header_safe_machine_id`) becomes `unknown`.
     pub fn with_machine_id(mut self, machine_id: Option<&str>) -> Self {
         self.machine_id = header_safe_machine_id(machine_id);
+        self
+    }
+
+    /// `collector.held_max_mb`.
+    pub fn with_held_max_mb(self, mb: u64) -> Self {
+        self.held.set_max_bytes(mb.saturating_mul(1024 * 1024));
         self
     }
 
@@ -412,7 +434,11 @@ impl Uploader {
         // SDK batches bypass SpoolWriter. Filter them at delivery as well,
         // preserving the exact retained bytes for server-side deduplication.
         let bytes = filter_boundary(&bytes, self.since_ms, crate::org_boundary::mtime_ms(path));
-        let bytes = redact_batch(&bytes, self.redact);
+        let mut bytes = redact_batch(&bytes, self.redact);
+        // After redaction, so what is held is what would have been sent.
+        if !self.held.is_idle() {
+            bytes = self.in_pool(move |held| held.divert(&bytes)).await?;
+        }
         // A file holding one event parks itself on a 413, exactly as before;
         // in any other file only the refused event is set aside.
         let sole_event = bytes.split_inclusive(|b| *b == b'\n').count() <= 1;
@@ -425,6 +451,98 @@ impl Uploader {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(UploadError::Io(e)),
         }
+    }
+
+    /// Run `work` on the held pool, off the async runtime: it writes and syncs.
+    async fn in_pool<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&HeldPool) -> std::io::Result<T> + Send + 'static,
+    ) -> std::io::Result<T> {
+        let held = self.held.clone();
+        tokio::task::spawn_blocking(move || work(&held))
+            .await
+            .map_err(std::io::Error::other)?
+    }
+
+    /// Ask Cloud whether there is room again, with ONE event of the held session
+    /// closest to expiry. True when that session left the pool, let in or
+    /// expired, so the next one is worth asking about. Every session counts the
+    /// same against the limit, so one refusal answers for all of them.
+    pub async fn probe_held(&self) -> bool {
+        match self.probe_held_inner().await {
+            Ok(left) => left,
+            Err(err) => {
+                tracing::warn!(%err, "could not ask about a session held over the plan limit");
+                false
+            }
+        }
+    }
+
+    async fn probe_held_inner(&self) -> Result<bool, UploadError> {
+        let Some((id, event)) = self.in_pool(|held| held.oldest()).await? else {
+            return Ok(false);
+        };
+        let resp = match self.request(event, &new_request_id(), "held").send().await {
+            Ok(resp) => resp,
+            Err(err) => {
+                return Err(UploadError::Network {
+                    attempts: 1,
+                    detail: error_chain(&err),
+                });
+            }
+        };
+        let status = resp.status();
+        let code = status.as_u16();
+        let body = resp.bytes().await.unwrap_or_default();
+        let expired = if status.is_success() {
+            // Not an ack is a login page or a proxy, which let nobody in.
+            let Ok(ack) = serde_json::from_slice::<IngestAck>(&body) else {
+                return Err(UploadError::Client { status: code });
+            };
+            ack.expired
+        } else if let Some(limit) = (code == 429).then(|| PlanLimit::parse(&body)).flatten() {
+            if !limit.expired.contains(&id) {
+                return Ok(false);
+            }
+            limit.expired
+        } else if status.is_server_error() || code == 408 || code == 429 {
+            return Err(UploadError::Server {
+                status: code,
+                attempts: 1,
+            });
+        } else if is_credential_status(code) || status.is_redirection() {
+            return Err(UploadError::Client { status: code });
+        } else {
+            // Refused for what it is, not for the limit: the spool's own path
+            // splits it, sets it aside or parks it.
+            Vec::new()
+        };
+        if expired.contains(&id) {
+            tracing::warn!(
+                session = %id,
+                "a session waited its full time over the plan limit; its copy here is deleted"
+            );
+            self.in_pool(move |held| held.expire(&[id])).await?;
+        } else {
+            tracing::info!(session = %id, "there is room again; sending a held session");
+            self.in_pool(move |held| held.release(&id)).await?;
+        }
+        Ok(true)
+    }
+
+    fn request(&self, bytes: Vec<u8>, request_id: &str, batch_id: &str) -> reqwest::RequestBuilder {
+        self.client
+            .post(&self.url)
+            .header("Authorization", format!("Bearer {}", self.key))
+            .header("Content-Type", "application/x-ndjson")
+            // A HEADER, not a payload field, so it stays OUT of the
+            // server's content-hash dedup key — otherwise every upgrade
+            // would make previously-shipped events look new.
+            .header("X-Failproofai-Collector-Version", env!("CARGO_PKG_VERSION"))
+            .header(REQUEST_ID_HEADER, request_id)
+            .header(BATCH_ID_HEADER, batch_id)
+            .header(MACHINE_ID_HEADER, &self.machine_id)
+            .body(bytes)
     }
 
     /// POST one chunk, halving it on a 413 until each piece fits or is a
@@ -507,7 +625,7 @@ impl Uploader {
     async fn post_batch(
         &self,
         path: &Path,
-        bytes: Vec<u8>,
+        mut bytes: Vec<u8>,
         can_split: bool,
     ) -> Result<(), UploadError> {
         let mut attempt: u32 = 0;
@@ -526,18 +644,7 @@ impl Uploader {
             // New per attempt: one attempt is one server request.
             let request_id = new_request_id();
             let result = self
-                .client
-                .post(&self.url)
-                .header("Authorization", format!("Bearer {}", self.key))
-                .header("Content-Type", "application/x-ndjson")
-                // A HEADER, not a payload field, so it stays OUT of the
-                // server's content-hash dedup key — otherwise every upgrade
-                // would make previously-shipped events look new.
-                .header("X-Failproofai-Collector-Version", env!("CARGO_PKG_VERSION"))
-                .header(REQUEST_ID_HEADER, &request_id)
-                .header(BATCH_ID_HEADER, &batch_id)
-                .header(MACHINE_ID_HEADER, &self.machine_id)
-                .body(bytes.clone())
+                .request(bytes.clone(), &request_id, &batch_id)
                 .send()
                 .await;
 
@@ -567,7 +674,11 @@ impl Uploader {
                             }
                         };
                         match serde_json::from_slice::<IngestAck>(&ack_bytes) {
-                            Ok(ack) => {
+                            Ok(mut ack) => {
+                                let expired = std::mem::take(&mut ack.expired);
+                                if !expired.is_empty() {
+                                    self.in_pool(move |held| held.expire(&expired)).await?;
+                                }
                                 // `record_ack`'s own contract: "A 200 that stored
                                 // nothing is an error, not a success." It said so
                                 // and then returned Ok anyway, so `upload_file`
@@ -635,6 +746,37 @@ impl Uploader {
                         self.park(path, Some(code), &request_id, false).await;
                         return Err(UploadError::Client { status: code });
                     }
+                    let wait = retry_after(&resp).unwrap_or_else(|| self.backoff(attempt));
+                    if code == 429
+                        && let Some(limit) =
+                            PlanLimit::parse(&resp.bytes().await.unwrap_or_default())
+                    {
+                        let accepted = limit.accepted;
+                        let batch = bytes.clone();
+                        let rest = self
+                            .in_pool(move |held| held.absorb(&batch, &limit))
+                            .await?;
+                        if rest.len() < bytes.len() {
+                            tracing::info!(
+                                file = %path.display(),
+                                request_id = %request_id,
+                                batch_id = %batch_id,
+                                accepted,
+                                "over the plan's session limit; the refused sessions wait on this machine"
+                            );
+                            if event_count(&rest) == accepted {
+                                self.metrics
+                                    .accepted_total
+                                    .fetch_add(accepted, Ordering::Relaxed);
+                                return Ok(());
+                            }
+                            // Cloud skipped some of the rest, or counts another
+                            // way. Deleting the batch would lose them, so they go
+                            // on their own and get an ordinary answer.
+                            bytes = rest;
+                        }
+                        // It named nothing we sent: an ordinary 429.
+                    }
                     if attempt >= self.max_retries {
                         self.park(path, None, &request_id, true).await;
                         return Err(UploadError::Server {
@@ -642,7 +784,6 @@ impl Uploader {
                             attempts: attempt,
                         });
                     }
-                    let wait = retry_after(&resp).unwrap_or_else(|| self.backoff(attempt));
                     // WARN, not DEBUG: each attempt has its own request id, and
                     // this line is the only place that ties it to the batch.
                     // At DEBUG a customer's log showed the last attempt (on the
@@ -852,6 +993,13 @@ impl Uploader {
         );
         move_file(path, &dest).await
     }
+}
+
+fn event_count(bytes: &[u8]) -> u64 {
+    bytes
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.trim_ascii().is_empty())
+        .count() as u64
 }
 
 fn filter_boundary(bytes: &[u8], since: Option<u64>, fallback: Option<i64>) -> Vec<u8> {

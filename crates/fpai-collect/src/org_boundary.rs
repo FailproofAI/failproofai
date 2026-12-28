@@ -90,11 +90,14 @@ pub fn prepare(cfg: &CollectorConfig) -> io::Result<u64> {
         // own label and skipped when `failed` is walked.
         let otlp_spool = crate::otlp::spool_dir(state);
         let otlp_failed = crate::otlp::failed_dir(state);
+        let held = crate::held::held_dir(state);
         let sources = [
             (&otlp_spool, "spool-otlp"),
             (&otlp_failed, "failed-otlp"),
             (&cfg.own_spool_dir, "spool"),
             (&cfg.failed_dir, "failed"),
+            // Refused by the old org's plan, which says nothing of the new one's.
+            (&held, "held"),
         ];
         for (source, label) in sources {
             let entries = match fs::read_dir(source) {
@@ -265,5 +268,46 @@ mod tests {
         let dir = archive_dir(Path::new("/state"), Some(&old));
         assert!(dir.starts_with("/state/previous-org"));
         assert_eq!(dir.file_name().unwrap().len(), 64);
+    }
+
+    /// One org's plan refused them, which says nothing about the next org's.
+    #[test]
+    fn sessions_held_over_the_old_orgs_plan_limit_stay_with_it() {
+        let home = std::env::temp_dir().join(format!(
+            "fpai-boundary-held-{}",
+            crate::uploader::new_request_id()
+        ));
+        fs::create_dir_all(&home).unwrap();
+        let mut cfg = crate::config::load(&home).unwrap();
+        cfg.boundary = Some(OrgBoundary {
+            id: Some("old".into()),
+            since: 1,
+        });
+        prepare(&cfg).unwrap();
+        let state = home.join("state");
+        let held = crate::held::held_dir(&state);
+        for file in ["9-a/000001.jsonl", "otlp/otlp-1.jsonl", "expired"] {
+            let path = held.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        }
+        cfg.boundary = Some(OrgBoundary {
+            id: Some("new".into()),
+            since: 2,
+        });
+        prepare(&cfg).unwrap();
+        assert_eq!(fs::read_dir(&held).unwrap().count(), 0);
+        let archived = archive_dir(
+            &state,
+            Some(&OrgBoundary {
+                id: Some("old".into()),
+                since: 1,
+            }),
+        )
+        .join("held");
+        for file in ["9-a/000001.jsonl", "otlp/otlp-1.jsonl", "expired"] {
+            assert!(archived.join(file).exists(), "{file}");
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 }

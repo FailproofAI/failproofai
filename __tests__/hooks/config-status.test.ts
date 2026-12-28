@@ -328,6 +328,18 @@ describe("config --status — delivery", () => {
     expect(deliveryRow({ health: { ...health, delivering: false } })).toBe("○ Not delivering, failproofaid has no key");
   });
 
+  it("says sessions are waiting over the session limit, and for how long", () => {
+    const held = (count: number, leftMs: number) => ({ held: { count, firstExpiresAt: NOW + leftMs } });
+    expect(deliveryRow(held(3, 5.5 * 86_400_000))).toBe(
+      "▲ Session limit reached, 3 sessions waiting here, first deleted in 5 days",
+    );
+    expect(deliveryRow(held(1, 3 * 3_600_000))).toBe(
+      "▲ Session limit reached, 1 session waiting here, first deleted in 3h",
+    );
+    expect(deliveryRow(held(1, -60_000))).toContain("first deleted in 0s");
+    expect(deliveryRow({ held: { count: 0 } })).toBe("● Healthy, last event 12s ago, nothing queued");
+  });
+
   it("calls a backlog stuck only when it is old AND nothing has been delivered for as long", () => {
     // Draining: old batches, but uploads are succeeding.
     expect(deliveryRow({ queued: 120, oldestQueuedMs: 40 * 60_000 })).toBe(

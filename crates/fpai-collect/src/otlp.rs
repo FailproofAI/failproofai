@@ -24,7 +24,8 @@ use axum::response::Response;
 use axum::routing::post;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Ingest, OtlpSettings};
+use crate::config::{DEFAULT_HELD_MAX_MB, Ingest, OtlpSettings};
+use crate::held::{self, PlanLimit};
 use crate::supervisor::{Shutdown, TaskError, TaskSpec};
 use crate::uploader::{ParkedName, cleartext_refusal, new_request_id};
 
@@ -62,6 +63,10 @@ pub fn failed_dir(state: &Path) -> PathBuf {
 struct Relay {
     spool: PathBuf,
     failed: PathBuf,
+    /// Requests holding a session refused over the plan limit, kept whole.
+    held: PathBuf,
+    /// Shared with the sessions in [`crate::held`].
+    held_max_bytes: u64,
     health_file: PathBuf,
     health: Mutex<RelayHealth>,
     client: reqwest::Client,
@@ -82,7 +87,12 @@ enum Outcome {
     /// transport failure says nothing about the batch, so it never counts
     /// toward poison — and the loop backs off before trying again.
     Unreachable,
+    /// Cloud refused a session in it over the plan limit; it is in `held`.
+    OverLimit,
 }
+
+/// Between two passes over requests held over the plan limit.
+const HELD_RETRY_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Loop pause after an unreachable endpoint; doubles up to the cap.
 const OFFLINE_BACKOFF_START: Duration = Duration::from_secs(5);
@@ -106,6 +116,10 @@ impl Relay {
         Ok(Self {
             spool: spool_dir(&home.join("state")),
             failed: failed_dir(&home.join("state")),
+            held: held::otlp_dir(&home.join("state")),
+            held_max_bytes: crate::config::load(home)
+                .map_or(DEFAULT_HELD_MAX_MB, |cfg| cfg.settings.held_max_mb)
+                .saturating_mul(1024 * 1024),
             health_file,
             health: Mutex::new(health),
             client: reqwest::Client::builder()
@@ -214,11 +228,20 @@ impl Relay {
                         let _ = tokio::fs::remove_file(path).await;
                         return Outcome::Settled;
                     }
+                    delay = retry_after(response.headers()).unwrap_or(delay);
+                    if code == 429
+                        && PlanLimit::parse(&response.bytes().await.unwrap_or_default()).is_some()
+                    {
+                        self.report(None, Some("429 over the plan's session limit; held".into()));
+                        if let Err(err) = self.hold(path) {
+                            tracing::warn!(%err, "could not hold an OTLP request; it stays queued");
+                        }
+                        return Outcome::OverLimit;
+                    }
                     self.report(None, Some(format!("{code} parked")));
                     if !retryable_status(code) {
                         break;
                     }
-                    delay = retry_after(response.headers()).unwrap_or(delay);
                 }
                 Err(_) => {
                     status = None;
@@ -233,6 +256,66 @@ impl Relay {
             return Outcome::Unreachable;
         }
         self.park(path, status).await;
+        Outcome::Settled
+    }
+
+    /// Keep a request until its sessions are let in or expire. It is opaque, so
+    /// it cannot be split: Cloud stored the sessions it let in, and drops them as
+    /// duplicates when the request goes again.
+    fn hold(&self, path: &Path) -> io::Result<()> {
+        if path.parent() == Some(self.held.as_path()) {
+            return Ok(());
+        }
+        let Some(name) = path.file_name() else {
+            return Ok(());
+        };
+        fs::create_dir_all(&self.held)?;
+        fs::rename(path, self.held.join(name))?;
+        File::open(&self.held)?.sync_all()?;
+        let pool = self.held.parent().unwrap_or(&self.held);
+        let mut total = held::tree_bytes(pool);
+        for (size, oldest) in self.held_oldest_first() {
+            if total <= self.held_max_bytes {
+                break;
+            }
+            fs::remove_file(&oldest)?;
+            total = total.saturating_sub(size);
+            tracing::warn!(
+                file = %oldest.display(),
+                "dropped an OTLP request held over the plan limit: collector.held_max_mb is full"
+            );
+        }
+        Ok(())
+    }
+
+    fn held_oldest_first(&self) -> Vec<(u64, PathBuf)> {
+        let mut found: Vec<_> = fs::read_dir(&self.held)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let meta = entry.metadata().ok()?;
+                Some((meta.modified().ok()?, meta.len(), entry.path()))
+            })
+            .collect();
+        found.sort();
+        found
+            .into_iter()
+            .map(|(_, size, path)| (size, path))
+            .collect()
+    }
+
+    /// Send held requests, oldest first, until one is refused again.
+    async fn drain_held(&self, sd: &Shutdown) -> Outcome {
+        for (_, path) in self.held_oldest_first() {
+            if sd.is_set() {
+                break;
+            }
+            match self.deliver(&path, sd).await {
+                Outcome::Settled => {}
+                stop => return stop,
+            }
+        }
         Outcome::Settled
     }
 
@@ -470,6 +553,7 @@ async fn listen(relay: Arc<Relay>, port: u16, sd: Shutdown) -> Result<(), TaskEr
 
 async fn deliver_loop(relay: Arc<Relay>, sd: Shutdown) -> Result<(), TaskError> {
     let mut last_failed = tokio::time::Instant::now();
+    let mut next_held = tokio::time::Instant::now();
     let mut offline: Option<Duration> = None;
     while !sd.is_set() {
         let mut unreachable = false;
@@ -505,6 +589,10 @@ async fn deliver_loop(relay: Arc<Relay>, sd: Shutdown) -> Result<(), TaskError> 
                     }
                 }
             }
+        }
+        if !unreachable && tokio::time::Instant::now() >= next_held {
+            unreachable = relay.drain_held(&sd).await == Outcome::Unreachable;
+            next_held = tokio::time::Instant::now() + HELD_RETRY_INTERVAL;
         }
         offline = unreachable
             .then(|| offline.map_or(OFFLINE_BACKOFF_START, |d| (d * 2).min(OFFLINE_BACKOFF_MAX)));
@@ -1027,6 +1115,60 @@ mod tests {
         );
         assert!(Relay::new(&home, &ingest("http://127.0.0.1:9/v1/events")).is_ok());
         assert!(Relay::new(&home, &ingest("https://ingest.example/v1/events")).is_ok());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// A request with a session over the plan limit waits whole, is asked about
+    /// oldest first, stops at the first refusal and goes when there is room.
+    #[tokio::test]
+    async fn a_request_over_the_plan_limit_is_held_until_there_is_room() {
+        let server = MockServer::start().await;
+        let refusal = ResponseTemplate::new(429)
+            .insert_header("Retry-After", "0")
+            .set_body_json(serde_json::json!({"error": "plan_session_limit"}));
+        Mock::given(method("POST"))
+            .respond_with(refusal)
+            .expect(3)
+            .mount(&server)
+            .await;
+        let home = temp();
+        let mut relay = Relay::new(
+            &home,
+            &Ingest {
+                url: server.uri(),
+                key: "test".into(),
+            },
+        )
+        .unwrap();
+        for body in [b"first", b"other"] {
+            let file = batch(&relay, body);
+            assert_eq!(relay.deliver(&file, &shutdown()).await, Outcome::OverLimit);
+            assert!(!file.exists());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // One request, though two are waiting.
+        assert_eq!(relay.drain_held(&shutdown()).await, Outcome::OverLimit);
+        server.verify().await;
+        assert!(!relay.failed.exists(), "nothing failed");
+
+        // A third request does not fit: the oldest makes way for it.
+        let held = relay.held_oldest_first();
+        relay.held_max_bytes = held.iter().map(|(size, _)| size).sum();
+        let third = batch(&relay, b"third");
+        relay.hold(&third).unwrap();
+        let left = relay.held_oldest_first();
+        assert_eq!(left.len(), 2);
+        assert_eq!(left[0].1, held[1].1);
+
+        server.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(2)
+            .mount(&server)
+            .await;
+        assert_eq!(relay.drain_held(&shutdown()).await, Outcome::Settled);
+        assert!(relay.held_oldest_first().is_empty());
+        server.verify().await;
         fs::remove_dir_all(home).unwrap();
     }
 }

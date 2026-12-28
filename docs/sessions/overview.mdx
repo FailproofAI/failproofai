@@ -16,10 +16,6 @@ Follow one agent run from its goal through model calls, tools, and final respons
 
 ## Find a session
 
-If a session was held in cold storage after you reached your run allowance,
-raising the allowance within the same billing window releases eligible sessions
-oldest first. Delivery retries do not make a session consume allowance twice.
-
 <Tabs>
   <Tab title="Dashboard">
     1. In the Cloud sidebar, go to **trace → sessions**.
@@ -39,6 +35,28 @@ oldest first. Delivery retries do not make a session consume allowance twice.
     Add `--agents` to expand multi-agent runs, `--all` to paginate, or `--fields` to choose output columns.
   </Tab>
 </Tabs>
+
+## When you reach your session limit
+
+A session that Cloud has already started receiving always finishes. New sessions
+are not accepted until there is room: when you upgrade, add credits, or your next
+billing period starts.
+
+Until then, the Failproof daemon keeps the new sessions on the machine they ran
+on, for every harness and for custom agents, and sends them on its own once there
+is room, usually within five minutes. They count toward the billing period they
+arrive in. Delivery retries never count a session twice.
+
+- A session waits up to **7 days** from the day it was first refused. After that
+  the daemon deletes its copy and does not send that session again, even if you
+  upgrade later. Your agent's own transcript is not touched.
+- Waiting sessions use at most 1 GB per machine. Beyond that, the ones closest to
+  their 7 days are deleted first. Change the limit with
+  [`collector.held_max_mb`](/reference/events-and-configuration#local-boundaries).
+- `failproofai config --status` shows how many sessions are waiting and when the
+  first is deleted. After an upgrade, `failproofai flush` sends them right away.
+- An OpenTelemetry exporter that sends straight to Cloud, without the daemon, has
+  nowhere to keep them. What it cannot deliver is lost.
 
 ## What you can do
 

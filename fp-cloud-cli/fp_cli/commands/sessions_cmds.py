@@ -19,6 +19,7 @@ from .._context import (
     validate_limit,
 )
 from .. import _click_compat as click
+from ..errors import ApiError
 from ..models import Session
 from . import _cloud, _write
 
@@ -199,15 +200,24 @@ def import_sessions(
     # is not skipped as "already present".
     before = int(time.time() * 1000)
     results = []
+    over_limit = False
     for name, rel, data in payloads:
-        result = api.import_events_file(cctx, data, {
-            "format": wire_format, "path": rel, "environment": env,
-            "dry_run": "true" if dry_run else None, "existing_before": before,
-        })
+        try:
+            result = api.import_events_file(cctx, data, {
+                "format": wire_format, "path": rel, "environment": env,
+                "dry_run": "true" if dry_run else None, "existing_before": before,
+            })
+        except ApiError as exc:
+            # At the session limit. A later file may hold sessions already let in.
+            if exc.status != 402:
+                raise
+            over_limit, result = True, {"error": exc.message}
         results.append({"file": name, "result": result})
     if not dry_run:
         _write.record_action("sessions_imported", resource="events", success=True)
     _cloud.emit(ctx.obj, {"files": results}, "Session import")
+    if over_limit:
+        raise typer.Exit(1)
 
 
 def show(ctx: typer.Context, id: str = typer.Argument(...)) -> None:

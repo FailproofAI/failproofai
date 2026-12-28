@@ -256,6 +256,9 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
     pending = pendingBatches(home);
     if (pending === 0) {
       lines.push("Spool drained.");
+      // Out of the spool is not always in Cloud: over the session limit it waits.
+      const waiting = heldSessions(home).count;
+      if (waiting > held) lines.push(heldLine(waiting));
       return { exitCode: 0, pending: 0, lines };
     }
   }

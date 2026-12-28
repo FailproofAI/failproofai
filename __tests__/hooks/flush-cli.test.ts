@@ -235,6 +235,17 @@ describe("sessions waiting over the plan's session limit", () => {
     expect(existsSync(flushRequestPath(home))).toBe(true);
   });
 
+  it("--wait says so when what left the spool now waits here", async () => {
+    spool("claude", ["a.jsonl"]);
+    const sleep = async () => {
+      rmSync(join(home, ".failproofai", "state", "spool", "claude"), { recursive: true, force: true });
+      hold(`1800000100-${"a".repeat(32)}`);
+    };
+    const r = await runFlushCommand({ home, wait: true, timeoutSecs: 10, sleep });
+    expect(r.exitCode).toBe(0);
+    expect(r.lines.slice(-2)).toEqual(["Spool drained.", expect.stringContaining("1 session is waiting here")]);
+  });
+
   it("never calls held OpenTelemetry requests delivered", async () => {
     hold("otlp");
     writeFileSync(join(home, ".failproofai", "state", "held", "otlp", "otlp-1.jsonl"), "{}\n");

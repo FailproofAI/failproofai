@@ -5,6 +5,7 @@ evaluation facets, session import and judge/Jev backfill."""
 import gzip
 import json
 
+import httpx
 import pytest
 import respx
 
@@ -154,6 +155,21 @@ def test_sessions_import_gzips_and_shares_one_cutoff(logged_in, runner, tmp_path
     assert a.url.params["existing_before"] == b.url.params["existing_before"]
     out = json.loads(result.stdout)
     assert [f["file"] for f in out["files"]] == [str(first), str(second)]
+
+
+def test_sessions_import_past_the_session_limit_tries_every_file(logged_in, runner, tmp_path):
+    files = [tmp_path / f"s{i}.jsonl" for i in range(3)]
+    for f in files:
+        f.write_text('{"type":"user"}\n')
+    refusal = httpx.Response(402, json={"error": "plan_session_limit", "message": "session limit reached: 1 of 1"})
+    with respx.mock as mock:
+        route = mock.post(f"{BASE}/api/events/import")
+        route.side_effect = [httpx.Response(200, json={"accepted": 1}), refusal, httpx.Response(200, json={"accepted": 2})]
+        result = runner.invoke(app, ["--json", "sessions", "import", *map(str, files)])
+    assert result.exit_code == 1
+    out = json.loads(result.stdout)["files"]
+    assert [f["result"].get("accepted") for f in out] == [1, None, 2]
+    assert "session limit reached" in out[1]["result"]["error"]
 
 
 def test_sessions_import_bad_format_and_missing_file(logged_in, runner, tmp_path):

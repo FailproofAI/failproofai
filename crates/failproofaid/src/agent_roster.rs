@@ -2,7 +2,7 @@
 //! user's machine. Paths remain local; only opaque IDs and bounded labels
 //! are sent to Cloud. No process-list guesses or telemetry project IDs.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -290,6 +290,77 @@ fn relocated_profile_file(name: &str) -> Option<(&'static str, &'static str)> {
     } else {
         None
     }
+}
+
+/// A Claude Code profile whose hooks are installed, and the transcript folder
+/// beside its settings file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookedClaudeProfile {
+    /// Agent-id namespace derived from the config folder's name
+    /// (`~/.claude-work` -> `claude-work`).
+    pub label: String,
+    /// `<config dir>/projects`.
+    pub projects_dir: PathBuf,
+}
+
+/// Claude Code config directories (other than the default `~/.claude`) that
+/// have our hooks installed, as labelled transcript folders.
+///
+/// Two sources, merged by settings path:
+/// - the home scan for `~/.claude-<name>/settings.json` (the same sibling
+///   profiles `profiles_at` discovers), so a new profile is collected before
+///   the roster's next refresh;
+/// - the daemon's roster, which also holds a profile whose config dir is not
+///   under home (`CLAUDE_CONFIG_DIR=/opt/claude-work`) once a hook has run
+///   there. Only user-scoped entries count: a project's `.claude` folder is
+///   not a Claude Code config dir and has no `projects/` beside it.
+///
+/// The default `~/.claude` profile is left to `claude_projects_root()`; its
+/// `projects` folder is the default root, not an extra path.
+pub fn hooked_claude_profiles(home: &Path, roster_path: &Path) -> Vec<HookedClaudeProfile> {
+    let mut settings_paths: BTreeMap<String, PathBuf> = BTreeMap::new();
+    if let Ok(entries) = fs::read_dir(home) {
+        for entry in entries.flatten().take(256) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name
+                .strip_prefix(".claude-")
+                .is_some_and(|rest| !rest.is_empty())
+                && let Some(item) = profile("claude", &name, entry.path().join("settings.json"))
+                && item.hook_installed
+            {
+                settings_paths.insert(
+                    item.settings_path.clone(),
+                    PathBuf::from(item.settings_path),
+                );
+            }
+        }
+    }
+    if let Ok(Some(roster)) = read(roster_path) {
+        for entry in roster.agents {
+            if entry.integration == "claude" && entry.hook_installed && entry.scope == "user" {
+                settings_paths
+                    .entry(entry.settings_path.clone())
+                    .or_insert_with(|| PathBuf::from(entry.settings_path));
+            }
+        }
+    }
+    let default_config = home.join(".claude");
+    let mut out: Vec<HookedClaudeProfile> = settings_paths
+        .into_values()
+        .filter_map(|settings| {
+            let config_dir = settings.parent()?;
+            if config_dir == default_config || !config_dir.is_dir() {
+                return None;
+            }
+            let label = fpai_collect::extra_paths::derive_label(config_dir)?;
+            Some(HookedClaudeProfile {
+                label,
+                projects_dir: config_dir.join("projects"),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.projects_dir.cmp(&b.projects_dir));
+    out
 }
 
 fn unused_instance_id(active: &mut HashSet<String>) -> io::Result<String> {
@@ -937,6 +1008,59 @@ mod tests {
                 .count(),
             1
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hooked_claude_profiles_include_sibling_and_sighted_profiles() {
+        let root = std::env::temp_dir().join(format!("fpai-roster-{}", new_instance_id().unwrap()));
+        let home = root.join("home");
+        let path = root.join("fpai/agents/roster.json");
+        let hooked =
+            r#"{"hooks":{"PreToolUse":[{"hooks":[{"command":"failproofai --hook PreToolUse"}]}]}}"#;
+        for (dir, text) in [
+            (".claude-work", hooked),
+            (".claude-idle", "{}"),
+            (".claude", hooked),
+        ] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+            fs::write(home.join(dir).join("settings.json"), text).unwrap();
+        }
+        // A profile outside home, recorded by a hook sighting.
+        let outside = root.join("opt/claude-team");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("settings.json"), hooked).unwrap();
+        record_sighting(&path, &home, "claude", &outside.join("settings.json")).unwrap();
+        // A project-scope config with hooks is not a Claude Code profile.
+        let project = root.join("repo/.claude");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("settings.json"), hooked).unwrap();
+        record_sighting(&path, &home, "claude", &project.join("settings.json")).unwrap();
+
+        let mut got: Vec<_> = hooked_claude_profiles(&home, &path)
+            .into_iter()
+            .map(|p| (p.label, p.projects_dir))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("claude-team".to_string(), outside.join("projects")),
+                (
+                    "claude-work".to_string(),
+                    home.join(".claude-work/projects")
+                ),
+            ]
+        );
+
+        // A new profile appears on the next call, with no restart.
+        fs::create_dir_all(home.join(".claude-new")).unwrap();
+        fs::write(home.join(".claude-new/settings.json"), hooked).unwrap();
+        let labels: Vec<_> = hooked_claude_profiles(&home, &path)
+            .into_iter()
+            .map(|p| p.label)
+            .collect();
+        assert!(labels.contains(&"claude-new".to_string()), "{labels:?}");
         fs::remove_dir_all(root).unwrap();
     }
 

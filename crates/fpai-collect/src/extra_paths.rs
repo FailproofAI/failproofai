@@ -98,7 +98,7 @@ fn sanitize_label(raw: &str) -> String {
 /// rather than `-hermes-1`. A path whose last component sanitises to nothing
 /// (`/`, `/...`) yields `None` and the entry is rejected — guessing a label for
 /// it would silently group unrelated captures together.
-fn derive_label(path: &Path) -> Option<String> {
+pub fn derive_label(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let label = sanitize_label(name.trim_start_matches('.'));
     (!label.is_empty()).then_some(label)
@@ -295,6 +295,59 @@ pub fn resolve_reserving(
         out.accepted.push(ExtraPath { label, path });
     }
 
+    out
+}
+
+/// Resolve a source's configured entries, then add auto-discovered paths.
+///
+/// `discovered` are paths found on this machine rather than typed by the
+/// operator — today, Claude Code profiles whose hooks are installed. They are
+/// added AFTER the configured entries so an explicit `harness add-path` keeps
+/// its label and its path wins: a discovered path that overlaps a default root,
+/// a configured entry, or an earlier discovered path is skipped silently,
+/// because it is not something the operator asked for and a warning about it
+/// would be noise. Labels are sanitised and made unique by appending `-2`,
+/// `-3`, … so two profiles with the same folder name are both captured.
+pub fn resolve_with_discovered(
+    entries: &[String],
+    discovered: &[ExtraPath],
+    defaults: &[PathBuf],
+    reserved_labels: &[String],
+    home: Option<&Path>,
+) -> Resolved {
+    let mut out = resolve_reserving(entries, defaults, reserved_labels, home);
+    let clean_defaults: Vec<PathBuf> = defaults
+        .iter()
+        .map(|d| clean(&d.to_string_lossy(), home))
+        .collect();
+    let reserved: BTreeSet<&str> = reserved_labels
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut seen_labels: BTreeSet<String> = out.accepted.iter().map(|e| e.label.clone()).collect();
+    let mut seen_paths: Vec<PathBuf> = out.accepted.iter().map(|e| e.path.clone()).collect();
+    for item in discovered {
+        let path = clean(&item.path.to_string_lossy(), home);
+        if clean_defaults.iter().any(|d| overlaps(&path, d))
+            || seen_paths.iter().any(|p| overlaps(&path, p))
+        {
+            continue;
+        }
+        let base = sanitize_label(&item.label);
+        if base.is_empty() {
+            continue;
+        }
+        let mut label = base.clone();
+        let mut suffix = 2;
+        while seen_labels.contains(&label) || reserved.contains(label.as_str()) {
+            label = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        seen_labels.insert(label.clone());
+        seen_paths.push(path.clone());
+        out.accepted.push(ExtraPath { label, path });
+    }
     out
 }
 
@@ -547,5 +600,59 @@ mod tests {
         let entries = vec!["prod=/mnt/other/state.db".to_string()];
         let resolved = resolve(&entries, &[], None);
         assert_eq!(resolved.accepted.len(), 1);
+    }
+
+    #[test]
+    fn discovered_paths_are_added_after_configured_ones_and_skip_overlaps() {
+        let home = PathBuf::from("/home/u");
+        let defaults = vec![PathBuf::from("/home/u/.claude/projects")];
+        let configured = e(&["work=/home/u/.claude-work/projects"]);
+        let discovered = vec![
+            // Already configured under `work`: must not be collected twice.
+            ExtraPath {
+                label: "claude-work".into(),
+                path: PathBuf::from("/home/u/.claude-work/projects"),
+            },
+            // A genuinely new profile.
+            ExtraPath {
+                label: "claude-team".into(),
+                path: PathBuf::from("/srv/claude-team/projects"),
+            },
+            // The default root is already watched.
+            ExtraPath {
+                label: "claude".into(),
+                path: PathBuf::from("/home/u/.claude/projects"),
+            },
+            // Same folder name as an earlier discovered profile.
+            ExtraPath {
+                label: "claude-team".into(),
+                path: PathBuf::from("/srv/other/claude-team/projects"),
+            },
+        ];
+        let r = resolve_with_discovered(&configured, &discovered, &defaults, &[], Some(&home));
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let got: Vec<_> = r
+            .accepted
+            .iter()
+            .map(|e| (e.label.as_str(), e.path.to_str().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("work", "/home/u/.claude-work/projects"),
+                ("claude-team", "/srv/claude-team/projects"),
+                ("claude-team-2", "/srv/other/claude-team/projects"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_discovered_label_avoids_one_a_default_task_reserved() {
+        let discovered = vec![ExtraPath {
+            label: "prod".into(),
+            path: PathBuf::from("/srv/prod"),
+        }];
+        let r = resolve_with_discovered(&[], &discovered, &[], &["prod".to_string()], None);
+        assert_eq!(r.accepted[0].label, "prod-2");
     }
 }

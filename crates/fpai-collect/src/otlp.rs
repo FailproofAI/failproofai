@@ -249,6 +249,9 @@ impl Relay {
                         self.report(None, Some("429 over the plan's session limit; held".into()));
                         if let Err(err) = self.hold(path) {
                             tracing::warn!(%err, "could not hold an OTLP request; it stays queued");
+                            // Still first in the queue: back off, or a full disk
+                            // would send it again four times a second.
+                            return Outcome::Unreachable;
                         }
                         return Outcome::Held;
                     }
@@ -1148,6 +1151,35 @@ mod tests {
         );
         assert!(Relay::new(&home, &ingest("http://127.0.0.1:9/v1/events")).is_ok());
         assert!(Relay::new(&home, &ingest("https://ingest.example/v1/events")).is_ok());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// A full disk must not turn a refused request into four a second.
+    #[tokio::test]
+    async fn a_request_that_cannot_be_held_stays_queued_and_backs_off() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .set_body_json(serde_json::json!({"error": "plan_session_limit"})),
+            )
+            .mount(&server)
+            .await;
+        let home = temp();
+        let ingest = Ingest {
+            url: server.uri(),
+            key: "test".into(),
+        };
+        let relay = Relay::new(&home, &ingest).unwrap();
+        // A file where the directory goes, so nothing can be moved into it.
+        fs::create_dir_all(relay.held.parent().unwrap()).unwrap();
+        fs::write(&relay.held, b"").unwrap();
+        let file = batch(&relay, b"body");
+        assert_eq!(
+            relay.deliver(&file, &shutdown()).await,
+            Outcome::Unreachable
+        );
+        assert!(file.exists());
         fs::remove_dir_all(home).unwrap();
     }
 

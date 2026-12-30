@@ -172,6 +172,10 @@ pub struct Settings {
     /// silent failure this project exists to remove.
     #[serde(default)]
     pub sources: BTreeMap<String, SourceSettings>,
+    /// Most disk, in MiB, that sessions held over the organization's plan limit
+    /// may use (see [`crate::held`]). Over it, the one closest to expiry goes.
+    #[serde(default = "default_held_max_mb")]
+    pub held_max_mb: u64,
 }
 
 /// The `collector.sources.<name>` table.
@@ -225,6 +229,12 @@ fn default_true() -> bool {
     true
 }
 
+pub const DEFAULT_HELD_MAX_MB: u64 = 1024;
+
+fn default_held_max_mb() -> u64 {
+    DEFAULT_HELD_MAX_MB
+}
+
 fn default_environment() -> String {
     "local".to_string()
 }
@@ -242,6 +252,7 @@ impl Default for Settings {
             environment: default_environment(),
             machine_id: None,
             sources: BTreeMap::new(),
+            held_max_mb: DEFAULT_HELD_MAX_MB,
         }
     }
 }

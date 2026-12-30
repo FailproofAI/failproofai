@@ -44,7 +44,7 @@ import {
   type DaemonServiceStatus,
 } from "./daemon-service";
 import { deliveryHealth, type DeliveryHealth } from "./delivery-health";
-import { spoolBacklog } from "./flush-cli";
+import { heldSessions, spoolBacklog } from "./flush-cli";
 import { isAgentTraced, readConfig, readCredentials, readVersionFile } from "./fp-config";
 import { collectorHealthFile, customPoliciesDir } from "./fp-home";
 import { configuredCustomPolicyPaths, findProjectConfigDir, projectEnabledPolicies, readMergedHooksConfig } from "./hooks-config";
@@ -153,6 +153,8 @@ export interface StatusFacts {
     refused: DeliveryHealth;
     queued: number;
     oldestQueuedMs?: number;
+    /** Sessions waiting here over the plan's session limit; see `heldSessions`. */
+    held?: { count: number; firstExpiresAt?: number; otlpRequests?: number };
   };
   /** notTraced: found on this machine and left out of the selection. */
   agents: { traced: number; notTraced?: number; notInstalled: number };
@@ -359,6 +361,7 @@ export async function gatherStatusFacts(deps: StatusDeps = {}): Promise<StatusFa
       refused: deliveryHealth(undefined, now),
       queued: backlog.count,
       ...(backlog.oldestAgeMs !== undefined ? { oldestQueuedMs: backlog.oldestAgeMs } : {}),
+      held: heldSessions(),
     };
   }
 
@@ -589,7 +592,7 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
   const deliveryValue = (): string => {
     if (!delivery) return `${kit.off} Not sending`;
     if (cloud.kind === "file" && !cloud.sendsEvents) return `${kit.off} Not sending, connected for policy only`;
-    const { refused, health, queued, oldestQueuedMs } = delivery;
+    const { refused, health, queued, oldestQueuedMs, held } = delivery;
     if (refused.rejected > 0) {
       const codes = Object.keys(refused.byStatus).map(Number).sort((a, b) => a - b).join("/");
       const oldest = refused.oldestAgeMs !== undefined ? `, oldest ${formatDuration(refused.oldestAgeMs)}` : "";
@@ -620,6 +623,15 @@ export function renderStatusScreen(facts: StatusFacts, opts: ScreenKitOpts & { c
     if (stuck) {
       const last = health.lastOkAt !== undefined ? `last delivered ${ago(health.lastOkAt)}` : "nothing delivered since failproofaid started";
       return kit.caution(`${many(waiting, "batch", "batches")} queued, oldest ${formatDuration(oldestWaitingMs)}, ${last}`);
+    }
+    if (held && held.count > 0) {
+      const leftMs = (held.firstExpiresAt ?? now) - now;
+      const days = Math.floor(leftMs / 86_400_000);
+      const left = days > 0 ? many(days, "day") : formatDuration(Math.max(0, leftMs));
+      return kit.caution(`Session limit reached, ${many(held.count, "session")} waiting here, first deleted in ${left}`);
+    }
+    if (held?.otlpRequests) {
+      return kit.caution(`Session limit reached, ${many(held.otlpRequests, "OpenTelemetry request")} waiting here`);
     }
     const lastEvent = health.lastEventAt !== undefined ? `last event ${ago(health.lastEventAt)}` : "no events since failproofaid started";
     return `${kit.on} Healthy, ${lastEvent}, ${backlog}`;

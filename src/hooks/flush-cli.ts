@@ -21,7 +21,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { customAgentsEventsDir, failedDir, failproofaiHome, spoolDir } from "./fp-home";
+import { customAgentsEventsDir, failedDir, failproofaiHome, heldDir, spoolDir } from "./fp-home";
 import { readConfig } from "./fp-config";
 import { readIngestCredential } from "./collector-config";
 import { daemonServiceStatus, isDaemonSupportedPlatform } from "./daemon-service";
@@ -82,6 +82,40 @@ function parkedBatches(home?: string): number {
 
 function parkedLine(n: number, home?: string): string {
   return `${n} batch${n === 1 ? "" : "es"} parked in ${failedDir(home)} after failed uploads; the daemon retries them about hourly and when it restarts.`;
+}
+
+/**
+ * Sessions waiting on this machine because the organization is over its plan's
+ * session limit, and when the first of them is deleted if there is still no room.
+ * The daemon names each `<expires, unix seconds>-<hash>` (`held.rs`). Raw OTLP
+ * requests wait beside them, one file each, and say nothing about their sessions.
+ */
+export function heldSessions(home?: string): { count: number; firstExpiresAt?: number; otlpRequests?: number } {
+  let names: string[];
+  try {
+    names = readdirSync(heldDir(home));
+  } catch {
+    return { count: 0 };
+  }
+  const expiries = names.flatMap((name) => {
+    const at = /^(\d+)-[0-9a-f]{32}$/.exec(name)?.[1];
+    return at === undefined ? [] : [Number(at) * 1000];
+  });
+  let otlpRequests = 0;
+  try {
+    otlpRequests = readdirSync(join(heldDir(home), "otlp")).length;
+  } catch {
+    // None held yet.
+  }
+  return {
+    count: expiries.length,
+    ...(expiries.length ? { firstExpiresAt: expiries.reduce((a, b) => Math.min(a, b)) } : {}),
+    ...(otlpRequests ? { otlpRequests } : {}),
+  };
+}
+
+function heldLine(n: number, what = "session"): string {
+  return `${n} ${what}${n === 1 ? " is" : "s are"} waiting here because your organization reached its plan's session limit. The daemon sends ${n === 1 ? "it" : "them"} when there is room.`;
 }
 
 /** Batches awaiting delivery. `.tmp` files are half-written and not counted. */
@@ -185,7 +219,8 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
 
   const before = pendingBatches(home);
   const parked = parkedBatches(home);
-  if (before === 0) {
+  const { count: held, otlpRequests = 0 } = heldSessions(home);
+  if (before === 0 && held === 0 && otlpRequests === 0) {
     const nothing = parked
       ? ["Nothing spooled.", parkedLine(parked, home)]
       : ["Nothing spooled — everything already delivered."];
@@ -198,8 +233,13 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
     mode: 0o600,
   });
 
-  lines.push(`${before} batch${before === 1 ? "" : "es"} spooled. Requested delivery.`);
+  lines.push(before === 0 ? "Nothing spooled." : `${before} batch${before === 1 ? "" : "es"} spooled. Requested delivery.`);
   if (parked) lines.push(parkedLine(parked, home));
+  // Asked about now rather than within the hour: whoever just upgraded
+  // runs this to see their sessions arrive.
+  if (held) lines.push(heldLine(held));
+  if (otlpRequests) lines.push(heldLine(otlpRequests, "OpenTelemetry request"));
+  if (before === 0) return { exitCode: 0, pending: 0, lines };
 
   if (!wait) {
     lines.push("The daemon picks this up within a few seconds.");
@@ -216,6 +256,9 @@ export async function runFlushCommand(opts: FlushOptions = {}): Promise<FlushRes
     pending = pendingBatches(home);
     if (pending === 0) {
       lines.push("Spool drained.");
+      // Out of the spool is not always in Cloud: over the session limit it waits.
+      const waiting = heldSessions(home).count;
+      if (waiting > held) lines.push(heldLine(waiting));
       return { exitCode: 0, pending: 0, lines };
     }
   }

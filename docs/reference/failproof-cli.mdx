@@ -69,7 +69,7 @@ Run `failproofai` without arguments to open the local policy dashboard.
 | `failproofai jev test` | Send one live Jev request and show its latency and version; exits 1 when the answer is late for hooks or wrong |
 | `failproofai jev models` | List the model ids `GET <base>/models` says an endpoint serves |
 | `failproofai jev remove` | Turn Jev off; hooks run the regex policies exactly as before |
-| `failproofai flush --wait` | Deliver the current event spool |
+| `failproofai flush --wait` | Deliver the current event spool, and ask again about sessions waiting for room under your session limit |
 | `failproofai backfill --since 30d` | Re-read previously passed history |
 | `failproofai config --pause [duration]` | Pause one local session for 30 minutes by default, up to 8 hours |
 | `failproofai config --resume` | Resume one paused local session; add `--all` to clear all pauses |

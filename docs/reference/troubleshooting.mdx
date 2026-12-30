@@ -10,6 +10,10 @@ batch until delivery is acknowledged. An `event_too_large` rejection needs a
 smaller event payload before retrying. Files already marked `.poison` need
 manual recovery; updating does not automatically resend them.
 
+If `failproofai config --status` says the session limit is reached, nothing is
+broken: new sessions [wait on the machine](/sessions/overview#when-you-reach-your-session-limit)
+until there is room.
+
 <AccordionGroup>
   <Accordion title="No sessions appear in Cloud">
     <Tabs>

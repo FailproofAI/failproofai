@@ -15,7 +15,7 @@ vi.mock("../../src/hooks/daemon-service", () => ({
   isDaemonSupportedPlatform: vi.fn(() => true),
 }));
 
-import { runFlushCommand, pendingBatches, spoolBacklog, flushRequestPath } from "../../src/hooks/flush-cli";
+import { runFlushCommand, pendingBatches, spoolBacklog, heldSessions, flushRequestPath } from "../../src/hooks/flush-cli";
 import { readConfig } from "../../src/hooks/fp-config";
 import { readIngestCredential } from "../../src/hooks/collector-config";
 import { daemonServiceStatus } from "../../src/hooks/daemon-service";
@@ -209,5 +209,48 @@ describe("runFlushCommand request", () => {
     vi.mocked(Date.now).mockRestore();
     expect(r.lines[0]).toMatch(/^1 batch spooled\. Requested delivery\.$/);
     expect(r.lines.find((l) => l.includes("Still 1 batch"))).toBe("▲ Still 1 batch spooled after 2s.");
+  });
+});
+
+// `<expires, unix seconds>-<hash>`, as `HeldPool` in crates/fpai-collect/src/held.rs names them.
+describe("sessions waiting over the plan's session limit", () => {
+  const hold = (...names: string[]) => {
+    for (const n of names) mkdirSync(join(home, ".failproofai", "state", "held", n), { recursive: true });
+  };
+
+  it("counts them and finds the first to expire, ignoring what else lives there", () => {
+    expect(heldSessions(home)).toEqual({ count: 0 });
+    hold("otlp");
+    writeFileSync(join(home, ".failproofai", "state", "held", "expired"), "x\n");
+    expect(heldSessions(home)).toEqual({ count: 0 });
+    hold(`1800000200-${"a".repeat(32)}`, `1800000100-${"b".repeat(32)}`);
+    expect(heldSessions(home)).toEqual({ count: 2, firstExpiresAt: 1800000100_000 });
+  });
+
+  it("asks the daemon to try them even when nothing is spooled", async () => {
+    hold(`1800000100-${"b".repeat(32)}`);
+    const r = await runFlushCommand({ home, wait: true, sleep: async () => {} });
+    expect(r).toMatchObject({ exitCode: 0, pending: 0 });
+    expect(r.lines).toEqual(["Nothing spooled.", expect.stringContaining("1 session is waiting here")]);
+    expect(existsSync(flushRequestPath(home))).toBe(true);
+  });
+
+  it("--wait says so when what left the spool now waits here", async () => {
+    spool("claude", ["a.jsonl"]);
+    const sleep = async () => {
+      rmSync(join(home, ".failproofai", "state", "spool", "claude"), { recursive: true, force: true });
+      hold(`1800000100-${"a".repeat(32)}`);
+    };
+    const r = await runFlushCommand({ home, wait: true, timeoutSecs: 10, sleep });
+    expect(r.exitCode).toBe(0);
+    expect(r.lines.slice(-2)).toEqual(["Spool drained.", expect.stringContaining("1 session is waiting here")]);
+  });
+
+  it("never calls held OpenTelemetry requests delivered", async () => {
+    hold("otlp");
+    writeFileSync(join(home, ".failproofai", "state", "held", "otlp", "otlp-1.jsonl"), "{}\n");
+    expect(heldSessions(home)).toEqual({ count: 0, otlpRequests: 1 });
+    const r = await runFlushCommand({ home, wait: true, sleep: async () => {} });
+    expect(r.lines).toEqual(["Nothing spooled.", expect.stringContaining("1 OpenTelemetry request is waiting here")]);
   });
 });

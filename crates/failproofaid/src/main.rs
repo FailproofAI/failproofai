@@ -637,7 +637,8 @@ fn spawn_collector_manager(
                 if flush_may_run(next.as_ref(), running_cfg.as_ref(), collector.is_some())
                     && take_flush_request()
                 {
-                    flush_flag().store(true, Ordering::SeqCst);
+                    FLUSH_NOW.spool.store(true, Ordering::SeqCst);
+                    FLUSH_NOW.otlp.store(true, Ordering::SeqCst);
                     tracing::info!("flush requested; delivering spooled batches now");
                 }
 
@@ -822,19 +823,19 @@ fn join_lane(handle: &mut Option<std::thread::JoinHandle<()>>) {
     }
 }
 
-/// Set by the maintenance tick when a `failproofai flush` request lands, and
-/// swapped back to false by the spool sweeper when it has done the pass.
+/// Set by the maintenance tick when a `failproofai flush` request lands. One
+/// each for the spool sweeper and the OTLP delivery, which swap their own back
+/// to false when they act on it.
 ///
-/// A flag rather than a channel because the sweeper is rebuilt whenever the
+/// Flags rather than a channel because both are rebuilt whenever the
 /// collector cycles (a config change, a backfill) and a channel receiver would
 /// go with it — dropping a request that had already been taken off disk.
-static FLUSH_NOW: std::sync::OnceLock<Arc<std::sync::atomic::AtomicBool>> =
-    std::sync::OnceLock::new();
+static FLUSH_NOW: std::sync::LazyLock<FlushFlags> = std::sync::LazyLock::new(Default::default);
 
-fn flush_flag() -> Arc<std::sync::atomic::AtomicBool> {
-    FLUSH_NOW
-        .get_or_init(|| Arc::new(std::sync::atomic::AtomicBool::new(false)))
-        .clone()
+#[derive(Default)]
+struct FlushFlags {
+    spool: Arc<std::sync::atomic::AtomicBool>,
+    otlp: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Whether the running collector may serve a flush request: it is running and
@@ -1176,6 +1177,7 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
         u.with_redact(cfg.settings.redact)
             .with_boundary(cfg.boundary.as_ref().map(|b| b.since))
             .with_machine_id(cfg.settings.machine_id.as_deref())
+            .with_held_max_mb(cfg.settings.held_max_mb)
             .with_key_source(home.clone())
     }) {
         Ok(u) => std::sync::Arc::new(u),
@@ -1188,7 +1190,12 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
     // Initialize the additive lane before announcing this deployment. TLS
     // client construction can be slow; doing it after the startup milestone
     // widens the config-snapshot race for a credential rotated at startup.
-    let otlp_tasks = fpai_collect::otlp::tasks(home.clone(), ingest.clone(), &cfg.settings.otlp);
+    let otlp_tasks = fpai_collect::otlp::tasks(
+        home.clone(),
+        ingest.clone(),
+        &cfg.settings.otlp,
+        FLUSH_NOW.otlp.clone(),
+    );
 
     tracing::info!(
         "collector enabled: sessions={} hooks={} ({:?}) -> {}",
@@ -1793,7 +1800,7 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
                 sweep_dirs.clone(),
                 failed_dir.clone(),
                 sd,
-                flush_flag(),
+                FLUSH_NOW.spool.clone(),
             )
         }),
     ]);

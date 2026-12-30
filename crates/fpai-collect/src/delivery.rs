@@ -35,6 +35,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::Semaphore;
 
+use crate::held;
 use crate::spool::is_batch_file;
 use crate::supervisor::{Shutdown, TaskError};
 use crate::uploader::{ParkedName, Uploader, batch_id, is_credential_status};
@@ -95,6 +96,9 @@ pub struct Delivery {
     uploader: Arc<Uploader>,
     permits: Arc<Semaphore>,
     in_flight: Arc<Mutex<HashSet<PathBuf>>>,
+    /// One file of a released session at a time, first come first served: the
+    /// watcher and a flush both send them, and the last must not overtake.
+    released: tokio::sync::Mutex<()>,
     replay_gate: Arc<Semaphore>,
     replay_ready: std::sync::atomic::AtomicBool,
     /// A delivery failed since the last one the server accepted. Starts true,
@@ -142,6 +146,7 @@ impl Delivery {
             uploader,
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT_UPLOADS)),
             in_flight: Arc::new(Mutex::new(HashSet::new())),
+            released: tokio::sync::Mutex::new(()),
             replay_gate: Arc::new(Semaphore::new(1)),
             replay_ready: std::sync::atomic::AtomicBool::new(false),
             failing: std::sync::atomic::AtomicBool::new(true),
@@ -193,15 +198,22 @@ impl Delivery {
         let Some(_guard) = self.claim(&path) else {
             return;
         };
+        let _turn = match held::is_released(&path) {
+            true => Some(self.released.lock().await),
+            false => None,
+        };
         let Ok(_permit) = self.permits.clone().acquire_owned().await else {
             return; // semaphore closed — shutting down
         };
 
         let delivered = self.uploader.upload_file(&path).await;
         drop(_permit);
+        drop(_turn);
         drop(_guard);
         match delivered {
-            Ok(()) => {
+            // Every event of it waits over the plan limit: no answer from Cloud.
+            Ok(false) => {}
+            Ok(true) => {
                 tracing::debug!(file = %path.display(), "uploaded");
                 // The owning watcher/sweeper schedules replay separately.
                 // Never await background retries on the fresh-delivery path.
@@ -222,6 +234,22 @@ impl Delivery {
                 )
             }
         }
+    }
+
+    /// Ask about sessions held over the plan limit until one is refused again.
+    /// Returns how long to wait before asking again.
+    async fn probe_held(&self, sd: &Shutdown) -> Duration {
+        while !sd.is_set() {
+            match self.uploader.probe_held().await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(err) => {
+                    tracing::warn!(%err, "could not ask about a session held over the plan limit; asking again soon");
+                    return held::ASK_AGAIN_AFTER_FAILURE;
+                }
+            }
+        }
+        held::ASK_EVERY
     }
 
     /// One globally gated task, tracked by its supervisor-owned caller's
@@ -322,7 +350,7 @@ impl Delivery {
                 return;
             };
             match self.uploader.upload_file(&path).await {
-                Ok(()) => {
+                Ok(_) => {
                     tracing::info!(file = %path.display(), "re-sent a batch an earlier key had refused")
                 }
                 Err(err) => {
@@ -432,6 +460,7 @@ pub async fn sweep(
     let mut next_failed_pass = SystemTime::now();
     let mut next_recovery_pass = SystemTime::now();
     let mut next_probe = SystemTime::now();
+    let mut next_held_probe = SystemTime::now();
     let mut backlog = false;
     let mut replays = tokio::task::JoinSet::new();
 
@@ -464,6 +493,10 @@ pub async fn sweep(
                 // A flush pass: no minimum age, no per-pass cap. This is the
                 // one caller that has explicitly asked to trade the backlog
                 // pacing for latency.
+                //
+                // Held sessions first: any let in are in the spool by the time
+                // it is read. Somebody who has just upgraded is who runs this.
+                next_held_probe = SystemTime::now() + delivery.probe_held(&sd).await;
                 for dir in &dirs {
                     for path in stale_batches(dir, Duration::ZERO, usize::MAX).await {
                         if sd.is_set() {
@@ -477,6 +510,9 @@ pub async fn sweep(
                 retry_parked(&delivery, &failed_dir, &sd, Duration::ZERO).await;
                 delivery.schedule_refused(&mut replays, &sd);
                 break;
+            }
+            if SystemTime::now() >= next_held_probe {
+                next_held_probe = SystemTime::now() + delivery.probe_held(&sd).await;
             }
             // The server accepted a batch after an outage: retry what the
             // outage parked now, not at the next hourly pass, with no minimum
@@ -638,6 +674,50 @@ async fn poll_shutdown(sd: &Shutdown) {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[tokio::test]
+    async fn held_sessions_are_asked_about_hourly_and_sooner_after_a_failure() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let refusal = ResponseTemplate::new(429).set_body_json(serde_json::json!({
+            "error": "plan_session_limit", "accepted": 0, "skipped": 0,
+            "refused": [{"session_id": "s", "expires_at": "2099-01-01T00:00:00Z"}],
+        }));
+        let room = ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({"accepted": 1, "skipped": 0}));
+        let dir = tmpdir("held-pace");
+        let batch = dir.join("s.jsonl");
+        std::fs::write(&batch, "{\"session_id\":\"s\"}\n").unwrap();
+        let delivery = Delivery::new(Arc::new(
+            Uploader::new(server.uri(), "key".into(), dir.clone()).unwrap(),
+        ));
+        let sd = Shutdown::for_test(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        // Nothing waits here: nothing is asked.
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        let answer = async |response: ResponseTemplate| {
+            server.reset().await;
+            Mock::given(method("POST"))
+                .respond_with(response)
+                .mount(&server)
+                .await;
+        };
+        answer(refusal).await;
+        delivery.uploader.upload_file(&batch).await.unwrap();
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        for code in [401, 404, 429, 503] {
+            answer(ResponseTemplate::new(code)).await;
+            let wait = delivery.probe_held(&sd).await;
+            assert_eq!(wait, held::ASK_AGAIN_AFTER_FAILURE, "after a {code}");
+        }
+        // It lost nothing on the way: the session still goes once there is room.
+        answer(room).await;
+        assert_eq!(delivery.probe_held(&sd).await, held::ASK_EVERY);
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn a_flush_redrives_retryable_batches_and_an_accepted_key_resends_refusals() {

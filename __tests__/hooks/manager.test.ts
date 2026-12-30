@@ -760,6 +760,35 @@ describe("hooks/manager", () => {
       );
     });
 
+    it("names the CLAUDE_CONFIG_DIR settings file in the other-scope warning", async () => {
+      const configDir = resolve("/tmp/claude-work");
+      const userSettings = resolve(configDir, "settings.json");
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configDir);
+      try {
+        vi.mocked(existsSync).mockImplementation((p) => p === userSettings);
+        const userHooks = {
+          hooks: {
+            PreToolUse: [{
+              hooks: [{ type: "command", command: "failproofai --hook PreToolUse", timeout: 10000, __failproofai_hook__: true }],
+            }],
+          },
+        };
+        vi.mocked(readFileSync).mockImplementation((p) => {
+          if (p === userSettings) return JSON.stringify(userHooks);
+          return "{}";
+        });
+
+        const { installHooks } = await import("../../src/hooks/manager");
+        await installHooks(["all"], "project");
+
+        const output = vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join("\n");
+        expect(output).toContain(`user (${userSettings})`);
+        expect(output).not.toContain("~/.claude/settings.json");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("fires hooks_installed telemetry with correct properties", async () => {
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(readFileSync).mockReturnValue("{}");

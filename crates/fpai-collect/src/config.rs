@@ -30,6 +30,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::extra_paths::ExtraPath;
+
 /// The hosted ingest endpoint. A COMPLETE endpoint including its path, not a
 /// base to join onto — a self-hoster replaces the whole value with one of
 /// their own.
@@ -423,6 +425,12 @@ pub struct CollectorConfig {
     pub own_spool_dir: PathBuf,
     /// Batches the server rejected, parked for retry.
     pub failed_dir: PathBuf,
+    /// Extra capture paths discovered on this machine rather than configured
+    /// by the operator, keyed by harness. The daemon fills this in when it
+    /// loads the config — today, Claude Code profiles whose hooks are
+    /// installed — so a running collector notices a new profile on the same
+    /// comparison that notices a config edit.
+    pub discovered_extra_paths: BTreeMap<String, Vec<ExtraPath>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -567,6 +575,7 @@ pub fn load(home: &Path) -> Result<CollectorConfig, ConfigError> {
         spool_dirs,
         own_spool_dir,
         failed_dir,
+        discovered_extra_paths: BTreeMap::new(),
     })
 }
 
@@ -1012,6 +1021,29 @@ mod extra_path_settings_tests {
         )
         .unwrap();
         assert_eq!(load(d.path()).unwrap(), before);
+    }
+
+    /// A discovered Claude Code profile must change the compared
+    /// `CollectorConfig` too, or a new profile would be collected only after
+    /// an unrelated restart.
+    #[test]
+    fn a_discovered_profile_changes_the_collector_config() {
+        let _env = crate::test_env::lock_env();
+        let d = home_with(r#"{"collector":{"sessions":true}}"#);
+        let before = load(d.path()).unwrap();
+        let mut after = before.clone();
+        after.discovered_extra_paths.insert(
+            "claude".to_string(),
+            vec![ExtraPath {
+                label: "claude-work".to_string(),
+                path: PathBuf::from("/home/u/.claude-work/projects"),
+            }],
+        );
+        assert_ne!(
+            before, after,
+            "a discovered profile did not change CollectorConfig, so a running \
+             daemon would never cycle for it"
+        );
     }
 
     // ── agents.selected ─────────────────────────────────────────────────────

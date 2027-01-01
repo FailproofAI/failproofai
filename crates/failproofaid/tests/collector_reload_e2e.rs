@@ -137,6 +137,11 @@ fn spawn_daemon_with(home: &Path, env: &[(&str, &str)]) -> DaemonGuard {
         .env("FAILPROOFAI_TELEMETRY_DISABLED", "1")
         // Short so the test is not paced by the 5s production default.
         .env("FAILPROOFAI_COLLECTOR_CONFIG_POLL_MS", "500")
+        // The developer's own Claude profile must not leak into the scratch
+        // home these tests point HOME at.
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CLAUDE_PROJECTS_PATH")
+        .env_remove("FAILPROOFAI_CLAUDE_EXTRA_PATHS")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -381,6 +386,55 @@ fn an_extra_capture_path_added_by_hand_is_registered_without_a_restart() {
     // says the entry was parsed and not rejected.
     daemon.wait_for("also capturing", 1, Duration::from_secs(20));
     daemon.wait_for("collector started", 2, Duration::from_secs(20));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A Claude Code profile with our hooks installed is collected without a
+/// restart, even though the daemon never sees the terminal's
+/// `CLAUDE_CONFIG_DIR`.
+///
+/// The daemon's service environment carries no `CLAUDE_CONFIG_DIR`, and one
+/// variable could only name one profile anyway. The profile is discovered from
+/// the home scan / agent roster, and the collector manager notices the new
+/// profile on the same config comparison that notices a hand-edited file.
+#[test]
+fn a_claude_profile_with_hooks_is_collected_without_a_restart() {
+    let home = unique_home("claude-profile");
+    make_home(&home, "a-key");
+    let cfg = home.join("config.json");
+    let base = std::fs::read_to_string(&cfg)
+        .unwrap()
+        .replace(r#""sessions":false"#, r#""sessions":true"#);
+    std::fs::write(&cfg, &base).unwrap();
+
+    let daemon = spawn_daemon(&home);
+    daemon.wait_for("collector started", 1, Duration::from_secs(20));
+    assert!(
+        !daemon.stderr().contains("claude: also capturing"),
+        "no profile exists yet:\n{}",
+        daemon.stderr()
+    );
+
+    let profile = home.join(".claude-work");
+    std::fs::create_dir_all(profile.join("projects")).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        r#"{"hooks":{"PreToolUse":[{"hooks":[{"command":"failproofai --hook PreToolUse"}]}]}}"#,
+    )
+    .unwrap();
+
+    daemon.wait_for(
+        "collector configuration changed; cycling the collector",
+        1,
+        Duration::from_secs(20),
+    );
+    daemon.wait_for("claude: also capturing", 1, Duration::from_secs(20));
+    daemon.wait_for("collector started", 2, Duration::from_secs(20));
+    let log = daemon.stderr();
+    assert!(
+        log.contains(&profile.join("projects").display().to_string()),
+        "the profile's projects folder was not registered:\n{log}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 

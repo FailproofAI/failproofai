@@ -31,6 +31,7 @@ fn binary_path() -> &'static str {
 
 /// Every variable that moves a source's root or the credential.
 const ROOT_OVERRIDES: &[&str] = &[
+    "CLAUDE_CONFIG_DIR",
     "CLAUDE_PROJECTS_PATH",
     "CODEX_HOME",
     "COPILOT_HOME",

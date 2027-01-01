@@ -16,6 +16,7 @@ mod telemetry;
 mod test_env;
 mod worker;
 
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -939,7 +940,41 @@ fn apply_backfill(request: backfill::Request) {
 /// a healthy collector and rebuild it from the same bytes a tick later.
 fn current_collector_config() -> Option<fpai_collect::CollectorConfig> {
     let home = paths::failproofai_home().ok()?;
-    fpai_collect::config::load(&home).ok()
+    let mut cfg = fpai_collect::config::load(&home).ok()?;
+    cfg.discovered_extra_paths = discovered_extra_paths(&home);
+    Some(cfg)
+}
+
+/// Claude Code profiles with our hooks installed, as labelled extra paths.
+///
+/// The daemon is started by systemd/launchd and never sees the terminal's
+/// `CLAUDE_CONFIG_DIR`, and one variable can only name one profile. The agent
+/// roster already tracks every profile whose hooks are installed, so the
+/// collector reads that (plus the conventional `~/.claude-<name>` siblings)
+/// and adds each profile's `projects` folder beside the default root.
+fn discovered_extra_paths(
+    failproofai_home: &std::path::Path,
+) -> BTreeMap<String, Vec<fpai_collect::ExtraPath>> {
+    let mut out = BTreeMap::new();
+    let Some(os_home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+        return out;
+    };
+    let roster = failproofai_home.join("agents").join("roster.json");
+    let profiles = agent_roster::hooked_claude_profiles(&os_home, &roster);
+    if profiles.is_empty() {
+        return out;
+    }
+    out.insert(
+        "claude".to_string(),
+        profiles
+            .into_iter()
+            .map(|profile| fpai_collect::ExtraPath {
+                label: profile.label,
+                path: profile.projects_dir,
+            })
+            .collect(),
+    );
+    out
 }
 
 /// Called only with no collector running. Failure keeps delivery off: starting
@@ -1379,15 +1414,30 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
                                 reserved: &[String]|
          -> Vec<fpai_collect::ExtraPath> {
             let entries = settings.extra_paths_for(harness);
-            if entries.is_empty() {
+            let discovered = cfg
+                .discovered_extra_paths
+                .get(harness)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            if entries.is_empty() && discovered.is_empty() {
                 return Vec::new();
             }
-            let resolved = fpai_collect::extra_paths::resolve_reserving(
-                &entries,
-                defaults,
-                reserved,
-                home_dir.as_deref(),
-            );
+            let resolved = if discovered.is_empty() {
+                fpai_collect::extra_paths::resolve_reserving(
+                    &entries,
+                    defaults,
+                    reserved,
+                    home_dir.as_deref(),
+                )
+            } else {
+                fpai_collect::extra_paths::resolve_with_discovered(
+                    &entries,
+                    discovered,
+                    defaults,
+                    reserved,
+                    home_dir.as_deref(),
+                )
+            };
             for bad in &resolved.rejected {
                 tracing::warn!(
                     "ignoring extra path {:?} for {harness}: {}",
@@ -1805,10 +1855,20 @@ fn collector_tasks(config: Option<fpai_collect::CollectorConfig>) -> Vec<fpai_co
 ///
 /// `CLAUDE_PROJECTS_PATH` overrides it, matching the env var the TypeScript
 /// side already honours, so a machine that has moved the directory is captured
-/// by both halves rather than one.
+/// by both halves rather than one. Otherwise `CLAUDE_CONFIG_DIR/projects` when
+/// the daemon's own environment sets it, else `~/.claude/projects`. The
+/// daemon's service environment normally carries no `CLAUDE_CONFIG_DIR`; the
+/// other profiles are discovered from the agent roster instead.
 fn claude_projects_root() -> std::path::PathBuf {
     if let Some(p) = std::env::var_os("CLAUDE_PROJECTS_PATH") {
         return std::path::PathBuf::from(p);
+    }
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR") {
+        let dir = dir.to_string_lossy();
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return std::path::PathBuf::from(trimmed).join("projects");
+        }
     }
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
@@ -2649,6 +2709,16 @@ mod tests {
     /// The task names `collector_tasks` builds for `config` (the body of
     /// config.json), in a scratch home whose Hermes root holds `profiles`.
     fn task_names(config: &str, profiles: &[&str]) -> Vec<String> {
+        task_names_with_home(config, profiles, |_| {})
+    }
+
+    /// As `task_names`, with a callback that populates the scratch user home
+    /// before the collector is built.
+    fn task_names_with_home(
+        config: &str,
+        profiles: &[&str],
+        setup_home: impl FnOnce(&std::path::Path),
+    ) -> Vec<String> {
         let _env = crate::test_env::lock_env();
         let base = std::env::temp_dir().join(format!(
             "failproofaid-tasks-{}-{}",
@@ -2662,9 +2732,11 @@ mod tests {
         let home = base.join("home");
         let hermes = home.join(".hermes");
         std::fs::create_dir_all(&fp).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
         for profile in profiles {
             std::fs::create_dir_all(hermes.join("profiles").join(profile)).unwrap();
         }
+        setup_home(&home);
         let creds = fp.join("credentials.json");
         std::fs::write(
             &creds,
@@ -2683,6 +2755,8 @@ mod tests {
             .collect();
         cleared.push("FAILPROOFAI_INGEST_KEY".into());
         cleared.push("FAILPROOFAI_INGEST_URL".into());
+        cleared.push("CLAUDE_CONFIG_DIR".into());
+        cleared.push("CLAUDE_PROJECTS_PATH".into());
         let names = {
             let _vars = EnvGuard::new(
                 &[
@@ -2699,6 +2773,16 @@ mod tests {
         };
         std::fs::remove_dir_all(&base).ok();
         names
+    }
+
+    fn write_hooked_claude_profile(home: &std::path::Path, dir: &str) {
+        let profile = home.join(dir);
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(
+            profile.join("settings.json"),
+            r#"{"hooks":{"PreToolUse":[{"hooks":[{"command":"failproofai --hook PreToolUse"}]}]}}"#,
+        )
+        .unwrap();
     }
 
     /// `config.json` with session capture on, an extra path for each of
@@ -2772,6 +2856,115 @@ mod tests {
             again.sort();
             assert_eq!(again, expected, "agents = {agents}");
         }
+    }
+
+    #[test]
+    fn a_hooked_claude_profile_is_collected_as_a_labelled_extra_path() {
+        let names = task_names_with_home(&config_with_agents(None), &[], |home| {
+            write_hooked_claude_profile(home, ".claude-work");
+        });
+        assert_eq!(count(&names, "claude:claude-work"), 1, "{names:?}");
+        assert_eq!(
+            count(&names, "claude-subagent:claude-work"),
+            1,
+            "subagent transcripts share the profile's root: {names:?}"
+        );
+    }
+
+    #[test]
+    fn a_claude_profile_already_added_with_add_path_is_not_collected_twice() {
+        let config = config_with_agents(None).replace(
+            r#""claude":{"extra_paths":["work=/srv/work"]}"#,
+            r#""claude":{"extra_paths":["work=~/.claude-work/projects"]}"#,
+        );
+        let names = task_names_with_home(&config, &[], |home| {
+            write_hooked_claude_profile(home, ".claude-work");
+        });
+        assert_eq!(count(&names, "claude:work"), 1, "{names:?}");
+        assert_eq!(count(&names, "claude-subagent:work"), 1, "{names:?}");
+        assert_eq!(
+            count(&names, "claude:claude-work"),
+            0,
+            "the discovered profile overlaps the configured path: {names:?}"
+        );
+        assert_eq!(count(&names, "claude-subagent:claude-work"), 0);
+    }
+
+    #[test]
+    fn a_hooked_claude_profile_respects_collection_off() {
+        let setup = |home: &std::path::Path| write_hooked_claude_profile(home, ".claude-work");
+        let global_off =
+            config_with_agents(None).replace(r#""sessions":true"#, r#""sessions":false"#);
+        let names = task_names_with_home(&global_off, &[], setup);
+        assert_eq!(count(&names, "claude"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude:claude-work"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude-subagent:claude-work"), 0, "{names:?}");
+
+        let per_agent_off = config_with_agents(None).replace(
+            r#""sessions":true"#,
+            r#""sessions":true,"agents":{"claude":{"sessions":false}}"#,
+        );
+        let names = task_names_with_home(&per_agent_off, &[], setup);
+        assert_eq!(count(&names, "claude"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude:claude-work"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude-subagent:claude-work"), 0, "{names:?}");
+
+        let unselected = config_with_agents(Some(r#"{"selected":["codex"]}"#));
+        let names = task_names_with_home(&unselected, &[], setup);
+        assert_eq!(count(&names, "claude"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude:claude-work"), 0, "{names:?}");
+        assert_eq!(count(&names, "claude-subagent:claude-work"), 0, "{names:?}");
+    }
+
+    #[test]
+    fn claude_projects_root_honours_claude_config_dir_and_projects_path() {
+        let _env = crate::test_env::lock_env();
+        let base = std::env::temp_dir().join(format!(
+            "failproofaid-claude-root-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = base.join("home");
+        let work = base.join("work");
+        let custom = base.join("custom");
+        {
+            let _vars = EnvGuard::new(
+                &[
+                    ("HOME", home.as_path()),
+                    ("CLAUDE_CONFIG_DIR", work.as_path()),
+                ],
+                &["CLAUDE_PROJECTS_PATH".to_string()],
+            );
+            assert_eq!(claude_projects_root(), work.join("projects"));
+        }
+        {
+            let _vars = EnvGuard::new(
+                &[
+                    ("HOME", home.as_path()),
+                    ("CLAUDE_CONFIG_DIR", std::path::Path::new("   ")),
+                ],
+                &["CLAUDE_PROJECTS_PATH".to_string()],
+            );
+            assert_eq!(
+                claude_projects_root(),
+                home.join(".claude").join("projects")
+            );
+        }
+        {
+            let _vars = EnvGuard::new(
+                &[
+                    ("HOME", home.as_path()),
+                    ("CLAUDE_CONFIG_DIR", work.as_path()),
+                    ("CLAUDE_PROJECTS_PATH", custom.as_path()),
+                ],
+                &[],
+            );
+            assert_eq!(claude_projects_root(), custom);
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

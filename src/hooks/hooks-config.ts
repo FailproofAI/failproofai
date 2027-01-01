@@ -16,11 +16,49 @@ export function configuredCustomPolicyPaths(
   return config.customPoliciesPaths ?? (config.customPoliciesPath ? [config.customPoliciesPath] : []);
 }
 
+/**
+ * True for a parsed config that is a JSON object. A file holding `null`, an
+ * array or a bare string is valid JSON but not a config; reading a key off
+ * `null` threw on every hook, so every tool call was denied as fail-closed,
+ * where a file that fails to parse is only warned about and ignored.
+ */
+function isConfigObject(value: unknown): value is Partial<HooksConfig> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * The strings in a list key, or `undefined` when the key is not a list.
+ * Spreading an object (`"enabledPolicies": {}`) threw "is not iterable", and a
+ * path that is not a string threw in `path.resolve`, both on every hook.
+ */
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : undefined;
+}
+
+/**
+ * A scope's explicit policy paths: `customPoliciesPaths` (a list, or the single
+ * string the loader also takes), else the legacy `customPoliciesPath`. A value
+ * of any other type counts as not set, so the next scope's paths apply.
+ */
+function explicitPolicyPaths(scope: Partial<HooksConfig>): string[] | undefined {
+  const paths: unknown = scope.customPoliciesPaths;
+  const path: unknown = scope.customPoliciesPath;
+  if (typeof paths === "string") return [paths];
+  if (Array.isArray(paths)) return stringList(paths);
+  if (typeof path === "string") return [path];
+  return undefined;
+}
+
 function readConfigAt(path: string): Partial<HooksConfig> {
   if (!existsSync(path)) return {};
   try {
     const raw = readFileSync(path, "utf8");
-    return JSON.parse(raw) as Partial<HooksConfig>;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isConfigObject(parsed)) {
+      hookLogWarn(`ignoring config at ${path}: expected a JSON object`);
+      return {};
+    }
+    return parsed;
   } catch (err) {
     hookLogWarn(`failed to parse config at ${path}: ${err instanceof Error ? err.message : String(err)}`);
     return {};
@@ -78,9 +116,9 @@ export function readMergedHooksConfig(cwd?: string): HooksConfig {
 
   // enabledPolicies: union + dedup
   const enabledSet = new Set<string>([
-    ...(project.enabledPolicies ?? []),
-    ...(local.enabledPolicies ?? []),
-    ...(global_.enabledPolicies ?? []),
+    ...(stringList(project.enabledPolicies) ?? []),
+    ...(stringList(local.enabledPolicies) ?? []),
+    ...(stringList(global_.enabledPolicies) ?? []),
   ]);
 
   // policyParams: per-policy, first scope wins
@@ -97,19 +135,13 @@ export function readMergedHooksConfig(cwd?: string): HooksConfig {
   // Explicit custom policy paths: first scope defining either the current
   // array form or the legacy singular form wins.
   const customPoliciesPaths = [project, local, global_]
-    .map((scope) =>
-      scope.customPoliciesPaths !== undefined
-        ? scope.customPoliciesPaths
-        : scope.customPoliciesPath !== undefined
-          ? [scope.customPoliciesPath]
-          : undefined,
-    )
+    .map(explicitPolicyPaths)
     .find((paths) => paths !== undefined);
 
   const disabledCustomPolicies = new Set<string>([
-    ...(project.disabledCustomPolicies ?? []),
-    ...(local.disabledCustomPolicies ?? []),
-    ...(global_.disabledCustomPolicies ?? []),
+    ...(stringList(project.disabledCustomPolicies) ?? []),
+    ...(stringList(local.disabledCustomPolicies) ?? []),
+    ...(stringList(global_.disabledCustomPolicies) ?? []),
   ]);
 
   const customPoliciesEnabled =
@@ -139,7 +171,12 @@ export function readHooksConfig(): HooksConfig {
   }
   try {
     const raw = readFileSync(configPath, "utf8");
-    return JSON.parse(raw) as HooksConfig;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isConfigObject(parsed)) {
+      hookLogWarn(`ignoring config at ${configPath}: expected a JSON object`);
+      return { enabledPolicies: [] };
+    }
+    return parsed as HooksConfig;
   } catch (err) {
     hookLogWarn(`failed to parse config at ${configPath}: ${err instanceof Error ? err.message : String(err)}`);
     return { enabledPolicies: [] };
@@ -179,7 +216,12 @@ export function readScopedHooksConfig(scope: HookScope, cwd?: string): HooksConf
   }
   try {
     const raw = readFileSync(configPath, "utf8");
-    return JSON.parse(raw) as HooksConfig;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isConfigObject(parsed)) {
+      hookLogWarn(`ignoring config at ${configPath}: expected a JSON object`);
+      return { enabledPolicies: [] };
+    }
+    return parsed as HooksConfig;
   } catch (err) {
     hookLogWarn(`failed to parse config at ${configPath}: ${err instanceof Error ? err.message : String(err)}`);
     return { enabledPolicies: [] };

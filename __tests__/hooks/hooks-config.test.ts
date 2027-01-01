@@ -48,6 +48,13 @@ describe("hooks/hooks-config", () => {
       const config = readHooksConfig();
       expect(config).toEqual({ enabledPolicies: [] });
     });
+
+    it.each(["null", "[]", '"block-sudo"'])("returns empty enabledPolicies for a file holding %s", async (raw) => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue(raw);
+      const { readHooksConfig } = await import("../../src/hooks/hooks-config");
+      expect(readHooksConfig()).toEqual({ enabledPolicies: [] });
+    });
   });
 
   describe("writeHooksConfig", () => {
@@ -231,6 +238,71 @@ describe("hooks/hooks-config", () => {
       const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
       const config = readMergedHooksConfig(CWD);
       expect(config.policyParams).toBeUndefined();
+    });
+
+    describe("a config file of the wrong shape", () => {
+      function mockRawFiles(files: Record<string, string>): void {
+        vi.mocked(existsSync).mockImplementation((p) => String(p) in files);
+        vi.mocked(readFileSync).mockImplementation((p) => {
+          const key = String(p);
+          if (key in files) return files[key];
+          throw new Error("ENOENT");
+        });
+      }
+
+      it.each(["null", "[]", '"block-sudo"', "42", "true"])(
+        "ignores a project file holding %s and keeps the other scopes",
+        async (raw) => {
+          mockRawFiles({
+            [projectPath]: raw,
+            [globalPath]: JSON.stringify({ enabledPolicies: ["block-sudo"], customPoliciesPath: "/global/hooks.js" }),
+          });
+          const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+          const config = readMergedHooksConfig(CWD);
+          expect(config.enabledPolicies).toEqual(["block-sudo"]);
+          expect(config.customPoliciesPaths).toEqual(["/global/hooks.js"]);
+        },
+      );
+
+      it("ignores enabledPolicies and disabledCustomPolicies that are not lists", async () => {
+        mockRawFiles({
+          [projectPath]: JSON.stringify({ enabledPolicies: { "block-sudo": true }, disabledCustomPolicies: {} }),
+          [localPath]: JSON.stringify({ enabledPolicies: "block-rm-rf" }),
+          [globalPath]: JSON.stringify({ enabledPolicies: ["sanitize-jwt"], disabledCustomPolicies: ["custom:/a.js:rule"] }),
+        });
+        const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+        const config = readMergedHooksConfig(CWD);
+        expect(config.enabledPolicies).toEqual(["sanitize-jwt"]);
+        expect(config.disabledCustomPolicies).toEqual(["custom:/a.js:rule"]);
+      });
+
+      it("drops entries that are not strings from the list keys", async () => {
+        mockRawFiles({
+          [projectPath]: JSON.stringify({
+            enabledPolicies: ["block-sudo", 7, null, { name: "x" }],
+            customPoliciesPaths: ["/project/a.js", 5],
+          }),
+        });
+        const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+        const config = readMergedHooksConfig(CWD);
+        expect(config.enabledPolicies).toEqual(["block-sudo"]);
+        expect(config.customPoliciesPaths).toEqual(["/project/a.js"]);
+      });
+
+      it("treats a customPoliciesPath that is not a string as unset", async () => {
+        mockRawFiles({
+          [projectPath]: JSON.stringify({ customPoliciesPath: 5 }),
+          [globalPath]: JSON.stringify({ customPoliciesPath: "/global/hooks.js" }),
+        });
+        const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+        expect(readMergedHooksConfig(CWD).customPoliciesPaths).toEqual(["/global/hooks.js"]);
+      });
+
+      it("still accepts a single string in customPoliciesPaths", async () => {
+        mockRawFiles({ [projectPath]: JSON.stringify({ customPoliciesPaths: "/project/hooks.js" }) });
+        const { readMergedHooksConfig } = await import("../../src/hooks/hooks-config");
+        expect(readMergedHooksConfig(CWD).customPoliciesPaths).toEqual(["/project/hooks.js"]);
+      });
     });
   });
 
@@ -419,6 +491,13 @@ describe("hooks/hooks-config", () => {
       const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
       const config = readScopedHooksConfig("project", "/tmp/proj");
       expect(config).toEqual({ enabledPolicies: [] });
+    });
+
+    it("returns empty config when the scope file holds null", async () => {
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFileSync).mockReturnValue("null");
+      const { readScopedHooksConfig } = await import("../../src/hooks/hooks-config");
+      expect(readScopedHooksConfig("project", "/tmp/proj")).toEqual({ enabledPolicies: [] });
     });
 
     it("reads from user scope (global path)", async () => {

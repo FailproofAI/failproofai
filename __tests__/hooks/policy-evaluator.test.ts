@@ -6,7 +6,8 @@ vi.mock("../../src/hooks/hook-telemetry", () => ({
   flushHookTelemetry: vi.fn(() => Promise.resolve()),
 }));
 
-import { evaluatePolicies } from "../../src/hooks/policy-evaluator";
+import { evaluatePolicies, packPolicyParamKey, readPackPolicyParams } from "../../src/hooks/policy-evaluator";
+import { CORE_SOURCE } from "../../src/hooks/pack-store";
 import { registerPolicy, clearPolicies } from "../../src/hooks/policy-registry";
 import { trackHookEvent } from "../../src/hooks/hook-telemetry";
 
@@ -708,6 +709,84 @@ describe("hooks/policy-evaluator", () => {
       await expect(
         evaluatePolicies("PreToolUse", { tool_name: "Bash" }, undefined, config),
       ).resolves.not.toThrow();
+    });
+
+    describe("a policyParams entry that is not an object", () => {
+      // policies-config.json is hand-edited and read without a schema. Merging
+      // an entry over a schema ran `key in "yes"`, which throws outside the
+      // per-policy try, so every hook event the policy matched failed closed.
+      const schema = {
+        allowPatterns: { type: "string[]" as const, description: "d", default: [] },
+      };
+      const bashLs = { tool_name: "Bash", tool_input: { command: "ls" } };
+
+      it("counts as unset, so the schema defaults apply instead of failing closed", async () => {
+        let capturedParams: unknown = null;
+        registerPolicy("block-sudo", "d", async (ctx) => {
+          capturedParams = ctx.params;
+          return { decision: "allow" };
+        }, { events: ["PreToolUse"] }, 0, schema);
+
+        for (const value of ["yes", 5, true]) {
+          capturedParams = null;
+          const result = await evaluatePolicies("PreToolUse", bashLs, undefined, {
+            enabledPolicies: ["block-sudo"],
+            policyParams: { "block-sudo": value },
+          } as never);
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toBe("");
+          expect(capturedParams).toEqual({ allowPatterns: [] });
+        }
+      });
+
+      it("falls through to the next key the lookup reads", async () => {
+        let capturedParams: unknown = null;
+        registerPolicy("block-sudo", "d", async (ctx) => {
+          capturedParams = ctx.params;
+          return { decision: "allow" };
+        }, { events: ["PreToolUse"] }, 0, schema);
+
+        await evaluatePolicies("PreToolUse", bashLs, undefined, {
+          enabledPolicies: ["block-sudo"],
+          policyParams: { "failproofai/block-sudo": "yes", "block-sudo": { allowPatterns: ["sudo id"] } },
+        } as never);
+        expect(capturedParams).toEqual({ allowPatterns: ["sudo id"] });
+      });
+
+      it("does the same for a pack policy, on the evaluator's and the dashboard's read", async () => {
+        let capturedParams: unknown = null;
+        registerPolicy(`pack/${CORE_SOURCE}@1.0.0/block-sudo`, "d", async (ctx) => {
+          capturedParams = ctx.params;
+          return { decision: "allow" };
+        }, { events: ["PreToolUse"] }, 0, schema);
+        const policyParams = {
+          [packPolicyParamKey(CORE_SOURCE, "block-sudo")]: "yes",
+          "failproofai/block-sudo": 5,
+          "block-sudo": { allowPatterns: ["sudo id"] },
+        };
+
+        const result = await evaluatePolicies("PreToolUse", bashLs, undefined, {
+          enabledPolicies: [],
+          policyParams,
+        } as never);
+        expect(result.exitCode).toBe(0);
+        expect(capturedParams).toEqual({ allowPatterns: ["sudo id"] });
+        expect(readPackPolicyParams({ "block-sudo": "yes" } as never, CORE_SOURCE, "block-sudo")).toBeUndefined();
+      });
+
+      it("is not handed to a policy that declares no schema", async () => {
+        let captured: unknown = null;
+        registerPolicy("failproofai/no-schema-3", "d", async (ctx) => {
+          captured = ctx.params;
+          return { decision: "allow" };
+        }, { events: ["PreToolUse"] });
+
+        await evaluatePolicies("PreToolUse", { tool_name: "Bash" }, undefined, {
+          enabledPolicies: [],
+          policyParams: { "no-schema-3": ["threshold"] },
+        } as never);
+        expect(captured).toEqual({});
+      });
     });
 
     it("flat policyParams key only matches default-namespace policies (not custom/myorg)", async () => {

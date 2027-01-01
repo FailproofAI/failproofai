@@ -117,7 +117,7 @@ export function readPackPolicyParams(
 ): Record<string, unknown> | undefined {
   if (!policyParams) return undefined;
   const qualified = policyParams[packPolicyParamKey(packId, policyName)];
-  if (qualified) return qualified;
+  if (isParamsObject(qualified)) return qualified;
   // Case-insensitively: the id reaches here from a manifest and from a source
   // somebody typed, and GitHub treats `failproofai/policies` and
   // `FailproofAI/policies` as one repository.
@@ -126,9 +126,24 @@ export function readPackPolicyParams(
     // namespaced `failproofai/<name>` before the bare name. Without the first, a
     // machine that saved `policyParams["failproofai/block-sudo"]` kept its
     // allowance until the pack replaced the builtin, then silently lost it.
-    return policyParams[`${DEFAULT_POLICY_NAMESPACE}/${policyName}`] ?? policyParams[policyName];
+    const namespaced = policyParams[`${DEFAULT_POLICY_NAMESPACE}/${policyName}`];
+    if (isParamsObject(namespaced)) return namespaced;
+    const bare = policyParams[policyName];
+    return isParamsObject(bare) ? bare : undefined;
   }
   return undefined;
+}
+
+/**
+ * True for a `policyParams` entry that is a JSON object. The config file is
+ * hand-edited and read without a schema, so an entry can be `"yes"`, `5` or
+ * `true`. Evaluation reads it with `key in`, which throws on anything that is
+ * not an object, outside the per-policy try: every hook event the policy
+ * matched was then denied as fail-closed. Any other value counts as not set,
+ * so the next key in the lookup, else the schema defaults, applies.
+ */
+function isParamsObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 
@@ -149,7 +164,7 @@ function getConfigParamsFor(
 ): Record<string, unknown> | undefined {
   if (!config?.policyParams) return undefined;
   const canonicalParams = config.policyParams[canonicalName];
-  if (canonicalParams) return canonicalParams;
+  if (isParamsObject(canonicalParams)) return canonicalParams;
 
   // A pack policy: qualified key, then the bare name for our pack only. Shared
   // with the dashboard's read side rather than restated, so what is displayed
@@ -161,7 +176,8 @@ function getConfigParamsFor(
 
   const defaultPrefix = `${DEFAULT_POLICY_NAMESPACE}/`;
   if (!canonicalName.startsWith(defaultPrefix)) return undefined;
-  return config.policyParams[canonicalName.slice(defaultPrefix.length)];
+  const flatParams = config.policyParams[canonicalName.slice(defaultPrefix.length)];
+  return isParamsObject(flatParams) ? flatParams : undefined;
 }
 
 const HARD: { authority: "hard"; reviewedBy: string[] } = { authority: "hard", reviewedBy: [] };

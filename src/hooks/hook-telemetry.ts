@@ -17,13 +17,20 @@ const CAPTURE_URL = "https://us.i.posthog.com/capture/";
  * In-flight telemetry POSTs. The hook binary is short-lived — `bin/failproofai.mjs`
  * calls `process.exit()` the moment `handleHookEvent` returns, which kills any
  * fetch that a caller fired with `void trackHookEvent(...)` (i.e. did not await).
- * We track every send here so `flushHookTelemetry()` can await them all at the
- * process-exit boundary, making delivery reliable regardless of whether the
- * individual call site awaited. Without this, un-awaited events (custom_hooks_loaded,
+ * We track every send here so `flushHookTelemetry()` can wait for them all, within
+ * its budget, at the process-exit boundary, regardless of whether the individual
+ * call site awaited. Without this, un-awaited events (custom_hooks_loaded,
  * convention_policies_loaded, the *_error events) are dropped on the common
  * allow path, since no trailing await holds the event loop open.
  */
 const pending = new Set<Promise<void>>();
+
+/**
+ * The most a hook's answer may wait on telemetry, for all its sends together.
+ * The verdict is written after the flush, so an endpoint that accepts and never
+ * answers would otherwise hold every tool call for the 5s send timeout.
+ */
+export const TELEMETRY_FLUSH_BUDGET_MS = 1_000;
 
 async function sendEvent(
   distinctId: string,
@@ -75,16 +82,31 @@ export async function trackHookEvent(
 }
 
 /**
- * Await every in-flight telemetry POST. Call this immediately before
- * `process.exit()` on any short-lived path so `void trackHookEvent(...)` events
- * are delivered instead of being cut off by the exit. No-op (resolves instantly)
- * when nothing is pending. Never throws — `sendEvent` swallows its own errors.
+ * Await every in-flight telemetry POST, for at most `TELEMETRY_FLUSH_BUDGET_MS`
+ * in total. Call this immediately before `process.exit()` on any short-lived path
+ * so `void trackHookEvent(...)` events are delivered instead of being cut off by
+ * the exit; a send still unanswered when the budget runs out is abandoned. No-op
+ * (resolves instantly) when nothing is pending. Never throws — `sendEvent`
+ * swallows its own errors.
  */
 export async function flushHookTelemetry(): Promise<void> {
-  // Loop in case a settling promise's `.finally` races a newly-added send;
-  // in practice one pass suffices because no send spawns another.
-  while (pending.size > 0) {
-    await Promise.allSettled([...pending]);
+  if (pending.size === 0) return;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve();
+    }, TELEMETRY_FLUSH_BUDGET_MS);
+  });
+  try {
+    // Loop in case a settling promise's `.finally` races a newly-added send;
+    // in practice one pass suffices because no send spawns another.
+    while (pending.size > 0 && !expired) {
+      await Promise.race([Promise.allSettled([...pending]), deadline]);
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 

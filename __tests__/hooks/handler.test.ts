@@ -1148,6 +1148,28 @@ describe("hooks/handler", () => {
       );
     });
 
+    it.each(["deny", "instruct"] as const)(
+      "returns the %s verdict without waiting on its telemetry send",
+      async (decision) => {
+        const { evaluatePolicies } = await import("../../src/hooks/policy-evaluator");
+        vi.mocked(evaluatePolicies).mockResolvedValueOnce({
+          exitCode: 0,
+          stdout: "verdict",
+          stderr: "",
+          policyName: "block-sudo",
+          reason: "blocked",
+          decision,
+        });
+        mockStdin(JSON.stringify({ tool_name: "Bash" }));
+        const { trackHookEvent } = await import("../../src/hooks/hook-telemetry");
+        // Never settles: only the bounded flush may wait on a send.
+        vi.mocked(trackHookEvent).mockReturnValueOnce(new Promise<void>(() => {}));
+
+        await expect(handleHookEvent("PreToolUse")).resolves.toBe(0);
+        expect(process.stdout.write).toHaveBeenCalledWith("verdict");
+      },
+    );
+
     it("does not fire telemetry for allow decisions", async () => {
       mockStdin();
       const { trackHookEvent } = await import("../../src/hooks/hook-telemetry");

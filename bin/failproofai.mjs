@@ -272,10 +272,9 @@ if (hookIdx >= 0) {
     // handles an unreachable daemon, so the one path whose entire job is to fail
     // closed failed open instead.
     //
-    // Emitted BEFORE any telemetry: `flushHookTelemetry` loops until its queue
-    // drains and is not bounded, so draining first meant a stuck send could hold
-    // the verdict back indefinitely — and a verdict that arrives after the agent
-    // has moved on is the same as no verdict.
+    // Emitted BEFORE any telemetry is waited on (`awaitTelemetryFlush: false`):
+    // the flush is bounded, but this path has already failed once and nothing
+    // should hold its verdict back.
     const reason =
       "failproofai could not evaluate this call and is failing closed. " +
       `Check the failproofai installation (\`failproofai config\`). Underlying error: ${msg}`;
@@ -289,6 +288,7 @@ if (hookIdx >= 0) {
       const { evaluateHookEvent } = await import("../src/hooks/handler");
       const forced = await evaluateHookEvent(eventType, cli, "", {
         forceDecision: { decision: "deny", reason },
+        awaitTelemetryFlush: false,
       });
       if (forced.stdout) process.stdout.write(forced.stdout);
       if (forced.stderr) process.stderr.write(forced.stderr);
@@ -321,16 +321,17 @@ if (hookIdx >= 0) {
     if (!emitted) console.error(`Unexpected error: ${msg}`);
     else console.error(`[failproofai] failing closed: ${msg}`);
 
-    await track("hook_dispatch_error", {
-      event_type: eventType,
-      cli,
-      error_type: err instanceof Error ? err.name : "unknown",
-    });
-    // handleHookEvent threw before its own flush ran, so any events it fired
-    // with `void trackHookEvent(...)` are still in flight — drain them (plus the
-    // hook_dispatch_error above) before exiting so they aren't dropped.
+    // The agent waits for this process to exit, so the send is not awaited on
+    // its own: the bounded flush covers it, plus anything handleHookEvent fired
+    // before it threw.
     try {
-      const { flushHookTelemetry } = await import("../src/hooks/hook-telemetry");
+      const { trackHookEvent, flushHookTelemetry } = await import("../src/hooks/hook-telemetry");
+      const { getInstanceId } = await import("../lib/telemetry-id");
+      trackHookEvent(getInstanceId(), "hook_dispatch_error", {
+        event_type: eventType,
+        cli,
+        error_type: err instanceof Error ? err.name : "unknown",
+      }).catch(() => {});
       await flushHookTelemetry();
     } catch {}
     // `exitAfterFlush`, not a bare `process.exit`: this was the one exit in

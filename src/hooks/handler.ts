@@ -1622,21 +1622,12 @@ export async function evaluateHookEvent(
           param_keys_overridden: paramKeysOverridden,
           ...jevTelemetry(result.twoTier?.activity),
         });
-        // Deny/instruct is exactly the response the daemon's warm worker
-        // needs to return fast — a live network POST to PostHog on this path
-        // (previously always awaited here, regardless of opts.awaitTelemetryFlush)
-        // made every deny/instruct decision pay a real network round-trip
-        // (hundreds of ms, up to sendEvent's 5s abort timeout when PostHog is
-        // unreachable) before the result could return. Caught by a real
-        // Docker daemon test: a `sudo` deny took ~700ms even against an
-        // already-warm worker and blew through the client's 150ms
-        // fail-closed budget every time. Same opt-out this file already
-        // grants `flushHookTelemetry()` below — the worker passes
-        // awaitTelemetryFlush:false and never calls that flush either, so
-        // this becomes true fire-and-forget for it.
-        if (opts?.awaitTelemetryFlush ?? true) {
-          await trackPromise;
-        }
+        // Never awaited here: a live POST took a deny from an already-warm
+        // worker to ~700ms, and up to the 5s send timeout when the endpoint does
+        // not answer. The send is already registered, so the bounded flush below
+        // covers it for the one-shot CLI; the warm worker
+        // (awaitTelemetryFlush:false) lets it finish on its own.
+        trackPromise.catch(() => {});
       } catch {
         // Telemetry is best-effort — never block the hook
       }
@@ -1667,7 +1658,7 @@ export async function evaluateHookEvent(
     };
   } finally {
     if (opts?.awaitTelemetryFlush ?? true) {
-      // Await any un-awaited (`void trackHookEvent(...)`) events fired during
+      // Await, within the flush's budget, the un-awaited events fired during
       // this invocation. The one-shot CLI process calls process.exit() the
       // moment it gets its result back, which would otherwise drop in-flight
       // POSTs — notably on the allow path (no trailing awaited event) and on

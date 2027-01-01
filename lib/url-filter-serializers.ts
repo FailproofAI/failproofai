@@ -73,8 +73,23 @@ export function paramToKeywords(value: string | null): string[] {
   if (!value) return [];
   return value
     .split(",")
-    .map((k) => decodeURIComponent(k.trim()))
+    .map((k) => safeDecode(k.trim()))
     .filter((k) => k.length > 0);
+}
+
+/**
+ * `decodeURIComponent` throws a `URIError` on a stray `%` (`?q=100%`) or a
+ * broken escape. The keywords come from the address bar, where anyone can type
+ * or paste such a URL, and they are read while the list renders, so the throw
+ * took the whole project list down. A keyword that cannot be decoded is kept
+ * as typed.
+ */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 // ── Shared: page ──
@@ -100,12 +115,15 @@ function formatDate(d: Date): string {
 
 function parseDate(s: string | null): Date | null {
   if (!s) return null;
-  if (!isValidDateStr(s)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   // Parse as local date (noon to avoid timezone edge cases)
   const [year, month, day] = s.split("-").map(Number);
-  return new Date(year, month - 1, day, 12, 0, 0);
-}
-
-function isValidDateStr(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+  const date = new Date(year, month - 1, day, 12, 0, 0);
+  // `Date.parse` accepts any day up to 31 in every month, and `new Date` rolls
+  // the excess over, so `2024-02-30` became March 1. A date that does not come
+  // back as written is not a calendar date.
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null;
+  }
+  return date;
 }

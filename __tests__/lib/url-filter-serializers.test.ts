@@ -60,6 +60,20 @@ describe("dateRangeToParams / paramsToDateRange", () => {
     expect(paramsToDateRange("not-a-date", null).from).toBeNull();
     expect(paramsToDateRange("2024-13-01", null).from).toBeNull();
   });
+
+  it("returns null for days the month does not have instead of rolling over", () => {
+    expect(paramsToDateRange("2024-02-30", null).from).toBeNull();
+    expect(paramsToDateRange(null, "2023-02-29").to).toBeNull();
+    expect(paramsToDateRange("2024-04-31", null).from).toBeNull();
+    expect(paramsToDateRange("2024-01-00", null).from).toBeNull();
+  });
+
+  it("keeps a leap day in a leap year", () => {
+    const { from } = paramsToDateRange("2024-02-29", null);
+    expect(from?.getFullYear()).toBe(2024);
+    expect(from?.getMonth()).toBe(1);
+    expect(from?.getDate()).toBe(29);
+  });
 });
 
 // ── keywords ──
@@ -86,6 +100,16 @@ describe("keywordsToParam / paramToKeywords", () => {
 
   it("filters empty strings after split", () => {
     expect(paramToKeywords("a,,b")).toEqual(["a", "b"]);
+  });
+
+  it("keeps a keyword with a stray or broken percent escape as typed instead of throwing", () => {
+    expect(() => paramToKeywords("100%")).not.toThrow();
+    expect(paramToKeywords("100%")).toEqual(["100%"]);
+    expect(paramToKeywords("api,%E0%A4%A,auth")).toEqual(["api", "%E0%A4%A", "auth"]);
+  });
+
+  it("still decodes the well-formed keywords next to a broken one", () => {
+    expect(paramToKeywords("hello%20world,50%")).toEqual(["hello world", "50%"]);
   });
 });
 

@@ -311,6 +311,46 @@ describe("hooks/self-protection-guard", () => {
       expect(await decide("doas failproofai config --pause")).toBe("deny");
     });
 
+    // `command -v NAME` and `command -V NAME` only report what NAME resolves to.
+    // Agents run it to see what is installed, and it was denied as if it ran
+    // the CLI (#1027).
+    it("allows `command -v` and `command -V`, which look the binary up without running it", async () => {
+      const decide = async (command: string) =>
+        (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;
+      expect(await decide("command -v failproofai")).toBe("allow");
+      expect(await decide("command -V failproofai")).toBe("allow");
+      expect(await decide("command -v failproofai fp agenteye")).toBe("allow");
+      expect(await decide("command -pv failproofai")).toBe("allow");
+      expect(await decide("command -p -v failproofai")).toBe("allow");
+      expect(await decide("command -v failproofai >/dev/null 2>&1 && echo installed")).toBe("allow");
+      expect(await decide("command -v failproofai || echo missing")).toBe("allow");
+      expect(await decide("if command -v failproofai; then echo yes; fi")).toBe("allow");
+      expect(await decide("/usr/bin/command -v failproofai")).toBe("allow");
+      expect(await decide("sudo command -v failproofai")).toBe("allow");
+      expect(await decide("env X=1 command -v failproofai")).toBe("allow");
+    });
+
+    it("still denies `command` running the binary, or a lookup whose output is run", async () => {
+      const decide = async (command: string) =>
+        (await policy.fn(makeCtx({ toolName: "Bash", toolInput: { command } }))).decision;
+      expect(await decide("command failproofai config --pause")).toBe("deny");
+      expect(await decide("command -p failproofai policies")).toBe("deny");
+      expect(await decide("command -v failproofai; failproofai config --pause")).toBe("deny");
+      expect(await decide("command -v failproofai && failproofai policies")).toBe("deny");
+      expect(await decide("$(command -v failproofai) config --pause")).toBe("deny");
+      expect(await decide("`command -v failproofai` config --pause")).toBe("deny");
+      expect(await decide("f=$(command -v failproofai); $f config --pause")).toBe("deny");
+      expect(await decide("command -v failproofai | sh")).toBe("deny");
+      // The same, with the pipe or substitution not right beside the lookup.
+      expect(await decide("command -v failproofai 2>&1 | sh")).toBe("deny");
+      expect(await decide("command -v failproofai > >(sh)")).toBe("deny");
+      expect(await decide("{ command -v failproofai; } | sh")).toBe("deny");
+      expect(await decide("$(true; command -v failproofai) config --pause")).toBe("deny");
+      // `command` here is env's `-u` operand, and `-v` is env's own flag, so
+      // this runs failproofai.
+      expect(await decide("env -u command -v failproofai config --pause")).toBe("deny");
+    });
+
     it("is alwaysOn, and registers with no enabled set at all", () => {
       expect(policy.alwaysOn).toBe(true);
       clearPolicies();

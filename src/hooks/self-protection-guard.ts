@@ -121,6 +121,41 @@ const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
  */
 const RUNNER_OPERAND_RE = /^\d+[a-z]*$/i;
 
+/** An option cluster for `command` that holds `-v` or `-V`: `-v`, `-V`, `-pv`. */
+const COMMAND_LOOKUP_FLAG_RE = /^-[A-Za-z]*[vV]/;
+
+/**
+ * A pipe (`|` or `|&`, not `||`), a `(` or a backtick anywhere in the command:
+ * the ways one command's output is handed straight to another — a pipe, a
+ * subshell or group piped on, `$(…)`, `<(…)`/`>(…)`, and backticks.
+ */
+const OUTPUT_HANDOFF_RE = /[(`]|(?<!\|)\|(?!\|)/;
+
+/**
+ * True when `tokens[at]` is `command` with `-v` or `-V` among the options right
+ * after it. That form prints what each name resolves to and runs none of them,
+ * so `command -v failproofai` only checks that the CLI is installed (#1027).
+ * Plain `command failproofai …` and `command -p failproofai …` still run it.
+ *
+ * Not when an option comes right before `command`, which may be that option's
+ * operand: `env -u command -v failproofai …` unsets a variable named `command`
+ * and runs failproofai, with `-v` read by env.
+ *
+ * The caller asks only in a command with no `OUTPUT_HANDOFF_RE` match: the
+ * lookup prints the binary's path, and `$(command -v failproofai) config --pause`
+ * or `command -v failproofai 2>&1 | sh` runs that path. The operators right
+ * beside the lookup are not enough to tell: in `2>&1 | sh` an `&` comes before
+ * the `|`, and in `$(true; command -v failproofai)` a `;` comes after the `(`.
+ */
+function isCommandLookup(tokens: string[], at: number): boolean {
+  if (tokens[at].slice(tokens[at].lastIndexOf("/") + 1) !== "command") return false;
+  if (at > 0 && tokens[at - 1].startsWith("-")) return false;
+  for (let j = at + 1; j < tokens.length && tokens[j].startsWith("-") && tokens[j] !== "--"; j++) {
+    if (COMMAND_LOOKUP_FLAG_RE.test(tokens[j])) return true;
+  }
+  return false;
+}
+
 /**
  * True when `command` runs `failproofai config --pause` in command position.
  *
@@ -160,13 +195,15 @@ function classifySelfInvocation(raw: string): SelfInvocation | null {
     const m = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(token);
     return m ? selfVars.has(m[1]) : false;
   };
-  for (const segment of command.split(SEGMENT_SEPARATORS)) {
+  const lookupsAllowed = !OUTPUT_HANDOFF_RE.test(command);
+  segments: for (const segment of command.split(SEGMENT_SEPARATORS)) {
     const tokens = segment.split(/\s+/).filter(Boolean);
     let i = 0;
     // Walk off everything a shell resolves before it settles on the command:
     // prefix assignments, redirections, runner flags, and the runners.
     while (i < tokens.length) {
       const token = tokens[i];
+      if (lookupsAllowed && isCommandLookup(tokens, i)) continue segments;
       const isSkippable =
         ENV_ASSIGNMENT_RE.test(token) ||
         token.startsWith("-") ||

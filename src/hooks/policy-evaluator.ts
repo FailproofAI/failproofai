@@ -203,8 +203,8 @@ export async function evaluatePolicies(
     if (policies.length === 0) {
       return { exitCode: 0, stdout: "", stderr: "", policyName: null, reason: null, decision: "allow" };
     }
-    const { verdicts } = await collectVerdicts(eventType, payload, session, config, policies);
-    return formatVerdict(eventType, session, toolName, regexOnly(verdicts));
+    const { verdicts, rewrites } = await collectVerdicts(eventType, payload, session, config, policies);
+    return formatVerdict(eventType, session, toolName, regexOnly(verdicts), false, rewrites);
   }
 
   let collected: Awaited<ReturnType<typeof collectVerdicts>>;
@@ -230,14 +230,14 @@ export async function evaluatePolicies(
   // selected): it took no part, so the row carries no Jev fields at all — the
   // regex result, exactly as without a review.
   if (review.kind === "answered" && review.asked.length === 0 && review.decision === "allow" && !review.observedAsked?.length) {
-    return formatVerdict(eventType, session, toolName, regexOnly(collected.verdicts));
+    return formatVerdict(eventType, session, toolName, regexOnly(collected.verdicts), false, collected.rewrites);
   }
   // A hard regex deny decided before FailproofAI Cloud's Jev answered, and the
   // request was dropped: Jev took no part, so the row is the regex (Cloud or
   // local) policy's, with no Jev fields. A local `jev.json` keeps its
   // `not-consulted` row, which `jev status` counts.
   if (review.kind === "not-consulted" && twoTier.cloud) {
-    return formatVerdict(eventType, session, toolName, regexOnly(collected.verdicts));
+    return formatVerdict(eventType, session, toolName, regexOnly(collected.verdicts), false, collected.rewrites);
   }
   const combined = combineTwoTier(collected.verdicts, review, twoTier.mode);
   if (combined.cleared.length > 0) {
@@ -268,7 +268,7 @@ export async function evaluatePolicies(
     );
   }
   return {
-    ...formatVerdict(eventType, session, toolName, combined.final, combined.decidedByJev),
+    ...formatVerdict(eventType, session, toolName, combined.final, combined.decidedByJev, collected.rewrites),
     twoTier: {
       activity: combined.activity,
       decidedByJev: combined.decidedByJev,
@@ -295,7 +295,7 @@ async function collectVerdicts(
   config: HooksConfig | undefined,
   policies: RegisteredPolicy[],
   twoTier?: TwoTierReview,
-): Promise<{ verdicts: RegexVerdict[]; hardDenied: boolean }> {
+): Promise<{ verdicts: RegexVerdict[]; hardDenied: boolean; rewrites: Map<string, unknown> }> {
   const toolName = payload.tool_name as string | undefined;
   const toolInput = payload.tool_input as Record<string, unknown> | undefined;
 
@@ -309,6 +309,8 @@ async function collectVerdicts(
   };
 
   const verdicts: RegexVerdict[] = [];
+  // Tool-output rewrites by policy name, applied only if that policy decides.
+  const rewrites = new Map<string, unknown>();
 
   for (const policy of policies) {
     // Inject params: merge policyParams[policy.name] over schema defaults.
@@ -371,7 +373,8 @@ async function collectVerdicts(
       hookLogInfo(`deny by "${policy.name}": ${reason}`);
       const { authority, reviewedBy } = twoTier ? twoTier.authorityOf(policy) : HARD;
       verdicts.push({ policyName: policy.name, decision: "deny", reason, authority, reviewedBy });
-      if (authority === "hard") return { verdicts, hardDenied: true };
+      if (result.updatedToolOutput !== undefined) rewrites.set(policy.name, result.updatedToolOutput);
+      if (authority === "hard") return { verdicts, hardDenied: true, rewrites };
       continue;
     }
 
@@ -392,7 +395,7 @@ async function collectVerdicts(
     }
   }
 
-  return { verdicts, hardDenied: false };
+  return { verdicts, hardDenied: false, rewrites };
 }
 
 /** A verdict → the calling CLI's response. Which engine decided only changes whom a deny credits. */
@@ -402,10 +405,11 @@ function formatVerdict(
   toolName: string | undefined,
   final: FinalVerdict,
   byJev = false,
+  rewrites?: ReadonlyMap<string, unknown>,
 ): EvaluationResult {
   if (final.decision === "deny") {
     const [decider] = final.entries;
-    return formatDeny(eventType, session, toolName, decider.policyName, decider.reason, byJev);
+    return formatDeny(eventType, session, toolName, decider.policyName, decider.reason, byJev, rewrites?.get(decider.policyName));
   }
   if (final.decision === "instruct") return formatInstruct(eventType, session, final.entries);
   if (final.entries.length > 0) return formatAllow(eventType, session, final.entries);
@@ -419,6 +423,7 @@ function formatDeny(
   policyName: string,
   reason: string,
   byJev = false,
+  updatedToolOutput?: unknown,
 ): EvaluationResult {
   // Pick a noun for the deny message that fits the event type. Tool events
   // get the tool name; non-tool events (UserPromptSubmit, SessionStart,
@@ -825,12 +830,17 @@ function formatDeny(
         decision: "deny",
       };
     }
-    // additionalContext only adds a note: the output has already reached the
-    // model, so do not tell it the call was blocked.
+    // The tool already ran, so never claim a block. Claude Code swaps in
+    // updatedToolOutput before the model reads the result; opencode's shim
+    // reads only additionalContext, so there the note only flags the output.
+    const rewrite = (session?.cli ?? "claude") === "claude" ? updatedToolOutput : undefined;
     const response = {
       hookSpecificOutput: {
         hookEventName: eventType,
-        additionalContext: `Flagged ${displayTool} output by failproofai ${because}`,
+        additionalContext: rewrite === undefined
+          ? `Flagged ${displayTool} output by failproofai ${because}`
+          : `Redacted ${displayTool} output by failproofai ${because}`,
+        ...(rewrite !== undefined ? { updatedToolOutput: rewrite } : {}),
       },
     };
     return {

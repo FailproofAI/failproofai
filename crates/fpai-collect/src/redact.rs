@@ -240,7 +240,7 @@ pub fn scrub_str(s: &str) -> Option<(String, usize)> {
 
         if let Some((len, label)) = match_prefix_rule(bytes, i, rest)
             .or_else(|| match_jwt(bytes, i, rest))
-            .or_else(|| match_bearer(rest))
+            .or_else(|| match_bearer(bytes, i, rest))
             .or_else(|| match_assignment(s, i, rest))
         {
             if hits == 0 {
@@ -323,18 +323,29 @@ fn match_jwt(bytes: &[u8], i: usize, rest: &str) -> Option<(usize, &'static str)
 /// than the text it covered, so the cursor landed back inside the secret and
 /// the unconsumed tail was copied to the output verbatim. Every test passed,
 /// because every test token was ASCII.
-fn match_bearer(rest: &str) -> Option<(usize, &'static str)> {
-    let lower = rest.get(..7)?.to_ascii_lowercase();
-    if lower != "bearer " {
+fn match_bearer(bytes: &[u8], i: usize, rest: &str) -> Option<(usize, &'static str)> {
+    if !at_boundary(bytes, i) {
         return None;
     }
-    let after = &rest[7..];
+    let head = rest.get(..6)?;
+    if !head.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let after_scheme = &rest[6..];
+    let ws_len = after_scheme
+        .bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count();
+    if ws_len == 0 {
+        return None;
+    }
+    let after = &after_scheme[ws_len..];
     let token_len: usize = after
         .chars()
         .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
         .map(char::len_utf8)
         .sum();
-    (token_len >= 8).then_some((7 + token_len, "bearer-token"))
+    (token_len >= 8).then_some((6 + ws_len + token_len, "bearer-token"))
 }
 
 /// The VALUE of a `SOMETHING_KEY=` / `--api-token=` assignment.
@@ -762,5 +773,18 @@ mod tests {
         assert!(out.contains("héllo"));
         assert!(out.contains("wörld → ✓"));
         assert!(out.contains("[redacted:"));
+    }
+
+    #[test]
+    fn bearer_respects_boundary_and_multiple_spaces() {
+        assert_eq!(scrub("pallbearer 1234567890"), "pallbearer 1234567890");
+        assert_eq!(
+            scrub("Authorization: Bearer   secret12345678"),
+            "Authorization: [redacted:bearer-token]"
+        );
+        assert_eq!(
+            scrub("Authorization: Bearer\tsecret12345678"),
+            "Authorization: [redacted:bearer-token]"
+        );
     }
 }

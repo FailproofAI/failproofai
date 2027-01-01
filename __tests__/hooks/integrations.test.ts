@@ -1198,6 +1198,32 @@ describe("OpenCode integration", () => {
     expect(opencode.hooksInstalledInSettings("project", tempDir)).toBe(false);
   });
 
+  it("writeHookEntries also writes the v2 plugin directory, and uninstall removes it", () => {
+    process.chdir(tempDir);
+    const path = opencode.getSettingsPath("project", tempDir);
+    const settings: Record<string, unknown> = {};
+    opencode.writeHookEntries(settings, "/usr/bin/failproofai", "project");
+    opencode.writeSettings(path, settings);
+    const v2Dir = resolve(tempDir, ".opencode", "plugins", "failproofai");
+    expect(readFileSync(resolve(v2Dir, "index.js"), "utf8")).toContain(FAILPROOFAI_HOOK_MARKER);
+    expect(JSON.parse(readFileSync(resolve(v2Dir, "package.json"), "utf8")).type).toBe("module");
+    // v2 discovers the directory by itself: only the v1 file is registered.
+    expect(settings.plugin).toEqual(["./plugins/failproofai.mjs"]);
+
+    opencode.removeHooksFromFile(path);
+    expect(existsSync(v2Dir)).toBe(false);
+  });
+
+  it("removeHooksFromFile keeps files of the user's own in the v2 plugin directory", () => {
+    process.chdir(tempDir);
+    const path = opencode.getSettingsPath("project", tempDir);
+    const v2Dir = resolve(tempDir, ".opencode", "plugins", "failproofai");
+    mkdirSync(v2Dir, { recursive: true });
+    writeFileSync(resolve(v2Dir, "index.js"), "// hand-written\n");
+    opencode.removeHooksFromFile(path);
+    expect(readFileSync(resolve(v2Dir, "index.js"), "utf8")).toBe("// hand-written\n");
+  });
+
   it("hooksInstalledInSettings returns false when entry exists but plugin file is missing", () => {
     process.chdir(tempDir);
     const path = opencode.getSettingsPath("project", tempDir);

@@ -8,6 +8,7 @@
 
 ### Fixes
 
+- `failproofai policies --install --cli opencode` also writes a plugin for OpenCode v2 (`plugins/failproofai/`). v2 does not load the v1 plugin file, so no policy ran there; re-run the install to get it (#1161)
 - The dashboard's Claude Code projects, session logs and audits read transcripts from `CLAUDE_CONFIG_DIR/projects` when `CLAUDE_CONFIG_DIR` is set, instead of always `~/.claude/projects` (#1213)
 - The "Hooks are also installed at" warning names `CLAUDE_CONFIG_DIR/settings.json` for the user scope when `CLAUDE_CONFIG_DIR` is set, instead of `~/.claude/settings.json`
 - The daemon reports the version it was released as: a release now builds `failproofaid` as the version it publishes and checks it (1.0.21 and 1.0.22 reported 1.0.20) (#1181)

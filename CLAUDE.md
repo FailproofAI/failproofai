@@ -215,6 +215,13 @@ registered in `opencode.json`'s `plugin` array. The install command
 takes care of this, but if you hand-edit either file the other must
 agree.
 
+OpenCode v2 has a different plugin API and does not load that file: a
+configured plugin path must be a directory, and the default export an object
+with `id` and `setup`. The install therefore also writes
+`.opencode/plugins/failproofai/` (`index.js` + `package.json`), which v2
+discovers without a config entry and v1 ignores. v2 logs `configured plugin path
+must be a directory` for the v1 entry; that warning is expected.
+
 The recommended OpenCode install is:
 ```bash
 failproofai policies --install --cli opencode --scope project

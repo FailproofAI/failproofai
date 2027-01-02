@@ -213,7 +213,11 @@ interface ParseFileResult {
  * from one iteration over the JSONL content. Yields to the event loop every
  * 200 lines to prevent blocking during large file processing.
  */
-async function parseFileContent(fileContent: string, source: LogSource): Promise<ParseFileResult> {
+async function parseFileContent(
+  fileContent: string,
+  source: LogSource,
+  unmatchedResultIds?: Set<string>,
+): Promise<ParseFileResult> {
   const lines = fileContent.split("\n").filter((line) => line.trim() !== "");
 
   const toolResultMap = new Map<
@@ -269,6 +273,7 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
             if (block.type !== "tool_result") continue;
             const toolUseId = block.tool_use_id as string | undefined;
             if (!toolUseId) continue;
+            unmatchedResultIds?.add(toolUseId);
             const { text, images } = extractToolResultContent(block);
             toolResultMap.set(toolUseId, {
               timestamp,
@@ -359,6 +364,7 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
       if (block.type !== "tool_use") continue;
       const resultInfo = toolResultMap.get(block.id);
       if (!resultInfo) continue;
+      unmatchedResultIds?.delete(block.id);
 
       const returnDate = new Date(resultInfo.timestamp);
       const durationMs = Math.max(0, resultInfo.timestampMs - entry.timestampMs);
@@ -395,6 +401,14 @@ async function parseFileContent(fileContent: string, source: LogSource): Promise
 export async function parseLogContent(fileContent: string, source: LogSource = "session"): Promise<LogEntry[]> {
   const result = await parseFileContent(fileContent, source);
   return result.entries;
+}
+
+/** A tail cannot be parsed independently if a result may belong to a call
+ *  before the cut. Only the enrichment pass sees both sides of every pair. */
+export async function parseLogTail(fileContent: string): Promise<LogEntry[] | null> {
+  const unmatchedResultIds = new Set<string>();
+  const { entries } = await parseFileContent(fileContent, "session", unmatchedResultIds);
+  return unmatchedResultIds.size ? null : entries;
 }
 
 /**

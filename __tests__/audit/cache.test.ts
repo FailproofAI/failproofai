@@ -185,9 +185,18 @@ describe("per-transcript audit cache", () => {
     expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)).toBeNull();
   });
 
-  it("keeps serving a cached entry for a CLI whose parser has no version", () => {
-    expect(TRANSCRIPT_PARSER_VERSIONS.claude).toBeUndefined();
+  it("discards Claude scans that may have missed a result across the resume boundary", () => {
     writeCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE, FAKE_RESULT);
+    const path = cachePathFor(TRANSCRIPT_PATH);
+    const entry = JSON.parse(readFileSync(path, "utf-8"));
+    delete entry.parserVersion;
+    writeFileSync(path, JSON.stringify(entry));
+    expect(readCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE)).toBeNull();
+  });
+
+  it("keeps serving a cached entry for a CLI whose parser has no version", () => {
+    expect(TRANSCRIPT_PARSER_VERSIONS.pi).toBeUndefined();
+    writeCachedTranscriptResult(TRANSCRIPT_PATH, MTIME, SIZE, { ...FAKE_RESULT, cli: "pi" });
     const path = cachePathFor(TRANSCRIPT_PATH);
     const entry = JSON.parse(readFileSync(path, "utf-8"));
     expect(entry.parserVersion).toBeUndefined();

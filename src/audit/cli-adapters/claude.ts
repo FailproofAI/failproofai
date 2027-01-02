@@ -12,7 +12,7 @@ import {
   listClaudeTranscripts,
   type ClaudeTranscriptFile,
 } from "../../../lib/claude-sessions";
-import { parseLogContent, type LogSource } from "../../../lib/log-entries";
+import { parseLogContent, parseLogTail, type LogSource } from "../../../lib/log-entries";
 import type { NormalizedToolEvent, TranscriptMetadata } from "../types";
 import { logEntriesToEvents } from "./shared";
 import type { IncrementalEvents } from "./index";
@@ -173,7 +173,8 @@ export async function streamClaudeEventsFrom(
 
   let entries;
   try {
-    entries = await parseLogContent(complete, "session" as LogSource);
+    entries = fromByte > 0 ? await parseLogTail(complete) : await parseLogContent(complete);
+    if (!entries) return null;
   } catch {
     return null;
   }

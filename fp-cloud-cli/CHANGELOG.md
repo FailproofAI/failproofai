@@ -1,5 +1,12 @@
 # Changelog — `fp` CLI
 
+## 0.0.7b0 — 2026-12-21
+
+Open for the next release. `0.0.6` published on 2026-12-21 and the `bump` job
+moved the version here automatically; nothing has landed against `0.0.7b0` yet.
+Add entries as changes merge — this section becomes the GitHub Release body when
+it ships.
+
 ## 0.0.6 — 2026-12-21
 
 **Stable release.** `0.0.6b0` shipped the customer rename on 2026-12-15; the `0.0.6b1`

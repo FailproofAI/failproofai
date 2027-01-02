@@ -573,7 +573,7 @@ wheels = [
 
 [[package]]
 name = "crewai"
-version = "1.15.53"
+version = "1.15.54"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -583,6 +583,7 @@ dependencies = [
     { name = "crewai-cli" },
     { name = "crewai-core" },
     { name = "httpx" },
+    { name = "jinja2" },
     { name = "json-repair" },
     { name = "json5" },
     { name = "jsonref" },
@@ -600,14 +601,14 @@ dependencies = [
     { name = "pyyaml" },
     { name = "qdrant-client" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/c1/198dbad1e024fc9e300c67f3282dc3700f78c21a7d492ac84c4731387614/crewai-1.15.53.tar.gz", hash = "sha256:e4e237fb11a1f69ce280af0f63b4ee56e0d8180ecea1234942c0efce89cd8e6a", size = 8776178, upload-time = "2026-12-18T18:14:53.945Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/cb/c8a0079294c5f0b2ff75582d52b4976dcc1baa9a7dd85c61a508d2cc5eb3/crewai-1.15.54.tar.gz", hash = "sha256:130dc086d0980e74c8d21ed438192a86973673f9a866584bb79fa472533d065d", size = 8778949, upload-time = "2026-12-19T01:13:44.891Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/6a/e6eda9eb074015d1e4901f204f0a01851bb02d32b1e00b3df348affddc73/crewai-1.15.53-py3-none-any.whl", hash = "sha256:6dd949a21319a9555d17646317f58ddf4b5c1440b985ff5e3b0624dbd78c804f", size = 1652943, upload-time = "2026-12-18T18:14:52.259Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/8c/0634a963388b5eea9d01a555ce910ea717484e95237ef61334d34d7add99/crewai-1.15.54-py3-none-any.whl", hash = "sha256:912475bea4e0e6d5e9118a2507b6873e14f51e1568d89fefe2618b4b41aaba52", size = 1655137, upload-time = "2026-12-19T01:13:42.169Z" },
 ]
 
 [[package]]
 name = "crewai-cli"
-version = "1.15.53"
+version = "1.15.54"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "appdirs" },
@@ -624,14 +625,14 @@ dependencies = [
     { name = "tomli-w" },
     { name = "uv" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/05/c6/7fc276caacccebc3b07150f15d2758dbd60fd4b97bb024d873db7cdca89d/crewai_cli-1.15.53.tar.gz", hash = "sha256:8d25ab49936eeae2ff4fd34cc5c47870d0d2001ed84770f082fea26a2b2f0ae4", size = 518443, upload-time = "2026-12-18T18:14:57.425Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/e9/68c3f0b415e2e46915b4725d8a736cb757cd602e4368a965f9ced764ae8c/crewai_cli-1.15.54.tar.gz", hash = "sha256:ff23b444a4487376827071fc73d613fc501201e3b07254710a1aafe758fd3744", size = 518449, upload-time = "2026-12-19T01:13:48.814Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3f/e8/7814fa6e53578118a02590c977814e999d12f41dc2926d638201dfed1964/crewai_cli-1.15.53-py3-none-any.whl", hash = "sha256:05ec1d23e3c61c0ef55d47669c3f02aab3c6ae687442494e4c9db1d9ec97400c", size = 314176, upload-time = "2026-12-18T18:14:55.984Z" },
+    { url = "https://files.pythonhosted.org/packages/57/ce/84967b223523da76e19c787b1e8e27318bb64251c0d2fee08bfb50c526e8/crewai_cli-1.15.54-py3-none-any.whl", hash = "sha256:a4ea04da164b7059e8a5851bc01835b92a4e44dd86f75524bedaf7dcab2d4fce", size = 314175, upload-time = "2026-12-19T01:13:47.29Z" },
 ]
 
 [[package]]
 name = "crewai-core"
-version = "1.15.53"
+version = "1.15.54"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "appdirs" },
@@ -647,9 +648,9 @@ dependencies = [
     { name = "pyjwt" },
     { name = "rich" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/55/e7/cffc556a953f7df7a1f3b3228a02ef6167aeeb0cc95469eafcaeec3f29cf/crewai_core-1.15.53.tar.gz", hash = "sha256:c809160be7cb0690b2a0196e7d3de81bd6ad02e4d29b746ea19e724280baf8ec", size = 1330010, upload-time = "2026-12-18T18:15:00.218Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b1/d4/ba53fc8ad8248e393677f0841d3fcf550b874a13b37e9f36ffec6548a799/crewai_core-1.15.54.tar.gz", hash = "sha256:10a45fe44a43e889f259c7aad67a5a15bf21431fcd4fef61d851a68ee13170de", size = 1330008, upload-time = "2026-12-19T01:13:51.921Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/81/56e05b72295e945071cc10c4af9a5a71ee7f9d07ba5af7343cb5357cffea/crewai_core-1.15.53-py3-none-any.whl", hash = "sha256:f6b0d92953a28f9612826ce90c2805aaab4613c4a80a4a4091e01f2d7122ba59", size = 1326815, upload-time = "2026-12-18T18:14:58.616Z" },
+    { url = "https://files.pythonhosted.org/packages/02/da/01d1fbd2e07040c761db813dfcaf215301ea34faf5853338b45bd94bfb1b/crewai_core-1.15.54-py3-none-any.whl", hash = "sha256:e81b4b16d75666102c74d5b8bd59cbbb4e5564e6b8e8938489439749a460d76e", size = 1326814, upload-time = "2026-12-19T01:13:50.194Z" },
 ]
 
 [[package]]
@@ -1566,7 +1567,7 @@ wheels = [
 
 [[package]]
 name = "langchain-core"
-version = "1.9.5"
+version = "1.9.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1583,9 +1584,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "uuid-utils" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/4b/bf36b942e66edc5431fca80d1530a57957fff819d6c3494fce8373d52493/langchain_core-1.9.5.tar.gz", hash = "sha256:85b500f1b685dcd2999b4a34e5764d46f2bcd51c8c1266e1157f61dc8169b7a2", size = 1040486, upload-time = "2026-12-14T21:09:32.574Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/10/89255e189bf69f923d73f2c3a31755282c2f564359f08c11555a2b7080cf/langchain_core-1.9.6.tar.gz", hash = "sha256:da9ae579615a3b4fc03f98d8df7be08d5889efad06a08eb9fc96ab2020fb62ec", size = 1100344, upload-time = "2026-12-21T06:45:27.339Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7b/8f/1041557ebf6acb3a9e11e802216e2a79479a951409165fa11eb0f46a2b36/langchain_core-1.9.5-py3-none-any.whl", hash = "sha256:4547d020187d68b430185647b6ab07ae9005a422e42e4d7198b50b9e4e33be3f", size = 597468, upload-time = "2026-12-14T21:09:31.089Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/93/d5b02dc907926feacdf92d2d934e578c302d0ee67e7a48de523d01ff48f6/langchain_core-1.9.6-py3-none-any.whl", hash = "sha256:d9ea6c5c1740cebb045b0f9d7bf05108d751ffcc97864ace27de62507048d275", size = 598515, upload-time = "2026-12-21T06:45:26.009Z" },
 ]
 
 [[package]]
@@ -1602,7 +1603,7 @@ wheels = [
 
 [[package]]
 name = "langgraph"
-version = "1.3.5"
+version = "1.3.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "langchain-core" },
@@ -1613,22 +1614,22 @@ dependencies = [
     { name = "pydantic", version = "2.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
     { name = "xxhash" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/9e/666b7cb15c08ed3772041ac6f101cd9af162061aa90329866290033bac59/langgraph-1.3.5.tar.gz", hash = "sha256:13bd5c5a47b3a16b0b5b7eb8d760517f16033bd2d8af1a04377b0a0c03651636", size = 830852, upload-time = "2026-12-18T16:12:07.974Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/fd/8848ede49bf4ac61ab26aed865819c5a70dac7179f563fdb3ab6b6eb1458/langgraph-1.3.6.tar.gz", hash = "sha256:4e9efa2168ce3e9412f3f407c6c684d8a0356225a479a04f2359a41e377bb181", size = 832883, upload-time = "2026-12-22T18:54:28.046Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8c/f1/961fcdcc009a73273f1799d335d5af962c628749377b0e6ca6deeb1eb5d0/langgraph-1.3.5-py3-none-any.whl", hash = "sha256:4648dbd433761e0a38049e470225ad17c9163808beb1c8fabc7019f166a2dd14", size = 279891, upload-time = "2026-12-18T16:12:06.943Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/99/5017f6757974ebedb130f564814ce21e8daf083279e1ead445b707519eff/langgraph-1.3.6-py3-none-any.whl", hash = "sha256:08916aa216b6da82669f1e4d733633ab32248398696c43eb60a0148c175b03d7", size = 280583, upload-time = "2026-12-22T18:54:26.54Z" },
 ]
 
 [[package]]
 name = "langgraph-checkpoint"
-version = "4.4.1"
+version = "4.4.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "langchain-core" },
     { name = "ormsgpack" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bf/3f/a4491cf60b7ef241a34f345de5f37f9c3b7057e2fdc6a1e2a7b561fb4efd/langgraph_checkpoint-4.4.1.tar.gz", hash = "sha256:87a9431529b9d4ff65f5bbbf95bed9174a44ff392175931a263d584eda1af482", size = 169624, upload-time = "2026-12-16T17:15:12.417Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/0f/822beb731e1f4cd5170aad0ef31aac9cfd9fa3fd1c3255e509bf7ba808da/langgraph_checkpoint-4.4.2.tar.gz", hash = "sha256:7d2ed8f29b3432cec5051bb6980ba0c317849abd00e720f1b3ef81ba5e8fd680", size = 169707, upload-time = "2026-12-22T18:39:47.707Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/d1/03e832a675854b18db6b948705448663a5a07cbe3d2434402c2d5c4db597/langgraph_checkpoint-4.4.1-py3-none-any.whl", hash = "sha256:d9c837ba72357cb366d83de03fd3418826b45541e4347dcad3b0f6b4e14b8a23", size = 62370, upload-time = "2026-12-16T17:15:11.363Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/38/0db79d7282d4b981ca1a90e485d47d5b76ea8a9e32e231f6968ac434f0b0/langgraph_checkpoint-4.4.2-py3-none-any.whl", hash = "sha256:fa1db23d1c4754875950dc8a9b26b8848ce85737011f29a187a5011e047b63c6", size = 62459, upload-time = "2026-12-22T18:39:46.651Z" },
 ]
 
 [[package]]
@@ -2980,7 +2981,7 @@ wheels = [
 
 [[package]]
 name = "pydantic-ai-slim"
-version = "2.82.0"
+version = "2.84.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -2995,9 +2996,9 @@ dependencies = [
     { name = "truststore", marker = "sys_platform != 'emscripten'" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c7/7e/dd7b065fd90fd1bf3c2a5a3be1657dfdddadc7dc7822f7ca6eeddff49d09/pydantic_ai_slim-2.82.0.tar.gz", hash = "sha256:be9bc7c12e41fdd7c80e3f2fe97de7a6c808c6d9e8bb4550635f933d1e80a878", size = 3409226, upload-time = "2026-12-16T22:56:30.604Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/dc/609ab0c41a2c33dd4698484410897d9412d82c063afb4a56b7c0f335da32/pydantic_ai_slim-2.84.0.tar.gz", hash = "sha256:4207244c0dd502b7119f932ce43035ce1b2dffbdf613f1332385fe74410ae8a7", size = 3796503, upload-time = "2026-12-23T00:24:05.567Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/40/b17e5823ecb6cdc96c40794b5fa6b5f68a0b299c6bfd27db288f0e3c9545/pydantic_ai_slim-2.82.0-py3-none-any.whl", hash = "sha256:7da52411bdeca2100e89c7e2fe2606c34157e3b96ff60eec320f998051b4d6c4", size = 3912538, upload-time = "2026-12-16T22:56:16.743Z" },
+    { url = "https://files.pythonhosted.org/packages/af/26/03c0e56cf06dc240b068f3acc3c03e047fb4a7cf7c6966b65454b678f02c/pydantic_ai_slim-2.84.0-py3-none-any.whl", hash = "sha256:5e5b06f30effe07c188737d3b11086a74d6a5b4c2c180a8392d0d6ba78c5cc93", size = 4342938, upload-time = "2026-12-23T00:23:54.051Z" },
 ]
 
 [[package]]
@@ -3248,7 +3249,7 @@ wheels = [
 
 [[package]]
 name = "pydantic-graph"
-version = "2.82.0"
+version = "2.84.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -3257,9 +3258,9 @@ dependencies = [
     { name = "pydantic", version = "2.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2b/47/8d7d966bf91a081040929e628d4d81738eba392c3ee036ec668d5829ba2f/pydantic_graph-2.82.0.tar.gz", hash = "sha256:6da1233719e07bb2c37f522a3602cc5524d6c7f88d9b4e451b769ece475a8204", size = 49645, upload-time = "2026-12-16T22:56:34.297Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/0b/d41edea6fe2c00c2e3820384aba5b2c06fa8bf06ab3629650d5bfafaff4a/pydantic_graph-2.84.0.tar.gz", hash = "sha256:e4d833c4206e65aa948062d3ea739d22dd7002394133582c2fb24e1f928d02ca", size = 49826, upload-time = "2026-12-23T00:24:08.126Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/3f/c04882f1f0d4198259d9226225d89ae498837ae1ef53092fab095aa6bd4a/pydantic_graph-2.82.0-py3-none-any.whl", hash = "sha256:43e3ce7ac122bce5e32448a28f4846a344a51d7cab9eba8cfa991db499712a7b", size = 56777, upload-time = "2026-12-16T22:56:21.598Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/3d/77db38865822151c176d5619c188c6c683ad80f88befe042e9a3cd2b8e10/pydantic_graph-2.84.0-py3-none-any.whl", hash = "sha256:ed98271d58b0c881f45f18ce1981dc9f086db7a511cd18dccb1a0415f06f4e2d", size = 56959, upload-time = "2026-12-23T00:23:57.55Z" },
 ]
 
 [[package]]

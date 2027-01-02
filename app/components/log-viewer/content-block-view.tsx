@@ -8,6 +8,7 @@ import type {
   GenericEntry,
 } from "@/lib/log-entries";
 import { formatRaw } from "@/lib/log-format";
+import { isSubagentCall } from "@/lib/subagent";
 import { ToolInputOutput } from "./tool-input-output";
 
 // Forward declaration — SubagentToolCard is in entry-row.tsx to keep the
@@ -28,7 +29,7 @@ export const ContentBlockView = React.memo(function ContentBlockView({ block, en
     case "text":
       return <p className="whitespace-pre-wrap text-sm">{block.text}</p>;
     case "tool_use":
-      if (block.name === "Task" && (block.subagentType || block.subagentId)) {
+      if (isSubagentCall(block)) {
         const subagentEntries = block.subagentId && entriesBySource
           ? entriesBySource.get(`agent-${block.subagentId}`)
           : undefined;

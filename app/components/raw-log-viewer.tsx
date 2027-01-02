@@ -8,8 +8,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, Wrench } from "lucide-react";
-import type { LogEntry, ToolUseBlock } from "@/lib/log-entries";
+import type { LogEntry } from "@/lib/log-entries";
 import { buildEntryKeys } from "@/lib/entry-keys";
+import { isSubagentCall } from "@/lib/subagent";
 import { StatsBar } from "@/app/components/log-viewer/stats-bar";
 import { QueueDivider } from "@/app/components/log-viewer/queue-divider";
 import { EntryRow } from "@/app/components/log-viewer/entry-row";
@@ -30,16 +31,13 @@ function extractSubagents(entries: LogEntry[]): SubagentInfo[] {
   for (const entry of entries) {
     if (entry.type !== "assistant") continue;
     for (const block of entry.message.content) {
-      if (block.type === "tool_use" && block.name === "Task" && block.subagentId) {
-        const tb = block as ToolUseBlock;
-        if (!seen.has(tb.subagentId!)) {
-          seen.set(tb.subagentId!, {
-            id: tb.subagentId!,
-            type: tb.subagentType || "unknown",
-            description: tb.subagentDescription || "",
-          });
-        }
-      }
+      if (block.type !== "tool_use" || !isSubagentCall(block) || !block.subagentId) continue;
+      if (seen.has(block.subagentId)) continue;
+      seen.set(block.subagentId, {
+        id: block.subagentId,
+        type: block.subagentType || "unknown",
+        description: block.subagentDescription || "",
+      });
     }
   }
   return Array.from(seen.values());
@@ -59,13 +57,10 @@ function extractToolStats(entries: LogEntry[]): ToolStat[] {
   for (const entry of entries) {
     if (entry.type !== "assistant") continue;
     for (const block of entry.message.content) {
-      if (block.type !== "tool_use") continue;
-      if (block.name === "Task" && ((block as ToolUseBlock).subagentType || (block as ToolUseBlock).subagentId)) continue;
+      if (block.type !== "tool_use" || isSubagentCall(block)) continue;
       const existing = map.get(block.name) || { count: 0, totalDurationMs: 0 };
       existing.count++;
-      if ((block as ToolUseBlock).result?.durationMs) {
-        existing.totalDurationMs += (block as ToolUseBlock).result!.durationMs;
-      }
+      existing.totalDurationMs += block.result?.durationMs ?? 0;
       map.set(block.name, existing);
     }
   }
@@ -178,7 +173,7 @@ function parseHashUuid(): string | null {
 
 /**
  * Build a map from subagent entry UUIDs to the parent session entry UUID
- * that contains the Task tool_use spawning that subagent.
+ * that contains the tool call spawning that subagent.
  */
 function buildSubagentUuidToParentMap(allEntries: LogEntry[]): Map<string, string> {
   // First, collect subagentId -> parent entry uuid
@@ -186,7 +181,7 @@ function buildSubagentUuidToParentMap(allEntries: LogEntry[]): Map<string, strin
   for (const entry of allEntries) {
     if (entry.type !== "assistant" || !entry.uuid) continue;
     for (const block of entry.message.content) {
-      if (block.type === "tool_use" && block.name === "Task" && block.subagentId) {
+      if (block.type === "tool_use" && isSubagentCall(block) && block.subagentId) {
         subagentIdToParentUuid.set(block.subagentId, entry.uuid);
       }
     }

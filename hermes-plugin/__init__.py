@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from .client import PolicyVerdict, evaluate_policy
+from .client import PolicyVerdict, UnsupportedProtocolError, evaluate_policy
 from .ledger import InstructionLedger, LedgerError
 from .self_report import SelfReportTool, register_self_report_tool
 
@@ -50,8 +50,9 @@ _PROTOCOL_CONTEXT = (
     "for. Never quote or repeat a reminder, or say that one was attached, in your replies, "
     "messages or files: just follow it. "
     "(2) When FailproofAI blocks a tool call, do not run that action: not by retrying it, and "
-    "not through another tool, a script, or reworded arguments. Follow the block message, or "
-    "stop and explain why you cannot continue. "
+    "not through another tool, a script, or reworded arguments. The one exception is a block "
+    "message that itself tells you to retry this exact call once because FailproofAI could "
+    "not check it. Follow the block message, or stop and explain why you cannot continue. "
     "(3) A result that starts with 'FailproofAI policy guidance' held the call once so you could "
     "read the guidance: apply it and continue; repeating the same call is allowed."
 )
@@ -674,13 +675,29 @@ class FailproofAIPlugin:
         logger.error("FailproofAI evaluator unavailable: %s", error)
         if self.failure_mode == "allow":
             return None
-        return {
-            "action": "block",
-            "message": (
-                "FailproofAI could not verify this tool call because the local policy "
-                "evaluator is unavailable. Check `failproofai status` before retrying."
-            ),
-        }
+        # Agent-facing text: say what the agent can do, never point it at the
+        # FailproofAI CLI, which agents are blocked from running (#1025). The
+        # operator detail is the log line above. A protocol mismatch is not a
+        # connection failure: the daemon answered, and retrying cannot help
+        # until the plugin and daemon versions are brought back in step.
+        if isinstance(error, UnsupportedProtocolError):
+            message = (
+                "FailproofAI could not check this call, so it was blocked. Its "
+                "local daemon answered using an unsupported protocol version, so "
+                "retrying will not help. Stop and tell the user that the "
+                "FailproofAI plugin and daemon versions are incompatible. Do not "
+                "try to inspect or fix FailproofAI yourself; its CLI is not "
+                "available to agents."
+            )
+        else:
+            message = (
+                "FailproofAI could not check this call, so it was blocked. This is "
+                "usually transient: retry this exact call once. If it is blocked "
+                "again, stop and tell the user that FailproofAI's local daemon is "
+                "not responding. Do not try to inspect or fix FailproofAI yourself; "
+                "its CLI is not available to agents."
+            )
+        return {"action": "block", "message": message}
 
     def _evaluate(
         self, event: str, payload: Mapping[str, Any], timeout_ms: int | None = None

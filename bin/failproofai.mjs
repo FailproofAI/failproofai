@@ -228,9 +228,10 @@ if (hookIdx >= 0) {
       //   protocol-mismatch: a daemon answered, so it is alive; the CLI and the
       //     daemon are different versions, which is what an `npm update` that
       //     has not been followed by `failproofai config` looks like. The remedy
-      //     is an upgrade, and naming it is the difference between a one-command
-      //     fix and a support ticket. `daemonVersionSkew()` has already been
-      //     hinting this on every CLI command.
+      //     is an upgrade by the operator; the agent only reports it, because
+      //     agents are blocked from running the FailproofAI CLI (#1025).
+      //     `daemonVersionSkew()` has already been hinting this on every CLI
+      //     command the operator runs.
       //
       //   unreachable: nothing answered. A stopped service, a deleted socket and
       //     deliberate tampering are indistinguishable from here — and a machine
@@ -240,12 +241,22 @@ if (hookIdx >= 0) {
       if (attempt.ok) {
         result = attempt.response;
       } else {
+        // Agent-facing text: say what the agent can do, never point it at
+        // the FailproofAI CLI, which agents are blocked from running
+        // (#1025). An unreachable daemon is usually transient, so one retry
+        // of the exact call is the useful action; a protocol mismatch will
+        // not fix itself, so the agent stops and tells the user.
         const reason =
           attempt.failure === "protocol-mismatch"
             ? "failproofaid is running a different protocol version than this CLI, so it " +
-              "cannot evaluate this call. Run `failproofai update` to update the daemon."
-            : "failproofaid could not be reached. This machine is configured to run hooks through it " +
-              "— check the daemon (see `failproofai config`) rather than retrying blindly.";
+              "cannot evaluate this call. Stop and tell the user that FailproofAI's " +
+              "local daemon needs updating. Do not try to inspect or fix FailproofAI " +
+              "yourself; its CLI is not available to agents."
+            : "FailproofAI could not check this call, so it was blocked. This is " +
+              "usually transient: retry this exact call once. If it is blocked " +
+              "again, stop and tell the user that FailproofAI's local daemon is not " +
+              "responding. Do not try to inspect or fix FailproofAI yourself; its " +
+              "CLI is not available to agents.";
         result = await evaluateHookEvent(eventType, cli, stdinRead.payload, {
           forceDecision: { decision: "deny", reason },
         });

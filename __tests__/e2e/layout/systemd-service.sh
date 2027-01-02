@@ -97,7 +97,7 @@ has "…and the CLI did not crash to produce that" "$(dex 'printf "{\"session_id
 
 dex 'systemctl stop failproofaid@root' >/dev/null; sleep 3
 FC=$(dex 'printf "{\"session_id\":\"sd\",\"cwd\":\"/tmp\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}" | FAILPROOFAI_HOME=/root/.failproofai node /opt/fp/dist/cli.mjs --hook PreToolUse --cli claude 2>/dev/null' | tr -d '\r')
-has "FAILS CLOSED when the service is stopped" "$FC" "could not be reached"
+has "FAILS CLOSED when the service is stopped" "$FC" "local daemon is not responding"
 
 printf '\n=== 4. SELF-HEAL: removing the unit clears the fail-closed flag ===\n'
 dex 'systemctl disable --now failproofaid@root >/dev/null 2>&1; rm -f /etc/systemd/system/failproofaid@root.service; systemctl daemon-reload' >/dev/null

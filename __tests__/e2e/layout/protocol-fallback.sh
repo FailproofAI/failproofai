@@ -54,7 +54,7 @@ OUT=$(hook "ls -la")
 has "a daemon that cannot answer denies" "$OUT" '"permissionDecision":"deny"'
 has "…named as a version mismatch, not as unreachable" "$OUT" "different protocol version"
 has "…and says how to fix it" "$OUT" "failproofai config"
-hasnt "…and is NOT reported as unreachable" "$OUT" "could not be reached"
+hasnt "…and is NOT reported as unreachable" "$OUT" "local daemon is not responding"
 
 printf '\n=== no in-process evaluation is reachable from here ===\n'
 # A command a LOCAL policy would allow must still be denied: reaching a verdict
@@ -66,7 +66,7 @@ hasnt "…and no policy decided it" "$OUT" "sudo commands are blocked"
 printf '\n=== CONTROL: a truly absent daemon still FAILS CLOSED ===\n'
 kill -TERM $FD 2>/dev/null; sleep 2; rm -f "$H/run/failproofaid.sock"
 OUT=$(hook "ls -la")
-has "unreachable daemon denies (unchanged)" "$OUT" "could not be reached"
+has "unreachable daemon denies, and tells the agent to retry once" "$OUT" "retry this exact call once"
 hasnt "…and is NOT reported as a version mismatch" "$OUT" "different protocol version"
 
 printf '\n=== RESULT: %s passed, %s failed ===\n' "$PASS" "$FAIL"

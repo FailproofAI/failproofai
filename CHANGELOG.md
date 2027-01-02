@@ -35,6 +35,10 @@
 - `ci.yml`, `publish.yml`, `translate-docs.yml` and `build-daemon.yml` default to a read-only token (`permissions: contents: read`); the jobs that write keep their own grants. The e2e install/uninstall tests run the CLI with `execFileSync` and an argument list instead of a shell string (#1184)
 - Test that the hook path's and the dashboard's agent lists match the supported agents (#1218)
 
+### Docs
+
+- SECURITY.md: report vulnerabilities to security@befailproof.ai, the address the Terms of Service and Privacy Policy give (#1182)
+
 ## 1.0.22 — 2026-12-15
 
 ### Breaking

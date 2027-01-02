@@ -26,6 +26,10 @@ MAX_REQUEST_BYTES = 1024 * 1024
 class EvaluationError(RuntimeError):
     """The daemon could not return a trustworthy policy verdict."""
 
+    def __init__(self, message: str, failure_kind: str = "invalid") -> None:
+        super().__init__(message)
+        self.failure_kind = failure_kind
+
 
 @dataclass(frozen=True)
 class PolicyVerdict:
@@ -76,10 +80,10 @@ def _agent_targeted_deployment() -> bool:
     return not (type(version) is int and version < SCOPED_SCHEMA_VERSION)
 
 
-def _remaining_timeout(deadline: float) -> float:
+def _remaining_timeout(deadline: float, failure_kind: str = "timeout") -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise EvaluationError("failproofaid evaluation timed out")
+        raise EvaluationError("failproofaid evaluation timed out", failure_kind)
     return remaining
 
 
@@ -87,13 +91,16 @@ def _read_exact(sock: socket.socket, length: int, deadline: float) -> bytes:
     chunks: list[bytes] = []
     remaining = length
     while remaining:
-        sock.settimeout(_remaining_timeout(deadline))
+        sock.settimeout(_remaining_timeout(deadline, "timeout"))
         try:
             chunk = sock.recv(remaining)
         except TimeoutError as exc:
-            raise EvaluationError("failproofaid evaluation timed out") from exc
+            raise EvaluationError("failproofaid evaluation timed out", "timeout") from exc
         if not chunk:
-            raise EvaluationError("failproofaid closed the connection before returning a verdict")
+            raise EvaluationError(
+                "failproofaid closed the connection before returning a verdict",
+                "invalid",
+            )
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
@@ -101,31 +108,45 @@ def _read_exact(sock: socket.socket, length: int, deadline: float) -> bytes:
 
 def _string_list(value: object, field: str) -> tuple[str, ...]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
-        raise EvaluationError(f"failproofaid returned an invalid {field}")
+        raise EvaluationError(f"failproofaid returned an invalid {field}", "invalid")
     if not all(isinstance(item, str) for item in value):
-        raise EvaluationError(f"failproofaid returned an invalid {field}")
+        raise EvaluationError(f"failproofaid returned an invalid {field}", "invalid")
     return tuple(value)
 
 
 def _exchange(body: bytes, connect_timeout_ms: int, deadline: float) -> Any:
     """One framed request and its framed reply over a fresh connection."""
+    connected = False
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(min(max(connect_timeout_ms, 1) / 1000, _remaining_timeout(deadline)))
+            sock.settimeout(
+                min(max(connect_timeout_ms, 1) / 1000, _remaining_timeout(deadline, "unreachable"))
+            )
             sock.connect(str(daemon_socket_path()))
-            sock.settimeout(_remaining_timeout(deadline))
+            connected = True
+            sock.settimeout(_remaining_timeout(deadline, "timeout"))
             try:
                 sock.sendall(struct.pack(">I", len(body)) + body)
             except TimeoutError as exc:
-                raise EvaluationError("failproofaid evaluation timed out") from exc
+                raise EvaluationError("failproofaid evaluation timed out", "timeout") from exc
             declared_length = struct.unpack(">I", _read_exact(sock, 4, deadline))[0]
             if declared_length > MAX_FRAME_BYTES:
-                raise EvaluationError("failproofaid response exceeds the 16 MiB limit")
+                raise EvaluationError("failproofaid response exceeds the 16 MiB limit", "invalid")
             return json.loads(_read_exact(sock, declared_length, deadline).decode("utf-8"))
     except EvaluationError:
         raise
-    except (OSError, UnicodeError, ValueError, struct.error) as exc:
-        raise EvaluationError(f"failproofaid evaluation failed: {exc}") from exc
+    except TimeoutError as exc:
+        raise EvaluationError(
+            "failproofaid evaluation timed out",
+            "timeout" if connected else "unreachable",
+        ) from exc
+    except OSError as exc:
+        raise EvaluationError(
+            f"failproofaid evaluation failed: {exc}",
+            "invalid" if connected else "unreachable",
+        ) from exc
+    except (UnicodeError, ValueError, struct.error) as exc:
+        raise EvaluationError(f"failproofaid evaluation failed: {exc}", "invalid") from exc
 
 
 def evaluate_policy(
@@ -181,12 +202,12 @@ def evaluate_policy(
         # Asked again after the answer: a targeted deployment activated while
         # the older daemon was evaluating makes its answer unsafe too.
         if _agent_targeted_deployment():
-            raise EvaluationError("failproofai protocol version mismatch")
+            raise EvaluationError("failproofai protocol version mismatch", "protocol-mismatch")
 
     if not isinstance(response, dict):
-        raise EvaluationError("failproofaid returned a non-object response")
+        raise EvaluationError("failproofaid returned a non-object response", "invalid")
     if response.get("protocolVersion") != version:
-        raise EvaluationError("failproofaid protocol version mismatch")
+        raise EvaluationError("failproofaid protocol version mismatch", "protocol-mismatch")
     if response.get("type") == "error":
         message = response.get("message")
         raise EvaluationError(str(message or "failproofaid could not evaluate the policy"))

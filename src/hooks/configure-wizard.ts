@@ -104,7 +104,13 @@ import {
   jevLines,
 } from "./cloud-connection";
 import { hasPermission, introspectKey, PERMISSION_EVENTS, PERMISSION_POLICIES } from "./cloud-introspect";
-import { readConfig, readCredentials, updateConfig } from "./fp-config";
+import {
+  readConfig,
+  readCredentials,
+  readDaemonOnUnavailable,
+  updateConfig,
+  type DaemonOnUnavailable,
+} from "./fp-config";
 import { requestFreshStart } from "./backfill-request";
 import { hookedAtUserScope } from "./agent-selection";
 import {
@@ -157,6 +163,8 @@ export interface WizardAnswers {
   oss?: boolean;
   /** `--agents`: the agents to trace, already validated. Skips the agents step. */
   agents?: IntegrationType[];
+  /** `--on-unavailable`: what happens when failproofaid gives no verdict ("deny" | "allow"). */
+  onUnavailable?: DaemonOnUnavailable;
 }
 
 /**
@@ -1489,7 +1497,10 @@ export async function runConfigureWizard(
   // would only make the daemon re-read everything it already sent.
   requestFreshStart(plan.mode === "rerun" ? added : [], collectingAfter && sessionsOn);
 
-  updateConfig({ agents: { selected, seen: plan.seen } });
+  updateConfig({
+    agents: { selected, seen: plan.seen },
+    ...(answers.onUnavailable ? { daemon: { onUnavailable: answers.onUnavailable } } : {}),
+  });
 
   // The connection, written after the daemon exists — the daemon runs the
   // collector, so a credential written for a service that is not there would be
@@ -1924,4 +1935,81 @@ export function doneLines(
   }
   lines.push("");
   return lines;
+}
+
+/**
+ * Set `daemon.on_unavailable` (`"deny"` | `"allow"`) via flag or interactive prompt.
+ */
+export async function runOnUnavailableCommand(
+  opts: {
+    value?: string;
+    stdin?: TTYIn;
+    stdout?: TTYOut;
+  } = {},
+): Promise<{ exitCode: number; lines: string[]; value?: DaemonOnUnavailable }> {
+  const stdin = opts.stdin ?? (process.stdin as unknown as TTYIn);
+  const stdout = opts.stdout ?? (process.stdout as unknown as TTYOut);
+  let chosen: DaemonOnUnavailable;
+  if (opts.value !== undefined) {
+    const normalized = opts.value.trim().toLowerCase();
+    if (normalized !== "deny" && normalized !== "allow") {
+      return {
+        exitCode: 1,
+        lines: [
+          `Invalid value for --on-unavailable: "${opts.value}".`,
+          "Expected `deny` (fail closed) or `allow` (fail open when failproofaid gives no verdict).",
+        ],
+      };
+    }
+    chosen = normalized;
+  } else {
+    if (!stdin?.isTTY || !stdout?.isTTY) {
+      return {
+        exitCode: 1,
+        lines: [
+          "Missing value after --on-unavailable.",
+          "Pass `deny` or `allow`:  `failproofai config --on-unavailable <deny|allow>`",
+        ],
+      };
+    }
+    const current = readDaemonOnUnavailable();
+    const picked = await selectOne<DaemonOnUnavailable>({
+      message: "When failproofaid is unavailable",
+      choices: [
+        {
+          label: "Deny tool calls (fail closed)",
+          value: "deny",
+          hint: current === "deny" ? "current · recommended" : "recommended · default",
+        },
+        {
+          label: "Allow tool calls without checks (fail open)",
+          value: "allow",
+          hint:
+            current === "allow"
+              ? "current · stopping the daemon disables enforcement"
+              : "stopping the daemon disables enforcement",
+        },
+      ],
+      stdin,
+      stdout,
+    });
+    if (!picked) {
+      return { exitCode: 0, lines: ["Unchanged."] };
+    }
+    chosen = picked;
+  }
+
+  updateConfig({ daemon: { onUnavailable: chosen } });
+  const lines =
+    chosen === "allow"
+      ? [
+          "Set daemon.on_unavailable to allow.",
+          "When failproofaid is unreachable, times out, or returns no usable verdict, tool calls are allowed without policy checks (logged at error level and recorded as allow-unchecked).",
+          "Stopping failproofaid disables enforcement on this machine while set to allow.",
+        ]
+      : [
+          "Set daemon.on_unavailable to deny.",
+          "When failproofaid gives no verdict, tool calls are denied (fail closed).",
+        ];
+  return { exitCode: 0, lines, value: chosen };
 }

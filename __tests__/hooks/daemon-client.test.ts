@@ -508,5 +508,57 @@ describe("hooks/daemon-client", () => {
       const { isDaemonConfigured } = await import("../../src/hooks/daemon-client");
       expect(isDaemonConfigured()).toBe(false);
     });
+
+    it("readDaemonOnUnavailable defaults to deny when absent or corrupt and reads allow when set", async () => {
+      const { readDaemonOnUnavailable } = await import("../../src/hooks/daemon-client");
+      expect(readDaemonOnUnavailable()).toBe("deny");
+
+      writeConfig({ ...DEFAULT_CONFIG, daemon: { configured: true, onUnavailable: "allow" } });
+      expect(readDaemonOnUnavailable()).toBe("allow");
+
+      writeConfig({ ...DEFAULT_CONFIG, daemon: { configured: true, onUnavailable: "deny" } });
+      expect(readDaemonOnUnavailable()).toBe("deny");
+
+      writeFileSync(join(process.env.FAILPROOFAI_HOME!, "config.json"), "{ broken json");
+      expect(readDaemonOnUnavailable()).toBe("deny");
+    });
+  });
+
+  it("classifies response timeout as timeout and malformed response as invalid", async () => {
+    if (process.platform === "win32") return;
+    let mode: "timeout" | "invalid-json" | "invalid-shape" = "timeout";
+    let openSocket: Socket | null = null;
+    await startServer(async (socket) => {
+      openSocket = socket;
+      await readFrame(socket);
+      if (mode === "timeout") {
+        // Stay silent past responseTimeoutMs
+        return;
+      }
+      if (mode === "invalid-json") {
+        const body = Buffer.from("{not-json", "utf8");
+        const header = Buffer.alloc(4);
+        header.writeUInt32BE(body.length, 0);
+        socket.end(Buffer.concat([header, body]));
+        return;
+      }
+      socket.end(encodeFrame({ type: "hookResult", protocolVersion: 2, stdout: "", stderr: "" }));
+    });
+
+    const { attemptDaemonHook } = await import("../../src/hooks/daemon-client");
+    const timedOut = await attemptDaemonHook(
+      { hookEvent: "PreToolUse", cli: "claude", stdin: "{}" },
+      { responseTimeoutMs: 60 },
+    );
+    (openSocket as Socket | null)?.destroy();
+    expect(timedOut).toEqual({ ok: false, failure: "timeout" });
+
+    mode = "invalid-json";
+    const badJson = await attemptDaemonHook({ hookEvent: "PreToolUse", cli: "claude", stdin: "{}" });
+    expect(badJson).toEqual({ ok: false, failure: "invalid" });
+
+    mode = "invalid-shape";
+    const badShape = await attemptDaemonHook({ hookEvent: "PreToolUse", cli: "claude", stdin: "{}" });
+    expect(badShape).toEqual({ ok: false, failure: "invalid" });
   });
 });

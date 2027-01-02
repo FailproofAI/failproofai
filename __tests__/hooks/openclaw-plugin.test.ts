@@ -632,6 +632,128 @@ describe("openclaw-plugin hooks", () => {
       blockReason: expect.stringContaining("boom"),
     });
   });
+
+  describe("daemon.on_unavailable setting", () => {
+    beforeEach(() => {
+      vi.stubEnv("FAILPROOFAI_HOME", dir);
+    });
+
+    it("defaults to deny when config.json is absent, unreadable, or set to deny", async () => {
+      const { api, handlers } = fakeApi();
+      registerFailproofaiHooks(api, {
+        evaluate: async () => ({ ok: false, failure: "unreachable", message: "failproofaid could not be reached." }),
+      });
+      // Absent config.json -> deny
+      expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toMatchObject({ block: true });
+
+      // Malformed config.json -> deny
+      writeFileSync(join(dir, "config.json"), "{ invalid json", "utf8");
+      expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toMatchObject({ block: true });
+
+      // Explicit deny -> deny
+      writeFileSync(
+        join(dir, "config.json"),
+        JSON.stringify({ daemon: { configured: true, on_unavailable: "deny" } }),
+        "utf8",
+      );
+      expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toMatchObject({ block: true });
+      expect(await handlers.get("before_agent_run")!({ prompt: "hi" }, ctx)).toMatchObject({ outcome: "block" });
+    });
+
+    it.each(["unreachable", "timeout", "invalid"] as const)(
+      "allows before_tool_call and before_agent_run, logs at error level, and records allow-unchecked on %s when on_unavailable is allow",
+      async (failureKind) => {
+        writeFileSync(
+          join(dir, "config.json"),
+          JSON.stringify({ daemon: { configured: true, on_unavailable: "allow" } }),
+          "utf8",
+        );
+        const { api, handlers, logged } = fakeApi();
+        registerFailproofaiHooks(api, {
+          evaluate: async () => ({
+            ok: false,
+            failure: failureKind,
+            message: `daemon failed (${failureKind})`,
+          }),
+        });
+
+        expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toBeUndefined();
+        expect(await handlers.get("before_agent_run")!({ prompt: "hi" }, ctx)).toBeUndefined();
+        expect(logged).toHaveLength(2);
+        expect(logged[0]).toContain(`daemon failed (${failureKind})`);
+
+        const activityPath = join(dir, "hook-activity", "current.jsonl");
+        const lines = readFileSync(activityPath, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        expect(lines.slice(-2)).toEqual([
+          expect.objectContaining({
+            decision: "allow-unchecked",
+            failureKind,
+            integration: "openclaw",
+            eventType: "PreToolUse",
+            toolName: "exec",
+            reason: `daemon failed (${failureKind})`,
+          }),
+          expect.objectContaining({
+            decision: "allow-unchecked",
+            failureKind,
+            integration: "openclaw",
+            eventType: "UserPromptSubmit",
+            reason: `daemon failed (${failureKind})`,
+          }),
+        ]);
+      },
+    );
+
+    it("keeps protocol-mismatch as a hard deny even when on_unavailable is allow", async () => {
+      writeFileSync(
+        join(dir, "config.json"),
+        JSON.stringify({ daemon: { configured: true, on_unavailable: "allow" } }),
+        "utf8",
+      );
+      const { api, handlers } = fakeApi();
+      registerFailproofaiHooks(api, {
+        evaluate: async () => ({
+          ok: false,
+          failure: "protocol-mismatch",
+          message: "protocol mismatch",
+        }),
+      });
+      expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toEqual({
+        block: true,
+        blockReason: expect.stringContaining("protocol mismatch"),
+      });
+      expect(await handlers.get("before_agent_run")!({ prompt: "hi" }, ctx)).toEqual({
+        outcome: "block",
+        reason: expect.stringContaining("protocol mismatch"),
+      });
+    });
+
+    it("still enforces a real deny verdict from the daemon when on_unavailable is allow", async () => {
+      writeFileSync(
+        join(dir, "config.json"),
+        JSON.stringify({ daemon: { configured: true, on_unavailable: "allow" } }),
+        "utf8",
+      );
+      const { api, handlers } = fakeApi();
+      registerFailproofaiHooks(api, {
+        evaluate: async () => ({
+          ok: true,
+          verdict: { permission: "deny", reason: "Blocked by policy" },
+        }),
+      });
+      expect(await handlers.get("before_tool_call")!(toolCall, ctx)).toEqual({
+        block: true,
+        blockReason: "Blocked by policy",
+      });
+      expect(await handlers.get("before_agent_run")!({ prompt: "hi" }, ctx)).toEqual({
+        outcome: "block",
+        reason: "Blocked by policy",
+      });
+    });
+  });
 });
 
 describe("openclaw-plugin under OpenClaw's plugin capture", () => {

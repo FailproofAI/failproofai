@@ -33,12 +33,20 @@ function formatDuration(ms: number): string {
 
 // -- Badge Components --
 
-function DecisionBadge({ decision }: { decision: "allow" | "deny" | "instruct" }) {
+function DecisionBadge({ decision }: { decision: "allow" | "allow-unchecked" | "deny" | "instruct" }) {
   if (decision === "deny") {
     return (
       <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-wide uppercase bg-red-500/10 text-red-400 border border-red-500/20">
         <ShieldX className="h-3 w-3" />
         Deny
+      </span>
+    );
+  }
+  if (decision === "allow-unchecked") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-wide uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20">
+        <ShieldAlert className="h-3 w-3" />
+        Unchecked
       </span>
     );
   }

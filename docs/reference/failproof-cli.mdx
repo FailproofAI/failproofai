@@ -94,7 +94,8 @@ Run `failproofai` without arguments to open the local policy dashboard.
 | `--machine-label <name>` | On its own, rename a machine that is **already connected**; it never runs setup. With `--token`, connect under that name; a key set only in `FAILPROOFAI_CLOUD_TOKEN` is not enough, because `--machine-label` without `--token` is a rename. With `--oss` or `--agents`, it renames a machine that is already connected and is refused before setup on one that is not: `--oss` never connects, and `--agents` needs a key or an interactive Cloud sign-in to connect |
 | `--no-transcripts` | Send decisions without transcript content, and do not turn on Cloud Jev, which would send each checked tool call and the recent prompt; a `jev.json` left running Jev through FailproofAI Cloud is removed |
 | `--disconnect` | Stop Cloud policy pulls and event delivery. Also removes the Cloud Jev key and a `jev.json` that names FailproofAI Cloud; your own Jev setup is left in place |
-| `--status` | Show current machine state |
+| `--status` | Show current machine state, including `daemon.on_unavailable` fallback mode and recorded `allow-unchecked` counts |
+| `--on-unavailable [deny\|allow]` | Decide what happens when `failproofaid` gives no verdict: `deny` (fail closed, default) or `allow` (fail open for `unreachable`, `timeout`, and `invalid` failures, logged at error level and recorded as `allow-unchecked`; `protocol-mismatch` stays a hard deny). Prompts interactively when given no value in a terminal |
 | `--pause [duration]` | Pause the newest session in the current directory; accepts seconds, minutes, or hours and defaults to 30 minutes |
 | `--resume` | End a matching pause early |
 | `--session <id>` | Target an explicit session for pause or resume |

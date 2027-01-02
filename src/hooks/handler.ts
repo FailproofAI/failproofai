@@ -79,7 +79,7 @@ import { resolveCwd } from "./resolve-cwd";
 import { resolvePermissionMode } from "./resolve-permission-mode";
 import { resolveTranscriptPath } from "./resolve-transcript-path";
 import { getInstanceId } from "../../lib/telemetry-id";
-import { hookLogInfo, hookLogWarn } from "./hook-logger";
+import { hookLogError, hookLogInfo, hookLogWarn } from "./hook-logger";
 import { readStdinPayload } from "./read-stdin";
 import {
   cloudJevAsks,
@@ -201,7 +201,8 @@ export interface HookEventOutcome {
 }
 
 export interface HookEvaluationSummary {
-  decision: "allow" | "deny" | "instruct";
+  decision: "allow" | "allow-unchecked" | "deny" | "instruct";
+  failureKind?: "unreachable" | "timeout" | "invalid";
   policyName: string | null;
   policyNames: string[];
   reason: string | null;
@@ -225,11 +226,16 @@ export interface EvaluateHookEventOptions {
    * returns this decision — then runs the real, unmodified
    * `evaluatePolicies()` so the response still gets this event/CLI's exact
    * per-CLI shaping (Cursor's flat `continue:false`, Factory's exit-2, …).
-   * This is the fail-closed path: reusing the real evaluator for shaping
-   * instead of hand-rolling a generic denial avoids a decision that *looks*
-   * like protection but is silently inert for at least one CLI.
+   * This is the fail-closed (or operator-configured fail-open `allow-unchecked`)
+   * path: reusing the real evaluator for shaping instead of hand-rolling a
+   * generic response avoids a decision that *looks* like it works but is
+   * silently inert for at least one CLI.
    */
-  forceDecision?: { decision: "deny"; reason: string };
+  forceDecision?: {
+    decision: "deny" | "allow-unchecked";
+    reason: string;
+    failureKind?: "unreachable" | "timeout" | "invalid";
+  };
   /**
    * Used only when the stdin payload itself carries no `cwd` (and, for
    * Cursor, no `workspace_roots`) — see `resolveCwd`. Callers running
@@ -1056,18 +1062,30 @@ export async function evaluateHookEvent(
       reason: string | null;
     }> = [];
 
+    const forcedUncheckedAllow =
+      opts?.forceDecision?.decision === "allow-unchecked" ? opts.forceDecision : undefined;
     if (opts?.forceDecision) {
-      // Fail-closed: no config/custom-hook loading at all — a daemon that
-      // can't be reached can't have run any of a project's custom policies
-      // either, so there is nothing to load. One synthetic policy stands in
-      // for the entire enabled set.
+      // Fail-closed (or operator-configured fail-open allow-unchecked): no
+      // config/custom-hook loading at all — a daemon that can't be reached
+      // can't have run any of a project's custom policies either, so there is
+      // nothing to load. One synthetic policy stands in for the entire enabled
+      // set.
       config = { enabledPolicies: [] };
       clearPolicies();
       const decision = opts.forceDecision;
+      if (decision.decision === "allow-unchecked") {
+        const kindLabel = decision.failureKind ?? "unreachable";
+        hookLogError(
+          `failproofaid unavailable (${kindLabel}); allowing ${canonicalEventType} on ${cli} without policy evaluation (daemon.on_unavailable is "allow"): ${decision.reason}`,
+        );
+      }
       registerPolicy(
         "failproofai/daemon-unreachable",
         "Fail-closed: the failproofaid daemon could not be reached for this daemon-configured scope.",
-        async (): Promise<PolicyResult> => ({ decision: decision.decision, reason: decision.reason }),
+        async (): Promise<PolicyResult> => ({
+          decision: decision.decision === "allow-unchecked" ? "allow" : "deny",
+          reason: decision.reason,
+        }),
         {},
       );
     } else {
@@ -1517,6 +1535,12 @@ export async function evaluateHookEvent(
     // Persist activity to disk (visible in /policies activity tab)
     const writtenAt = Date.now();
     const toolCallId = toolCallIdOf(parsed);
+    const effectiveDecision = forcedUncheckedAllow ? ("allow-unchecked" as const) : result.decision;
+    const effectivePolicyName = forcedUncheckedAllow ? "failproofai/daemon-unreachable" : result.policyName;
+    const effectivePolicyNames = forcedUncheckedAllow
+      ? ["failproofai/daemon-unreachable"]
+      : result.policyNames;
+    const effectiveReason = forcedUncheckedAllow ? forcedUncheckedAllow.reason : result.reason;
     const activityEntry = {
       timestamp: writtenAt,
       // When the hook arrived. `timestamp` is when its evaluation ENDED, so a
@@ -1528,11 +1552,12 @@ export async function evaluateHookEvent(
       eventType: canonicalEventType,
       integration: cli,
       toolName: (parsed.tool_name as string) ?? null,
-      policyName: result.policyName,
-      policyNames: result.policyNames,
+      policyName: effectivePolicyName,
+      policyNames: effectivePolicyNames,
       matchedPolicies,
-      decision: result.decision,
-      reason: result.reason,
+      decision: effectiveDecision,
+      ...(forcedUncheckedAllow?.failureKind ? { failureKind: forcedUncheckedAllow.failureKind } : {}),
+      reason: effectiveReason,
       durationMs,
       // How Jev took part (§7 fields). Absent unless the two-tier path ran.
       ...(result.twoTier ? result.twoTier.activity : {}),
@@ -1656,10 +1681,11 @@ export async function evaluateHookEvent(
       stdout: hint?.stdout ?? result.stdout,
       stderr: hint ? [result.stderr, hint.stderr].filter(Boolean).join("\n") : result.stderr,
       evaluation: {
-        decision: result.decision,
-        policyName: result.policyName,
-        policyNames: result.policyNames ?? (result.policyName ? [result.policyName] : []),
-        reason: result.reason,
+        decision: effectiveDecision,
+        ...(forcedUncheckedAllow?.failureKind ? { failureKind: forcedUncheckedAllow.failureKind } : {}),
+        policyName: effectivePolicyName,
+        policyNames: effectivePolicyNames ?? (effectivePolicyName ? [effectivePolicyName] : []),
+        reason: effectiveReason,
         matchedPolicies,
         durationMs,
         toolName: (parsed.tool_name as string) ?? null,
